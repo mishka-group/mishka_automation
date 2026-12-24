@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm}
   alias MishkaAutomation.Resources.Checks.EvalReach
-  alias MishkaAutomation.Settings.Features
+  alias MishkaAutomation.Settings.{Features, SiteLimits}
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.{BesideLive, CandidateDrawer, CaseDrawer, SuiteTabs, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -588,7 +588,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   def handle_event("eval_case_remove", _params, %{assigns: %{drawer: {:case, kase}}} = socket) do
     confirm = [
       title: gettext("Remove this case?"),
-      body: gettext("Its past results keep its name. A new run leaves it out."),
+      body:
+        gettext(
+          "It leaves the suite, and it is kept with its history for {$days} days. A suite with fewer cases proves less.",
+          days: SiteLimits.case_days(kase.site_id)
+        ),
       tone: :danger,
       confirm_label: gettext("Remove it")
     ]
@@ -598,14 +602,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   def handle_event("eval_case_removed", _params, %{assigns: %{drawer: {:case, kase}}} = socket) do
     new_socket =
-      case MishkaAutomation.remove_eval_case(kase, opts(socket)) do
-        :ok ->
+      case MishkaAutomation.remove_eval_case(kase, [return_destroyed?: true] ++ opts(socket)) do
+        {:ok, removed} ->
           socket
           |> Windows.close(@case_drawer)
           |> assign(drawer: nil)
           |> load()
           |> priced()
-          |> Toast.push(:ok, gettext("The case is removed."))
+          |> Toast.push(:ok, gettext("The case is removed."), undo: {:eval_case_back, removed})
 
         {:error, _error} ->
           Toast.push(socket, :error, gettext("It could not be removed. Try again."))
@@ -892,6 +896,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       |> load()
       |> priced()
       |> Toast.push(:ok, gettext("Kept \"{$name}\". It runs with the next run.", name: kept.name))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:eval_case_back, kase}}, socket) do
+    new_socket =
+      case MishkaAutomation.bring_back_eval_case(kase, opts(socket)) do
+        {:ok, _case} ->
+          socket |> load() |> priced() |> Toast.push(:info, gettext("The case is back."))
+
+        {:error, _error} ->
+          Toast.push(
+            socket,
+            :warn,
+            gettext("It could not be brought back. Another case may have its name now.")
+          )
+      end
 
     {:noreply, new_socket}
   end

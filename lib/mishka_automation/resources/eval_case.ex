@@ -24,6 +24,11 @@ defmodule MishkaAutomation.EvalCase do
   removed by hand. A held-back example still runs and counts; it is never shown to a lesson or a
   prompt proposal.
 
+  A removed one leaves every read, count and run at once and stays for the days of
+  `MishkaAutomation.Settings.SiteLimits.case_days/1` (`removed_at`), so that Undo (`:bring_back`) finds it
+  with its history; then the nightly purge of the results deletes it too
+  (`MishkaAutomation.Resources.Actions.PurgeEvalResults`).
+
   The site first, then `MishkaAutomation.Resources.Checks.EvalReach`: an example holds what the
   part it belongs to holds, so only a person who reads that part reads it. Every write a person
   makes has its `master_` twin. Changes are broadcast on
@@ -56,7 +61,9 @@ defmodule MishkaAutomation.EvalCase do
     :fetch_again,
     :master_fetch_again,
     :remove,
-    :master_remove
+    :master_remove,
+    :bring_back,
+    :master_bring_back
   ]
 
   @doc """
@@ -81,8 +88,11 @@ defmodule MishkaAutomation.EvalCase do
       reference :from_run, on_delete: :delete
     end
 
+    identity_wheres_to_sql one_name: "removed_at IS NULL"
+
     custom_indexes do
       index [:suite_id, :name], all_tenants?: true
+      index [:site_id, :removed_at], where: "removed_at IS NOT NULL", all_tenants?: true
       index [:from_run_id], where: "from_run_id IS NOT NULL", all_tenants?: true
     end
   end
@@ -108,6 +118,11 @@ defmodule MishkaAutomation.EvalCase do
       filter expr(suite_id == ^arg(:suite_id))
       prepare MishkaAutomation.Resources.Preparations.EvalCaseList
       pagination offset?: true, countable: true, default_limit: 12, required?: false
+    end
+
+    read :removed do
+      description "The removed cases of a site, for the nightly purge."
+      filter expr(not is_nil(removed_at))
     end
 
     create :add do
@@ -223,8 +238,10 @@ defmodule MishkaAutomation.EvalCase do
     end
 
     destroy :remove do
-      description "Removes a case written by hand from a suite of the person's own site; its past results keep its name."
+      description "Removes a case written by hand from a suite of the person's own site; it is kept for some days, and its past results keep its name."
       require_atomic? false
+      soft? true
+      change set_attribute(:removed_at, &DateTime.utc_now/0)
       validate {TenantContext, require_master: false}
 
       validate attribute_in(:origin, [:hand, :run]),
@@ -234,12 +251,38 @@ defmodule MishkaAutomation.EvalCase do
     destroy :master_remove do
       description "Removes a case written by hand of any site: a master."
       require_atomic? false
+      soft? true
+      change set_attribute(:removed_at, &DateTime.utc_now/0)
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
 
       validate attribute_in(:origin, [:hand, :run]),
         message: "A case a plugin ships can only be held back."
+    end
+
+    update :bring_back do
+      description "Brings a removed case of the person's own site back, with its history: Undo."
+      require_atomic? false
+      atomic_upgrade? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change set_attribute(:removed_at, nil)
+    end
+
+    update :master_bring_back do
+      description "Brings a removed case of any site back: a master."
+      require_atomic? false
+      atomic_upgrade? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:removed_at, nil)
+    end
+
+    destroy :purged do
+      description "One slice of the removed cases the purge deletes."
     end
 
     destroy :unship do
@@ -249,7 +292,16 @@ defmodule MishkaAutomation.EvalCase do
   end
 
   policies do
-    policy action([:copy, :from_run, :expect_more, :ship, :unship, :keep_reads]) do
+    policy action([
+             :copy,
+             :from_run,
+             :expect_more,
+             :ship,
+             :unship,
+             :keep_reads,
+             :removed,
+             :purged
+           ]) do
       forbid_if always()
     end
 
@@ -288,6 +340,10 @@ defmodule MishkaAutomation.EvalCase do
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
     publish_all :destroy, [:site_id, "changed"]
+  end
+
+  preparations do
+    prepare build(filter: expr(is_nil(removed_at))), where: [negate(action_is(:removed))]
   end
 
   multitenancy do
@@ -350,6 +406,10 @@ defmodule MishkaAutomation.EvalCase do
       description "What a step that reads outside answered, by the step's key: every try reads this and nothing outside is asked (`MishkaAutomation.Evals.Trial`). Its private details are written over."
     end
 
+    attribute :removed_at, :utc_datetime_usec do
+      description "When a person removed it; nil for one that is there."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -389,6 +449,6 @@ defmodule MishkaAutomation.EvalCase do
   end
 
   identities do
-    identity :one_name, [:suite_id, :name]
+    identity :one_name, [:suite_id, :name], where: expr(is_nil(removed_at))
   end
 end

@@ -646,7 +646,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         unit: gettext_noop("days"),
         min: 7,
         max: 365,
-        default: 90,
+        default: @case_shipped,
         order: 90
       },
       %Row{

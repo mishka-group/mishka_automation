@@ -730,6 +730,7 @@ defmodule MishkaAutomation.EvalSuite do
       public? true
       read_action :everywhere
       destination_attribute :suite_id
+      filter expr(is_nil(removed_at))
     end
 
     has_many :runs, MishkaAutomation.EvalRun do

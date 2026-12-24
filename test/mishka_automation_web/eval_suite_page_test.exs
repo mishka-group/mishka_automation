@@ -240,8 +240,13 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
 
     view |> element("[data-testid=eval-case-remove]") |> render_click()
     assert [_still] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
+    assert view |> render() |> unmarked() =~ "kept with its history for 90 days"
     render_submit(view, "question_confirm", %{})
     assert [] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    assert [%{held: true}] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
+    assert render(view) =~ "The case is back."
   end
 
   test "a case's drawer says where its note came and names every hit above it", ctx do

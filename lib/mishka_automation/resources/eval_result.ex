@@ -123,7 +123,7 @@ defmodule MishkaAutomation.EvalResult do
     end
 
     action :purge, :integer do
-      description "Deletes the site's results older than its \"Keep eval results for\", 1,000 at a time; answers how many went."
+      description "Deletes the site's results older than its \"Keep eval results for\" and its removed cases older than theirs, 1,000 at a time; answers how many went."
       transaction? false
       run MishkaAutomation.Resources.Actions.PurgeEvalResults
     end

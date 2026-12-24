@@ -173,6 +173,7 @@ defmodule MishkaAutomation do
       define :edit_eval_case, action: :edit
       define :hold_eval_case, action: :hold
       define :remove_eval_case, action: :remove
+      define :bring_back_eval_case, action: :bring_back
       define :fetch_eval_case_again, action: :fetch_again
     end
 

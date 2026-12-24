@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
 
   alias MishkaAutomation.Evals.Page.SettingsForm
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.Words
 
@@ -155,6 +156,14 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         current_user={@context.actor}
         fixed_filters={%{suite: @record.id}}
       />
+      <p
+        class="m-0 px-1 pt-3 text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="eval-runs-kept"
+      >
+        {gettext("A run stays with its counts. What each case answered is kept for {$days} days.",
+          days: SiteLimits.eval_days(@record.site_id)
+        )}
+      </p>
     </section>
     """
   end

@@ -546,9 +546,69 @@ defmodule MishkaAutomation.Evals.RunnerTest do
       run = run!(suite)
       MishkaAutomation.remove_eval_case!(example, opts(ctx))
 
-      assert %{"example 001" => %{case_id: nil, state: :pass}} = results(run)
+      assert %{"example 001" => %{case_id: id, state: :pass}} = results(run)
+      assert id == example.id
       assert %{state: :done, cases: 0, passed: false, against_id: against} = run!(suite)
       assert against == run.id
+    end
+
+    test "a removed example comes back with its history, and is gone after the site's days",
+         ctx do
+      suite = suite!(ctx.site, "probe.once")
+      [back, gone] = examples!(suite, 2)
+      _run = run!(suite)
+      removed = &MishkaAutomation.remove_eval_case!(&1, [return_destroyed?: true] ++ opts(ctx))
+      count = fn -> Ash.load!(suite, :cases_count, authorize?: false).cases_count end
+
+      [back, gone] = Enum.map([back, gone], removed)
+      assert count.() == 0
+      assert Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false) == []
+
+      %{id: id} = MishkaAutomation.bring_back_eval_case!(back, opts(ctx))
+
+      assert %{last_result: %{state: :pass}} =
+               Ash.get!(EvalCase, id,
+                 tenant: ctx.site.id,
+                 authorize?: false,
+                 load: [:last_result]
+               )
+
+      # Its name is free while it is away, and taken once another example has it.
+      Ash.create!(
+        EvalCase,
+        %{suite_id: suite.id, name: gone.name, input: gone.input, expect: gone.expect},
+        [action: :add] ++ opts(ctx)
+      )
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               MishkaAutomation.bring_back_eval_case(gone, opts(ctx))
+
+      purge = fn ->
+        EvalResult
+        |> Ash.ActionInput.for_action(:purge, %{}, tenant: ctx.site.id, context: @engine)
+        |> Ash.run_action!()
+      end
+
+      kept = fn ->
+        length(
+          Ash.read!(Ash.Query.for_read(EvalCase, :removed),
+            tenant: ctx.site.id,
+            authorize?: false
+          )
+        )
+      end
+
+      gone
+      |> Ecto.Changeset.change(removed_at: DateTime.add(DateTime.utc_now(), -89, :day))
+      |> MishkaAutomation.Repo.update!()
+
+      assert {purge.(), kept.()} == {0, 1}
+
+      {:ok, _days} =
+        MishkaCmsCore.Settings.put("automation.evals.case_keep_days", 30, site_id: ctx.site.id)
+
+      assert {purge.(), kept.()} == {1, 0}
+      assert count.() == 2
     end
 
     test "results older than the site keeps them go, their runs and newer ones stay", ctx do
