@@ -158,8 +158,11 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     |> Ash.Changeset.for_create(:night, %{}, tenant: ctx.site.id, authorize?: false)
     |> Ash.create!()
 
-    Oban.drain_queue(queue: :automation, with_safety: false)
-    _run = tried!(ctx.suite)
+    # The night's two suites, one after the other: this one and the hub's.
+    for _turn <- 1..2 do
+      Oban.drain_queue(queue: :automation, with_safety: false)
+      tried!(ctx.suite)
+    end
 
     view = open(ctx.conn, ctx.models)
     said = text(view, id("eval-models-fallback"))

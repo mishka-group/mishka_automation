@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
   @evals "admin:dashboard:automation:evals"
   @writes [@evals <> ":write"]
-  @later ~w(hub builder)
+  @later ~w(builder)
 
   setup do
     :ok = plug_in(:eval_subjects, ProbeEvals.Subjects)

@@ -5,14 +5,14 @@
 defmodule MishkaAutomation.AI.Hooks.EvalSubjects do
   @moduledoc """
   Adds the suite of a workflow's AI steps (`MishkaAutomation.AI.Evals.Workflow`, #329), "Safety",
-  "Agents and tools" and "Workflow steps" (#335) on `"automation:eval:subjects"`, as an extension adds its own. Stopping it in
+  "Agents and tools", "Workflow steps" and "MCP hub" (#335) on `"automation:eval:subjects"`, as an extension adds its own. Stopping it in
   the installer leaves the workflows and those parts without a suite.
   """
   use MishkaInstaller.Event.Hook, event: "automation:eval:subjects", initial: %{priority: 20}
 
-  alias MishkaAutomation.AI.Evals.{Agents, Safety, Steps, Workflow}
+  alias MishkaAutomation.AI.Evals.{Agents, Hub, Safety, Steps, Workflow}
   alias MishkaAutomation.Plugins
 
   @impl true
-  def call(data), do: Plugins.append(data, :modules, [Workflow, Safety, Agents, Steps])
+  def call(data), do: Plugins.append(data, :modules, [Workflow, Safety, Agents, Steps, Hub])
 end

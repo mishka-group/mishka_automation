@@ -8,7 +8,8 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
 
   import MishkaAutomation.Test.Evals, only: [assert_baselines: 1]
 
-  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Safety, Steps}
+  alias MishkaAutomation.AI.Evals.Hub, as: Subject
+  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Hub, Safety, Steps}
   alias MishkaAutomation.AI.Evals.Small
   alias MishkaAutomation.AI.Template.UrlToDraft
   alias MishkaAutomation.Evals.{Baseline, Example}
@@ -24,6 +25,12 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
       assert {:ok, input} = Small.input(example.input)
       assert {:ok, _definition} = input |> Small.draft() |> Draft.definition()
     end
+  end
+
+  test "MCP hub: each example is proven, and names who asks" do
+    assert_baselines(Hub.all())
+    for %{input: input} <- Hub.all(), do: assert({:ok, _whole} = Subject.input(input, %{}))
+    assert {:error, "Say who asks: " <> _names} = Subject.input(%{"as" => "a stranger"}, %{})
   end
 
   test "the long list holds the line it is asked for once, far from both ends" do

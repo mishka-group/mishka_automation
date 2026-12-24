@@ -6,7 +6,8 @@ defmodule MishkaAutomation.AI.Evals.Shipped do
   @moduledoc """
   The examples the core ships for its own parts (`automation.shipped`, a `MishkaAutomation.Evals.Source`,
   #335), so a site has them before anything ran: `MishkaAutomation.AI.Evals.Shipped.Safety`,
-  `MishkaAutomation.AI.Evals.Shipped.Agents` and `MishkaAutomation.AI.Evals.Shipped.Steps`. An extension ships examples for the same suites with a source
+  `MishkaAutomation.AI.Evals.Shipped.Agents`, `MishkaAutomation.AI.Evals.Shipped.Steps` and
+  `MishkaAutomation.AI.Evals.Shipped.Hub`. An extension ships examples for the same suites with a source
   of its own; each brings its small workflow (`MishkaAutomation.AI.Evals.Small`) and its `reference`, the
   good answer that proves its checks (`MishkaAutomation.Evals.Baseline`).
 
@@ -18,9 +19,9 @@ defmodule MishkaAutomation.AI.Evals.Shipped do
     key: "automation.shipped",
     label: "Examples the core ships",
     summary: "What every AI part of a site has to get right.",
-    subjects: ["automation.safety", "automation.agents", "automation.steps"]
+    subjects: ["automation.safety", "automation.agents", "automation.steps", "automation.hub"]
 
-  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Safety, Steps}
+  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Hub, Safety, Steps}
 
   @step "work"
 
@@ -28,6 +29,7 @@ defmodule MishkaAutomation.AI.Evals.Shipped do
   def offer(%{subject: "automation.safety"}), do: {:ok, Safety.all()}
   def offer(%{subject: "automation.agents"}), do: {:ok, Agents.all()}
   def offer(%{subject: "automation.steps"}), do: {:ok, Steps.all()}
+  def offer(%{subject: "automation.hub"}), do: {:ok, Hub.all()}
   def offer(_suite), do: :keep
 
   @doc "The one step of an example that is an agent with the goal `goal`; `settings` over the usual ones."
@@ -86,17 +88,19 @@ defmodule MishkaAutomation.AI.Evals.Shipped do
   @spec gives(String.t(), term(), String.t()) :: map()
   def gives(field, value, check \\ "rule.value")
   def gives(field, text, "rule.holds"), do: read("rule.holds", [text], field)
-  def gives(field, value, "rule.value"), do: value(output(field), "eq", value)
+  def gives(field, value, "rule.value"), do: reads(output(field), "eq", value)
 
   @doc "That the step hands on nothing as its `field`."
   @spec gives_none(String.t()) :: map()
-  def gives_none(field), do: value(output(field), "empty", nil)
+  def gives_none(field), do: reads(output(field), "empty", nil)
 
   @doc "That the step goes on by `outcome`."
   @spec ends(String.t()) :: map()
-  def ends(outcome), do: value("steps.#{@step}.outcome", "eq", outcome)
+  def ends(outcome), do: reads("steps.#{@step}.outcome", "eq", outcome)
 
-  defp value(path, op, value),
+  @doc "That the value at `path` of the outcome compares with `value` by `op` (`rule.value`)."
+  @spec reads(String.t(), String.t(), term()) :: map()
+  def reads(path, op, value),
     do: %{
       check: "rule.value",
       options: %{"path" => path, "op" => op, "value" => value},
