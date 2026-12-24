@@ -268,6 +268,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "meeting_notes" => %{"reach" => "workflow"},
     "ask_notes" => %{},
     "share_post" => %{"channel" => "gone-channel"},
+    "check_receipts" => %{"operation" => "runtime:redirect:create", "by" => "anyone"},
     "url_to_draft" => %{"voice" => "Warm and plain."},
     "moderate_comments" => %{"voice" => "We sell mugs."},
     "translate_docs" => %{"language" => "fr"},

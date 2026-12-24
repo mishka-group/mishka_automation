@@ -51,6 +51,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Runs list and one run
 
+- [ ] **A check on a live step** (One run: a verdict on the step that made a change): `cms.receipt` (`receipts/check.ex`) reads a receipt in an example's outcome, and says it can run on a `:step`, but nothing runs a check on a live step yet; One run shows the step's receipt itself. Issue: [#330](https://github.com/mishka-group/mishka_automation/issues/330)
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
 - [ ] **A model call cut by a stop leaves no usage row:** the provider may charge for what it read and wrote so far, and nothing here counts it. Issue: [#320](https://github.com/mishka-group/mishka_automation/issues/320). `spend/in_flight.ex` `release_run/2`

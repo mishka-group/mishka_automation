@@ -174,15 +174,15 @@ defmodule MishkaAutomation.Hub.ReceiptToolsTest do
     opts = [site_id: ctx.site.id]
 
     assert {{:ok, %{"status" => "verified"}}, []} =
-             queries(fn -> Receipts.show(id, ctx.admin, opts) end)
+             queries(fn -> Receipts.fetch(id, ctx.admin, opts) end)
 
     %{receipt_id: saved} = Fixture.save!(ctx.site.id, visibility: [@redirects])
 
     assert {{:ok, %{"id" => ^saved}}, ["mishka_automation_receipts"]} =
-             queries(fn -> Receipts.show(saved, ctx.admin, opts) end)
+             queries(fn -> Receipts.fetch(saved, ctx.admin, opts) end)
 
     assert {{:error, :not_found}, ["mishka_automation_receipts"]} =
-             queries(fn -> Receipts.show("rcpt_nowhere", ctx.admin, opts) end)
+             queries(fn -> Receipts.fetch("rcpt_nowhere", ctx.admin, opts) end)
 
     assert {[%{"id" => ^saved}], ["mishka_automation_receipts"]} =
              queries(fn -> Receipts.list(%{}, ctx.admin, opts) end)

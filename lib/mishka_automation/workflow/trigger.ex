@@ -358,7 +358,7 @@ defmodule MishkaAutomation.Workflow.Trigger do
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])",
         validator: {__MODULE__, :only_when},
         doc:
-          ~s(One condition on what the event hands, written language is "en" or status is not "draft"; empty: always.)
+          ~s(What must hold of what the event hands, written language is "en" or status is not "draft"; several joined with and; empty: always.)
 
       field :own_changes, String.t(),
         derives: "sanitize(trim, downcase) validate(optional=[enum=String[skip::start]])"

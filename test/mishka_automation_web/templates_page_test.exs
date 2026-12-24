@@ -58,12 +58,12 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     for key <-
           ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check
-             share_post moderate_comments),
+             share_post check_receipts),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "19")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "20")
     assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
-    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "3")
+    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
     assert has_element?(view, "[data-testid=templates-chip-Engineering]", "2")
     refute has_element?(view, "[data-testid=template-card-review_pull]")
     view |> element("[data-testid=templates-more]") |> render_click()

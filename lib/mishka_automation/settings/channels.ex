@@ -94,8 +94,9 @@ defmodule MishkaAutomation.Settings.Channels do
   @doc """
   Every platform the installed plugins add, in the order of their hooks, each a `Channel` whose
   `plugin` is its package (the key before its first dot) unless the plugin named it, and with a
-  site `site_id` the channels its admin made too (`custom: true`). One run of the event: no query
-  without a site, one with it.
+  site `site_id` its connected chat accounts and the channels its admin made too (`custom: true`).
+  One run of the event: no query without a site, two with it, one for the accounts and one for the
+  channels, however many there are.
   """
   @spec all(String.t() | nil) :: [Channel.t()]
   def all(site_id \\ nil) do

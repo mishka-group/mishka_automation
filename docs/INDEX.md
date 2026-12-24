@@ -32,6 +32,7 @@ whether it is current.
 | [coding.md](coding.md) | coding agents: who does what, the three kinds of plugin, the settings, what passes between a site and a machine, the pages, what is built and what is not | current |
 | [bots.md](bots.md) | bots: from a message to an answer with its sources, who does what, permissions, what is not built | current |
 | [channels.md](channels.md) | chats: how a chat platform joins Automation, who does what, its callbacks, the pages' addresses and permissions, what is built and what is not | current |
+| [receipts.md](receipts.md) | receipts: what the CMS itself verified of a change, how to read one, act on one (alert, workflow, check), show its record and assert it in a test; every event and telemetry | current |
 | [knowledge-security-review.md](knowledge-security-review.md) | Knowledge's security review (#246): each fence (site, project, personal, linked records, keys, held notes, fetches, plugins, secrets in logs), its answer and the test that holds it, the findings | current |
 | [ai-security-review.md](ai-security-review.md) | the AI part's security review (#269): a key's path, a prompt's path, what a tool may reach, text from outside, money, sites and `ask/1`, each fence with the test that holds it, the findings | current |
 | [hub-security-review.md](hub-security-review.md) | the MCP hub's security review of the whole CMS surface (#205): each question, its answer and the test that holds it, the tenant fences, the findings | current |

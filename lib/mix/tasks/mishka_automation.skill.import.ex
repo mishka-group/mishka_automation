@@ -27,10 +27,8 @@ defmodule Mix.Tasks.MishkaAutomation.Skill.Import do
 
   use Mix.Task
 
-  require Ash.Query
-
+  alias MishkaAutomation.Helpers.SiteNamed
   alias MishkaAutomation.{Skill, Skills}
-  alias MishkaCmsCore.Runtime.Site
 
   @switches [site: :string, global: :boolean, live: :boolean, title: :string, category: :string]
 
@@ -78,25 +76,11 @@ defmodule Mix.Tasks.MishkaAutomation.Skill.Import do
   end
 
   defp site!(site) do
-    Site
-    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
-    |> named(site, uuid(site))
-    |> Ash.read_one(authorize?: false)
-    |> case do
-      {:ok, %Site{id: id}} -> id
-      {:ok, nil} -> Mix.raise("No site has the host or id #{site}.")
-      {:error, error} -> Mix.raise(Exception.message(error))
+    case SiteNamed.id(site) do
+      {:ok, id} -> id
+      {:error, sentence} -> Mix.raise(sentence)
     end
   end
-
-  # Ecto.UUID.cast/1 takes any 16-byte binary as a raw id, so a host such as "example12345.com" would be one.
-  defp uuid(site) when byte_size(site) == 36, do: Ecto.UUID.cast(site)
-  defp uuid(_site), do: :error
-
-  defp named(query, _site, {:ok, id}), do: Ash.Query.filter(query, id == ^id)
-
-  defp named(query, site, :error),
-    do: Ash.Query.filter(query, host == ^site or frontend_domain == ^site)
 
   defp written!(dir, site_id, opts) do
     case write_folder(dir, site_id, opts) do

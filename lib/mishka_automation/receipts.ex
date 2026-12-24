@@ -18,16 +18,20 @@ defmodule MishkaAutomation.Receipts do
   receipt, is never kept. A receipt with no site (a master's own operation, a global record) or of
   a site that has not installed Automation is not saved.
 
-  Out of Automation a receipt goes as `public/1` says it: `show/3` answers one, from this node's
+  Out of Automation a receipt goes as `public/1` says it: `fetch/3` answers one, from this node's
   memory while the core holds it and else the saved row, and `list/3` a short list. Both read as a
   person, on one site.
 
-  In IEx, `recent/1` lists the newest saved receipts:
+  In IEx, `recent/1` lists the newest receipts, `show/1` opens one and `tail/1` follows new ones, as
+  `mix mishka_automation.receipts` does in a terminal (`MishkaAutomation.Receipts.Terminal`):
 
-      MishkaAutomation.Receipts.recent(site_id: site.id, status: :failed)
+      MishkaAutomation.Receipts.recent(site: "shop.example.com", status: :failed)
+
+  A test asserts one with `MishkaAutomation.Test.ReceiptAssertions`.
   """
 
   alias MishkaAutomation.Receipt
+  alias MishkaAutomation.Receipts.Terminal
   alias MishkaCmsCore.Agent.Receipt, as: CoreReceipt
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
 
@@ -149,8 +153,8 @@ defmodule MishkaAutomation.Receipts do
   The core's memory answers with no query, so a receipt that has just ended is found before the
   writer has saved it; else the saved row does, one query, so one of another node is found too.
   """
-  @spec show(String.t(), map() | nil, keyword()) :: {:ok, map()} | {:error, :not_found}
-  def show(id, actor, opts \\ []) do
+  @spec fetch(String.t(), map() | nil, keyword()) :: {:ok, map()} | {:error, :not_found}
+  def fetch(id, actor, opts \\ []) do
     site_id = opts[:site_id]
 
     case CoreReceipts.get(id, actor, surface: opts[:surface]) do
@@ -185,10 +189,12 @@ defmodule MishkaAutomation.Receipts do
   The newest saved receipts `actor` may read that `args` keep (`:operation`, `:status`,
   `:subject_id`, `:since` and `:limit`, 20 by default and 100 at most), each only what one picks a
   receipt by: `"id"`, `"operation"`, `"status"`, `"finished_at"`, `"subject_id"` and
-  `"stopped_at"`. `opts` as `show/3`. One query.
+  `"stopped_at"`. `opts` as `fetch/3`. One query.
   """
   @spec list(map(), map() | nil, keyword()) :: [map()]
-  def list(args, actor, opts \\ []) do
+  def list(args, actor, opts \\ []), do: args |> read(actor, opts) |> Enum.map(&line/1)
+
+  defp read(args, actor, opts) do
     action = if is_nil(opts[:site_id]), do: :master_recent, else: :recent
 
     args =
@@ -198,7 +204,7 @@ defmodule MishkaAutomation.Receipts do
     |> Ash.Query.for_read(action, args, reads(actor, opts))
     |> Ash.read()
     |> case do
-      {:ok, receipts} -> Enum.map(receipts, &line/1)
+      {:ok, receipts} -> receipts
       {:error, _refused} -> []
     end
   end
@@ -262,21 +268,83 @@ defmodule MishkaAutomation.Receipts do
   defp iso(_none), do: nil
 
   @doc """
-  The newest saved receipts, for a developer in IEx. `opts`: `:site_id` (one site; every site when
-  left out), `:actor` (read as that person, through the receipts' reading rule; without one the
-  read is the system's and sees every receipt, which is why this is for IEx only), and the filters
-  of `MishkaAutomation.Receipt`'s `:recent`: `:operation`, `:status`, `:source`, `:actor_kind`,
-  `:from`, `:to` and `:limit` (20 by default).
+  Where the saved receipt `id` of `site_id` stands, for a check that no person asked
+  (`MishkaAutomation.Receipts.Check`): `%{id:, status:, required:, stages:}`, each stage its
+  `"kind"`, `"name"` and `"status"` and nothing else, or nil. One query, read as the system.
   """
-  @spec recent(keyword()) :: [Receipt.t()]
-  def recent(opts \\ []) do
-    {site_id, opts} = Keyword.pop(opts, :site_id)
-    {actor, args} = Keyword.pop(opts, :actor)
-    action = if is_nil(site_id), do: :master_recent, else: :recent
-    read_opts = if actor, do: [actor: actor], else: [authorize?: false]
+  @spec standing(String.t(), String.t()) :: map() | nil
+  def standing(id, site_id) do
+    Receipt
+    |> Ash.Query.filter(receipt_id == ^id)
+    |> Ash.Query.select([:receipt_id, :status, :required, :stages])
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> case do
+      nil ->
+        nil
+
+      receipt ->
+        %{
+          id: receipt.receipt_id,
+          status: to_string(receipt.status),
+          required: receipt.required,
+          stages: Enum.map(receipt.stages, &Map.take(&1, ["kind", "name", "status"]))
+        }
+    end
+  end
+
+  @doc """
+  How many receipts the runs of `workflow` left in the last 30 days, by status, as `actor` may read
+  them: `%{verified: 12, failed: 1, open: 0}`, `open` the partly verified and the not verified.
+  A sandbox run leaves none. One query. It is shown beside the evidence for the next level and
+  changes no level.
+  """
+  @spec counts(map(), map() | nil) :: %{
+          verified: non_neg_integer(),
+          failed: non_neg_integer(),
+          open: non_neg_integer()
+        }
+  def counts(workflow, actor) do
+    since = DateTime.add(DateTime.utc_now(), -30, :day)
+    of = fn statuses -> Ash.Query.filter(Receipt, status in ^statuses) end
 
     Receipt
-    |> Ash.Query.for_read(action, Map.new(args), [tenant: site_id] ++ read_opts)
-    |> Ash.read!([tenant: site_id] ++ read_opts)
+    |> Ash.Query.filter(finished_at >= ^since)
+    |> Ash.Query.filter(
+      fragment(
+        "? IN (SELECT s.receipt_id FROM mishka_automation_step_runs AS s JOIN mishka_automation_runs AS r ON r.id = s.run_id WHERE r.workflow_id = ? AND s.receipt_id IS NOT NULL AND r.inserted_at >= ?)",
+        receipt_id,
+        type(^workflow.id, :uuid),
+        type(^since, :utc_datetime_usec)
+      )
+    )
+    |> Ash.aggregate(
+      [
+        {:verified, :count, query: of.([:verified])},
+        {:failed, :count, query: of.([:failed])},
+        {:open, :count, query: of.([:partial, :unverified])}
+      ],
+      actor: actor,
+      tenant: workflow.site_id
+    )
+    |> case do
+      {:ok, counts} -> Map.new(counts, fn {name, count} -> {name, count || 0} end)
+      {:error, _refused} -> %{verified: 0, failed: 0, open: 0}
+    end
   end
+
+  @doc "As `list/3`, each receipt whole (`public/1`)."
+  @spec newest(map(), map() | nil, keyword()) :: [map()]
+  def newest(args, actor, opts \\ []), do: args |> read(actor, opts) |> Enum.map(&public/1)
+
+  @doc "Prints one receipt stage by stage in IEx, see `MishkaAutomation.Receipts.Terminal`."
+  @spec show(String.t()) :: :ok
+  defdelegate show(id), to: Terminal
+
+  @doc "Prints the newest receipts in IEx, with the options of `MishkaAutomation.Receipts.Terminal`."
+  @spec recent(keyword()) :: :ok
+  defdelegate recent(opts \\ []), to: Terminal
+
+  @doc "Prints new receipts as they arrive in IEx until Enter, see `MishkaAutomation.Receipts.Terminal`."
+  @spec tail(keyword()) :: :ok
+  defdelegate tail(opts \\ []), to: Terminal
 end

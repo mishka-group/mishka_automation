@@ -12,7 +12,7 @@ an outside developer writes one (`test/support/outside_shop/`, its tests in `tes
 
 | You want to | Write a | Event | Prove it with | Built in |
 |---|---|---|---|---|
-| read an answer in a new way | check (`MishkaAutomation.Evals.Grader`) | `"automation:checks"` | `Test.CheckCase` | `knowledge.found_within` |
+| read an answer in a new way | check (`MishkaAutomation.Evals.Grader`) | `"automation:checks"` | `Test.CheckCase` | `knowledge.found_within`, `cms.receipt` |
 | test a part of your own | subject (`MishkaAutomation.Evals.Subject`) | `"automation:eval:subjects"` | `Test.Evals` | `knowledge.search` |
 | ship examples | source (`MishkaAutomation.Evals.Source`) | `"automation:eval:sources"` | `Test.Evals.assert_part/2` | `knowledge.shipped` |
 | say more of a run | report (`MishkaAutomation.Evals.Report`) | `"automation:eval:reports"` | `Test.Evals.assert_part/2` | `range`, `comparison`, `knowledge.ranks` |

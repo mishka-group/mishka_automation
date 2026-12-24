@@ -83,12 +83,18 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
     )
   end
 
-  @doc "The words of a receipt's status, as its pill says them."
-  @spec status_word(atom()) :: String.t()
+  @doc "The words of a receipt's status, an atom or its name, as its pill says them."
+  @spec status_word(atom() | String.t()) :: String.t()
   def status_word(:verified), do: gettext("Verified")
   def status_word(:partial), do: gettext("Partly verified")
   def status_word(:unverified), do: gettext("Not verified")
   def status_word(:failed), do: gettext("Failed")
+
+  def status_word(name) when is_binary(name) do
+    MishkaAutomation.Receipt.statuses()
+    |> Enum.find(:unverified, &(Atom.to_string(&1) == name))
+    |> status_word()
+  end
 
   @doc "Who made a receipt, as the Who filter says it."
   @spec who_word(atom()) :: String.t()

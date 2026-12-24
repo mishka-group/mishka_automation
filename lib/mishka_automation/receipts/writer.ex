@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Receipts.Writer do
   whichever comes first, then saves them: the receipts of each site with one
   `Ash.bulk_create/4` of `:save`, an upsert by `receipt_id`. Of several copies of one receipt in a
   batch only the one with the newest evidence is kept. A receipt with no site, or of a site that
-  has not installed Automation, is left out (`MishkaAutomation.Receipts.input/1`).
+  has not installed Automation, is left out (`MishkaAutomation.Receipts.input/1`). A batch that was
+  saved is then told as a CMS event (`MishkaAutomation.Receipts.Finished`), from a task.
 
   ## Options
 
@@ -39,6 +40,7 @@ defmodule MishkaAutomation.Receipts.Writer do
   require Logger
 
   alias MishkaAutomation.{Receipt, Receipts}
+  alias MishkaAutomation.Receipts.Finished
 
   @saved [:mishka_cms, :automation_receipts, :saved]
   @dropped [:mishka_cms, :automation_receipts, :dropped]
@@ -188,27 +190,34 @@ defmodule MishkaAutomation.Receipts.Writer do
       Enum.reduce(receipts, {%{}, 0}, fn receipt, {kept, skipped} ->
         case Receipts.input(receipt) do
           {:ok, site_id, row} ->
-            {Map.update(kept, row.receipt_id, {site_id, row}, &newer(&1, site_id, row)), skipped}
+            new = {site_id, row, Finished.origin(receipt)}
+            {Map.update(kept, row.receipt_id, new, &newer(&1, new)), skipped}
 
           :skip ->
             {kept, skipped + 1}
         end
       end)
 
-    by_site = kept |> Map.values() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    by_site =
+      kept
+      |> Map.values()
+      |> Enum.group_by(&elem(&1, 0), fn {_site_id, row, origin} -> {row, origin} end)
+
     [{:skipped, skipped} | Enum.to_list(by_site)]
   end
 
-  defp newer({_site_id, held} = kept, site_id, row) do
+  defp newer({_site_id, held, _origin} = kept, {_same_site, row, _same_origin} = new) do
     case held.evidence_at > row.evidence_at do
       true -> kept
-      false -> {site_id, row}
+      false -> new
     end
   end
 
   defp saved({:skipped, count}, result, _name), do: %{result | skipped: result.skipped + count}
 
-  defp saved({site_id, rows}, result, name) do
+  defp saved({site_id, told}, result, name) do
+    rows = Enum.map(told, &elem(&1, 0))
+
     rows
     |> Ash.bulk_create(Receipt, :save,
       tenant: site_id,
@@ -218,8 +227,13 @@ defmodule MishkaAutomation.Receipts.Writer do
       return_errors?: true,
       batch_size: 100
     )
+    |> tap(&tell(&1, told, site_id))
     |> outcome(site_id, rows, name, result)
   end
+
+  # One refused row refuses its batch, so nothing is told of it.
+  defp tell(%Ash.BulkResult{error_count: 0}, told, site_id), do: Finished.tell(told, site_id)
+  defp tell(_refused, _told, _site_id), do: :ok
 
   defp outcome(%Ash.BulkResult{error_count: failed} = bulk, site_id, rows, name, result) do
     kept = length(rows) - failed
