@@ -594,6 +594,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | nothing: it is told once a request is approved, kept narrow, taken back or undone (`answer`) | `plugin_points_test.exs` |
 | `"automation:eval:subjects"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Subject` modules, what an eval suite tests: an example in, an outcome out ([evals-plugins.md](evals-plugins.md)) | `outside_shop/evals_test.exs` |
 | `"automation:eval:sources"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Source` modules, the examples an extension ships for a suite, kept in step at the start of each run | `outside_shop/evals_test.exs` |
+| `"automation:eval:clean"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Cleaner` modules, each takes one kind of private detail out of a run before it is an example; one that fails keeps the run out, and says so | `evals/clean_test.exs` |
 | `"automation:checks"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Grader` modules, each reads an outcome and answers one verdict; `Test.CheckCase` proves a developer's own | `outside_shop/evals_test.exs` |
 | `"automation:eval:reports"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Report` modules, the numbers and sentences of a run | `outside_shop/evals_test.exs` |
 | `"automation:eval:gates"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Gate` modules, what a run means for a change that waits for it | `outside_shop/evals_test.exs` |
