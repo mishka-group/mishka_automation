@@ -84,6 +84,15 @@ defmodule MishkaAutomation.Scenarios.EvalsFromRunsTest do
     assert Enum.all?(brought, &(&1.source == FromTemplate.source()))
   end
 
+  test "a second page that brings the same examples at the same moment adds none", ctx do
+    workflow = made!(ctx)
+    suite = workflow_suite!(workflow, ctx.admin, template_examples: true)
+    before = examples(suite)
+
+    assert FromTemplate.bring(suite, workflow) == length(before)
+    assert examples(suite) == before
+  end
+
   test "a refusal is typed once: one lesson waits and one run waits, with the same reason", ctx do
     run = ran!(ctx, "Mugs", %{refused("It invents a price.") | "lesson" => true})
 
