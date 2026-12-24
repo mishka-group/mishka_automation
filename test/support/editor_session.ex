@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Test.EditorSession do
   time; a test asks for its own workflow's session by the workflow id, never for "the" open one.
   """
 
+  import ExUnit.Assertions, only: [assert_receive: 1]
+
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
 
@@ -23,5 +25,28 @@ defmodule MishkaAutomation.Test.EditorSession do
           do: session
 
     session
+  end
+
+  @doc """
+  Waits until the builder wrote what was typed for `workflow` into its draft: the page saves in a
+  process of its own, a change after the other, so the draft may lag behind the page. Call it before
+  the draft is read.
+  """
+  @spec written!(%{id: String.t()}) :: :ok
+  def written!(workflow) do
+    token = session(workflow).token
+    :ok = DocumentSession.subscribe(token)
+    await_written(token)
+  end
+
+  defp await_written(token) do
+    case DocumentSession.fetch(token) do
+      {:ok, %{dirty?: true}} ->
+        assert_receive {:builder_session, ^token, {:saved, :each_change}}
+        await_written(token)
+
+      {:ok, _written} ->
+        :ok
+    end
   end
 end

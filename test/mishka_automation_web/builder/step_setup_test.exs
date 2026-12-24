@@ -57,6 +57,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   end
 
   defp saved_step(workflow, id) do
+    :ok = written!(workflow)
+
     {:ok, saved} =
       Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
 
