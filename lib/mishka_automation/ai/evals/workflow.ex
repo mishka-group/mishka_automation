@@ -87,6 +87,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   def reason("publish"), do: gettext("Before a publish")
   def reason("baseline"), do: gettext("What runs now, to compare with")
   def reason("skill"), do: gettext("A skill's new version")
+  def reason("lesson"), do: gettext("With a proposed lesson")
   def reason("fallback"), do: gettext("On the models it falls back to")
   def reason(_other), do: nil
 
@@ -94,7 +95,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   def prepare(suite, asked) do
     asked =
       if(is_map_key(asked, "case_ids"),
-        do: Map.drop(asked, ~w(draft model skills fallbacks)),
+        do: Map.drop(asked, ~w(draft model skills lesson fallbacks)),
         else: asked
       )
 

@@ -588,10 +588,12 @@ defmodule MishkaAutomation.KnowledgeNote do
     end
 
     action :propose_lessons do
-      description "Proposes the lessons of each site whose night it is, from what people said was wrong (`MishkaAutomation.Learning.Proposals`): its schedule's own."
+      description "Proposes the lessons of each site whose night it is, from what people said was wrong (`MishkaAutomation.Learning.Proposals`), and has each tried on its workflow's examples (`MishkaAutomation.Learning.Trial`): its schedule's own."
 
       run fn _input, _context ->
-        MishkaAutomation.Learning.Proposals.nights(DateTime.utc_now())
+        now = DateTime.utc_now()
+        :ok = MishkaAutomation.Learning.Proposals.nights(now)
+        MishkaAutomation.Learning.Trial.due(now)
       end
     end
 

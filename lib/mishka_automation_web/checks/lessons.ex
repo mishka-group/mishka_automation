@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-sites`, `checks-lessons-role`,
   `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
-  `checks-lessons-retire`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
+  `checks-lessons-retire`, `checks-lessons-tried`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
   """
 
   use Phoenix.LiveComponent
@@ -34,15 +34,20 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   alias MishkaAutomation.Learning.{Effect, Lessons}
   alias MishkaAutomation.{LessonRow, Topics}
   alias MishkaAutomationWeb.Checks.Section
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.LessonRows
   alias MishkaCmsCoreWeb.Live.Admin.{UrlNames, Windows}
   alias MishkaGervaz.Toast
 
   @drawer "checks-lesson-drawer"
   @names [prefix: "ls", filters: [:tab]]
+
+  @doc "What it follows beside the page's own: the trials of what was proposed."
+  @spec topics(String.t()) :: [String.t()]
+  defdelegate topics(site_id), to: Topics, as: :eval_runs
 
   @impl true
   def mount(socket) do
@@ -88,7 +93,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   defp heard(socket, {:moved, topics}) do
     site_id = socket.assigns.context.site_id
 
-    case Section.moved?(topics, Topics.lessons(site_id)) do
+    case Section.moved?(topics, Topics.lessons(site_id) ++ topics(site_id)) do
       true -> socket |> rows_again() |> Refresh.refresh(&read/1)
       false -> socket
     end
@@ -333,6 +338,23 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             <p :if={@judged == []} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
               {gettext("Their cards are gone, or your role does not open them.")}
             </p>
+          </Components.drawer_section>
+          <Components.drawer_section
+            :if={@tab == :proposed && @lesson.tried}
+            title={gettext("Tried on the workflow's examples")}
+            testid="checks-lessons-tried"
+          >
+            <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+              {@lesson.tried.line || gettext("It is being tried now.")}
+              {LessonRows.trial_cost(@lesson.tried)}
+            </p>
+            <Components.action_button
+              :if={SidebarMenu.opens?(@context.actor, "automation.evals")}
+              class="mt-2"
+              navigate={Routes.eval_suite_path(@lesson.tried.suite_id, "runs") <> "&run=" <> @lesson.tried.run_id}
+            >
+              {gettext("Open the run")}
+            </Components.action_button>
           </Components.drawer_section>
           <Components.drawer_section
             :if={@tab == :proposed}

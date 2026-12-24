@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
 
   import MishkaAutomation.Test.Knowledge, only: [memory!: 1, share_request: 1]
 
-  alias MishkaAutomation.{KnowledgeNote, Learning, People, Wait}
+  alias MishkaAutomation.{EvalRun, KnowledgeNote, Learning, People, Wait}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -203,6 +203,30 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert %{state: :open} = share_request(next)
     assert count(view, "proposed") == "1"
     assert render(view) =~ "The list just moved."
+  end
+
+  test "a proposed lesson says it is being tried, what the trial found and what it costs", ctx do
+    engine = [tenant: ctx.site.id, authorize?: false]
+    suite = MishkaAutomation.Test.Evals.workflow_suite!(ctx.workflow, ctx.admin)
+    asked = %{"lesson" => %{"note_id" => ctx.lesson.id}}
+    given = %{suite_id: suite.id, why: "lesson", asked_for: asked, cases: 12}
+    run = EvalRun |> Ash.Changeset.for_create(:begin, given, engine) |> Ash.create!()
+    view = ctx.admin |> as() |> open()
+    assert has_element?(view, "[data-testid=lessons-tried]", "It is being tried")
+    assert has_element?(view, "[data-testid=lessons-tried]", "A trial costs a run of the suite.")
+
+    kept = %{"compared" => 12, "same" => 9, "better" => 3, "worse" => 0, "new" => 0}
+    done = %{report: %{"publish" => kept}, cost: Decimal.new("0.03"), left_out: 0}
+    run |> Ash.Changeset.for_update(:finish_apart, done, engine) |> Ash.update!()
+
+    view = ctx.admin |> as() |> open()
+    said = view |> element("[data-testid=lessons-tried]") |> render() |> unmarked()
+    assert said =~ "With it: 9 answers are as good. 3 are better."
+    assert said =~ "this one $0.03."
+
+    press(view, "lessons-open")
+    assert has_element?(view, "[data-testid=checks-lessons-tried]", "3 are better.")
+    assert has_element?(view, "[data-testid=checks-lessons-tried] a[href*='run=#{run.id}']")
   end
 
   test "dismissed with a reason it needs, it is on no tab and no run reads it", ctx do

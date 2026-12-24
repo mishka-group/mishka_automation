@@ -180,6 +180,17 @@ defmodule MishkaAutomation.Evals do
       |> Ash.Query.filter(subject == ^subject and kind == :part)
       |> asked(site_id, :asked, %{why: why, for: for})
 
+  @doc """
+  Asks `suite` one run that tries `for`, for `why` of `MishkaAutomation.Evals.Why`, with nobody asking:
+  only while nothing else is asked of it, so what a person asked keeps its turn and its reason.
+  """
+  @spec ask_trial(EvalSuite.t(), String.t(), map()) :: :ok
+  def ask_trial(suite, why, for),
+    do:
+      EvalSuite
+      |> Ash.Query.filter(id == ^suite.id and is_nil(asked_at))
+      |> asked(suite.site_id, :asked, %{why: why, for: for})
+
   defp asked(query, site_id, action, input) do
     %Ash.BulkResult{records: records} =
       Ash.bulk_update(query, action, input,

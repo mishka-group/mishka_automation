@@ -166,6 +166,20 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
     assert Enum.all?(read, &(&1.step_id == "reply" and &1.by_id == ctx.admin.id))
   end
 
+  test "a lesson a trial put in its settings comes first, twenty at most with the approved ones",
+       ctx do
+    for n <- 1..20, do: lesson!(ctx, "Rule #{n}.")
+    tried = %{"note_id" => Ash.UUIDv7.generate(), "title" => "Tried", "text" => "Tried."}
+    data = call(ctx, %{"notes" => %{"on" => true, "given" => %{"lessons" => [tried]}}})
+
+    Actor.lend(ctx.run.id, ctx.admin, fn ->
+      {:reply, new_data} = AddNotesAndLessons.call(data)
+      texts = Enum.map(given(new_data)["lessons"], & &1["text"])
+      assert ["Tried.", "Rule 20." | _older] = texts
+      assert length(texts) == 20
+    end)
+  end
+
   test "a prompt with a placeholder looks for what the run holds", ctx do
     note!(ctx.memory, title: "Refunds", text: "How long a refund takes.", actor: ctx.admin)
     index!(ctx.site)

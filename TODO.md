@@ -62,7 +62,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Checks and learning
 
-- [ ] **A proposed lesson says nothing of the workflow's examples**: it is not yet tried on them before a person sees it ([#338](https://github.com/mishka-group/mishka_automation/issues/338)). `learning/proposals.ex`
 - [ ] **Two parts of the board stand pale** (`checks/later.ex`) until built: the judge ([#333](https://github.com/mishka-group/mishka_automation/issues/333)) and prompt versions ([#339](https://github.com/mishka-group/mishka_automation/issues/339)). `hooks/checks_page.ex`
 - [ ] **A judge in "New check"**: its choice is pale, "No judge can read a step yet." Real once a judge of a step is installed ([#333](https://github.com/mishka-group/mishka_automation/issues/333)). `evals/__page/pack_check_form.ex`
 - [ ] **Where a pack runs** has one answer, inside the run. Real once a pack can run on a paired machine or a server ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`

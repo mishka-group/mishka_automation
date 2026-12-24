@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   `lessons-row` (with `data-tab`), `lessons-open`, `lessons-place` (its value), `lessons-approve`,
   `lessons-dismiss`, `lessons-reach`, `lessons-effect` (`data-verdict`), `lessons-back`,
+  `lessons-tried`,
   `lessons-loading`, `lessons-empty`, `lessons-more`.
   """
 
@@ -30,6 +31,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   end
 
   alias MishkaAutomation.Learning.{Effect, Lessons, Proposals}
+  alias MishkaAutomation.Spend.Words, as: Spend
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.Helpers
@@ -176,6 +178,14 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
     >
       <input type="hidden" name="request" value={@lesson.request_id} />
       <.words lesson={@lesson} tab={:proposed} serif />
+      <p
+        :if={@lesson.tried}
+        class="m-0 mt-1.5 text-[11.5px] font-medium leading-[1.5] text-[#3a382f]"
+        data-testid="lessons-tried"
+      >
+        {@lesson.tried.line || gettext("It is being tried on the workflow's examples now.")}
+        <span class="text-[#6f6d68]">{trial_cost(@lesson.tried)}</span>
+      </p>
       <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
         <fieldset class="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
           <legend class="float-left me-1 p-0 text-[11px] font-semibold text-[#6f6d68]">
@@ -252,6 +262,14 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
       [source, workflow || gettext("its workflow is not known")]
       |> Enum.reject(&is_nil/1)
       |> Enum.join(" · ")
+
+  @doc "What the trial of a proposed lesson costs: a run of its suite, with its price once it is known."
+  @spec trial_cost(map()) :: String.t()
+  def trial_cost(%{line: line, cost: %Decimal{} = cost}) when is_binary(line),
+    do:
+      gettext("A trial costs a run of the suite, this one {$money}.", money: Spend.cost(cost, 0))
+
+  def trial_cost(_tried), do: gettext("A trial costs a run of the suite.")
 
   attr(:lesson, :map, required: true)
 

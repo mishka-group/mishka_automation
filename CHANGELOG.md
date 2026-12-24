@@ -5,9 +5,10 @@
 - Initial version
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
-  it for the step, the workflow, the project or the site, and the next run in its reach reads it. An active
-  lesson tells how many answers were approved the first time before and since; one that stopped helping is
-  retired and can come back.
+  it for the step, the workflow, the project or the site, and the next run in its reach reads it. Before that
+  it is tried once on the workflow's examples, which costs a run of their suite, and the row says what it
+  found; a suite set to run only by hand is left alone. An active lesson tells how many answers were approved
+  the first time before and since; one that stopped helping is retired and can come back.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its
   notes turns that off.
 - Evals has "Safety" and "Agents and tools" on every site from the start, with their examples: a page that says to

@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
 
   def read(%{step: %{"settings" => %{"notes" => %{"on" => true} = notes}}} = data) do
     with {:ok, made} <- made(data),
-         lessons = if(notes["lessons"] == false, do: [], else: lessons(made.reader)),
+         lessons = if(notes["lessons"] == false, do: [], else: lessons(data, made.reader)),
          {:ok, found} <- found(notes, data, made, Enum.map(lessons, & &1["note_id"])) do
       {:ok, %{"lessons" => lessons, "notes" => found}, said(length(found), length(lessons))}
     else
@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
       when is_binary(run_id) do
     with true <- reads_lessons?(step),
          {:ok, made} <- made(data),
-         [_lesson | _more] = lessons <- lessons(made.reader) do
+         [_lesson | _more] = lessons <- lessons(data, made.reader) do
       {:ok, %{"lessons" => lessons, "notes" => []}, said(0, length(lessons))}
     else
       _nothing_to_read -> :none
@@ -168,6 +168,12 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
   defp kept_for(:project), do: gettext("a note for its project")
   defp kept_for(:workflow), do: gettext("a note for this workflow")
   defp kept_for(_run_or_step), do: gettext("a note of this run")
+
+  # A lesson a trial put in its settings comes first (`MishkaAutomation.Learning.Trial`).
+  defp lessons(%{step: step}, reader) do
+    tried = get_in(step, ["settings", "notes", "given", "lessons"]) || []
+    Enum.take(tried ++ lessons(reader), @lessons)
+  end
 
   defp lessons(%Reader{memory_ids: []}), do: []
 

@@ -1033,6 +1033,13 @@ the note, never an instruction.
   (`Learning.Judged`) in 30 days, two at least, three after a dismissal, becomes one lesson that waits.
   Its words are one sentence of the `fast_cheap` model, or the newest reason with no model, no answer
   or a reason that looks private. A held-back example of a suite teaches nothing.
+- **It is tried first** (`Learning.Trial`, the same hourly action): the suite of its workflow runs once with
+  the lesson in every step that reads lessons (`"lesson"`, `AI.Evals.Tried`), beside the answers of now,
+  and the row says what it found. **This asks the model with no person asking.** A trial costs a run of the
+  suite, and a second one when the answers of now are missing, each within the suite's cap. So it happens
+  once a lesson, for a lesson proposed in the last day, on a suite that has examples and a reader and does
+  not run by hand only, and never takes the turn of a run a person asked for. `runs_on: :hand` turns it off
+  for a workflow. A lesson kept from a card by hand has no trial.
 - **A person decides** (`Learning.Lessons`, the section `Checks.Lessons`): Approve with the place it
   reaches (the step, the workflow, the project, the site), Dismiss, Retire with a reason, Bring back, each
   with Undo. They are the lesson's share request and the note's own steps, so Knowledge and Decisions

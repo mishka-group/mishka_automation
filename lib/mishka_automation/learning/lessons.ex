@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Learning.Lessons do
 
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeShareRequest, People}
-  alias MishkaAutomation.Learning.Effect
+  alias MishkaAutomation.Learning.{Effect, Trial}
   alias MishkaAutomation.{Project, Scope, Wait, Workflow}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -76,7 +76,8 @@ defmodule MishkaAutomation.Learning.Lessons do
   @doc """
   The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, or those of
   `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
-  with the places a person may pick, where it reaches with what it changed, or why it was retired.
+  with the places a person may pick and what its trial found (`MishkaAutomation.Learning.Trial`),
+  where it reaches with what it changed, or why it was retired.
   """
   @spec rows(map(), tab(), keyword()) :: [map()]
   def rows(%{site_id: site_id} = actor, tab, opts \\ []) when is_binary(site_id) do
@@ -155,6 +156,7 @@ defmodule MishkaAutomation.Learning.Lessons do
 
   defp shaped(notes, :proposed, actor) do
     site = site_memory(notes, actor.site_id)
+    tried = notes |> Enum.map(& &1.id) |> Trial.of(actor.site_id)
 
     for %{share_requests: [request | _none]} = note <- notes do
       places = request |> Share.options(note, note.memory, site) |> Enum.map(&place(&1, note))
@@ -162,7 +164,8 @@ defmodule MishkaAutomation.Learning.Lessons do
       Map.merge(row(note), %{
         request_id: request.id,
         places: places,
-        asked: Share.value(Share.asked(request))
+        asked: Share.value(Share.asked(request)),
+        tried: tried[note.id]
       })
     end
   end
