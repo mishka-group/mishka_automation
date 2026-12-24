@@ -87,7 +87,12 @@ defmodule MishkaAutomation.CrossSiteTest do
     WorkflowDraft
   }
 
-  @all ["admin:dashboard:automation:*", "admin:dashboard:agent:receipts"]
+  # The last one is an area a theme writes, which reading an import takes.
+  @all [
+    "admin:dashboard:automation:*",
+    "admin:dashboard:agent:receipts",
+    "admin:dashboard:code"
+  ]
   @engine %{private: %{ash_oban?: true}}
 
   # A file or a bulk action a person asked for, and a capture, is read by that person only, a master

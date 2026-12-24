@@ -334,8 +334,9 @@ defmodule MishkaAutomation.ThemeTest do
       jobs = MishkaAutomation.Repo.aggregate(Oban.Job, :count)
 
       said = refusal(Theme.publish(ctx.there.id, ctx.master, id))
-      assert said =~ "Translations fr Buy now:"
-      assert said =~ "Nothing was changed."
+      # The item, the core's own reason and what became of the rest, in words an agent can use.
+      assert said =~ ~r/\ATranslations fr Buy now: .*language.* Nothing was changed\.\z/is
+      refute said =~ ~r/%\{|\[|unexpected error|Tool execution/
       assert everything(ctx.there) == before
       assert MishkaAutomation.Repo.aggregate(Oban.Job, :count) == jobs
       assert {:ok, %{state: :held}} = Theme.fetch(ctx.there.id, ctx.master, id)
