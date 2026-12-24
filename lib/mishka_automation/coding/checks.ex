@@ -75,7 +75,9 @@ defmodule MishkaAutomation.Coding.Checks do
   end
 
   @doc "The checks `task` must pass: the ones it names, or all that need no picking (`picked?`)."
-  @spec wanted(CodingTask.t()) :: [MishkaAutomation.Coding.Check.t()]
+  @spec wanted(%{:checks => [String.t()], optional(atom()) => term()}) :: [
+          MishkaAutomation.Coding.Check.t()
+        ]
   def wanted(%{checks: []}), do: Enum.reject(all(), & &1.picked?)
   def wanted(%{checks: keys}), do: Enum.filter(all(), &(&1.key in keys))
 
