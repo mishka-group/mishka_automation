@@ -285,6 +285,10 @@ defmodule MishkaAutomationWeb.Control.Trace do
       )
 
   defp wait_name(%{purpose: :needs}), do: gettext("Waited for something that was off")
+
+  defp wait_name(%{purpose: :outside, outside_for: who}),
+    do: gettext("Waits for {$who}", who: who)
+
   defp wait_name(%{purpose: :retry}), do: gettext("The pause before the next try")
   defp wait_name(_timer), do: gettext("Waits for its time")
 
@@ -292,6 +296,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp wait_note(%{state: :open, kind: :subflow}, _to), do: gettext("waiting for it to end")
   defp wait_note(%{state: :open, purpose: :budget}, _to), do: gettext("waiting for room")
   defp wait_note(%{state: :open, purpose: :needs}, _to), do: gettext("waiting until it is back")
+  defp wait_note(%{state: :open, purpose: :outside}, _to), do: gettext("waiting for the answer")
   defp wait_note(%{state: :open}, _to), do: gettext("waiting")
 
   defp wait_note(

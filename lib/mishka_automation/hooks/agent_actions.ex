@@ -588,6 +588,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :expire,
              :release,
              :release_held,
+             :outside_done,
+             :tell_outside,
              :remind,
              :count_cards
            ], @engine},

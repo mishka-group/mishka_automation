@@ -320,13 +320,14 @@ defmodule MishkaAutomation.Engine.Lines do
   gate, then each turn's card of an agent), so the line is one of its wait, not of its step run.
   For room in a budget (`:budget`) it is given the sentence that says what holds it, and a step
   held again and again says it once. For something its step cannot run without (`:needs`,
-  `MishkaAutomation.Engine.Needs`) it is given what is missing.
+  `MishkaAutomation.Engine.Needs`) it is given what is missing, and for
+  something outside the run (`:outside`, `MishkaAutomation.Engine.Outside`) whom it waits for.
   """
   @spec waiting(
           map(),
           map(),
           map(),
-          :timer | :decision | :subflow | :budget | {:needs, String.t()},
+          :timer | :decision | :subflow | :budget | {:needs | :outside, String.t()},
           map() | String.t()
         ) :: :ok
   def waiting(run, step, step_run, :decision, wait) do
@@ -370,6 +371,17 @@ defmodule MishkaAutomation.Engine.Lines do
         ),
         step: step_name(step),
         what: what
+      )
+
+    meta = Map.put(at(step_run), "until", wait.until)
+    write(run, "step_waiting", message, step_run, meta, "step_waiting:#{wait.id}")
+  end
+
+  def waiting(run, step, step_run, {:outside, who}, wait) do
+    message =
+      plain("default", gettext_noop("{$step} waits for {$who}. The run keeps its place."),
+        step: step_name(step),
+        who: who
       )
 
     meta = Map.put(at(step_run), "until", wait.until)

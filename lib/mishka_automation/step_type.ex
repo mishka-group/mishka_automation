@@ -192,6 +192,9 @@ defmodule MishkaAutomation.StepType do
       the engine writes each effect once by the step's key with the step's settle
       (`MishkaAutomation.Effect`) and delivers it once through the type's `c:deliver/2`.
     * `{:ok, %{wait: %{until: DateTime.t()}}}`: wake again at that time.
+    * `{:ok, %{wait: %{outside: %{key: text, for: text, until: DateTime.t()}}}}`: wait for an answer
+      from outside the run, such as another program's, until that time at the latest
+      (`MishkaAutomation.Engine.Outside`); `for` says to people whom it waits for.
     * `{:ok, %{wait: %{decision: map}}}`: stop until a person answers (`MishkaAutomation.Decision`
       in #11); the answer becomes the outcome. Besides `prompt`, `answered_by`, `form` and
       `expires_at` (nil: the workflow's or the site's card time), the decision may say what its
@@ -206,8 +209,8 @@ defmodule MishkaAutomation.StepType do
 
   A wait ends the piece: the engine keeps it in its own row, and the next piece calls the step
   again with `:resume` in the context: `%{}` after a timer, the
-  person's answer (`%{"answer" => …}`) after a decision, or `%{"timeout" => true}` when nobody
-  answered in time.
+  person's answer (`%{"answer" => …}`) after a decision, what came from outside, or
+  `%{"timeout" => true}` when nobody answered in time.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -458,6 +461,15 @@ defmodule MishkaAutomation.StepType do
       What the author should set up before trying a step of it in the sandbox, as sentences, shown
       with the sandbox's own warnings (`MishkaAutomation.Engine.Sandbox.Ready`). `context` holds the
       step's `:sandbox` choice (`"record"`, `"answer"` or `"run"`) and the workflow's `:site_id`.
+      """
+
+    callback :outside_closed, [key :: String.t(), site_id :: String.t()], term(),
+      optional: true,
+      doc: """
+      Nobody waits any more for the answer from outside that a step asked for under `key`
+      (`MishkaAutomation.Engine.Outside`): its run was stopped, or its branch is not needed. Called
+      once, in a job right after, and again only when it raised. Not called when the wait's own time
+      came: the step itself hears that.
       """
 
     callback :output, [], module(),

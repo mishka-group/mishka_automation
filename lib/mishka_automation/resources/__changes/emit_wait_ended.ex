@@ -17,11 +17,14 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   (`handed`, `MishkaAutomation.Decisions.Card`) hands it back beside the answer, or beside the
   timeout, with no read of the card. A card whose tools' server was removed
   (`MishkaAutomation.Wait :server_removed`) is handed as `%{"gone" => server}`. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
-  transaction. A budget wait that found room is handed as `%{"budget" => "room"}`, a wait
-  for something missing (`purpose: :needs`) as `%{"need" => "met"}`, or `"late"` when its time came. A person's card
-  then gives its run back the time it waited, when the run does not
-  count waiting (`MishkaAutomation.Run :spare_waiting`); a budget wait and one for something missing always do, so the run has
-  at least the time left that it had when the wait began (`MishkaAutomation.Run :spare_held`). Waits
+  transaction. A budget wait that found room is handed as `%{"budget" => "room"}`, a wait for
+  something missing (`purpose: :needs`) as `%{"need" => "met"}`, or `"late"` when its time came, and
+  one for something outside the run (`purpose: :outside`) as the answer it was given.
+
+  A person's card then gives its run back the time it waited, when the run does not count waiting
+  (`MishkaAutomation.Run :spare_waiting`). A budget wait, one for something missing and one for
+  something outside always do, so the run has at least the time left that it had when the wait
+  began (`MishkaAutomation.Run :spare_held`). Waits
   of one run that overlap give the time back once.
 
   ## Telemetry
@@ -109,7 +112,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   # Several branches may wait so at once, so the limit is only ever moved forward to what
   # this wait's run had left, in one statement: no read, and no branch's write undoes another's.
   defp spare(%{purpose: purpose, run_left_ms: left} = wait)
-       when purpose in [:budget, :needs] and is_integer(left) do
+       when purpose in [:budget, :needs, :outside] and is_integer(left) do
     deadline = DateTime.add(DateTime.utc_now(), left, :millisecond)
 
     MishkaAutomation.Run
@@ -130,6 +133,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
 
   defp payload(%{purpose: :retry}), do: nil
   defp payload(%{purpose: :needs, state: :expired}), do: %{"need" => "late"}
+  defp payload(%{purpose: :outside, state: :expired}), do: %{"timeout" => true}
 
   defp payload(%{purpose: :level_gate} = wait),
     do: %{"level_gate" => payload(%{wait | purpose: :step})}

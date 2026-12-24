@@ -34,7 +34,8 @@ defmodule MishkaAutomation.Engine.Piece do
       `log` the lines the step asked to write in its log (`[]` when none); `receipt_id` the receipt
       the CMS kept of the tool it called (#341), nil for none.
     * `{:wait, wait}`: the step asks to wait (`%{until: …}`, `%{decision: …}`, or `%{budget: hold}`
-      for room in a budget: its `:id`, the `:amount` its call may cost and what it `:said`).
+      for room in a budget: its `:id`, the `:amount` its call may cost and what it `:said`), or
+      `%{outside: …}` for an answer from outside the run (`MishkaAutomation.Engine.Outside`).
     * `{:wait, %{asks_again: card}}`: a person let the step run on a card, and it would now do
       something else (`MishkaAutomation.Engine.Step`): it did nothing, and `card` is what it would do.
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.

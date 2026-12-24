@@ -22,9 +22,10 @@ defmodule MishkaAutomation.Engine.Walk do
       so a repeat never runs a step twice.
     * A `MishkaAutomation.Wait` when the cursor must wait: for a timer, for a person, for the
       run a "Run another workflow" step started (`MishkaAutomation.Engine.Subflow`), for room in
-      a budget (`MishkaAutomation.Resources.Fragments.WaitBudget`), or before the next attempt of a
-      step that failed (with its backoff, doubled for each attempt). It carries the key of the piece that opened it, so a job that runs again finds it instead of
-      opening a second one; the journal's lines of one moment carry keys too
+      a budget (`MishkaAutomation.Resources.Fragments.WaitBudget`), for something outside the run
+      (`MishkaAutomation.Engine.Outside`), or before the next attempt of a step that failed (with its
+      backoff, doubled for each attempt). It carries the key of the piece that opened it, so a job
+      that runs again finds it instead of opening a second one; the journal's lines of one moment carry keys too
       (`MishkaAutomation.Engine.Lines`).
 
   ## Rules on the way
@@ -1106,6 +1107,31 @@ defmodule MishkaAutomation.Engine.Walk do
     sliced(state, piece, step_run, {step_run.checkpoint, 0}, fn _moved -> walk(state) end)
   end
 
+  # Something outside the run answers this step (`MishkaAutomation.Engine.Outside`).
+  defp answered({:wait, %{outside: %{until: %DateTime{}} = outside}}, step_run, piece, state) do
+    asked = %{
+      kind: :timer,
+      purpose: :outside,
+      until: outside.until,
+      outside_key: outside.key,
+      outside_for: outside.for,
+      outside_type: piece.step["type"],
+      run_left_ms: run_left(state.run)
+    }
+
+    settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
+      waited(state, piece, asked, fn wait ->
+        Lines.waiting(state.run, piece.step, step_run, {:outside, outside.for}, wait)
+        wait(state)
+      end)
+    end)
+  end
+
+  defp answered({:wait, %{outside: _no_end}}, step_run, piece, state) do
+    why = plain("default", gettext_noop("The step asked to wait for something with no end."), [])
+    answered({:final, why}, step_run, piece, state)
+  end
+
   # A "Run another workflow" step: the engine starts the run it asks for and the wait that names it,
   # in one transaction (`MishkaAutomation.Engine.Subflow`); a job that runs again finds the wait by
   # the piece's key and starts no second run. A run that could not start fails the step at once.
@@ -1868,12 +1894,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
   # A person's card keeps its own expiry when the run does not count time waiting for a person
   # (`MishkaAutomation.Settings.Defaults`, `runs.count_waiting`): only a branch's own limit holds it, as
-  # it holds a budget wait and one for something missing, whatever that setting says. Every other
-  # wait ends by the cursor's nearest limit.
+  # it holds a budget wait and one for something missing or outside, whatever that setting says.
+  # Every other wait ends by the cursor's nearest limit.
   defp wait_cap(%{run: %{waiting_counts: false}} = state, %{kind: :decision}),
     do: state |> Map.get(:branch) |> branch_deadline()
 
-  defp wait_cap(state, %{purpose: purpose}) when purpose in [:budget, :needs],
+  defp wait_cap(state, %{purpose: purpose}) when purpose in [:budget, :needs, :outside],
     do: state |> Map.get(:branch) |> branch_deadline()
 
   defp wait_cap(state, _attributes), do: state.owner.deadline(state)

@@ -69,6 +69,11 @@ One put away for good: it starts nothing, and its runs that have not ended are s
 with the archive's reason, their cards with them (`MishkaAutomation.Workflow.Archived`, ADR 0058).
 _Avoid_: paused, off, deleted
 
+**Outside wait**:
+The wait of a step for work done outside the run, by a coding agent or a service that calls back. It
+always has an end (`MishkaAutomation.Engine.Outside`, ADR 0062).
+_Avoid_: callback, polling, pending
+
 **Delete wait**:
 The days an archived workflow with runs waits before a site's admin may delete it for good, its
 site's "Days an archived workflow with runs waits before it can be deleted" (90 by default,
