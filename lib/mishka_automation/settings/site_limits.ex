@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Remove the evidence of agent receipts after | `automation.receipts.evidence_days` | days, 1 to 90 | the same nightly job: the summary of a receipt stays until the receipt goes |
   | Days an archived workflow with runs waits before it can be deleted | `automation.workflows.delete_after_days` | days, 0 to 730 | a site admin's Delete (`MishkaAutomation.Resources.Validations.MayDelete`); a master deletes at once |
   | Keep eval results for | `automation.evals.keep_days` | days | `MishkaAutomation.EvalResult`'s nightly purge |
-  | Keep a removed eval case for | `automation.evals.case_keep_days` | days | still to come |
+  | Evals may spend at most a month | `automation.evals.month_cap` | US dollars, 1 to 1,000 | each run that pays a model, before it asks (`MishkaAutomation.Evals.Month`) |
+  | Keep a removed eval case for | `automation.evals.case_keep_days` | days, 7 to 365 | the same nightly purge: until then Undo brings the case back (`MishkaAutomation.EvalCase :bring_back`) |
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | a hub call as it passes the door (`MishkaAutomation.Hub.Call`); a key's own limit may be lower |
   | Questions of one access key that wait | `automation.hub.waiting_per_key` | cards | a hub call that asks a person first, before its card opens |
   | Questions of one person's agents that wait | `automation.hub.waiting_per_person` | cards | the same |
@@ -106,6 +107,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @eval_shipped 365
   # Not obeyed yet (TODO.md, Settings): a removed case goes at once
   @case_days "automation.evals.case_keep_days"
+  @case_shipped 90
+  @eval_month "automation.evals.month_cap"
+  @eval_month_shipped 5
   @hub_calls "automation.hub.calls_per_minute"
   @hub_calls_shipped 120
   @hub_waiting %{
@@ -315,6 +319,24 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@eval_days, nil, site_id) do
       days when is_integer(days) and days > 0 -> days
       _unset -> @eval_shipped
+    end
+  end
+
+  @doc "How many days `site_id` keeps a removed example of an eval suite (`MishkaAutomation.EvalCase`)."
+  @spec case_days(String.t() | nil) :: pos_integer()
+  def case_days(site_id) do
+    case Settings.get(@case_days, nil, site_id) do
+      days when is_integer(days) and days > 0 -> days
+      _unset -> @case_shipped
+    end
+  end
+
+  @doc "What the evals of `site_id` may spend in a month, in US dollars (`MishkaAutomation.Evals.Month`)."
+  @spec eval_month(String.t() | nil) :: Decimal.t()
+  def eval_month(site_id) do
+    case Settings.get(@eval_month, nil, site_id) do
+      dollars when is_integer(dollars) and dollars > 0 -> Decimal.new(dollars)
+      _unset -> Decimal.new(@eval_month_shipped)
     end
   end
 
@@ -587,6 +609,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 730,
         default: shipped.workflows.delete_after_days,
         order: 77
+      },
+      %Row{
+        name: "eval_month",
+        key: @eval_month,
+        type: :integer,
+        label: gettext_noop("Evals may spend at most a month"),
+        note:
+          gettext_noop(
+            "then no suite asks a model until the next month, and a publish is not checked"
+          ),
+        unit: gettext_noop("USD"),
+        min: 1,
+        max: 1000,
+        default: @eval_month_shipped,
+        order: 79
       },
       %Row{
         name: "eval_days",

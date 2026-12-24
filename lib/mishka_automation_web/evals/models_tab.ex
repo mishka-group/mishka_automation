@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
       Sentences.before_after(run.report["publish"] || %{}),
       Sentences.bar(run.passing, of, bar),
       Sentences.unsteady(run.unsteady),
-      if(run.left_out > 0, do: Sentences.capped(run.cases, run.cases + run.left_out))
+      Sentences.ended_early(run)
     ]
     |> Enum.reject(&is_nil/1)
     |> case do

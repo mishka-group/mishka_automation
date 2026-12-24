@@ -64,7 +64,8 @@ defmodule MishkaAutomation.Evals.Runner do
   A suite with a `cap` asks a few examples at a time: only as many as the room left holds at their
   worst (`c:MishkaAutomation.Evals.Subject.worst/2`), those that did not pass last time first, then the
   newest. When not one more fits, the run ends as done with the rest counted in `left_out`, so it
-  never costs more than its cap.
+  never costs more than its cap. A run that pays a model is also held to what the site's month has left
+  (`MishkaAutomation.Evals.Month`).
 
   ## Queries
 
@@ -101,6 +102,7 @@ defmodule MishkaAutomation.Evals.Runner do
     Gates,
     Grading,
     Kept,
+    Month,
     Night,
     Shipped,
     Subject,
@@ -110,6 +112,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   alias MishkaAutomation.Helpers.Chain
 
+  alias MishkaAutomation.Settings.SiteLimits
   @tasks MishkaAutomation.Evals.Tasks
   @batch 20
   @every 2_000
@@ -375,12 +378,12 @@ defmodule MishkaAutomation.Evals.Runner do
               reader_id: prepared[:reader_id],
               version: prepared[:version],
               model: prepared[:model],
-              about: prepared[:about] || %{},
+              about: Map.merge(prepared[:about] || %{}, month),
               asked_for: ask.for,
               against_id: beside(suite, ask),
               tries: tries(suite, subject),
               bar: suite.bar,
-              cap: cap(suite, ask),
+              cap: cap,
               cases: count,
               full_run_id: ask.full_run_id
             },
@@ -396,6 +399,7 @@ defmodule MishkaAutomation.Evals.Runner do
             changes: ask.changes,
             full_run_id: ask.full_run_id,
             settings_key: settings_key(ask, subject) || suite.settings_key
+    {cap, month} = suite |> cap(ask) |> in_month(suite, subject)
           },
           action: :begun,
           authorize?: false
@@ -474,6 +478,18 @@ defmodule MishkaAutomation.Evals.Runner do
       before: before,
       repeats?:
         run.why != "case" and not is_aside(run.why) and values.repeatable and against != nil and
+  # A run that pays a model takes no more than the site's month has left (`MishkaAutomation.Evals.Month`),
+  # and says so when that is less than its own cap.
+  defp in_month(cap, suite, subject) do
+    with true <- subject != nil and function_exported?(subject, :worst, 2),
+         left = Month.left(suite.site_id),
+         true <- cap == nil or Decimal.lt?(left, cap) do
+      {left, %{month: suite.site_id |> SiteLimits.eval_month() |> Decimal.to_string(:normal)}}
+    else
+      _its_own -> {cap, %{}}
+    end
+  end
+
           against.version == run.version,
       changed: changed(run),
       started: started
@@ -1089,8 +1105,7 @@ defmodule MishkaAutomation.Evals.Runner do
         {:ended, reload(job.run)}
 
       %{done: 0} when left > 0 ->
-        sentence = said(gettext_noop("One case alone may cost more than this run may."))
-        {:ended, ended(job.run, job.suite, :fail, sentence)}
+        {:ended, ended(job.run, job.suite, :fail, none_asked(job.run))}
 
       %{done: done} ->
         {:ended, finished(job.run, job.suite, done, left)}
@@ -1133,6 +1148,9 @@ defmodule MishkaAutomation.Evals.Runner do
 
     action = if(is_aside(why), do: :finish_apart, else: :finish)
     run |> moved(action, kept) |> settled(suite)
+  defp none_asked(%{about: %{"month" => limit}}), do: Month.sentence(limit)
+  defp none_asked(_run), do: said(gettext_noop("One case alone may cost more than this run may."))
+
   end
 
   defp light(run) do

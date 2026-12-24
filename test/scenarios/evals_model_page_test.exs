@@ -154,3 +154,26 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     assert text(view, id("evals-trial-ended")) =~ "The trial of stand-in-large was stopped"
   end
 end
+  test "a month that is used is said on top of Evals, with the way to its limit", ctx do
+    refute has_element?(open(ctx.conn, Routes.evals_path()), id("evals-month-used"))
+
+    Ash.Seed.seed!(
+      MishkaAutomation.EvalRun,
+      %{
+        suite_id: ctx.suite.id,
+        site_id: ctx.site.id,
+        why: "hand",
+        state: :apart,
+        cost: Decimal.new(5)
+      },
+      tenant: ctx.site.id
+    )
+
+    view = open(ctx.conn, Routes.evals_path())
+
+    assert text(view, id("evals-month-used")) =~
+             "The $5.00 that evals may spend in a month is used"
+
+    assert has_element?(view, id("evals-month-limits") <> "[href*='section=limits']")
+  end
+

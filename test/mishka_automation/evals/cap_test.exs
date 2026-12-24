@@ -14,8 +14,8 @@ defmodule MishkaAutomation.Evals.CapTest do
 
   import MishkaAutomation.Test.Evals
 
-  alias MishkaAutomation.{EvalFullRun, Scope}
-  alias MishkaAutomation.Evals.{Night, Sentences}
+  alias MishkaAutomation.{EvalFullRun, EvalRun, Scope}
+  alias MishkaAutomation.Evals.{Month, Night, Sentences}
   alias MishkaAutomation.Test.ProbeEvals
 
   @says ["probe.says"]
@@ -116,6 +116,57 @@ defmodule MishkaAutomation.Evals.CapTest do
     assert run.why == "night"
     assert Decimal.equal?(run.cap, "0.06")
     assert %{done: 1, left_out: 1} = run
+  end
+
+  # A run of `suite` that cost `cost` at `at`.
+  defp paid!(suite, cost, at \\ DateTime.utc_now()) do
+    Ash.Seed.seed!(
+      EvalRun,
+      %{
+        suite_id: suite.id,
+        site_id: suite.site_id,
+        why: "hand",
+        state: :apart,
+        cost: Decimal.new(cost),
+        inserted_at: at
+      },
+      tenant: suite.site_id
+    )
+  end
+
+  test "a run takes no more than the month has left, and says so when that is used", ctx do
+    costs("0.04")
+    :ok = limit!(ctx, 1)
+    suite = priced!(ctx, cap: "5")
+    kase!(suite, "a")
+    kase!(suite, "b")
+
+    # What an earlier month cost is not this month's.
+    paid!(suite, "40", DateTime.add(DateTime.utc_now(), -40, :day))
+    paid!(suite, "0.94")
+    assert Decimal.equal?(Month.left(ctx.site.id), "0.06")
+
+    assert %{done: 1, left_out: 1, about: %{"month" => "1"}} = run = run!(suite)
+
+    assert run |> Sentences.ended_early() |> unmarked() ==
+             "It ran 1 of 2. The $1 that evals may spend in a month is used."
+
+    paid!(suite, "2")
+    assert Month.used_up?(ctx.site.id)
+
+    assert %{state: :failed, done: 0, failure: "The $1 that evals may spend in a month is used."} =
+             run!(suite)
+
+    free = suite!(ctx.site, "probe.search")
+    example!(free, "free", input: %{"good" => true}, expect: @says)
+    assert %{done: 1, left_out: 0} = run!(free)
+  end
+
+  defp limit!(ctx, dollars) do
+    {:ok, _kept} =
+      MishkaCmsCore.Settings.put("automation.evals.month_cap", dollars, site_id: ctx.site.id)
+
+    :ok
   end
 
   test "one example run alone is never the suite's result", ctx do

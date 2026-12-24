@@ -249,10 +249,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
     ran(run) ++ first ++ rest ++ paid(run)
   end
 
-  defp ran(%{left_out: left, cases: cases}) when is_integer(left) and left > 0,
-    do: [Sentences.capped(cases, cases + left)]
-
-  defp ran(_whole), do: []
+  defp ran(run), do: run |> Sentences.ended_early() |> List.wrap()
 
   # The luck of a model's answers, and what the run took: only for one that paid a model.
   defp paid(%{cost: %Decimal{} = cost} = run) do

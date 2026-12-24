@@ -24,8 +24,9 @@ defmodule MishkaAutomation.Evals.Overview do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, Evals, EvalSuite}
-  alias MishkaAutomation.Evals.{OnModel, Why}
+  alias MishkaAutomation.Evals.{Month, OnModel, Why}
   alias MishkaAutomation.Resources.Preparations.EvalSuiteList
+  alias MishkaAutomation.Settings.SiteLimits
 
   @worse 20
   @template MishkaAutomation.Evals.FromTemplate.source()
@@ -43,7 +44,8 @@ defmodule MishkaAutomation.Evals.Overview do
           counted: non_neg_integer(),
           worse: non_neg_integer(),
           worse_suites: non_neg_integer(),
-          broke: [map()]
+          broke: [map()],
+          month_used: Decimal.t() | nil
         }
 
   @doc "The numbers of the page for `user`."
@@ -63,9 +65,13 @@ defmodule MishkaAutomation.Evals.Overview do
       counted: counted(checked),
       worse: Enum.sum_by(worse, & &1.worse),
       worse_suites: length(worse),
-      broke: broke(worse, opts)
+      broke: broke(worse, opts),
+      month_used: month_used(user.site_id)
     }
   end
+
+  # The site's limit for a month, once its runs have used it.
+  defp month_used(site_id), do: if(Month.used_up?(site_id), do: SiteLimits.eval_month(site_id))
 
   @doc """
   How many cases pass of those checked, over the newest run of each suite `user` may read: every

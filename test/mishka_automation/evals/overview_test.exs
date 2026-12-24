@@ -197,7 +197,7 @@ defmodule MishkaAutomation.Evals.OverviewTest do
     assert length(rows) == 60
     assert numbers.counted == 2001
 
-    assert length(few) <= 12
+    assert length(few) <= 13
     assert many == few
   end
 

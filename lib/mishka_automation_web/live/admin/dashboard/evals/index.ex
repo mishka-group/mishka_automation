@@ -646,6 +646,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         </:actions>
       </Components.page_head>
 
+      <Components.banner
+        :if={@numbers && @numbers.month_used}
+        tone={:warn}
+        icon="clock"
+        testid="evals-month-used"
+      >
+        {gettext(
+          "The {$limit} that evals may spend in a month is used. No suite asks a model until the next month begins, and a publish is not checked. A higher limit is in Settings, under Limits.",
+          limit: Words.cost(@numbers.month_used)
+        )}
+        <:actions>
+          <Components.action_button
+            navigate={Routes.settings_path("limits")}
+            data-testid="evals-month-limits"
+          >
+            {gettext("Open the limits")}
+          </Components.action_button>
+        </:actions>
+      </Components.banner>
+
       <div :if={@numbers} class="flex flex-col gap-4">
         <Parts.tiles
           numbers={@numbers}

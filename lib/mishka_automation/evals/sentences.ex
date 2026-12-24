@@ -240,6 +240,24 @@ defmodule MishkaAutomation.Evals.Sentences do
       )
 
   @doc """
+  What `run` says when it ended before its last example: at its cap, or at the site's month
+  (`MishkaAutomation.Evals.Month`); nil when every one ran.
+  """
+  @spec ended_early(map()) :: String.t() | nil
+  def ended_early(%{left_out: left, cases: ran, about: %{"month" => limit}}) when left > 0,
+    do:
+      gettext("It ran {$ran} of {$of}. The ${$limit} that evals may spend in a month is used.",
+        ran: ran,
+        of: ran + left,
+        limit: limit
+      )
+
+  def ended_early(%{left_out: left, cases: ran}) when is_integer(left) and left > 0,
+    do: capped(ran, ran + left)
+
+  def ended_early(_whole), do: nil
+
+  @doc """
   What a run at its cap says: how many of its examples ran.
 
       iex> MishkaAutomation.Evals.Sentences.capped(14, 40) |> unmarked()

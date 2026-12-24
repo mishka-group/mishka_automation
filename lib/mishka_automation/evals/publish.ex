@@ -311,6 +311,13 @@ defmodule MishkaAutomation.Evals.Publish do
   defp not_checked(%{state: state}) when state in [:waits, :running],
     do: gettext("Its examples are being tried. Wait for them, or publish it without the check.")
 
+  defp not_checked(%{state: :tried, why: [_first | _rest] = why}),
+    do:
+      gettext(
+        "Its examples could not check it. {$why} Try them again, or publish it without the check.",
+        why: Enum.join(why, " ")
+      )
+
   defp not_checked(_to_try),
     do:
       gettext(

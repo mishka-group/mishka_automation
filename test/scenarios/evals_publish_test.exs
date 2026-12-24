@@ -300,6 +300,27 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
     |> Ash.read!(authorize?: false, tenant: ctx.site.id)
   end
 
+  test "a site whose month is used asks nothing, and the draft is not checked", ctx do
+    Ash.Seed.seed!(
+      EvalRun,
+      %{
+        suite_id: ctx.suite.id,
+        site_id: ctx.site.id,
+        why: "hand",
+        state: :apart,
+        cost: Decimal.new(5)
+      },
+      tenant: ctx.site.id
+    )
+
+    draft!(ctx, titles("Write freely"))
+    assert %{said: :not_checked, run: %{state: :failed, done: 0}} = try_draft!(ctx)
+
+    assert {:error, refused} = publish(ctx)
+    assert Exception.message(refused) =~ "The $5 that evals may spend in a month is used."
+    assert {:ok, _live} = publish(ctx, %{unchecked: true})
+  end
+
   test "with no model it is not checked, and goes live only when a person says so", ctx do
     draft!(ctx, titles("Write freely"))
 

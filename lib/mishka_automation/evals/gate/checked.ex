@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Evals.Gate.Checked do
   import MishkaAutomation.Evals.Why
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Evals.Publish
+  alias MishkaAutomation.Evals.{Month, Publish}
 
   @impl true
   def decide(%{why: why, report: %{"publish" => %{"compared" => compared}}} = run)
@@ -60,6 +60,11 @@ defmodule MishkaAutomation.Evals.Gate.Checked do
   defp why(_none), do: []
 
   defp capped(%{left_out: 0}), do: nil
+
+  defp capped(%{left_out: left, about: %{"month" => limit}}),
+    do:
+      plain("default", gettext_noop("{$count} did not run."), count: left) <>
+        " " <> Month.sentence(limit)
 
   defp capped(%{left_out: left}),
     do:
