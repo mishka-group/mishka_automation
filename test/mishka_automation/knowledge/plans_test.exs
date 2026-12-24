@@ -254,7 +254,7 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
             SELECT id FROM mishka_automation_knowledge_pieces
             WHERE site_id = $1 AND search @@ to_tsquery('english', $2)
             ORDER BY ts_rank_cd(search, to_tsquery('english', $2), 32) *
-              power((SELECT count(*) FILTER (WHERE search @@ to_tsquery('english', w))::float8 / greatest(1, count(*) FILTER (WHERE numnode(to_tsquery('english', w)) > 0)) FROM unnest($3::text[]) w), 2) DESC, id
+              power((SELECT count(*) FILTER (WHERE search @@ to_tsquery('english', w))::float8 / greatest(1, count(*) FILTER (WHERE numnode(to_tsquery('english', w)) > 0)) FROM unnest($3::text[]) w), 2) DESC, item_id, place
             LIMIT 3
             """,
             [site, question.tsquery, words]
