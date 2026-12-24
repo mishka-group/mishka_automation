@@ -278,6 +278,127 @@ defmodule MishkaAutomation.ThemeTest do
     end
   end
 
+  describe "what calls a component the other site lacks" do
+    setup ctx do
+      call = fn name -> ~s(<.component component_name="#{name}" site="#{ctx.here.name}" />) end
+
+      for {name, calls} <- [{"tag-list", "tag-cloud"}, {"tag-page", "tag-list"}],
+          do:
+            create_component!(
+              site_id: ctx.here.id,
+              name: name,
+              template: "<div>#{call.(calls)}</div>",
+              attrs: [],
+              slots: [],
+              helpers: []
+            )
+
+      :ok
+    end
+
+    test "is held back with it, and the card says so before a person says yes", ctx do
+      bundle = exported!(ctx)
+      assert {:ok, %{"items" => items} = said} = Theme.compare(ctx.there.id, ctx.master, bundle)
+
+      why =
+        for %{"change" => "blocked"} = item <- items, into: %{}, do: {item["name"], item["why"]}
+
+      assert said["missing_components"] == ["tag-cloud"]
+      assert why["tag-list"] =~ "It calls tag-cloud, which is not on this site"
+      assert why["tag-page"] =~ "It calls tag-list, which is not on this site"
+      assert map_size(why) == 2
+
+      {:ok, %{"import_id" => id}} =
+        Theme.bring(ctx.there.id, ctx.master, bundle, leave_blocked: true)
+
+      {:ok, brought} = Theme.fetch(ctx.there.id, ctx.master, id)
+      card = brought |> Theme.card(:publish) |> unmarked()
+      assert card =~ "Left out, and not on the site after it: 2."
+      assert card =~ "tag-list: It calls tag-cloud"
+      refute card =~ "Components, new: brand-bar, tag"
+    end
+
+    test "is not held back once the site has the component", ctx do
+      create_component!(
+        site_id: ctx.there.id,
+        name: "tag-cloud",
+        template: "<p>Tags</p>",
+        attrs: [],
+        slots: [],
+        helpers: []
+      )
+
+      assert {:ok, %{"counts" => %{"blocked" => 0}, "missing_components" => []}} =
+               Theme.compare(ctx.there.id, ctx.master, exported!(ctx))
+    end
+
+    test "is still named after more came into the same import", ctx do
+      leave = [leave_blocked: true]
+      first = exported!(ctx, nil, parts: ["components"])
+      {:ok, %{"import_id" => id}} = Theme.bring(ctx.there.id, ctx.master, first, leave)
+
+      more = exported!(ctx, nil, parts: ["stylesheets"])
+      add = [import_id: id] ++ leave
+      assert {:ok, said} = Theme.bring(ctx.there.id, ctx.master, more, add)
+      assert said["counts"]["blocked"] == 2
+
+      left = for %{"change" => "blocked", "name" => name} <- said["items"], do: name
+      assert Enum.sort(left) == ["tag-list", "tag-page"]
+
+      # Brought again with what it needs, it is left out no longer.
+      create_component!(
+        site_id: ctx.there.id,
+        name: "tag-cloud",
+        template: "<p>Tags</p>",
+        attrs: [],
+        slots: [],
+        helpers: []
+      )
+
+      add = [import_id: said["import_id"]] ++ leave
+      assert {:ok, said} = Theme.bring(ctx.there.id, ctx.master, first, add)
+      assert said["counts"]["blocked"] == 0
+    end
+  end
+
+  describe "piece by piece" do
+    defp pieces(ctx, last, most, taken) do
+      {:ok, {piece, next}} = Theme.export(ctx.here.id, ctx.master, after: last, most: most)
+      assert piece |> JSON.encode!() |> byte_size() <= most
+      if next, do: pieces(ctx, next, most, [piece | taken]), else: Enum.reverse([piece | taken])
+    end
+
+    test "nothing is missing, and no piece needs a later one", ctx do
+      assert [_first, _second, _third | _more] = pieces = pieces(ctx, "", 1_500, [])
+
+      names = fn bundle ->
+        for {part, items} <- bundle["parts"], item <- items, do: {part, item["name"]}
+      end
+
+      whole = ctx |> exported!() |> names.() |> Enum.sort()
+      assert pieces |> Enum.flat_map(names) |> Enum.sort() == whole
+
+      id =
+        Enum.reduce(pieces, nil, fn piece, id ->
+          {:ok, %{"import_id" => id}} =
+            Theme.bring(ctx.there.id, ctx.master, piece, import_id: id)
+
+          id
+        end)
+
+      assert {:ok, %{"items" => items}} = Theme.publish(ctx.there.id, ctx.master, id)
+      assert length(items) == length(whole)
+    end
+
+    test "one that no longer finds its place, or an item bigger than a piece, is said", ctx do
+      gone = Theme.export(ctx.here.id, ctx.master, after: "pages/gone", most: 1_500)
+      assert refusal(gone) =~ "it has no pages/gone. Begin again"
+
+      small = Theme.export(ctx.here.id, ctx.master, after: "", most: 200)
+      assert refusal(small) =~ "alone is"
+    end
+  end
+
   describe "a publish" do
     test "writes the whole theme, and the pages of the two sites are the same", ctx do
       said = published!(ctx, exported!(ctx))
@@ -444,7 +565,7 @@ defmodule MishkaAutomation.ThemeTest do
 
     test "a person of another site reaches neither the rows nor an import", ctx do
       stranger = create_user_with_permissions!(@areas, site_id: ctx.here.id)
-      bundle = exported!(ctx, nil, parts: ["layouts"])
+      bundle = exported!(ctx, nil, parts: ["stylesheets"])
       {:ok, %{"import_id" => id}} = Theme.bring(ctx.there.id, ctx.master, bundle)
 
       assert "This site has no such import." = refusal(Theme.publish(ctx.there.id, stranger, id))

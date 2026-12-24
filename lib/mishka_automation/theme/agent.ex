@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Theme.Agent do
 
   actions do
     action :read_export, :map do
-      description "The theme of this site as one bundle: its stylesheets, JavaScript hooks, components, layouts, error page, head code, redirects, translations and pages, every link by name. Give the answer's bundle to themes.compare and themes.import on the other site, as it is. Its left_out names what stayed and why, its media the files the other site needs in its Media under the same names. A large theme is exported part by part."
+      description "The theme of this site as one bundle: its stylesheets, JavaScript hooks, components, layouts, error page, head code, redirects, translations and pages, every link by name. Give the answer's bundle to themes.compare and themes.import on the other site, as it is. Its left_out names what stayed and why, its media the files the other site needs in its Media under the same names. A large theme is exported in pieces, with after."
 
       argument :parts, {:array, :string},
         constraints: [max_length: 50, items: [max_length: 120]],
@@ -44,6 +44,11 @@ defmodule MishkaAutomation.Theme.Agent do
         default: false,
         description:
           "True answers a theme bigger than an agent reads well, up to what one call takes: for a program that hands the bundle on without a model reading it."
+
+      argument :after, :string,
+        constraints: [allow_empty?: true, trim?: false, max_length: 1_000],
+        description:
+          "For a large theme, piece by piece: \"\" for the first piece, then each answer's next, until next is null. Give each piece to themes.import with the import_id of the one before."
 
       run {ThemeCopy, step: :export}
     end

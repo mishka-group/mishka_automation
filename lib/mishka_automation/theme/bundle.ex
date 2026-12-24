@@ -23,9 +23,9 @@ defmodule MishkaAutomation.Theme.Bundle do
   (`MishkaAutomation.Theme.Compare`) and again when it is written.
 
       config :mishka_automation, MishkaAutomation.Theme,
-        call_bytes: 921_600, # of one bundle, as JSON: the hub's door takes a call of 1 MiB
-        items: 500,          # of one import, all its bundles together
-        bytes: 4_194_304,
+        call_bytes: 921_600, # of a bundle a call carries, as JSON: the hub's door takes 1 MiB
+        items: 2_000,        # of one import, all its bundles together
+        bytes: 16_777_216,
         depth: 40
   """
 
@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Theme.Bundle do
 
   @format "mishka.theme"
   @version 1
-  @limits [call_bytes: 921_600, items: 500, bytes: 4_194_304, depth: 40]
+  @limits [call_bytes: 921_600, items: 2_000, bytes: 16_777_216, depth: 40]
   @item ~w(name fields links left_out)
 
   guardedstruct authorized_fields: true do
@@ -72,8 +72,7 @@ defmodule MishkaAutomation.Theme.Bundle do
   @doc "`bundle` as it is read here, or the sentence that says why it is not one."
   @spec read(term()) :: {:ok, map()} | {:error, String.t()}
   def read(%{} = bundle) do
-    with :ok <- one_call(bundle),
-         :ok <- small(bundle),
+    with :ok <- small(bundle),
          {:ok, built} <- built(bundle),
          :ok <- known(built),
          {:ok, parts} <- parts(built.parts),
@@ -104,14 +103,16 @@ defmodule MishkaAutomation.Theme.Bundle do
     with :ok <- small(merged), :ok <- few(merged), do: {:ok, merged}
   end
 
-  defp one_call(bundle) do
+  @doc "`:ok` when a call can carry `bundle`, or the sentence that says how to bring it."
+  @spec carried(map()) :: :ok | {:error, String.t()}
+  def carried(bundle) do
     most = limits()[:call_bytes]
 
     if bundle |> JSON.encode_to_iodata!() |> IO.iodata_length() > most,
       do:
         {:error,
          gettext(
-           "One bundle holds at most {$most} KiB. Take the theme part by part, or by names, and import each with the import_id of the one before.",
+           "A call carries at most {$most} KiB. Take the theme in pieces, themes.export with after, and import each with the import_id of the one before.",
            most: div(most, 1024)
          )},
       else: :ok

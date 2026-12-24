@@ -149,6 +149,18 @@ defmodule MishkaAutomation.Theme.Carry do
     |> Enum.uniq()
   end
 
+  @called ~r/component_name=(?:"([^"]+)"|\{\s*"([^"]+)"\s*\})/
+
+  @doc "The components the texts of `value` call by name."
+  @spec called(term()) :: [String.t()]
+  def called(value) do
+    value
+    |> all_texts()
+    |> Enum.flat_map(&Regex.scan(@called, &1, capture: :all_but_first))
+    |> Enum.map(&List.last/1)
+    |> Enum.uniq()
+  end
+
   @doc "Every text in `value`, at any depth."
   @spec all_texts(term()) :: [String.t()]
   def all_texts(%{} = map), do: map |> Map.values() |> all_texts()
