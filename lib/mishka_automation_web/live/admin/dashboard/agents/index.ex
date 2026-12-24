@@ -216,8 +216,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   def handle_info({:form_saved, :create, %PairForm{machine: machine}}, socket),
     do: {:noreply, socket |> Pairing.made(machine) |> read()}
 
-  def handle_info({:form_saved, :create, %TaskForm{task: task}}, socket),
-    do: {:noreply, socket |> NewTask.made(task) |> read()}
+  def handle_info({:form_saved, :create, %TaskForm{} = saved}, socket),
+    do: {:noreply, socket |> NewTask.made(saved) |> read()}
 
   def handle_info({:form_saved, :create, %HostForm{host: host}}, socket),
     do: {:noreply, WorkspaceCard.added(socket, host)}

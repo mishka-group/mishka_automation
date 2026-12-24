@@ -223,6 +223,25 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
     end
   end
 
+  @doc """
+  Whether the branch `name` is there and its last commit holds `tree`. A repository that can't be read is
+  an error, never a branch that is not there: GitHub answers both the same.
+  """
+  @spec pushed?(Api.client(), String.t(), String.t(), String.t()) ::
+          {:ok, boolean()} | {:error, Api.failure()}
+  def pushed?(client, key, name, tree) do
+    case branch(client, key, name) do
+      {:ok, %{tree: pushed}} ->
+        {:ok, pushed == String.downcase(tree)}
+
+      {:error, %{status: 404}} ->
+        with {:ok, _facts} <- facts(client, key), do: {:ok, false}
+
+      {:error, failure} ->
+        {:error, failure}
+    end
+  end
+
   @doc "The commit a branch or a whole hash names, and its tree; the last one of the first branch for nil."
   @spec commit(Api.client(), String.t(), String.t() | nil) ::
           {:ok, %{sha: String.t(), tree: String.t()}} | {:error, Api.failure()}

@@ -61,8 +61,9 @@ defmodule MishkaAutomation.AI.Template.AskNotes do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.{Parts, SecondBrain}
+  alias MishkaAutomation.AI.Template.SecondBrain
   alias MishkaAutomation.Builder.KnowledgeSetup
+  alias MishkaAutomation.Template.Parts
 
   @impl true
   def sample_input, do: %{"question" => gettext("How long does a refund take?")}

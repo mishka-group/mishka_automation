@@ -20,8 +20,9 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
 
   alias MishkaAutomation.Coding.{Floor, Machines, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
-  alias MishkaAutomation.CodingTask
+  alias MishkaAutomation.{CodingTask, Run}
   alias MishkaAutomation.Test.CodeShelf
+  alias MishkaAutomationWeb.Coding.TaskChoices
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -91,6 +92,23 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   defp tasks(ctx), do: Ash.read!(CodingTask, tenant: ctx.site.id, authorize?: false)
 
   describe "a new task" do
+    defp factory!(ctx, name \\ "Fixes") do
+      by = [actor: ctx.admin, tenant: ctx.site.id]
+
+      attrs = %{
+        name: name,
+        project_id: ctx.project.id,
+        answers: %{"repo" => CodeShelf.key(), "review" => "no"}
+      }
+
+      {:ok, live} =
+        "issue_to_pr"
+        |> MishkaAutomation.create_from_template!(attrs, by)
+        |> MishkaAutomation.publish_workflow(%{}, by)
+
+      live
+    end
+
     defp fill(view, values) do
       press(view, "agents-new-task")
 
@@ -167,7 +185,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
 
       view |> form(form, %{"form" => %{"from" => "plain"}}) |> render_change()
       refute has_element?(view, form <> " [name='form[repository]']")
-      refute has_element?(view, "#coding-task-window", "are not built yet")
+      refute has_element?(view, form <> " [name='form[workflow_id]']")
 
       assert send_form.(%{"from" => "plain", "title" => ""}) =~ "Say what you want back."
 
@@ -245,7 +263,85 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       none = %{"form" => Map.merge(work, %{"issue" => "3", "checks" => [""]})}
       html = view |> element("#coding-task-window form") |> render_submit(none)
       assert html =~ "at least one check"
-      assert has_element?(view, "#coding-task-window", "are not built yet")
+    end
+
+    test "starts the factory workflow that is picked, with what was chosen", ctx do
+      CodeShelf.connection!([actor: ctx.admin, tenant: ctx.site.id], %{name: "GitHub"})
+      workflow = factory!(ctx)
+      machine = paired!(ctx)
+      view = open(ctx.conn)
+
+      press(view, "agents-new-task")
+
+      _html =
+        view
+        |> form("#coding-task-window form", %{"form" => %{"issue" => "219"}})
+        |> render_submit(%{
+          "form" => %{
+            "agent" => machine.agent,
+            "machine_id" => machine.id,
+            "rounds" => "1",
+            "budget" => "0.5"
+          }
+        })
+
+      _read = render_async(view)
+      refute has_element?(view, "#coding-task-window")
+      assert tasks(ctx) == [], "its Coding agent step makes the task"
+      assert [run] = Ash.read!(Run, tenant: ctx.site.id, authorize?: false)
+      assert {run.workflow_id, run.started_by_id} == {workflow.id, ctx.admin.id}
+
+      assert run.input == %{
+               "issue" => "219",
+               "title" => nil,
+               "text" => nil,
+               "how" => %{
+                 "agent" => machine.agent,
+                 "machine_id" => machine.id,
+                 "rounds" => 1,
+                 "budget" => "0.5"
+               }
+             }
+    end
+
+    test "asks for no repository while a workflow is picked, and offers only live ones", ctx do
+      CodeShelf.connection!([actor: ctx.admin, tenant: ctx.site.id], %{name: "GitHub"})
+      live = factory!(ctx)
+      paused = factory!(ctx, "Paused fixes")
+
+      MishkaAutomation.Scope.update(paused, :pause, %{reason: "Redesign"}, ctx.admin)
+      |> then(&assert {:ok, _paused} = &1)
+
+      offered =
+        MishkaAutomation.Workflow
+        |> TaskChoices.factory(ctx.site.id)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert Enum.map(offered, & &1.id) == [live.id]
+
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      assert has_element?(view, "#coding-task-window input[value='Fixes']")
+      refute has_element?(view, "#coding-task-window [name='form[repository]']")
+
+      # Work without a repository is none of a factory workflow's.
+      plain = %{"from" => "plain", "title" => "Sort the list", "wanted" => "Sort it."}
+
+      view
+      |> form("#coding-task-window form", %{"form" => %{"from" => "plain"}})
+      |> render_change()
+
+      view |> form("#coding-task-window form", %{"form" => plain}) |> render_change()
+      refute has_element?(view, "#coding-task-window", "Which factory workflow runs it")
+
+      _html =
+        view
+        |> element("#coding-task-window form")
+        |> render_submit(%{"form" => Map.put(plain, "workflow_id", live.id)})
+
+      _read = render_async(view)
+      assert [%{repository: nil, title: "Sort the list"}] = tasks(ctx)
+      assert Ash.read!(Run, tenant: ctx.site.id, authorize?: false) == []
     end
 
     test "is not a reader's to make", ctx do

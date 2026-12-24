@@ -8,7 +8,7 @@ defmodule MishkaAutomation.AI.Template.SecondBrain do
   `MishkaAutomation.AI.Template.MeetingNotes` and `MishkaAutomation.AI.Template.AskNotes`. Each
   starts by the form of Run now, and by a webhook once one is added on its Triggers tab, whose data
   has the names of that form. What each may spend is asked as in every template with an AI step
-  (`MishkaAutomation.AI.Template.Parts`), and the two that keep a note ask how far it reaches
+  (`MishkaAutomation.Template.Parts`), and the two that keep a note ask how far it reaches
   (`reach_key/0`).
 
   A run keeps no personal note (ADR 0037), so "only me" is no answer here: Capture on the
@@ -18,7 +18,7 @@ defmodule MishkaAutomation.AI.Template.SecondBrain do
 
   defmodule Keeps do
     @moduledoc "What a template that keeps a note asks: who reads it, and what every AI template asks."
-    use GuardedStruct, fragments: [MishkaAutomation.AI.Template.Parts.Asks]
+    use GuardedStruct, fragments: [MishkaAutomation.Template.Parts.Asks]
 
     guardedstruct authorized_fields: true do
       field :reach, String.t(),

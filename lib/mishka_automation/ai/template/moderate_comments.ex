@@ -26,7 +26,7 @@ defmodule MishkaAutomation.AI.Template.ModerateComments do
     use GuardedStruct,
       fragments: [
         MishkaAutomation.Template.Asks.Approver,
-        MishkaAutomation.AI.Template.Parts.Asks
+        MishkaAutomation.Template.Parts.Asks
       ]
 
     guardedstruct authorized_fields: true do
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.AI.Template.ModerateComments do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.Template.Parts
   alias MishkaAutomation.Template.Questions
 
   @prompt """

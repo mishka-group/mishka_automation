@@ -200,7 +200,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   A template's card; the chosen one has an indigo border and reads "In setup →". A saved template
   the person may change has a "⋯" menu at its corner (`card_menu/1`), drawn beside the card's own
   button so no button holds another. Its face is `card_face/1`. One that cannot be used here
-  (`refused`: an extension it needs is not installed, or a part of it is not built) is disabled and says why in place of "Use".
+  (`refused`, an extension it needs is not installed) is disabled and says why in place of "Use".
   """
   attr(:entry, :map, required: true)
   attr(:on, :boolean, required: true)

@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     "agent.session" => "gives a task to a paired machine; tasks.claim takes it there",
     "github.pull_request" => "opens a pull request outside; no tool does",
     "github.open_work" => "reads what is open on GitHub; no tool does",
+    "github.issue" => "reads an issue on GitHub; no tool does",
     "http" => "calls a service outside; no tool does",
     "health_check" => "calls a service outside; no tool does",
     "cms.notify" => "sends; a tool only reads or clears notifications",

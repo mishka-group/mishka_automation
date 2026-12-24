@@ -7,21 +7,19 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
   "CVE watch" (#40): on its schedule it reads the advisories GitHub matched to the lock files of a
   repository (its Dependabot alerts), and gives a coding agent the task to fix the packages, unless an
   open task or pull request is about that already (`MishkaAutomation.Coding.Hosts.GitHub.OpenWork`).
+  What passes the site's checks becomes a draft pull request once a person said yes.
 
   A night with no advisory ends on a log line. The advisories reach the agent as values of its task, not
   as its words.
-
-  Its last step is a coding agent that works on a repository, which no step can do yet, so it waits
-  (`waits/0`): its card is pale and nobody can use it.
   """
 
-  alias MishkaAutomation.AI.Template.GitHub
+  alias MishkaAutomation.Template.GitHub
 
   defmodule Asks do
     @moduledoc "Its questions: the repository, how bad an advisory must be and when it looks."
     use GuardedStruct,
       fragments: [
-        MishkaAutomation.AI.Template.GitHub.Asks,
+        MishkaAutomation.Template.GitHub.Asks,
         MishkaAutomation.Template.Asks.Schedule
       ]
 
@@ -55,7 +53,8 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
       %{
         kind: :connection,
         name: "GitHub",
-        help: "To read the advisories: a token that may read Dependabot alerts and Issues",
+        help:
+          "To read the advisories and open the pull request: a token that may read Dependabot alerts, Contents and Issues, and write Pull requests",
         connection_kind: "github"
       }
     ]
@@ -63,9 +62,6 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Template.Questions
-
-  @impl true
-  def waits, do: gettext("It waits for a coding step that works on a repository.")
 
   @impl true
   def setup_keys(context) do
@@ -104,15 +100,31 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
         %{"key" => "ask", "name" => gettext("Read the advisories"), "x" => 0, "y" => 0},
         %{"key" => "look", "name" => gettext("Look for open work"), "x" => 360, "y" => 0},
         %{"key" => "fix", "name" => gettext("Fix the packages"), "x" => 720, "y" => 0},
+        %{"key" => "propose", "name" => gettext("Open the pull request"), "x" => 1080, "y" => 0},
         %{"key" => "well", "name" => gettext("All is well"), "x" => 360, "y" => 300},
-        %{"key" => "open", "name" => gettext("It is being fixed"), "x" => 720, "y" => 300}
+        %{"key" => "open", "name" => gettext("It is being fixed"), "x" => 720, "y" => 300},
+        %{"key" => "ended", "name" => gettext("Nothing to open"), "x" => 1080, "y" => 300}
       ],
-      "steps" => read_steps(answers) ++ last_steps(),
+      "steps" => read_steps(answers) ++ last_steps(answers),
       "pipes" => [
         %{"from" => "ask", "to" => "look", "on" => "true", "label" => gettext("Listed")},
         %{"from" => "ask", "to" => "well", "on" => "false", "label" => gettext("Nothing")},
         %{"from" => "look", "to" => "fix", "on" => "none", "label" => gettext("Nothing")},
-        %{"from" => "look", "to" => "open", "on" => "found", "label" => gettext("Found")}
+        %{"from" => "look", "to" => "open", "on" => "found", "label" => gettext("Found")},
+        %{"from" => "fix", "to" => "propose"},
+        %{"from" => "fix", "to" => "ended", "on" => "late", "label" => gettext("Nobody took it")},
+        %{
+          "from" => "fix",
+          "to" => "ended",
+          "on" => "failed",
+          "label" => gettext("The checks failed")
+        },
+        %{
+          "from" => "fix",
+          "to" => "ended",
+          "on" => "stopped",
+          "label" => gettext("A person stopped it")
+        }
       ]
     }
   end
@@ -182,7 +194,7 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
     |> Enum.join(",")
   end
 
-  defp last_steps do
+  defp last_steps(answers) do
     [
       %{
         "id" => "task",
@@ -190,10 +202,29 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
         "type" => "agent.session",
         "name" => gettext("Fix the packages"),
         "settings" => %{
+          "connection" => answers.connection,
+          "repository" => answers.repo,
           "task" =>
             @title <>
               ". The value advisories lists them, one a line. Update each package to a version its advisory calls fixed, with the smallest change, and run the tests.",
           "input" => [%{"name" => "advisories", "value" => "{{steps.listed.output.lines}}"}]
+        }
+      },
+      %{
+        "id" => "pull",
+        "group" => "propose",
+        "type" => "github.pull_request",
+        "name" => gettext("Open the pull request"),
+        "settings" => %{
+          "connection" => answers.connection,
+          "repository" => answers.repo,
+          "task" => "{{steps.task.output.task_id}}",
+          "branch" => "{{steps.task.output.branch}}",
+          "tree" => "{{steps.task.output.tree}}",
+          "title" => @title,
+          "body" =>
+            "{{steps.task.output.answer}}\n\n{{steps.listed.output.lines}}\n\n{{steps.task.output.evidence.text}}",
+          "draft" => true
         }
       },
       %{
@@ -215,6 +246,16 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
           "level" => "info",
           "message" =>
             gettext("Open work is about them already:") <> " {{steps.alike.output.lines}}"
+        }
+      },
+      %{
+        "id" => "say_ended",
+        "group" => "ended",
+        "type" => "flow.log",
+        "name" => gettext("Say why"),
+        "settings" => %{
+          "level" => "error",
+          "message" => gettext("No pull request was opened:") <> " {{steps.task.output.why}}"
         }
       }
     ]

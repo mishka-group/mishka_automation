@@ -12,10 +12,9 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Repository}
+  alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Connection.{Calls, Skips}
 
   @final [:not_here, :unattended, :other_host, :in_the_clear]
@@ -25,18 +24,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
   holds the `:site_id` and the `:actor`. One query, none without a site.
   """
   @spec connections(map()) :: [{String.t(), String.t()}]
-  def connections(%{site_id: site_id, actor: actor}) when is_binary(site_id) do
-    query = Ash.Query.filter(MishkaAutomation.Connection, kind == "github")
-
-    [tenant: site_id, actor: actor, query: query]
-    |> MishkaAutomation.list_sendable_connections()
-    |> case do
-      {:ok, connections} -> Enum.map(connections, &{to_string(&1.name), to_string(&1.name)})
-      {:error, _not_allowed} -> []
-    end
-  end
-
-  def connections(_no_site), do: []
+  def connections(context), do: Repositories.connections(context, ["github"])
 
   @doc "The Setup's keys of `settings`, its Connection a choice of the site's GitHub connections."
   @spec setup_keys(module(), map()) :: [keyword()]

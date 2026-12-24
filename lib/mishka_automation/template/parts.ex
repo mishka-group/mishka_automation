@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.AI.Template.Parts do
+defmodule MishkaAutomation.Template.Parts do
   @moduledoc """
   What the templates with an AI step share (#34), so each asks it the same way:
 
-    * its answers, the fragment `MishkaAutomation.AI.Template.Parts.Asks` (what it may spend a
+    * its answers, the fragment `MishkaAutomation.Template.Parts.Asks` (what it may spend a
       month and a day, and what the model keeps in mind), their keys (`budget_keys/0`,
       `voice_key/1`) and the caps they give the workflow (`budgets/1`);
     * the end of a run whose model gave nothing: `no_answer/1`, the pipes from an AI step's group

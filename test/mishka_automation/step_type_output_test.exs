@@ -79,7 +79,7 @@ defmodule MishkaAutomation.StepTypeOutputTest do
       MishkaAutomation.Test.StepTypeCase.check_output!(module, nil)
     end
 
-    assert Enum.count(MishkaAutomation.Plugins.core(:step_types), &Output.of/1) == 13
+    assert Enum.count(MishkaAutomation.Plugins.core(:step_types), &Output.of/1) == 15
   end
 
   test "the output is drawn as code, a value per line with its kind and doc" do

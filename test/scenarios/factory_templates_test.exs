@@ -12,19 +12,21 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
       nothing is;
     * "Post-deploy check" waits, checks the live site, and a failure starts the workflow that listens
       for its signal;
-    * "CVE watch" cannot be used yet and says why; what comes before its coding step is run.
+    * "CVE watch" gives an agent the open advisories, once while a task about them is open.
+
+  "Issue to pull request" has its own test, `MishkaAutomation.Coding.Scenarios.IssueToPrTest`.
   """
   # The net's stub is the node's.
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.CodeShelf, only: [silent!: 0, stand!: 1]
   import MishkaAutomation.Test.Ready
+  import MishkaAutomation.Test.StandInRunner, only: [runner!: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   require Ash.Query
 
-  alias MishkaAutomation.Hooks.CodingTemplates
-  alias MishkaAutomation.{Run, Template, Wait}
+  alias MishkaAutomation.{CodingTask, Run, Template, Wait}
   alias MishkaAutomation.Test.{CodeShelf, UrlToDraft}
   alias MishkaCmsCore.Notify.Notification
 
@@ -52,19 +54,12 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
       "html_url" => "https://github.com/octo-org/site/issues/#{number}"
     }
 
-  test "each is in the gallery, and one that may be used is made with no problem", ctx do
+  test "each is in the gallery and is made with no problem", ctx do
     read = %{site_id: ctx.site.id, actor: ctx.admin}
+    refused = Map.new(Template.list(read), &{&1.key, &1.refused})
 
-    entries =
-      for %{group: "Engineering", key: key} = entry <- Template.list(read),
-          do: {key, entry.refused}
-
-    for {key, why} <- [{"cve_watch", "coding step"}, {"post_deploy", nil}, {"dedupe", nil}] do
-      assert {^key, refused} = List.keyfind(entries, key, 0)
-      assert (refused || "") =~ (why || "") and is_nil(refused) == is_nil(why)
-    end
-
-    for module <- CodingTemplates.templates(), key = module.info().key, key != "cve_watch" do
+    for key <- ~w(issue_to_pr cve_watch post_deploy dedupe) do
+      assert {key, Map.fetch!(refused, key)} == {key, nil}
       workflow = MishkaAutomation.create_from_template!(key, %{}, opts(ctx))
       assert {key, workflow.draft_problems} == {key, []}
 
@@ -206,39 +201,20 @@ defmodule MishkaAutomation.Scenarios.FactoryTemplatesTest do
         "security_vulnerability" => %{"first_patched_version" => %{"identifier" => "1.2.3"}}
       }
 
-    # Its coding step is not there yet, so the draft is run with a line in its place.
     setup ctx do
-      {:ok, entry} = Template.fetch("cve_watch", %{site_id: ctx.site.id, actor: ctx.admin})
-      {:ok, answers} = Template.answers(entry, %{"repo" => "octo-org/site"})
-
-      steps =
-        for step <- Template.draft(entry, answers)["steps"] do
-          case step do
-            %{"type" => "agent.session", "settings" => %{"input" => [%{"value" => value}]}} ->
-              %{step | "type" => "flow.log", "settings" => %{"message" => value}}
-
-            _built ->
-              step
-          end
-        end
-
-      draft = entry |> Template.draft(answers) |> Map.put("steps", steps)
-      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
-      %{workflow: at_level!(workflow, 4)}
-    end
-
-    test "is not made while its coding step is not there", ctx do
-      assert {:error, refused} =
-               MishkaAutomation.create_from_template("cve_watch", %{}, opts(ctx))
-
-      assert Exception.message(refused) =~ "coding step"
+      _runner = runner!(ctx)
+      %{workflow: made!(ctx, "cve_watch", %{"repo" => "octo-org/site"}, 2)}
     end
 
     test "hands the open advisories of the severity asked for on, one a line", ctx do
       stand!(%{@alerts => [alert("left", "high"), alert("right", "critical")], @issues => []})
       run = run!(ctx, ctx.workflow)
 
-      assert line(run, "task") ==
+      assert run.state == :waiting
+      assert [task] = Ash.read!(CodingTask, tenant: ctx.site.id, authorize?: false)
+      assert {task.repository, task.title =~ "Update the packages"} == {"octo-org/site", true}
+
+      assert task.input["advisories"] ==
                "left in assets/package-lock.json: A made-up fault (GHSA-0000-0000-0000), fixed in 1.2.3\n" <>
                  "right in assets/package-lock.json: A made-up fault (GHSA-0000-0000-0000), fixed in 1.2.3"
 

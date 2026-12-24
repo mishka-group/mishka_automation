@@ -12,15 +12,8 @@ defmodule MishkaAutomation.Hooks.CodingTemplates do
 
   alias MishkaAutomation.Coding.Template
 
-  @templates [Template.CveWatch, Template.PostDeploy, Template.Dedupe]
-
-  @doc "The templates it adds, in the order the gallery reads them."
-  @spec templates() :: [module()]
-  def templates, do: @templates
+  @templates [Template.IssueToPr, Template.CveWatch, Template.PostDeploy, Template.Dedupe]
 
   @impl true
-  def call(%{modules: modules} = data) when is_list(modules),
-    do: {:reply, %{data | modules: modules ++ @templates}}
-
-  def call(data), do: {:reply, data}
+  def call(data), do: {:reply, Map.update(data, :modules, @templates, &(&1 ++ @templates))}
 end

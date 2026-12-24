@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   The step type `github.pull_request`: opens a pull request on GitHub for a branch that is already
   pushed, with a connection of the kind `github` (`MishkaAutomation.Coding.Hosts.GitHub.Token`).
 
-  It pushes nothing. It reads the branch from GitHub and opens the pull request only when its last
+  It pushes nothing itself. It reads the branch from GitHub and opens the pull request only when its last
   commit holds the tree the checks ran on; everything else that must hold is in
   `MishkaAutomation.Coding.Hosts.GitHub.Proposal`. An open pull request of the branch is answered
   instead of a second one, so a repeat makes nothing new.
@@ -16,6 +16,16 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   (`MishkaAutomation.Trust.Gate`), and its card shows the repository, both branches, the title and
   the body. The repository and the branch it goes into are written in the step; the pushed branch,
   the tree, the title, the body and the issue may hold `{{path}}` of the run.
+
+  With `task`, the coding task of a step Coding agent of the same run, it waits after the yes until the
+  branch is pushed (`MishkaAutomation.Coding.Opening`), for `hours` at most, and writes the pull request
+  on the task. A person who refuses stops the task.
+
+  | Outcome | When |
+  |---|---|
+  | `ok` | the pull request is open |
+  | `late` | nobody pushed what the checks ran on in time |
+  | `stopped` | a person stopped the coding task |
 
   Each call is kept on the connection's page (`MishkaAutomation.Connection.Calls`). It fails with
   one sentence, and is tried again only when GitHub asks to wait, cannot answer or cannot be
@@ -29,18 +39,22 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
     kind: :tool,
     effect: :outside,
     repeat: :keyed,
-    outcomes: ["ok"],
+    waits: true,
+    outcomes: ["ok", "late", "stopped"],
+    failures: ["late", "stopped"],
     settings: MishkaAutomation.Coding.Hosts.GitHub.PullRequest.Settings
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Coding.Hosts.GitHub.{Proposal, PullRequestSetup, Signed}
+  alias MishkaAutomation.Coding.Hosts.GitHub.{Proposal, PullRequestSetup, Repository, Signed}
+  alias MishkaAutomation.Coding.Opening
+  alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomation.Tools.Handed
 
-  @written [:branch, :tree, :title, :body, :issue]
+  @written [:branch, :tree, :title, :body, :issue, :task]
 
   defmodule Settings do
     @moduledoc "The connection, the repository, the pushed branch with the tree that was checked, and the words of the pull request."
@@ -83,6 +97,15 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
         doc: "The number or the address of the issue it closes when it is merged."
 
       field :draft, boolean(), default: true, derives: "validate(boolean)"
+
+      field :task, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        doc:
+          "The coding task whose branch it is, such as `{{steps.fix.output.task_id}}`: it then waits for the push."
+
+      field :hours, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=72])",
+        doc: "How long it waits for the push; the site's own number without it."
     end
   end
 
@@ -96,6 +119,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
       field :repository, String.t(), derives: "validate(string)", doc: "The repository."
       field :branch, String.t(), derives: "validate(string)", doc: "The branch it is for."
       field :commit, String.t(), derives: "validate(string)", doc: "The commit that was checked."
+
+      field :why, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "Why no pull request was opened."
+
       field :new, boolean(), derives: "validate(boolean)", doc: "Whether this step opened it."
       field :made, list(), derives: "validate(list)", doc: "The line a finished run lists."
     end
@@ -123,7 +151,9 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
       title: gettext("Title"),
       body: gettext("What it says"),
       issue: gettext("Issue it closes"),
-      draft: gettext("Open it as a draft")
+      draft: gettext("Open it as a draft"),
+      task: gettext("Coding task"),
+      hours: gettext("Waits for the push")
     }
 
   @impl StepType
@@ -198,9 +228,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
           {gettext("Issue it closes"), asked.issue},
           {gettext("Draft"), draft},
           {gettext("Connection"), settings.connection},
-          {gettext("Tree the checks ran on"), asked.tree}
+          {gettext("Tree the checks ran on"), asked.tree},
+          {gettext("After your yes"), asked.task != "" && gettext("the branch is pushed first")}
         ],
-        value not in [nil, ""],
+        value not in [nil, false, ""],
         do: {name, value}
   end
 
@@ -213,18 +244,72 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
     end)
   end
 
+  @impl StepType
+  @doc "Why it ended without a pull request."
+  def ended_text(outcome, %{"why" => why}) when outcome != "ok", do: why
+  def ended_text(_outcome, _output), do: nil
+
+  @impl StepType
+  @doc "Its run goes on without it, so its coding task is stopped and nobody pushes any more."
+  def outside_closed(task_id, site_id), do: Job.drop(task_id, site_id)
+
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     asked = filled(settings, Map.get(params, :input) || %{})
 
-    settings
-    |> Signed.ask(context, fn client ->
-      Proposal.open(client, settings.repository, Map.put(asked, :draft?, asked.draft))
-    end)
-    |> answered(asked)
+    case task(asked, context) do
+      {:ok, task} ->
+        settings |> Signed.ask(context, &open(&1, asked, task)) |> answered(asked, task)
+
+      {:over, why} ->
+        {:ok, %{outcome: "stopped", output: %{"why" => why}}}
+
+      {:error, why} ->
+        {:error, %{message: why, retryable: false}}
+    end
   end
 
-  defp answered({:ok, opened}, %{repository: repository, branch: branch}) do
+  defp task(%{task: ""}, _context), do: {:ok, nil}
+
+  defp task(asked, context) do
+    case Opening.task(asked, context[:run_id], context[:site_id]) do
+      {:ok, %{state: state, stopped_why: why}} when state in [:stopped, :failed] ->
+        {:over, why || gettext("Its coding task was stopped.")}
+
+      found ->
+        found
+    end
+  end
+
+  # The branch of a coding task is waited for while it is not there, or not as the checks saw it.
+  defp open(client, asked, nil), do: propose(client, asked)
+
+  defp open(client, asked, _task) do
+    with {:ok, true} <- Repository.pushed?(client, asked.repository, asked.branch, asked.tree),
+         do: propose(client, asked)
+  end
+
+  defp propose(client, asked),
+    do: Proposal.open(client, asked.repository, Map.put(asked, :draft?, asked.draft))
+
+  defp answered({:ok, false}, asked, task) do
+    case Opening.wait(task, asked.hours) do
+      {:waits, wait} ->
+        {:ok, %{wait: %{outside: wait}}}
+
+      :late ->
+        why = gettext("Nobody pushed what the checks ran on in time.")
+        :ok = Opening.failed(task, why)
+        {:ok, %{outcome: "late", output: %{"why" => why, "branch" => asked.branch}}}
+
+      {:error, why} ->
+        {:error, %{message: why, retryable: true}}
+    end
+  end
+
+  defp answered({:ok, opened}, %{repository: repository, branch: branch}, task) do
+    if task, do: Opening.opened(task, opened.url)
+
     {:ok,
      %{
        outcome: "ok",
@@ -240,7 +325,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
      }}
   end
 
-  defp answered({:error, failure}, _asked), do: {:error, failure}
+  defp answered({:error, failure}, _asked, task) do
+    if task && not failure.retryable, do: Opening.failed(task, failure.message)
+    {:error, failure}
+  end
 
   defp made(%{new?: false}, _repository), do: []
 

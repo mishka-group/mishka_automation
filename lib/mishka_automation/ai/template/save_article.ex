@@ -32,7 +32,8 @@ defmodule MishkaAutomation.AI.Template.SaveArticle do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.{Parts, SecondBrain}
+  alias MishkaAutomation.AI.Template.SecondBrain
+  alias MishkaAutomation.Template.Parts
 
   @prompt """
   Read this web page and write a note of it.

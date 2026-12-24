@@ -2,16 +2,17 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Coding.Hosts.GitHub.RepositoryPicker do
+defmodule MishkaAutomation.Coding.RepositoryPicker do
   @moduledoc """
-  The repositories a Setup form offers
-  (`MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup`), read from GitHub with the connection
-  the form holds, a page at a time: a mishka_gervaz relation loader whose field has no resource.
+  The repositories a Setup form offers, such as a Coding agent step's
+  (`MishkaAutomation.Coding.Step.SessionSetup`), read from the code host of the connection the form
+  holds (`MishkaAutomation.Coding.Host`), a page at a time: a mishka_gervaz relation loader whose
+  field has no resource.
 
   The connection is one the person may pick on the workflow's site, and "Who may use it" holds here
   as in a run of that workflow (`MishkaAutomation.Resources.Actions.Sign.allowed/3`), so nobody
-  reads the names of repositories through a connection that is not for them. Three queries at
-  most, then GitHub.
+  reads the names of repositories through a connection that is not for them. Four queries at
+  most, then the host.
 
   A list that cannot be read is one line that says why, with nothing to pick.
   """
@@ -20,7 +21,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.RepositoryPicker do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Repository, Signed}
+  require Ash.Query
+
+  alias MishkaAutomation.Coding.Repositories
+  alias MishkaAutomation.Connection
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomationWeb.FormState
 
@@ -40,11 +44,12 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.RepositoryPicker do
 
   defp read(%{defaults: defaults} = state, text, opts) do
     with name when name not in [nil, ""] <- FormState.value(state, :connection, nil),
-         {:ok, client} <- client(name, defaults),
-         {:ok, page} <- Repository.page(client, text, Keyword.get(opts, :page, 1)) do
+         {:ok, connection} <- connection(name, defaults),
+         {:ok, host} <- Repositories.host_of(connection),
+         {:ok, page} <- host.repositories(connection, text, Keyword.get(opts, :page, 1)) do
       {:ok, Enum.map(page.repositories, &{&1.key, &1.key}), page.more?}
     else
-      {:error, %{message: sentence}} -> {:ok, [line(sentence)], false}
+      {:error, sentence} -> {:ok, [line(sentence)], false}
       _none -> {:ok, [line(gettext("Pick a connection first."))], false}
     end
   end
@@ -53,23 +58,26 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.RepositoryPicker do
   @spec line(String.t()) :: {String.t(), String.t()}
   def line(sentence), do: {sentence, ""}
 
-  defp client(name, defaults) do
+  defp connection(name, defaults) do
     workflow = fn -> Sign.workflow_of(defaults.site_id, defaults.workflow_id) end
 
     with true <- offered?(name, defaults),
-         {:ok, %{connection: connection, attach: attach}} <-
-           Sign.for_memory(defaults.site_id, name),
+         %Connection{} = connection <- named(name, defaults.site_id),
          :ok <- Sign.allowed(connection, :person, workflow) do
-      {:ok, Api.client(connection, attach)}
+      {:ok, connection}
     else
-      false ->
-        {:error, Api.final(gettext("This connection is not one you may choose here."))}
-
-      {:error, _why, sentence} ->
-        {:error, Api.final(sentence)}
+      {:error, _why, sentence} -> {:error, sentence}
+      _not_offered -> {:error, gettext("This connection is not one you may choose here.")}
     end
   end
 
+  # Whole, since its host opens the secret for the one question it asks.
+  defp named(name, site_id) do
+    Connection
+    |> Ash.Query.filter(name == ^name)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
+
   defp offered?(name, defaults),
-    do: Enum.any?(Signed.connections(defaults), fn {_label, offered} -> offered == name end)
+    do: Enum.any?(Repositories.connections(defaults), fn {_label, offered} -> offered == name end)
 end

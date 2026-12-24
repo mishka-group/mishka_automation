@@ -267,6 +267,12 @@ defmodule MishkaAutomation.Coding.Tasks do
       %{state: :stopped} ->
         {:error, stopped(task)}
 
+      %{state: :done, repository: repository} when is_binary(repository) ->
+        {:error,
+         gettext(
+           "Every check passed. Do nothing more on it: do not push. If a person says yes to its pull request, tasks.list shows it as yours again, with the state opening."
+         )}
+
       %{state: state} when state in [:done, :failed] ->
         {:error, gettext("This task is over. Call tasks.list for another.")}
 

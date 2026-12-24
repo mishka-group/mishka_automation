@@ -19,7 +19,7 @@ the site ◀── a report: lines, turn, cost ── the machine
 |---|---|---|
 | **The site** | makes the task and its branch, signs the work, runs the checks, asks a person, opens the pull request | runs a command of a repository, calls a machine |
 | **The machine** | keeps its own keys, starts the agent in a box, pushes the branch | decides that a task passed |
-| **The agent** | reads, reproduces, changes, commits on its branch, hands in | pushes, opens a pull request, answers its own question |
+| **The agent** | reads, reproduces, changes, commits on its branch, hands in, runs the push command after a person's yes | pushes before that, opens a pull request, answers its own question |
 
 ## The plugins
 
@@ -46,6 +46,21 @@ only read there: it tells nobody, closes no issue but the one it is handed for, 
 The step "Open a pull request" (`github.pull_request`) does the same in a workflow. It is an outside action, so
 it asks a person below level 3. Its Repository list is read from GitHub, searched and paged.
 
+**From the yes to the pull request** (`Coding.Opening`). With the setting "Coding task"
+(`{{steps.<id>.output.task_id}}`) the step looks after the push as well:
+
+1. A person says yes on its card. The task is `opening`, and the step waits, for `hours` at most.
+2. `tasks.list` shows the task to its agent as its own, `tasks.context` gives the one command, and the agent
+   runs it with the git login of its machine. The task's page shows the command too, so a person may push. Work
+   from outside is pushed by a person only.
+3. The agent calls `tasks.submit`: the site reads the branch. The step also looks by itself, after two
+   minutes and then ever more seldom.
+4. The branch holds the tree the checks ran on: the pull request is opened, and the task ends with its address.
+   Anything else opens nothing, and the right commits may still be pushed.
+
+A person who refuses stops the task. The step ends on `late` when nobody pushed in time, and on `stopped` when a
+person stopped the task.
+
 The step "Look for open work" (`github.open_work`) compares a title with the open issues and pull requests of
 a repository, the 300 touched last, and with the site's own tasks for it that are not over
 (`Coding.Alike`: two titles that share half of their words). With the number of an issue it finds what is
@@ -62,11 +77,21 @@ the page Coding agents: a card counts the runs of the last seven days of the wor
 |---|---|---|
 | De-duplicate first (`dedupe`) | GitHub's webhook, an issue that opens | a notice of the open work it is like, or a line |
 | Post-deploy check (`post_deploy`) | the address the deploy calls | the signal `deploy.failed` and a notice, or a line |
-| CVE watch (`cve_watch`) | a schedule | the task of a coding agent, with GitHub's own Dependabot alerts |
+| CVE watch (`cve_watch`) | a schedule | a draft pull request for GitHub's own Dependabot alerts, or a line |
+| Issue to pull request (`issue_to_pr`) | "New task", or by hand | a draft pull request, or a line |
 
-CVE watch waits for a coding step that works on a repository: `c:MishkaAutomation.Template.waits/0` gives the
-sentence, its card is pale and nobody can make it. "Issue to pull request" and "Pull request babysitter" are no
-template yet, and their cards say so.
+"Issue to pull request" is the whole road: read the issue (`github.issue`), look for open work, a Coding
+agent step, a model that reads the change (it may send it back once, and can be left out), a person's yes, the
+push and the draft pull request. "CVE watch" ends the same way. "Pull request babysitter" is not written, so its
+card is pale.
+
+**"New task" starts it.** The window offers the live workflows made from "Issue to pull request" and starts a
+run of the one that is picked, with `issue`, or `title` and `text`, and `how`: the agent, the machine, the rounds
+and the budget (`Coding.Step.Choices`), which the step reads through its setting `choices`. Without a workflow it
+makes one task, and nothing follows its checks.
+
+**Whose words.** `github.issue` says with `outside` whether a stranger wrote the issue or a comment of it. The
+step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox.
 
 ## The runner
 
@@ -266,12 +291,22 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
 | `{{steps.<id>.output.answer}}` | the agent's final words |
 | `{{steps.<id>.output.output.<field>}}` | one value it was asked for, checked |
 | `{{steps.<id>.output.files}}` | the files it handed in, each with `name` and `text` |
+| `{{steps.<id>.output.branch}}` | with a repository: the branch the site named for it |
+| `{{steps.<id>.output.tree}}` | with a repository: the hash of the tree every check passed on, what "Open a pull request" asks for |
+| `{{steps.<id>.output.diff}}` | with a repository: the change as text, at most 100,000 letters, keys and passwords hidden |
+| `{{steps.<id>.output.changes}}` | with a repository: the changed files, each with `path`, `added` and `removed` |
+| `{{steps.<id>.output.evidence}}` | with a repository: `first`, whether the tests failed on the first commit and pass now, and `checks`, each with `name` and `state` |
 
 - **Outcomes**: `ok`, `late` (nobody took it within the hours, or its agent did not end it in three days),
-  `failed` (it did not fit after the last round), `stopped` (a person stopped it). A pipe may follow each,
+  `failed` (it did not fit, or a check failed, after the last round), `stopped` (a person stopped it). A pipe may follow each,
   such as from `late` to a step with a model of the site.
 - **One task for a step of a run**, whatever runs the step twice. A later round of a loop is the same task,
-  ready again with what sent it back as a message. Each item of a For each has a task of its own.
+  ready again on the same branch, with what sent it back as a message. Each item of a For each has a task of
+  its own, and so has each of two steps side by side: never two agents on one branch.
+- **With a repository** the step names the connection that reaches it and, when it wants fewer than all, its
+  checks. The step fails at once when its run may not use the connection or the site has no server runner. The
+  agent's commits go through the check place as above; the step is done when every check passed. It pushes
+  nothing: a later "Open a pull request" waits for a person's yes and for the push.
 - **The page of its run** says for each such step which machine has the task, or that any may take it, and opens
   the task (`c:StepType.outside_told/2`).
 - **In the sandbox** no agent is asked: the steps after it get a sample, or the sandbox answer its author gave.
@@ -280,7 +315,6 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
   machine with a strict sandbox, unless the author trusts any machine with it. A run that another workflow
   started is as that workflow's run was.
 - A try in the sandbox takes a sample, unless "Run it for real" is picked.
-- A step can't work on a repository yet (#40).
 
 ### An AI step your own agent does
 

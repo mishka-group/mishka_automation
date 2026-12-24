@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.StandInRunner do
+  @moduledoc """
+  The site's server runner for tests of workflows: a paired machine that takes the rounds of checks
+  the site has for it and says what each check answered. Nothing runs. The calls of its door are
+  tested in `MishkaAutomationWeb.Coding.ChecksTest`, its program in `runner/`.
+
+      runner = runner!(ctx)
+      send_in!(ctx, hand_in!(ctx.agent, id), dir)
+      check!(runner, dir)
+  """
+
+  import ExUnit.Assertions, only: [assert: 1]
+  import MishkaAutomation.Dev.Generator, only: [generate: 1, coding_machine: 1]
+
+  alias MishkaAutomation.Coding.{Checks, Machines}
+  alias MishkaAutomation.Coding.Machines.Hello
+  alias MishkaAutomation.Test.HandedIn
+
+  @doc "The server runner of the test's `:site`, paired by its `:admin`."
+  @spec runner!(map()) :: struct()
+  def runner!(ctx) do
+    asked =
+      [kind: :server, name: "Server runner", at_once: 5, project_ids: [ctx.project.id]]
+      |> Keyword.merge(actor: ctx.admin, tenant: ctx.site.id)
+      |> coding_machine()
+      |> generate()
+
+    {:ok, machine} =
+      Machines.pair_runner(ctx.site.id, "192.0.2.7", asked.__metadata__.code, hello())
+
+    machine
+  end
+
+  @doc "Sends the commits of `dir` with the command `answer` of `tasks.submit` holds, as its agent does."
+  @spec send_in!(map(), map(), Path.t()) :: struct()
+  def send_in!(ctx, %{result: "send", command: command}, dir) do
+    assert [_all, token] = Regex.run(~r{/submits/([^/']+)'\z}, command)
+    assert {:ok, submit} = Checks.arrive(ctx.site.id, token, HandedIn.patch!(dir))
+    submit
+  end
+
+  @doc """
+  Takes the rounds that wait and answers the first, of the commits of `dir`: every check passed but
+  those `states` names, `%{"test" => "failed"}`. The tests fail on the first commit, as they should.
+  Answers the work it was given.
+  """
+  @spec check!(struct(), Path.t(), map()) :: map()
+  def check!(runner, dir, states \\ %{}) do
+    %{work: [%{body: body} | _more]} = Checks.Runner.todo(runner, hello())
+    %{"checks" => checks, "first" => first} = work = JSON.decode!(body)
+    first = if first, do: [answer(first, "first", "failed")], else: []
+    heads = for %{"key" => key} <- checks, do: answer(key, "head", Map.get(states, key, "passed"))
+    count = dir |> HandedIn.git!(["rev-list", "--count", HandedIn.base(dir) <> "..HEAD"])
+
+    {:ok, told} =
+      work
+      |> Map.take(~w(task attempt round))
+      |> Map.merge(%{
+        "tree" => HandedIn.tree(dir),
+        "commits" => count |> String.trim() |> String.to_integer(),
+        "checks" => first ++ heads,
+        "ended" => "done"
+      })
+      |> Checks.Told.builder()
+
+    [] = Checks.Runner.checked(runner, told)
+    work
+  end
+
+  defp answer(key, at, state),
+    do: %{"key" => key, "at" => at, "state" => state, "lines" => ["#{key}: #{state}"]}
+
+  defp hello do
+    {:ok, hello} = Hello.builder(%{"version" => "0.1.0", "boxes" => ["container"]})
+    hello
+  end
+end

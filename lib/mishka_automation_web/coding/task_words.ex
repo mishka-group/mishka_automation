@@ -150,8 +150,17 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
       :wait
       iex> TaskWords.steps(%{state: :done, stage: :pull_request}) |> Enum.uniq()
       [:done]
+
+  A task ends with its checks when no pull request was opened for it:
+
+      iex> alias MishkaAutomationWeb.Coding.TaskWords
+      iex> TaskWords.steps(%{state: :done, stage: :review})
+      [:done, :done, :done, :done, :todo, :todo]
   """
   @spec steps(map()) :: [step()]
+  def steps(%{state: :done, stage: :review}),
+    do: Enum.map(Stage.all(), &if(&1 in [:review, :pull_request], do: :todo, else: :done))
+
   def steps(%{state: :done}), do: Enum.map(Stage.all(), fn _stage -> :done end)
 
   def steps(%{state: state, stage: stage}) do

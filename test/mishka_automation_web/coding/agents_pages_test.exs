@@ -89,8 +89,6 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
       end
 
       for {key, why} <- [
-            {"cve_watch", "It waits for a coding step"},
-            {"issue_to_pr", "Not here yet."},
             {"pr_babysitter", "Not here yet."}
           ] do
         assert has_element?(view, "div#{card.(key)} [data-testid=agents-factory-why]", why)

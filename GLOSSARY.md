@@ -365,7 +365,7 @@ What a runner puts one piece of work in: a container, gVisor or a microVM
 (`MishkaAutomation.Coding.Box`).
 
 **Task** (of a coding agent):
-One piece of coding work in one repository, on a branch of its own.
+One piece of coding work: in one repository, on a branch it keeps for good, or with no repository.
 _Avoid_: job (that is a queue's), run (that is a workflow's), decision
 
 **Round** (of checks):

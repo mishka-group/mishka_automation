@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
   @moduledoc """
   The Setup of an Open a pull request step (`MishkaAutomation.Coding.Hosts.GitHub.PullRequest`):
   the site's GitHub connections by name, then the repositories the chosen one reaches, searched and
-  a page at a time (`MishkaAutomation.Coding.Hosts.GitHub.RepositoryPicker`, read off the page's
-  process by `MishkaAutomation.Coding.Hosts.GitHub.PickerHandler`), then the branch, the tree and
+  a page at a time (`MishkaAutomation.Coding.RepositoryPicker`, read off the page's
+  process by `MishkaAutomation.Coding.RepositoryPickerHandler`), then the branch, the tree and
   the words of the pull request. Saved as it is typed (`MishkaAutomation.Builder.Typed`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -17,16 +17,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
   alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
 
-  alias MishkaAutomation.Coding.Hosts.GitHub.{
-    PickerHandler,
-    PullRequestSetup,
-    RepositoryPicker,
-    Signed
-  }
-
+  alias MishkaAutomation.Coding.Hosts.GitHub.{PullRequestSetup, Signed}
+  alias MishkaAutomation.Coding.{Repositories, RepositoryPicker, RepositoryPickerHandler}
   alias MishkaAutomation.Shapes
 
-  @texts ~w(connection repository branch tree base title body issue)
+  @texts ~w(connection repository branch tree base title body issue task)
 
   mishka_gervaz do
     form do
@@ -82,7 +77,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Pushed branch") end
-            placeholder "{{steps.task.branch}}"
+            placeholder "{{steps.task.output.branch}}"
           end
         end
 
@@ -92,7 +87,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tree the checks ran on") end
-            placeholder "{{steps.task.tree}}"
+            placeholder "{{steps.task.output.tree}}"
 
             description fn ->
               dgettext(
@@ -166,6 +161,35 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
             label fn -> dgettext("mishka_gervaz", "Open it as a draft") end
           end
         end
+
+        field :task, :text do
+          live_errors true
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Coding task") end
+            placeholder "{{steps.task.output.task_id}}"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "With it, the step waits after the yes until the machine that did the work, or a person, pushed the branch."
+              )
+            end
+          end
+        end
+
+        field :hours, :number do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          min 1
+          max 72
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Waits for the push, in hours") end
+            placeholder fn -> dgettext("mishka_gervaz", "As the site says") end
+          end
+        end
       end
 
       hooks do
@@ -177,7 +201,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
       end
 
       events do
-        relation PickerHandler
+        relation RepositoryPickerHandler
       end
 
       presentation do
@@ -206,6 +230,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
     attribute :body, :string, public?: true
     attribute :issue, :string, public?: true
     attribute :draft, :boolean, public?: true, default: true
+    attribute :task, :string, public?: true
+    attribute :hours, :integer, public?: true, constraints: [min: 1, max: 72]
   end
 
   @doc """
@@ -214,22 +240,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
   when it is none of them, so the box shows what is saved.
   """
   @spec connections(map()) :: [{String.t(), String.t()}]
-  def connections(%{defaults: %{site_id: _site_id, actor: _actor} = defaults}) do
-    offered = Signed.connections(defaults)
-
-    case Map.get(defaults, :connection) do
-      name when is_binary(name) and name != "" ->
-        Enum.uniq_by(offered ++ [{not_offered(name), name}], &elem(&1, 1))
-
-      _none ->
-        offered
-    end
-  end
-
-  def connections(_state), do: []
-
-  defp not_offered(name),
-    do: dgettext("mishka_gervaz", "{$name} (not one you may choose here)", name: name)
+  def connections(state), do: Repositories.offered(state, &Signed.connections/1)
 
   @impl SetupForm
   def values(settings) do
@@ -237,25 +248,24 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
     @texts
     |> Map.new(&{String.to_existing_atom(&1), settings[&1]})
-    |> Map.put(:draft, settings["draft"] != false)
+    |> Map.merge(%{draft: settings["draft"] != false, hours: settings["hours"]})
   end
 
   @impl SetupForm
   @doc "One op a setting the browser sent, so what it did not send stays."
   def ops(step_id, values, _defaults) do
-    texts =
-      for name <- @texts,
-          is_map_key(values, name),
-          do: SetupForm.put(step_id, name, text(values[name]))
-
-    case values do
-      %{"draft" => draft} ->
-        texts ++ [SetupForm.put(step_id, "draft", draft in [true, "true", "on"])]
-
-      _unsent ->
-        texts
-    end
+    for name <- @texts ++ ["draft", "hours"],
+        is_map_key(values, name),
+        {:ok, kept} <- [setting(name, values[name])],
+        do: SetupForm.put(step_id, name, kept)
   end
+
+  defp setting("draft", value), do: {:ok, value in [true, "true", "on"]}
+
+  # What is not a number yet is left as it was saved; the field says so.
+  defp setting("hours", value), do: SetupForm.number(value)
+
+  defp setting(_text, value), do: {:ok, text(value)}
 
   defp text(value) when is_binary(value) do
     case String.trim(value) do
@@ -270,5 +280,5 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
   def picks, do: [:repository]
 
   @impl SetupForm
-  def value_keys, do: ~w(branch tree title body issue)
+  def value_keys, do: ~w(branch tree title body issue task)
 end

@@ -36,7 +36,8 @@ defmodule MishkaAutomation.CodingTask do
   ## What goes in and comes out
 
   A task may have no repository: something to write, to look up or to turn into a file. It has no branch
-  and nothing to check, so it is done when its agent hands it in. Any task may carry `input`, the named
+  and nothing to check, so it is done when its agent hands it in. The task of a workflow's step that has a
+  repository is done when its checks passed: the steps after it go on. Any task may carry `input`, the named
   values it works with, and `output_shape`, a `MishkaAutomation.Schema` its answer must fit. What an
   agent hands in is always `MishkaAutomation.Coding.HandIn`: its `answer`, its `output` and, with no
   repository, its `files` (`MishkaAutomation.CodingFile`).
@@ -99,7 +100,9 @@ defmodule MishkaAutomation.CodingTask do
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
   @checks_own [:start_from, :warn, :check, :judge]
   @steps_own [:for_step, :next_round, :drop, :given, :tell_step]
-  @system @agents_own ++ @checks_own ++ @steps_own ++ [:quiet, :trim, :trimmed, :engine_read]
+  @openings_own [:open, :opened, :not_opened, :refuse]
+  @system @agents_own ++
+            @checks_own ++ @steps_own ++ @openings_own ++ [:quiet, :trim, :trimmed, :engine_read]
 
   postgres do
     table "mishka_automation_coding_tasks"
@@ -245,12 +248,12 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     update :free do
-      description "Takes a task from the machine that has it: it is ready for any other, on the same branch."
+      description "Takes a task from the machine that has it: it is ready for any other, on the same branch. Not one whose pull request is opened: its work is done."
       primary? true
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change filter(expr(state in ^@held))
+      change filter(expr(state in ^@held and state != :opening))
       change set_attribute(:given_back_why, nil)
       change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :freed}
@@ -321,11 +324,18 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     update :check_again do
-      description "\"Run the checks again\": the commits that were handed in last are checked once more."
+      description "\"Run the checks again\": the commits that were handed in last are checked once more. Not of a workflow's step that is over: its run went on."
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change filter(expr(state in ^[:checking, :waiting, :opening, :done, :failed]))
+
+      change filter(
+               expr(
+                 state in ^[:checking, :waiting, :opening] or
+                   (kind == :factory and state in ^[:done, :failed])
+               )
+             )
+
       change {Log, tag: :server, say: :check_again}
       change MishkaAutomation.Coding.Checks.Reopen
     end
@@ -360,15 +370,18 @@ defmodule MishkaAutomation.CodingTask do
     update :judge do
       description "The checks are over (`MishkaAutomation.Coding.Checks.Outcome`): it goes on, back to its agent, or to a person."
       require_atomic? false
-      accept [:state, :stage, :fix_round]
+      accept [:state, :stage, :fix_round, :stopped_why]
       argument :text, :string, allow_nil?: false
       change filter(expr(state == :checking))
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
 
       change set_attribute(:ended_at, &DateTime.utc_now/0),
-        where: [attribute_equals(:state, :failed)]
+        where: [attribute_in(:state, @ended)]
 
       change {Log, tag: :server, say: :text}
+
+      change run_oban_trigger(:tell_step),
+        where: [attribute_equals(:kind, :step), attribute_in(:state, @ended)]
     end
 
     update :claim do
@@ -436,11 +449,12 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:kind, :step)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
       validate Shape
+      validate ForMachine
       change Branch
     end
 
     update :next_round do
-      description "Its step is run once more, in a later round of a loop: the same task is ready again, with what is wanted now."
+      description "Its step is run once more, in a later round of a loop: the same task is ready again on the same branch, with what is wanted now."
       require_atomic? false
       accept [:title, :body, :input, :output_shape, :agent, :rounds, :visit]
       argument :hint, :string, constraints: [max_length: 2000]
@@ -476,6 +490,55 @@ defmodule MishkaAutomation.CodingTask do
       accept []
       change filter(expr(is_nil(given_at)))
       change MishkaAutomation.Coding.Step.Tell
+    end
+
+    update :open do
+      description "A person said yes to its pull request (`MishkaAutomation.Coding.Opening`): it waits for its branch to be pushed."
+      require_atomic? false
+      accept []
+      change filter(expr(state == :done and kind == :step and not is_nil(repository)))
+      change set_attribute(:state, :opening)
+      change set_attribute(:stage, :pull_request)
+      change set_attribute(:asked_at, &DateTime.utc_now/0)
+      change set_attribute(:ended_at, nil)
+      change set_attribute(:given_at, nil)
+      change {Log, tag: :server, say: :open}
+    end
+
+    update :opened do
+      description "Its pull request is open, and it is over."
+      require_atomic? false
+      accept [:pull_request]
+      change filter(expr(state in [:done, :opening]))
+      change set_attribute(:state, :done)
+      change set_attribute(:stage, :pull_request)
+      change set_attribute(:ended_at, &DateTime.utc_now/0)
+      change set_attribute(:given_at, &DateTime.utc_now/0)
+      change {Log, tag: :done, say: :opened}
+    end
+
+    update :not_opened do
+      description "Its pull request could not be opened, and it is over."
+      require_atomic? false
+      accept [:stopped_why]
+      change filter(expr(state in [:done, :opening]))
+      change set_attribute(:state, :failed)
+      change set_attribute(:stage, :pull_request)
+      change set_attribute(:ended_at, &DateTime.utc_now/0)
+      change set_attribute(:given_at, &DateTime.utc_now/0)
+      change {Log, tag: :server, say: :not_opened}
+    end
+
+    update :refuse do
+      description "A person refused its pull request: it is stopped, and nothing of it is pushed."
+      require_atomic? false
+      accept []
+      argument :why, :string, allow_nil?: false
+      change filter(expr(state in [:done, :opening] and is_nil(pull_request)))
+      change set_attribute(:stopped_why, arg(:why))
+      change {LetGo, to: :stopped}
+      change set_attribute(:given_at, &DateTime.utc_now/0)
+      change {Log, tag: :stopped, say: :refused}
     end
 
     update :hear do

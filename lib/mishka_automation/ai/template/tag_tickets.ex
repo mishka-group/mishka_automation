@@ -24,7 +24,7 @@ defmodule MishkaAutomation.AI.Template.TagTickets do
     @moduledoc "Its questions: the topics, the help desk's call and what it may spend."
     use GuardedStruct,
       fragments: [
-        MishkaAutomation.AI.Template.Parts.Asks,
+        MishkaAutomation.Template.Parts.Asks,
         MishkaAutomation.Template.Asks.Approver
       ]
 
@@ -75,7 +75,7 @@ defmodule MishkaAutomation.AI.Template.TagTickets do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.Template.Parts
   alias MishkaAutomation.Template.Questions
   alias MishkaAutomation.Workflow.Trigger.Webhook
 

@@ -5,12 +5,10 @@
 defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @moduledoc """
   The Setup of a Coding agent step (`MishkaAutomation.Coding.Step.Session`): the agent, the task, the
-  values it works with, the fields of its answer, the fix rounds and the hours it waits. Saved as it is
-  typed (`MishkaAutomation.Builder.Typed`).
-
-  Its repository can't be picked yet, and says so.
+  values it works with, the fields of its answer, the fix rounds and the hours it waits; and for work on
+  code the connection, the repositories it reaches (`MishkaAutomation.Coding.RepositoryPicker`) and the
+  checks. Saved as it is typed (`MishkaAutomation.Builder.Typed`).
   """
-  # TODO: let a person pick a repository once a step can work on one (#40)
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -20,11 +18,14 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   import MishkaAutomation.Coding.WorkRows, only: [answer_rows: 0, value_rows: 1]
 
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
+  alias MishkaAutomation.Coding.{Checks, Repositories, RepositoryPicker, RepositoryPickerHandler}
   alias MishkaAutomation.Coding.Step.SessionSetup
   alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomationWeb.FormState
 
   @numbers ~w(rounds hours)
+  @texts ~w(agent task title connection repository outside choices)
 
   mishka_gervaz do
     form do
@@ -59,18 +60,58 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           end
         end
 
-        field :repository, :select do
-          readonly true
-          options []
+        field :connection, :select do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          options &Repositories.offered/1
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Repository") end
-            placeholder fn -> dgettext("mishka_gervaz", "No repository") end
+            label fn -> dgettext("mishka_gervaz", "Where the code is") end
+            placeholder fn -> dgettext("mishka_gervaz", "It works on no code") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "A step can't work on a repository yet. It hands in words, values and files."
+                "The site's connections to a code host, such as GitHub. Add one in Settings, Connections. Without one it hands in words, values and files."
+              )
+            end
+          end
+        end
+
+        field :repository, :relation do
+          mode :search
+          readonly &AskSetup.looking?/1
+          visible &SessionSetup.code?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Repository") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the repositories by name") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It works on a branch of its own. Nothing is pushed: the next steps get the branch, the change and what the checks said."
+              )
+            end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "None by that name. Write the whole owner/name.")
+            end
+          end
+        end
+
+        field :checks, :multi_select do
+          readonly &AskSetup.looking?/1
+          options &SessionSetup.checks/1
+          visible &SessionSetup.code?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Checks it must pass") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The site's server runner runs them on what the agent hands in. None ticked: every check."
               )
             end
           end
@@ -84,6 +125,15 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
             label fn -> dgettext("mishka_gervaz", "Task") end
             rows 5
             placeholder fn -> dgettext("mishka_gervaz", "Say what you want back.") end
+          end
+        end
+
+        field :title, :text do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Name of the task") end
+            placeholder fn -> dgettext("mishka_gervaz", "The first line of the task") end
           end
         end
 
@@ -174,6 +224,38 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           end
         end
 
+        field :outside, :text do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Its words come from outside") end
+            placeholder "{{steps.issue.output.outside}}"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A yes or no of a step before. On a yes the task waits for a machine with a strict sandbox."
+              )
+            end
+          end
+        end
+
+        field :choices, :text do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What the start chose") end
+            placeholder "{{input.how}}"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Lets \"New task\" on the page Coding agents pick the agent, the machine, the rounds and the budget."
+              )
+            end
+          end
+        end
+
         field :trusted, :toggle do
           readonly &AskSetup.looking?/1
 
@@ -194,6 +276,14 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
         on_validate &SessionSetup.changed/2
       end
 
+      data_loader do
+        relation RepositoryPicker
+      end
+
+      events do
+        relation RepositoryPickerHandler
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -212,8 +302,13 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   attributes do
     uuid_primary_key :id
     attribute :agent, :string, public?: true
+    attribute :connection, :string, public?: true
     attribute :repository, :string, public?: true
+    attribute :checks, {:array, :string}, public?: true, default: []
     attribute :task, :string, public?: true, constraints: [max_length: 50_000]
+    attribute :title, :string, public?: true, constraints: [max_length: 500]
+    attribute :outside, :string, public?: true, constraints: [max_length: 300]
+    attribute :choices, :string, public?: true, constraints: [max_length: 300]
     attribute :input, {:array, :map}, public?: true, default: []
     attribute :fields, {:array, :map}, public?: true, default: []
     attribute :rounds, :integer, public?: true, constraints: [min: 0, max: 5]
@@ -236,13 +331,36 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
     end
   end
 
+  @doc "Whether the form shows what belongs to a repository: once a connection is picked."
+  @spec code?(map()) :: boolean()
+  def code?(state), do: FormState.value(state, :connection, nil) not in [nil, ""]
+
+  @doc "The checks of the site, with the saved ones whose plugin is gone."
+  @spec checks(map()) :: [{String.t(), String.t()}]
+  def checks(state) do
+    offered = for check <- Checks.all(), do: {check.label, check.key}
+    kept = state |> get_in([Access.key(:defaults, %{}), Access.key(:checks)]) |> List.wrap()
+    gone = &dgettext("mishka_gervaz", "{$name} (no longer installed)", name: &1)
+
+    Enum.uniq_by(offered ++ for(key <- kept, do: {gone.(key), key}), &elem(&1, 1))
+  end
+
+  @impl SetupForm
+  def picks, do: [:repository]
+
   @impl SetupForm
   def values(settings) do
     settings = Shapes.to_data(settings)
 
     %{
       agent: settings["agent"],
+      connection: settings["connection"],
+      repository: settings["repository"],
+      checks: List.wrap(settings["checks"]),
       task: settings["task"],
+      title: settings["title"],
+      outside: settings["outside"],
+      choices: settings["choices"],
       input: List.wrap(settings["input"]),
       fields: settings["fields"] |> List.wrap() |> Enum.map(&WorkRows.kinded/1),
       rounds: settings["rounds"],
@@ -258,24 +376,26 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @impl SetupForm
   @doc "One op a setting the browser sent, so what it did not send stays."
   def ops(step_id, values, _defaults) do
-    for {key, value} <- Enum.sort(values),
+    for {key, value} <- values |> placed() |> Enum.sort(),
         {:ok, kept} <- [setting(key, value)],
         do: SetupForm.put(step_id, key, kept)
   end
 
-  defp setting(key, value) when key in ["agent", "task"], do: {:ok, text(value)}
+  # The repository and its checks are asked for only with a connection, so they leave with it.
+  defp placed(%{"connection" => none} = values) when none in [nil, ""],
+    do: Map.merge(values, %{"repository" => nil, "checks" => []})
+
+  defp placed(values), do: values
+
+  defp setting(key, value) when key in @texts, do: {:ok, text(value)}
+
+  defp setting("checks", keys), do: {:ok, keys |> List.wrap() |> Enum.reject(&(&1 in [nil, ""]))}
   defp setting("trusted", value), do: {:ok, value in [true, "true", "on"]}
   defp setting("input", rows), do: {:ok, Rows.kept(rows, &WorkRows.value/1)}
   defp setting("fields", rows), do: {:ok, Rows.kept(rows, &Rows.field/1)}
 
   # What is not a number yet is left as it was saved; the field says so.
-  defp setting(key, value) when key in @numbers do
-    case value |> to_string() |> String.trim() |> Integer.parse() do
-      {number, ""} -> {:ok, number}
-      :error when value in [nil, ""] -> {:ok, nil}
-      _not_a_number -> :error
-    end
-  end
+  defp setting(key, value) when key in @numbers, do: SetupForm.number(value)
 
   defp setting(_shown_only, _value), do: :error
 
@@ -289,5 +409,5 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   defp text(_none), do: nil
 
   @impl SetupForm
-  def value_keys, do: ["task"]
+  def value_keys, do: ["task", "title"]
 end

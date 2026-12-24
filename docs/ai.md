@@ -1065,7 +1065,7 @@ text anyway can still do is in [ai-security-review.md](ai-security-review.md).
 ## The other templates that ask a model (#34)
 
 Offered by `AI.Hooks.Templates`, each a module under `ai/template/` that shares its questions and its
-ends with `AI.Template.Parts`. The model never acts: what it writes reaches a fixed step.
+ends with `Template.Parts`. The model never acts: what it writes reaches a fixed step.
 
 | Template | Starts on | The model | Who decides |
 |---|---|---|---|
@@ -1121,7 +1121,7 @@ Knowledge steps, so everything in them can be changed in the Builder.
 - **Which job each asks:** taking facts out of one text is `fast_cheap`; the answer of "Ask your notes" is
   written for a person from several notes, so it is `default`, as the drafts of the other templates are.
 - **"Try it" needs no key:** the sandbox answers with sample data at each step. The step that gets a web
-  page answers with a sample page (`AI.Template.Parts.sample_page/0`, the step's own "Answer with a sample"
+  page answers with a sample page (`Template.Parts.sample_page/0`, the step's own "Answer with a sample"
   in the Builder), here and in "A URL to a draft blog post", so a try goes on to its last step.
 - **Tests:** `test/scenarios/second_brain_test.exs` (the gallery, the sandbox, the real engine on the
   stand-in, every early end, two sites) and `test/mishka_automation/ai/second_brain_recorded_test.exs`

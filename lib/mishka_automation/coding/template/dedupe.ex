@@ -14,13 +14,13 @@ defmodule MishkaAutomation.Coding.Template.Dedupe do
     * An issue nothing is like ends on a log line, and nobody is told.
   """
 
-  alias MishkaAutomation.AI.Template.GitHub
+  alias MishkaAutomation.Template.GitHub
 
   defmodule Asks do
     @moduledoc "Its questions: the repository, its connection and who is told."
     use GuardedStruct,
       fragments: [
-        MishkaAutomation.AI.Template.GitHub.Asks,
+        MishkaAutomation.Template.GitHub.Asks,
         MishkaAutomation.Template.Asks.Approver
       ]
 
