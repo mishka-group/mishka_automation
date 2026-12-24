@@ -38,12 +38,12 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
     }
   }
 
-  defp run!(ctx, attrs) do
+  defp run!(ctx, attrs, to \\ "{{input.email}}") do
     draft = %{
       "meta" => %{"name" => "Mail"},
       "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "g", "name" => "g"}],
-      "steps" => [@step]
+      "steps" => [put_in(@step, ["settings", "to"], to)]
     }
 
     # A step that reaches outside waits for a person below level 4 (`MishkaAutomation.Trust.Gate`).
@@ -135,6 +135,124 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
 
     assert {:reply, _} = EmailNoProvider.call(Map.put(answer, :reason, :not_configured))
     assert line(run, ctx) =~ "was not sent: No email provider is set for this site."
+  end
+
+  describe "people instead of an address" do
+    # The factory's people have not confirmed their address.
+    defp confirmed!(user), do: Ash.Seed.update!(user, %{confirmed_at: DateTime.utc_now()})
+
+    defp member!(ctx, role) do
+      user = confirmed!(create_user!(site_id: ctx.site.id))
+
+      Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+        site_id: ctx.site.id,
+        project_id: ctx.project.id,
+        user_id: user.id,
+        role: role,
+        may_answer: true
+      })
+
+      user
+    end
+
+    defp recipients(ctx), do: ctx |> sent() |> Enum.map(&to_string(&1.recipient)) |> Enum.sort()
+    defp emails(people), do: people |> Enum.map(&to_string(&1.email)) |> Enum.sort()
+
+    defp lines(run, ctx) do
+      [%{output: %{"made" => made}}] = step_runs(run, opts(ctx))
+      Enum.map(made, & &1["text"])
+    end
+
+    test "one email for each person, a role's members and who started the run, once each", ctx do
+      confirmed!(ctx.admin)
+      [editor, publisher] = for role <- [:editor, :publisher], do: member!(ctx, role)
+      _viewer = member!(ctx, :viewer)
+      to = "starter, user:#{editor.id}, role:editor"
+
+      run = run!(ctx, %{input: %{"name" => "Ana"}}, to)
+
+      assert run.state == :succeeded
+      assert recipients(ctx) == emails([ctx.admin, editor, publisher])
+
+      assert run |> lines(ctx) |> Enum.sort() ==
+               Enum.map(emails([ctx.admin, editor, publisher]), &"An email was sent to #{&1}")
+    end
+
+    test "one with no confirmed address, or of another site, is left out and the line says so",
+         ctx do
+      mate = confirmed!(create_user!(site_id: ctx.site.id))
+      stranger = confirmed!(create_user!(site_id: create_site!().id))
+      unsure = create_user!(site_id: ctx.site.id)
+      to = Enum.map_join([mate, stranger, unsure], ", ", &("user:" <> &1.id))
+
+      run = run!(ctx, %{input: %{"name" => "Ana"}}, to)
+
+      assert recipients(ctx) == emails([mate])
+
+      assert [sent, left_out] = lines(run, ctx)
+      assert sent == "An email was sent to #{mate.email}"
+      assert unmarked(left_out) =~ "2 people it names got no email"
+    end
+
+    test "a master gets it, and no page of the site says their address", ctx do
+      boss = confirmed!(create_user!())
+      run = run!(ctx, %{input: %{"name" => "Ana"}}, "user:" <> boss.id)
+
+      assert recipients(ctx) == emails([boss])
+      assert lines(run, ctx) == ["An email was sent to a master"]
+      [step_run] = step_runs(run, opts(ctx))
+      refute inspect(step_run.output) =~ to_string(boss.email)
+    end
+
+    @tag :capture_log
+    test "nobody left fails the step and sends nothing", ctx do
+      stranger = confirmed!(create_user!(site_id: create_site!().id))
+      run = run!(ctx, %{input: %{"name" => "Ana"}}, "user:" <> stranger.id)
+
+      assert run.state == :failed
+      assert run.error =~ "Nobody it names has a confirmed address on this site"
+      assert sent(ctx) == []
+    end
+
+    @tag :capture_log
+    test "a value of the run is an address, never a name", ctx do
+      run = run!(ctx, %{input: %{"email" => "role:editor", "name" => "Ana"}})
+
+      assert run.state == :failed
+      assert sent(ctx) == []
+    end
+
+    test "a refused email writes its own line and leaves the others", ctx do
+      mates = for _one <- 1..2, do: confirmed!(create_user!(site_id: ctx.site.id))
+
+      run =
+        run!(ctx, %{input: %{"name" => "Ana"}}, Enum.map_join(mates, ",", &("user:" <> &1.id)))
+
+      [first, second] = Enum.sort_by(sent(ctx), &to_string(&1.recipient))
+
+      answer = %{delivery_id: second.id, site_id: ctx.site.id, purpose: "automation_step"}
+
+      assert {:reply, _} =
+               EmailRefused.call(Map.put(answer, :reason, {422, %{"message" => "Full"}}))
+
+      assert lines(run, ctx) == [
+               "An email was sent to #{first.recipient}",
+               "The email to #{second.recipient} was not sent: 422: Full"
+             ]
+    end
+
+    test "a name nobody could have is refused before a run" do
+      settings = fn to ->
+        {:ok, built} = SendEmail.Settings.builder(%{"to" => to, "subject" => "s", "body" => "b"})
+        SendEmail.check_settings(built)
+      end
+
+      for to <- ["starter", "role:editor", "user:" <> Ash.UUID.generate(), "a@b.example"],
+          do: assert(settings.(to) == :ok)
+
+      for to <- ["role:king", "user:ana", "permission:admin"],
+          do: assert({:error, _sentence} = settings.(to))
+    end
   end
 
   test "a plugin that stopped the email is said", ctx do

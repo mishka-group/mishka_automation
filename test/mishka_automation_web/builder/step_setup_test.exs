@@ -331,6 +331,52 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert has_element?(view, "#step-setup-notify-form", "Mate One")
   end
 
+  test "a Send an email step picks people, whoever starts the run and an address, all in one to",
+       %{conn: conn, workflow: workflow, site: site} do
+    mate = create_user!(site_id: site.id, email: "mate.one@site.test")
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:cms.send_email", "container" => "main"})
+
+    assert step_line(view, "send_email") =~ "not set up yet"
+    view |> element("#pb-graph-node-send_email") |> render_click()
+    form = "#step-setup-send_email-form"
+    assert has_element?(view, form, "People who get it")
+
+    view
+    |> element("[id^=multi-select-step-setup-send_email][id$=-people]")
+    |> render_hook("relation_toggle", %{
+      "filter" => "people",
+      "id" => mate.id,
+      "label" => "Mate One"
+    })
+
+    written = %{"subject" => "Order {{input.id}}", "body" => "It is in."}
+
+    for {field, value} <- Map.put(written, "starter", "true"),
+        do: view |> form(form, %{"form" => %{field => value}}) |> render_change()
+
+    refute step_line(view, "send_email") =~ "not set up yet"
+    to = "starter, user:#{mate.id}"
+    assert saved_step(workflow, "send_email")["settings"] == Map.put(written, "to", to)
+
+    view |> form(form, %{"form" => %{"to" => "shop@example.org, role:editor"}}) |> render_change()
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send_email"))
+    to = to <> ", shop@example.org, role:editor"
+    assert saved_step(workflow, "send_email")["settings"] == Map.put(written, "to", to)
+    assert has_element?(view, form, "Mate One")
+
+    assert has_element?(
+             view,
+             form <> ~s( input[name="form[to]"][value="role:editor, shop@example.org"])
+           )
+
+    view |> form(form, %{"form" => %{"to" => "role:king"}}) |> render_change()
+    assert unmarked(render(view)) =~ "is no role of a project"
+  end
+
   test "looking at an older version shows its step's fields, and leaving shows the draft's again",
        %{conn: conn, workflow: workflow, site: site, admin: admin} do
     opts = [actor: admin, tenant: site.id]

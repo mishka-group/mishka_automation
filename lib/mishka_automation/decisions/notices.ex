@@ -233,7 +233,21 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp members([], _site_id, _run_id), do: []
   defp members(_roles, _site_id, nil), do: []
 
-  defp members(roles, site_id, run_id) do
+  defp members(roles, site_id, run_id),
+    do: read_members(roles, site_id, Ash.Expr.expr(exists(runs, id == ^run_id)))
+
+  @doc """
+  The ids of the members the roles `roles` (their names) reach in the project of the workflow
+  `workflow_id`, as `audience/3` reaches them for one of its runs. One read, none for no role.
+  """
+  @spec role_members([String.t()], String.t(), String.t() | nil) :: [String.t()]
+  def role_members([], _site_id, _workflow_id), do: []
+  def role_members(_roles, _site_id, nil), do: []
+
+  def role_members(roles, site_id, workflow_id),
+    do: read_members(roles, site_id, Ash.Expr.expr(id == ^workflow_id))
+
+  defp read_members(roles, site_id, workflow) do
     reach =
       roles
       |> Enum.flat_map(fn role ->
@@ -243,7 +257,7 @@ defmodule MishkaAutomation.Decisions.Notices do
       |> Enum.reduce(Ash.Expr.expr(false), &Ash.Expr.expr(^&2 or ^&1))
 
     MishkaAutomation.ProjectMember
-    |> Ash.Query.filter(^reach and exists(project.workflows, exists(runs, id == ^run_id)))
+    |> Ash.Query.filter(^reach and exists(project.workflows, ^workflow))
     |> Ash.Query.select([:user_id])
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.map(& &1.user_id)

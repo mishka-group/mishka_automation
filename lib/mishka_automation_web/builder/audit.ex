@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step changes something outside, as its own settings make it (a GET only reads), no step asks a person, and the workflow's level lets it run alone (`MishkaAutomation.Trust.Gate`) | warning | People | — |
   | `no_mail`: a step sends an email and the site has no mail provider | warning | Steps | — |
+  | `mail_nobody`: a "Send an email" step names only people and roles, and none of them has a confirmed address on the site (`MishkaAutomation.StepType.SendEmail.Recipients`), so every run would fail there; it holds the publish | warning | Steps | — |
   | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
@@ -96,6 +97,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Connection.Missing
+  alias MishkaAutomation.Decisions.Notices
   alias MishkaAutomation.Engine.Walk
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
@@ -104,6 +106,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.SendEmail.Recipients
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Stopped, Use}
@@ -143,6 +146,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
+        mail_nobody(draft, Document.site_of(ctx), ctx[:id]) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
@@ -920,6 +924,40 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         }
       end
     end
+  end
+
+  # An email step that names only people and roles, none of whom can be written to. One read of the
+  # people each such step names, and one of the project's members when it names a role.
+  defp mail_nobody(_draft, nil, _workflow_id), do: []
+
+  defp mail_nobody(draft, site_id, workflow_id) do
+    for %{"type" => "cms.send_email", "id" => id, "settings" => %{"to" => to}}
+        when is_binary(to) <- List.wrap(draft["steps"]),
+        parts = Recipients.parts(to),
+        parts != [] and Enum.all?(parts, &match?({kind, _name} when kind in [:user, :role], &1)),
+        [] == reached(parts, site_id, workflow_id) do
+      %{
+        rule: "mail_nobody",
+        level: :warning,
+        holds: true,
+        group: steps_group(),
+        node: id,
+        message: gettext("Nobody would get this email"),
+        detail:
+          gettext(
+            "None of the people it names has a confirmed address on this site, so every run would fail at this step."
+          ),
+        suggestion: gettext("Pick somebody else in the step's Setup, or write an address there."),
+        fixes: []
+      }
+    end
+  end
+
+  defp reached(parts, site_id, workflow_id) do
+    named = for {:user, id} <- parts, do: id
+    roles = for {:role, role} <- parts, do: role
+
+    Recipients.people(named ++ Notices.role_members(roles, site_id, workflow_id), site_id)
   end
 
   # A step tried more than once (its retries; 3 when not set) whose repeat may reach its receiver

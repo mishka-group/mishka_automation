@@ -337,6 +337,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Builder.ScriptHelpSearch,
     MishkaAutomation.Builder.AskSetup,
     MishkaAutomation.Builder.NotifySetup,
+    MishkaAutomation.Builder.EmailSetup,
     MishkaAutomation.Builder.KnowledgeSetup,
     MishkaAutomation.Builder.StepGuard,
     MishkaAutomation.Builder.StepSandbox,

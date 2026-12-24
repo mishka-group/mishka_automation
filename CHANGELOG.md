@@ -27,6 +27,10 @@
   refused" on its Settings tab).
 - The MCP hub offers no tool that names no site, such as reading archived sites or making one: a key works
   for one site. A master does these on the Sites page.
+- "Send an email" goes to people too: somebody picked by name, everyone with a role in the project
+  (`role:editor`) or whoever starts the run, beside an address. Each gets an email of their own at the
+  address they confirmed, so a workflow holds no address and follows them when it changes. One with no
+  confirmed address is left out and the run says so; a step nobody could get is not published.
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A
   workflow whose step publishes a post, for example, may now ask a person first. The editor's Audit
   names such a step before a run.

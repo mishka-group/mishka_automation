@@ -311,10 +311,20 @@ defmodule MishkaAutomation.StepRun do
     end
 
     update :say_made do
-      description "What a step of ours made is known only after it ended (an email its provider took): its `made` lines are written again, and nothing else of its output."
-      argument :lines, :map, allow_nil?: false
+      description "What a step of ours made is known only after it ended (an email its provider took): the `made` line of the same recipient (`of`) is written again, and nothing else of its output, so two answers at once keep each other's line."
+      argument :line, :map, allow_nil?: false
 
-      change atomic_update(:output, expr(fragment("(? || ?)", output, ^arg(:lines))),
+      change atomic_update(
+               :output,
+               expr(
+                 fragment(
+                   "jsonb_set(?, '{made}', COALESCE((SELECT jsonb_agg(CASE WHEN l.line->'of' = ?::jsonb->'of' THEN ? ELSE l.line END ORDER BY l.at) FROM jsonb_array_elements(?->'made') WITH ORDINALITY AS l(line, at)), '[]'::jsonb))",
+                   output,
+                   ^arg(:line),
+                   ^arg(:line),
+                   output
+                 )
+               ),
                cast_atomic?: false
              )
     end

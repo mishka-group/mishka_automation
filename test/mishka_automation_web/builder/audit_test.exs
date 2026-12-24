@@ -1277,6 +1277,26 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert [] == ctx |> at_level(1, @draft) |> ruled("no_mail")
     end
+
+    test "says when nobody an email step names could get it", ctx do
+      mate =
+        Ash.Seed.update!(create_user!(site_id: ctx.site.id), %{confirmed_at: DateTime.utc_now()})
+
+      stranger = create_user!(site_id: create_site!().id)
+
+      named = fn to ->
+        mail = put_in(@mail, ["settings", "to"], to)
+        ctx |> at_level(1, with_steps([mail])) |> ruled("mail_nobody")
+      end
+
+      assert [%{node: "mail", level: :warning, message: "Nobody would get this email"}] =
+               named.("user:" <> stranger.id)
+
+      assert [_none_holds_it] = named.("role:publisher, user:" <> stranger.id)
+
+      for to <- ["user:#{mate.id}, user:#{stranger.id}", "starter", "ana@example.org"],
+          do: assert([] == named.(to))
+    end
   end
 
   test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",

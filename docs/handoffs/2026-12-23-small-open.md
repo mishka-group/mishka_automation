@@ -35,6 +35,9 @@
 - **A tool step's values.** `Tools.Arguments.wrong/3` checks names, needed inputs and written values
   against the tool's own schema, in `Workflow.Draft.definition/3`, so apply, the Audit, publish and
   the sandbox try say the same. A value from a path is judged by its name only.
+- **#353, an email to people.** A step's one `to` takes `user:<id>`, `role:<name>` and `starter` beside
+  an address (`StepType.SendEmail.Recipients`), one effect for each. A `made` line holds a mark of its
+  address (`of`), so two answers at once write their own lines, and a master is "a master" in it.
 - **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
   (the Audit, the hub's refusals) keep the id, since the agent types it.
 
