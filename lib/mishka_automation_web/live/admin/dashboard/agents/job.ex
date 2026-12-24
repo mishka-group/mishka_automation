@@ -238,7 +238,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
         trail={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
           %{label: gettext("Coding agents"), navigate: Routes.agents_path()},
-          %{label: gettext("Task")}
+          %{label: TaskWords.crumb(@task)}
         ]}
         title_class={Components.serif_font()}
         testid="job"

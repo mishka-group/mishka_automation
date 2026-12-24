@@ -19,6 +19,8 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.Design
 
+  # How many letters of a title the trail of a page shows.
+  @crumb 32
   @moving [:planning, :writing, :checking, :opening]
 
   @columns [:ready, :claimed, :working, :checks, :person, :ended]
@@ -88,6 +90,27 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   @spec about(CodingTask.t()) :: String.t()
   def about(%{repository: repository, number: nil}), do: short(repository)
   def about(%{repository: repository, number: number}), do: "#{short(repository)} · #{number}"
+
+  @doc """
+  What it is called at the end of its page's trail: its repository, and the start of its title when it has none.
+
+      iex> alias MishkaAutomationWeb.Coding.TaskWords
+      iex> TaskWords.crumb(%{repository: "acme/shop", title: "Fix the cart"})
+      "shop"
+      iex> TaskWords.crumb(%{repository: nil, title: "Sum up what the customers of May asked for"})
+      "Sum up what the customers of…"
+      iex> TaskWords.crumb(%{repository: nil, title: "Count the words"})
+      "Count the words"
+  """
+  @spec crumb(map()) :: String.t()
+  def crumb(%{repository: nil, title: title}) do
+    case String.length(title) > @crumb do
+      true -> (title |> String.slice(0, @crumb) |> String.replace(~r/\s+\S*$/u, "")) <> "…"
+      false -> title
+    end
+  end
+
+  def crumb(%{repository: repository}), do: short(repository)
 
   @doc "Its line under the title: the repository, where it came from and its branch."
   @spec meta(CodingTask.t()) :: String.t()

@@ -479,6 +479,15 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     assert ctx.conn |> open(task) |> names.() == ["done", "done"]
   end
 
+  test "its trail ends with the repository, or the task's own name when it has none", ctx do
+    assert ctx.conn
+           |> open(claimed!(ctx, repository: "acme/shop"))
+           |> says?(one("page-trail"), "shop")
+
+    plain = claimed!(ctx, repository: nil, title: "Sort the price list")
+    assert ctx.conn |> open(plain) |> says?(one("page-trail"), "Sort the price list")
+  end
+
   test "a task with no repository shows what its agent handed in", ctx do
     task = claimed!(ctx, repository: nil, title: "Sort the price list")
 
