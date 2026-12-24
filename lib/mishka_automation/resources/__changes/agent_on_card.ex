@@ -20,6 +20,11 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
   When the window a person tried the call in was closed, `say: :closed` (`:window_closed`) ends it
   as `:taken_back` with `"window_closed"` (`MishkaAutomation.Hub.TriedCard`).
 
+  When the record it asks about changed while it waited, `say: :again` (`:draw_again`) puts the
+  values of now in place of the card's own and counts the drawing (`"drawn"`); its call keeps the marks
+  of the same look (`MishkaAutomation.HubCall :hold_to`), in one transaction, so a yes is never
+  held to a record the card does not show.
+
   The action locks the card first (`get_and_lock_for_update`), so an answer that was given before
   wins and a line is never lost to another one written at the same moment. A person who read the
   card before a line came is asked to read it again (`MishkaAutomationWeb.Decisions.Press`). Whose
@@ -86,6 +91,31 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
     }
 
     changeset |> put(decision, "taken_back", back) |> ended(:taken_back)
+  end
+
+  defp said(:again, changeset, decision) do
+    call = Changeset.get_argument(changeset, :call)
+    seen = Changeset.get_argument(changeset, :seen)
+
+    changeset
+    |> Changeset.force_change_attribute(
+      :decision,
+      decision
+      |> Map.merge(Changeset.get_argument(changeset, :shown))
+      |> Map.put("drawn", (decision["drawn"] || 1) + 1)
+    )
+    |> Changeset.after_action(fn _changeset, card ->
+      call
+      |> Changeset.for_update(:hold_to, %{pending: Map.put(call.pending, "seen", seen)},
+        authorize?: false,
+        tenant: call.site_id
+      )
+      |> Ash.update()
+      |> case do
+        {:ok, _held} -> {:ok, card}
+        {:error, error} -> {:error, error}
+      end
+    end)
   end
 
   defp said(:gone, changeset, decision) do

@@ -1,4 +1,4 @@
-# 60. A yes belongs to the record as the card showed it
+# 61. A yes belongs to the record as the card showed it
 
 2026-12-24, for #186. A hub call that asks first says on its card every value a yes lets through,
 each beside the one the record holds now. The person decides on what they see, and the call runs
@@ -15,6 +15,10 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    read back. When the approved call runs, the record is read as the caller and compared. When a
    field differs nothing runs: the agent reads which fields changed (never their values), reads the
    record again and asks again.
+   The record is compared at the press too: when it changed while the card waited, the yes answers
+   nothing, the same card is drawn again with what changed and the values of now, and the person reads
+   it again (`Resources.Changes.AsShown`, before the answer's own transaction). The card and the
+   call's marks are written together, and an answer counts only for the drawing it was read on.
 2. **The write takes the same record.** Between that look and the write another change may land, so
    the change itself carries the record's update time as its condition. When it is met, the record is
    looked at again, three times at most. So a call with marks runs through `Ash.update/2` or
@@ -37,5 +41,6 @@ to their arguments, their hours and the checks of the door, which all run again.
 
 ## What it costs
 
-One read of the record when the approved call runs, and one more for the write. The call's row keeps
+At the yes, the reads the card was made with. One read of the record when the approved call runs, and
+one more for the write. The call's row keeps
 one short mark a field, cleared when the call ends.

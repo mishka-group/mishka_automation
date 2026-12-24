@@ -21,6 +21,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
   the server's name, nobody answers it, and the agent reads why (`server_removed`). The card of a
   run's step that asks about such tools ends the same way, and its run goes on without them.
 
+  `look_again/1` is asked by a person's yes (`MishkaAutomation.Resources.Changes.AsShown`): when the
+  record changed since the card was drawn, the card is drawn again with the values of now.
+
   Only the agent that asked adds a line or takes its question back: the same key or sign-in of the
   same person (`MishkaAutomation.Hub.Call.own/2`), on the site it asked on; another's call is not
   found, as `decision_status` says it. A card a workflow's own step opened has no call here, so
@@ -31,12 +34,15 @@ defmodule MishkaAutomation.Hub.AskedCard do
   menu as after any change of a card, the log's line; taking back writes the call's end too.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Call, Caller, Servers}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Resources.Changes.AgentOnCard
   alias MishkaAutomation.Wait
+  alias MishkaCmsCore.Accounts.User
 
   @line_tool "decision_add_line"
   @back_tool "decision_take_back"
@@ -90,6 +96,71 @@ defmodule MishkaAutomation.Hub.AskedCard do
     |> Ash.Query.lock(:for_update)
     |> Ash.read!(authorize?: false, tenant: server.site_id)
     |> Enum.each(&end_card(&1, calls[&1.id], server))
+  end
+
+  @doc "How many times `card` was drawn: once when it opened, once more each time its record had changed."
+  @spec drawn(struct()) :: pos_integer()
+  def drawn(%{decision: %{"drawn" => drawn}}) when is_integer(drawn), do: drawn
+  def drawn(_card), do: 1
+
+  @doc """
+  Whether the record of the hub `card` is as the card shows it, for a yes: `:as_shown`, or
+  `{:changed, sentence}`, what the person reads once the card was drawn again, here or by another's
+  yes. A call that names no record is as it was asked.
+  """
+  @spec look_again(struct()) :: :as_shown | {:changed, String.t()}
+  def look_again(%{id: id, site_id: site_id} = card) do
+    with {:ok, %Wait{state: :open} = now} <-
+           Ash.get(Wait, id, authorize?: false, tenant: site_id),
+         {:drawn, true} <- {:drawn, drawn(now) == drawn(card)},
+         {:ok, %HubCall{} = call} <- waiting_call(now),
+         {:ok, caller} <- asker(call, now),
+         {:changed, told, writes, seen} <- Call.look_again(caller, call) do
+      now
+      |> Ash.Changeset.for_update(
+        :draw_again,
+        %{shown: again(writes, told), call: call, seen: seen},
+        authorize?: false,
+        tenant: site_id
+      )
+      |> Ash.update()
+
+      {:changed, read_again()}
+    else
+      {:drawn, false} -> {:changed, read_again()}
+      _as_shown_or_ended -> :as_shown
+    end
+  end
+
+  defp again(writes, told),
+    do: writes |> Call.shown() |> Map.update!("body", &(told <> "\n" <> &1))
+
+  defp read_again,
+    do:
+      gettext(
+        "The record changed after this was asked, so nothing was approved. The card shows it as it is now: read it again, then answer."
+      )
+
+  defp waiting_call(card) do
+    HubCall
+    |> Ash.Query.filter(card_id == ^card.id and outcome == :asked and is_nil(ran_at))
+    |> Ash.read_first(authorize?: false, tenant: card.site_id)
+  end
+
+  # Who asked, as the door knew them: the person the call acts as, read fresh, on the card's site.
+  defp asker(call, card) do
+    with {:ok, %{} = user} <-
+           Ash.get(User, call.user_id, load: [permissions: [:name]], authorize?: false) do
+      Caller.builder(%{
+        user: user,
+        site_id: call.site_id,
+        client_id: call.client_id,
+        client_name: card.decision["agent"],
+        client_app: card.decision["app"],
+        group: call.group,
+        read_only: false
+      })
+    end
   end
 
   defp end_card(card, call, server) do

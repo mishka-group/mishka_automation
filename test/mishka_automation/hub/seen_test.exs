@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Hub.SeenTest do
   @moduledoc """
-  A yes belongs to the record as the card showed it (ADR 0060): it runs once, on that record, within
+  A yes belongs to the record as the card showed it (ADR 0061): it runs once, on that record, within
   the hours the site gives it.
   """
   # Cards go out on the node's events, and the settings cache is the node's.
@@ -38,8 +38,12 @@ defmodule MishkaAutomation.Hub.SeenTest do
     {call, Ash.get!(Wait, card, authorize?: false, tenant: ctx.site.id)}
   end
 
-  defp yes!(card, user),
-    do: {:ok, _} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, user)
+  defp yes!(card, user), do: {:ok, _} = answer(card, user)
+
+  defp answer(card, user),
+    do: Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, user)
+
+  defp text(card), do: MishkaCmsCore.Localized.unmark(card.decision["body"])
 
   defp approved!(ctx, name, args) do
     {call, card} = ask!(ctx, name, args)
@@ -94,6 +98,46 @@ defmodule MishkaAutomation.Hub.SeenTest do
     assert {:ok, %{"name" => "Newer"}} = Call.status(agent(ctx), newer)
     assert {:refused, {:changed, _sentence}} = Call.status(agent(ctx), older)
     assert name_of(ctx) == "Newer"
+  end
+
+  test "a yes to a card whose record changed answers nothing: the card shows the values of now, and the next yes writes",
+       ctx do
+    {newer, newer_card} = ask!(ctx, @project, renames(ctx, "Newer"))
+    {older, older_card} = ask!(ctx, @project, renames(ctx, "Older"))
+    assert text(older_card) =~ "as it is now: Shop"
+
+    yes!(newer_card, ctx.admin)
+    assert {:ok, %{"name" => "Newer"}} = Call.status(agent(ctx), newer)
+
+    for user <- [ctx.admin, ctx.master] do
+      assert {:error, refused} = answer(older_card, user)
+      assert Exception.message(refused) =~ "read it again"
+    end
+
+    assert {:asked, _still} = Call.status(agent(ctx), older)
+    now = Ash.get!(Wait, older_card.id, authorize?: false, tenant: ctx.site.id)
+    assert now.state == :open
+    assert text(now) =~ "Changed since this was asked: name"
+    assert text(now) =~ "as it is now: Newer"
+    refute text(now) =~ "Shop"
+    assert name_of(ctx) == "Newer"
+
+    yes!(now, ctx.admin)
+    assert {:ok, %{"name" => "Older"}} = Call.status(agent(ctx), older)
+    assert name_of(ctx) == "Older"
+  end
+
+  test "a no needs no second look, and a record as the card shows it none either", ctx do
+    {_call, card} = ask!(ctx, @project, renames(ctx))
+    {:ok, _} = by_hand!(ctx, "Market")
+
+    assert {:ok, %{state: :answered}} =
+             Scope.update(
+               card,
+               :answer,
+               %{answer: %{"answer" => "rejected", "note" => "No"}},
+               ctx.admin
+             )
   end
 
   test "a change of what the call does not write counts too, for a master as well", ctx do

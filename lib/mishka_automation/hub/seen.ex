@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Hub.Seen do
   @moduledoc """
-  A yes belongs to the record as the card showed it (ADR 0060). A call that changes or removes a
+  A yes belongs to the record as the card showed it (ADR 0061). A call that changes or removes a
   record and asks a person first keeps, beside its sealed arguments, a mark of each field the record
   held when the card opened (`of/1`). Once approved, `MishkaAutomation.Hub.Call` compares them with
   the record as it is (`changed/2`) and runs nothing when one differs: the agent reads which, and
@@ -167,12 +167,7 @@ defmodule MishkaAutomation.Hub.Seen do
   """
   @spec sentence([String.t()], module()) :: String.t()
   def sentence(names, resource) do
-    public =
-      for %{public?: true, sensitive?: false, name: name} <- Info.attributes(resource),
-          to_string(name) in names,
-          do: to_string(name)
-
-    case public do
+    case public(names, resource) do
       [] ->
         plain(
           "default",
@@ -188,9 +183,42 @@ defmodule MishkaAutomation.Hub.Seen do
           gettext_noop(
             "The record changed after the person was asked ({$names}), so nothing ran. Read it again and ask again."
           ),
-          names: public |> Enum.sort() |> Enum.join(", ")
+          names: Enum.join(public, ", ")
         )
     end
+  end
+
+  @doc """
+  What a person reads on the card drawn again: that the record changed since it was asked, and the
+  fields of `resource` it may name.
+  """
+  @spec told([String.t()], module()) :: String.t()
+  def told(names, resource) do
+    case public(names, resource) do
+      [] ->
+        plain(
+          "default",
+          gettext_noop(
+            "The record changed since this was asked. What stands here now is how it is now."
+          ),
+          []
+        )
+
+      public ->
+        plain(
+          "default",
+          gettext_noop(
+            "Changed since this was asked: {$names}. What stands here now is how it is now."
+          ),
+          names: Enum.map_join(public, ", ", &String.replace(&1, "_", " "))
+        )
+    end
+  end
+
+  defp public(names, resource) do
+    for %{public?: true, sensitive?: false, name: name} <- Info.attributes(resource),
+        to_string(name) in names,
+        do: to_string(name)
   end
 
   @doc """

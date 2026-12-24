@@ -293,6 +293,7 @@ defmodule MishkaAutomation.Wait do
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :decision)
       validate MishkaAutomation.Resources.Validations.MayAnswer
+      change MishkaAutomation.Resources.Changes.AsShown
       change MishkaAutomation.Resources.Changes.AnswerOnce
       change set_attribute(:state, :answered)
       change set_attribute(:answer, arg(:answer))
@@ -323,6 +324,7 @@ defmodule MishkaAutomation.Wait do
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :decision)
       validate MishkaAutomation.Resources.Validations.MayAnswer
+      change MishkaAutomation.Resources.Changes.AsShown
       change MishkaAutomation.Resources.Changes.AnswerOnce
       change set_attribute(:state, :answered)
       change set_attribute(:answer, arg(:answer))
@@ -369,6 +371,16 @@ defmodule MishkaAutomation.Wait do
       argument :agent, :string, constraints: [max_length: 160]
       change get_and_lock_for_update()
       change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :back}
+    end
+
+    update :draw_again do
+      description "The record a yes would change is not as the waiting MCP hub card shows it: the card says what changed, with the values of now, and its call is held to them (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      argument :shown, :map, allow_nil?: false
+      argument :call, :struct, constraints: [instance_of: MishkaAutomation.HubCall]
+      argument :seen, :map, allow_nil?: false
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :again}
     end
 
     update :server_removed do
@@ -528,6 +540,7 @@ defmodule MishkaAutomation.Wait do
              :reopen_share,
              :agent_add_line,
              :agent_take_back,
+             :draw_again,
              :server_removed,
              :window_closed,
              :expire,

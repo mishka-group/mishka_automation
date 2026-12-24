@@ -32,7 +32,7 @@ Until someone answers, the agent that asked (the same key or sign-in of the same
   A yes belongs to the record as the card showed it: when the record changed meanwhile nothing runs
   (code `changed`, with the names of the fields), and the agent reads it again and asks again. A yes
   lasts a day (code `lapsed` after it), or what the site sets under Settings, "A yes to an agent
-  lasts" ([ADR 0060](adr/0060-a-yes-belongs-to-the-record-as-the-card-showed-it.md)).
+  lasts" ([ADR 0061](adr/0061-a-yes-belongs-to-the-record-as-the-card-showed-it.md)).
 - **`decision_add_line`** `{"call": "…", "line": "It is due today."}`: add a line under the request,
   shown with the agent's name and the time. At most five lines of 500 letters. A yes still runs
   what was asked, and the card gets no more time. A person who was reading the card is asked to

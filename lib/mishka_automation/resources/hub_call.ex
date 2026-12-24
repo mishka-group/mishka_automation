@@ -163,6 +163,13 @@ defmodule MishkaAutomation.HubCall do
       change set_attribute(:ran_at, &DateTime.utc_now/0)
     end
 
+    update :hold_to do
+      description "An asked call whose card was drawn again is held to the record as it shows it now."
+      accept [:pending]
+      validate attribute_equals(:outcome, :asked)
+      validate attribute_equals(:ran_at, nil)
+    end
+
     update :settle do
       description "Writes how an asked call ended, and forgets its clear arguments."
       accept [:outcome, :reason, :ms, :answer]

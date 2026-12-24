@@ -995,7 +995,6 @@ defmodule MishkaAutomation.Hub.Call do
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
     people = asked(caller.user)
-    place = gettext("What it hands the tool")
 
     asked = %{
       "tool" => tool.name,
@@ -1015,8 +1014,6 @@ defmodule MishkaAutomation.Hub.Call do
           ),
         "title" => tool.name |> Asked.named(asked) |> String.slice(0, 160),
         "subject" => tool.summary || tool.name,
-        "body" => writes.values |> Handed.lines(place) |> Enum.join("\n"),
-        "look" => Handed.listed(writes.values, place, @most_shown),
         "chips" => [gettext("MCP hub"), caller.group],
         "next" => [],
         "back_to" => [],
@@ -1028,6 +1025,7 @@ defmodule MishkaAutomation.Hub.Call do
         "answered_by" => people,
         "expires_at" => until
       }
+      |> Map.merge(shown(writes))
       |> Map.merge(asked)
 
     MishkaAutomation.Wait
@@ -1045,6 +1043,42 @@ defmodule MishkaAutomation.Hub.Call do
     )
     |> Ash.create()
   end
+
+  @doc "The words and the drawer of a card, of what its call writes (`MishkaAutomation.Hub.DryRun.writes/4`)."
+  @spec shown(map()) :: map()
+  def shown(%{values: values}) do
+    place = gettext("What it hands the tool")
+
+    %{
+      "body" => values |> Handed.lines(place) |> Enum.join("\n"),
+      "look" => Handed.listed(values, place, @most_shown)
+    }
+  end
+
+  @doc """
+  Whether the asked `call` of `caller` would still write on the record its card shows:
+  `:as_shown`, or `{:changed, told, writes, seen}` with what changed in words, what the call
+  writes now and the marks to hold it to. A call its tool or its checks refuse by now is
+  `:as_shown`: a yes to it runs nothing, and its agent reads why.
+  """
+  @spec look_again(Caller.t(), HubCall.t()) :: :as_shown | {:changed, String.t(), map(), map()}
+  def look_again(%Caller{} = caller, %HubCall{pending: %{"seen" => %{} = seen} = pending} = call) do
+    args = opened(pending)
+
+    with {:ok, %Tool{server_id: nil} = tool, verdict} <-
+           Catalog.verdict_of(caller, call.group, call.tool),
+         {:ok, site_id, _verdict} <- sited(caller, tool, args, verdict),
+         {:ok, {:ask, {_action, _subject, record} = built}} <-
+           prechecked(caller, tool, args, site_id),
+         [_name | _more] = names <- Seen.changed(seen, record) do
+      writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
+      {:changed, Seen.told(names, tool.resource), writes, seen(tool, args, built)}
+    else
+      _as_shown_or_refused -> :as_shown
+    end
+  end
+
+  def look_again(_caller, _call), do: :as_shown
 
   defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _opts) do
     cut = Open.arguments(tool, args)
