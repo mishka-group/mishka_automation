@@ -66,6 +66,12 @@ defmodule MishkaAutomation.ThemeTest do
 
   defp refusal({:error, sentence}), do: unmarked(sentence)
 
+  defp value(site, resource, name, field), do: resource |> row(site, name) |> Map.fetch!(field)
+
+  defp again(:content), do: "export default { mounted() { this.el.dataset.on = 2 } }"
+  defp again(:priority), do: 7
+  defp again(:template), do: "<p>Changed once more</p>"
+
   defp count(resource, site),
     do: resource |> Ash.Query.set_tenant(site.id) |> Ash.count!(authorize?: false)
 
@@ -224,6 +230,31 @@ defmodule MishkaAutomation.ThemeTest do
                Theme.bring(ctx.there.id, ctx.master, bundle, leave_blocked: true)
     end
 
+    test "says what the core checks only as it writes, before a person is asked", ctx do
+      # A page from before the core's rule: it answers every language on a path without :lang.
+      Ash.Seed.update!(ctx.theme.home, %{extra: %{"serves_all_languages" => true}})
+      page!(ctx.here, ctx.theme.layout, %{name: "about", path: "/about", title: "About"})
+
+      page!(ctx.there, create_layout!(site_id: ctx.there.id), %{
+        name: "about-us",
+        path: "/:lang/about",
+        title: "Us"
+      })
+
+      bundle = exported!(ctx)
+      assert {:ok, %{"items" => items}} = Theme.compare(ctx.there.id, ctx.master, bundle)
+      why = Map.new(items, &{&1["name"], &1["why"]})
+      assert why["home"] =~ "Only a path with :lang in it can answer every language."
+      assert why["home-fr"] == "Its language_of home cannot be written here."
+      assert why["main"] == nil
+
+      assert {:ok, %{"import_id" => id}} =
+               Theme.bring(ctx.there.id, ctx.master, bundle, leave_blocked: true)
+
+      assert {:ok, %{"state" => "published"}} = Theme.publish(ctx.there.id, ctx.master, id)
+      assert row(Page, ctx.there, "home") == nil
+    end
+
     test "an agent's bundle brings no Elixir, and no template the core would refuse", ctx do
       for {name, fields} <- [
             {"with-helper",
@@ -342,6 +373,16 @@ defmodule MishkaAutomation.ThemeTest do
       assert {:ok, %{state: :held}} = Theme.fetch(ctx.there.id, ctx.master, id)
     end
 
+    test "names the page the core refuses as it writes it", ctx do
+      {:ok, %{"import_id" => id}} = Theme.bring(ctx.there.id, ctx.master, exported!(ctx))
+      layout = create_layout!(site_id: ctx.there.id)
+      page!(ctx.there, layout, %{name: "late", path: "/:lang/welcome", title: "Late"})
+
+      said = refusal(Theme.publish(ctx.there.id, ctx.master, id))
+      assert said =~ ~r/\APages home: .*already answers at.* Nothing was changed\.\z/
+      assert row(Page, ctx.there, "home") == nil
+    end
+
     test "a large theme comes in several calls and is published as one", ctx do
       {:ok, %{"import_id" => id}} =
         Theme.bring(
@@ -446,6 +487,42 @@ defmodule MishkaAutomation.ThemeTest do
 
       # The same theme can come again.
       assert %{"state" => "published"} = published!(ctx, exported!(ctx))
+    end
+
+    test "puts back several rows of one part, each to what it was", ctx do
+      published!(ctx, exported!(ctx))
+
+      rows = [
+        {Page, "home", :template},
+        {Page, "home-fr", :template},
+        {Layout, "main", :template},
+        {ErrorPage, "errors", :priority},
+        {JsHook, "ticker", :content},
+        {Component, "brand-bar", :template}
+      ]
+
+      kept = for {resource, name, field} <- rows, do: value(ctx.there, resource, name, field)
+
+      for {resource, name, field} <- rows do
+        resource
+        |> row(ctx.here, name)
+        |> Ash.Changeset.for_update(:update, %{field => again(field)},
+          tenant: ctx.here.id,
+          authorize?: false
+        )
+        |> Ash.update!()
+      end
+
+      assert %{"import_id" => id, "items" => items} = published!(ctx, exported!(ctx))
+      assert Enum.frequencies_by(items, & &1["change"]) == %{"update" => 6}
+
+      for {resource, name, field} <- rows,
+          do: assert(value(ctx.there, resource, name, field) == again(field))
+
+      assert {:ok, %{"state" => "undone"}} = Theme.undo(ctx.there.id, ctx.master, id)
+
+      assert kept ==
+               for({resource, name, field} <- rows, do: value(ctx.there, resource, name, field))
     end
 
     test "is refused whole when a row was changed since, or is used by another", ctx do
