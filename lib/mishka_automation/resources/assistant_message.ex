@@ -148,9 +148,10 @@ defmodule MishkaAutomation.AssistantMessage do
         %{changed: changed, parts: parts, step_ids: step_ids} = changeset.data
         step_id = Ash.Changeset.get_argument(changeset, :step_id)
 
+        # A call that leaves one out is refused by Ash after the changes ran.
         {changed, parts} =
-          (changed ++ Ash.Changeset.get_argument(changeset, :changed))
-          |> Enum.zip(parts ++ Ash.Changeset.get_argument(changeset, :parts))
+          (changed ++ List.wrap(Ash.Changeset.get_argument(changeset, :changed)))
+          |> Enum.zip(parts ++ List.wrap(Ash.Changeset.get_argument(changeset, :parts)))
           |> Changed.net()
           |> Enum.unzip()
 

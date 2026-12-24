@@ -327,8 +327,7 @@ defmodule MishkaAutomation.Evals.Runner do
     spent =
       EvalRun
       |> Ash.Query.filter(full_run_id == ^id and not is_nil(cost))
-      |> Ash.sum!(:cost, tenant: suite.site_id, authorize?: false)
-      |> Kernel.||(Decimal.new(0))
+      |> Ash.sum!(:cost, tenant: suite.site_id, authorize?: false, default: Decimal.new(0))
 
     left = Decimal.max(Decimal.sub(Night.of(suite.site_id).cap, spent), 0)
     if suite.cap, do: Decimal.min(suite.cap, left), else: left
@@ -546,8 +545,7 @@ defmodule MishkaAutomation.Evals.Runner do
   defp spent(run) do
     EvalResult
     |> Ash.Query.filter(run_id == ^run.id and not is_nil(cost))
-    |> Ash.sum!(:cost, tenant: run.site_id, authorize?: false)
-    |> Kernel.||(Decimal.new(0))
+    |> Ash.sum!(:cost, tenant: run.site_id, authorize?: false, default: Decimal.new(0))
   end
 
   # The examples whose first try is made alone come first, a few at a time, then the rest.

@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Test.CodeShelf do
   pages give. What a real token is shown has to be seen on a real one once.
   """
 
-  import ExUnit.Assertions, only: [flunk: 1]
+  import ExUnit.Assertions, only: [refute: 2]
 
   @base "http://93.184.215.14"
   @token "github_" <> "pat_never_said_9f3c"
@@ -57,7 +57,12 @@ defmodule MishkaAutomation.Test.CodeShelf do
   end
 
   @doc "A GitHub that must not be asked."
-  def silent!, do: MishkaAutomation.Test.Case.stub_net(fn _conn -> flunk("GitHub was asked") end)
+  def silent! do
+    MishkaAutomation.Test.Case.stub_net(fn conn ->
+      refute conn.method, "GitHub was asked"
+      conn
+    end)
+  end
 
   defp answered(answer, request, conn) when is_function(answer, 1),
     do: request |> answer.() |> answered(request, conn)
