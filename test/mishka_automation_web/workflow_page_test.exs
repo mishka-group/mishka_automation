@@ -339,6 +339,16 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     refute has_element?(view, "[data-testid=workflow-phone-run-now]")
   end
 
+  test "on a phone a workflow archived after a pause says that nothing starts it", ctx do
+    paused = MishkaAutomation.pause_workflow!(live!(ctx), %{reason: "Quiet"}, ctx.opts)
+    archived = MishkaAutomation.archive_workflow!(paused, %{reason: "Old"}, ctx.opts)
+    view = open(ctx.conn, archived)
+
+    assert has_element?(view, "[data-testid=workflow-phone-status]", words("Archived"))
+    assert has_element?(view, "[data-testid=workflow-phone-status]", "Nothing starts it")
+    refute has_element?(view, "[data-testid=workflow-phone-status]", "On again")
+  end
+
   test "healthy: Run now, Pause and Edit in the builder, and the green line", ctx do
     workflow = live!(ctx)
     run!(ctx, workflow, %{state: "succeeded", steps_done: 2})

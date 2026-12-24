@@ -163,6 +163,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def latest_line(%{shown_state: :draft, latest_run: nil}, _viewer, _now),
     do: gettext("Never published")
 
+  def latest_line(%{shown_state: :archived}, _viewer, _now),
+    do: gettext("Nothing starts it while it is archived.")
+
   def latest_line(%{shown_state: :paused} = workflow, viewer, now) do
     who = person(workflow.paused_by_id, viewer, paused_by(workflow))
     gettext("Paused by {$who} {$when}", who: who, when: ago(workflow.paused_at, now))
