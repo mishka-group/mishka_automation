@@ -394,7 +394,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert unmarked(render(view)) =~ "is no role of a project"
 
     view |> form(form, %{"form" => %{"to" => "not an address"}}) |> render_change()
-    assert unmarked(render(view)) =~ "is no email address"
+    assert unmarked(render(view)) =~ "This is no email address"
     assert step_line(view, "send_email") =~ "not set up yet"
   end
 

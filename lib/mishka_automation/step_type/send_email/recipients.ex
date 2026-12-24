@@ -121,7 +121,7 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
   # A text with a value of the run in it is known only in the run.
   defp wrong({:written, text}) do
     if not (text =~ "{{" or address?(text) or text =~ ~r/<[^@\s<>]+@[^@\s<>]+>\z/),
-      do: gettext("\"{$to}\" is no email address.", to: text)
+      do: gettext("This is no email address: \"{$to}\".", to: String.slice(text, 0, 80))
   end
 
   defp wrong(_part), do: nil

@@ -317,7 +317,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
                  ctx.opts
                )
 
-      assert error |> Exception.message() |> unmarked() =~ "is no email address"
+      assert error |> Exception.message() |> unmarked() =~ "This is no email address"
     end
 
     test "a daily digest whose tool the site has ask first says why no digest was sent", ctx do
