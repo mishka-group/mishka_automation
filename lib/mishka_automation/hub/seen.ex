@@ -256,8 +256,10 @@ defmodule MishkaAutomation.Hub.Seen do
     end
   end
 
-  defp stale?(%{errors: errors}) when is_list(errors), do: Enum.any?(errors, &stale?/1)
-  defp stale?(error), do: is_struct(error, StaleRecord)
+  @doc "Whether `error` says that another change landed between the read and the write (`hold/2`)."
+  @spec stale?(term()) :: boolean()
+  def stale?(%{errors: errors}) when is_list(errors), do: Enum.any?(errors, &stale?/1)
+  def stale?(error), do: is_struct(error, StaleRecord)
 
   defp reading(%{read_action: nil} = tool, context), do: opts(tool, context)
   defp reading(tool, context), do: [{:action, tool.read_action} | opts(tool, context)]
@@ -280,14 +282,18 @@ defmodule MishkaAutomation.Hub.Seen do
         :destroy -> Ash.Changeset.for_destroy(record, action.name, input, opts)
       end
 
-    changeset |> selected(tool.select) |> as_seen(record)
+    changeset |> selected(tool.select) |> hold(record)
   end
 
   defp selected(changeset, nil), do: changeset
   defp selected(changeset, select), do: Ash.Changeset.select(changeset, select, replace?: true)
 
-  # The write takes the record only as it was read: by its update time, else by its plain fields.
-  defp as_seen(changeset, %resource{} = record) do
+  @doc """
+  The change `changeset` of `record`, taken only on the record as it was read: by its update time,
+  else by its plain fields. Another change that landed since is a `StaleRecord` error (`stale?/1`).
+  """
+  @spec hold(Ash.Changeset.t(), struct()) :: Ash.Changeset.t()
+  def hold(changeset, %resource{} = record) do
     case Enum.find(Info.attributes(resource), & &1.update_default) do
       %{name: name} ->
         held_to(changeset, name, Map.get(record, name))

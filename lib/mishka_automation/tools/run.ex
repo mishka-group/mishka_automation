@@ -20,6 +20,10 @@ defmodule MishkaAutomation.Tools.Run do
   `order` (`"newest"` or `"oldest"`) in that order; each goes by `inserted_at`, or by the time `by`
   names: `updated_at`, or a public one of the resource.
 
+  An update or a removal a person said yes to is held to the record as the card showed it: `seen`
+  (`MishkaAutomation.Hub.Seen.of/2`) is compared with the record just read, and the write takes it
+  only as it was read. When one differs nothing is written, and the answer is `{:error, :changed}`.
+
   A change of a tool an extension declares as an operation leaves a receipt where the CMS keeps them
   (#341, `MishkaAutomation.Receipts.ToolReceipt`): `kept/4` answers its id beside the answer.
 
@@ -27,7 +31,7 @@ defmodule MishkaAutomation.Tools.Run do
 
     * `{:ok, {:read, records, count}}`: a read, at most `limit` of its `count` records;
     * `{:ok, record}`, `{:ok, value}` or `:ok`: what the action answered;
-    * `{:error, error}`: the action's error, or a sentence.
+    * `{:error, error}`: the action's error, a sentence, or `:changed`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -38,6 +42,7 @@ defmodule MishkaAutomation.Tools.Run do
   require Ash.Query
 
   alias Ash.Resource.Info
+  alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.Receipts.ToolReceipt
 
   # Who asked, as the core names it: a workflow's step, whoever its run acts as.
@@ -57,13 +62,19 @@ defmodule MishkaAutomation.Tools.Run do
   @spec call(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds()) :: answer()
   def call(tool, args, opts, bounds \\ %{}), do: tool |> kept(args, opts, bounds) |> elem(0)
 
-  @doc "As `call/4`, with the id of the receipt the CMS kept of it, nil for none."
-  @spec kept(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds()) ::
+  @doc """
+  As `call/4`, with the id of the receipt the CMS kept of it, nil for none; `seen` are the marks of
+  the record a person said yes to.
+  """
+  @spec kept(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds(), Seen.t() | nil) ::
           {answer(), ToolReceipt.id()}
-  def kept(tool, args, opts, bounds \\ %{}) do
+  def kept(tool, args, opts, bounds \\ %{}, seen \\ nil) do
     case Info.action(tool.resource, tool.action) do
       %{type: :read} ->
         {read(tool, args, opts, bounds), nil}
+
+      %{type: type} when type in [:update, :destroy] ->
+        changed(type, tool, args, opts, seen)
 
       %{type: type} ->
         called(type, tool, args, opts)
@@ -188,18 +199,26 @@ defmodule MishkaAutomation.Tools.Run do
     ToolReceipt.change(tool.name, changeset, opts, @source)
   end
 
-  defp called(type, tool, args, opts) when type in [:update, :destroy] do
+  defp changed(type, tool, args, opts, seen) do
     {id, args} = Map.pop(args, "id")
 
-    case Ash.get(tool.resource, id, opts) do
-      {:ok, record} ->
-        changeset = changing(type, record, tool.action, args, opts)
-        ToolReceipt.change(tool.name, changeset, opts, @source)
-
-      {:error, _not_there} = error ->
-        {error, nil}
+    with {:ok, record} <- Ash.get(tool.resource, id, opts),
+         [] <- Seen.changed(seen, record) do
+      changeset = type |> changing(record, tool.action, args, opts) |> held(record, seen)
+      tool.name |> ToolReceipt.change(changeset, opts, @source) |> as_seen(seen)
+    else
+      [_name | _more] -> {{:error, :changed}, nil}
+      {:error, _not_there} = error -> {error, nil}
     end
   end
+
+  defp held(changeset, _record, nil), do: changeset
+  defp held(changeset, record, _seen), do: Seen.hold(changeset, record)
+
+  defp as_seen({{:error, error}, receipt}, %{}),
+    do: {{:error, if(Seen.stale?(error), do: :changed, else: error)}, receipt}
+
+  defp as_seen(answered, _seen), do: answered
 
   defp changing(:update, record, action, args, opts),
     do: Ash.Changeset.for_update(record, action, args, opts)

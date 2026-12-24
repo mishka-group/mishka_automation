@@ -44,6 +44,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
   and "Ask first" opens no second card. A tool that no yes could let run (off, "Never", kept for a
   person, or gone) opens no card at all: the step waits for it, or fails with why (`cannot/2`).
 
+  A yes to a change or a removal belongs to the record as the card showed it, as a yes to the card
+  of a hub call does (`MishkaAutomation.Hub.Seen`): the record is read again once the answer
+  comes, and when it changed since, nothing is written and the step asks again with the values of
+  now. The write itself takes only the record that was compared.
+
   A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
   declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
   instead (`MishkaAutomation.Hub.Call.run/4` with `asked: true`, since this step already asked
@@ -98,7 +103,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DryRun, Error, Rule, Rules, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DryRun, Error, Rule, Rules, Seen, Servers}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
@@ -472,18 +477,25 @@ defmodule MishkaAutomation.StepType.ToolCall do
     do: {:ok, %{wait: %{decision: decision(tool, settings, data, context)}}}
 
   defp asked(tool, settings, data, context, %{"answer" => "approved"} = answer) do
-    case Map.get(answer, "handed", :unsealed) in [:unsealed, seal(tool, settings, data, context)] do
-      true -> call(tool, settings, data, context)
-      false -> asks_again(decision(tool, settings, data, context))
+    change = change(tool, settings, data, context)
+    before = Map.get(answer, "handed", :unsealed)
+
+    with true <- before in [:unsealed, seal(tool, settings, data, context, change)],
+         context = Map.put(context, :seen, seen(change)),
+         :changed <- call(tool, settings, data, context) do
+      asks_again(before, tool, settings, data, context)
+    else
+      false -> asks_again(before, tool, settings, data, context)
+      done -> done
     end
   end
 
   defp asked(_tool, _settings, _data, _context, resume),
     do: {:ok, %{outcome: "rejected", output: Map.take(resume, ["note", "by"])}}
 
-  defp asks_again(decision) do
-    changed =
-      gettext("What this step does changed since its card. It asks again.")
+  defp asks_again(before, tool, settings, data, context) do
+    decision = decision(tool, settings, data, context)
+    changed = Handed.changed(before, decision.handed)
 
     {:ok,
      %{
@@ -510,7 +522,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
   # What its card says of the step, whoever asks: the step itself, or the level gate before it.
   defp said(tool, settings, data, context) do
     name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
-    shown = shown(tool, settings, data, context)
+    change = change(tool, settings, data, context)
+    shown = shown(change, settings, data, context)
     about = about(settings.about, data)
 
     %{
@@ -523,7 +536,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
         |> Kernel.++(bounds_said(tool, settings, data, context))
         |> Enum.join("\n"),
       look: Handed.listed(about ++ shown, place()),
-      handed: seal(tool, settings, data, context),
+      handed: seal(tool, settings, data, context, change),
       outside: Servers.only_prefix([tool.name])
     }
   end
@@ -533,28 +546,39 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp about(text, data),
     do: [{gettext("About"), Helpers.written(text, Lines.received(data))}]
 
+  defp shown(nil, settings, data, _context), do: settings |> known(data) |> Handed.ordered()
+
+  defp shown(%{tool: tool, args: args, built: built}, _settings, _data, context),
+    do: DryRun.writes(tool, args, built, actor: context[:actor], tenant: context[:site_id]).values
+
   # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
-  defp shown(tool, settings, data, context) do
-    args = settings.args |> Helpers.filled(Lines.received(data)) |> Shapes.to_data()
-    written(tool, args, context) || Handed.ordered(args)
-  end
+  defp known(settings, data),
+    do: settings.args |> Helpers.filled(Lines.received(data)) |> Shapes.to_data()
 
-  # Every value a change writes, as the card of a hub call says them, or nil: for a read, a tool of
-  # an outside server, and values the tool's action would refuse.
-  defp written(%{risk: :read}, _args, _context), do: nil
+  # The change the tool's own action would make, with the record it changes read once, so its card
+  # says every value it writes as the card of a hub call does. nil for a read, a tool of an outside
+  # server, and values the action would refuse.
+  defp change(%{risk: :read}, _settings, _data, _context), do: nil
 
-  defp written(%{name: name}, args, %{site_id: site_id} = context) do
+  defp change(%{name: name}, settings, data, %{site_id: site_id} = context) do
     with %HubTool{server_id: nil} = tool <- hub_tool(name),
-         {:ok, args} <- HubTool.arranged(tool, args),
+         {:ok, args} <- HubTool.arranged(tool, known(settings, data)),
          {tenant, sent} = on_site(tool, site_id, args),
          {:ok, built} <- DryRun.check(tool, sent, actor: context[:actor], tenant: tenant) do
-      DryRun.writes(tool, args, built, actor: context[:actor], tenant: site_id).values
+      %{tool: tool, args: args, built: built}
     else
       _not_built -> nil
     end
   end
 
-  defp written(_tool, _args, _no_site), do: nil
+  defp change(_tool, _settings, _data, _no_site), do: nil
+
+  # The marks of the record as the card showed it, nil for what changes none: the rule of a hub
+  # card (`MishkaAutomation.Hub.Seen`).
+  defp seen(%{args: args, built: {_action, _subject, record}}),
+    do: Seen.of(record, args |> Map.get("input", args) |> Map.keys())
+
+  defp seen(nil), do: nil
 
   # The tenant and arguments the tool runs with: the door's own, or the step's site.
   defp on_site(tool, site_id, args),
@@ -584,13 +608,12 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   defp place, do: gettext("What it hands the tool")
 
-  defp seal(tool, settings, data, context),
+  defp seal(tool, settings, data, context, change),
     do:
-      Handed.seal([
-        tool.name,
-        Helpers.filled(settings.args, data),
-        bounds(settings, data, context)
-      ])
+      Handed.seal(
+        [tool.name, Helpers.filled(settings.args, data), bounds(settings, data, context)],
+        seen(change)
+      )
 
   defp answerers([_one | _more] = names, _actor), do: names
   defp answerers(_none, %{id: id}), do: ["user:" <> id]
@@ -634,8 +657,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
     args = Helpers.filled(settings.args, data)
     opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
 
-    {answer, receipt} = Run.kept(tool, args, opts, bounds(settings, data, context))
-    answer |> answered(tool) |> with_receipt(receipt)
+    case Run.kept(tool, args, opts, bounds(settings, data, context), context[:seen]) do
+      {{:error, :changed}, _receipt} -> :changed
+      {answer, receipt} -> answer |> answered(tool) |> with_receipt(receipt)
+    end
   end
 
   # The receipt the CMS kept of the call, handed to the engine beside the answer or the error: the

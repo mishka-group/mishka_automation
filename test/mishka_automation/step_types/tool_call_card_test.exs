@@ -15,6 +15,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
+  alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.{HubServer, KnowledgeNote, Run, StepRun, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.ToolCall
@@ -29,6 +30,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
   # What the tool's action sets by itself is said too.
   @set "Version number: 1"
   @changed "What this step does changed since its card. It asks again."
+  @other_now "The record changed since this was asked. What stands here now is how it is now."
 
   defmodule Rewrites do
     @moduledoc false
@@ -240,6 +242,51 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       answer!(ctx, card, "approved")
       assert read!(ctx, run).state == :succeeded
       assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "About orders"
+    end
+
+    defp edit!(entry, title),
+      do:
+        entry
+        |> Ash.Changeset.for_update(:update, %{title: title},
+          tenant: entry.site_id,
+          authorize?: false
+        )
+        |> Ash.update!()
+
+    test "a yes after somebody edited the record writes nothing, and asks with the values of now",
+         ctx do
+      policy!(ctx, @update, :ask)
+      run = run!(ctx, @update, %{"args" => %{"id" => ctx.entry.id, "title" => "By the flow"}})
+      card = open_card(ctx, run)
+      edit!(ctx.entry, "By a person")
+
+      answer!(ctx, card, "approved")
+      again = open_card(ctx, run)
+
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "By a person"
+      assert again.id != card.id
+
+      assert [@other_now, "", "Record: By a person", "Title: By the flow" | rest] = lines(again)
+      assert "Title, as it is now: By a person" in rest
+
+      answer!(ctx, again, "approved")
+      assert read!(ctx, run).state == :succeeded
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "By the flow"
+      assert cards(ctx, run) == 2
+    end
+
+    test "the write takes only the record that was compared", ctx do
+      tool = Tools.of(@update)
+      args = %{"id" => ctx.entry.id, "title" => "By the flow"}
+      seen = Seen.of(ctx.entry)
+      edit!(ctx.entry, "By a person")
+
+      assert {{:error, :changed}, nil} = Tools.Run.kept(tool, args, opts(ctx), %{}, seen)
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "By a person"
+
+      now = Ash.get!(Entry, ctx.entry.id, opts(ctx))
+      assert {{:ok, written}, _none} = Tools.Run.kept(tool, args, opts(ctx), %{}, Seen.of(now))
+      assert written.title == "By the flow"
     end
 
     test "a record of another site is no name and no value of it, only what the step hands",

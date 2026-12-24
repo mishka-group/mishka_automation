@@ -160,6 +160,45 @@ defmodule MishkaAutomation.Tools.Handed do
     |> Base.encode16(case: :lower)
   end
 
+  @doc """
+  The mark of `data` on the record a change is about, whose marks when it was read are `seen`
+  (`MishkaAutomation.Hub.Seen.of/2`): another one for other values, and another one for the same
+  values once the record changed. No marks, for what changes no record, leave `seal/1`'s.
+  """
+  @spec seal(term(), %{String.t() => String.t()} | nil) :: String.t()
+  def seal(data, nil), do: seal(data)
+
+  def seal(data, seen),
+    do: seal(data) <> "." <> (seen |> Enum.sort() |> Enum.map(&Tuple.to_list/1) |> seal())
+
+  @doc """
+  What the card drawn again says first, from the marks `before`, which the person answered, and
+  `now` (`seal/2`): that the record changed since, or that the step hands on something else.
+  """
+  @spec changed(String.t() | nil, String.t() | nil) :: String.t()
+  def changed(before, now) do
+    with [handed, _seen] <- marks(before),
+         [^handed, _seen_now] <- marks(now) do
+      plain(
+        "default",
+        gettext_noop(
+          "The record changed since this was asked. What stands here now is how it is now."
+        ),
+        []
+      )
+    else
+      _handed_other ->
+        plain(
+          "default",
+          gettext_noop("What this step does changed since its card. It asks again."),
+          []
+        )
+    end
+  end
+
+  defp marks(mark) when is_binary(mark), do: String.split(mark, ".")
+  defp marks(_none), do: []
+
   # The database reads a whole number written as a float back as a whole number.
   defp numbers(value) when is_float(value) and trunc(value) == value, do: trunc(value)
   defp numbers(value) when is_list(value), do: Enum.map(value, &numbers/1)

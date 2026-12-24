@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Engine.Step do
   require Ash.Query
 
   alias MishkaAutomation.Engine.{Actor, Origin, Sandbox}
+  alias MishkaAutomation.Tools.Handed
 
   @impl true
   def run(params, _context) do
@@ -156,7 +157,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp as_let(module, %{settings: settings, input: input} = params, %{let: mark} = context) do
     case StepType.card(module, settings, Map.put(context, :data, input)) do
       %{handed: ^mark} -> call(module, params, context)
-      other -> asks_again(other || %{})
+      other -> asks_again(other || %{}, mark)
     end
   end
 
@@ -193,14 +194,8 @@ defmodule MishkaAutomation.Engine.Step do
     )
   end
 
-  defp asks_again(card) do
-    changed =
-      plain(
-        "default",
-        gettext_noop("What this step does changed since its card. It asks again."),
-        []
-      )
-
+  defp asks_again(card, mark) do
+    changed = Handed.changed(mark, card[:handed])
     body = [changed, card[:body]] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n\n")
 
     {:ok,

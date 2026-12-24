@@ -31,12 +31,14 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
   alias MishkaAutomation.{KnowledgeNote, People, StepRun, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.BlogDesk
-  alias MishkaAutomation.Test.Hooks.{SetsOtherwise, Shown}
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, SetsOtherwise, Shown}
+  alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomationWeb.Run.Page
   alias MishkaCmsCore.Install.Extensions
 
   @save "knowledge.save"
   @changed "What this step does changed since its card. It asks again."
+  @other_now "The record changed since this was asked. What stands here now is how it is now."
   @input %{"what" => "orders", "said" => "Orders ship on Monday.\n\nNot on a holiday."}
 
   setup :automation_site
@@ -313,6 +315,29 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
     assert [%{title: "ZZ last tool card 1619", slug: "zz-last-tool-card-1619"}] =
              BlogDesk.posts(ctx.site.id)
+  end
+
+  test "a yes to a level's card belongs to the record as it showed it too", ctx do
+    :ok = plug_in(MishkaCmsCore.Agent.Actions.event(), HubLedgerActions)
+    policy!(ctx, "hub_ledger:entry:update", :alone)
+    engine = [tenant: ctx.site.id, authorize?: false]
+    entry = Entry |> Ash.Changeset.for_create(:create, %{title: "Old"}, engine) |> Ash.create!()
+    args = %{"id" => entry.id, "title" => "By the flow"}
+    tool = %{"tool" => "hub_ledger:entry:update", "args" => args}
+
+    run = run!(ctx, [step("use", "cms.tool_call", tool)], 1)
+    card = open_card(ctx, run)
+    entry |> Ash.Changeset.for_update(:update, %{title: "By a person"}, engine) |> Ash.update!()
+
+    answer!(ctx, card, "approved")
+    again = open_card(ctx, run)
+    assert @other_now in lines(again)
+    assert "Title, as it is now: By a person" in lines(again)
+    assert Ash.get!(Entry, entry.id, engine).title == "By a person"
+
+    answer!(ctx, again, "approved")
+    assert read!(ctx, run).state == :succeeded
+    assert Ash.get!(Entry, entry.id, engine).title == "By the flow"
   end
 
   describe "a step type of an extension" do
