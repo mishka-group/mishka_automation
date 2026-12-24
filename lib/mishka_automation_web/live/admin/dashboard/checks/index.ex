@@ -142,6 +142,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     {:noreply, Ask.ask(socket, confirm, nil, "section_answer", asked)}
   end
 
+  def handle_info({:checks_forget, stale?}, socket) do
+    new_socket =
+      socket.assigns.gervaz_toasts
+      |> Enum.filter(&stale?.(&1.undo))
+      |> Enum.reduce(socket, &Toast.dismiss(&2, &1.id))
+
+    {:noreply, new_socket}
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
     new_socket =
       socket

@@ -306,6 +306,35 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     refute has_element?(view, "[data-testid=checks-lessons-undo]")
   end
 
+  @toast_undo "[data-role=gervaz-toast-undo]"
+
+  test "undone in the drawer, its first message goes too; pressed late elsewhere it changes nothing",
+       ctx do
+    view = ctx.admin |> as() |> open()
+    approve(view, "project")
+    assert has_element?(view, @toast_undo)
+    elsewhere = ctx.admin |> as() |> open()
+
+    view |> element("[data-testid=checks-lessons-tabs-active]") |> render_click()
+    settled(view)
+    press(view, "lessons-open")
+    press(view, "checks-lessons-undo")
+    assert %{state: :needs_approval} = again(ctx)
+    assert render(view) =~ "The answer was taken back."
+    refute has_element?(view, @toast_undo)
+
+    for {step, id, said} <- [
+          {:undo, share_request(ctx.lesson).id, "This request has no answer to take back."},
+          {:retire, {ctx.lesson.id, "Old."}, "Nothing was changed"},
+          {:back, ctx.lesson.id, "Nothing was changed"}
+        ] do
+      send(elsewhere.pid, {:gervaz_toast, :ok, "Done.", undo: {:checks_lesson, step, id}})
+      undo(elsewhere)
+      assert render(elsewhere) =~ said
+      assert %{state: :needs_approval} = again(ctx)
+    end
+  end
+
   defp approved(ctx, lesson),
     do:
       lesson

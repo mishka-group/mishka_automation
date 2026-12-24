@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.Checks.Section do
       (`MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one whose form holds changes asks first;
     * `ask/4`: a question before something that cannot simply be undone
       (`MishkaCmsCoreWeb.Live.Admin.Ask`);
+    * `forget/1`: takes away the messages whose Undo has nothing left to undo;
     * `go/2`: the address with some of its parameters changed.
   """
 
@@ -95,6 +96,10 @@ defmodule MishkaAutomationWeb.Checks.Section do
     tell({:checks_ask, id, confirm, event, params})
     socket
   end
+
+  @doc "Takes away the page's toasts whose Undo (the term it was sent with, `MishkaGervaz.Toast`) `stale?` answers true for."
+  @spec forget((term() -> boolean())) :: :ok
+  def forget(stale?) when is_function(stale?, 1), do: tell({:checks_forget, stale?})
 
   @doc "The address of the page with `changes` made to the parameters it has; nil takes one out."
   @spec path(map(), map()) :: String.t()

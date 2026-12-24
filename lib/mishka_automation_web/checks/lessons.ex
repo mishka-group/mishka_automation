@@ -127,6 +127,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   defp undo(socket, :undo, id) do
     decided(socket, Lessons.undo(id, actor(socket)), fn request ->
       Section.window(:close, @drawer)
+      Section.forget(&stale?(&1, request))
 
       Toast.send_toast(
         :ok,
@@ -146,6 +147,11 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
       Toast.send_toast(:ok, gettext("Retired again: {$lesson}", lesson: Lessons.name(note)))
     end)
   end
+
+  # The lesson waits again, so an earlier message about it has nothing left to undo.
+  defp stale?({:checks_lesson, :undo, id}, request), do: id == request.id
+  defp stale?({:checks_lesson, :retire, {id, _why}}, request), do: id == request.note_id
+  defp stale?(_undo, _request), do: false
 
   defp active_again(note, opts),
     do:

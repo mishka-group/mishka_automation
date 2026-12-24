@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Learning.Lessons do
 
   require Ash.Query
 
+  alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.{KnowledgeShareRequest, People}
@@ -332,11 +333,11 @@ defmodule MishkaAutomation.Learning.Lessons do
 
   @doc "Retires the active lesson `id`: the next run stops reading it. `why` is kept with it."
   @spec retire(String.t(), String.t() | nil, map()) :: {:ok, map()} | {:error, term()}
-  def retire(id, why, actor), do: step(id, :make_old, %{why: why}, actor)
+  def retire(id, why, actor), do: step(id, :fresh, {:make_old, %{why: why}}, actor)
 
   @doc "Brings the retired lesson `id` back: the next run reads it, and what it changes is counted anew."
   @spec bring_back(String.t(), map()) :: {:ok, map()} | {:error, term()}
-  def bring_back(id, actor), do: step(id, :make_fresh, %{}, actor)
+  def bring_back(id, actor), do: step(id, :old, {:make_fresh, %{}}, actor)
 
   @doc "The words of the lesson a step or an answer was about (`t:Ash.Resource.record/0` of either), cut for a message."
   @spec name(map()) :: String.t()
@@ -360,11 +361,21 @@ defmodule MishkaAutomation.Learning.Lessons do
     end
   end
 
-  defp step(id, action, input, actor) do
-    with {:ok, %{kind: :lesson} = note} <-
-           Ash.get(KnowledgeNote, id, actor: actor, tenant: actor.site_id),
-         do: Scope.update(note, action, input, actor)
+  # An Undo pressed late may name a lesson that is waiting again or was retired by someone else.
+  defp step(id, from, {action, input}, actor) do
+    case Ash.get(KnowledgeNote, id, actor: actor, tenant: actor.site_id) do
+      {:ok, %{kind: :lesson, state: ^from} = note} -> Scope.update(note, action, input, actor)
+      {:ok, _moved} -> {:error, moved()}
+      {:error, error} -> {:error, error}
+    end
   end
+
+  defp moved,
+    do:
+      InvalidAttribute.exception(
+        field: :state,
+        message: gettext("Nothing was changed: this lesson is on another tab now.")
+      )
 
   defp answer(id, answer, actor) do
     with {:ok, request} <- request(id, actor), do: ShareForms.answer(request, answer, actor)

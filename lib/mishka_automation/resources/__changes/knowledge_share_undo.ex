@@ -106,17 +106,18 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
   defp cleared(changeset),
     do: Changeset.force_change_attributes(changeset, Map.new(@decided, &{&1, nil}))
 
+  defp refusal(%{decided_at: nil}, _actor, _now),
+    do: gettext("This request has no answer to take back.")
+
   defp refusal(%{decided_by_id: by}, %{id: id}, _now) when by != id,
     do: gettext("Only the person who answered it takes the answer back.")
 
-  defp refusal(%{decided_at: %DateTime{} = at}, _actor, now) do
+  defp refusal(%{decided_at: at}, _actor, now) do
     case DateTime.diff(now, at, :second) > @undo_seconds do
       true -> gettext("It is too late to take this answer back. Ask again instead.")
       false -> nil
     end
   end
-
-  defp refusal(_request, _actor, _now), do: gettext("This request has no answer to take back.")
 
   defp undone(changeset, %{state: :approved} = request, actor) do
     with {:ok, note} <- note(request),
