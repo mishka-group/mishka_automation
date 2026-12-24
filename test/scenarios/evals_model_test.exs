@@ -90,6 +90,35 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
              Scope.update(ctx.suite, :ask, %{model: ctx.large}, viewer)
   end
 
+  test "a night that asked tries the model it falls back to, within its cap and once a week",
+       ctx do
+    night = fn ->
+      EvalFullRun
+      |> Ash.Changeset.for_create(:night, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.create!()
+      |> turns!([ctx.suite])
+    end
+
+    # Twelve on the model of its job, then the same twelve on the one behind it.
+    answers!(ctx, 24, &large?(&1, [7]))
+    full = night.()
+
+    assert %{why: "fallback", state: :apart, cases: 12, passing: 11, full_run_id: id, cap: cap} =
+             back = OnModel.fallen_back(ctx.suite, ctx.admin)
+
+    assert id == full.id
+    assert back.about["models"] == ["stand-in-large"]
+    assert Decimal.compare(cap, "3") == :lt
+
+    # It is no result of the suite, nor of the night.
+    assert %{last_run: %{why: "night", passing: 12}} = shown(ctx.suite, ctx)
+    assert %{cases: 12, passing: 12, ended: 1} = Overview.full(ctx.admin)
+
+    # Nothing changed, so the next night asks neither.
+    _full = night.()
+    assert OnModel.fallen_back(ctx.suite, ctx.admin).id == back.id
+  end
+
   test "a trial of two suites, one case in five, says each one's share", ctx do
     {_workflow, cups} = titles!(ctx, "Cups", 12)
     input = %{suite_ids: [ctx.suite.id, cups.id], model: ctx.large, share: :fifth, cap: 1}

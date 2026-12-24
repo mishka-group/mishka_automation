@@ -12,6 +12,8 @@ defmodule MishkaAutomation.AI.Evals.Tried do
       compares models keeps its own.
     * `"skills"`, `%{"blog-post" => 3}`: each step that names the skill reads that version of it
       (`MishkaAutomation.Skills.pinned/2`).
+    * `"fallbacks"`, `true`: each step that names a job answers on the model that job falls back to, as it
+      would once the job's own model refuses. A job with no fallback stays as it is.
 
   The draft that comes back is one a person can save, so using a model is writing the draft its trial
   ran.
@@ -36,6 +38,21 @@ defmodule MishkaAutomation.AI.Evals.Tried do
       settings
       |> Map.put("model_id", id)
       |> Map.update("effort", efforts[job(settings)], &(&1 || efforts[job(settings)]))
+    end)
+  end
+
+  def put(draft, %{"fallbacks" => true}, site_id) do
+    types = one_model()
+    named = &if(&1["type"] in types, do: job(&1["settings"] || %{}))
+
+    fallbacks =
+      for step <- draft["steps"] || [], job = named.(step), uniq: true, do: job
+
+    fallbacks = Map.new(fallbacks, &{&1, fallback(site_id, &1)})
+
+    changed(draft, &(fallbacks[named.(&1)] != nil), fn settings ->
+      {id, effort} = fallbacks[job(settings)]
+      settings |> Map.put("model_id", id) |> Map.update("effort", effort, &(&1 || effort))
     end)
   end
 
@@ -70,6 +87,13 @@ defmodule MishkaAutomation.AI.Evals.Tried do
 
   defp job(%{"model_id" => id}) when is_binary(id), do: nil
   defp job(settings), do: settings["job"] || "default"
+
+  defp fallback(site_id, job) do
+    case Models.for_job(site_id, job) do
+      {:ok, %{fallback: %{id: id}, effort: effort}} -> {id, to_string(effort)}
+      _none -> nil
+    end
+  end
 
   defp effort(_site_id, nil), do: nil
 

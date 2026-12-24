@@ -10,6 +10,8 @@ defmodule MishkaAutomation.Evals.OnModel do
     * `asking/3` is what a suite is asked for (`MishkaAutomation.EvalSuite :ask` with `model`): its
       workflow as it runs now with that model on its steps, each example beside its answer of now
       (`MishkaAutomation.Evals.Runner`). It changes nothing.
+    * `fallback/1` is the same of the models its jobs fall back to, which a night that asked and a trial of
+      a model try too, at most once a week while nothing changed; `fallen_back/2` is what it said.
     * `table/2` is the Models tab: the model in use and each one tried, with the share that passes, its
       counts, what a run costs and takes.
     * `standing/2` reads one of them against the suite's bar. A model that is under it for sure
@@ -27,7 +29,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   require Ash.Query
 
   alias MishkaAutomation.{EvalRun, EvalSuite, Plugins, Scope, Workflow}
-  alias MishkaAutomation.Evals.{Comparison, Numbers, Publish, Trial}
+  alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Trial}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
@@ -86,6 +88,42 @@ defmodule MishkaAutomation.Evals.OnModel do
       :none -> {:error, nothing(opts[:job])}
       {:error, sentence} -> {:error, sentence}
     end
+  end
+
+  @doc """
+  What `suite` is asked for to try the models its jobs fall back to; `:none` when no step has one, when they
+  cannot be used, or when they answered the same work less than a week ago
+  (`MishkaAutomation.Evals.Night.stale_days/0`).
+  """
+  @spec fallback(EvalSuite.t()) :: {:ok, map()} | :none
+  def fallback(suite) do
+    with true <- tries?(suite),
+         {:ok, asked, _changed} <- asked(suite, %{"fallbacks" => true}),
+         false <- lately?(suite, asked["mark"]) do
+      {:ok, asked}
+    else
+      _nothing -> :none
+    end
+  end
+
+  defp lately?(suite, mark) do
+    since = DateTime.add(DateTime.utc_now(), 1 - Night.stale_days(), :day)
+
+    EvalRun
+    |> Ash.Query.filter(suite_id == ^suite.id and why in ["model", "fallback"])
+    |> Ash.Query.filter(inserted_at > ^since and fragment("?->>'mark' = ?", asked_for, ^mark))
+    |> Ash.exists?(tenant: suite.site_id, authorize?: false)
+  end
+
+  @doc "The newest run of `suite` on the models its jobs fall back to, as `actor` may read it; nil before the first. One read."
+  @spec fallen_back(EvalSuite.t(), map()) :: EvalRun.t() | nil
+  def fallen_back(suite, actor) do
+    EvalRun
+    |> Ash.Query.for_read(:everywhere, %{}, actor: actor, tenant: suite.site_id)
+    |> Ash.Query.filter(suite_id == ^suite.id and why == "fallback" and state == :apart)
+    |> Ash.Query.sort(finished_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(actor: actor, tenant: suite.site_id)
   end
 
   defp nothing(nil), do: gettext("Its steps use this model already.")

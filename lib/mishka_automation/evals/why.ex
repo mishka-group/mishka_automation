@@ -12,12 +12,13 @@ defmodule MishkaAutomation.Evals.Why do
   | `publish` | a workflow's draft, before its publish (`MishkaAutomation.Evals.Publish`) |
   | `model` | the same work on another model (`MishkaAutomation.Evals.OnModel`) |
   | `skill` | the same work with a skill's draft version (`MishkaAutomation.Evals.OnSkill`) |
+  | `fallback` | the same work on the models its jobs fall back to, after a night that asked or a model's trial (`MishkaAutomation.Evals.OnModel.fallback/1`) |
 
   Each is put beside the answers of what runs now, and those that are missing are asked first in a run
   of their own (`baseline`). A publish makes the run of its draft the suite's own afterwards.
   """
 
-  @tried ~w(publish model skill)
+  @tried ~w(publish model skill fallback)
   @aside @tried ++ ["baseline"]
 
   @doc "The reasons of a run that tries something else than what runs now."

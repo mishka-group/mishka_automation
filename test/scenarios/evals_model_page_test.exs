@@ -90,6 +90,24 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     assert id == ctx.large
   end
 
+  test "the models its jobs fall back to are said under the rows", ctx do
+    refute has_element?(open(ctx.conn, ctx.models), id("eval-models-fallback"))
+    answers!(ctx, 24, &large?(&1, 1..9))
+
+    MishkaAutomation.EvalFullRun
+    |> Ash.Changeset.for_create(:night, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.create!()
+
+    Oban.drain_queue(queue: :automation, with_safety: false)
+    _run = tried!(ctx.suite)
+
+    view = open(ctx.conn, ctx.models)
+    said = text(view, id("eval-models-fallback"))
+    assert said =~ "When its model refuses it goes on with stand-in-large."
+    assert said =~ "3 of 12 cases pass on it"
+    assert has_element?(view, id("eval-models-fallback") <> "[data-standing=under]")
+  end
+
   test "a person who only reads sees the models and no button", ctx do
     reader =
       create_user_with_permissions!(
@@ -137,23 +155,6 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     refute has_element?(view, id("evals-trial-ended"))
   end
 
-  test "a trial is stopped, and a master picks the site first", ctx do
-    master = create_user_with_permissions!(["*"], site_id: nil)
-    path = Routes.evals_path(%{"job" => "default", "try" => ctx.large})
-    view = open(log_in(build_conn_for_host(), master), path)
-    assert has_element?(view, id("evals-try-model") <> "[disabled]")
-
-    :ok = AdminSite.keep(master, ctx.site.id)
-    view = open(log_in(build_conn_for_host(), master), path)
-    assert text(view, "#evals-trial-window") =~ "Only the steps of the job"
-    view |> element("#evals-trial-window form") |> render_submit()
-    settled(view)
-
-    press(view, id("evals-trial-stop"))
-    settled(view)
-    assert text(view, id("evals-trial-ended")) =~ "The trial of stand-in-large was stopped"
-  end
-end
   test "a month that is used is said on top of Evals, with the way to its limit", ctx do
     refute has_element?(open(ctx.conn, Routes.evals_path()), id("evals-month-used"))
 
@@ -177,3 +178,20 @@ end
     assert has_element?(view, id("evals-month-limits") <> "[href*='section=limits']")
   end
 
+  test "a trial is stopped, and a master picks the site first", ctx do
+    master = create_user_with_permissions!(["*"], site_id: nil)
+    path = Routes.evals_path(%{"job" => "default", "try" => ctx.large})
+    view = open(log_in(build_conn_for_host(), master), path)
+    assert has_element?(view, id("evals-try-model") <> "[disabled]")
+
+    :ok = AdminSite.keep(master, ctx.site.id)
+    view = open(log_in(build_conn_for_host(), master), path)
+    assert text(view, "#evals-trial-window") =~ "Only the steps of the job"
+    view |> element("#evals-trial-window form") |> render_submit()
+    settled(view)
+
+    press(view, id("evals-trial-stop"))
+    settled(view)
+    assert text(view, id("evals-trial-ended")) =~ "The trial of stand-in-large was stopped"
+  end
+end

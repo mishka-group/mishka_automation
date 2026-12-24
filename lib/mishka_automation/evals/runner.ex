@@ -104,6 +104,7 @@ defmodule MishkaAutomation.Evals.Runner do
     Kept,
     Month,
     Night,
+    OnModel,
     Shipped,
     Subject,
     Tally,
@@ -111,12 +112,16 @@ defmodule MishkaAutomation.Evals.Runner do
   }
 
   alias MishkaAutomation.Helpers.Chain
-
   alias MishkaAutomation.Settings.SiteLimits
+
   @tasks MishkaAutomation.Evals.Tasks
   @batch 20
   @every 2_000
   @failure 500
+
+  defguardp goes_on(run)
+            when run.why in ["night", "model"] and run.state in [:done, :apart] and
+                   run.reused < run.cases
 
   @doc "The supervisor of the tries."
   @spec tasks() :: atom()
@@ -264,7 +269,36 @@ defmodule MishkaAutomation.Evals.Runner do
     suite |> subject() |> slice(suite, nil, ask)
   end
 
+  # A night that asked, and a model's trial, go on with the models it falls back to, within the same cap.
+  # Its full run waits for that one (`settled/2`), so the next suite counts what both cost.
+  defp followed({:ended, run}, suite) when goes_on(run) do
+    with true <- room?(run),
+         {:ok, asked} <- OnModel.fallback(suite) do
+      ask = %{
+        why: "fallback",
+        by_id: run.by_id,
+        for: Map.merge(asked, Map.take(run.asked_for, ["only"])),
+        at: nil,
+        changes: 0,
+        full_run_id: run.full_run_id,
+        spent: run.cost,
+        left: room(run)
+      }
+
+      suite |> subject() |> slice(suite, nil, ask)
+    else
+      _nothing ->
+        FullRuns.next(run.full_run_id, run.site_id)
+        {:ended, run}
+    end
+  end
+
   defp followed(answer, _suite), do: answer
+
+  defp room?(run), do: run.cap == nil or Decimal.gt?(room(run), 0)
+
+  defp room(%{cap: nil}), do: nil
+  defp room(run), do: Decimal.sub(run.cap, run.cost || 0)
 
   defp begun(subject, suite, %{why: why} = ask, prepared, started) when is_tried(why) do
     case unasked_live(subject, suite, ask) do
@@ -365,6 +399,7 @@ defmodule MishkaAutomation.Evals.Runner do
   # The run and the ask it takes, in one transaction: a job that dies in between leaves the ask.
   defp begin(suite, ask, prepared, count) do
     subject = subject(suite)
+    {cap, month} = suite |> cap(ask) |> in_month(suite, subject)
 
     {:ok, run} =
       Ash.transact([EvalRun, EvalSuite], fn ->
@@ -399,7 +434,6 @@ defmodule MishkaAutomation.Evals.Runner do
             changes: ask.changes,
             full_run_id: ask.full_run_id,
             settings_key: settings_key(ask, subject) || suite.settings_key
-    {cap, month} = suite |> cap(ask) |> in_month(suite, subject)
           },
           action: :begun,
           authorize?: false
@@ -420,7 +454,9 @@ defmodule MishkaAutomation.Evals.Runner do
   defp tries(_suite, subject), do: Plugins.values(subject).tries
 
   # What one run of the suite may cost, and in the night what the night has left for it. The two runs
-  # of a publish share one cap.
+  # of a publish share one cap, and so do a run and the one on the models it falls back to.
+  defp cap(_suite, %{left: left}), do: left
+
   defp cap(%{cap: %Decimal{} = cap}, %{spent: %Decimal{} = spent}),
     do: cap |> Decimal.sub(spent) |> Decimal.max(0)
 
@@ -440,6 +476,18 @@ defmodule MishkaAutomation.Evals.Runner do
       |> Ash.sum!(:cost, tenant: suite.site_id, authorize?: false, default: Decimal.new(0))
 
     cap |> Decimal.sub(spent) |> Decimal.max(0)
+  end
+
+  # A run that pays a model takes no more than the site's month has left (`MishkaAutomation.Evals.Month`),
+  # and says so when that is less than its own cap.
+  defp in_month(cap, suite, subject) do
+    with true <- subject != nil and function_exported?(subject, :worst, 2),
+         left = Month.left(suite.site_id),
+         true <- cap == nil or Decimal.lt?(left, cap) do
+      {left, %{month: suite.site_id |> SiteLimits.eval_month() |> Decimal.to_string(:normal)}}
+    else
+      _its_own -> {cap, %{}}
+    end
   end
 
   defp least(nil, left), do: left
@@ -478,18 +526,6 @@ defmodule MishkaAutomation.Evals.Runner do
       before: before,
       repeats?:
         run.why != "case" and not is_aside(run.why) and values.repeatable and against != nil and
-  # A run that pays a model takes no more than the site's month has left (`MishkaAutomation.Evals.Month`),
-  # and says so when that is less than its own cap.
-  defp in_month(cap, suite, subject) do
-    with true <- subject != nil and function_exported?(subject, :worst, 2),
-         left = Month.left(suite.site_id),
-         true <- cap == nil or Decimal.lt?(left, cap) do
-      {left, %{month: suite.site_id |> SiteLimits.eval_month() |> Decimal.to_string(:normal)}}
-    else
-      _its_own -> {cap, %{}}
-    end
-  end
-
           against.version == run.version,
       changed: changed(run),
       started: started
@@ -1112,6 +1148,9 @@ defmodule MishkaAutomation.Evals.Runner do
     end
   end
 
+  defp none_asked(%{about: %{"month" => limit}}), do: Month.sentence(limit)
+  defp none_asked(_run), do: said(gettext_noop("One case alone may cost more than this run may."))
+
   # One example tried again: its result is kept, and nothing is said of the suite.
   defp finished(%{why: "case"} = run, suite, done, left) do
     results = light(run)
@@ -1148,9 +1187,6 @@ defmodule MishkaAutomation.Evals.Runner do
 
     action = if(is_aside(why), do: :finish_apart, else: :finish)
     run |> moved(action, kept) |> settled(suite)
-  defp none_asked(%{about: %{"month" => limit}}), do: Month.sentence(limit)
-  defp none_asked(_run), do: said(gettext_noop("One case alone may cost more than this run may."))
-
   end
 
   defp light(run) do
@@ -1209,11 +1245,15 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp settled({:moved, run}, suite) do
     Gates.settle(run, suite.subject)
-    if run.why != "baseline", do: FullRuns.next(run.full_run_id, run.site_id)
+    if to_next?(run), do: FullRuns.next(run.full_run_id, run.site_id)
     run
   end
 
   defp settled(run, _suite), do: run
+
+  defp to_next?(%{why: "baseline"}), do: false
+  defp to_next?(run) when goes_on(run), do: false
+  defp to_next?(_run), do: true
 
   defp reload(run), do: Ash.get!(EvalRun, run.id, tenant: run.site_id, authorize?: false)
 

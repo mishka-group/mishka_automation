@@ -327,14 +327,18 @@ defmodule MishkaAutomation.EvalFullRun do
 
     count :ended, :runs do
       public? true
-      filter expr(state != :running and not replaced and (why != "baseline" or state != :done))
+
+      filter expr(
+               state != :running and not replaced and why != "fallback" and
+                 (why != "baseline" or state != :done)
+             )
 
       description "How many of its suites had their turn: finished, could not run, or were stopped."
     end
 
     count :could_not, :runs do
       public? true
-      filter expr(state == :failed)
+      filter expr(state == :failed and why != "fallback")
       description "How many of its suites could not run, so nothing says they pass."
     end
 

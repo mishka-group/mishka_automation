@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   AI job of the site may take (`MishkaAutomation.Evals.OnModel.table/2`), the one in use first. A row says
   the share that passes with its counts, what one run cost and took and when it was tried; a model never
   tried has no share. Its bar is pale while the cases are too few to say on which side of the suite's bar
-  it is.
+  it is. Under the rows, what the models its jobs fall back to answered.
 
   **Try it now** and **Use it** are the page's own events (`eval_try_model`, `eval_use_model`), so its
   toasts and questions are the page's. The rows are read off the first paint, again whenever the page reads
@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
 
   `eval-models`, `eval-models-search`, `eval-model` (`data-model`, `data-standing`), `eval-model-share`,
   `eval-model-try`, `eval-model-use`, `eval-model-note`, `eval-models-more`, `eval-models-foot`,
-  `eval-models-none`.
+  `eval-models-none`, `eval-models-fallback`.
   """
 
   use Phoenix.LiveComponent
@@ -37,18 +37,21 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   @grid "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_90px_80px_100px_190px] items-center gap-3.5 max-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[640px]:grid-cols-1"
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, rows: nil, q: nil, shown: @page, failed?: false)}
+  def mount(socket),
+    do: {:ok, assign(socket, rows: nil, fallback: nil, q: nil, shown: @page, failed?: false)}
 
   @impl true
   def update(assigns, socket), do: {:ok, socket |> assign(assigns) |> read()}
 
   defp read(%{assigns: %{record: suite, context: %{actor: actor}}} = socket) do
-    MishkaGervaz.Messages.start_async(socket, :rows, fn -> OnModel.table(suite, actor) end)
+    MishkaGervaz.Messages.start_async(socket, :rows, fn ->
+      %{rows: OnModel.table(suite, actor), fallback: OnModel.fallen_back(suite, actor)}
+    end)
   end
 
   @impl true
-  def handle_async(:rows, {:ok, rows}, socket),
-    do: {:noreply, assign(socket, rows: rows, failed?: false)}
+  def handle_async(:rows, {:ok, read}, socket),
+    do: {:noreply, socket |> assign(read) |> assign(:failed?, false)}
 
   def handle_async(:rows, {:exit, _why}, socket), do: {:noreply, assign(socket, :failed?, true)}
 
@@ -231,6 +234,26 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
         </div>
       </div>
 
+      <p
+        :if={@fallback}
+        class="m-0 border-b border-[#f0efea] px-5 py-3 text-[12px] font-medium leading-[1.55] text-[#5c5a54]"
+        data-testid="eval-models-fallback"
+        data-standing={OnModel.standing(@fallback, @record.bar)}
+      >
+        <b class="text-[#17161a]">
+          {gettext("When its model refuses it goes on with {$models}.",
+            models: Enum.join(@fallback.about["models"] || [], ", ")
+          )}
+        </b>
+        {fallback(@fallback, @record.bar)}
+        <.link
+          patch={Routes.eval_suite_path(@record.id, "runs") <> "&run=" <> @fallback.id}
+          class="ms-1 font-bold text-[#4f4bcc]"
+        >
+          {gettext("Open the run")}
+        </.link>
+      </p>
+
       <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3">
         <span
           class="flex items-center gap-[7px] text-[12px] font-medium text-[#6f6d68]"
@@ -327,6 +350,25 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   defp tried(%{in_use?: true, run: %{}}, _trying), do: gettext("every run")
   defp tried(%{run: %{finished_at: %DateTime{} = at}}, _trying), do: WorkflowParts.ago(at)
   defp tried(_never, _trying), do: ""
+
+  defp fallback(%{cases: cases, no_result: cases}, _bar),
+    do: gettext("It gave no result when it was tried.")
+
+  defp fallback(run, bar) do
+    of = run.cases - run.no_result
+
+    [
+      gettext("{$passing} of {$of} cases pass on it, tried {$ago}.",
+        passing: run.passing,
+        of: of,
+        ago: WorkflowParts.ago(run.finished_at)
+      ),
+      Sentences.bar(run.passing, of, bar),
+      Sentences.ended_early(run)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
 
   # What the trial of a model says beside the one in use, and whether it could be used.
   defp note(%{in_use?: true}, _bar), do: nil

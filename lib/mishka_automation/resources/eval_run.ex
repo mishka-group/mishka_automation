@@ -447,7 +447,7 @@ defmodule MishkaAutomation.EvalRun do
                 exists(
                   MishkaAutomation.EvalRun,
                   suite_id == parent(suite_id) and full_run_id == parent(full_run_id) and
-                    id > parent(id)
+                    why != "fallback" and id > parent(id)
                 )
               ) do
       public? true
