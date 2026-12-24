@@ -603,24 +603,9 @@ defmodule MishkaAutomationWeb.Control.Map do
         href: Routes.trust_path(),
         opens: gettext("trust and budgets")
       },
-      budget_box(data[:spend]),
-      %Box{
-        id: "checks",
-        col: 4,
-        kind: gettext("Checks"),
-        name: gettext("Checks"),
-        n: "—",
-        later: true,
-        sub: gettext("not built yet"),
-        state: :idle,
-        note:
-          gettext(
-            "What the rules, verifiers and judges of the AI steps find. It comes with Checks."
-          ),
-        href: Routes.library_path(),
-        opens: gettext("the library")
-      }
+      budget_box(data[:spend])
     ] ++
+      checks_box(data[:findings]) ++
       evals_box(data[:evals]) ++
       [
         %Box{
@@ -640,6 +625,50 @@ defmodule MishkaAutomationWeb.Control.Map do
           opens: gettext("the people")
         }
       ]
+  end
+
+  # The Checks box: what the checks found on runs and still stands, red while a new one keeps a run
+  # from going on.
+  defp checks_box(:off), do: []
+
+  defp checks_box(counts) do
+    numbers = checks_numbers(counts)
+
+    [
+      %Box{
+        id: "checks",
+        col: 4,
+        kind: gettext("Checks"),
+        name: gettext("Checks"),
+        n: numbers.n,
+        sub: numbers.sub,
+        state: numbers.state,
+        note: gettext("What the rules, verifiers and judges of the steps found."),
+        rows: numbers.rows,
+        href: Routes.checks_path(),
+        opens: gettext("Checks and learning")
+      }
+    ]
+  end
+
+  defp checks_numbers(nil),
+    do: %{n: "—", sub: gettext("Not shown for your role"), state: :idle, rows: []}
+
+  defp checks_numbers(%{new: new, known: known, keep: keep, runs: runs}) do
+    %{
+      n: OverviewParts.number(new + known),
+      sub:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 new finding}}\n* {{{$count} new findings}}",
+          count: new
+        ),
+      state: if(keep > 0, do: :fail, else: :ok),
+      rows: [
+        {gettext("New"), OverviewParts.number(new)},
+        {gettext("Known"), OverviewParts.number(known)},
+        {gettext("Runs they keep"), OverviewParts.number(runs)}
+      ]
+    }
   end
 
   # The Evals box: the share of the cases that pass over the newest run of each suite. A share is

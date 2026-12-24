@@ -45,7 +45,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   Live: it follows the site's runs, workflows, cards and log lines, and what the map draws
   beside them: its connections (their health), its projects (their names), the people of its
-  projects, the step types it turned off or on, its spend, its coding agents and its eval runs
+  projects, the step types it turned off or on, its spend, its coding agents, its eval runs
+  and what its checks found
   (`MishkaAutomation.Topics`). A burst of changes is read once
   (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a workflow, a card or any of those
   reads the vital signs and the map again, at most once every two seconds
@@ -188,7 +189,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         Topics.step_type_switches(site_id) ++
         Topics.spend(site_id) ++
         Topics.models(site_id) ++
-        Topics.skills(site_id) ++ Topics.coding(site_id) ++ Topics.eval_runs(site_id)
+        Topics.skills(site_id) ++
+        Topics.coding(site_id) ++
+        Topics.eval_runs(site_id) ++ Topics.findings(site_id)
 
   defp sites(%{all_sites: true}),
     do:

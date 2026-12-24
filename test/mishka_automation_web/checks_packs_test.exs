@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
   alias MishkaAutomation.{CheckPack, Finding, Scope}
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Evals.Page.PackCheckForm
+  alias MishkaAutomationWeb.Control.Map, as: ControlMap
+  alias MishkaAutomationWeb.Control.Page
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -209,6 +211,21 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     run!(ctx, workflow!(ctx, [%{"check" => "text.alt_text"}, %{"check" => "text.links"}]))
     view = page(as(ctx.admin))
     assert has_element?(view, "[data-testid=checks-loop-steps]", words("1 was checked"))
+  end
+
+  test "the Control room's Checks box says what stands, and only to who may read workflows",
+       ctx do
+    workflow = workflow!(ctx, [%{"check" => "text.alt_text"}])
+    run!(ctx, workflow)
+    boxes = &Map.new(ControlMap.graph(Page.read(&1)).nodes, fn box -> {box.id, box} end)
+
+    for user <- [ctx.admin, %{ctx.master | site_id: ctx.site.id}, %{ctx.master | site_id: nil}] do
+      assert %{n: "1", state: :fail, later: false} = boxes.(user)["checks"]
+      assert %{n: "—", later: false} = boxes.(user)["evals"]
+    end
+
+    reader = person(ctx, ["admin:dashboard:automation:run"])
+    assert %{n: "—", rows: []} = boxes.(reader)["checks"]
   end
 
   describe "the findings" do

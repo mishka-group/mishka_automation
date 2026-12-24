@@ -159,13 +159,9 @@ defmodule MishkaAutomationWeb.Control.MachinesTest do
     assert {second.id, second.aggregates.working} == {mine.id, 0}
   end
 
-  test "Teams and Checks say that they are not built, with no number", ctx do
+  test "Teams say that they are not built, with no number", ctx do
     view = open(ctx.admin)
-
-    for id <- ~w(teams checks) do
-      assert has_element?(view, on_map(id) <> "[data-role=later]", words("Not built yet"))
-    end
-
+    assert has_element?(view, on_map("teams") <> "[data-role=later]", words("Not built yet"))
     refute has_element?(view, "[data-role=sample]")
   end
 

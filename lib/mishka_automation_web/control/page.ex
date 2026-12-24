@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   ## Queries
 
-  `read/2`, the vital signs and the map, reads in at most twenty-four queries whatever the number of
+  `read/2`, the vital signs and the map, reads in at most twenty-five queries whatever the number of
   workflows and runs:
 
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate.
@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     * the coding agents' machines with what their tasks do now
       (`MishkaAutomationWeb.Control.Machines.read/2`): one query.
     * the evals, how many cases pass over the newest run of each suite: one query.
+    * what the checks found and still stands (`MishkaAutomation.Evals.Findings.counts/2`): one query.
     * the alerts on the log (`alerts/2`): their read with who made them (and, on All sites,
       their sites), and one aggregate of the lines each matches now; none when no alert is made.
 
@@ -60,7 +61,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, People, ProjectMember, Run}
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
-  alias MishkaAutomation.Evals.Overview
+  alias MishkaAutomation.Evals.{Findings, Overview}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Receipt, RunEvent, Scope, StepRun, Wait, Workflow}
   alias MishkaAutomation.Resources.Checks.ReceiptReader
@@ -92,7 +93,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   @doc """
   The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, model_calls:,
   spend:, hub_servers:, cards:, work:, connections:, asks:, step_types:, people:, knowledge:,
-  models:, skills:, machines:, evals:}`,
+  models:, skills:, machines:, evals:, findings:}`,
   `model_calls` and `spend` nil for a reader who may not read usage. See the moduledoc for its
   queries.
   """
@@ -116,6 +117,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       skills: MishkaAutomation.Skills.count(user.site_id),
       machines: Machines.read(user, now),
       evals: evals(user),
+      findings: findings(user),
       alerts: alerts(user, now)
     }
   end
@@ -138,6 +140,16 @@ defmodule MishkaAutomationWeb.Control.Page do
     cond do
       not Features.on?(:evals) -> :off
       may_open? -> Overview.sums(user, :parts)
+      true -> nil
+    end
+  end
+
+  # What the checks found on runs and still stands, one read; `:off` while Checks and learning is
+  # switched off, nil for a reader who may not open workflows.
+  defp findings(%{site_id: site_id} = user) do
+    cond do
+      not Features.on?(:checks) -> :off
+      SidebarMenu.opens?(user, "automation.workflows") -> Findings.counts(user, site_id)
       true -> nil
     end
   end
