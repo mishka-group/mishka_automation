@@ -16,8 +16,6 @@
   reach, and can give a task back with the reason. A task nobody can check ends and says why.
 - The page of a run that waits for a coding agent says which machine has the task, or that any may take it,
   opens the task, and follows it live.
-- A workflow whose start holds no step and leads nowhere is not published any more: the Audit names the
-  group nothing leads to.
 - A live version that no longer builds is said once, not at every event: one failed signal, one message
   to the workflow's owner, and its page and its row say why nothing starts. It starts again as soon as it
   builds.
