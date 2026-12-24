@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Evals.Page.MarkForm do
   What a person says of a run they read ("Read your runs", #331): one gervaz form over a resource with no
   table. It is good or not good; what it starts with, already without private details, to change before
   it is kept; for a not good one what was wrong, one of the kinds named before or a new one; for a good
-  one what makes it good, and the checks of the suite it passes, to tick.
+  one what makes it good, and the checks of the suite it passes, to tick. No kind is picked before the person
+  does, so a quick press never files a problem under another one's name.
 
   The page opens it with `defaults/2`. Saving goes through `MishkaAutomation.EvalCandidate :keep`
   (`:master_keep` for a master) as the person, and the saved record carries the read run in `kept`.
@@ -178,7 +179,7 @@ defmodule MishkaAutomation.Evals.Page.MarkForm do
       site_id: suite.site_id,
       mark: to_string(mark),
       kinds: kinds,
-      kind: if(kinds == [] or read.said, do: @new, else: hd(kinds)),
+      kind: if(kinds == [] or read.said, do: @new),
       problem: read.said && Read.short(read.said),
       reason: if(mark == :good, do: read.said),
       offered: Proposals.passed(suite, read.data),
@@ -227,7 +228,7 @@ defmodule MishkaAutomation.Evals.Page.MarkForm do
   def new?(state),
     do:
       not good?(state) and
-        to_string(FormState.value(state, :kind, state.defaults[:kind] || @new)) == @new
+        to_string(FormState.value(state, :kind, state.defaults[:kind])) == @new
 
   @doc "The checks a good run may bring, each with the sentence of what it asks."
   @spec checks(map()) :: [keyword()]
@@ -255,10 +256,11 @@ defmodule MishkaAutomation.Evals.Page.MarkForm.Save do
   """
 
   use Ash.Resource.ManualCreate
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
   alias MishkaAutomation.{EvalCandidate, EvalSuite}
-  alias MishkaAutomation.Evals.{OfRun, Proposals}
+  alias MishkaAutomation.Evals.{Candidates, OfRun, Proposals}
   alias MishkaAutomation.Evals.Page.MarkForm
 
   @fields ~w(candidate_id site_id mark kind problem reason checks input)a
@@ -270,11 +272,29 @@ defmodule MishkaAutomation.Evals.Page.MarkForm.Save do
 
     with {:ok, candidate} <- Ash.get(EvalCandidate, values.candidate_id, opts),
          {:ok, suite} <- Ash.get(EvalSuite, candidate.suite_id, opts),
+         :ok <- named(values, suite),
          {:ok, checks} <- ticked(values, suite, candidate),
          {:ok, kept} <- keep(candidate, values, checks, actor) do
       {:ok, struct(changeset.resource, Map.merge(values, %{id: Ash.UUID.generate(), kept: kept}))}
     end
   end
+
+  # With kinds to pick from and none picked, the refusal stands under them.
+  defp named(%{mark: :not_good, kind: kind}, suite) when kind in [nil, ""] do
+    case Candidates.kinds(suite) do
+      [] ->
+        :ok
+
+      _kinds ->
+        {:error,
+         Ash.Error.Changes.InvalidAttribute.exception(
+           field: :kind,
+           message: gettext("Pick what was wrong, or \"Something else\" to name it.")
+         )}
+    end
+  end
+
+  defp named(_values, _suite), do: :ok
 
   defp ticked(%{mark: :good, checks: [_first | _rest] = ticked}, suite, candidate) do
     with {:ok, read} <- OfRun.read(candidate) do
