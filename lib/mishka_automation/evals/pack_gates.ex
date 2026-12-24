@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Evals.PackGates do
   def last([first | more], site_id) do
     rows =
       StepCheck
+      |> Ash.Query.new()
       |> Ash.Query.combination_of([
         Combination.base(newest(first, site_id))
         | Enum.map(more, &Combination.union_all(newest(&1, site_id)))
