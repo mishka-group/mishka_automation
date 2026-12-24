@@ -135,6 +135,10 @@ defmodule MishkaAutomation.HubRowRule do
         end
       end
 
+      data_loader do
+        pagination MishkaAutomationWeb.Hub.RulePages
+      end
+
       pagination do
         type :load_more
         page_size 20
@@ -164,6 +168,7 @@ defmodule MishkaAutomation.HubRowRule do
       end
 
       presentation do
+        template MishkaAutomationWeb.Templates.HubRuleRows
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
