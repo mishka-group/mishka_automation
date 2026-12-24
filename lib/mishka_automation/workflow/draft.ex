@@ -1202,6 +1202,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       {{:ok, attrs}, []} ->
         attrs
         |> Definition.builder()
+        |> led(attrs)
         |> on_site(site_id)
         |> built(attrs)
 
@@ -1262,6 +1263,29 @@ defmodule MishkaAutomation.Workflow.Draft do
         []
     end
   end
+
+  # A main start whose groups hold no step leads nowhere, while the Definition would take the first
+  # step for its entry: every run would then skip them all, so that step's group is said as one
+  # nothing leads to.
+  defp led(result, attrs) do
+    pairs = for pipe <- attrs["pipes"] || [], do: {pipe["from"], pipe["to"]}
+
+    with [%{group: start} | _others] when is_binary(start) <- starts(attrs),
+         [first | _steps] <- attrs["steps"],
+         true <-
+           start
+           |> line_of(pairs)
+           |> MapSet.disjoint?(filled(attrs["groups"], attrs["steps"])) do
+      message = gettext("Nothing leads to {$step}.", step: first["name"] || first["id"])
+      lost = error(:steps, message, step: first["id"], group: first["group"], rule: "unreached")
+      {:error, found(lost) ++ errors(result)}
+    else
+      _led -> result
+    end
+  end
+
+  defp errors({:error, errors}), do: errors
+  defp errors({:ok, _definition}), do: []
 
   # A step type's own rules on the site's rows (`c:MishkaAutomation.StepType.check_site/2`), asked
   # once the definition builds, each refusal said on its step.

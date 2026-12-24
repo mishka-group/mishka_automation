@@ -81,7 +81,7 @@ defmodule MishkaAutomationWeb.Run.Words do
   defp at(:held, _step), do: gettext("waits its turn")
   defp at(:wait, step), do: gettext("waits at \"{$step}\"", step: step)
   defp at(:budget, step), do: gettext("held by a budget at \"{$step}\"", step: step)
-  defp at(:timer, step), do: gettext("waits at \"{$step}\" until its time", step: step)
+  defp at(:timer, step), do: gettext("waits at \"{$step}\"", step: step)
   defp at(:stopped, step), do: gettext("stopped at \"{$step}\"", step: step)
   defp at(:fail, step), do: gettext("failed at \"{$step}\"", step: step)
   defp at(_running, step), do: gettext("at \"{$step}\"", step: step)

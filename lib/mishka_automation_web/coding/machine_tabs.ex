@@ -247,7 +247,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
       icon="flow"
       title={gettext("Steps set to run here")}
       text={gettext("In the builder, \"Who does the work\" of a step will name this machine.")}
-      why={gettext("Not built yet. It comes with the steps an own agent does.")}
+      why={gettext("Not built yet. A step names the kind of agent today, not one machine.")}
       testid="machine-later-steps"
     />
     """

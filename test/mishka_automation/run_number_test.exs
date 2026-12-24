@@ -233,7 +233,7 @@ defmodule MishkaAutomation.RunNumberTest do
              ~s(waits at "Ask")
 
     assert unmarked(Words.progress(%{shown_state: :timer, current_step_name: "Pause"})) ==
-             ~s(waits at "Pause" until its time)
+             ~s(waits at "Pause")
 
     assert unmarked(Words.progress(%{shown_state: :fail, current_step_name: "Fetch"})) ==
              ~s(failed at "Fetch")

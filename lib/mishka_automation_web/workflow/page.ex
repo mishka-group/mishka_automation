@@ -486,6 +486,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   # The coding agent a step gives its work to, by name.
   defp agent_of(%{"type" => "agent.session"} = step), do: agent_name(step["settings"]["agent"])
 
+  defp agent_of(%{"settings" => %{"work" => "mine"} = settings}),
+    do: agent_name(settings["agent"])
+
   defp agent_of(_step), do: nil
 
   defp agent_name(key) do

@@ -443,13 +443,33 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end)
     end
 
-    test "My own agent and Server agent are drawn and cannot be picked", ctx do
-      view = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
+    test "My own agent is picked with what happens when its machine is off; Server agent is not",
+         ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      view = open(ctx.conns.admin, workflow)
 
       assert has_element?(view, "[data-testid=ai-work-api] input:checked:not([disabled])")
-      assert has_element?(view, "[data-testid=ai-work-mine] input[disabled]")
       assert has_element?(view, "[data-testid=ai-work-server] input[disabled]")
-      assert text(view, "[data-testid=ai-work-later]") =~ "they come with coding agents"
+      assert text(view, "[data-testid=ai-work-later]") =~ "a runner starts no agent by itself"
+      refute has_element?(view, "[data-testid=ai-reach]")
+
+      type(view, %{"work" => "mine"})
+      assert has_element?(view, "[data-testid=ai-work-mine] input:checked")
+      assert text(view, "[data-testid=ai-work-hint]") =~ "Your own agent on your own machine"
+      assert has_element?(view, "[data-testid=ai-reach-push][aria-disabled=true]")
+      assert has_element?(view, "[data-testid=ai-job-facts]")
+
+      type(view, %{"work" => "mine", "if_off" => "stop", "hours" => "3"})
+      refute has_element?(view, "[data-testid=ai-job-facts]")
+
+      assert %{"work" => "mine", "if_off" => "stop", "hours" => 3} =
+               settings(view, workflow)
+    end
+
+    test "a step that is asked turn by turn says which step an own agent has", ctx do
+      view = open(ctx.conns.admin, workflow!(ctx, "ai.agent"))
+      assert has_element?(view, "[data-testid=ai-work-mine] input[disabled]")
+      assert text(view, "[data-testid=ai-work-later]") =~ "add the step Coding agent"
     end
 
     test "the job says its model, effort and fallback, and whether the cheaper model may answer",

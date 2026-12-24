@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     * a step that asks a person: the sandbox answers its first outcome at once, unless the try
       asks its starter ("Answer people's steps: Ask me");
     * a step that waits on a timer: it waits for real;
+    * a step an agent outside does (`kind: :agent`): it is only written down, whatever it waits for;
     * a step given an answer: which one, and a **warning** when it answers `"error"` and no pipe
       follows its error path, so the run fails there;
     * a step picked to run for real: a **warning** that it reaches outside for real;
@@ -140,6 +141,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp lane(info, %{"mode" => "run"}), do: {:run, info}
   defp lane(%{kind: :human} = info, _choice), do: {:person, info}
   defp lane(%{kind: :ai} = info, _choice), do: {:written, info}
+  defp lane(%{kind: :agent} = info, _choice), do: {:written, info}
   defp lane(%{effect: :none, waits: true} = info, _choice), do: {:timer, info}
   defp lane(%{effect: :none} = info, _choice), do: {:real, info}
   defp lane(info, _choice), do: {:written, info}
@@ -171,6 +173,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp own({:answer, _info}, step, _type, choice, _steps, _pipes),
     do: answered(step, choice)
 
+  # What an agent's step says of a try for real is its type's own (`sandbox_warnings/2`).
   defp own({:run, %{effect: :none}}, _step, _type, _choice, _steps, _pipes), do: []
 
   defp own({:run, _info}, step, _type, _choice, _steps, _pipes),
@@ -256,6 +259,16 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp written_text(%{kind: :ai}, step),
     do:
       plain("default", gettext_noop("{$step} is only written down: no model is called."),
+        step: step
+      )
+
+  defp written_text(%{kind: :agent}, step),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$step} is only written down: no agent is asked, and the steps after it get a sample answer. Give it a sandbox answer to try your own."
+        ),
         step: step
       )
 

@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
+  @moduledoc """
+  The page of a run whose steps wait for a coding agent (#40): each step by its own name, also in a
+  For each, who has its task and the way to it.
+  """
+
+  # Step types are plugged in on a global event, and the page's host is the node's.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.StandInAgent
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Test.Text
+
+  setup :serve_localhost!
+  setup :automation_site
+  setup ctx, do: agent!(ctx, at_once: 5, name: "Desk")
+
+  @each %{
+    "key" => "each",
+    "name" => "Each city",
+    "mode" => "for_each",
+    "rules" => %{"items" => "input.cities"}
+  }
+
+  defp waiting!(ctx, cities) do
+    step = %{
+      "id" => "ask",
+      "type" => "agent.session",
+      "name" => "Write it",
+      "group" => "each",
+      "settings" => %{"task" => "Say {{item}}"}
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Cities"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [@each],
+      "steps" => [step]
+    }
+
+    opts = [tenant: ctx.site.id, actor: ctx.admin]
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
+    run = start_run!(%{workflow_id: workflow.id, input: %{"cities" => cities}}, opts)
+    drain()
+    run
+  end
+
+  defp open(ctx, run) do
+    {:ok, view, _html} =
+      live(log_in(build_conn_for_host(), ctx.admin), Routes.run_path(run.id))
+
+    _read = render_async(view)
+    view
+  end
+
+  test "says who has the work and opens it, and not that a time is waited for", ctx do
+    run = waiting!(ctx, ["Dubai", "Riyadh"])
+    %{task_id: id} = take!(ctx.agent)
+    view = open(ctx, run)
+
+    panel = view |> element("[data-testid=run-panel][data-panel=outside]") |> render()
+    words = Text.unmarked(panel)
+    assert words =~ "Waits for a coding agent"
+    assert words =~ "Write it"
+    assert words =~ "The machine Desk has it."
+    assert words =~ "Any machine may take it."
+    refute words =~ "until its time"
+
+    assert has_element?(
+             view,
+             "[data-testid=run-outside-open][href='#{Routes.coding_job_path(id)}']"
+           )
+  end
+
+  test "follows a claim while it is open", ctx do
+    run = waiting!(ctx, ["Dubai"])
+    view = open(ctx, run)
+    assert Text.unmarked(render(view)) =~ "Any machine may take it."
+
+    take!(ctx.agent)
+    _heard = render_async(view)
+    assert Text.unmarked(render(view)) =~ "The machine Desk has it."
+  end
+
+  test "a list that is none names the group, not its key", ctx do
+    run = waiting!(ctx, "Dubai")
+    %{error: error} = MishkaAutomation.get_run!(run.id, tenant: ctx.site.id, actor: ctx.admin)
+
+    assert Text.unmarked(error) =~
+             ~s("Each city: one run for each item" goes through input.cities)
+  end
+end

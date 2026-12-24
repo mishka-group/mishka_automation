@@ -70,6 +70,9 @@ defmodule MishkaAutomation.Coding.Tasks.Log do
   defp said(:again, _changeset), do: gettext("It starts again on the same branch")
   defp said(:unpaired, _changeset), do: gettext("Its machine was unpaired: any agent may take it")
 
+  defp said(:given_back, changeset),
+    do: gettext("Its agent gave it back: {$why}", why: Changeset.get_argument(changeset, :why))
+
   defp said(:check_again, _changeset), do: gettext("A person runs the checks again")
 
   defp said(:quiet, _changeset) do

@@ -972,6 +972,40 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp cards(%{waits: waits}) when is_list(waits), do: Enum.filter(waits, &(&1.kind == :decision))
   defp cards(_run), do: []
 
+  @doc """
+  The answers from outside `run` waits for (`MishkaAutomation.Engine.Outside`), the one whose time ends
+  first at the top: each its `step`'s name, `for` whom, `until` when at the latest, and what its step type
+  says of it (`text` and `path`, nil when it says nothing). One read of the step type for each type.
+  """
+  @spec outside(Run.t()) :: [map()]
+  def outside(%{waits: waits, site_id: site_id} = run) when is_list(waits) do
+    names = Map.new(steps(run), &{&1["id"], &1["name"] || &1["id"]})
+    waits = waits |> Enum.filter(&(&1.purpose == :outside)) |> Enum.sort_by(& &1.until, DateTime)
+    told = waits |> Enum.group_by(& &1.outside_type, & &1.outside_key) |> told(site_id)
+
+    for wait <- waits do
+      %{text: nil, path: nil}
+      |> Map.merge(Map.get(told, wait.outside_key, %{}))
+      |> Map.merge(%{
+        id: wait.id,
+        step: Map.get(names, wait.step_id, wait.step_id),
+        for: wait.outside_for,
+        until: wait.until
+      })
+    end
+  end
+
+  def outside(_run), do: []
+
+  defp told(keys, site_id) do
+    for {type, keys} <- keys,
+        {:ok, module} <- [Plugins.fetch(:step_types, type)],
+        function_exported?(module, :outside_told, 2),
+        said <- module.outside_told(keys, site_id),
+        into: %{},
+        do: said
+  end
+
   @doc "The open timer of a run that waits for its time (a delay), or nil."
   @spec timer(Run.t()) :: map() | nil
   def timer(%{waits: waits}) when is_list(waits),

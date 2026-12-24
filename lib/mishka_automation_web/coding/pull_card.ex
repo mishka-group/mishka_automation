@@ -279,8 +279,11 @@ defmodule MishkaAutomationWeb.Coding.PullCard do
         name: gettext("Claim one"),
         does:
           gettext("Takes one task. Only one agent can hold a task: a second claim is refused."),
-        takes: gettext("the task id"),
-        gives: gettext("a claim that ends when the agent goes quiet for 30 min")
+        takes: gettext("the task id, or nothing for the next one"),
+        gives:
+          gettext(
+            "a claim that ends when the agent goes quiet for 30 min, or gives it back with tasks.release"
+          )
       },
       %{
         tool: "tasks.context",

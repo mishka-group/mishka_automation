@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Hooks.CodingTools do
     * `machines.pair`: ties the machine the agent runs on to it, with the code of the page Coding
       agents (`MishkaAutomation.CodingMachine :pair_agent`). It gives the agent nothing it could not
       do before, so it runs alone.
-    * `tasks.list`, `tasks.claim`, `tasks.context`, `tasks.progress`, `tasks.ask` and `tasks.submit`:
-      the coding tasks its machine may take and the ones it has
+    * `tasks.list`, `tasks.claim`, `tasks.context`, `tasks.progress`, `tasks.ask`, `tasks.release` and
+      `tasks.submit`: the coding tasks its machine may take and the ones it has
       (`MishkaAutomation.Coding.Tasks.Agent`). They write only to the task itself, and a person can
       free or stop it, so they run alone. What an agent may not do alone it asks with `tasks.ask`.
   """
@@ -25,13 +25,15 @@ defmodule MishkaAutomation.Hooks.CodingTools do
     {"tasks.list", :read_ready,
      "Lists the coding tasks this machine may take, and the ones it has."},
     {"tasks.claim", :claim_task,
-     "Takes one coding task. Only one agent can hold a task: a second claim is refused."},
+     "Takes one coding task, the next one when none is named. Only one agent can hold a task: a second claim is refused."},
     {"tasks.context", :read_context,
      "Gives what you need for a task you claimed: what is wrong, the repository, the branch and how to work."},
     {"tasks.progress", :add_progress,
      "Writes one line to the log of your task, so people can follow it."},
     {"tasks.ask", :ask_person,
      "Asks a person, before you do something you may not do alone or for what only a person knows, and waits for the answer."},
+    {"tasks.release", :release_task,
+     "Gives a task you cannot do back, with the reason, for another agent or a person."},
     {"tasks.submit", :submit_work,
      "Hands your work in. The site runs its checks: you cannot pass your own work."}
   ]

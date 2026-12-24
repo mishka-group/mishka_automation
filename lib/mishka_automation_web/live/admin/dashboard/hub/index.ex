@@ -445,17 +445,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_server_retry", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Actions.check_listed(socket, id)}
 
-  # Opens the Coding agents page once it is built (#24).
-  def handle_event("hub_coding_later", _params, socket),
-    do:
-      {:noreply,
-       Toast.push(
-         socket,
-         :info,
-         gettext(
-           "Coding agents come in a later version. Then your own agent can take a step of a workflow here."
-         )
-       )}
+  def handle_event("hub_coding", _params, socket),
+    do: {:noreply, push_navigate(socket, to: Routes.agents_path())}
 
   def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Calls.open(socket, id)}

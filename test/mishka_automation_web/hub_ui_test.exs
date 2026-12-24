@@ -71,15 +71,12 @@ defmodule MishkaAutomationWeb.HubUiTest do
       assert LazyHTML.attribute(copied, "class") |> hd() =~ "group-[.mk-copied]:inline"
     end
 
-    test "says that coding agents come later, from the address card and from what an agent may do",
-         ctx do
+    test "opens the coding agents, from the address card and from what an agent may do", ctx do
       for conn <- [ctx.site_admin_conn, ctx.master_conn],
           press <- ["hub-connect-more", "hub-workflows-coding"] do
         {:ok, view, _html} = open_hub(conn)
-        refute render(view) =~ "Coding agents come in a later version"
-
         view |> element("[data-testid=#{press}]") |> render_click()
-        assert render(view) =~ "Coding agents come in a later version"
+        assert_redirect(view, MishkaAutomationWeb.Routes.agents_path())
       end
     end
 

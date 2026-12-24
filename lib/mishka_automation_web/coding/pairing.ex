@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   ## Test ids
 
   `coding-pair-window`, `coding-pair-save`, `coding-code-drawer`, `coding-code`, `coding-command`,
+  `coding-key-command`, `coding-tell`,
   `coding-code-copy`, `coding-code-open`, `coding-code-close`, `coding-key-note`.
   """
 
@@ -93,8 +94,9 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   def done(socket), do: socket |> Windows.close(@drawer) |> assign(:new_code, nil)
 
   @doc """
-  What the drawer shows of `machine` and its clear `code`: the `command` to run, `where` it goes, and
-  `key?`, whether the person makes a key for it first (`connect/1`).
+  What the drawer shows of `machine` and its clear `code`: the `command` to run, `where` it goes,
+  `key?`, whether the person makes a key for it first (`connect/1`), and `tell`, the words its agent
+  is told after that, nil for a runner. The words stand apart, since a command may be a whole file.
   """
   @spec shown(CodingMachine.t(), String.t()) :: map()
   def shown(machine, code) do
@@ -127,10 +129,10 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
 
   defp command(%{kind: :mcp, site_id: site_id} = machine, origin, code) do
     with {:ok, module} <- Plugins.fetch(:coding_agents, machine.agent),
-         %{command: command} = line <- connect(module, Facts.address(origin, @group), site_id) do
-      %{line | command: command <> "\n" <> tell(code)}
+         %{} = line <- connect(module, Facts.address(origin, @group), site_id) do
+      Map.put(line, :tell, tell(code))
     else
-      _gone -> %{command: tell(code), where: gettext("In its chat:"), key?: false}
+      _gone -> %{command: nil, where: nil, key?: false, tell: tell(code)}
     end
   end
 
@@ -138,11 +140,12 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     %{
       command: "mishka-runner pair --site #{origin} --code #{code}",
       where: gettext("Install the runner first, then:"),
-      key?: false
+      key?: false,
+      tell: nil
     }
   end
 
-  defp tell(code), do: "# " <> gettext("then tell the agent: pair with code {$code}", code: code)
+  defp tell(code), do: gettext("Pair this machine with the code {$code}", code: code)
 
   defp connect(module, address, site_id) do
     registration? = Hub.Settings.registration?(site_id)
@@ -170,7 +173,10 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       class={["m-0 text-[11.5px] font-bold leading-[1.55]", @class]}
       data-testid="coding-key-note"
     >
-      {gettext("It needs a key of its own in {$name}, on the machine.", name: @variable)}
+      {gettext(
+        "It needs a key of its own that may change things: make it with Read only off, and set it on the machine as {$name} before this.",
+        name: @variable
+      )}
       <.link navigate={Routes.hub_mcp_path(@group)} class="text-inherit underline">
         {gettext("Make a key for it in the hub")}
       </.link>
@@ -254,12 +260,27 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
           <Components.chip>{gettext("ends in 10 min")}</Components.chip>
         </div>
         <Components.drawer_section title={gettext("On the machine")}>
+          <div :if={@new_code.key?} class="mb-3">
+            <.key_note class="mb-2 text-[#6f6d68]" />
+            <Components.drawer_code
+              id="coding-key-command"
+              title={gettext("First the key, in the same terminal")}
+              code={"export #{Hub.Connect.key_variable()}='#{gettext("paste the key here")}'"}
+            />
+          </div>
           <Components.drawer_code
+            :if={@new_code.command}
             id="coding-command"
             title={@new_code.where}
             code={@new_code.command}
           />
-          <.key_note :if={@new_code.key?} class="mt-2 text-[#6f6d68]" />
+          <div :if={@new_code.tell} class="mt-3">
+            <Components.drawer_code
+              id="coding-tell"
+              title={gettext("Then start the agent and tell it")}
+              code={@new_code.tell}
+            />
+          </div>
           <p
             :if={@new_code.kind != :mcp}
             class="mt-2 mb-0 text-[11.5px] font-bold text-[#6f6d68]"
@@ -279,7 +300,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       </div>
       <:actions>
         <Components.action_button
-          :if={@new_code}
+          :if={@new_code && @new_code.command}
           phx-click={@new_code.command |> LivePage.copy() |> JS.push("coding_copied")}
           data-testid="coding-code-copy"
         >

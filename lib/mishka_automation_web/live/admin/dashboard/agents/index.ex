@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   ## Test ids
 
-  `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`, `agents-later-steps`,
+  `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`,
   `agents-later-templates`; each card names its own in its module.
   """
 
@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   alias MishkaAutomation.Coding.Tasks.TaskForm
   alias MishkaAutomation.Coding.Workspace.HostForm
   alias MishkaAutomationWeb.Coding.{AsksCard, FloorCard, MachinesCard, NewTask, NowCard}
-  alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard, WorkspaceCard}
+  alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard, WaysCard, WorkspaceCard}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Evals.Pill
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -282,18 +282,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         />
       </div>
 
-      <Components.later
-        :if={@on?}
-        icon="spark"
-        title={gettext("Use your own agent in a workflow, instead of the API")}
-        text={
-          gettext(
-            "A step of a workflow that runs on your machine: your agent pulls it, or the runner takes it."
-          )
-        }
-        why={gettext("Not built yet. The builder has no such choice for an AI step.")}
-        testid="agents-later-steps"
-      />
+      <WaysCard.card :if={@on?} command={@command} />
 
       <FloorCard.card
         :if={@on? and (@floor || !@failed?)}
@@ -321,7 +310,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         icon="layers"
         title={gettext("Factory templates")}
         text={gettext("Workflows that bring a task from an issue to its pull request.")}
-        why={gettext("Not built yet. They come with the coding step of a workflow.")}
+        why={gettext("Not built yet. They need a step that works on a repository.")}
         testid="agents-later-templates"
       />
 

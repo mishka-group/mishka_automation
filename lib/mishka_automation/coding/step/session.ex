@@ -281,4 +281,8 @@ defmodule MishkaAutomation.Coding.Step.Session do
   @impl MishkaAutomation.StepType
   @doc "Its run goes on without it, so its task is stopped and its agent hears that at its next call."
   def outside_closed(task_id, site_id), do: Job.drop(task_id, site_id)
+
+  @impl MishkaAutomation.StepType
+  @doc "Which machine has its task, and the task's page."
+  defdelegate outside_told(task_ids, site_id), to: Job, as: :told
 end

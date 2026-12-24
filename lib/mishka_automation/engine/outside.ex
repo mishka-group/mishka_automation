@@ -22,6 +22,8 @@ defmodule MishkaAutomation.Engine.Outside do
     * `done/3` works once: a second answer, one that comes late and one for another site find no
       open wait and change nothing. Of two in the same moment the database takes one.
     * The time it waits does not count against its run's time limit, only against its group's own.
+    * The page of its run says who has the work and opens it, when the step type tells it
+      (`c:MishkaAutomation.StepType.outside_told/2`).
     * When its run is stopped, or its branch is not needed any more, the step type hears it
       (`c:MishkaAutomation.StepType.outside_closed/2`), so what works outside can stop.
   """

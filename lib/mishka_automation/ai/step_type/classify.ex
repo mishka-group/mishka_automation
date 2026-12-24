@@ -47,6 +47,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     use GuardedStruct,
       fragments: [
         MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.OwnAgentFields,
         MishkaAutomation.AI.StepType.PromptFields
       ]
 
@@ -290,6 +291,14 @@ defmodule MishkaAutomation.AI.StepType.Classify do
       {:ok, %{"label" => answer.label, "why" => answer.why, "confidence" => answer.confidence}}
     end
   end
+
+  @impl MishkaAutomation.StepType
+  @doc "Its run goes on without it, so an own agent's task is stopped."
+  defdelegate outside_closed(task_id, site_id), to: MishkaAutomation.Coding.Step.Job, as: :drop
+
+  @impl MishkaAutomation.StepType
+  @doc "Which machine has an own agent's task, and the task's page."
+  defdelegate outside_told(task_ids, site_id), to: MishkaAutomation.Coding.Step.Job, as: :told
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

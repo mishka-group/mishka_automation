@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Coding.Tasks.Agent do
   @moduledoc """
-  The six `tasks.*` tools of a coding agent over the MCP hub (#40, `MishkaAutomation.Hooks.CodingTools`),
+  The `tasks.*` tools of a coding agent over the MCP hub (#40, `MishkaAutomation.Hooks.CodingTools`),
   each one generic action that `MishkaAutomation.Coding.Tasks.Tool` runs. The agent that calls is
   known by its hub client, which is a paired machine (`MishkaAutomation.CodingMachine`): a call that
   did not come through the hub finds no machine and does nothing.
@@ -36,8 +36,11 @@ defmodule MishkaAutomation.Coding.Tasks.Agent do
     end
 
     action :claim_task, :map do
-      description "Takes one ready task. Only one agent holds a task, so a second claim is refused. The claim ends when you call nothing about the task for 30 minutes."
-      argument :task_id, :uuid, allow_nil?: false, description: "The task, as tasks.list gave it."
+      description "Takes one ready task: the one you name, or the oldest you may take. Only one agent holds a task, so a second claim is refused. The claim ends when you call nothing about the task for 30 minutes."
+
+      argument :task_id, :uuid,
+        description: "The task, as tasks.list gave it. Leave it out to take the next one."
+
       run Tool
     end
 
@@ -89,6 +92,18 @@ defmodule MishkaAutomation.Coding.Tasks.Agent do
         default: 20,
         constraints: [min: 0, max: 25],
         description: "How long to wait for the answer."
+
+      run Tool
+    end
+
+    action :release_task, :map do
+      description "Gives a task you cannot do back, with the reason. Another agent may take it, and people read why. You are not offered it again."
+      argument :task_id, :uuid, allow_nil?: false, description: "The task you claimed."
+
+      argument :why, :string,
+        allow_nil?: false,
+        constraints: [min_length: 3, max_length: 1000],
+        description: "What kept you from it, so a person can change it."
 
       run Tool
     end

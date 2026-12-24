@@ -3,9 +3,10 @@
 Claude Code, Codex and OpenCode take work from a site and do it on a machine that is not the CMS
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
-machines with their pairing and pages, the tasks with the six tools of an agent, GitHub as a code host, the
-runner with its three agents, its container and its checks, the page Coding agents with its factory floor, and
-what a site makes of the checks, with the page of a task. **Not built yet:** work sent to a runner (#24).
+machines with their pairing and pages, the tasks with the tools of an agent, GitHub as a code host, the
+runner with its three agents, its container and its checks, the page Coding agents with its factory floor, what
+a site makes of the checks, with the page of a task, the step "Coding agent" of a workflow, and the AI steps a
+person's own agent does. **Not built yet:** work sent to a runner (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -170,17 +171,18 @@ only to a machine with a strict box. A claim locks the machine, then the task, s
 | Run it again, or with a hint | over, and no workflow's step | the same branch and fresh fix rounds; the next agent reads the hint first |
 | Tell the agent something | held | the agent reads it once, at its next call |
 
-### The six tools
+### The tools of an agent
 
 In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.Agent`):
 
 | Tool | Does |
 |---|---|
 | `tasks.list` | the tasks it may take, those it has, and why it may take none now |
-| `tasks.claim` | takes one; a second claim is refused |
-| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch and checks |
+| `tasks.claim` | takes the one it names, or the oldest it may take; a second claim is refused. `problem` says what keeps its work from passing |
+| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem` |
 | `tasks.progress` | writes one numbered line to the log of the task |
 | `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
+| `tasks.release` | gives a task it cannot do back, with `why`: it is ready for another machine, and not offered to this one again until a person gives it, frees it or runs it again |
 | `tasks.submit` | hands the work in: `summary`, `answer`, `output`, `files` |
 
 Each call notes the time and brings what people wrote to the agent since the last one (`CodingMessage`). After
@@ -198,7 +200,7 @@ One shape for every way of working (`Coding.HandIn`): `answer`, its final words;
 | `done` | a task with no repository: nothing is left to check |
 | `send` | a task with a repository: `command` sends the commits to the check place |
 | `checking`, `passed`, `failed` | what the checks say (below); `failed` brings the last lines and the fix rounds left |
-| `no_result` | nobody can check it, with `why`. A person has to change something |
+| `no_result` | nobody can check it, with `why`: no server runner, or a repository the site cannot reach. The task failed, so it takes no place on its machine; a person changes that and runs it again |
 
 ## The checks
 
@@ -250,12 +252,23 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
   such as from `late` to a step with a model of the site.
 - **One task for a step of a run**, whatever runs the step twice. A later round of a loop is the same task,
   ready again with what sent it back as a message. Each item of a For each has a task of its own.
+- **The page of its run** says for each such step which machine has the task, or that any may take it, and opens
+  the task (`c:StepType.outside_told/2`).
+- **In the sandbox** no agent is asked: the steps after it get a sample, or the sandbox answer its author gave.
 - **Undo a stop** and **start again** are for tasks a person made: a step's run went on without them.
 - **A run started from outside**, such as by a web address, may hold a stranger's words. Its task waits for a
   machine with a strict sandbox, unless the author trusts any machine with it. A run that another workflow
   started is as that workflow's run was.
 - A try in the sandbox takes a sample, unless "Run it for real" is picked.
 - A step can't work on a repository yet (#40).
+
+### An AI step your own agent does
+
+Generate, Extract, Classify and Answer from notes have "Who does the work" (`AI.OwnAgent`,
+`AI.StepType.OwnAgentFields`). With "My own agent" the step makes a task of what the model would have been
+sent, with the JSON schema of the answer in its input, and reads what the agent hands in as a model's answer.
+No machine took it within the hours: the model of its job answers, or the step stops, as its author chose. The
+site pays nothing for it, and a usage row counts it for the owner of the machine.
 
 ### Who answers `tasks.ask`
 

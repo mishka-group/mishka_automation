@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Coding.Tasks do
   (`MishkaAutomation.Coding.Box`).
 
   `claim/2` locks the machine and then the task, so two machines that claim one task never both get
-  it, and a machine that claims two at once never passes its limit.
+  it, and a machine that claims two at once never passes its limit. A machine that gave a task back
+  (`give_back/2`) is not offered it again until a person frees it, gives it or starts it again.
 
   ## Every call
 
@@ -104,8 +105,8 @@ defmodule MishkaAutomation.Coding.Tasks do
   defp in_repository(query, nil), do: query
   defp in_repository(query, name), do: Ash.Query.filter(query, repository == ^name)
 
-  @doc "Gives the ready task `id` to `machine`, or says why not."
-  @spec claim(CodingMachine.t(), String.t()) :: {:ok, CodingTask.t()} | {:error, String.t()}
+  @doc "Gives the ready task `id` to `machine`, the oldest it may take for nil, or says why not."
+  @spec claim(CodingMachine.t(), String.t() | nil) :: {:ok, CodingTask.t()} | {:error, String.t()}
   def claim(%{site_id: site_id} = machine, id) do
     [CodingMachine, CodingTask]
     |> Ash.transact(fn -> {:claim, take(machine, id)} end)
@@ -127,26 +128,41 @@ defmodule MishkaAutomation.Coding.Tasks do
     with %CodingMachine{} = machine <-
            CodingMachine
            |> Ash.Query.filter(id == ^machine_id and is_nil(unpaired_at))
-           |> locked(site_id),
+           |> locked(:for_update, site_id),
          count = machine |> holding() |> Ash.count!(tenant: site_id, authorize?: false),
          :ok <- room(machine, count),
-         %CodingTask{} = task <-
-           machine |> fitting() |> Ash.Query.filter(id == ^id) |> locked(site_id) do
+         %CodingTask{} = task <- machine |> fitting() |> picked(id, site_id) do
       act(task, :claim, %{machine_id: machine.id, machine: to_string(machine.name)})
     else
+      nil when is_nil(id) -> none()
       nil -> taken()
       {:error, _sentence} = refused -> refused
     end
   end
 
-  defp locked(query, site_id) do
+  # One that another machine takes at this moment is passed by, not waited for.
+  defp picked(query, nil, site_id) do
     query
-    |> Ash.Query.lock(:for_update)
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.Query.limit(1)
+    |> locked("FOR UPDATE SKIP LOCKED", site_id)
+  end
+
+  defp picked(query, id, site_id),
+    do: query |> Ash.Query.filter(id == ^id) |> locked(:for_update, site_id)
+
+  defp locked(query, lock, site_id) do
+    query
+    |> Ash.Query.lock(lock)
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
   defp taken,
     do: {:error, gettext("This task is not ready for you. Call tasks.list to see what is.")}
+
+  defp none,
+    do:
+      {:error, gettext("No task is ready for you now. tasks.list says what keeps you from one.")}
 
   defp holding(machine),
     do: Ash.Query.filter(CodingTask, machine_id == ^machine.id and state in ^CodingTask.held())
@@ -157,7 +173,7 @@ defmodule MishkaAutomation.Coding.Tasks do
     Ash.Query.filter(
       CodingTask,
       state == :ready and project_id in ^machine.project_ids and
-        (is_nil(machine_id) or machine_id == ^machine.id) and
+        ((is_nil(machine_id) and ^machine.id not in given_back_by) or machine_id == ^machine.id) and
         (is_nil(agent) or agent == ^machine.agent) and (not outside or ^strict?)
     )
   end
@@ -343,6 +359,31 @@ defmodule MishkaAutomation.Coding.Tasks do
     }
 
     with {:ok, task} <- act(task, :wrong, given), do: {if(last?, do: :failed, else: :again), task}
+  end
+
+  @doc "Ends `task`, whose work nobody can check for the reason `why`. It has failed, and spent no fix round."
+  @spec unchecked(CodingTask.t(), String.t()) :: {:ok, CodingTask.t()} | {:error, String.t()}
+  def unchecked(task, why) do
+    act(task, :wrong, %{
+      last: true,
+      text: gettext("The checks have no result: {$why}", why: why),
+      stopped_why: String.slice(why, 0, 300)
+    })
+  end
+
+  @doc "The site says on `task` what a person has to change before its work can pass."
+  @spec warn(CodingTask.t(), String.t()) :: {:ok, CodingTask.t()} | {:error, String.t()}
+  def warn(task, why),
+    do: act(task, :warn, %{text: gettext("Nothing can pass here yet: {$why}", why: why)})
+
+  @doc "The machine of `task` gives it back for the reason `why`: it is ready for another one."
+  @spec give_back(CodingTask.t(), String.t()) :: {:ok, CodingTask.t()} | {:error, String.t()}
+  def give_back(%{state: state} = task, why) when state in [:waiting | @working],
+    do: act(task, :give_back, %{why: why})
+
+  def give_back(_handed_in, _why) do
+    {:error,
+     gettext("Your work is handed in. Call tasks.submit to hear what the checks say of it.")}
   end
 
   defp stage(:planning, _stage), do: :reproduce

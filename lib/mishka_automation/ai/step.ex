@@ -33,6 +33,8 @@ defmodule MishkaAutomation.AI.Step do
         `MishkaAutomation.Resources.Fragments.WaitBudget`) with the same things kept as over a
         slow-down, and waits again when it is held again. In a sandbox run, which a person is
         watching (`MishkaAutomation.ask/1` runs one too), it fails at once with the hold's sentence;
+      * a wait for a person's own agent, when the step gives it the work (`{:outside, wait}`,
+        `MishkaAutomation.AI.OwnAgent`);
       * a call refused before it was sent (`MishkaAutomation.Spend.Gate.refusal?/1`: "Held: …", such
         as a provider whose cap stops its steps, or "Stopped: …", such as what one run may spend):
         the step's failure at once, with no retry (`retryable: false`);
@@ -55,7 +57,7 @@ defmodule MishkaAutomation.AI.Step do
   require Ash.Query
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, Prompt, Skills}
+  alias MishkaAutomation.AI.{Call, OwnAgent, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Events
@@ -135,7 +137,15 @@ defmodule MishkaAutomation.AI.Step do
     })
     |> Map.merge(Map.new(extra))
     |> Skills.put(context[:skills] || settings.skills)
+    |> own_agent(settings, context)
   end
+
+  defp own_agent(request, %{work: "mine"} = settings, context) do
+    own = settings |> Map.take([:agent, :hours, :if_off, :trusted]) |> Map.put(:context, context)
+    Map.put(request, :own_agent, own)
+  end
+
+  defp own_agent(request, _settings, _context), do: request
 
   # The scope its usage rows' keys begin with: a woken piece's own.
   defp scope(%{scope: scope, piece_id: id}) when is_binary(scope) and is_binary(id) do
@@ -252,7 +262,12 @@ defmodule MishkaAutomation.AI.Step do
       instructions: gettext("Instructions"),
       prompt: gettext("What it asks"),
       max_tokens: gettext("Longest answer (tokens)"),
-      skills: gettext("Skills")
+      skills: gettext("Skills"),
+      work: gettext("Who does the work"),
+      agent: gettext("Your agent"),
+      hours: gettext("Waits for your machine"),
+      if_off: gettext("If the machine is off"),
+      trusted: gettext("Any machine may have it")
     }
 
   @doc "What its author reads before a sandbox try: a run for real calls the model and spends."
@@ -350,8 +365,17 @@ defmodule MishkaAutomation.AI.Step do
   finished skill reads (`MishkaAutomation.AI.Skills.ask/3`). A slow-down now is
   `{:snooze, seconds, kept}`, and a call a budget holds `{:held, hold, kept}`, which `finish/2` saves
   for the woken piece.
+
+  A step whose work a person's own agent does asks it instead (`MishkaAutomation.AI.OwnAgent`):
+  `{:outside, wait}` until it answered.
   """
-  @spec ask(map(), (map() -> Call.result()), kept(), [Answer.t()]) :: Call.result() | snoozed()
+  @spec ask(map(), (map() -> Call.result()), kept(), [Answer.t()]) ::
+          Call.result() | snoozed() | {:outside, map()} | {:error, map()}
+  def ask(%{own_agent: _own} = request, call, kept, before) do
+    with :model <- OwnAgent.ask(request, before),
+         do: request |> Map.delete(:own_agent) |> ask(call, kept, before)
+  end
+
   def ask(_request, _call, %{answers: [answer | _later]}, []), do: {:ok, answer}
 
   def ask(request, call, kept, before) do
@@ -390,7 +414,8 @@ defmodule MishkaAutomation.AI.Step do
   end
 
   @doc "The step's answer for the engine, from what its model said (see the moduledoc)."
-  @spec finish(done() | snoozed() | Call.result(), map()) :: {:ok, map()} | {:error, term()}
+  @spec finish(done() | snoozed() | {:outside, map()} | {:error, map()} | Call.result(), map()) ::
+          {:ok, map()} | {:error, term()}
   def finish({:done, outcome, output, answers, card}, _context) do
     done = %{
       outcome: outcome,
@@ -432,6 +457,10 @@ defmodule MishkaAutomation.AI.Step do
     do: {:error, %{message: sentence, retryable: false}}
 
   def finish({:held, hold, kept}, _context), do: {:ok, %{wait: %{budget: hold}, kept: kept}}
+
+  def finish({:outside, wait}, _context), do: {:ok, %{wait: %{outside: wait}}}
+
+  def finish({:error, %{message: _said} = error}, _context), do: {:error, error}
 
   def finish({:error, sentence}, _context) do
     if Gate.refusal?(sentence),
@@ -548,10 +577,11 @@ defmodule MishkaAutomation.AI.Step do
       "chips" => (chips ++ [last.model]) |> Enum.map(&String.slice(&1, 0, 60)) |> Enum.take(8),
       "proof" =>
         proof ++
-          [
-            %{"text" => gettext("Model"), "value" => short(last.model), "tone" => "ok"},
-            %{"text" => gettext("Cost"), "value" => dollars(cost, unpriced), "tone" => "ok"}
-          ] ++ fell_back_proof(from),
+          (OwnAgent.proof(last) ||
+             [
+               %{"text" => gettext("Model"), "value" => short(last.model), "tone" => "ok"},
+               %{"text" => gettext("Cost"), "value" => dollars(cost, unpriced), "tone" => "ok"}
+             ]) ++ fell_back_proof(from),
       "look" => look
     }
   end
