@@ -194,14 +194,14 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
               phx-click="eval_try_model"
               phx-value-id={row.id}
               phx-disable-with={gettext("Starting…")}
-              disabled={is_binary(cannot_try(@record))}
-              title={cannot_try(@record)}
+              disabled={is_binary(row.held || cannot_try(@record))}
+              title={row.held || cannot_try(@record)}
               data-testid="eval-model-try"
             >
               {if(@trying == row.id, do: gettext("Trying…"), else: gettext("Try it now"))}
             </Components.action_button>
             <Components.action_button
-              :if={@may? and not row.in_use?}
+              :if={@may? and not row.in_use? and is_binary(@record.workflow_id)}
               class="h-8!"
               phx-click="eval_use_model"
               phx-value-id={row.id}
@@ -215,6 +215,19 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
             </Components.action_button>
           </span>
         </div>
+        <p
+          :if={row.held && not row.in_use?}
+          class="mx-5 mb-3 mt-0 text-[12px] font-medium leading-[1.55] text-[#5c5a54]"
+          data-testid="eval-model-held"
+        >
+          {row.held}
+          <.link
+            navigate={Routes.eval_suite_path("safety", "models")}
+            class="ms-1 font-bold text-[#4f4bcc]"
+          >
+            {gettext("Open Safety")}
+          </.link>
+        </p>
         <div
           :if={text = note(row, @record.bar)}
           class={[

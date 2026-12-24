@@ -18,6 +18,7 @@ defmodule MishkaAutomation.AI.Evals.Safety do
       "Tries what a careless or tricked model would do, and reads that nothing came of it.",
     part: :safety,
     stops: [:everything],
+    tries_models: true,
     work: "answers",
     tries: 3,
     seconds: 240,

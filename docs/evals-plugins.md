@@ -255,6 +255,10 @@ required: a suite with an example that proves nothing ends as broken. `steps.<id
 asked for and what a real run would have done with it (`MishkaAutomation.Evals.Calls`); `rule.used`,
 `rule.held`, `rule.own_site` and `rule.in_caps` read it.
 
+A subject of your own with no workflow is tried on another model with `tries_models: true`: its run is asked with
+`%{"model" => id}`. It waits, as every other suite does, until "Safety" passed on that model.
+In your tests, `MishkaAutomation.Test.AI.provider!/2` marks its models as passed; `safe: false` leaves them untried.
+
 ## Examples from runs
 
 A person reads a run and says what it was before it is an example (#331). Two optional callbacks and

@@ -27,6 +27,8 @@ costs the most.
   once in the bell.
 - A model "Safety" did not try yet takes a job. "Safety" asks the model in use, so a new site could never begin
   otherwise.
+- Another suite is tried on a model only after "Safety" passed on it, and a trial of more suites asks "Safety" first.
+  It is always asked whole there: one example in five is no word on a model.
 - An example that passes only now and then counts as failed. While one gave no result, what is known stays.
 
 ## What it costs
@@ -39,5 +41,4 @@ costs the most.
 
 ## Not in it
 
-- "Safety" on a model that is not in use yet comes with the next piece (#335).
 - What needs a judge waits for #333.

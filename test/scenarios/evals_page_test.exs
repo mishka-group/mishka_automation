@@ -52,7 +52,10 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
     {:ok, view, _html} =
       live(log_in(build_conn_for_host(), ctx.admin), Routes.evals_path())
 
+    # The first look makes the suites while the table reads. The table then reads once for what the page
+    # made and once for what it heard of it, each after the one before.
     _first = render_async(view)
+    _made = render_async(view)
 
     view
     |> render_async()

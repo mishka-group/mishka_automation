@@ -20,8 +20,11 @@ defmodule MishkaAutomation.Evals.OnModel do
     * `take/3` writes the model into the workflow's draft, the very draft the trial ran, so its publish
       finds these answers and asks nothing again.
 
-  Only a suite whose subject says how (`c:MishkaAutomation.Evals.Subject.with_tried/3`) is tried on another
-  model: a search asks none.
+  Only a suite whose subject says how is tried on another model: a workflow's with
+  `c:MishkaAutomation.Evals.Subject.with_tried/3`, one with no workflow with its `tries_models`. A search asks none.
+
+  A suite is tried only on a model that passed "Safety" (`MishkaAutomation.Evals.Safety`), which is itself
+  tried on any, always whole: some of its examples say nothing of a model.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -29,11 +32,12 @@ defmodule MishkaAutomation.Evals.OnModel do
   require Ash.Query
 
   alias MishkaAutomation.{EvalRun, EvalSuite, Plugins, Scope, Workflow}
-  alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Trial}
+  alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Safety, Trial}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @fifth 5
+  @safety Safety.subject()
 
   @typedoc "Where a run stands at the bar of its suite."
   @type standing :: :above | :unsure | :under | :none
@@ -47,12 +51,20 @@ defmodule MishkaAutomation.Evals.OnModel do
           run: EvalRun.t() | nil,
           standing: standing(),
           pale?: boolean(),
-          old?: boolean()
+          old?: boolean(),
+          held: String.t() | nil
         }
 
   @doc "Whether the examples of `suite` can be tried on another model."
   @spec tries?(EvalSuite.t()) :: boolean()
-  def tries?(%{workflow_id: id} = suite), do: is_binary(id) and subject(suite) != nil
+  def tries?(%{workflow_id: id} = suite) when is_binary(id), do: subject(suite) != nil
+
+  def tries?(suite) do
+    case Plugins.fetch(:eval_subjects, suite.subject) do
+      {:ok, subject} -> Plugins.values(subject).tries_models
+      :error -> false
+    end
+  end
 
   defp subject(suite) do
     with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
@@ -64,11 +76,11 @@ defmodule MishkaAutomation.Evals.OnModel do
   end
 
   @doc """
-  The models of `site_id` an AI job may take (on, of a provider that is on, and past its first test) as
-  `{label, row id}`. Two reads.
+  The models of `site_id` that can be tried (on, of a provider that is on, and past their first test) as
+  `{label, row id}`; one that failed Safety is among them, so Safety can be tried on it again. Two reads.
   """
   @spec models(String.t() | nil) :: [{String.t(), String.t()}]
-  def models(site_id), do: site_id |> Providers.connected() |> Providers.job_models()
+  def models(site_id), do: site_id |> Providers.connected() |> Providers.job_models(unsafe: true)
 
   ## Asking
 
@@ -77,10 +89,21 @@ defmodule MishkaAutomation.Evals.OnModel do
   `job` of the settings when `opts` names it; with `share: :fifth`, on one example in five.
   """
   @spec asking(EvalSuite.t(), String.t(), keyword()) :: {:ok, map()} | {:error, String.t()}
-  def asking(suite, id, opts \\ []) do
+  def asking(suite, id, opts \\ [])
+
+  def asking(%{workflow_id: nil} = suite, id, opts) do
+    with true <- tries?(suite), :ok <- known(suite, id) do
+      {:ok, only(%{"model" => id}, suite, opts[:share])}
+    else
+      false -> {:error, gettext("Only the suite of a workflow is tried this way.")}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  def asking(suite, id, opts) do
     tried = %{"model" => id} |> with_job(opts[:job])
 
-    with :ok <- known(suite.site_id, id),
+    with :ok <- known(suite, id),
          {:ok, asked, _changed} <- asked(suite, tried) do
       {:ok, only(asked, suite, opts[:share])}
     else
@@ -132,10 +155,22 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp with_job(tried, nil), do: tried
   defp with_job(tried, job), do: Map.put(tried, "job", job)
 
-  defp known(site_id, id) do
-    case List.keymember?(models(site_id), id, 1) do
-      true -> :ok
-      false -> {:error, gettext("This model is off, or did not pass its first check.")}
+  # Tried on it, `suite` wants Safety's word first; Safety itself does not.
+  defp known(%{site_id: site_id, subject: subject}, id) do
+    tried = if(subject == Safety.subject(), do: nil, else: &Safety.unproven/1)
+    known(site_id, id, tried)
+  end
+
+  defp known(site_id, id, held) do
+    found =
+      for provider <- Providers.connected(site_id),
+          %{key: ^id, off?: false, conformed?: true} = model <- provider.models,
+          do: model
+
+    case {found, held} do
+      {[], _held} -> {:error, gettext("This model is off, or did not pass its first check.")}
+      {_found, nil} -> :ok
+      {[%{row: row}], held} -> if(sentence = held.(row), do: {:error, sentence}, else: :ok)
     end
   end
 
@@ -190,6 +225,8 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp put(draft, suite, tried), do: subject(suite).with_tried(draft, tried, suite.site_id)
 
   # The first look: one example in five, spread over all of them, never fewer than one.
+  defp only(asked, %{subject: @safety}, _whole), do: asked
+
   defp only(asked, suite, :fifth) do
     ids =
       MishkaAutomation.EvalCase
@@ -231,8 +268,9 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   # The models its workflow would ask now, which may be others than those of its last run.
   defp in_use(suite) do
-    with %{} = _suite <- tries?(suite) && suite,
-         {:ok, %{models: models}} <- subject(suite).rehearsed(suite, %{}) do
+    with true <- tries?(suite),
+         {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
+         {:ok, %{models: models}} <- subject.rehearsed(suite, %{}) do
       models
     else
       _cannot_run -> used(suite.last_run)
@@ -258,9 +296,14 @@ defmodule MishkaAutomation.Evals.OnModel do
       run: run,
       standing: standing(run, suite.bar),
       pale?: pale?(run, suite.bar),
-      old?: not in_use? and old?(run, suite.last_run)
+      old?: not in_use? and old?(run, suite.last_run),
+      held: held(model, suite)
     }
   end
+
+  # Why this suite waits for Safety on `model`.
+  defp held(_model, %{subject: @safety}), do: nil
+  defp held(%{row: row}, _suite), do: Safety.unproven(row)
 
   # The provider's ids of the models that answered a run.
   defp used(%EvalRun{about: %{"models" => models}}) when is_list(models), do: models
@@ -360,7 +403,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   def suites(user) do
     subjects =
       for subject <- Plugins.all(:eval_subjects),
-          function_exported?(subject, :with_tried, 3),
+          function_exported?(subject, :with_tried, 3) or Plugins.values(subject).tries_models,
           do: Plugins.key(subject)
 
     EvalSuite
@@ -424,7 +467,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   """
   @spec take(EvalSuite.t(), String.t(), map()) :: {:ok, Workflow.t()} | {:error, String.t()}
   def take(suite, id, actor) do
-    with :ok <- known(suite.site_id, id),
+    with :ok <- known(suite.site_id, id, &Safety.failed/1),
          %{} = workflow <- workflow(suite),
          %{standing: standing} when standing != :under <- tried(suite, id, actor),
          draft = put(workflow.draft, suite, %{"model" => id}),

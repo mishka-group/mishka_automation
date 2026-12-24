@@ -143,6 +143,12 @@ defmodule MishkaAutomation.Evals.Subject do
       doc:
         "What a failure of its suite can stop, besides nothing: `:space`, `:publish`. `[:everything]` always stops: nobody may turn it into a warning."
 
+    field :tries_models, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its runs ask the model they are asked to try (`%{\"model\" => id}`) with no workflow in between, so its suite is tried on another model as a workflow's is (`c:with_tried/3`)."
+
     field :provided, boolean(),
       default: true,
       derives: "validate(boolean)",

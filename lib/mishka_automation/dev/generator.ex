@@ -1085,6 +1085,17 @@ defmodule MishkaAutomation.Dev.Generator do
     )
   end
 
+  @doc "`model`, marked as having passed the suite Safety, as a seed or a test marks it (`MishkaAutomation.Evals.Safety`)."
+  @spec safe(Model.t()) :: Model.t()
+  def safe(%Model{site_id: site_id} = model) do
+    model
+    |> Ash.Changeset.for_update(:tried_safety, %{safety: :passed},
+      authorize?: false,
+      tenant: site_id
+    )
+    |> Ash.update!(authorize?: false)
+  end
+
   @doc """
   `record`, a provider or a model, marked as having passed its conformance test now (`:conformed`,
   the test's own write, #263), as a seed or a test marks it: the system writes it.

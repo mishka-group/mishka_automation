@@ -130,8 +130,8 @@ defmodule MishkaAutomation.AI.Evals.Small do
   @doc "What `worst/2` needs, with nothing made ready."
   @spec rehearsed(struct(), map()) :: {:ok, map()} | {:error, String.t()}
   def rehearsed(suite, asked) do
-    with {:ok, small, _asking} <- read(suite, asked),
-         do: {:ok, %{site_id: suite.site_id, small: small}}
+    with {:ok, small, asking} <- read(suite, asked),
+         do: {:ok, %{site_id: suite.site_id, small: small, models: Worst.models(asking)}}
   end
 
   defp reader(%{reader_id: id}) when is_binary(id) do

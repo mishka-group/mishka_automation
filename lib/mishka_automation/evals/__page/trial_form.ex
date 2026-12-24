@@ -69,6 +69,13 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Suites") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Safety runs first on a model it did not pass on yet. The others run only when it passes."
+              )
+            end
           end
         end
 

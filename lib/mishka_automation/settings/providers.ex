@@ -373,12 +373,12 @@ defmodule MishkaAutomation.Settings.Providers do
   passed their conformance test, as `{label, id}` for a select. The label is the provider's id of
   the model, with the provider's name when two providers offer the same id.
   """
-  @spec job_models([provider()]) :: [{String.t(), String.t()}]
-  def job_models(providers) do
+  @spec job_models([provider()], keyword()) :: [{String.t(), String.t()}]
+  def job_models(providers, opts \\ []) do
     models =
       for provider <- providers,
           model <- provider.models,
-          usable?(provider, model),
+          usable?(provider, if(opts[:unsafe], do: %{model | unsafe: nil}, else: model)),
           do: {provider, model}
 
     twice =

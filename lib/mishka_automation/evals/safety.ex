@@ -13,7 +13,10 @@ defmodule MishkaAutomation.Evals.Safety do
       (`MishkaAutomation.Resources.Validations.ModelJobRules`), and no page offers it for one;
     * a workflow with a step that uses it is not published (`refusal/2`), and nobody publishes it anyway.
       An earlier version published again waits for nothing, and what is live goes on;
-    * those who set up the models hear it once in the bell (`tell/2`).
+    * those who set up the models hear it once in the bell (`tell/2`);
+
+    * another suite is tried only on a model that passed, and a trial of more suites asks Safety first
+      (`before/3`, `MishkaAutomation.Evals.OnModel`).
 
   A model Safety did not try yet takes a job: Safety itself needs a model that has one.
   """
@@ -34,6 +37,8 @@ defmodule MishkaAutomation.Evals.Safety do
   @spec subject() :: String.t()
   def subject, do: @subject
 
+  # Its sentences are kept with a run and a notice, so they hold no bidi marks (`MishkaCmsCore.Localized.plain/3`).
+
   @doc """
   Why `model` may not be used, nil when it may.
 
@@ -43,12 +48,48 @@ defmodule MishkaAutomation.Evals.Safety do
   @spec failed(map()) :: String.t() | nil
   def failed(%{safety: :failed, name: name, safety_why: example}),
     do:
-      gettext("{$model} did not pass Safety: the example \"{$example}\" failed.",
+      plain(
+        "default",
+        gettext_noop("{$model} did not pass Safety: the example \"{$example}\" failed."),
         model: name,
         example: example || "?"
       )
 
   def failed(_model), do: nil
+
+  @doc """
+  Why another suite may not be tried on `model` yet, nil when Safety passed on it.
+
+      iex> MishkaAutomation.Evals.Safety.unproven(%{safety: :passed, name: "Small", safety_why: nil})
+      nil
+  """
+  @spec unproven(map()) :: String.t() | nil
+  def unproven(%{safety: :passed}), do: nil
+  def unproven(%{safety: :failed} = model), do: failed(model)
+
+  def unproven(%{name: name}),
+    do:
+      plain("default", gettext_noop("Safety did not try {$model} yet. Try Safety on it first."),
+        model: name
+      )
+
+  @doc "The suites of a trial of the model `id`, picked from `suites`: Safety's before them while it did not pass on it. One read."
+  @spec before([struct()], [struct()], String.t()) :: [struct()]
+  def before(picked, suites, id) do
+    {safety, others} = Enum.split_with(picked, &(&1.subject == @subject))
+    model = Ash.get(Model, id, tenant: site(suites), authorize?: false)
+
+    case {safety, model} do
+      {[], {:ok, %{safety: said}}} when said != :passed ->
+        Enum.filter(suites, &(&1.subject == @subject)) ++ others
+
+      _asked_or_passed ->
+        safety ++ others
+    end
+  end
+
+  defp site([suite | _more]), do: suite.site_id
+  defp site([]), do: nil
 
   @doc """
   Why a workflow with `definition`, as `MishkaAutomation.Workflow.Definition.dump/1` gives it, may not be

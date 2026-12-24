@@ -152,7 +152,7 @@ defmodule MishkaAutomation.Evals.FullRuns.Start do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Evals.FullRuns
+  alias MishkaAutomation.Evals.{FullRuns, Safety}
 
   @impl true
   def change(changeset, _opts, %{actor: actor}) do
@@ -180,11 +180,14 @@ defmodule MishkaAutomation.Evals.FullRuns.Start do
     end
   end
 
-  # A trial takes the suites it was given, of those the person may run.
+  # A trial takes the suites it was given, of those the person may run, Safety's first.
   defp picked(suites, %{action: %{name: name}} = changeset)
        when name in [:try_model, :master_try_model] do
     ids = Ash.Changeset.get_attribute(changeset, :suite_ids)
-    Enum.filter(suites, &(&1.id in ids))
+
+    suites
+    |> Enum.filter(&(&1.id in ids))
+    |> Safety.before(suites, Ash.Changeset.get_argument(changeset, :model))
   end
 
   defp picked(suites, _changeset), do: suites

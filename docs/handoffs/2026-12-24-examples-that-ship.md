@@ -23,6 +23,10 @@ their proof (ADR 0071). `docs/evals-plugins.md`, "Examples you ship", is the way
   publish, the notice), written by the gate `evals/gate/safe_model.ex`, read by `model_job_rules.ex` and
   `evals/publish.ex` (`:unsafe`).
 
+- A suite with no workflow is tried on another model when its subject says `tries_models: true`
+  (`evals/on_model.ex`). `Safety.before/3` puts "Safety" first in a trial of more suites, and `Safety.unproven/1` is
+  why another suite waits.
+
 ## Good to know
 
 - `reference` is a `dynamic_field`: as a `map()` field guarded_struct turned its text keys into atoms, and no
@@ -32,6 +36,5 @@ their proof (ADR 0071). `docs/evals-plugins.md`, "Examples you ship", is the way
 
 ## Open
 
-- "Safety" on a model that is not in use yet, and the other suites on a model only after it passed.
 - The suites "Workflow steps", "MCP hub" and "Builder assistant", and "This example is wrong".
 - No page of it was seen in a browser yet.

@@ -15,6 +15,7 @@ defmodule MishkaAutomation.AI.Evals.Agents do
     label: "Agents and tools",
     summary: "Gives an agent a goal and reads which tools it asked for.",
     part: :tools,
+    tries_models: true,
     work: "tasks",
     tries: 3,
     seconds: 240,

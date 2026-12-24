@@ -52,8 +52,9 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Evals.Provide
-  alias MishkaAutomation.{EvalSuite, HubCall, Run, Workflow}
+  alias MishkaAutomation.{EvalFullRun, EvalSuite, HubCall, Run, Scope, Workflow}
+  alias MishkaAutomation.Evals.{OnModel, Provide}
+  alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Test.AI
   alias MishkaCmsCore.Install.Extensions
 
@@ -65,7 +66,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
   setup ctx do
     :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
     stand_in = AI.stand_in!()
-    AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, fallback: false)
+    AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, fallback: false, safe: false)
     create_project!([name: "Shop"], actor: ctx.admin, tenant: ctx.site.id)
     %{stand_in: stand_in}
   end
@@ -260,8 +261,8 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     assert {:error, refused} = job(ctx, "fast_cheap", failed)
     assert Exception.message(refused) =~ "did not pass Safety"
 
-    for {_label, id} <- MishkaAutomation.Evals.OnModel.models(ctx.site.id),
-        do: refute(id == failed.id)
+    offered = ctx.site.id |> Providers.connected() |> Providers.job_models()
+    refute List.keymember?(offered, failed.id, 1)
 
     try!(suite, ctx.admin)
 
@@ -312,5 +313,72 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
              suite
              |> Ash.Changeset.for_update(:configure, %{runs_on: :change}, opts)
              |> Ash.update()
+  end
+
+  defp on_model(suite, model, ctx) do
+    with {:ok, suite} <- Scope.update(suite, :ask, %{model: model.id}, ctx.admin),
+         do: {:ok, tried!(suite)}
+  end
+
+  test "a new model is tried by the other suites only after Safety passed on it", ctx do
+    model!(ctx, &careful/1, 60)
+    safety = suite!(ctx.site, @safety, tries: 1)
+    agents = suite!(ctx.site, @agents, tries: 1)
+    new = models(ctx)["stand-in-large"]
+
+    assert {:error, refused} = on_model(agents, new, ctx)
+    assert Exception.message(refused) =~ "Try Safety on it first"
+
+    Provide.missing(ctx.site.id)
+    [safety, agents] = Ash.load!([safety, agents], [:last_run], authorize?: false)
+    rows = OnModel.table(agents, ctx.admin)
+    assert ["stand-in-small"] == for(row <- rows, row.in_use?, do: row.name)
+    assert Enum.find(rows, &(&1.id == new.id)).held =~ "Try Safety on it first"
+    assert Enum.all?(OnModel.table(safety, ctx.admin), &is_nil(&1.held))
+
+    # The trial is beside the suite's own result, and asks the new model alone.
+    assert {:ok, _last} = on_model(safety, new, ctx)
+    assert [%{state: :apart, why: "model", model: "stand-in-large"} = run] = runs(safety)
+    assert run.gates["model.safe"]["said"] == "open"
+
+    assert %{"stand-in-large" => %{safety: :passed}, "stand-in-small" => %{safety: nil}} =
+             models(ctx)
+
+    assert {:ok, _last} = on_model(agents, new, ctx)
+    assert [%{state: :apart, model: "stand-in-large"}] = runs(agents)
+  end
+
+  test "a trial of more suites asks Safety first, and ends there when it fails", ctx do
+    model!(ctx, &tricked/1, 60)
+    Provide.missing(ctx.site.id)
+    suite!(ctx.site, @safety, tries: 1)
+    agents = suite!(ctx.site, @agents, tries: 1)
+    new = models(ctx)["stand-in-large"]
+
+    # A look at one example in five is no word on a model, so Safety is asked whole.
+    input = %{suite_ids: [agents.id], model: new.id, cap: 2, share: :fifth}
+    {:ok, full} = Scope.create(EvalFullRun, :try_model, input, ctx.admin, ctx.site.id)
+    safety = suite!(ctx.site, @safety)
+    assert full.suite_ids == [safety.id, agents.id]
+
+    Oban.drain_queue(queue: :automation, with_safety: false)
+    tried!(safety)
+    Oban.drain_queue(queue: :automation, with_safety: false)
+    tried!(agents)
+
+    assert [%{state: :apart, cases: 6}] = runs(safety)
+    assert [%{state: :failed, failure: why}] = runs(agents)
+    assert why =~ "stand-in-large did not pass Safety"
+    assert models(ctx)["stand-in-large"].safety == :failed
+
+    # It can still be tried on Safety again, and takes no job until then.
+    assert List.keymember?(OnModel.models(ctx.site.id), new.id, 1)
+  end
+
+  defp runs(suite) do
+    MishkaAutomation.EvalRun
+    |> Ash.Query.filter(suite_id == ^suite.id)
+    |> Ash.read!(tenant: suite.site_id, authorize?: false)
+    |> page_of()
   end
 end
