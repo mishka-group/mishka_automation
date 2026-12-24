@@ -275,7 +275,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
     do:
       plain(
         "default",
-        gettext_noop("Refused again: {$status}. The other side does not take its secret."),
+        gettext_noop("Refused: {$status}. The other side does not take its secret."),
         status: status
       )
 

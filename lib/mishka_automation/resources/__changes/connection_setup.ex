@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
       (`MishkaAutomation.Resources.Actions.Sign.seal/1`); a create needs one, an update without one keeps the
       saved secret, unless its address moves to another host: then the secret is typed again. One
       that did not come whole is refused (`MishkaAutomation.Connection.Secret`);
-    * a new secret, address, kind or option is not tested yet, whatever the last test said;
+    * a new secret, address, kind or option is not tested yet, whatever the last test or call said;
     * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
     * `paused` switches it off or on.
 
@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
     |> untested()
   end
 
-  # What the last test said was of another secret, or of another place.
+  # What the last test or call said was of another secret, or of another place.
   defp untested(changeset) do
     [:sealed_secret, :base_url, :kind, :options]
     |> Enum.any?(&Changeset.changing_attribute?(changeset, &1))
@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
       true ->
         Changeset.force_change_attributes(changeset, %{
           taken_at: nil,
+          refused_at: nil,
           failed_at: nil,
           failed_why: nil
         })

@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Builder.Typed do
   alias MishkaAutomation.Builder.{
     PipeRule,
     PipeSetup,
+    Rows,
     SetupForm,
     StepChecks,
     WorkflowInputs,
@@ -564,7 +565,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
     rules =
       values["rules"]
-      |> rows()
+      |> Rows.rows()
       |> Enum.with_index()
       |> Enum.reject(fn {rule, _at} -> blank(rule["path"]) == nil end)
       |> Enum.map(fn {rule, at} -> rule |> Map.take(~w(path op value)) |> as_held(held, at) end)
@@ -605,7 +606,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def ops(StepChecks, id, values, defaults) do
     had = defaults[:had] || []
-    own = values["checks"] |> rows() |> StepChecks.kept(had)
+    own = values["checks"] |> Rows.rows() |> StepChecks.kept(had)
     packs = StepChecks.kept_packs(values["packs"], had, defaults[:offered] || [])
 
     put(id, ["checks"], packs ++ own)
@@ -1064,7 +1065,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
   # A card's evidence from its rows, each with a name; one with no name yet is not kept.
   defp with_evidence(settings, %{"evidence" => rows}, _was) do
-    case for %{"label" => label} = row <- WorkflowInputs.listed(rows),
+    case for %{"label" => label} = row <- Rows.rows(rows),
              blank(label),
              do: evidence_row(row) do
       [] -> Map.delete(settings, "evidence")
@@ -1201,16 +1202,6 @@ defmodule MishkaAutomation.Builder.Typed do
     do: [%{"kind" => "set_data", "id" => id, "path" => path, "value" => value}]
 
   defp texts(%{} = map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
-
-  # Nested rows come as the index-keyed map a form posts, or as a list.
-  defp rows(%{} = rows),
-    do:
-      rows
-      |> Enum.sort_by(fn {index, _row} -> String.to_integer(index) end)
-      |> Enum.map(&elem(&1, 1))
-
-  defp rows(rows) when is_list(rows), do: rows
-  defp rows(_none), do: []
 
   defp json_map(%{} = map), do: {:ok, map}
   defp json_map(blank) when blank in [nil, ""], do: {:ok, %{}}

@@ -8,24 +8,27 @@ defmodule MishkaAutomation.Builder.Rows do
   form, and the fields of an answer.
   """
 
-  @doc "A form's nested rows in order, from the map of indexes a browser sends or a list."
+  @doc """
+  A form's nested rows in order, from the map a browser sends or a list. Only the keys of the map
+  that are a place hold a row: a form posts `_empty` beside them, so that a list whose last row is
+  taken away can be told from one that was not sent.
+
+      iex> MishkaAutomation.Builder.Rows.rows(%{"10" => %{"a" => 3}, "2" => %{"a" => 2}, "_empty" => "1"})
+      [%{"a" => 2}, %{"a" => 3}]
+
+      iex> MishkaAutomation.Builder.Rows.rows(%{"_empty" => "1"})
+      []
+  """
   @spec rows(term()) :: [map()]
   def rows(%{} = rows) do
-    rows
-    |> Enum.sort_by(&(&1 |> elem(0) |> place()))
-    |> Enum.map(&texts(elem(&1, 1)))
+    placed =
+      for {key, row} <- rows, {place, ""} <- [Integer.parse(to_string(key))], do: {place, row}
+
+    placed |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&texts(elem(&1, 1)))
   end
 
   def rows(rows) when is_list(rows), do: Enum.map(rows, &texts/1)
   def rows(_none), do: []
-
-  # A browser's index; anything else stands last.
-  defp place(index) do
-    case index |> to_string() |> Integer.parse() do
-      {number, ""} -> number
-      _made_up -> :last
-    end
-  end
 
   defp texts(%{} = row), do: Map.new(row, fn {key, value} -> {to_string(key), value} end)
   defp texts(other), do: other

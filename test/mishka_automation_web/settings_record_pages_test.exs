@@ -541,8 +541,11 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
     end
 
     test "with Test it after saving off, the secret is sealed and nothing is tested", ctx do
+      refused = Ash.Seed.update!(ctx.connection, %{refused_at: DateTime.utc_now()})
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      assert has_element?(view, "[data-testid=connection-band]", "This connection is refused")
       view |> element("[data-testid=connection-secret]") |> render_click()
+      assert has_element?(view, "[data-testid=connection-secret-save] span", ~r/^\s*Seal it\s*$/)
 
       view
       |> form("#connection-secret-form-1-form")
@@ -557,6 +560,22 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert unmarked(settled(view)) =~ "The new secret of &quot;Help desk&quot; is sealed."
       refute has_element?(view, "[data-testid=connection-replaced]")
       refute has_element?(view, "[data-testid=connection-change][data-kind=tested]")
+
+      # What was refused was the old secret, also for who opens the page anew.
+      assert MishkaAutomation.get_connection!(refused.id, [load: :health] ++ ctx.opts).health ==
+               :untested
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      refute has_element?(view, "[data-testid=connection-band]", "This connection is refused")
+      assert has_element?(view, "[data-testid=connection-page]", "Not tested yet")
+    end
+
+    test "the button of a connection that is tested on every save always says so", ctx do
+      Ash.Seed.update!(ctx.connection, %{test_after_save: true})
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+      assert has_element?(view, "[data-testid=connection-secret-save]", "Seal it and test")
+      refute has_element?(view, "[data-testid=connection-secret-save] .hidden")
     end
 
     test "its times are said in the site's time zone", ctx do
