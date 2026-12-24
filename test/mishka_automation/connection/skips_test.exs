@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Connection.SkipsTest do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers.Waiting
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
   @engine %{private: %{ash_oban?: true}}
 
   setup :set_req_test_to_shared

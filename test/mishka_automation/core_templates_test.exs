@@ -17,8 +17,8 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   require Ash.Query
 
   # Public addresses written as IPs, so the check needs no DNS; Req.Test answers for them.
-  @public "http://93.184.215.14"
-  @other "http://93.184.215.15"
+  @public "https://93.184.215.14"
+  @other "https://93.184.215.15"
 
   setup :set_req_test_to_shared
 

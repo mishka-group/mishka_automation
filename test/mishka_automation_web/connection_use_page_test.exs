@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
 
   alias MishkaAutomation.Connection.Calls
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
 
   setup :serve_localhost!
   setup :set_req_test_to_shared
@@ -240,6 +240,37 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
 
     MishkaAutomation.test_connection!(ctx.connection, ctx.opts)
     assert %DateTime{} = Calls.numbers(ctx.connection).last_test_at
+  end
+
+  test "its page says that it was not tested, then why its last test failed, then that it is well",
+       ctx do
+    page = MishkaAutomationWeb.Routes.connection_path(ctx.connection)
+
+    # The site's admin and a master on All sites.
+    for conn <- [ctx.site_conn, ctx.conn] do
+      ctx.connection
+      |> Ash.reload!(authorize?: false)
+      |> Ash.Seed.update!(%{taken_at: nil, failed_at: nil, failed_why: nil})
+
+      {:ok, view, _html} = live(conn, page)
+      assert unmarked(render(view)) =~ "Not tested yet"
+      refute has_element?(view, "[data-testid=connection-failed]")
+
+      stub_net(&Req.Test.transport_error(&1, :nxdomain))
+      view |> element("[data-testid=connection-test]") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=connection-failed]", "Its last test failed")
+      assert has_element?(view, "[data-testid=connection-failed]", "could not be reached")
+      refute unmarked(render(view)) =~ "Healthy"
+
+      stub_net(&Req.Test.json(&1, %{"ok" => true}))
+      view |> element("[data-testid=connection-failed] button", "Test it again") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=connection-failed]")
+      assert unmarked(render(view)) =~ "Healthy"
+    end
   end
 
   test "a master on All sites reads any site's connection's use", ctx do

@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Channel.TrialTest do
 
     connection =
       MishkaAutomation.create_connection!(
-        %{name: "Pager API", kind: "bearer", secret: @secret, base_url: "http://93.184.215.14"},
+        %{name: "Pager API", kind: "bearer", secret: @secret, base_url: "https://93.184.215.14"},
         opts
       )
 
@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Channel.TrialTest do
     stub_net(fn _conn -> flunk("a test was sent") end)
 
     MishkaAutomation.create_connection!(
-      %{name: "Inside", kind: "bearer", secret: @secret, base_url: "http://10.0.0.7"},
+      %{name: "Inside", kind: "bearer", secret: @secret, base_url: "https://10.0.0.7"},
       ctx.opts
     )
 

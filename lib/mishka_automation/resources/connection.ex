@@ -22,7 +22,9 @@ defmodule MishkaAutomation.Connection do
       returns it opened. `:update` without a `secret` keeps the one saved: a secret can be
       replaced, never read.
     * `health` reads `paused` (switched off), `ended` (its end date passed), `refused` (the other
-      side refused it the last time: 401 or 403), `ends_soon` (it ends within 7 days) or `ok`.
+      side refused it the last time: 401 or 403), `failed` (its last test got no answer to go by,
+      `failed_why`), `ends_soon` (it ends within 7 days), `untested` (nothing took its secret yet)
+      or `ok` (a test or a step's call was taken, `taken_at`).
 
   `slug` is its address (`/automation/settings/connections/<slug>`): made from its name when it is
   saved (`MishkaSlug.Change`, `warehouse-api`, then `warehouse-api-2` when the site has that one),
@@ -534,9 +536,19 @@ defmodule MishkaAutomation.Connection do
         changeset = Ash.Changeset.change_attribute(changeset, :last_used_at, at)
 
         case Ash.Changeset.get_argument(changeset, :refused) do
-          true -> Ash.Changeset.change_attribute(changeset, :refused_at, at)
-          false -> Ash.Changeset.change_attribute(changeset, :refused_at, nil)
-          nil -> changeset
+          true ->
+            Ash.Changeset.change_attribute(changeset, :refused_at, at)
+
+          false ->
+            Ash.Changeset.change_attributes(changeset, %{
+              refused_at: nil,
+              taken_at: at,
+              failed_at: nil,
+              failed_why: nil
+            })
+
+          nil ->
+            changeset
         end
       end
     end
@@ -642,6 +654,23 @@ defmodule MishkaAutomation.Connection do
     attribute :refused_at, :utc_datetime_usec do
       public? true
       description "When the other side last refused it (401 or 403); nil once it is taken again."
+    end
+
+    attribute :taken_at, :utc_datetime_usec do
+      public? true
+
+      description "When the other side last took its secret, in a test or a step's call; nil: not yet."
+    end
+
+    attribute :failed_at, :utc_datetime_usec do
+      public? true
+      description "When its last test failed without a word on the secret; nil once it is taken."
+    end
+
+    attribute :failed_why, :string do
+      public? true
+      constraints max_length: 500
+      description "Why its last test failed, as a person reads it."
     end
 
     attribute :skipping_since, :utc_datetime_usec do
@@ -750,12 +779,14 @@ defmodule MishkaAutomation.Connection do
                   not is_nil(paused_at) -> :paused
                   not is_nil(ends_at) and ends_at <= now() -> :ended
                   not is_nil(refused_at) -> :refused
+                  not is_nil(failed_at) -> :failed
                   not is_nil(ends_at) and ends_at <= datetime_add(now(), 7, :day) -> :ends_soon
+                  is_nil(taken_at) -> :untested
                   true -> :ok
                 end
               ) do
       public? true
-      constraints one_of: [:ok, :ends_soon, :refused, :ended, :paused]
+      constraints one_of: [:ok, :untested, :ends_soon, :failed, :refused, :ended, :paused]
     end
 
     calculate :used_by, :integer, MishkaAutomation.Resources.Calculations.UsedBy do

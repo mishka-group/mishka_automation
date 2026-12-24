@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Test.Ready do
       %{
         name: name,
         kind: "bearer",
-        base_url: "http://93.184.215.14",
+        base_url: "https://93.184.215.14",
         secret: "a-made-up-secret-value"
       },
       opts(ctx)

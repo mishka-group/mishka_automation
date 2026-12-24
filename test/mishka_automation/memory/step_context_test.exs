@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Memory.StepContextTest do
   alias MishkaCmsCore.Settings
 
   @secret "a-long-secret-of-the-warehouse"
-  @public "http://93.184.215.14"
+  @public "https://93.184.215.14"
 
   setup do
     :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.MemorySteps)

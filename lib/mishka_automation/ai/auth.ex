@@ -88,7 +88,7 @@ defmodule MishkaAutomation.AI.Auth do
   @spec key(String.t(), String.t(), String.t() | nil) ::
           {:ok, String.t(), map()} | {:error, String.t()}
   def key(site_id, name, url \\ nil) when is_binary(site_id) and is_binary(name) do
-    case Sign.for_model(site_id, name, url) do
+    case Sign.for_model(site_id, name, url, private_hosts()) do
       {:ok, %{connection: connection, secret: secret}} -> {:ok, secret, connection}
       {:error, _why, sentence} -> {:error, sentence}
     end
@@ -150,10 +150,12 @@ defmodule MishkaAutomation.AI.Auth do
   @doc """
   The ReqLLM options of a call to `base` (`address/1`) that is answered whole,
   with the Req options `http`: `base` without its `address`, and `req_http_options:` that connect
-  to it.
+  to it. A redirect is not followed: what signs the call is for the address that was checked.
   """
   @spec options(keyword(), keyword()) :: keyword()
   def options(base, http) do
+    http = Keyword.put(http, :redirect, false)
+
     case Keyword.pop(base, :address) do
       {nil, base} -> base ++ [req_http_options: http]
       {address, base} -> base ++ [req_http_options: Pinned.options(http, address)]

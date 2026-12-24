@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.ConnectionSkipsPageTest do
         %{
           name: "Warehouse API",
           kind: "api_key",
-          base_url: "http://93.184.215.14",
+          base_url: "https://93.184.215.14",
           secret: "wh-9f3c-secret"
         },
         opts

@@ -8,16 +8,20 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
 
     * `kind` names a registered `MishkaAutomation.ConnectionKind`, and `options` are built with the
       kind's own settings, keeping only what it declares;
-    * a kind that is sent needs a `base_url` (http or https, with a host, kept without its trailing
-      `/`); one that is never sent keeps none;
+    * a kind that is sent needs a `base_url` with a host, kept without its trailing `/`; an address
+      or a secret that is typed needs https (`MishkaAutomation.Connection.Address`). One that is
+      never sent keeps none;
     * the `secret` argument, 8 to 4096 bytes, is sealed into `sealed_secret`
       (`MishkaAutomation.Resources.Actions.Sign.seal/1`); a create needs one, an update without one keeps the
-      saved secret, unless its address moves to another host: then the secret is typed again;
+      saved secret, unless its address moves to another host: then the secret is typed again. One
+      that did not come whole is refused (`MishkaAutomation.Connection.Secret`);
+    * a new secret, address, kind or option is not tested yet, whatever the last test said;
     * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
     * `paused` switches it off or on.
 
   Each refusal is one sentence under its field. A form that asks for a key passes
-  `context: %{secret_noun: :key}`, and the sentences about the secret say "key" instead.
+  `context: %{secret_noun: :key}`, and the sentences about the secret say "key" instead; `secret_hosts`
+  there are hosts that take it over plain http.
   """
 
   use Ash.Resource.Change
@@ -26,6 +30,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
   alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Connection.{Address, Secret}
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
@@ -39,6 +44,24 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
     |> secret()
     |> ends()
     |> paused()
+    |> untested()
+  end
+
+  # What the last test said was of another secret, or of another place.
+  defp untested(changeset) do
+    [:sealed_secret, :base_url, :kind, :options]
+    |> Enum.any?(&Changeset.changing_attribute?(changeset, &1))
+    |> case do
+      true ->
+        Changeset.force_change_attributes(changeset, %{
+          taken_at: nil,
+          failed_at: nil,
+          failed_why: nil
+        })
+
+      false ->
+        changeset
+    end
   end
 
   defp kind(changeset) do
@@ -77,7 +100,9 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
 
     case Net.web_url?(typed) do
       true ->
-        Changeset.force_change_attribute(changeset, :base_url, String.trim_trailing(typed, "/"))
+        changeset
+        |> Changeset.force_change_attribute(:base_url, String.trim_trailing(typed, "/"))
+        |> encrypted()
 
       false ->
         refuse(
@@ -85,6 +110,21 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
           :base_url,
           gettext("An address like https://api.shipping.example, where it may be sent.")
         )
+    end
+  end
+
+  # A connection saved before this was asked may still be paused, renamed or ended.
+  defp encrypted(changeset) do
+    typed? =
+      Changeset.changing_attribute?(changeset, :base_url) or
+        is_binary(trimmed(Changeset.get_argument(changeset, :secret)))
+
+    changeset
+    |> Changeset.get_attribute(:base_url)
+    |> Address.check(Map.get(changeset.context, :secret_hosts, []))
+    |> case do
+      {:error, sentence} when typed? -> refuse(changeset, :base_url, sentence)
+      _kept -> changeset
     end
   end
 
@@ -105,7 +145,17 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
         refuse(changeset, :secret, said(noun, :long), :argument)
 
       {typed, _type} ->
-        Changeset.force_change_attribute(changeset, :sealed_secret, Sign.seal(typed))
+        case Secret.broken(typed, noun, noun == :key or token?(changeset)) do
+          nil -> Changeset.force_change_attribute(changeset, :sealed_secret, Sign.seal(typed))
+          sentence -> refuse(changeset, :secret, sentence, :argument)
+        end
+    end
+  end
+
+  defp token?(changeset) do
+    case Plugins.fetch(:connection_kinds, Changeset.get_attribute(changeset, :kind)) do
+      {:ok, module} -> Plugins.values(module).token?
+      :error -> false
     end
   end
 

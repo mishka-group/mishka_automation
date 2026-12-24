@@ -652,7 +652,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   ## The connections, the requests and the people
 
   @doc """
-  The health of the connections `user` reads: `%{total:, ok:, look:, paused:}` (`look` the ones
+  The health of the connections `user` reads: `%{total:, ok:, untested:, look:, paused:}` (`look` the ones
   that need a look, as Settings says it), or nil when they may not read them. One aggregate.
   """
   @spec connections(map()) :: map() | nil
@@ -662,6 +662,8 @@ defmodule MishkaAutomationWeb.Control.Page do
     aggregates = [
       {:total, :count},
       {:ok, :count, query: Ash.Query.filter(MishkaAutomation.Connection, health == :ok)},
+      {:untested, :count,
+       query: Ash.Query.filter(MishkaAutomation.Connection, health == :untested)},
       {:look, :count, query: Ash.Query.filter(MishkaAutomation.Connection, health in ^look)},
       {:paused, :count, query: Ash.Query.filter(MishkaAutomation.Connection, health == :paused)}
     ]

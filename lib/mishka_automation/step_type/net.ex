@@ -26,6 +26,8 @@ defmodule MishkaAutomation.StepType.Net do
       `accept`, `accept-language` and `user-agent`, for that request and the ones after it. Any
       other method follows none, and neither does a request with `follow: false`: the 3xx is the
       answer.
+    * A signed request (`:attach`) goes over `https`, or to a host that may take a secret over
+      plain `http` (`MishkaAutomation.Connection.Address`); any other is refused before it is sent.
     * An answer larger than the site's ceiling (`MishkaAutomation.Settings.Defaults.answer_bytes/1`,
       5 MB) is not read to its end: the connection closes and the request fails with a sentence.
     * Req never retries on its own: retries belong to the step's policy, which the engine keeps.
@@ -51,6 +53,7 @@ defmodule MishkaAutomation.StepType.Net do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Connection.Address, as: ConnectionAddress
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Net.Pinned
   alias MishkaCmsCore.Runtime.Idna
@@ -131,7 +134,16 @@ defmodule MishkaAutomation.StepType.Net do
 
   defp checked_request(_request, {:error, reason}), do: {:refused, refusal(reason)}
 
-  defp checked_request(request, {:ok, ascii}) do
+  defp checked_request(%{attach: attach} = request, {:ok, ascii}) when is_function(attach, 1) do
+    case ConnectionAddress.check(ascii) do
+      :ok -> sent_to(request, ascii)
+      {:error, sentence} -> {:refused, sentence}
+    end
+  end
+
+  defp checked_request(request, {:ok, ascii}), do: sent_to(request, ascii)
+
+  defp sent_to(request, ascii) do
     most = request[:most] || Defaults.answer_bytes(request[:site_id])
     deadline = System.monotonic_time(:millisecond) + Map.get(request, :timeout_ms, 10_000)
     hops = if follows?(request), do: @hops, else: :none

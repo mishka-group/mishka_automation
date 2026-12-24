@@ -249,7 +249,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       actor: ctx.keeper,
       kind: "local",
       name: "Our box",
-      base_url: "http://203.0.113.20:11434/v1"
+      base_url: "https://203.0.113.20:11434/v1"
     )
 
     for conn <- [ctx.master_conn, ctx.keeper_conn] do

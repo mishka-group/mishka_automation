@@ -18,6 +18,7 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
   alias MishkaAutomation.AI.{Auth, Call, OnProvider}
   alias MishkaAutomation.AI.Hooks.KeyCheck
   alias MishkaAutomation.AI.Parser.Recording
+  alias MishkaAutomation.Connection.Address
   alias MishkaAutomation.Knowledge.Embedder
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Helpers.Http
@@ -34,6 +35,7 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
 
   setup do
     env!(:allow_private_hosts, true)
+    env!(Address, private_hosts: ["localhost", "models.example"])
     resolve!(%{"models.example" => {127, 0, 0, 1}, "other.example" => {127, 0, 0, 1}})
   end
 
@@ -231,6 +233,33 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
 
     assert_received {:asked, "/v1/audio/transcriptions", ^host}
     assert resolved() == ["models.example"]
+  end
+
+  @tag :capture_log
+  test "a redirect is not followed, so no key goes to another place", ctx do
+    test = self()
+
+    port =
+      Http.listen!(fn request ->
+        send(test, {:asked, request.path})
+        {307, [{"location", "http://other.example/taken"} | @json], "{}"}
+      end)
+
+    AI.provider!(
+      %{url: "http://models.example:#{port}", port: port},
+      [limits: %{tries: 0}, fallback: false] ++ opts(ctx)
+    )
+
+    assert {:error, sentence} = Call.text(ask(ctx))
+    assert unmarked(sentence) =~ "307"
+    assert_received {:asked, "/v1" <> _path}
+
+    # A stream reads the redirect as an answer without a word.
+    assert {:ok, %{text: ""}} = Call.stream(ask(ctx), on_chunk: &told/1)
+    assert_received {:asked, "/v1" <> _path}
+
+    refute_received {:asked, _again}
+    refute "other.example" in resolved()
   end
 
   test "a name that answers another address a moment later is not asked again" do

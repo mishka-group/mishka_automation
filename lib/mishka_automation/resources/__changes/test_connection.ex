@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   The request goes out before the transaction, never inside it. The result is kept twice: the
   connection's `refused_at` is set by a 401 or 403 and cleared by an answer that took the secret
   (`MishkaAutomation.Connection.Skips.verdict/1`: a 429, a 5xx and no answer are a `:failed` test
-  that leaves it as it was), its `last_used_at` is now, and the call is written as a `MishkaAutomation.ConnectionCall`
+  that leaves it as it was and keeps when and why, `failed_at` and `failed_why`), `taken_at` is when
+  the secret was last taken, its `last_used_at` is now, and the call is written as a `MishkaAutomation.ConnectionCall`
   (`source: :test`, with who pressed it), so it is on top of the page's Calls. The record answered
   carries what came back in its metadata `:test`: `%{outcome:, status:, ms:, message:}`, and so
   does the changeset's context (`:connection_test`), for the connection's history
@@ -214,6 +215,10 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
         found = connection |> own_check() |> asked(connection, signed)
         {:ok, Map.put(found, :ms, System.monotonic_time(:millisecond) - started)}
 
+      # It was saved before https was asked for: its test fails and says so.
+      {:error, :in_the_clear, sentence} ->
+        {:ok, %{outcome: :failed, status: nil, ms: nil, message: sentence}}
+
       {:error, _why, sentence} ->
         {:error, sentence}
     end
@@ -278,7 +283,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
     changeset
     |> Changeset.set_context(%{connection_test: test})
     |> Changeset.force_change_attribute(:last_used_at, used_at(changeset))
-    |> refused(test.outcome)
+    |> ended(test)
     |> Changeset.after_action(fn _changeset, connection ->
       record!(connection, test, actor)
       tested(connection, test)
@@ -292,13 +297,20 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   defp used_at(_changeset), do: DateTime.utc_now()
 
-  defp refused(changeset, :refused),
-    do: Changeset.force_change_attribute(changeset, :refused_at, DateTime.utc_now())
+  # What its health reads. No answer says nothing about the secret, so a refusal stays.
+  defp ended(changeset, %{outcome: outcome, message: message}) do
+    now = DateTime.utc_now()
+    none = %{failed_at: nil, failed_why: nil}
 
-  defp refused(changeset, :answered),
-    do: Changeset.force_change_attribute(changeset, :refused_at, nil)
+    changes =
+      case outcome do
+        :answered -> Map.merge(none, %{taken_at: now, refused_at: nil})
+        :refused -> Map.put(none, :refused_at, now)
+        :failed -> %{failed_at: now, failed_why: message && String.slice(message, 0, 500)}
+      end
 
-  defp refused(changeset, :failed), do: changeset
+    Changeset.force_change_attributes(changeset, changes)
+  end
 
   defp record!(connection, test, actor) do
     ConnectionCall

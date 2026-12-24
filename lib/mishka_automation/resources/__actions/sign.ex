@@ -32,8 +32,8 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
       `:site_id`, `:run_id` and `:connection` (its name, never the secret).
     * `[:mishka_cms, :automation_connection, :refused]` when it refuses, with `:site_id`,
       `:run_id`, `:connection` and `:why` (`:missing`, `:paused`, `:ended`, `:not_sent`,
-      `:other_host`, `:unreadable`, `:not_here` (not for this workflow), `:unattended`, `:busy`
-      (over its calls a minute)).
+      `:other_host`, `:in_the_clear` (an address without https), `:unreadable`, `:not_here` (not for
+      this workflow), `:unattended`, `:busy` (over its calls a minute)).
 
   A run of a workflow the connection is not for fails with "This connection may not be used
   here."; the run's workflow is read (its project and owner) only when the connection names who
@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.{Connection, ConnectionCall, Plugins, Run, Workflow}
-  alias MishkaAutomation.Connection.Skips
+  alias MishkaAutomation.Connection.{Address, Skips}
   alias MishkaCmsCore.Runtime.Idna
 
   @salt "mishka automation connection"
@@ -109,13 +109,17 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
           | {:ok, :not_sent}
           | {:error, atom(), String.t()}
   def for_test(%Connection{} = connection) do
-    with {:ok, secret} <- opened(connection),
-         {:ok, kind} <- usable(connection) do
+    with {:ok, kind} <- usable(connection),
+         {:ok, address} <- address(connection, nil),
+         {:ok, secret} <- opened(connection) do
       settings = settings(kind, connection)
-      {:ok, %{url: connection.base_url, attach: &kind.attach(&1, settings, secret)}}
+      {:ok, %{url: address, attach: &kind.attach(&1, settings, secret)}}
     else
-      {:error, :not_sent, _sentence} -> {:ok, :not_sent}
-      {:error, why, sentence} -> {:error, why, sentence}
+      {:error, :not_sent, _sentence} ->
+        with {:ok, _secret} <- opened(connection), do: {:ok, :not_sent}
+
+      {:error, why, sentence} ->
+        {:error, why, sentence}
     end
   end
 
@@ -133,6 +137,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   def for_memory(site_id, name) do
     with {:ok, connection} <- found(site_id, name),
          {:ok, kind} <- usable(connection),
+         {:ok, _address} <- address(connection, nil),
          {:ok, secret} <- opened(connection) do
       meta = %{site_id: site_id, run_id: nil, connection: name}
       :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)
@@ -155,16 +160,17 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   only for its connection's host, so one that goes elsewhere is refused (`:other_host`,
   `address_of/2`) before the secret is opened. Nor is one opened that is not for the whole site
   (`:not_here`): a model call is made for whoever runs a step of the site, and asks nothing more
-  of "Who may use it" (ADR 0042).
+  of "Who may use it" (ADR 0042). `hosts` are the hosts a model may run on inside this network,
+  which take the key over plain http (`MishkaAutomation.Connection.Address`).
   """
-  @spec for_model(String.t(), String.t(), String.t() | nil) ::
+  @spec for_model(String.t(), String.t(), String.t() | nil, [String.t()]) ::
           {:ok, %{connection: Connection.t(), secret: String.t()}}
           | {:error, atom(), String.t()}
-  def for_model(site_id, name, url \\ nil) do
+  def for_model(site_id, name, url \\ nil, hosts \\ []) do
     with {:ok, connection} <- found(site_id, name),
          {:ok, _kind} <- usable(connection),
          :ok <- for_site(connection),
-         {:ok, _address} <- address(connection, url),
+         {:ok, _address} <- address(connection, url, hosts),
          {:ok, secret} <- opened(connection) do
       meta = %{site_id: site_id, run_id: nil, connection: name}
       :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)
@@ -188,12 +194,13 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   @doc """
   The address a request of `connection` to `url` goes to: `{:ok, address}`, `url` put under the
   connection's own address when it is a path, or `{:error, :other_host, sentence}` when it would
-  leave that host. The host is compared and answered in its ACE form
+  leave that host, or `{:error, :in_the_clear, sentence}` when it would go there without https
+  (`MishkaAutomation.Connection.Address`). The host is compared and answered in its ACE form
   (`MishkaCmsCore.Runtime.Idna.url/1`), the one the request goes to: a `base_url` of
   `https://bücher.example` signs `https://xn--bcher-kva.example/...`, written either way.
   """
   @spec address_of(Connection.t(), String.t() | nil) ::
-          {:ok, String.t()} | {:error, :other_host, String.t()}
+          {:ok, String.t()} | {:error, :other_host | :in_the_clear, String.t()}
   def address_of(connection, url), do: address(connection, url)
 
   defp found(site_id, name) do
@@ -347,12 +354,23 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   # The request's address with its host in ACE form (`MishkaCmsCore.Runtime.Idna.url/1`), as the
   # request goes out, so a Unicode `base_url` and its `xn--` spelling are the same host.
-  defp address(%Connection{base_url: base} = connection, url) do
+  defp address(%Connection{base_url: base} = connection, url, hosts \\ []) do
     with {:ok, ascii} <- Idna.url(base),
          {:ok, full} <- ascii |> joined(url) |> Idna.url(),
-         true <- same_host?(URI.parse(ascii), URI.parse(full)) do
+         true <- same_host?(URI.parse(ascii), URI.parse(full)),
+         {:https, :ok} <- {:https, Address.check(full, hosts)} do
       {:ok, full}
     else
+      {:https, _in_the_clear} ->
+        {:error, :in_the_clear,
+         plain(
+           "default",
+           gettext_noop(
+             "The address of the connection \"{$name}\" has no https. Change it in Settings: a secret is never sent in the clear."
+           ),
+           name: to_string(connection.name)
+         )}
+
       _elsewhere ->
         {:error, :other_host,
          plain("default", gettext_noop("The connection \"{$name}\" may be sent only to {$host}."),

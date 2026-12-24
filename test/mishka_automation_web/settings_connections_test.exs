@@ -78,7 +78,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     assert has_element?(
              view,
              "[data-testid=connection-health-#{connection.id}]",
-             words("Healthy")
+             words("Not tested yet")
            )
 
     assert has_element?(

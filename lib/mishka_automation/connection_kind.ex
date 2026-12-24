@@ -40,7 +40,8 @@ defmodule MishkaAutomation.ConnectionKind do
   account's name): never a secret. The New connection form draws its fields from it.
 
   `attach/3` is called only while a step runs, with the built settings and the opened secret, and
-  only for a connection whose kind `sends?`; what it adds goes on that one request and is never
+  only for a connection whose kind `sends?` and a request over https
+  (`MishkaAutomation.Connection.Address`); what it adds goes on that one request and is never
   written anywhere. A kind that only checks what comes in (a webhook secret) does not define it.
 
   A kind of one service may say more, each optional: `check/2` is its own "Test it", when one
@@ -58,6 +59,12 @@ defmodule MishkaAutomation.ConnectionKind do
       Whether a step may put it on a request it sends. A kind that only checks what comes in (a
       webhook secret) is false: it needs no hosts, and no step can pick it.
       """
+
+    field :token?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its secret is one word, a token: one pasted with a space in it is refused at its field."
 
     callback :attach,
              [req :: Req.Request.t(), settings :: struct() | nil, secret :: String.t()],

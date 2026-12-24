@@ -291,7 +291,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
     end
   end
 
-  @final [:not_here, :unattended, :other_host]
+  @final [:not_here, :unattended, :other_host, :in_the_clear]
 
   defp signed(settings, context) do
     with {:ok, path} <- Repository.path(settings.repository),

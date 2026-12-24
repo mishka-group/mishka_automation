@@ -603,7 +603,7 @@ defmodule MishkaAutomation.StepType.Http do
     |> answered(settings.expect_status)
   end
 
-  @final [:not_here, :unattended]
+  @final [:not_here, :unattended, :in_the_clear]
 
   defp refused(sentence, %{vars: vars}) when is_list(vars) do
     case Keyword.get(vars, :why) in @final do

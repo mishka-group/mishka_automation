@@ -240,6 +240,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
         <Frame.tile tone={@look.tone} icon={@look.icon} size={30} />
         <.link
           navigate={@path}
+          title={@record.health == :failed && @record.failed_why}
           class="truncate text-[13px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
           data-testid={"connection-#{@record.id}"}
         >

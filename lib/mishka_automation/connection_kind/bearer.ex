@@ -8,7 +8,8 @@ defmodule MishkaAutomation.ConnectionKind.Bearer do
     key: "bearer",
     label: "A bearer token",
     summary: "A token after the word Bearer.",
-    sends?: true
+    sends?: true,
+    token?: true
 
   @impl true
   def attach(req, _settings, secret), do: Req.merge(req, auth: {:bearer, secret})

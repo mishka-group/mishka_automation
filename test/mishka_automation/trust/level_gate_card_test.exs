@@ -463,7 +463,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
     test "a call to a web address says its address and body, a secret hidden", ctx do
       settings = %{
         "method" => "POST",
-        "url" => "http://93.184.215.14/orders/{{input.what}}",
+        "url" => "https://93.184.215.14/orders/{{input.what}}",
         "body" => "Say {{input.said}} with {{input.token}}"
       }
 
@@ -473,7 +473,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
       assert [
                "Method: POST",
-               "Address: http://93.184.215.14/orders/7",
+               "Address: https://93.184.215.14/orders/7",
                "Body: Say hello with [hidden]",
                "Hidden here: Body." <> _why
              ] = lines(card)
@@ -543,7 +543,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
     test "a message says its channel and text, and asks again when the channel changed", ctx do
       MishkaAutomation.create_connection!(
-        %{name: "Pager", kind: "bearer", secret: "pager-9f3c", base_url: "http://93.184.215.14"},
+        %{name: "Pager", kind: "bearer", secret: "pager-9f3c", base_url: "https://93.184.215.14"},
         opts(ctx)
       )
 

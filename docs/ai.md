@@ -103,7 +103,8 @@ sent.
   call connects to the address that was checked, never to what the name answers a moment later
   (`StepType.Net.Pinned`). The Provider page asks the address before it saves one, with a key or
   with none, so "A model on your server" that the host does not allow, or that does not answer, is
-  not saved; the refusal says what to add to `private_hosts`.
+  not saved; the refusal says what to add to `private_hosts`. A key goes over https only, but for a
+  host of `private_hosts` and the server itself (`MishkaAutomation.Connection.Address`).
 - **A key is the whole site's.** The connection behind a provider's key must be one everyone on the
   site may use. Another one is refused when it is saved, and at the call.
 - **No key in a log line.** A provider may repeat the key in its error, and ReqLLM logs a failed

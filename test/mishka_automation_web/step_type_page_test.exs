@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @root "/admin/dashboard/automation/library/steps"
-  @public "http://93.184.215.14"
+  @public "https://93.184.215.14"
 
   setup :end_tries
   setup :serve_localhost!

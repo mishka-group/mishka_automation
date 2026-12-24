@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
 
-  @look [:refused, :ends_soon, :ended]
+  @look [:refused, :failed, :ends_soon, :ended]
 
   @doc "The healths the Needs a look switch shows."
   @spec look() :: [atom()]
@@ -36,11 +36,11 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   end
 
   @doc """
-  The tile of a connection's row: rose with a warning while it is refused or ended, grey with a
+  The tile of a connection's row: rose with a warning while it is refused, failed or ended, grey with a
   pause while it is paused, else the colour and icon of its service (`service/2`).
   """
   @spec look_of(map(), [Channels.Channel.t()]) :: %{tone: atom(), icon: String.t()}
-  def look_of(%{health: health}, _channels) when health in [:refused, :ended],
+  def look_of(%{health: health}, _channels) when health in [:refused, :failed, :ended],
     do: %{tone: :r, icon: "warn"}
 
   def look_of(%{health: :paused}, _channels), do: %{tone: :n, icon: "pause"}
@@ -132,8 +132,8 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   end
 
   @doc """
-  The health pill of a connection, as `Components.pill/1` draws it: Healthy, "Refused since
-  12:45" (`when_text/2`), Ended, Paused, or "Ends in 6 days".
+  The health pill of a connection, as `Components.pill/1` draws it: Healthy, "Not tested yet",
+  "Refused since 12:45" (`when_text/2`), "Test failed", Ended, Paused, or "Ends in 6 days".
   """
   @spec health_entry(map()) :: map()
   def health_entry(%{health: :refused, refused_at: %DateTime{} = at} = connection) do
@@ -146,6 +146,8 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   @doc "The pill of a health, as `Components.pill/1` draws it."
   @spec health_entry(atom(), DateTime.t() | nil) :: map()
   def health_entry(:ok, _ends_at), do: entry(:ok, gettext("Healthy"))
+  def health_entry(:untested, _ends_at), do: entry(:mute, gettext("Not tested yet"))
+  def health_entry(:failed, _ends_at), do: entry(:bad, gettext("Test failed"))
   def health_entry(:refused, _ends_at), do: entry(:bad, gettext("Refused"))
   def health_entry(:ended, _ends_at), do: entry(:bad, gettext("Ended"))
   def health_entry(:paused, _ends_at), do: entry(:mute, gettext("Paused"))

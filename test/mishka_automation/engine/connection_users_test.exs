@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Engine.ConnectionUsersTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
   @refused [:mishka_cms, :automation_connection, :refused]
 
   setup :set_req_test_to_shared
