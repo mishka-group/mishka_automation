@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A step that reads a web address or an outside server's tool can remember a good answer, on its Checks
+  in the Builder: the fields and their kinds, never the values. A later answer that misses a field, has
+  another kind of value or an empty one keeps the run at that step, by the field's name, before anything
+  reads it.
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.

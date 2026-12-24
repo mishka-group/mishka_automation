@@ -371,6 +371,7 @@ defmodule MishkaAutomation.Plugins do
         Check.OneOf,
         Check.Length,
         Check.Shape,
+        Check.AnswerShape,
         Check.Called,
         Check.Accepts,
         Check.Links,

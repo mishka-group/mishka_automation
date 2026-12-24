@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomation.StepType
+  alias MishkaAutomationWeb.Builder.AnswerShapePart
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Builder.Values
   alias MishkaAutomationWeb.Design.Icons
@@ -1055,6 +1056,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         >
           {fails_line(@info)}
         </p>
+        <.live_component
+          :if={AnswerShapePart.for?(@step)}
+          module={AnswerShapePart}
+          id={"answer-shape-#{@step.id}"}
+          step={@step}
+          session={@session}
+          current_user={@current_user}
+        />
       </div>
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">

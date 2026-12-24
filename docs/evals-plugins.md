@@ -90,6 +90,12 @@ keeps the run from going on, asks a person or is written down, as the step says.
 - A language "Grammar and spelling" cannot read yet: a `MishkaAutomation.Evals.Proofreader` on
   `"automation:eval:proofreaders"`.
 
+A check may be added by a part of the step's own panel instead of by its row. The core's
+`rule.answer_shape` is one (#345): "A good answer" on the Checks of a step that reads an outside service
+(`Builder.AnswerShapePart`) keeps the fields of the answers a person called good
+(`Evals.AnswerShape`) in the check's `shape` option, so they are versioned and restored with the
+workflow. It keeps names and kinds, no values.
+
 ## A subject
 
 A subject makes ready what a run needs (`prepare/2`) and answers one example at a time
