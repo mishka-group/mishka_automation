@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   @doc """
   Starts one sandbox run of `entry` with `answers` (as a form posts them), as `opts`' actor on its
-  tenant, the new try named and placed as `opts`' `:meta` says (`%{name:, project_id:}`, each
+  tenant, the new try named and placed as `opts`' `:meta` says (`%{name:, project_id:, instead:}`, each
   optional). `workflow` is the try made before, or nil; its draft is saved again with the answers. A
   run that cannot start (a draft that does not build yet) still leaves the try, so the person
   can create the draft and fix it in the builder: `{:error, workflow, error}`.
@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Template.Page.Try do
   defp tried(entry, answers, nil, meta, opts) do
     input =
       meta
-      |> Map.take([:name, :project_id])
+      |> Map.take([:name, :project_id, :instead])
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
       |> Map.merge(%{answers: answers, try: true})
@@ -113,9 +113,13 @@ defmodule MishkaAutomation.Template.Page.Try do
     entry.key |> make(input, opts) |> watch(opts)
   end
 
-  defp tried(entry, answers, %Workflow{} = workflow, _meta, opts) do
+  defp tried(entry, answers, %Workflow{} = workflow, meta, opts) do
     with {:ok, built} <- Template.answers(entry, answers) do
-      draft = entry |> Template.draft(built) |> Map.put("meta", workflow.draft["meta"])
+      draft =
+        entry
+        |> Template.draft(built)
+        |> Template.instead(entry, meta[:instead])
+        |> Map.put("meta", workflow.draft["meta"])
 
       Scope.update(
         workflow,

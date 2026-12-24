@@ -75,6 +75,10 @@ defmodule MishkaAutomationWeb.Run.Costs do
   def a_run(%{"runs" => runs} = costs) when runs > 0, do: costs |> average() |> text()
   def a_run(_none), do: gettext("n/a")
 
+  @doc "Whether `a_run/1` of `costs` is an amount: false when none of its calls has a known price."
+  @spec a_run_known?(map()) :: boolean()
+  def a_run_known?(costs), do: costs |> average() |> unknown?() |> Kernel.not()
+
   @doc "What the cost of a workflow's run says on hover (`title/1`), nil when nothing is missing."
   @spec a_run_title(map() | nil) :: String.t() | nil
   def a_run_title(%{"runs" => runs} = costs) when runs > 0, do: costs |> average() |> title()

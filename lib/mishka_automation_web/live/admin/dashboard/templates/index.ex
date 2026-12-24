@@ -122,6 +122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_featured: false,
         may_feature: false,
         use_answers: %{},
+        use_instead: %{},
         use_typed: Kept.nothing(),
         renaming: nil,
         followed: MapSet.new(),
@@ -187,6 +188,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           used: true,
           use_typed: typed,
           use_answers: answers || %{},
+          use_instead: typed.meta["instead"] || %{},
           use_needs: Template.needs(entry, context[:site_id], context.actor, answers),
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
         )
@@ -218,7 +220,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         needs = Template.needs(entry, site_id, context.actor, socket.assigns.use_answers)
 
         new_socket
-        |> assign(use_needs: needs, use_lacking: Template.lacking(entry, site_id, context.actor))
+        |> assign(
+          use_instead: %{},
+          use_needs: needs,
+          use_lacking: Template.lacking(entry, site_id, context.actor)
+        )
         |> feature_state()
 
       false ->
@@ -602,6 +608,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     {:noreply, use_needs(socket, answers)}
   end
 
+  def handle_info(
+        {:template_meta, @use_form <> _round, %{"instead" => picked}} = message,
+        socket
+      ) do
+    send_update(Setup, id: "template-setup", heard: message)
+    {:noreply, assign(socket, :use_instead, picked)}
+  end
+
   def handle_info(message, socket) do
     send_update(Setup, id: "template-setup", heard: message)
     {:noreply, socket}
@@ -714,6 +728,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         :if={@used and @entry != nil}
         entry={@entry}
         needs={@use_needs}
+        instead={@use_instead}
         lacking={@use_lacking}
         usual={@usual}
         context={@use_context}

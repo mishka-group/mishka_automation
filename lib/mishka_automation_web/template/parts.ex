@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Template
+  alias MishkaAutomation.Template.Need
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Run.Costs
   alias MishkaCmsCore.Accounts.AdminSite
@@ -96,7 +97,8 @@ defmodule MishkaAutomationWeb.Template.Parts do
   @doc """
   What a run of a template costs, as the panel and the Use window say it: what the last runs of the
   workflows made from it cost on the site (`usual`, the page's read of
-  `MishkaAutomation.Spend.Page.template_usual/3`, for this template), else its developer's words
+  `MishkaAutomation.Spend.Page.template_usual/3`, for this template), or that no price is known for
+  their model, else its developer's words
   (`usual_cost`), else "No model cost, it has no AI step" when none of its steps calls a model;
   nil (nothing shown) for a template with an AI step whose developer said nothing, as a sample
   figure would not be true.
@@ -104,13 +106,22 @@ defmodule MishkaAutomationWeb.Template.Parts do
   @spec cost_of(map(), struct() | nil) :: String.t() | nil
   def cost_of(entry, usual \\ nil)
 
-  def cost_of(%{key: key}, %{result: %{key: key, usual: %{"runs" => runs} = usual}}),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{About {$cost} a run, from its last run here}}\n* {{About {$cost} a run, from its last {$count} runs here}}",
-        count: runs,
-        cost: Costs.a_run(usual)
-      )
+  def cost_of(%{key: key}, %{result: %{key: key, usual: %{"runs" => runs} = usual}}) do
+    case Costs.a_run_known?(usual) do
+      true ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{About {$cost} a run, from its last run here}}\n* {{About {$cost} a run, from its last {$count} runs here}}",
+          count: runs,
+          cost: Costs.a_run(usual)
+        )
+
+      false ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Not known: its last run here used a model with no known price}}\n* {{Not known: its last {$count} runs here used a model with no known price}}",
+          count: runs
+        )
+    end
+  end
 
   def cost_of(%{usual_cost: cost}, _usual) when is_binary(cost), do: cost
 
@@ -493,19 +504,22 @@ defmodule MishkaAutomationWeb.Template.Parts do
 
   @doc "A row of \"It needs these connections\": a dot, its name and help, then Connected or Connect."
   attr(:need, :map, required: true)
+  attr(:picked, :map, default: %{}, doc: "what is picked in place of what the site lacks")
   attr(:may_connect, :boolean, required: true)
   attr(:target, :any, required: true)
 
   def need_row(assigns) do
+    assigns = assign(assigns, open: Need.open([assigns.need], assigns.picked) != [])
+
     ~H"""
     <div
       class="flex items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5"
       data-testid={"template-need-#{@need.name}"}
     >
-      <Components.dot tone={(@need.connected? && :ok) || :warn} />
+      <Components.dot tone={(@open && :warn) || :ok} />
       <div class="min-w-0 flex-auto">
         <div class="text-[12.5px] font-bold text-[#17161a]">{@need.name}</div>
-        <div class="text-[11.5px] font-medium text-[#6f6d68]">{@need.help}</div>
+        <div class="text-[11.5px] font-medium text-[#6f6d68]">{need_help(@need, @open)}</div>
       </div>
       <span
         :if={@need.connected?}
@@ -531,7 +545,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
         data-testid="template-need-setup"
         class="mk-b2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-[#c3c1f0] bg-[#f2f1fc] px-[11px] py-[3px] text-[10.5px] font-bold text-[#4f4bcc] no-underline"
       >
-        {gettext("Set it up")}
+        {(@need[:why] && gettext("Which model does which job")) || gettext("Set it up")}
       </.link>
       <span
         :if={
@@ -544,6 +558,25 @@ defmodule MishkaAutomationWeb.Template.Parts do
       </span>
     </div>
     """
+  end
+
+  # A need no model answers says why, until another job is picked for it.
+  defp need_help(%{why: _why}, false),
+    do: gettext("Another job does its work, as you picked at Fill in.")
+
+  defp need_help(%{why: why} = need, true), do: why(why, need.instead)
+  defp need_help(need, _open), do: need.help
+
+  @doc "What the site lacks (`why`), what follows, and that another job may be picked when one can."
+  @spec why(String.t(), [keyword()]) :: String.t()
+  def why(why, []),
+    do: gettext("{$why} The step that asks it fails until this is set right.", why: why)
+
+  def why(why, _keys) do
+    gettext(
+      "{$why} The step that asks it fails until this is set right, or until you pick another job for it in the form.",
+      why: why
+    )
   end
 
   @doc """

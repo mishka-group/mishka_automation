@@ -31,17 +31,41 @@ defmodule MishkaAutomation.AI.Unanswered do
   """
   @spec steps([map()], String.t()) :: [step()]
   def steps(steps, site_id) do
-    asking = for step <- steps, ai?(step), do: {step["id"], asks(step["settings"] || %{})}
+    {asking, silent} = read(steps, site_id)
+
+    for {id, asks} <- asking,
+        why = Enum.find_value(asks, &silent[&1]),
+        do: %{id: id, why: why, stops?: stops?(asks, silent)}
+  end
+
+  @doc """
+  What the steps of `steps` that a run would stop at ask in vain, each once: `named`, the job or the
+  model as `MishkaAutomation.AI.Builder.Offers.named/1` writes it, and `why`. The queries of `steps/2`.
+  """
+  @spec asks([map()], String.t()) :: [%{named: String.t(), why: String.t()}]
+  def asks(steps, site_id) do
+    {asking, silent} = read(steps, site_id)
+
+    for {_id, asks} <- asking,
+        stops?(asks, silent),
+        ask <- asks -- [judge()],
+        uniq: true,
+        do: %{named: Offers.named(ask), why: silent[ask]}
+  end
+
+  # Each AI step with what it asks, and the sentence of every ask no model answers.
+  defp read(steps, site_id) do
+    asking = for step <- steps, ai?(step), do: {step["id"], asked(step["settings"] || %{})}
 
     silent =
       site_id
       |> Models.unanswered(for({_id, asks} <- asking, ask <- asks, uniq: true, do: ask))
       |> Map.new(fn {ask, why, model} -> {ask, sentence(why, ask, model)} end)
 
-    for {id, asks} <- asking,
-        why = Enum.find_value(asks, &silent[&1]),
-        do: %{id: id, why: why, stops?: Enum.all?(asks -- [judge()], &silent[&1])}
+    {asking, silent}
   end
+
+  defp stops?(asks, silent), do: Enum.all?(asks -- [judge()], &silent[&1])
 
   @doc "What the Audit says of such a step beside its `why`, in the reader's language."
   @spec words() :: %{message: String.t(), suggestion: String.t()}
@@ -65,10 +89,10 @@ defmodule MishkaAutomation.AI.Unanswered do
 
   def ai?(_step), do: false
 
-  defp asks(%{"candidates" => [_one | _more] = candidates}),
+  defp asked(%{"candidates" => [_one | _more] = candidates}),
     do: Enum.map(candidates, &named/1) ++ [judge()]
 
-  defp asks(settings), do: [named(settings)]
+  defp asked(settings), do: [named(settings)]
 
   defp named(settings), do: settings |> Offers.named() |> Offers.of()
 

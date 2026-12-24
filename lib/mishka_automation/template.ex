@@ -463,6 +463,24 @@ defmodule MishkaAutomation.Template do
   def draft(%Entry{origin: {:step_type, module}}, _answers), do: Entry.one_step(module)
 
   @doc """
+  `draft`, one `entry` made, with what a person `picked` in the set-up in place of what the site
+  lacks (`MishkaAutomation.Template.Need.keys/1`): each need puts its own in the steps.
+  """
+  @spec instead(map(), Entry.t(), map() | nil) :: map()
+  def instead(draft, _entry, picked) when picked in [nil, %{}], do: draft
+
+  def instead(draft, %Entry{needs: needs}, picked) do
+    checks =
+      for %{check: check} <- needs, function_exported?(check, :instead, 2), uniq: true, do: check
+
+    steps =
+      for step <- draft["steps"] || [],
+          do: Enum.reduce(checks, step, & &1.instead(&2, picked))
+
+    Map.put(draft, "steps", steps)
+  end
+
+  @doc """
   The budgets `entry` gives the workflow made from it with the built `answers`, as a draft's
   metadata keeps them: `[%{"period" => "month", "cap" => 20}]`; none for a template without
   `budgets/1`.
@@ -484,8 +502,8 @@ defmodule MishkaAutomation.Template do
   @doc """
   What `entry` needs, each with `connected?` for the site `site_id`: a connection of that name of
   the site (one query for them all), an extension that is loaded, or a set up its module finds, for
-  what the steps that need it are set to (`c:MishkaAutomation.Template.Need.connected?/2`). A master on All sites has no
-  site, so no connection is connected.
+  what the steps that need it are set to (`c:MishkaAutomation.Template.Need.missing/2`, whose `why`
+  and `instead` the need then holds). A master on All sites has no site, so no connection is connected.
 
   `answers` are the answers to its questions so far (text or atom keys, or nil). A saved template
   that asks which connection its steps use needs the one answered instead of the one named in its
@@ -553,7 +571,7 @@ defmodule MishkaAutomation.Template do
 
   defp connected(needs, site_id, actor) do
     names = connection_names(needs, site_id, actor)
-    Enum.map(needs, &Map.put(&1, :connected?, connected?(&1, names, site_id)))
+    Enum.map(needs, &looked(&1, names, site_id))
   end
 
   defp connection_names(needs, site_id, actor) when is_binary(site_id) do
@@ -578,18 +596,27 @@ defmodule MishkaAutomation.Template do
     end
   end
 
+  defp looked(%{kind: :setup, check: check, steps: [_one | _more] = steps} = need, names, site_id)
+       when is_binary(site_id) do
+    case function_exported?(check, :missing, 2) do
+      true -> missing(need, check.missing(site_id, steps))
+      false -> Map.put(need, :connected?, connected?(need, names, site_id))
+    end
+  end
+
+  defp looked(need, names, site_id),
+    do: Map.put(need, :connected?, connected?(need, names, site_id))
+
+  defp missing(need, nil), do: Map.put(need, :connected?, true)
+  defp missing(need, missing), do: need |> Map.merge(missing) |> Map.put(:connected?, false)
+
   defp connected?(%{kind: :connection, name: name}, names, _site_id),
     do: String.downcase(name) in names
 
   defp connected?(%{kind: :extension, app: app}, _names, _site_id), do: installed?(app)
 
-  defp connected?(%{kind: :setup, check: check} = need, _names, site_id)
-       when is_binary(site_id) do
-    case is_list(need[:steps]) and function_exported?(check, :connected?, 2) do
-      true -> check.connected?(site_id, need.steps)
-      false -> check.connected?(site_id)
-    end
-  end
+  defp connected?(%{kind: :setup, check: check}, _names, site_id) when is_binary(site_id),
+    do: check.connected?(site_id)
 
   defp connected?(_need, _names, _site_id), do: false
 

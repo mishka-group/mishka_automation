@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   `MishkaAutomation.Template.Page.UseForm` (the name, the template's name filled in, and its
   questions, and for a master the Site last), the template's usual cost when it declares one
   (`Parts.begins/1`, #115), one line for each connection the site has not made (it warns,
-  never blocks), "Create and open in the builder" and "Set up step by step".
+  never blocks; an AI step whose job has no model there says so, and the form lets another job do
+  its work), "Create and open in the builder" and "Set up step by step".
 
   A master picks the site in the form's Site field, filled with the site the page works in (the
   top bar's pick, or the one picked before); the page hears the pick, reads what the template
@@ -31,6 +32,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Template
+  alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.UseForm
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
@@ -45,6 +47,12 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   @doc "The window for the template `entry`; `needs` are `MishkaAutomation.Template.needs/3`'s."
   attr(:entry, :map, required: true)
   attr(:needs, :list, required: true)
+
+  attr(:instead, :map,
+    default: %{},
+    doc: "what is picked so far in place of what the site lacks, by the name of its key"
+  )
+
   attr(:usual, :any, default: nil, doc: "the page's read of its last runs' cost")
   attr(:lacking, :list, default: [], doc: "`MishkaAutomation.Template.lacking/3`'s sentences")
   attr(:context, :map, required: true)
@@ -63,7 +71,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
       assign(assigns,
         id: @window,
         form_id: "template-use-#{:erlang.phash2(assigns.entry.key)}-#{assigns.round}",
-        missing: missing(assigns.needs, assigns.context[:site_id]),
+        missing: missing(assigns.needs, assigns.instead, assigns.context[:site_id]),
         chips: chips(assigns.entry, assigns.featured)
       )
 
@@ -122,7 +130,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
               data-testid="template-use-need-setup"
               class="font-bold text-[#4f4bcc]"
             >
-              {gettext("Set it up")}
+              {(need[:why] && gettext("Which model does which job")) || gettext("Set it up")}
             </.link>
           </p>
         </div>
@@ -139,6 +147,8 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
               actor: @context.actor,
               name: @typed.meta["name"] || @entry.name,
               asks?: not is_nil(@entry.questions),
+              instead: @instead,
+              instead_keys: Need.keys(@needs),
               answers: @entry |> Template.default_answers() |> Map.merge(@typed.answers)
             }
           }
@@ -170,8 +180,10 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   end
 
   # What is missing is known only on a site: before a master picks one, nothing is said.
-  defp missing(needs, site_id) when is_binary(site_id), do: Enum.reject(needs, & &1.connected?)
-  defp missing(_needs, _site_id), do: []
+  defp missing(needs, picked, site_id) when is_binary(site_id), do: Need.open(needs, picked)
+  defp missing(_needs, _picked, _site_id), do: []
+
+  defp need_line(%{why: why} = need), do: Parts.why(why, need.instead)
 
   defp need_line(%{kind: :setup, name: name, help: help}),
     do: gettext("{$name} is not set up on this site yet. {$help}", name: name, help: help)

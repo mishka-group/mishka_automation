@@ -15,12 +15,15 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   that starts closed, so the few questions every person answers stay on top and every other
   setting of its steps is one press away. Above them sit the workflow's Name (the template's
   name filled in) and its Project (the projects the person may add a workflow to, the one the
-  template would pick first), so two workflows from one template need not share a name.
+  template would pick first), so two workflows from one template need not share a name, and one
+  select for each thing its steps use that the site lacks and something else can stand in for
+  (`instead`, `MishkaAutomation.Template.Need.keys/1`).
 
   The page opens it with `template` (the key), `site_id`, `actor`, the answers so far (`answers`),
-  `name`, `project_id` and `projects` (`{name, id}` pairs the page read once) in its `defaults`.
+  `name`, `project_id` and `projects` (`{name, id}` pairs the page read once), `instead` and
+  `instead_keys` in its `defaults`.
   Each change is handed to the page as `{:template_answers, form_id, answers}` and
-  `{:template_meta, form_id, %{name:, project_id:}}` (`changed/2`), so the answers stay when the
+  `{:template_meta, form_id, %{name:, project_id:, instead:}}` (`changed/2`), so the answers stay when the
   person goes back a step and returns, and kept for a reload (`MishkaAutomation.Template.Page.Kept`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -49,7 +52,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
       groups do
         group :main do
-          fields [:template, :site_id, :name, :project_id, :answers]
+          fields [:template, :site_id, :name, :project_id, :instead, :answers]
         end
 
         group :more do
@@ -91,6 +94,15 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
             description fn ->
               dgettext("mishka_gervaz", "The project decides who may see, run and change it.")
             end
+          end
+        end
+
+        field :instead, :key_map do
+          visible fn state -> state.defaults[:instead_keys] not in [nil, []] end
+          options fn state -> state.defaults[:instead_keys] || [] end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What this site does not have yet") end
           end
         end
 
@@ -143,7 +155,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
     create :check do
       description "Checks the answers to a template's questions; nothing is saved."
-      accept [:template, :site_id, :name, :project_id, :answers, :more]
+      accept [:template, :site_id, :name, :project_id, :instead, :answers, :more]
 
       validate __MODULE__.Answers
       manual __MODULE__.Checked
@@ -156,6 +168,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     attribute :site_id, :uuid, public?: true
     attribute :name, :string, public?: true, constraints: [allow_empty?: true]
     attribute :project_id, :uuid, public?: true
+    attribute :instead, :map, public?: true, default: %{}
     attribute :answers, :map, public?: true, default: %{}
     attribute :more, :map, public?: true, default: %{}
   end
@@ -196,7 +209,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
   @doc """
   The form's `on_validate` hook: hands the answers typed so far (both fields as one map) and the
-  name and project to the page.
+  name, project and `instead` to the page.
   """
   @spec changed(map(), map()) :: map()
   def changed(params, %{defaults: defaults} = state) do
@@ -213,7 +226,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     meta =
       for key <- ["name", "project_id"],
           Map.has_key?(values, key),
-          into: %{},
+          into: picked(values, defaults),
           do: {key, values[key]}
 
     if meta != %{}, do: send(self(), {:template_meta, state.static.id, meta})
@@ -223,6 +236,11 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   end
 
   def changed(params, _state), do: params
+
+  defp picked(%{"instead" => given}, defaults),
+    do: %{"instead" => typed(given, defaults[:instead_keys] || [])}
+
+  defp picked(_values, _defaults), do: %{}
 
   defp keep(%{template: template, actor: %{id: id}}, answers, meta)
        when answers != %{} or meta != %{},

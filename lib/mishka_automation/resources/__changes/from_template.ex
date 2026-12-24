@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   @moduledoc """
   The draft a template makes (`:create_from_template`, #34 "What Create the workflow does"): the
   template (`MishkaAutomation.Template.fetch/2`) builds its answers with its questions and puts
-  them where they belong (`MishkaAutomation.Template.draft/1`); the workflow takes the template's
+  them where they belong (`MishkaAutomation.Template.draft/1`), with what the person picked in
+  place of what the site lacks (`MishkaAutomation.Template.instead/3`); the workflow takes the template's
   name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`, with its
   key and name in the draft's `metadata` (`template`, `template_name`) so the workflow still says
   which template it came from once that template is removed
@@ -51,6 +52,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
       draft =
         entry
         |> Template.draft(answers)
+        |> Template.instead(entry, Changeset.get_argument(changeset, :instead))
         |> leveled(entry, named)
         |> budgeted(Template.budgets(entry, answers))
 
