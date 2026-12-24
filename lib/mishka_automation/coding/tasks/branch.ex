@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Coding.Tasks.Branch do
   @moduledoc """
   Names the branch of a new coding task, from its number, its first words and six letters nobody
   can guess: `auto/341-sitemap-misses-pages-of-the-3f9a1c`. Only small letters, digits and dashes, so
-  it can never be read as an option or another branch. A task with no repository has none. A task that names no fix rounds gets the
-  site's (`MishkaAutomation.Coding.settings/1`).
+  it can never be read as an option or another branch. It keeps that branch for good. A task with no
+  repository has none. A task that names no fix rounds gets the site's (`MishkaAutomation.Coding.settings/1`).
   """
 
   use Ash.Resource.Change
@@ -28,6 +28,9 @@ defmodule MishkaAutomation.Coding.Tasks.Branch do
   end
 
   defp branch(changeset, nil), do: changeset
+
+  defp branch(%{data: %{branch: named}} = changeset, _repository) when is_binary(named),
+    do: changeset
 
   defp branch(changeset, _repository),
     do: Changeset.force_change_attribute(changeset, :branch, name(changeset))

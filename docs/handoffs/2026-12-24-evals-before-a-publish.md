@@ -18,6 +18,14 @@ Stage 5 of the plan on #25, after [examples from runs](2026-12-24-evals-from-run
 - **The page**: `MishkaAutomationWeb.Evals.PublishCheck`, in the builder's publish window and in the drawer of
   a workflow that was never published; the pill in Versions; `?run=` on a suite's page opens a run; "Out
   of date" beside a suite's pill when what it tested changed since.
+- **After it is live**: "What its examples said" in the version's drawer, with the reason of a
+  "Publish anyway" and what had got worse; the same in the site's activity log
+  (`Activity.PublishedAnyway`); both answers of every example side by side in the run's drawer
+  (`MishkaAutomationWeb.Evals.BesideLive`).
+- **A request the provider turned down** (400, 404, 413, 422) is the prompt's failure, `final` on its step run
+  and never tried again; a provider that did not answer stays "no result", with its sentence in the panel.
+- **Who hears of it**: "Tell the owner and the people who answer its cards", `tell` of `:publish` and
+  `:go_live` (`MishkaAutomation.Workflow.PublishNotice`), in the bell. In their chat once a person can link one.
 - `Workflow :publish` and `:go_live` take `unchecked` and `anyway`; `:restore` waits for nothing.
 
 ## For who comes next
@@ -28,4 +36,5 @@ Stage 5 of the plan on #25, after [examples from runs](2026-12-24-evals-from-run
 
 ## A host that updates
 
-One `mix ash.codegen` and `mix ash.migrate`: `evals` on the versions, `through` on the eval results.
+One `mix ash.codegen` and `mix ash.migrate`: `evals` on the versions and an index on those published anyway,
+`through` on the eval results, `final` on the step runs.

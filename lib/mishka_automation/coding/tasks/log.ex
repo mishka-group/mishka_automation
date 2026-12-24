@@ -63,6 +63,24 @@ defmodule MishkaAutomation.Coding.Tasks.Log do
   defp said(:taken_over, _changeset), do: gettext("A person goes on with it by hand")
   defp said(:next_round, _changeset), do: gettext("Its workflow asks for the next round")
 
+  defp said(:open, _changeset),
+    do: gettext("A person said yes to its pull request: its branch may be pushed")
+
+  defp said(:opened, changeset),
+    do:
+      gettext("The pull request is open: {$url}",
+        url: Changeset.get_attribute(changeset, :pull_request)
+      )
+
+  defp said(:not_opened, changeset),
+    do:
+      gettext("No pull request was opened: {$why}",
+        why: Changeset.get_attribute(changeset, :stopped_why)
+      )
+
+  defp said(:refused, _changeset),
+    do: gettext("A person refused its pull request. Nothing was pushed")
+
   defp said(:dropped, changeset),
     do: gettext("It was stopped: {$why}", why: Changeset.get_argument(changeset, :why))
 

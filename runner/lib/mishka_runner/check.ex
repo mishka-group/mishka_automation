@@ -125,6 +125,7 @@ defmodule MishkaRunner.Check do
       work: check.work,
       shared: check.shared,
       box: box,
+      wrap: &GenServer.call(me, {:wrap, box, &1, &2}, :infinity),
       folder: check.folder,
       until: check.until,
       tell: &send(me, {:so_far, &1})
@@ -132,6 +133,15 @@ defmodule MishkaRunner.Check do
 
     %{check | running: Task.async(Check.Run, :run, [job])}
   end
+
+  # The box of a step is made here and not in the run, which a stop kills: so a stop never comes between a
+  # box that is being made and the clearing.
+  @impl true
+  def handle_call({:wrap, box, command, place}, {pid, _tag}, %{running: %Task{pid: pid}} = check),
+    do: {:reply, box.wrap(command, place), check}
+
+  # Asked by a run that was ended meanwhile.
+  def handle_call({:wrap, _box, _command, _place}, _from, check), do: {:noreply, check}
 
   @impl true
   def handle_cast({:stop, _why}, %{running: nil} = check), do: {:noreply, check}

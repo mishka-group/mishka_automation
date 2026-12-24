@@ -261,7 +261,7 @@ defmodule MishkaRunner.Session do
         work: try_name(session),
         folders: folders(session),
         closed: [],
-        env: agent.keeps() ++ Enum.map(env, &elem(&1, 0)),
+        env: agent.keeps() ++ env,
         door: nil
       })
       |> Program.open(%{

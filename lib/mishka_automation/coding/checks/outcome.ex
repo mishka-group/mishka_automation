@@ -19,6 +19,10 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
   The evidence comes from the same round: the tests on the first commit alone must fail and on the
   last one pass, or no failing test came first.
 
+  A task is over once its checks passed. What comes after is said by the steps that follow it in its
+  workflow; after a task of its own nothing does, and a person takes the branch. When the checks of a step's
+  task did not pass, the step takes its path "failed" and no person has to.
+
   A result changes the task only while the task waits for it. What the checks printed is text of a
   stranger's program: it is kept without the keys and passwords it holds.
   """
@@ -140,7 +144,7 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
 
   defp next(:passed, _task, submit),
     do: %{
-      state: :checking,
+      state: :done,
       stage: :review,
       text: gettext("All {$count} server checks passed", count: length(submit.wanted))
     }
@@ -157,6 +161,22 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
           rounds: rounds
         )
     }
+
+  defp next(ended, %{kind: :step} = task, submit) do
+    why =
+      case ended do
+        :failed when task.rounds > 0 ->
+          gettext("{$failed}. It has no fix round left", failed: failed(submit))
+
+        :failed ->
+          failed(submit)
+
+        :no_result ->
+          gettext("The checks have no result: {$why}", why: submit.why)
+      end
+
+    %{state: :failed, stage: :checks, text: why, stopped_why: String.slice(why, 0, 300)}
+  end
 
   defp next(:failed, %{rounds: rounds}, submit),
     do: %{
@@ -196,16 +216,8 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
 
   @doc "What `tasks.submit` answers for a round that is over; `task` as it is now."
   @spec for_agent(CodingSubmit.t(), CodingTask.t()) :: map()
-  def for_agent(%{state: :passed} = submit, _task) do
-    %{
-      result: "passed",
-      checks: submit.wanted,
-      next:
-        gettext(
-          "Every check passed. Do nothing more: do not push. The site goes on, and a person decides."
-        )
-    }
-  end
+  def for_agent(%{state: :passed} = submit, task),
+    do: %{result: "passed", checks: submit.wanted, next: passed(task)}
 
   def for_agent(%{state: :failed} = submit, %{state: :writing} = task) do
     %{
@@ -227,6 +239,16 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
       failed: said(submit),
       next: gettext("A person takes over. Do nothing more on this task.")
     }
+  end
+
+  defp passed(%{kind: :factory}),
+    do:
+      gettext("Every check passed. Do not push. The task is over, and a person goes on with it.")
+
+  defp passed(_step) do
+    gettext(
+      "Every check passed. Do not push. A person decides: if they say yes to a pull request, tasks.list shows the task as yours with the state opening."
+    )
   end
 
   defp said(submit) do

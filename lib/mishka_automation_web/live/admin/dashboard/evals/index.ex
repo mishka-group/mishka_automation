@@ -24,6 +24,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     * **New suite** makes one of the person's own (`MishkaAutomation.Evals.Page.SuiteForm`);
       **Run every suite** asks first and starts a `MishkaAutomation.EvalFullRun`, whose strip has
       **Stop the run**; a row's button runs that suite alone, and its end is a toast here.
+    * **Try a model** (#334) runs the suites a person picks on another model
+      (`MishkaAutomation.Evals.Page.TrialForm`) and changes nothing; its card shows each suite's share on
+      each model (`MishkaAutomation.Evals.OnModel.matrix/2`). `?try=<model>&job=<job>`, the settings' "Try
+      it first", opens its form filled in.
     * **Change** under "When they run" keeps the site's night (`MishkaAutomation.Evals.Page.WhenForm`)
       for a person with Automation's settings.
 
@@ -37,7 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   ## Test ids
 
   `automation-evals-page`, `evals-new`, `evals-run-all`, `evals-error`, `evals-new-window`,
-  `evals-new-save`, `evals-when-window`, `evals-when-save`; the blocks' own in
+  `evals-new-save`, `evals-trial-window`, `evals-trial-save`, `evals-when-window`, `evals-when-save`; the blocks' own in
   `MishkaAutomationWeb.Evals.Parts` and the rows' in `MishkaAutomationWeb.Templates.EvalSuites`.
   """
 
@@ -51,8 +55,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{EvalFullRun, Evals, EvalSuite, Plugins, Scope, Topics}
-  alias MishkaAutomation.Evals.{FullRuns, Night, Overview, Provide}
-  alias MishkaAutomation.Evals.Page.{SuiteForm, WhenForm}
+  alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide}
+  alias MishkaAutomation.Evals.Page.{SuiteForm, TrialForm, WhenForm}
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Evals.{Heard, Parts, Words}
@@ -68,6 +72,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   @views ~w(parts failing plugins workflows)
   @new_window "evals-new-window"
   @when_window "evals-when-window"
+  @trial_window "evals-trial-window"
   @drawer "evals-drawer"
   @settings ["admin:dashboard:automation:settings"]
 
@@ -85,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     socket
     |> assign(page_title: gettext("Evals"), reader: user, view: "parts", q: nil, url_state: nil)
     |> assign(numbers: nil, full: nil, failed?: false, closed: nil, drawer: nil, asked: %{})
+    |> assign(matrix: nil, trial: nil, closed_trial: nil, tries: nil)
     |> assign(window: nil, form_round: 0, night: Night.of(user.site_id))
     |> assign(may_make?: SuiteForm.subjects(user) != [], may_all?: may_all?(user))
     |> assign(may_change?: AccessPermissions.match?(user, %{}, permissions: @settings))
@@ -105,6 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       |> assign(q: Helpers.search_text(params["q"]))
       |> assign(view: Helpers.pick(params["filter"], @views, "parts"))
       |> url_state(uri)
+      |> try_first(params)
 
     {:noreply, new_socket}
   end
@@ -113,6 +120,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     kept = Map.reject(%{"view" => view, "q" => q}, fn {_name, value} -> is_nil(value) end)
     assign(socket, :url_state, UrlNames.decode(kept, uri, EvalSuite, @names))
   end
+
+  # "Try it first" beside a job of the settings: its model and the job, waiting in the form.
+  defp try_first(%{assigns: %{matrix: nil}} = socket, %{"try" => model} = params),
+    do: assign(socket, :tries, %{model: Helpers.uuid(model), job: job(params["job"])})
+
+  defp try_first(socket, _params), do: socket
+
+  defp job(key) when is_binary(key) do
+    case Plugins.fetch(:model_jobs, key) do
+      {:ok, _module} -> key
+      :error -> nil
+    end
+  end
+
+  defp job(_none), do: nil
 
   defp go(%{assigns: %{q: q, view: view}} = socket, changes) do
     %{"filter" => view, "q" => q}
@@ -133,7 +155,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       {made, Overview.numbers(user)}
     end)
     |> MishkaGervaz.Messages.start_async(:full, fn -> Overview.full(user) end)
+    |> MishkaGervaz.Messages.start_async(:models, fn -> models(user) end)
   end
+
+  defp models(user), do: {OnModel.matrix(user), Overview.trial(user)}
 
   @impl true
   def handle_async(:numbers, {:ok, {made, numbers}}, socket) do
@@ -147,12 +172,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   def handle_async(:full, {:ok, full}, socket), do: {:noreply, assign(socket, :full, full)}
   def handle_async(:full, {:exit, _reason}, socket), do: {:noreply, socket}
 
-  def handle_async(:refresh, {:ok, {heard, made, numbers, full}}, socket) do
+  def handle_async(:models, {:ok, {matrix, trial}}, socket),
+    do: {:noreply, socket |> assign(matrix: matrix, trial: trial) |> tries()}
+
+  def handle_async(:models, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  def handle_async(:refresh, {:ok, {heard, made, numbers, full, {matrix, trial}}}, socket) do
     table(heard, made)
 
     new_socket =
       socket
       |> assign(numbers: numbers || socket.assigns.numbers, full: full)
+      |> assign(matrix: matrix || socket.assigns.matrix, trial: trial)
       |> Refresh.refreshed(&read_again/1)
 
     {:noreply, new_socket}
@@ -160,6 +191,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   def handle_async(:refresh, {:exit, _reason}, socket),
     do: {:noreply, Refresh.refreshed(socket, &read_again/1)}
+
+  # Opens the form a link of the settings asked for, once the suites are read.
+  defp tries(
+         %{assigns: %{tries: %{}, may_all?: true, matrix: %{rows: [_suite | _more]}}} = socket
+       ),
+       do: window(socket, :trial, @trial_window)
+
+  defp tries(socket), do: socket
 
   defp table(%{table?: true}, _made),
     do: send_update(Table, id: @table, gervaz_refresh: true)
@@ -176,7 +215,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     fn ->
       made = if(heard.table?, do: Provide.missing(user.site_id), else: [])
       numbers = if(heard.numbers?, do: Overview.numbers(user))
-      {heard, made, numbers, Overview.full(user)}
+      matrix = if(heard.numbers?, do: OnModel.matrix(user))
+      {heard, made, numbers, Overview.full(user), {matrix, Overview.trial(user)}}
     end
   end
 
@@ -221,6 +261,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   def handle_event("edit_when", _params, %{assigns: %{may_change?: true}} = socket),
     do: {:noreply, window(socket, :when, @when_window)}
+
+  def handle_event(
+        "try_model",
+        _params,
+        %{assigns: %{may_all?: true, matrix: %{rows: [_suite | _more]}}} = socket
+      ),
+      do: {:noreply, socket |> assign(:tries, nil) |> window(:trial, @trial_window)}
+
+  def handle_event("stop_trial", _params, %{assigns: %{trial: %{state: :running}}} = socket) do
+    %{trial: %{id: id, site_id: site_id}, reader: user} = socket.assigns
+    full = Ash.get!(EvalFullRun, id, actor: user, tenant: site_id)
+
+    new_socket =
+      case Scope.update(full, :stop, user) do
+        {:ok, _full} ->
+          Toast.push(socket, :info, gettext("The trial was stopped. Nothing was changed."))
+
+        {:error, _error} ->
+          Toast.push(socket, :warn, gettext("It could not be stopped. It may be over."))
+      end
+
+    {:noreply, refresh(new_socket, now: true)}
+  end
+
+  def handle_event("close_trial", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :closed_trial, id)}
 
   def handle_event("run_suite", %{"id" => id}, socket) do
     new_socket =
@@ -443,6 +509,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, :create, %TrialForm{kept: full, model: model}}, socket) do
+    text =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{The trial on {$model} started: 1 suite.}}\n* {{The trial on {$model} started: {$count} suites.}}",
+        model: model,
+        count: length(full.suite_ids)
+      )
+
+    {:noreply, socket |> closed(@trial_window) |> Toast.push(:info, text) |> refresh(now: true)}
+  end
+
   def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour, cap: cap}}, socket) do
     text =
       case on? do
@@ -461,6 +538,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   def handle_info({:form_cancelled, SuiteForm}, socket),
     do: {:noreply, closed(socket, @new_window)}
+
+  def handle_info({:form_cancelled, TrialForm}, socket),
+    do: {:noreply, closed(socket, @trial_window)}
 
   def handle_info({:form_cancelled, WhenForm}, socket),
     do: {:noreply, closed(socket, @when_window)}
@@ -606,7 +686,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       <Parts.table url_state={@url_state} view={@view} q={@q} numbers={@numbers} user={@reader} />
 
       <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-start gap-4 max-[1100px]:grid-cols-1">
-        <Parts.models />
+        <Parts.models
+          matrix={@matrix}
+          trial={@trial}
+          closed={@closed_trial}
+          busy?={match?(%{state: :running}, @full)}
+          may?={@may_all?}
+          all_sites={@all_sites}
+        />
         <Parts.worse
           :if={@numbers}
           broke={@numbers.broke}
@@ -664,6 +751,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         }
       />
 
+      <.form_window
+        :if={@window == :trial}
+        id="evals-trial-window"
+        round={@form_round}
+        resource={TrialForm}
+        user={@reader}
+        icon="beaker"
+        title={gettext("Try a model")}
+        sub={gettext("The same cases, on a model that is not in use. It changes nothing.")}
+        width="sm:w-[min(700px,calc(100vw-48px))]"
+        note={gettext("A switch is a separate step, on the page of each suite.")}
+        submit={gettext("Start the trial")}
+        save="evals-trial-save"
+        defaults={trial_defaults(@reader, @tries)}
+      />
+
       <Windows.drawer
         id="evals-drawer"
         title={drawer_title(@drawer, @numbers)}
@@ -701,6 +804,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   defp new_defaults(user) do
     subject = user |> SuiteForm.subjects() |> hd() |> Plugins.key()
     %{site_id: user.site_id, subject: subject, from: "empty", bar: "95", runs_on: "always"}
+  end
+
+  defp trial_defaults(user, tries) do
+    models = OnModel.models(user.site_id)
+    suites = OnModel.suites(user)
+
+    %{
+      models: models,
+      offered: Enum.map(suites, &{&1.shown_name, &1.id}),
+      model: tries && Enum.find_value(models, fn {name, id} -> id == tries.model && name end),
+      job: tries && tries.job,
+      share: "all",
+      suites: Enum.map(suites, & &1.id),
+      cap: "2"
+    }
   end
 
   attr(:full, :map, default: nil)

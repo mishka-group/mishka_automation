@@ -610,10 +610,62 @@ defmodule MishkaAutomation.Skills do
         {:ok, found |> Map.values() |> Enum.sort_by(& &1.slug)}
 
       [missing | _rest] ->
-        {:error,
-         gettext("The skill {$name} is not on this site, or has no live version.", name: missing)}
+        {:error, no_version(missing)}
     end
   end
+
+  @doc """
+  The skills `names` as a trial reads them: `live/3`, and each one named at a version (`pinned/2`) at
+  that version, live or not. Two queries at most.
+  """
+  @spec tried(String.t(), [String.t()], DateTime.t() | nil) ::
+          {:ok, [live()]} | {:error, String.t()}
+  def tried(site_id, names, at \\ nil) do
+    {pins, slugs} = Enum.split_with(names, &pin?/1)
+
+    with {:ok, at_version} <- at_versions(site_id, pins),
+         {:ok, live} <- live(site_id, slugs, at),
+         do: {:ok, Enum.sort_by(at_version ++ live, & &1.slug)}
+  end
+
+  @doc """
+  The name of the skill `slug` at its version `number`, whether that one is live or not: what a trial of
+  a skill's draft names in a copy of a step (`MishkaAutomation.AI.Evals.Tried`), which only `tried/3`
+  reads. The name alone without a number.
+
+      iex> MishkaAutomation.Skills.pinned("blog-post", 3)
+      "blog-post@3"
+      iex> MishkaAutomation.Skills.pinned("blog-post", nil)
+      "blog-post"
+  """
+  @spec pinned(String.t(), pos_integer() | nil) :: String.t()
+  def pinned(slug, nil), do: slug
+  def pinned(slug, number), do: "#{slug}@#{number}"
+
+  @doc "Whether `name` names a skill at one version of it (`pinned/2`): only a trial's step does."
+  @spec pin?(String.t()) :: boolean()
+  def pin?(name), do: name =~ ~r/\A[a-z0-9-]+@[0-9]{1,9}\z/
+
+  defp at_versions(_site_id, []), do: {:ok, []}
+
+  defp at_versions(site_id, pins) do
+    pins = Map.new(pins, fn pin -> pin |> String.split("@") |> List.to_tuple() end)
+
+    rows =
+      SkillFile
+      |> Ash.Query.for_read(:at_versions, %{site_id: site_id, slugs: Map.keys(pins)})
+      |> Ash.read!(authorize?: false)
+      |> Enum.filter(&(to_string(&1.version_number) == pins[&1.slug]))
+      |> Enum.group_by(& &1.slug)
+
+    case Map.keys(pins) -- Map.keys(rows) do
+      [] -> {:ok, for({_slug, files} <- rows, do: from_rows(files))}
+      [missing | _rest] -> {:error, no_version(missing)}
+    end
+  end
+
+  defp no_version(name),
+    do: gettext("The skill {$name} is not on this site, or has no live version.", name: name)
 
   @doc """
   When the run `run_id` started, for `live/3`: its id is a UUIDv7, which holds the moment, so no

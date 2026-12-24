@@ -228,10 +228,27 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "fields" => [
         %{"name" => "best", "kind" => "number", "needed" => false, "help" => "In euros"}
       ],
+      "connection" => "Code",
+      "repository" => "octo-org/site",
+      "checks" => ["test"],
       "agent" => "opencode",
       "rounds" => 3,
       "hours" => 5,
-      "trusted" => true
+      "trusted" => true,
+      "title" => "{{input.title}}",
+      "outside" => "{{input.outside}}",
+      "choices" => "{{input.how}}"
+    },
+    "github.open_work" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "title" => "{{input.title}}",
+      "issue" => "12"
+    },
+    "github.issue" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "issue" => "{{input.issue}}"
     },
     "for_each" => %{"items" => "input.lines", "times" => 3},
     "join" => %{
@@ -285,6 +302,8 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "cms.tool_call" => {"settings", {"limit", "7"}},
     "agent.session" => {"task", "Another task"},
     "github.pull_request" => {"title", "Another title"},
+    "github.open_work" => {"settings", {"title", "Another title"}},
+    "github.issue" => {"settings", {"issue", "14"}},
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},
     "data.transform" => :nothing
@@ -310,7 +329,11 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "site_audit" => %{},
     "tag_tickets" => %{"topics" => "bill, bug"},
     "release_notes" => %{},
-    "review_pull" => %{}
+    "review_pull" => %{},
+    "post_deploy" => %{"expect_status" => "200, 204", "contains" => "fine"},
+    "dedupe" => %{},
+    "issue_to_pr" => %{"budget" => 7, "day_limit" => 3, "voice" => "Tests matter most."},
+    "cve_watch" => %{}
   }
 
   setup :serve_localhost!

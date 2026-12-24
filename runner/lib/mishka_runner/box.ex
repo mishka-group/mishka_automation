@@ -38,15 +38,16 @@ defmodule MishkaRunner.Box do
   @typedoc """
   What a box is made for: the `owner` (this runner's folder) and the `work` it belongs to, so it is
   found again; the `folders` it gets; the paths in `work` it may only read (`closed`); the names of
-  the `env` that are handed on; and the folder of its `door` (`MishkaRunner.Door`), or nothing when it
-  goes nowhere. Names only: a value on a command line can be read by everyone.
+  the `env` that are handed on, one that is not in our own environment with its value; and the folder of
+  its `door` (`MishkaRunner.Door`), or nothing when it goes nowhere. A value is never on a command line:
+  everyone can read that.
   """
   @type place :: %{
           owner: String.t(),
           work: String.t(),
           folders: folders(),
           closed: [String.t()],
-          env: [String.t()],
+          env: [String.t() | {String.t(), String.t()}],
           door: String.t() | nil
         }
 
@@ -59,7 +60,8 @@ defmodule MishkaRunner.Box do
   @callback inside(folders()) :: folders()
   @doc """
   The command that runs `command` in it. With a `door` the program finds it as its HTTPS proxy, or
-  does not start: exit code 125.
+  does not start: exit code 125. A box that has to be made first is made here, so the process that asks
+  is the one that clears, or one that it waits for: a box made after `clear/2` is never found again.
   """
   @callback wrap(command(), place()) :: command()
   @doc "Ends and removes what is left of the boxes of `owner`, or of one `work` of it."

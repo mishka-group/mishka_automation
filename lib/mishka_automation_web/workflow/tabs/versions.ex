@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
 
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
@@ -230,9 +231,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   end
 
   defp passed(%{"said" => "not_checked"}), do: gettext("not checked")
-
-  defp passed(%{"passing" => passing, "cases" => cases}),
-    do: gettext("{$passed} of {$total} passed", passed: passing, total: cases)
+  defp passed(kept), do: Words.passed(kept)
 
   defp evals_class("open"), do: "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"
   defp evals_class("warn"), do: "border-[#f2dfb3] bg-[#fdf3dc] text-[#8a5a00]"

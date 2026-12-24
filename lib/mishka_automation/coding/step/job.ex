@@ -4,8 +4,13 @@
 
 defmodule MishkaAutomation.Coding.Step.Job do
   @moduledoc """
-  The coding task of a step that an agent does (`MishkaAutomation.Coding.Step.Session`): one for a step of a run, or of one branch of it, whatever
-  runs the step a second time. A later round of a loop is the same task, ready again.
+  The coding task of a step that an agent does (`MishkaAutomation.Coding.Step.Session`): one for a step
+  of a run, or of one branch of it, whatever runs the step a second time. A later round of a loop is the
+  same task, ready again on the same branch.
+
+  A task with a repository is made only when its run may use the connection
+  (`MishkaAutomation.sign_connection/4`) and the site has a server runner to check it: without one, its
+  agent would work for nothing.
 
   A task that is over is told to its step by the trigger `:tell_step`, in a job right after and in
   the sweep of every minute until the step read it: an agent may be done before the run wrote down
@@ -19,13 +24,16 @@ defmodule MishkaAutomation.Coding.Step.Job do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.{Coding, CodingTask, Run, Spend, Workflow}
-  alias MishkaAutomation.Coding.Tasks
+  alias MishkaAutomation.{Coding, CodingMachine, CodingTask, Run, Spend, Workflow}
+  alias MishkaAutomation.Coding.{Checks, Clean, Repositories, Tasks}
   alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomationWeb.Routes
 
   # The longest an agent may take for one task.
   @most_hours 72
+
+  # The letters of a change that go on to the next step.
+  @diff 100_000
 
   # The runs whose words are the site's own people's.
   @inside [:person, :schedule, :bot]
@@ -39,10 +47,11 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   @doc """
   The task of the step that runs with `context`: the one it made before, ready again when this is a
-  later round, else a new one with `work` (`title`, `body`, `input`, `output_shape`, `agent` and
-  `rounds`).
+  later round, else a new one with `work` (`title`, `body`, `input`, `output_shape`, `agent`,
+  `rounds`, and with a `repository` its `connection` by name and its `checks`).
 
     * `trusted`: whether any machine may have the task of a run somebody outside started;
+    * `outside`: whether its words come from outside whoever started the run;
     * `part`: which of its tasks it is, for a step that makes a second one in the same round.
   """
   @spec open(map(), map(), keyword()) :: {:ok, CodingTask.t()} | {:error, map()}
@@ -50,7 +59,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
     key = Enum.join([context.scope, context.step_id | List.wrap(opts[:part])], ":")
 
     with true <- Coding.on?(site_id), nil <- made(site_id, key) do
-      make(key, work, context, opts[:trusted] == true)
+      make(key, work, context, opts)
     else
       false -> {:error, final(gettext("Coding agents are switched off on this site."))}
       %{visit: ^visit} = task -> {:ok, task}
@@ -65,31 +74,52 @@ defmodule MishkaAutomation.Coding.Step.Job do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
-  defp make(key, work, context, trusted?) do
-    case workflow(context) do
-      %{project_id: project_id, name: name} when is_binary(project_id) ->
-        work
-        |> Map.merge(%{
-          project_id: project_id,
-          source: name,
-          run_id: context.run_id,
-          step_id: context.step_id,
-          step_key: key,
-          visit: context.visit,
-          made_by_id: context[:actor] && context.actor.id,
-          level: context[:level] || 1,
-          outside:
-            not (trusted? or inside?(context[:started_by_kind], context.run_id, context.site_id))
-        })
-        |> then(&Changeset.for_create(CodingTask, :for_step, &1, opts(context)))
-        |> Ash.create()
-        |> said()
+  defp make(key, work, context, opts) do
+    with %{project_id: project_id, name: name} when is_binary(project_id) <- workflow(context),
+         {:ok, work} <- placed(work, context) do
+      work
+      |> Map.merge(%{
+        project_id: project_id,
+        source: name,
+        run_id: context.run_id,
+        step_id: context.step_id,
+        step_key: key,
+        visit: context.visit,
+        made_by_id: context[:actor] && context.actor.id,
+        level: context[:level] || 1,
+        outside: opts[:trusted] != true and (opts[:outside] == true or from_outside?(context))
+      })
+      |> then(&Changeset.for_create(CodingTask, :for_step, &1, opts(context)))
+      |> Ash.create()
+      |> said()
+    else
+      {:error, _why} = refused ->
+        refused
 
       _none ->
         {:error,
          final(gettext("Its workflow is in no project, so no machine may take its work."))}
     end
   end
+
+  defp placed(%{repository: key, connection: name} = work, %{site_id: site_id, run_id: run_id})
+       when key not in [nil, ""] do
+    with {:ok, %{connection: connection}} <-
+           MishkaAutomation.sign_connection(run_id, name, nil, authorize?: false),
+         {:ok, _host} <- Repositories.host_of(connection),
+         {:runner, %CodingMachine{}} <- {:runner, Checks.place(site_id)} do
+      {:ok, work |> Map.delete(:connection) |> Map.put(:connection_id, connection.id)}
+    else
+      {:runner, nil} -> {:error, final(Checks.no_place())}
+      {:error, %Ash.Error.Invalid{errors: [%{message: why} | _]}} -> {:error, final(why)}
+      {:error, why} when is_binary(why) -> {:error, final(why)}
+    end
+  end
+
+  defp placed(work, _context), do: {:ok, Map.drop(work, [:repository, :connection, :checks])}
+
+  defp from_outside?(context),
+    do: not inside?(context[:started_by_kind], context.run_id, context.site_id)
 
   # A run another workflow started is as its parent was.
   defp inside?(:workflow, run_id, site_id) do
@@ -115,7 +145,10 @@ defmodule MishkaAutomation.Coding.Step.Job do
   end
 
   defp next_round(task, work, context) do
-    given = Map.merge(work, %{visit: context.visit, hint: hint(context[:sent_back])})
+    given =
+      work
+      |> Map.drop([:repository, :connection, :checks, :machine_id, :budget])
+      |> Map.merge(%{visit: context.visit, hint: hint(context[:sent_back])})
 
     task
     |> Changeset.for_update(:next_round, given, opts(context))
@@ -309,7 +342,65 @@ defmodule MishkaAutomation.Coding.Step.Job do
       "machine" => task.machine && to_string(task.machine.name),
       "why" => task.stopped_why
     }
+    |> Map.merge(checked(task))
     |> Map.reject(fn {_name, value} -> is_nil(value) end)
+  end
+
+  # What the site's own checks say of its commits. The tree goes on only when all of them passed.
+  defp checked(%{repository: nil}), do: %{}
+
+  defp checked(%{branch: branch} = task) do
+    case Checks.last(task) do
+      nil ->
+        %{"branch" => branch}
+
+      submit ->
+        %{
+          "branch" => branch,
+          "tree" => if(task.state == :done and submit.state == :passed, do: submit.tree),
+          "diff" => submit |> Checks.patch(nil) |> text(),
+          "changes" => Enum.map(submit.files, &Map.take(&1, ["path", "added", "removed"])),
+          "evidence" => evidence(submit)
+        }
+    end
+  end
+
+  defp evidence(submit) do
+    labels = Map.new(Checks.all(), &{&1.key, &1.label})
+    first? = submit.evidence["first"] == true
+
+    checks =
+      for %{"at" => "head", "key" => key, "state" => state} <- submit.results do
+        %{"name" => Map.get(labels, key, key), "state" => state}
+      end
+
+    %{"first" => first?, "checks" => checks, "text" => said_of(first?, checks)}
+  end
+
+  defp said_of(first?, checks) do
+    first =
+      case first? do
+        true -> gettext("The tests failed on the first commit and pass now.")
+        false -> gettext("No failing test came first.")
+      end
+
+    lines = for %{"name" => name, "state" => state} <- checks, do: "- #{name}: #{state(state)}"
+    Enum.join([first | lines], "\n")
+  end
+
+  defp state("passed"), do: gettext("passed")
+  defp state("failed"), do: gettext("failed")
+  defp state(_none), do: gettext("no result")
+
+  # A stranger's program may have written it, so it goes on as text, without what reads like a key.
+  defp text(nil), do: nil
+
+  defp text(patch) do
+    patch
+    |> binary_part(0, min(byte_size(patch), 4 * @diff))
+    |> String.replace_invalid()
+    |> Clean.text()
+    |> String.slice(0, @diff)
   end
 
   # What a person's own agent costs is not the site's to know, so its row holds none.

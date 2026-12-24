@@ -75,7 +75,7 @@ defmodule MishkaAutomation.Evals.FullRuns do
     runs =
       EvalRun
       |> Ash.Query.filter(full_run_id == ^full.id)
-      |> Ash.Query.select([:suite_id, :state])
+      |> Ash.Query.select([:suite_id, :state, :why])
       |> Ash.read!(tenant: full.site_id, authorize?: false)
 
     there =
@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Evals.FullRuns do
       |> Ash.read!(tenant: full.site_id, authorize?: false)
       |> Map.new(&{&1.id, &1})
 
-    ran = MapSet.new(runs, & &1.suite_id)
+    ran = for run <- runs, run.why != "baseline", into: MapSet.new(), do: run.suite_id
     left = Enum.filter(full.suite_ids, &(is_map_key(there, &1) and &1 not in ran))
 
     cond do
@@ -146,7 +146,7 @@ end
 
 defmodule MishkaAutomation.Evals.FullRuns.Start do
   @moduledoc """
-  The change of `MishkaAutomation.EvalFullRun :start` and `:night`: takes the suites it runs, in
+  The change of `MishkaAutomation.EvalFullRun :start`, `:try_model` and `:night`: takes the suites it runs, in
   their order, and has the first asked. Refused when there is none to run.
   """
 
@@ -171,13 +171,48 @@ defmodule MishkaAutomation.Evals.FullRuns.Start do
   defp taken(changeset, actor) do
     site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.tenant
 
-    case FullRuns.suites(actor, site_id) do
+    case actor |> FullRuns.suites(site_id) |> picked(changeset) do
       [] ->
         Ash.Changeset.add_error(changeset, field: :suite_ids, message: "No suite has an example.")
 
       suites ->
         Ash.Changeset.force_change_attribute(changeset, :suite_ids, Enum.map(suites, & &1.id))
     end
+  end
+
+  # A trial takes the suites it was given, of those the person may run.
+  defp picked(suites, %{action: %{name: name}} = changeset)
+       when name in [:try_model, :master_try_model] do
+    ids = Ash.Changeset.get_attribute(changeset, :suite_ids)
+    Enum.filter(suites, &(&1.id in ids))
+  end
+
+  defp picked(suites, _changeset), do: suites
+end
+
+defmodule MishkaAutomation.Evals.FullRuns.TryModel do
+  @moduledoc """
+  What `MishkaAutomation.EvalFullRun :try_model` tries (`MishkaAutomation.Evals.OnModel`), kept for the turn
+  of each of its suites.
+  """
+
+  use Ash.Resource.Change
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    given = &Ash.Changeset.get_argument(changeset, &1)
+    cap = given.(:cap)
+
+    tried =
+      %{
+        "model" => given.(:model),
+        "job" => given.(:job),
+        "share" => to_string(given.(:share)),
+        "cap" => cap && Decimal.to_string(cap, :normal)
+      }
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+    Ash.Changeset.force_change_attribute(changeset, :asked_for, tried)
   end
 end
 

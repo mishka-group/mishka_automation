@@ -34,7 +34,8 @@ defmodule MishkaAutomation.AI.Template.MeetingNotes do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.{Parts, SecondBrain}
+  alias MishkaAutomation.AI.Template.SecondBrain
+  alias MishkaAutomation.Template.Parts
 
   @prompt """
   Write the notes of this meeting from what was said in it.

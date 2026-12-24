@@ -4,14 +4,18 @@
 
 defmodule MishkaAutomation.Coding.Tasks.TaskForm do
   @moduledoc """
-  "New task" (#40, board form `newTask`): what the work is, who does it and its rules, saved through
-  `MishkaAutomation.CodingTask`'s `:add`, or `:master_add` for a master, as the person on the page. The
-  answer's `task` is the task that was made.
+  "New task" (#40, board form `newTask`): which workflow runs it, what the work is, who does it and its
+  rules, saved as the person on the page (`MishkaAutomation.Coding.Tasks.TaskForm.Save`).
 
-  The work is an issue, a link or words about a repository. The site reads neither the issue nor the
-  link yet: its agent does, so the task says which one it is. Or it has no repository
-  (`from: :plain`): what is wanted, the values its agent works with and the fields of the answer,
-  which the site checks when the agent hands it in; files come back with it.
+    * With a workflow, one made from the template "Issue to pull request"
+      (`MishkaAutomation.Coding.Template.IssueToPr`), a run of it starts: the answer's `run`. The
+      project, the repository, the connection, the level and the checks are the workflow's own, so the
+      form does not ask for them.
+    * With none, one task is made and nothing follows it: the answer's `task`. The site reads neither its
+      issue nor its link: the agent does, so the task says which one it is.
+    * With no repository (`from: :plain`) it is always one task: what is wanted, the values its agent works
+      with and the fields of the answer, which the site checks when the agent hands it in; files come back
+      with it.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -45,6 +49,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         group :work do
           fields [
             :site_id,
+            :workflow_id,
             :project_id,
             :from,
             :repository,
@@ -109,19 +114,6 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
-        notice :factory do
-          position {:after_group, :work}
-          type :info
-          show_when &Choices.repository?/1
-
-          content fn ->
-            dgettext(
-              "mishka_gervaz",
-              "Its agent does the whole task for now. The factory workflows, such as \"Issue to pull request\", are not built yet."
-            )
-          end
-        end
-
         notice :open do
           position {:after_group, :worker}
           type :info
@@ -164,8 +156,40 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
+        field :workflow_id, :relation do
+          resource MishkaAutomation.Workflow
+          display_field &Pickers.workflow_label/2
+          search_field :name
+          mode :search
+          load_action :pick
+          load &Choices.workflows/2
+          visible &Choices.repository?/1
+          depends_on :site_id
+          include_nil fn -> dgettext("mishka_gervaz", "None, only the task") end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Which factory workflow runs it") end
+            placeholder fn -> dgettext("mishka_gervaz", "None, only the task") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "None is live. Make one from the template \"Issue to pull request\"."
+              )
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It knows the repository, looks for open work first and ends in a pull request. Without one the checks run and nothing follows."
+              )
+            end
+          end
+        end
+
         field :project_id, :relation do
-          required true
+          visible &Choices.alone?/1
           resource MishkaAutomation.Project
           display_field :name
           search_field :name
@@ -186,9 +210,8 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         end
 
         field :repository, :text do
-          required true
+          visible &Choices.placed?/1
           max_length 200
-          visible &Choices.repository?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Repository") end
@@ -211,7 +234,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           load_action :pick
           load &Choices.connections/2
           depends_on :project_id
-          visible &Choices.repository?/1
+          visible &Choices.placed?/1
 
           ui do
             span 2
@@ -429,7 +452,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         field :level, :choice_cards do
           default "1"
           options &Choices.levels/0
-          visible &Choices.repository?/1
+          visible &Choices.placed?/1
 
           ui do
             span 2
@@ -446,7 +469,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
         field :checks, :multi_select do
           options &Choices.checks/0
-          visible &Choices.repository?/1
+          visible &Choices.placed?/1
 
           ui do
             span 2
@@ -509,6 +532,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
     create :save do
       accept [
         :site_id,
+        :workflow_id,
         :project_id,
         :repository,
         :connection_id,
@@ -529,14 +553,17 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         :budget
       ]
 
-      validate present(:project_id)
+      # The workflows work on a repository, so the form shows none beside work without one.
+      change set_attribute(:workflow_id, nil), where: [attribute_equals(:from, :plain)]
+
+      validate present(:project_id), where: [absent(:workflow_id)]
 
       validate present(:repository),
-        where: [attribute_does_not_equal(:from, :plain)],
+        where: [absent(:workflow_id), attribute_does_not_equal(:from, :plain)],
         message: gettext_noop("Name the repository, like owner/name.")
 
       validate match(:repository, ~r/\A[\w.-]+(\/[\w.-]+)*\z/),
-        where: [present(:repository)],
+        where: [absent(:workflow_id), present(:repository)],
         message: gettext_noop("A repository, like owner/name.")
 
       validate present(:issue),
@@ -570,7 +597,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       validate Shaped, where: [attribute_equals(:from, :plain)]
 
       validate attribute_does_not_equal(:checks, []),
-        where: [attribute_does_not_equal(:from, :plain)],
+        where: [absent(:workflow_id), attribute_does_not_equal(:from, :plain)],
         message: gettext_noop("A task needs at least one check on the server.")
 
       manual Save
@@ -580,8 +607,8 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
   attributes do
     uuid_primary_key :id
     attribute :site_id, :uuid, public?: true
+    attribute :workflow_id, :uuid, public?: true
     attribute :project_id, :uuid, public?: true
-
     attribute :repository, :string, public?: true, constraints: [max_length: 200]
 
     attribute :connection_id, :uuid, public?: true
@@ -628,6 +655,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       constraints: [min: Decimal.new("0.1"), max: 50]
 
     attribute :task, :struct, constraints: [instance_of: MishkaAutomation.CodingTask]
+    attribute :run, :struct, constraints: [instance_of: MishkaAutomation.Run]
   end
 end
 
@@ -653,17 +681,24 @@ end
 
 defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Coding.Tasks.TaskForm` as the person on the page, through their twin of
-  `MishkaAutomation.CodingTask :add` (`MishkaAutomation.Scope.create/5`).
+  Saves `MishkaAutomation.Coding.Tasks.TaskForm` as the person on the page (`MishkaAutomation.Scope`):
+  through their twin of `MishkaAutomation.CodingTask :add`, or, with a workflow, of
+  `MishkaAutomation.Run :start`.
+
+  A run gets the issue by its number or its address, or the title and the words, and what the form chose for
+  its Coding agent step as `how` (`MishkaAutomation.Coding.Step.Choices`). A link that is no issue and no pull
+  request goes as words, since the workflow reads only those two.
   """
 
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Builder.Rows
   alias MishkaAutomation.Coding.Step.Job
-  alias MishkaAutomation.Coding.WorkRows
-  alias MishkaAutomation.{CodingTask, Scope}
+  alias MishkaAutomation.Coding.{Tasks, WorkRows}
+  alias MishkaAutomation.{CodingMachine, CodingTask, Run, Scope, Workflow}
   alias MishkaAutomationWeb.Coding.TaskChoices
 
   @kept [:project_id, :repository, :connection_id, :level, :rounds, :budget]
@@ -671,7 +706,73 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     {:ok, form} = Ash.Changeset.apply_attributes(changeset)
+    if form.workflow_id, do: start(form, actor), else: add(form, actor)
+  end
 
+  defp start(form, actor) do
+    site_id = actor.site_id || form.site_id
+
+    with {:ok, workflow} <- factory(form.workflow_id, site_id, actor),
+         :ok <- machine(form, workflow),
+         params = %{workflow_id: workflow.id, input: Map.put(asked(form), "how", how(form))},
+         {:ok, run} <- Scope.create(Run, :start, params, actor, site_id),
+         do: {:ok, %{form | run: run}}
+  end
+
+  # Only what the list offers, whatever the browser sent.
+  defp factory(id, site_id, actor) do
+    Workflow
+    |> TaskChoices.factory(site_id)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one(tenant: site_id, actor: actor)
+    |> case do
+      {:ok, %Workflow{} = workflow} ->
+        {:ok, workflow}
+
+      _none ->
+        refused(:workflow_id, gettext("This workflow is not live any more. Pick another."))
+    end
+  end
+
+  # Said on the form, before a run starts that could only fail.
+  defp machine(form, workflow) do
+    with %{machine_id: id, agent: agent} when is_binary(id) <- worker(form),
+         machine =
+           Ash.get!(CodingMachine, id,
+             tenant: workflow.site_id,
+             authorize?: false,
+             not_found_error?: false
+           ),
+         wanted = %{agent: agent, project_id: workflow.project_id, outside: false},
+         {:error, why} <- Tasks.fits(machine, wanted) do
+      refused(:machine_id, why)
+    else
+      _none_or_fits -> :ok
+    end
+  end
+
+  defp refused(field, why),
+    do: {:error, Ash.Error.Changes.InvalidAttribute.exception(field: field, message: why)}
+
+  defp asked(%{from: :issue, issue: issue}), do: %{"issue" => issue}
+
+  defp asked(%{from: :link, link: link}) do
+    case Regex.match?(~r{/(?:issues|pull)/[1-9][0-9]*(?:[/?#].*)?\z}, link) do
+      true -> %{"issue" => link}
+      false -> %{"title" => gettext("Work from {$link}", link: link), "text" => link}
+    end
+  end
+
+  defp asked(%{from: :text, title: title, body: body}), do: %{"title" => title, "text" => body}
+
+  defp how(form) do
+    form
+    |> worker()
+    |> Map.merge(%{rounds: form.rounds, budget: Decimal.to_string(form.budget, :normal)})
+    |> Map.new(fn {name, value} -> {Atom.to_string(name), value} end)
+  end
+
+  defp add(form, actor) do
     params =
       form
       |> Map.take(@kept)
@@ -717,7 +818,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
       title: form.title,
       body: form.wanted,
       input: form.input |> Rows.kept(&WorkRows.value/1) |> Map.new(&{&1["name"], &1["value"]}),
-      output_shape: form.fields |> Rows.kept(&Rows.field/1) |> Enum.map(&asked/1) |> Job.shape(),
+      output_shape: form.fields |> Rows.kept(&Rows.field/1) |> Enum.map(&shaped/1) |> Job.shape(),
       repository: nil,
       connection_id: nil,
       level: 1,
@@ -727,6 +828,6 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   defp work(%{from: :text, title: title, body: body}),
     do: %{source: gettext("written by hand"), title: title, body: body}
 
-  defp asked(row),
+  defp shaped(row),
     do: %{name: row["name"], kind: row["kind"], needed: row["needed"], help: row["help"]}
 end

@@ -14,6 +14,8 @@ defmodule MishkaAutomation.Coding.Repositories do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   alias MishkaAutomation.Coding.Tasks
@@ -41,10 +43,67 @@ defmodule MishkaAutomation.Coding.Repositories do
          do: Tasks.act(task, :start_from, %{base: sha})
   end
 
+  @doc "The code host `connection` signs in to, or that it signs in to none."
+  @spec host_of(Connection.t()) :: {:ok, module()} | {:error, String.t()}
+  def host_of(%{kind: kind, name: name}) do
+    with :error <- Map.fetch(hosts(), kind) do
+      {:error,
+       plain(
+         "default",
+         gettext_noop("The connection \"{$name}\" leads to no place code is kept."),
+         name: to_string(name)
+       )}
+    end
+  end
+
+  defp hosts, do: Map.new(Plugins.all(:coding_hosts), &{&1.info().connection_kind, &1})
+
+  @doc """
+  The connections to a code host that a person may pick, `{name, name}`. The person is the `:actor` of
+  `context`, on its `:site_id`; `kinds` narrows them to some hosts. One query, none without a site.
+  """
+  @spec connections(map(), [String.t()] | nil) :: [{String.t(), String.t()}]
+  def connections(context, kinds \\ nil)
+
+  def connections(%{site_id: site_id, actor: actor}, kinds) when is_binary(site_id) do
+    query = Ash.Query.filter(Connection, kind in ^(kinds || Map.keys(hosts())))
+
+    [tenant: site_id, actor: actor, query: query]
+    |> MishkaAutomation.list_sendable_connections()
+    |> case do
+      {:ok, connections} -> Enum.map(connections, &{to_string(&1.name), to_string(&1.name)})
+      {:error, _not_allowed} -> []
+    end
+  end
+
+  def connections(_no_site, _kinds), do: []
+
+  @doc """
+  The connections a Setup form offers: those of `read`, with the one the step names when it is none of
+  them, so the box shows what is saved.
+  """
+  @spec offered(map(), (map() -> [{String.t(), String.t()}])) :: [{String.t(), String.t()}]
+  def offered(state, read \\ &connections/1)
+
+  def offered(%{defaults: %{site_id: _site_id, actor: _actor} = defaults}, read) do
+    offered = read.(defaults)
+
+    case Map.get(defaults, :connection) do
+      name when is_binary(name) and name != "" ->
+        gone = dgettext("mishka_gervaz", "{$name} (not one you may choose here)", name: name)
+        Enum.uniq_by(offered ++ [{gone, name}], &elem(&1, 1))
+
+      _none ->
+        offered
+    end
+  end
+
+  def offered(_state, _read), do: []
+
   @doc "The code host of `task` with the site's connection to it, or why there is none. One query."
   @spec host(CodingTask.t()) :: {:ok, module(), Connection.t()} | {:error, String.t()}
   def host(task) do
-    hosts = Map.new(Plugins.all(:coding_hosts), &{&1.info().connection_kind, &1})
+    hosts = hosts()
 
     Connection
     |> Ash.Query.filter(kind in ^Map.keys(hosts))

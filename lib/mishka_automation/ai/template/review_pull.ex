@@ -17,14 +17,14 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
       is raised to one where an outside action runs alone.
   """
 
-  alias MishkaAutomation.AI.Template.GitHub
+  alias MishkaAutomation.Template.GitHub
 
   defmodule Asks do
     @moduledoc "Its questions: the repository, how much of a diff it reads and what it may spend."
     use GuardedStruct,
       fragments: [
-        MishkaAutomation.AI.Template.GitHub.Asks,
-        MishkaAutomation.AI.Template.Parts.Asks
+        MishkaAutomation.Template.GitHub.Asks,
+        MishkaAutomation.Template.Parts.Asks
       ]
 
     guardedstruct authorized_fields: true do
@@ -56,7 +56,7 @@ defmodule MishkaAutomation.AI.Template.ReviewPull do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.Template.Parts
 
   @task """
   You are the first reader of a change to a software project, for the person who reviews it. The \

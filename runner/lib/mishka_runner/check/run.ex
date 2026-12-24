@@ -23,16 +23,20 @@ defmodule MishkaRunner.Check.Run do
   nothing. A machine that has no way out for them has no result to tell.
   """
 
-  alias MishkaRunner.{Check, Door, Home, Program, Site, Step, Workspace}
+  alias MishkaRunner.{Box, Check, Door, Home, Program, Site, Step, Workspace}
 
   @git "git -c safe.directory='*' -c core.hooksPath=/dev/null"
   @most_minutes_of_git 2
 
-  @typedoc "`tell` is called with all that is known so far, each time there is more."
+  @typedoc """
+  `tell` is called with all that is known so far, each time there is more, and `wrap` makes the box of a step
+  (`c:MishkaRunner.Box.wrap/2`).
+  """
   @type job :: %{
           work: Check.Work.t(),
           shared: map(),
           box: module(),
+          wrap: (Box.command(), Box.place() -> Box.command()),
           folder: String.t(),
           until: integer(),
           tell: (map() -> term())
@@ -234,6 +238,7 @@ defmodule MishkaRunner.Check.Run do
   defp step(job, line, seconds, opts \\ []) do
     Step.run(line, %{
       box: job.box,
+      wrap: job.wrap,
       place: %{
         owner: job.shared.owner,
         work: Check.name(job.work.task),

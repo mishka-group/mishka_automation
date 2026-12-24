@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalResult, Evals, Plugins}
-  alias MishkaAutomation.Evals.Verdict
+  alias MishkaAutomation.Evals.{Verdict, Why}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   defp history(kase, opts) do
     EvalResult
     |> Ash.Query.filter(
-      case_id == ^kase.id and (run.why not in ["publish", "baseline"] or run.state == :done)
+      case_id == ^kase.id and (run.why not in ^Why.aside() or run.state == :done)
     )
     |> Ash.Query.select([:id, :state])
     |> Ash.Query.sort(inserted_at: :desc)

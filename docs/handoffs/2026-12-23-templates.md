@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 
 - `template/share_post.ex` (no AI) and eight under `ai/template/`: `docs/ai.md`, "The other
   templates that ask a model". Shared: `template/asks.ex` (question fragments), `template/questions.ex`,
-  `ai/template/parts.ex`, `ai/template/github.ex`.
+  `template/parts.ex`, `template/github.ex`.
 - What the steps learned for them: `data.transform` (`links`, `as`, `first_line`), `health_check`
   (`described`), `ai.extract` (`choices`), `cms.tool_call` (`about`, `by`, `older_than_days`, `order`,
   `since_done`: `StepType.Since`, read from the runs, no column of its own), and

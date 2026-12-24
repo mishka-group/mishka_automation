@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
+  @moduledoc """
+  A model is tried by hand (#334): on a suite's Models tab with "Try it now" and "Use it", and on Evals with
+  "Try a model", its strip, its Stop, what it gave and the share of each suite on each model. As a site admin,
+  as a person who only reads, and as a master.
+
+  The page serves `localhost`, so this module runs on its own (`MishkaAutomation.Test.KnowledgePageCase`).
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Evals, only: [tried!: 1]
+  import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  setup :set_req_test_to_shared
+
+  setup ctx do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    ctx = ready!(Map.put(ctx, :admin, admin))
+    {workflow, suite} = titles!(ctx, "Titles", 12)
+
+    Map.merge(ctx, %{
+      workflow: workflow,
+      suite: suite,
+      models: Routes.eval_suite_path(suite.id, "models"),
+      conn: log_in(build_conn_for_host(), admin)
+    })
+  end
+
+  defp open(conn, path) do
+    {:ok, view, _html} = live(conn, path)
+    settled(view)
+  end
+
+  defp settled(view) do
+    for _read <- 1..3, do: render_async(view)
+    view
+  end
+
+  defp model(name), do: "[data-testid=eval-model][data-model='#{name}']"
+  defp press(view, selector), do: view |> element(selector) |> render_click()
+  defp id(testid), do: "[data-testid=#{testid}]"
+
+  defp text(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  test "the Models tab tries a model, says its share, and puts it in the draft", ctx do
+    view = open(ctx.conn, ctx.models)
+    large = model("stand-in-large")
+    assert text(view, large) =~ "not tried"
+
+    answers!(ctx, 24, &large?(&1, [7]))
+    press(view, large <> " " <> id("eval-model-try"))
+    assert text(view, large) =~ "trying now"
+    _run = tried!(ctx.suite)
+    settled(view)
+
+    assert text(view, large) =~ "91% 11 of 12"
+    assert has_element?(view, large <> "[data-standing=above]")
+    assert has_element?(view, model("stand-in-small") <> " [data-role=in-use]")
+    refute has_element?(view, model("stand-in-small") <> " " <> id("eval-model-use"))
+
+    press(view, large <> " " <> id("eval-model-use"))
+    assert text(view, "#admin-question") =~ "11 of 12 cases pass on it."
+    render_submit(view, "question_confirm", %{})
+    assert render(view) =~ "The draft uses"
+
+    assert [%{"settings" => %{"model_id" => id}}] =
+             MishkaAutomation.get_workflow!(ctx.workflow.id,
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             ).draft["steps"]
+
+    assert id == ctx.large
+  end
+
+  test "a person who only reads sees the models and no button", ctx do
+    reader =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:evals", "admin:dashboard:automation:workflow"],
+        site_id: ctx.site.id
+      )
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: reader.id, role: :viewer},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    view = open(log_in(build_conn_for_host(), reader), ctx.models)
+    assert has_element?(view, model("stand-in-large"))
+    refute has_element?(view, id("eval-model-try"))
+    refute has_element?(view, id("eval-model-use"))
+  end
+
+  test "Evals tries a model on the picked suites and puts them side by side", ctx do
+    view = open(ctx.conn, Routes.evals_path())
+    press(view, id("evals-try-model"))
+
+    form = %{"model" => "stand-in-large", "suites" => [ctx.suite.id], "cap" => "2"}
+    save = &(view |> form("#evals-trial-window form") |> render_submit(%{"form" => &1}))
+    assert save.(%{form | "model" => "no such"}) =~ "No model with this name"
+    save.(form)
+    settled(view)
+    assert text(view, id("evals-trial-running")) =~ "Trying stand-in-large: suite 1 of 1"
+
+    answers!(ctx, 24, &large?(&1, 1..9))
+    Oban.drain_queue(queue: :automation, with_safety: false)
+    _run = tried!(ctx.suite)
+    Oban.drain_queue(queue: :automation, with_safety: false)
+
+    view = open(ctx.conn, Routes.evals_path())
+    ended = text(view, id("evals-trial-ended"))
+    assert ended =~ "On stand-in-large: 0 of 1 suites stay at their bar"
+    assert ended =~ "Under their bar: Titles 25%"
+    assert ended =~ "Nothing was changed."
+    assert has_element?(view, id("evals-matrix-cell") <> "[data-in-use]", "100%")
+    assert has_element?(view, id("evals-matrix-cell") <> "[data-standing=under]", "25%")
+
+    press(view, id("evals-trial-close"))
+    refute has_element?(view, id("evals-trial-ended"))
+  end
+
+  test "a trial is stopped, and a master picks the site first", ctx do
+    master = create_user_with_permissions!(["*"], site_id: nil)
+    path = Routes.evals_path(%{"job" => "default", "try" => ctx.large})
+    view = open(log_in(build_conn_for_host(), master), path)
+    assert has_element?(view, id("evals-try-model") <> "[disabled]")
+
+    :ok = AdminSite.keep(master, ctx.site.id)
+    view = open(log_in(build_conn_for_host(), master), path)
+    assert text(view, "#evals-trial-window") =~ "Only the steps of the job"
+    view |> element("#evals-trial-window form") |> render_submit()
+    settled(view)
+
+    press(view, id("evals-trial-stop"))
+    settled(view)
+    assert text(view, id("evals-trial-ended")) =~ "The trial of stand-in-large was stopped"
+  end
+end

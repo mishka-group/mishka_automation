@@ -416,6 +416,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.MarkForm, "EvalCandidate :keep"},
     {MishkaAutomation.Evals.Page.CheckForm, "EvalSuite :take_check"},
     {MishkaAutomation.Evals.Page.AnywayForm, "Workflow :go_live with anyway"},
+    {MishkaAutomation.Evals.Page.TrialForm, "EvalFullRun :try_model"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,
@@ -901,6 +902,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {SkillVersion, :all, "a skill's version, written only by the skill's own actions"},
           {SkillFile, [:read], @primary},
           {SkillFile, [:live], "the live files an AI step sends, read by the step itself"},
+          {SkillFile, [:at_versions], "the files of a draft an eval run tries"},
           {SkillFile, [:write], "a version's file, written only by its version's write"},
           {SkillUse, :all, @engine}
         ] ++
@@ -989,7 +991,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeNote, [:archive]},
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:make, :master_make, :configure, :master_configure, :remove, :master_remove]},
-    {EvalFullRun, [:start, :master_start]},
+    {EvalFullRun, [:start, :master_start, :try_model, :master_try_model]},
     {EvalCase, [:remove, :master_remove, :fetch_again, :master_fetch_again]},
     {Skill,
      [

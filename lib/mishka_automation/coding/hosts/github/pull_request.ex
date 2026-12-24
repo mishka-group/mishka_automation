@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   The step type `github.pull_request`: opens a pull request on GitHub for a branch that is already
   pushed, with a connection of the kind `github` (`MishkaAutomation.Coding.Hosts.GitHub.Token`).
 
-  It pushes nothing. It reads the branch from GitHub and opens the pull request only when its last
+  It pushes nothing itself. It reads the branch from GitHub and opens the pull request only when its last
   commit holds the tree the checks ran on; everything else that must hold is in
   `MishkaAutomation.Coding.Hosts.GitHub.Proposal`. An open pull request of the branch is answered
   instead of a second one, so a repeat makes nothing new.
@@ -16,6 +16,16 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   (`MishkaAutomation.Trust.Gate`), and its card shows the repository, both branches, the title and
   the body. The repository and the branch it goes into are written in the step; the pushed branch,
   the tree, the title, the body and the issue may hold `{{path}}` of the run.
+
+  With `task`, the coding task of a step Coding agent of the same run, it waits after the yes until the
+  branch is pushed (`MishkaAutomation.Coding.Opening`), for `hours` at most, and writes the pull request
+  on the task. A person who refuses stops the task.
+
+  | Outcome | When |
+  |---|---|
+  | `ok` | the pull request is open |
+  | `late` | nobody pushed what the checks ran on in time |
+  | `stopped` | a person stopped the coding task |
 
   Each call is kept on the connection's page (`MishkaAutomation.Connection.Calls`). It fails with
   one sentence, and is tried again only when GitHub asks to wait, cannot answer or cannot be
@@ -29,31 +39,30 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
     kind: :tool,
     effect: :outside,
     repeat: :keyed,
-    outcomes: ["ok"],
+    waits: true,
+    outcomes: ["ok", "late", "stopped"],
+    failures: ["late", "stopped"],
     settings: MishkaAutomation.Coding.Hosts.GitHub.PullRequest.Settings
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  require Ash.Query
-
-  alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Proposal, PullRequestSetup, Repository}
-  alias MishkaAutomation.Connection.{Calls, Skips}
+  alias MishkaAutomation.Coding.Hosts.GitHub.{Proposal, PullRequestSetup, Repository, Signed}
+  alias MishkaAutomation.Coding.Opening
+  alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomation.Tools.Handed
 
-  @written [:branch, :tree, :title, :body, :issue]
+  @written [:branch, :tree, :title, :body, :issue, :task]
 
   defmodule Settings do
     @moduledoc "The connection, the repository, the pushed branch with the tree that was checked, and the words of the pull request."
     use GuardedStruct
-    use Gettext, backend: MishkaCmsCore.Gettext
 
-    alias MishkaAutomation.Coding.Hosts.GitHub.Repository
+    alias MishkaAutomation.Coding.Hosts.GitHub.Signed
 
-    guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
+    guardedstruct authorized_fields: true, main_validator: {Signed, :check_repository} do
       field :connection, String.t(),
         enforce: true,
         derives: "sanitize(trim) validate(string, not_empty, max_len=40)"
@@ -88,25 +97,16 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
         doc: "The number or the address of the issue it closes when it is merged."
 
       field :draft, boolean(), default: true, derives: "validate(boolean)"
+
+      field :task, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        doc:
+          "The coding task whose branch it is, such as `{{steps.fix.output.task_id}}`: it then waits for the push."
+
+      field :hours, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=72])",
+        doc: "How long it waits for the push; the site's own number without it."
     end
-
-    @doc false
-    def check(%{repository: repository} = attrs) when is_binary(repository) do
-      case Repository.key?(String.trim(repository)) do
-        true ->
-          {:ok, attrs}
-
-        false ->
-          {:error,
-           %{
-             field: :repository,
-             action: :repository,
-             message: gettext("A repository is written as owner/name.")
-           }}
-      end
-    end
-
-    def check(attrs), do: {:ok, attrs}
   end
 
   defmodule Output do
@@ -119,6 +119,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
       field :repository, String.t(), derives: "validate(string)", doc: "The repository."
       field :branch, String.t(), derives: "validate(string)", doc: "The branch it is for."
       field :commit, String.t(), derives: "validate(string)", doc: "The commit that was checked."
+
+      field :why, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "Why no pull request was opened."
+
       field :new, boolean(), derives: "validate(boolean)", doc: "Whether this step opened it."
       field :made, list(), derives: "validate(list)", doc: "The line a finished run lists."
     end
@@ -146,7 +151,9 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
       title: gettext("Title"),
       body: gettext("What it says"),
       issue: gettext("Issue it closes"),
-      draft: gettext("Open it as a draft")
+      draft: gettext("Open it as a draft"),
+      task: gettext("Coding task"),
+      hours: gettext("Waits for the push")
     }
 
   @impl StepType
@@ -154,49 +161,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   The Setup's keys: Connection a choice of the site's GitHub connections, then the settings' own.
   The Builder draws them in a form of its own (`setup_form/0`), where the repository is searched.
   """
-  def setup_keys(context) do
-    connection = [
-      name: :connection,
-      type: :select,
-      options: connections(context),
-      label: gettext("Connection"),
-      required: true
-    ]
-
-    rest =
-      Settings
-      |> MishkaCmsCoreWeb.Forms.GuardedKeys.keys()
-      |> Enum.reject(&(&1[:name] == :connection))
-
-    [connection | rest]
-  end
-
-  @doc """
-  The names of the GitHub connections of a site the person may pick, `{name, name}`; `context`
-  holds the `:site_id` and the `:actor`. One query, none without a site.
-  """
-  @spec connections(map()) :: [{String.t(), String.t()}]
-  def connections(%{site_id: site_id, actor: actor}) when is_binary(site_id) do
-    query = Ash.Query.filter(MishkaAutomation.Connection, kind == "github")
-
-    [tenant: site_id, actor: actor, query: query]
-    |> MishkaAutomation.list_sendable_connections()
-    |> case do
-      {:ok, connections} -> Enum.map(connections, &{to_string(&1.name), to_string(&1.name)})
-      {:error, _not_allowed} -> []
-    end
-  end
-
-  def connections(_no_site), do: []
+  def setup_keys(context), do: Signed.setup_keys(Settings, context)
 
   @impl StepType
   @doc "Why no yes lets it run now: the site switched its coding agents off."
-  def cannot(_settings, context) do
-    case Coding.on?(context[:site_id]) do
-      true -> nil
-      false -> gettext("The coding agents of this site are switched off, in Settings, Plugins.")
-    end
-  end
+  def cannot(_settings, context), do: Signed.cannot(context)
 
   @impl StepType
   @doc "The pull request a sandbox run writes down. GitHub is not asked."
@@ -259,9 +228,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
           {gettext("Issue it closes"), asked.issue},
           {gettext("Draft"), draft},
           {gettext("Connection"), settings.connection},
-          {gettext("Tree the checks ran on"), asked.tree}
+          {gettext("Tree the checks ran on"), asked.tree},
+          {gettext("After your yes"), asked.task != "" && gettext("the branch is pushed first")}
         ],
-        value not in [nil, ""],
+        value not in [nil, false, ""],
         do: {name, value}
   end
 
@@ -274,84 +244,72 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
     end)
   end
 
+  @impl StepType
+  @doc "Why it ended without a pull request."
+  def ended_text(outcome, %{"why" => why}) when outcome != "ok", do: why
+  def ended_text(_outcome, _output), do: nil
+
+  @impl StepType
+  @doc "Its run goes on without it, so its coding task is stopped and nobody pushes any more."
+  def outside_closed(task_id, site_id), do: Job.drop(task_id, site_id)
+
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     asked = filled(settings, Map.get(params, :input) || %{})
 
-    with nil <- cannot(settings, context),
-         {:ok, signed} <- signed(settings, context) do
-      signed.connection
-      |> Api.client(signed.attach, &heard(&1, &2, signed, context))
-      |> Proposal.open(settings.repository, Map.put(asked, :draft?, asked.draft))
-      |> used(signed, context)
-      |> answered(asked)
-    else
-      {:error, reason} -> {:error, reason}
-      sentence -> {:error, %{message: sentence, retryable: false}}
+    case task(asked, context) do
+      {:ok, task} ->
+        settings |> Signed.ask(context, &open(&1, asked, task)) |> answered(asked, task)
+
+      {:over, why} ->
+        {:ok, %{outcome: "stopped", output: %{"why" => why}}}
+
+      {:error, why} ->
+        {:error, %{message: why, retryable: false}}
     end
   end
 
-  @final [:not_here, :unattended, :other_host, :in_the_clear]
+  defp task(%{task: ""}, _context), do: {:ok, nil}
 
-  defp signed(settings, context) do
-    with {:ok, path} <- Repository.path(settings.repository),
-         {:ok, signed} <-
-           MishkaAutomation.sign_connection(context[:run_id], settings.connection, path,
-             authorize?: false
-           ) do
-      {:ok, signed}
-    else
-      {:error, %Ash.Error.Invalid{errors: [%{message: sentence} = refusal | _]}} ->
-        why = refusal |> Map.get(:vars, []) |> Keyword.get(:why)
-        {:error, %{message: sentence, retryable: why not in @final}}
+  defp task(asked, context) do
+    case Opening.task(asked, context[:run_id], context[:site_id]) do
+      {:ok, %{state: state, stopped_why: why}} when state in [:stopped, :failed] ->
+        {:over, why || gettext("Its coding task was stopped.")}
 
-      {:error, %{message: _sentence} = failure} ->
-        {:error, Map.take(failure, [:message, :retryable])}
+      found ->
+        found
     end
   end
 
-  # Every call is a line on the connection's page.
-  defp heard(call, answer, signed, context) do
-    Calls.record(signed.connection, answer, taken(answer), %{
-      run_id: context[:run_id],
-      workflow_id: signed[:workflow_id],
-      step_id: context[:step_id],
-      method: call.method,
-      url: call.url,
-      ms: call.ms
-    })
+  # The branch of a coding task is waited for while it is not there, or not as the checks saw it.
+  defp open(client, asked, nil), do: propose(client, asked)
+
+  defp open(client, asked, _task) do
+    with {:ok, true} <- Repository.pushed?(client, asked.repository, asked.branch, asked.tree),
+         do: propose(client, asked)
   end
 
-  defp taken({:ok, %{status: status}}) when status in 200..299, do: {:ok, %{}}
-  defp taken({:ok, %{status: status}}), do: {:error, %{message: to_string(status)}}
-  defp taken({_refused_or_error, sentence}), do: {:error, %{message: sentence}}
+  defp propose(client, asked),
+    do: Proposal.open(client, asked.repository, Map.put(asked, :draft?, asked.draft))
 
-  # Whether GitHub took the token, once for the step: a 403 that asks to wait says nothing of it.
-  defp used(result, %{connection: connection} = signed, context) do
-    status = status(result)
+  defp answered({:ok, false}, asked, task) do
+    case Opening.wait(task, asked.hours) do
+      {:waits, wait} ->
+        {:ok, %{wait: %{outside: wait}}}
 
-    MishkaAutomation.connection_used!(connection, Skips.refused?(status),
-      tenant: connection.site_id,
-      authorize?: false
-    )
+      :late ->
+        why = gettext("Nobody pushed what the checks ran on in time.")
+        :ok = Opening.failed(task, why)
+        {:ok, %{outcome: "late", output: %{"why" => why, "branch" => asked.branch}}}
 
-    Skips.called(
-      connection,
-      %{
-        workflow_id: signed[:workflow_id],
-        run: context[:run_id],
-        sandbox: context[:sandbox] == true
-      },
-      status
-    )
-
-    result
+      {:error, why} ->
+        {:error, %{message: why, retryable: true}}
+    end
   end
 
-  defp status({:ok, _opened}), do: 200
-  defp status({:error, %{status: status}}), do: status
+  defp answered({:ok, opened}, %{repository: repository, branch: branch}, task) do
+    if task, do: Opening.opened(task, opened.url)
 
-  defp answered({:ok, opened}, %{repository: repository, branch: branch}) do
     {:ok,
      %{
        outcome: "ok",
@@ -367,8 +325,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
      }}
   end
 
-  defp answered({:error, failure}, _asked),
-    do: {:error, Map.take(failure, [:message, :retryable])}
+  defp answered({:error, failure}, _asked, task) do
+    if task && not failure.retryable, do: Opening.failed(task, failure.message)
+    {:error, failure}
+  end
 
   defp made(%{new?: false}, _repository), do: []
 

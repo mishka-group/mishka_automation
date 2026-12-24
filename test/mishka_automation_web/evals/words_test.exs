@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Evals.WordsTest do
 
   alias MishkaAutomationWeb.Evals.Words
 
-  doctest Words, only: [floored: 2]
+  doctest Words, only: [floored: 2, passed: 1]
 
   @run %{
     state: :done,

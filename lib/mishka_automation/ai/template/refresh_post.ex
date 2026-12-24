@@ -28,7 +28,7 @@ defmodule MishkaAutomation.AI.Template.RefreshPost do
       fragments: [
         MishkaAutomation.Template.Asks.Approver,
         MishkaAutomation.Template.Asks.Schedule,
-        MishkaAutomation.AI.Template.Parts.Asks
+        MishkaAutomation.Template.Parts.Asks
       ]
 
     alias MishkaAutomation.Template.Questions
@@ -69,7 +69,7 @@ defmodule MishkaAutomation.AI.Template.RefreshPost do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.Template.Parts
   alias MishkaAutomation.Template.Questions
 
   @task """

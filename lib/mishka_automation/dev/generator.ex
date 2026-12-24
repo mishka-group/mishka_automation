@@ -376,7 +376,7 @@ defmodule MishkaAutomation.Dev.Generator do
     changeset_generator(
       subject(workflow, opts),
       twin(Workflow, :publish, opts),
-      options(opts, [note: nil, unchecked: false, anyway: nil], workflow)
+      options(opts, [note: nil, unchecked: false, anyway: nil, tell: false], workflow)
     )
   end
 

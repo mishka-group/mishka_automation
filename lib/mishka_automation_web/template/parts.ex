@@ -240,7 +240,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   attr(:needs, :string, required: true, doc: "what it needs, in words")
 
   def card_face(assigns) do
-    {tile, ink} = Map.get(@tints, assigns.entry.tint, @tints.lavender)
+    {tile, ink} = tint(assigns.entry.tint)
     assigns = assign(assigns, tile: tile, ink: ink)
 
     ~H"""
@@ -273,9 +273,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
     <span class="mt-[5px] line-clamp-3 block min-h-[54px] text-[12.5px] font-medium text-[#5c5a54]">
       {@entry.description}
     </span>
-    <span class="mt-2.5 flex items-center gap-[3px]" aria-hidden="true">
-      <span :for={bar <- @entry.mix} class={["h-1.5 flex-1 rounded-[3px]", bar(bar)]}></span>
-    </span>
+    <.bars mix={@entry.mix} class="mt-2.5" />
     <span class={["mt-[5px] block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
       {@entry.shape}
     </span>
@@ -297,6 +295,22 @@ defmodule MishkaAutomationWeb.Template.Parts do
     </span>
     """
   end
+
+  @doc "The bars of a template's steps, the trigger's first (`MishkaAutomation.Template.Page.Entry` `mix`)."
+  attr(:mix, :list, required: true)
+  attr(:class, :any, default: nil)
+
+  def bars(assigns) do
+    ~H"""
+    <span class={["flex items-center gap-[3px]", @class]} aria-hidden="true">
+      <span :for={bar <- @mix} class={["h-1.5 flex-1 rounded-[3px]", bar(bar)]}></span>
+    </span>
+    """
+  end
+
+  @doc "The colours of a template's tile, `{ground, ink}`."
+  @spec tint(atom()) :: {String.t(), String.t()}
+  def tint(tint), do: Map.get(@tints, tint, @tints.lavender)
 
   @doc """
   The menu of a saved template's card: the same `RecordPage.more/1` as One workflow's, opened and

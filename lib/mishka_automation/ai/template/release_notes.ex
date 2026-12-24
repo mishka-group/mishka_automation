@@ -17,16 +17,16 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
     * "Ask for changes" goes back to the writing step with the note.
   """
 
-  alias MishkaAutomation.AI.Template.GitHub
+  alias MishkaAutomation.Template.GitHub
 
   defmodule Asks do
     @moduledoc "Its questions: the repository, who approves, what it may spend and its words."
     use GuardedStruct,
       fragments: [
-        MishkaAutomation.AI.Template.GitHub.Asks,
+        MishkaAutomation.Template.GitHub.Asks,
         MishkaAutomation.Template.Asks.Approver,
         MishkaAutomation.Template.Asks.Card,
-        MishkaAutomation.AI.Template.Parts.Asks
+        MishkaAutomation.Template.Parts.Asks
       ]
 
     guardedstruct authorized_fields: true do
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.AI.Template.ReleaseNotes do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.Template.Parts
   alias MishkaAutomation.Template.Questions
 
   @task """

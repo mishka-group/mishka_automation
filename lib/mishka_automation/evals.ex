@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Evals do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Events, Plugins}
-  alias MishkaAutomation.Evals.{Example, Grader, Subject, Verdict}
+  alias MishkaAutomation.Evals.{Example, Grader, OnModel, Subject, Verdict}
   alias MishkaAutomation.Evals.Example.Expected
   alias MishkaAutomation.Helpers.Chain
 
@@ -219,7 +219,7 @@ defmodule MishkaAutomation.Evals do
       |> Ash.Query.filter(id == ^suite_id)
       |> Ash.bulk_update(
         :asked,
-        %{why: full.why, full_run_id: full.id, by_id: full.by_id},
+        %{why: full.why, full_run_id: full.id, by_id: full.by_id, for: asked_for(suite_id, full)},
         tenant: full.site_id,
         authorize?: false,
         strategy: :atomic,
@@ -237,6 +237,20 @@ defmodule MishkaAutomation.Evals do
 
     :ok
   end
+
+  # The trial of a model is worked out for each suite as its turn comes: what its workflow runs by then. A
+  # suite that has nothing to try ends its turn with why.
+  defp asked_for(suite_id, %{why: "model", asked_for: %{"model" => model} = tried} = full) do
+    suite = Ash.get!(EvalSuite, suite_id, tenant: full.site_id, authorize?: false)
+    share = if(tried["share"] == "fifth", do: :fifth)
+
+    case OnModel.asking(suite, model, job: tried["job"], share: share) do
+      {:ok, asked} -> Map.put(asked, "cap", tried["cap"])
+      {:error, sentence} -> Map.put(tried, "refused", sentence)
+    end
+  end
+
+  defp asked_for(_suite_id, _full), do: nil
 
   @doc """
   Asks a run of every suite of every site that runs by itself and whose last run read with other
@@ -304,21 +318,24 @@ defmodule MishkaAutomation.Evals do
 
   @doc """
   The most a run of `suite` may cost, in US dollars: each of its examples at its dearest, as often as it
-  is tried, held to the suite's cap. Nil for a suite that asks no model, has no example or cannot
-  run now. One read of its examples, and what its subject reads
+  is tried, held to the suite's cap. `:unpriced` when the price of a model it asks isn't known
+  (`unpriced` of `c:MishkaAutomation.Evals.Subject.rehearsed/2`), so nobody reads the sum as all of it.
+  Nil for a suite that asks no model, has no example or cannot run now. One read of its examples, and what its subject reads
   (`c:MishkaAutomation.Evals.Subject.rehearsed/2`).
   """
-  @spec at_most(EvalSuite.t()) :: Decimal.t() | nil
+  @spec at_most(EvalSuite.t()) :: Decimal.t() | :unpriced | nil
   def at_most(suite) do
     with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
          true <- function_exported?(subject, :rehearsed, 2),
          [_first | _rest] = examples <- examples(suite),
-         {:ok, state} <- subject.rehearsed(suite, %{}) do
+         {:ok, state} <- subject.rehearsed(suite, %{}),
+         [] <- Map.get(state, :unpriced, []) do
       examples
       |> Enum.reduce(Decimal.new(0), &Decimal.add(&2, subject.worst(&1, state)))
       |> Decimal.mult(suite.tries || Plugins.values(subject).tries)
       |> capped(suite.cap)
     else
+      [_model | _others] -> :unpriced
       _none -> nil
     end
   end

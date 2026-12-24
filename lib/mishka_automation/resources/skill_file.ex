@@ -51,6 +51,23 @@ defmodule MishkaAutomation.SkillFile do
   actions do
     defaults [:read]
 
+    read :at_versions do
+      description "The files of every version of the named skills of a site and the global ones: the system's own, for the trial of a draft."
+      multitenancy :bypass
+      argument :site_id, :uuid, allow_nil?: false
+      argument :slugs, {:array, :string}, allow_nil?: false
+
+      filter expr(
+               version.skill.slug in ^arg(:slugs) and
+                 (is_nil(site_id) or site_id == ^arg(:site_id))
+             )
+
+      prepare build(
+                load: [:slug, :title, :skill_id, :version_number, :version_state, :off?],
+                sort: [path: :asc]
+              )
+    end
+
     read :live do
       description "The live files of the named skills of a site and the global ones, with their skill's name: the system's own, for an AI step."
       multitenancy :bypass
@@ -85,7 +102,7 @@ defmodule MishkaAutomation.SkillFile do
       authorize_if always()
     end
 
-    policy action(:live) do
+    policy action([:live, :at_versions]) do
       forbid_if always()
     end
 

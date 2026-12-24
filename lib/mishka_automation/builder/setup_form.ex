@@ -66,6 +66,16 @@ defmodule MishkaAutomation.Builder.SetupForm do
   def put(id, key, value),
     do: %{"kind" => "set_data", "id" => id, "path" => ["settings", key], "value" => value}
 
+  @doc "The whole number typed in a box: nil for an empty one, `:error` for what is no number yet."
+  @spec number(term()) :: {:ok, integer() | nil} | :error
+  def number(value) do
+    case value |> to_string() |> String.trim() |> Integer.parse() do
+      {number, ""} -> {:ok, number}
+      :error when value in [nil, ""] -> {:ok, nil}
+      _not_a_number -> :error
+    end
+  end
+
   @doc "Asks `form` for `fun` with `args`, or `default` when it does not answer it."
   @spec ask(module() | nil, atom(), list(), term()) :: term()
   def ask(nil, _fun, _args, default), do: default

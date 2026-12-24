@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       hears about the starts that wait (`MishkaAutomation.Triggers.Waiting`);
     * `automation:starts:needs`, what a workflow's owner hears once when its starts or a run wait for a
       tool that is off (`MishkaAutomation.Engine.Needs.Notice`);
+    * `automation:version:live`, what a workflow's owner and the people who answer its cards hear when a
+      new version is published (`MishkaAutomation.Workflow.PublishNotice`);
     * `automation:card:new`, `automation:card:reminder` and `automation:card:given`, what the
       people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
@@ -93,6 +95,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           "Once each time a tool the workflow needs, or something else it can't run without, is off or gone, not for every start that waits. It says who turned it off and why."
         ),
       own: gettext_noop("My workflows that wait for a tool")
+    },
+    %{
+      type: "automation:version:live",
+      permission: @runs,
+      label: gettext_noop("Tell people when a new version of a workflow is live"),
+      description:
+        gettext_noop(
+          "The owner and the people who answer its cards, when whoever publishes it says so."
+        ),
+      own: gettext_noop("New versions of my workflows and of those whose cards I answer")
     },
     %{
       type: "automation:starts:unreadable",

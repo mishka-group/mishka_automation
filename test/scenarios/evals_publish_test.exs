@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
   alias MishkaAutomation.{EvalRun, Version, Workflow}
   alias MishkaAutomation.Evals.Publish
   alias MishkaAutomation.Test.{AI, UrlToDraft}
+  alias MishkaCmsCore.Activity.Behaviours.UnionSource
+  alias MishkaCmsCore.Activity.Query
 
   require Ash.Query
 
@@ -62,6 +64,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
             "group" => "main",
             "type" => "ai.generate",
             "name" => "Write a title",
+            "retry" => %{"max_attempts" => 1},
             "settings" => %{"job" => "default", "prompt" => prompt <> " about {{input.about}}"}
           }
         ] ++ more
@@ -215,8 +218,86 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
 
     assert {:ok, _workflow} = publish(ctx, %{anyway: "The rule is old"})
 
-    assert %{"said" => "stop", "anyway" => "The rule is old", "worse" => 1} =
+    assert %{"said" => "stop", "anyway" => "The rule is old", "worse" => 1, "worst" => [worst]} =
              newest_version(ctx).evals
+
+    assert %{"name" => "Post 7", "said" => said} = worst
+    assert said =~ "20"
+  end
+
+  test "one that goes live anyway is in the site's activity log, with what got worse", ctx do
+    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, UnionSource.topic(ctx.site.id))
+    draft!(ctx, titles("Write freely"))
+    answers!(ctx, 24, [7])
+    assert %{said: :stop} = try_draft!(ctx)
+    assert logged(ctx.site.id) == []
+
+    assert {:ok, workflow} = publish(ctx, %{anyway: "The rule is old"})
+    site_id = ctx.site.id
+    assert_receive {:activity_changed, ^site_id}
+
+    assert [entry] = logged(ctx.site.id)
+    assert entry.severity == :warn
+    assert entry.link == MishkaAutomationWeb.Routes.workflow_path(workflow.id, "versions")
+
+    assert unmarked(entry.message) ==
+             ~s(Titles, version 2 went live anyway: "The rule is old" Got worse: Post 7.)
+
+    assert logged(create_site!().id) == []
+  end
+
+  test "a request the provider turns down is the prompt's failure, one it never heard is not",
+       ctx do
+    draft!(ctx, titles("Write freely"))
+    turned!(ctx, 24, "Write freely", {:status, 400, [], "The prompt is too long."})
+
+    assert %{said: :stop, run: run} = try_draft!(ctx)
+    assert %{no_result: 0, worse: 12, passing: 0} = run
+    assert [%{"said" => said} | _more] = run.report["publish"]["must"]
+    assert unmarked(said) =~ "The prompt is too long."
+
+    draft!(ctx, titles("Write briefly"))
+    for _call <- 1..12, do: AI.expect_call(ctx.stand_in, {:status, 402})
+
+    assert %{said: :not_checked, run: silent, why: [why | _more]} = try_draft!(ctx)
+    assert %{no_result: 12, worse: 0} = silent
+    assert why =~ "12 of 12 examples gave no result. The provider answered 402"
+  end
+
+  test "the owner and who answers its cards hear of it, when the publisher says so", ctx do
+    answerer = create_user_with_permissions!([], site_id: ctx.site.id)
+    cards = %{"cards" => %{"answered_by" => ["user:" <> answerer.id]}}
+    draft!(ctx, Map.put(titles("Write a title"), "metadata", cards))
+
+    assert {:ok, _workflow} = publish(ctx, %{note: "Quiet"})
+    assert heard(answerer, ctx) == []
+
+    assert {:ok, _workflow} = publish(ctx, %{note: "Shorter titles", tell: true})
+    assert [%{body: body}] = heard(answerer, ctx)
+    assert body =~ ~s(of "Titles": Shorter titles)
+    assert heard(ctx.admin, ctx) == []
+  end
+
+  # The provider answers `turn` to what is asked with `prompt`, and a short title to the rest.
+  defp turned!(ctx, count, prompt, turn) do
+    for _call <- 1..count do
+      AI.expect_call(
+        ctx.stand_in,
+        {:by, &if(JSON.encode!(&1) =~ prompt, do: turn, else: {:text, "Mugs"})}
+      )
+    end
+  end
+
+  defp logged(site_id) do
+    %{site_id: site_id, limit: 20, resource: to_string(Version)}
+    |> Query.page()
+    |> Enum.filter(&String.starts_with?(&1.id, "automation-version-"))
+  end
+
+  defp heard(user, ctx) do
+    MishkaCmsCore.Notify.Notification
+    |> Ash.Query.filter(user_id == ^user.id and type == "automation:version:live")
+    |> Ash.read!(authorize?: false, tenant: ctx.site.id)
   end
 
   test "with no model it is not checked, and goes live only when a person says so", ctx do

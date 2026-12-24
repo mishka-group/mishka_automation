@@ -29,7 +29,7 @@ defmodule MishkaAutomation.AI.WorstCase do
   """
 
   alias MishkaAutomation.AI.Provider
-  alias MishkaAutomation.{ModelProvider, Spend}
+  alias MishkaAutomation.{ModelProvider, Plugins, Spend}
   alias MishkaAutomation.Spend.Gate
 
   @doc """
@@ -84,6 +84,24 @@ defmodule MishkaAutomation.AI.WorstCase do
     |> Enum.map(fn id -> Gate.worst(tokens, out, listed(id)) end)
     |> Enum.reduce(Decimal.new(0), &Decimal.max/2)
     |> Decimal.add(Gate.worst(tokens, out, prices))
+  end
+
+  @doc """
+  Whether a price is known for `model` of `provider`: its row's, `llm_db`'s, or none to pay on a server
+  the site runs. No query. What `of/2` says of a model without one is zero, which nobody may read as
+  free.
+  """
+  @spec priced?(map(), map()) :: boolean()
+  def priced?(provider, model) do
+    not is_nil(model.price_in) or not is_nil(model.price_out) or own_server?(provider) or
+      is_number(Spend.listing(spec(provider, model)).cost[:input])
+  end
+
+  defp own_server?(provider) do
+    case Provider.fetch(provider.kind) do
+      {:ok, plugin} -> Plugins.values(plugin).needs == :address
+      :error -> false
+    end
   end
 
   defp within(tokens, more, %{context: context}) when more > 0 and is_integer(context),

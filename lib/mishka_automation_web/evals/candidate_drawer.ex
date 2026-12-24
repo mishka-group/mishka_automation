@@ -273,7 +273,7 @@ defmodule MishkaAutomationWeb.Evals.CandidateDrawer do
   defp shown(value) when is_binary(value), do: value
 
   defp shown(value) when is_list(value),
-    do: Enum.map_join(value, "\n", &("• " <> Read.said(&1)))
+    do: Enum.map_join(value, "\n", &("• " <> Read.shown(&1)))
 
-  defp shown(value), do: Read.said(value)
+  defp shown(value), do: Read.shown(value)
 end

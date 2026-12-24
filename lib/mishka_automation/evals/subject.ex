@@ -229,6 +229,13 @@ defmodule MishkaAutomation.Evals.Subject do
                "What each step of a workflow's built `definition` that asks a model sends it, as a fingerprint a step: a publish tries its examples when one changed.",
              optional: true
 
+    callback :with_tried,
+             [draft :: map(), asked :: map(), site_id :: String.t()],
+             map(),
+             doc:
+               "A workflow's `draft` with what a person tries in it: another model (`asked[\"model\"]`, a model's row id, of one `\"job\"` when named) or skills at a version (`\"skills\"`). A suite of a subject without it is tried on neither.",
+             optional: true
+
     callback :unready, [site_ids :: [String.t()]], %{optional(String.t()) => String.t()},
       doc:
         "The sites its examples cannot be checked on now, each with why in two or three words (\"no model\"), read for all of them at once.",

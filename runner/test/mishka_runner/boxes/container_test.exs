@@ -24,7 +24,7 @@ defmodule MishkaRunner.Boxes.ContainerTest do
     do: for([^name, value] <- Enum.chunk_every(args, 2, 1), do: value)
 
   test "it runs with no network, no rights and nothing to change" do
-    {"docker", args} = Container.wrap({"sh", ["-c", "id"]}, place(%{work: "/tasks/1/work"}))
+    args = Container.create({"sh", ["-c", "id"]}, place(%{work: "/tasks/1/work"}))
 
     for flag <- ["--rm", "--init", "--read-only"], do: assert(flag in args)
 
@@ -48,7 +48,7 @@ defmodule MishkaRunner.Boxes.ContainerTest do
   test "it gets its folders, the closed ones read-only, and names of the environment, no values" do
     env(%{"A_KEY" => "secret-value"})
     folders = %{work: "/tasks/1, a/work", home: "/tasks/1, a/home"}
-    {"docker", args} = Container.wrap({"sh", []}, place(folders, [".git"]))
+    args = Container.create({"sh", []}, place(folders, [".git"]))
 
     assert Enum.sort(options(args, "--mount")) == [
              ~s(type=bind,"source=/tasks/1, a/home",target=/home),
@@ -63,7 +63,7 @@ defmodule MishkaRunner.Boxes.ContainerTest do
 
   test "with a door it still has no network, and the program starts behind the way to it" do
     place = place(%{work: "/tasks/1/work"}, [], "/tasks/1/door")
-    {"docker", args} = Container.wrap({"mix", ["test"]}, place)
+    args = Container.create({"mix", ["test"]}, place)
 
     assert options(args, "--network") == ["none"]
     assert ~s(type=bind,"source=/tasks/1/door",target=/door,readonly) in options(args, "--mount")
@@ -81,6 +81,28 @@ defmodule MishkaRunner.Boxes.ContainerTest do
     assert {code, said} == {125, "The image has no socat, so it has no way out.\n"}
   end
 
+  test "it is made first, and then started by its id", %{tmp_dir: tmp_dir} do
+    work = Path.join(tmp_dir, "work")
+    File.mkdir_p!(work)
+    place = %{place(%{work: work}) | env: ["A_KEY", {"MINE", "a value"}]}
+
+    {"docker", ["start", "--attach", "--interactive", id]} =
+      Container.wrap({"sh", ["-c", "echo 'it''s here'; pwd"]}, place)
+
+    asked = tmp_dir |> Path.join("asked") |> File.read!()
+    assert asked =~ "create --rm"
+    assert asked =~ "--env A_KEY --env MINE"
+    refute asked =~ "a value"
+    assert tmp_dir |> Path.join("left") |> File.ls!() == [id]
+  end
+
+  test "one that Docker does not make says why and never starts", %{tmp_dir: tmp_dir} do
+    {program, args} = Container.wrap({"sh", []}, place(%{work: "/not/there"}))
+    assert {said, 125} = System.cmd(program, args, stderr_to_stdout: true)
+    assert said == "Error response from daemon: there is no /not/there\n"
+    refute File.exists?(Path.join(tmp_dir, "left"))
+  end
+
   test "it is there only with an image that is on the machine", %{tmp_dir: tmp_dir} do
     assert Container.ready?()
     File.touch!(Path.join(tmp_dir, "no-image"))
@@ -95,9 +117,11 @@ defmodule MishkaRunner.Boxes.ContainerTest do
     assert Container.clear("me", nil) == :ok
     refute asked.() =~ "rm"
 
-    File.write!(Path.join(tmp_dir, "left"), "c1\nc2\n")
+    File.mkdir!(Path.join(tmp_dir, "left"))
+    for id <- ["c1", "c2"], do: File.touch!(Path.join([tmp_dir, "left", id]))
     assert Container.clear("me", "check-1") == :ok
     assert asked.() =~ "--filter=label=mishka-runner=me --filter=label=mishka-work=check-1\n"
     assert asked.() =~ "rm --force c1 c2\n"
+    assert tmp_dir |> Path.join("left") |> File.ls!() == []
   end
 end

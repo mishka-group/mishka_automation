@@ -695,8 +695,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           into: %{},
           do: {to_string(name), value}
 
-    KindHost.publish(Map.put(given, "note", record.note))
-    {:ok, socket |> assign(:note, record.note) |> update(:press, &(&1 + 1))}
+    KindHost.publish(Map.merge(given, %{"note" => record.note, "tell" => record.tell}))
+
+    {:ok, socket |> assign(note: record.note, tell: record.tell) |> update(:press, &(&1 + 1))}
   end
 
   def update(assigns, socket) do
@@ -706,6 +707,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       socket
       |> assign(assigns)
       |> assign_new(:note, fn -> nil end)
+      |> assign_new(:tell, fn -> true end)
       |> assign_new(:press, fn -> 0 end)
       |> assign_new(:choice, fn -> %{} end)
       |> assign_new(:read, fn -> Publishing.read(ctx) end)
@@ -943,7 +945,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           resource={MishkaAutomation.Builder.PublishNote}
           current_user={@current_user}
           submit={:external}
-          defaults={%{notify: {__MODULE__, @id}, note: @note}}
+          defaults={%{notify: {__MODULE__, @id}, note: @note, tell: @tell}}
         />
       </Frame.frame>
     </div>

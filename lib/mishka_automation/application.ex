@@ -168,8 +168,9 @@ defmodule MishkaAutomation.Application do
   # What the admin top bar's search finds in Automation (`topbar:search`).
   @topbar_search [MishkaAutomation.Hooks.TopbarSearch]
 
-  # Runs, tool changes, memory presses, webhook secrets, script language sites lists and the
-  # hosts the coding agents' box may reach, in the core's activity log (`activity:sources`).
+  # Runs, tool changes, memory presses, webhook secrets, script language sites lists, themes, versions
+  # their examples spoke against and the hosts the coding agents' box may reach, in the core's activity
+  # log (`activity:sources`).
   @activity_sources [
     MishkaAutomation.Activity,
     MishkaAutomation.Activity.ToolChanges,
@@ -177,6 +178,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Activity.TriggerChanges,
     MishkaAutomation.Activity.ScriptSitesChanges,
     MishkaAutomation.Activity.ThemeImports,
+    MishkaAutomation.Activity.PublishedAnyway,
     MishkaAutomation.Activity.CodingHosts
   ]
 
@@ -216,6 +218,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.CodingTools,
     MishkaAutomation.Hooks.CodingSecretShapes,
     MishkaAutomation.Hooks.CodingAnswered,
+    MishkaAutomation.Hooks.CodingTemplates,
     MishkaAutomation.Hooks.JobPage,
     MishkaAutomation.Hooks.MachinePage
   ]

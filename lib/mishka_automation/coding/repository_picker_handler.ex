@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Coding.Hosts.GitHub.PickerHandler do
+defmodule MishkaAutomation.Coding.RepositoryPickerHandler do
   @moduledoc """
-  Opens, searches and pages the Repository list of
-  `MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup`. mishka_gervaz reads the options of a
-  list in the page's own process, which is right for a query and wrong for GitHub: here the read
+  Opens, searches and pages the Repository list of a Setup form
+  (`MishkaAutomation.Coding.RepositoryPicker`). mishka_gervaz reads the options of a
+  list in the page's own process, which is right for a query and wrong for a code host: here the read
   runs beside it, the list says that it is reading, and only the newest search is drawn. Picking
   and clearing are gervaz's own.
   """
@@ -16,19 +16,19 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PickerHandler do
 
   import Phoenix.Component, only: [assign: 3]
 
-  alias MishkaAutomation.Coding.Hosts.GitHub.{Repository, RepositoryPicker}
+  alias MishkaAutomation.Coding.RepositoryPicker
   alias MishkaGervaz.Form.Web.Events.RelationHandler
   alias MishkaGervaz.Form.Web.State
   alias MishkaGervaz.Messages
 
   @impl true
-  def handle("focus", params, state, socket), do: read(params, state, socket, "", [])
+  def handle("focus", params, state, socket), do: read(params, state, socket, "", [], 1)
 
   def handle("search", %{} = params, state, socket) do
     case RelationHandler.get_field(params, state) do
       {:ok, name, _field} ->
         {:ok, text} = RelationHandler.get_search_term(params, name)
-        read(params, state, socket, text, [])
+        read(params, state, socket, text, [], 1)
 
       _unknown ->
         {:noreply, socket}
@@ -39,7 +39,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PickerHandler do
     case RelationHandler.get_field(params, state) do
       {:ok, name, _field} ->
         list = RelationHandler.get_current_opts(state, name)
-        read(params, state, socket, list[:search_term] || "", repositories(list[:options]))
+        listed = repositories(list[:options])
+        read(params, state, socket, list[:search_term] || "", listed, (list[:read_page] || 1) + 1)
 
       _unknown ->
         {:noreply, socket}
@@ -48,12 +49,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PickerHandler do
 
   def handle(action, params, state, socket), do: super(action, params, state, socket)
 
-  # The next page follows from how many are listed: gervaz counts pages only for a read of its own.
-  defp read(params, state, socket, text, listed) do
+  # `:read_page` is the last page that was asked for: gervaz's own `:page` is 1 again after each read.
+  defp read(params, state, socket, text, listed, page) do
     case RelationHandler.get_field(params, state) do
       {:ok, name, field} ->
-        page = div(length(listed), Repository.shown()) + 1
-        new_state = reading(state, name, listed, %{page: page, search_term: text})
+        new_state = reading(state, name, listed, %{read_page: page, search_term: text})
 
         new_socket =
           socket

@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestTest do
   require Ash.Query
 
   alias MishkaAutomation.{Coding, Connection, ConnectionCall, StepRun, Wait}
-  alias MishkaAutomation.Coding.Hosts.GitHub.PullRequest
+  alias MishkaAutomation.Coding.Hosts.GitHub.{PullRequest, Signed}
   alias MishkaAutomation.Settings.Installed
 
   @moduletag :capture_log
@@ -282,10 +282,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestTest do
     elsewhere = automation_site(%{})
     connection!(opts(elsewhere), %{name: "Theirs"})
 
-    assert PullRequest.connections(%{site_id: ctx.site.id, actor: ctx.admin}) == [
+    assert Signed.connections(%{site_id: ctx.site.id, actor: ctx.admin}) == [
              {"Code", "Code"}
            ]
 
-    assert PullRequest.connections(%{site_id: nil, actor: ctx.admin}) == []
+    assert Signed.connections(%{site_id: nil, actor: ctx.admin}) == []
   end
 end

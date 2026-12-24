@@ -4,7 +4,8 @@
 
 defmodule MishkaRunner.Boxes.Container do
   @moduledoc """
-  A container of Docker for each program, gone when the program ends.
+  A container of Docker for each program, gone when the program ends. `wrap/2` makes it and answers the
+  command that starts it, so whoever asked knows that it is there before it can be told to end it.
 
   | Rule | How |
   |---|---|
@@ -35,8 +36,12 @@ defmodule MishkaRunner.Boxes.Container do
 
   @behaviour MishkaRunner.Box
 
+  require Logger
+
   @limits [memory: "4g", cpus: "2", processes: 512, file_bytes: 2_000_000_000, tmp: "1g"]
   @wait 10_000
+  @wait_for_a_box 60_000
+  @tries 50
   @proxy "http://127.0.0.1:41414"
   @way_out """
   command -v socat >/dev/null || { echo 'The image has no socat, so it has no way out.' >&2; exit 125; }
@@ -67,17 +72,30 @@ defmodule MishkaRunner.Boxes.Container do
 
   @impl true
   def wrap(command, place) do
+    values = for {name, value} <- place.env, do: {name, value}
+
+    case docker(create(command, place), wait: @wait_for_a_box, env: values) do
+      {:ok, said} -> {"docker", ["start", "--attach", "--interactive", last(said)]}
+      {:error, said} -> {"sh", ["-c", "printf '%s\\n' \"$1\" >&2; exit 125", "sh", last(said)]}
+    end
+  end
+
+  # What it may warn about comes before the id of the container.
+  defp last(said), do: said |> String.split("\n", trim: true) |> List.last("")
+
+  @doc "What Docker is asked, to make the container of `command` in `place`."
+  @spec create(MishkaRunner.Box.command(), MishkaRunner.Box.place()) :: [String.t()]
+  def create(command, place) do
     {program, args} = with_door(command, place.door)
 
-    {"docker",
-     ~w(run --rm --init --interactive --pull never --network none --read-only) ++
-       ~w(--cap-drop ALL --security-opt no-new-privileges) ++
-       labels(place) ++
-       limits(Keyword.merge(@limits, Application.get_env(:mishka_runner, :container, []))) ++
-       ["--user", "#{user()}:#{id("-g")}", "--workdir", "/work"] ++
-       mounts(place) ++
-       environment(place) ++
-       ["--entrypoint", program, image() | args]}
+    ~w(create --rm --init --interactive --pull never --network none --read-only) ++
+      ~w(--cap-drop ALL --security-opt no-new-privileges) ++
+      labels(place) ++
+      limits(Keyword.merge(@limits, Application.get_env(:mishka_runner, :container, []))) ++
+      ["--user", "#{user()}:#{id("-g")}", "--workdir", "/work"] ++
+      mounts(place) ++
+      environment(place) ++
+      ["--entrypoint", program, image() | args]
   end
 
   defp with_door(command, nil), do: command
@@ -113,7 +131,8 @@ defmodule MishkaRunner.Boxes.Container do
 
   defp environment(place) do
     home = if place.folders[:home], do: "/home", else: "/tmp"
-    ["--env", "HOME=#{home}"] ++ Enum.flat_map(place.env ++ proxy(place.door), &["--env", &1])
+    names = for one <- place.env, do: with({name, _value} <- one, do: name)
+    ["--env", "HOME=#{home}"] ++ Enum.flat_map(names ++ proxy(place.door), &["--env", &1])
   end
 
   defp proxy(nil), do: []
@@ -131,11 +150,21 @@ defmodule MishkaRunner.Boxes.Container do
           value,
           do: "--filter=label=#{label}=#{value}"
 
+    gone(filters, @tries)
+  end
+
+  # Docker refuses to remove one that it is removing already, and says nothing when that is over.
+  defp gone(_filters, 0), do: Logger.warning("Docker did not remove every box of this runner.")
+
+  defp gone(filters, tries) do
     with {:ok, said} <- docker(["ps", "--all", "--quiet" | filters]),
          [_ | _] = ids <- String.split(said),
-         do: docker(["rm", "--force" | ids])
-
-    :ok
+         {:error, _said} <- docker(["rm", "--force" | ids]) do
+      Process.sleep(100)
+      gone(filters, tries - 1)
+    else
+      _none_left -> :ok
+    end
   end
 
   defp image, do: System.get_env("MISHKA_RUNNER_IMAGE")
@@ -149,13 +178,19 @@ defmodule MishkaRunner.Boxes.Container do
   end
 
   # A runtime that hangs is one that is not there.
-  defp docker(args) do
+  defp docker(args, opts \\ []) do
+    how = [stderr_to_stdout: true, env: Keyword.get(opts, :env, [])]
+
     with path when is_binary(path) <- System.find_executable("docker"),
-         asked = Task.async(fn -> System.cmd(path, args, stderr_to_stdout: true) end),
-         {:ok, {said, 0}} <- Task.yield(asked, @wait) || Task.shutdown(asked, :brutal_kill) do
-      {:ok, said}
+         asked = Task.async(fn -> System.cmd(path, args, how) end),
+         wait = Keyword.get(opts, :wait, @wait),
+         {:ok, answer} <- Task.yield(asked, wait) || Task.shutdown(asked, :brutal_kill) do
+      case answer do
+        {said, 0} -> {:ok, said}
+        {said, _code} -> {:error, said}
+      end
     else
-      _no_answer -> :error
+      _no_answer -> {:error, "Docker did not answer."}
     end
   end
 end

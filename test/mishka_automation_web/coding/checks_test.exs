@@ -256,8 +256,13 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       assert {[], []} = poll(ctx, runner, [work])
 
       asked(ctx, runner, "checked", all_passed(ctx, work))
-      assert %{"result" => "passed"} = submit!(ctx, task)
-      assert %{state: :checking, stage: :review} = read(task)
+
+      assert ctx.agent
+             |> call_tool("tasks.submit", %{"task_id" => task.id, "summary" => "Again"})
+             |> assert_denied()
+             |> inspect() =~ "Every check passed"
+
+      assert %{state: :done, stage: :review, ended_at: %DateTime{}} = read(task)
       assert %{state: :passed, tree: tree} = last_round(task)
       assert tree == HandedIn.tree(ctx.dir)
       assert log(task) =~ "All 5 server checks passed"

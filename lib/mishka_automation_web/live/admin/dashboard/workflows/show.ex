@@ -99,6 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         banners: [],
         params: %{},
         publish: %{ready?: true},
+        tell?: true,
         form_round: 0,
         run_sandbox: false,
         run_input: %{},
@@ -311,6 +312,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   def handle_event("publish", _params, socket),
     do: {:noreply, Windows.open(socket, Parts.publish_drawer_id(), :drawer)}
+
+  def handle_event("publish_tell", _params, socket),
+    do: {:noreply, update(socket, :tell?, &(not &1))}
 
   def handle_event("go_live", _params, socket), do: {:noreply, go_live(socket)}
 
@@ -527,7 +531,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp go_live(%{assigns: %{workflow: workflow}} = socket) do
     opts = Actions.opts(socket, workflow)
 
-    choice = Map.delete(socket.assigns.publish, :ready?)
+    choice =
+      socket.assigns.publish |> Map.delete(:ready?) |> Map.put(:tell, socket.assigns.tell?)
 
     case Scope.update(workflow, :go_live, choice, opts[:actor]) do
       {:ok, live} ->
@@ -830,6 +835,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         workflow={@workflow}
         user={@current_user}
         ready?={@publish.ready?}
+        tell?={@tell?}
       />
       <Parts.lower_window
         :if={@may.publish}

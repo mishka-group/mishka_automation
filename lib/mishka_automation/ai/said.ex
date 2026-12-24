@@ -31,6 +31,7 @@ defmodule MishkaAutomation.AI.Said do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias ReqLLM.Error.API
 
@@ -105,6 +106,21 @@ defmodule MishkaAutomation.AI.Said do
   def passing?(%{__struct__: module}) when module in @broken, do: true
   def passing?(error), do: error in [:timeout, {:error, :timeout}]
 
+  @doc """
+  Whether `sentence` (`heard/2`) says the provider turned the request itself down (400, 404, 413 or
+  422): the same one would be turned down again, so a step ends with it and is not tried again.
+
+      iex> MishkaAutomation.AI.Said.turned_down?("The provider answered 400: Bad input.")
+      true
+      iex> MishkaAutomation.AI.Said.turned_down?("The provider answered 502: Bad gateway.")
+      false
+  """
+  @spec turned_down?(term()) :: boolean()
+  def turned_down?(sentence) when is_binary(sentence),
+    do: sentence =~ ~r/The provider answered 4(00|04|13|22):/
+
+  def turned_down?(_other), do: false
+
   @doc "The sentence of a provider that refused the key."
   @spec refused_key() :: String.t()
   def refused_key, do: gettext("The provider refused the key.")
@@ -113,7 +129,7 @@ defmodule MishkaAutomation.AI.Said do
   # answering.
   defp why(%API.Request{status: status} = error, _opts) when is_integer(status),
     do:
-      gettext("The provider answered {$status}: {$message}",
+      plain("default", gettext_noop("The provider answered {$status}: {$message}"),
         status: status,
         message: said(error.response_body) || error.reason
       )

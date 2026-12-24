@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   (`MishkaAutomation.Evals.Publish`): one they stop, or one they did not check, is refused with a
   sentence on `:examples`, unless `unchecked` says to publish it without the check or `anyway` gives the
   reason of a master or the site's owner. The version keeps what they said (`evals`), and the run that
-  tried it becomes its suite's own result. An earlier version published again waits for none.
+  tried it becomes its suite's own result. An earlier version published again waits for none. With
+  `tell` the owner and the people who answer its cards hear of it
+  (`MishkaAutomation.Workflow.PublishNotice`).
 
   The version is made with `authorize?: false` inside this change: the workflow action has already
   been authorized for the actor, and `MishkaAutomation.Version`'s own `:create` refuses every
@@ -61,7 +63,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Tools.Stopped
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Definition, PublishNotice}
+  alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @impl true
   def change(changeset, opts, context) do
@@ -323,6 +326,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     |> Ash.create()
     |> live(changeset, definition)
     |> own_result(looked)
+    |> told(looked)
   end
 
   defp kept(nil), do: nil
@@ -331,8 +335,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   # The run that tried the draft is what its suite says of the version that is live now.
   defp own_result(
          %{valid?: true} = changeset,
-         {%{run: %{state: :apart, why: "publish"} = run}, _given}
-       ) do
+         {%{run: %{state: :apart, why: why} = run}, _given}
+       )
+       when why in ["publish", "model"] do
     Changeset.after_action(changeset, fn _changeset, workflow ->
       with {:ok, _run} <-
              run
@@ -344,11 +349,41 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp own_result(changeset, _looked), do: changeset
 
+  # The open activity logs of the site hear of one that went live anyway
+  # (`MishkaAutomation.Activity.PublishedAnyway`).
+  defp told(changeset, looked) do
+    case kept(looked) do
+      %{"anyway" => _reason} ->
+        Changeset.after_action(changeset, fn _changeset, workflow ->
+          UnionSource.changed(workflow.site_id)
+          {:ok, workflow}
+        end)
+
+      _in_order ->
+        changeset
+    end
+  end
+
+  # "Tell the owner and the people who answer its cards" (`MishkaAutomation.Workflow.PublishNotice`).
+  defp tell(changeset, version) do
+    case Changeset.get_argument(changeset, :tell) do
+      true ->
+        Changeset.after_action(changeset, fn _changeset, workflow ->
+          :ok = PublishNotice.tell(workflow, version)
+          {:ok, workflow}
+        end)
+
+      _silent ->
+        changeset
+    end
+  end
+
   defp live({:ok, version}, changeset, definition) do
     mode = mode(definition)
     cached(mode, version)
 
     changeset
+    |> tell(version)
     |> Draft.put(Workflow.Draft.of(definition))
     |> Changeset.force_change_attributes(%{
       live_version_id: version.id,

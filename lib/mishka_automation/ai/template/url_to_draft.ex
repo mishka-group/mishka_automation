@@ -109,9 +109,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.AI.Skill.BlogPost
-  alias MishkaAutomation.AI.Template.Parts
   alias MishkaAutomation.AI.Template.UrlToDraft.Examples
-  alias MishkaAutomation.Template.Questions
+  alias MishkaAutomation.Template.{Parts, Questions}
 
   @page_prompt """
   Read this web page. Give its title, its main points and the language it is written in, as that \

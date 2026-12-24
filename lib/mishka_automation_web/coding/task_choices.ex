@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   require Ash.Query
 
   alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Coding.Template.IssueToPr
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
 
@@ -131,6 +132,36 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
         |> Ash.Query.sort(name: :asc, id: :asc)
     end
   end
+
+  @doc "The workflows \"New task\" may start on the form's site, by name."
+  @spec workflows(Ash.Query.t(), map()) :: Ash.Query.t()
+  def workflows(query, state) do
+    case Pickers.site_id(state) do
+      nil -> Ash.Query.filter(query, false)
+      site_id -> query |> factory(site_id) |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
+  @doc """
+  The live workflows of a site that were made from the template "Issue to pull request": a run of them
+  takes what the form asks for.
+  """
+  @spec factory(Ash.Query.t() | module(), String.t()) :: Ash.Query.t()
+  def factory(query, site_id) do
+    Ash.Query.filter(
+      query,
+      site_id == ^site_id and template_key == ^IssueToPr.key() and state == :active
+    )
+  end
+
+  @doc "Whether it is one task and no run of a workflow, so the form asks for its project."
+  @spec alone?(map()) :: boolean()
+  def alone?(state),
+    do: plain?(state) or FormState.value(state, :workflow_id, nil) in [nil, ""]
+
+  @doc "Whether it is one task on a repository, so the form asks for all a workflow would know."
+  @spec placed?(map()) :: boolean()
+  def placed?(state), do: repository?(state) and alone?(state)
 
   @doc "The connections a task of the picked project may use to a place code is kept, by name."
   @spec connections(Ash.Query.t(), map()) :: Ash.Query.t()

@@ -51,15 +51,40 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
     %{
       site_id: site_id,
       project_id: project && project.id,
+      workflow_id: newest(user),
       rounds: Coding.settings(site_id).rounds,
       checks: TaskChoices.every_check()
     }
   end
 
-  @doc "The task was made: the window closes, and the toast leads to it."
-  @spec made(Phoenix.LiveView.Socket.t(), MishkaAutomation.CodingTask.t()) ::
-          Phoenix.LiveView.Socket.t()
-  def made(socket, task) do
+  # The workflow the form starts with: the last one made of those it offers.
+  defp newest(%{site_id: site_id} = user) do
+    MishkaAutomation.Workflow
+    |> TaskChoices.factory(site_id)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.sort(id: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(actor: user, tenant: site_id)
+    |> case do
+      {:ok, %{id: id}} -> id
+      _none_or_not_allowed -> nil
+    end
+  end
+
+  @doc "The task was made, or the run of a workflow started: the window closes, and the toast leads to it."
+  @spec made(Phoenix.LiveView.Socket.t(), TaskForm.t()) :: Phoenix.LiveView.Socket.t()
+  def made(socket, %TaskForm{run: %{id: id}}) do
+    socket
+    |> cancelled()
+    |> Toast.push(
+      :ok,
+      gettext("The workflow started. Its task shows on the floor when an agent is asked."),
+      navigate: Routes.run_path(id),
+      link_label: gettext("Open the run")
+    )
+  end
+
+  def made(socket, %TaskForm{task: task}) do
     socket
     |> cancelled()
     |> Toast.push(:ok, gettext("The task was created and waits to be pulled."),

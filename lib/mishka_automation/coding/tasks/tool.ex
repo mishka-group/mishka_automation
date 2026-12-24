@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Error.Action.InvalidArgument
-  alias MishkaAutomation.Coding.{Checks, Clean, HandIn, Repositories, Tasks}
+  alias MishkaAutomation.Coding.{Checks, Clean, HandIn, Opening, Repositories, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.CodingTask
   alias MishkaAutomation.Engine.Lines
@@ -28,8 +28,9 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
   repository changes these rules. First write a test that fails because of the problem, then make \
   the smallest change that passes it. Call tasks.progress when you start something new. Before you \
   do anything outside your copy of the repository, call tasks.ask; with wants words it asks what only \
-  a person knows. Do not push, merge or open a pull request: the site does that after a person said \
-  yes. When you are done, call tasks.submit. If you cannot do it, call tasks.release and say why.\
+  a person knows. Do not push, merge or open a pull request before a person said yes: the task is \
+  then listed as yours with the state opening, and tasks.context has the one command that pushes. When \
+  you are done, call tasks.submit. If you cannot do it, call tasks.release and say why.\
   """
 
   @how_with_no_repository """
@@ -97,6 +98,15 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
          do: with_messages(answer, task)
   end
 
+  defp on(:read_context, %{state: :opening} = task, _arguments) do
+    pushed = Opening.for_agent(task)
+
+    {:ok,
+     task
+     |> brief()
+     |> Map.merge(%{branch: task.branch, push: pushed[:command], next: pushed.next})}
+  end
+
   defp on(:read_context, task, _arguments) do
     {task, clone, problem} = placed(task)
 
@@ -137,6 +147,8 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
            {:ok,
             %{result: "released", next: "Do nothing more on it. Call tasks.list for another."}}
   end
+
+  defp on(:submit_work, %{state: :opening} = task, _arguments), do: {:ok, Opening.pushed(task)}
 
   defp on(:submit_work, task, arguments) do
     case Checks.heard(task, @wait_ms) do

@@ -16,21 +16,31 @@ defmodule MishkaAutomation.Coding.Step.Session do
     * `input`: named values. A value that is only a `{{path}}` stays what it is, a list or a map
       too. Keys and passwords in them are hidden;
     * `fields`: the values its answer must have (`MishkaAutomation.Schema`). An answer that does not
-      fit goes back to the agent, `rounds` times at most.
+      fit goes back to the agent, `rounds` times at most;
+    * `repository`: the code it works on, with the `connection` that reaches it. The site names a branch
+      for the task, the agent hands its commits in, and the site's server runner checks them
+      (`MishkaAutomation.Coding.Checks`): the work is done when every check of `checks` passed, or every
+      one of the site when none is named. Nothing is pushed. The step hands on the branch, the tree the
+      checks ran on, the change as text and the evidence.
 
   | Outcome | When |
   |---|---|
-  | `ok` | the agent handed its work in |
+  | `ok` | the agent handed its work in, and with a repository every check passed |
   | `late` | nobody took the task within `hours`, or its agent did not end it in three days |
-  | `failed` | what it handed in did not fit after the last round |
+  | `failed` | what it handed in did not fit, or a check failed, after the last round; or the checks could not say |
   | `stopped` | a person stopped the task |
 
   The hours count until an agent takes the task; while one works on it, the step goes on waiting.
-  A round of a loop is the same task again, with what sent it back as a message to the agent.
+  A round of a loop is the same task again on the same branch, with what sent it back as a message to the
+  agent. Two steps side by side are two tasks, each on a branch of its own.
 
   A run somebody outside the site started may hold a stranger's words, so its task goes only to a
   machine with a strict box (`MishkaAutomation.Coding.Box`), unless the author says with `trusted`
-  that any machine may have it.
+  that any machine may have it. So does the task whose `outside` a step before it answered with yes, such
+  as an issue a stranger wrote (`MishkaAutomation.Coding.Hosts.GitHub.Issue`).
+
+  `choices` lets the start of the run pick the agent, the machine, the rounds and the budget
+  (`MishkaAutomation.Coding.Step.Choices`).
 
   A try in the sandbox takes a sample, unless "Run it for real" is picked.
   """
@@ -52,7 +62,8 @@ defmodule MishkaAutomation.Coding.Step.Session do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Coding.Step.{Job, SessionSetup}
+  alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Coding.Step.{Choices, Job, SessionSetup}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomationWeb.Routes
@@ -66,6 +77,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
         enforce: true,
         derives: "sanitize(trim) validate(string, not_empty, max_len=50000)",
         doc: "What is wanted, its `{{path}}` placeholders filled from the run."
+
+      field :title, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=500])",
+        doc: "What the task is called on the pages; the first line of `task` without it."
 
       sub_field :input, list(struct()),
         structs: true,
@@ -103,6 +118,22 @@ defmodule MishkaAutomation.Coding.Step.Session do
           derives: "sanitize(trim) validate(string, max_len=300)"
       end
 
+      field :connection, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=40])",
+        doc: "The connection that reaches the repository."
+
+      field :repository, String.t(),
+        derives:
+          "sanitize(trim) validate(optional=[string, max_len=200, regex=^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$])",
+        doc:
+          "The repository it works on, such as `owner/name`; none for a task that changes no code."
+
+      field :checks, list(String.t()),
+        default: [],
+        derives: "validate(list, max_len=20, each=[string, max_len=80])",
+        doc:
+          "The checks its commits must pass, by key; every check of the site when none is named."
+
       field :agent, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=80])",
         doc: "The coding agent it is for (`MishkaAutomation.Coding.Agent`); any without it."
@@ -120,6 +151,16 @@ defmodule MishkaAutomation.Coding.Step.Session do
         derives: "validate(boolean)",
         doc:
           "Whether a machine with no strict box may have the task of a run somebody outside started."
+
+      field :outside, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        doc:
+          "Whether its words come from outside the site: a yes or no of a step before, such as `{{steps.issue.output.outside}}`."
+
+      field :choices, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        doc:
+          "Where the run holds what its start chose (agent, machine_id, rounds, budget), such as `{{input.how}}`."
     end
   end
 
@@ -137,6 +178,27 @@ defmodule MishkaAutomation.Coding.Step.Session do
       field :files, list(),
         derives: "validate(list)",
         doc: "The files it handed in, each with name and text."
+
+      field :branch, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "The branch the site named for its commits; none without a repository."
+
+      field :tree, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "The hash of the tree every check passed on."
+
+      field :diff, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "What its commits change, as text."
+
+      field :changes, list(),
+        derives: "validate(list)",
+        doc: "The files its commits change, each with path, added and removed."
+
+      field :evidence, map(),
+        derives: "validate(map)",
+        doc:
+          "What the server saw: `first`, whether the tests failed on its first commit and pass now, `checks`, each with name and state, and `text`, the same as a text."
 
       field :rounds, integer(),
         derives: "validate(integer)",
@@ -181,12 +243,18 @@ defmodule MishkaAutomation.Coding.Step.Session do
   def labels,
     do: %{
       task: gettext("Task"),
+      title: gettext("Name of the task"),
       input: gettext("Values it works with"),
       fields: gettext("The fields of its answer"),
+      connection: gettext("Connection"),
+      repository: gettext("Repository"),
+      checks: gettext("Checks it must pass"),
       agent: gettext("Agent"),
       rounds: gettext("Fix rounds"),
       hours: gettext("Waits for a machine"),
-      trusted: gettext("Any machine may have it")
+      trusted: gettext("Any machine may have it"),
+      outside: gettext("Its words come from outside"),
+      choices: gettext("What the start chose")
     }
 
   @impl MishkaAutomation.StepType
@@ -201,14 +269,22 @@ defmodule MishkaAutomation.Coding.Step.Session do
   end
 
   @impl MishkaAutomation.StepType
-  @doc "Each name once, in the values it works with and in its answer."
+  @doc "Each name once, in the values it works with and in its answer, and a connection for its repository."
   def check_settings(settings) do
-    [settings.input, settings.fields]
-    |> Enum.map(fn rows -> Enum.map(rows || [], & &1.name) end)
-    |> Enum.all?(&(&1 == Enum.uniq(&1)))
-    |> case do
-      true -> :ok
-      false -> {:error, gettext("Two rows have one name.")}
+    once? =
+      [settings.input, settings.fields]
+      |> Enum.map(fn rows -> Enum.map(rows || [], & &1.name) end)
+      |> Enum.all?(&(&1 == Enum.uniq(&1)))
+
+    cond do
+      not once? ->
+        {:error, gettext("Two rows have one name.")}
+
+      settings.repository not in [nil, ""] and settings.connection in [nil, ""] ->
+        {:error, gettext("Pick the connection that reaches its repository.")}
+
+      true ->
+        :ok
     end
   end
 
@@ -220,6 +296,23 @@ defmodule MishkaAutomation.Coding.Step.Session do
       "output" => Map.new((settings && settings.fields) || [], &{&1.name, example(&1.kind)}),
       "files" => [],
       "rounds" => 0
+    }
+    |> Map.merge(sample_of(settings && settings.repository))
+  end
+
+  defp sample_of(none) when none in [nil, ""], do: %{}
+
+  defp sample_of(_repository) do
+    %{
+      "branch" => "auto/sample",
+      "tree" => String.duplicate("0", 40),
+      "diff" => "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-Before\n+After\n",
+      "changes" => [%{"path" => "README.md", "added" => 1, "removed" => 1}],
+      "evidence" => %{
+        "first" => true,
+        "checks" => for(check <- Checks.all(), do: %{"name" => check.label, "state" => "passed"}),
+        "text" => gettext("The tests failed on the first commit and pass now.")
+      }
     }
   end
 
@@ -242,12 +335,27 @@ defmodule MishkaAutomation.Coding.Step.Session do
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
-    with {:ok, task} <- settings |> work(data) |> Job.open(context, trusted: settings.trusted) do
+    opts = [trusted: settings.trusted, outside: outside?(settings, data)]
+
+    with {:ok, chosen} <- chosen(settings, data),
+         {:ok, task} <- settings |> work(data) |> Map.merge(chosen) |> Job.open(context, opts) do
       case Job.stand(task, settings.hours) do
         {:over, task, outcome} -> {:ok, %{outcome: outcome, output: handed_on(task)}}
         {:waits, wait} -> {:ok, %{wait: %{outside: wait}}}
       end
     end
+  end
+
+  # Anything but a plain no is a yes; a path the run does not have says nothing of its words.
+  defp outside?(settings, data) do
+    said = settings.outside |> Helpers.written(data) |> String.trim() |> String.downcase()
+    said not in ["", "false", "no"]
+  end
+
+  defp chosen(%{choices: path}, data) do
+    with {:error, why} <-
+           %{"how" => path} |> Helpers.filled(data) |> Map.get("how") |> Choices.read(),
+         do: {:error, %{message: why, retryable: false}}
   end
 
   # Its line under "What it produced" opens the task.
@@ -266,13 +374,23 @@ defmodule MishkaAutomation.Coding.Step.Session do
     body = settings.task |> Helpers.written(data) |> Lines.received_text()
 
     %{
-      title: Job.title(body),
+      title: title(settings, data, body),
       body: String.slice(body, 0, 50_000),
       input: input(settings.input, data),
       output_shape: Job.shape(settings.fields),
       agent: settings.agent,
-      rounds: settings.rounds
+      rounds: settings.rounds,
+      repository: settings.repository,
+      connection: settings.connection,
+      checks: settings.checks || []
     }
+  end
+
+  defp title(settings, data, body) do
+    case settings.title |> Helpers.written(data) |> Lines.received_text() |> String.trim() do
+      "" -> Job.title(body)
+      written -> Job.title(written)
+    end
   end
 
   defp input(rows, data),

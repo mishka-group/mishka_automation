@@ -78,7 +78,8 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   @doc """
   Publishes the workflow the builder has open (`ctx.id`) with what changed (`params["note"]`) and what
-  the person decided about its examples (`unchecked`, `anyway`, `MishkaAutomation.Evals.Publish`):
+  the person decided about its examples (`unchecked`, `anyway`, `MishkaAutomation.Evals.Publish`), and
+  whether the owner and the people who answer its cards are told (`tell`):
   `:go_live` as the actor, once its to-do list is done. The builder saved the draft first. A draft
   that is the live version still (`stage/1`'s `changed?`) makes no second version of the same.
   """
@@ -87,7 +88,8 @@ defmodule MishkaAutomation.Builder.Publishing do
     given = %{
       note: params["note"],
       unchecked: params["unchecked"] == true,
-      anyway: params["anyway"]
+      anyway: params["anyway"],
+      tell: params["tell"] == true
     }
 
     with {:ok, workflow} <- workflow(id, actor, [:to_do, :live_version]),
@@ -373,7 +375,11 @@ defmodule MishkaAutomation.Builder.Publishing do
   @spec changes(Workflow.t() | nil) :: [%{kind: atom(), names: [String.t()]}]
   def changes(%Workflow{} = workflow) do
     live = workflow.live_version && workflow.live_version.definition
-    VersionChanges.named(live, built(workflow))
+
+    case definition(workflow) do
+      {:ok, definition} -> VersionChanges.named(live, definition)
+      :error -> VersionChanges.named(live, workflow.draft, built?: false)
+    end
   end
 
   def changes(_workflow), do: []
@@ -386,9 +392,16 @@ defmodule MishkaAutomation.Builder.Publishing do
   def mark(%Workflow{} = workflow), do: workflow |> built() |> :erlang.phash2()
 
   defp built(workflow) do
+    case definition(workflow) do
+      {:ok, definition} -> definition
+      :error -> workflow.draft
+    end
+  end
+
+  defp definition(workflow) do
     case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
-      {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition)
-      {:error, _problems} -> workflow.draft
+      {:ok, definition} -> {:ok, MishkaAutomation.Workflow.Definition.dump(definition)}
+      {:error, _problems} -> :error
     end
   end
 

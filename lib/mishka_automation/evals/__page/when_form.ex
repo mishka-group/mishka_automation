@@ -66,7 +66,13 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Every night") end
-            note fn -> dgettext("mishka_gervaz", "All cases, so slow drift shows.") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A night with no change asks no model. Once a week it asks anyway."
+              )
+            end
           end
         end
 

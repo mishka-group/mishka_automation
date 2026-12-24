@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Templates.RunRows
 
-  @moving [:planning, :writing, :checking, :opening]
+  @moving [:planning, :writing, :checking]
 
   attr(:task, :map, required: true)
   attr(:ask, :map, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
@@ -130,6 +130,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   attr(:ask, :map, default: nil)
   attr(:lines, :list, required: true)
   attr(:round, :map, default: nil, doc: "the last round of its checks")
+  attr(:push, :any, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:may_write?, :boolean, required: true)
 
   @doc "What happens now, in a strip under the head."
@@ -177,6 +178,36 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         </div>
       </div>
       <span class={["text-[11px] text-[#6f6d68]", Components.mono_font()]}>{side(@task)}</span>
+    </section>
+    """
+  end
+
+  def banner(%{task: %{state: :opening}} = assigns) do
+    ~H"""
+    <section
+      class="mk-in rounded-2xl border border-[#dcdaf7] bg-[#faf9ff] px-[18px] py-3.5"
+      data-testid="job-banner"
+      data-state="opening"
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="mk-pulse-i flex size-9 flex-none items-center justify-center rounded-[11px] bg-[#eeedfb] text-[#4f4bcc]">
+          <Components.glyph name="code" size={18} />
+        </span>
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={title()}>{gettext("Its branch may be pushed now")}</div>
+          <div class={text()}>{to_push(@task)}</div>
+        </div>
+      </div>
+      <div :if={match?({:ok, _command}, @push)} class="mt-3">
+        <Components.drawer_code
+          id="job-push"
+          title={gettext("In the folder of its commits")}
+          code={elem(@push, 1)}
+        />
+      </div>
+      <div :if={match?({:error, _why}, @push)} class={text()} data-testid="job-push-missing">
+        {elem(@push, 1)}
+      </div>
     </section>
     """
   end
@@ -232,10 +263,9 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           <Components.glyph name="warn" size={18} />
         </span>
         <div class="min-w-0 flex-[1_1_380px]">
-          <div class={title()}>{failed(@task.fix_round)}</div>
+          <div class={title()}>{failed(@task)}</div>
           <div class={text()}>
-            {ChecksWords.note(@round) || @task.stopped_why ||
-              gettext("A check of the server still fails.")}
+            {failed_text(@task, @round)}
           </div>
         </div>
         <Components.action_button
@@ -310,9 +340,29 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   defp side(%{turn: turn}) when turn > 0, do: gettext("turn {$number}", number: turn)
   defp side(%{last_call_at: at}), do: gettext("heard {$when}", when: RunRows.ago(at))
 
-  defp failed(0), do: gettext("It stopped. A person takes over.")
+  defp to_push(%{outside: true}),
+    do:
+      gettext(
+        "A person said yes. The work came from outside, so a person pushes it. The site opens the pull request when the branch holds what it checked."
+      )
 
-  defp failed(rounds) do
+  defp to_push(task),
+    do:
+      gettext(
+        "A person said yes. {$who} pushes the branch at its next call, or you do. The site opens the pull request when the branch holds what it checked.",
+        who: TaskWords.worker(task)
+      )
+
+  defp failed_text(%{stage: :pull_request, stopped_why: why}, _round), do: why
+
+  defp failed_text(task, round),
+    do:
+      ChecksWords.note(round) || task.stopped_why || gettext("A check of the server still fails.")
+
+  defp failed(%{stage: :pull_request}), do: gettext("No pull request was opened")
+  defp failed(%{fix_round: 0}), do: gettext("It stopped. A person takes over.")
+
+  defp failed(%{fix_round: rounds}) do
     gettext(
       ".input {$count :number}\n.match $count\none {{It stopped after one fix round. A person takes over.}}\n* {{It stopped after {$count} fix rounds. A person takes over.}}",
       count: rounds
@@ -435,9 +485,21 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
 
   defp done(_task), do: gettext("Done")
 
+  defp done_text(%{pull_request: address}) when is_binary(address),
+    do: gettext("What was pushed is what the server checked. A person merges it.")
+
   defp done_text(%{repository: nil}),
     do: gettext("Its agent handed in what was asked for. The answer stands below.")
 
+  defp done_text(%{kind: :step}),
+    do:
+      gettext(
+        "The checks of the server passed, and its workflow goes on with the branch. Nothing is pushed yet."
+      )
+
   defp done_text(_task),
-    do: gettext("The checks of the server passed. A person merges it.")
+    do:
+      gettext(
+        "The checks of the server passed. No workflow follows it, so a person opens the pull request."
+      )
 end

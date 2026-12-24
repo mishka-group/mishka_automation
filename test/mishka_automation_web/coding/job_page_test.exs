@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
   import MishkaAutomation.Test.Case, only: [queries: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.CodeShelf, only: [connection!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
 
   alias MishkaAutomation.Coding.{Job, Machines, Tasks}
@@ -408,6 +409,37 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     assert view |> element(handed) |> render() =~ "rows"
     assert has_element?(view, handed, "name,price")
     refute has_element?(view, one("job-workspace"))
+  end
+
+  describe "a task whose pull request was approved" do
+    test "shows how its branch is pushed, and who does it", ctx do
+      connection!([actor: ctx.admin, tenant: ctx.site.id], %{name: "Code"})
+      task = ctx |> claimed!() |> Ash.Seed.update!(%{state: :opening, stage: :pull_request})
+      view = open(ctx.conn, task)
+
+      assert has_element?(view, one("job-banner") <> "[data-state=opening]")
+      assert says?(view, one("job-banner"), "Its branch may be pushed now")
+      assert says?(view, one("job-banner"), "Desk")
+      assert says?(view, one("job-banner"), "git push https://")
+      assert says?(view, one("job-banner"), "#{task.branch}:refs/heads/#{task.branch}")
+      refute "job-free" in buttons(view)
+
+      Ash.Seed.update!(task, %{outside: true})
+      assert ctx.conn |> open(task) |> says?(one("job-banner"), "a person pushes it")
+    end
+
+    test "says why there is no command", ctx do
+      task = ctx |> claimed!() |> Ash.Seed.update!(%{state: :opening, stage: :pull_request})
+      assert ctx.conn |> open(task) |> says?(one("job-push-missing"), "no connection")
+    end
+
+    test "says that none was opened, and why", ctx do
+      task = failed!(ctx)
+      Ash.Seed.update!(task, %{stage: :pull_request, stopped_why: "Nobody pushed it in time."})
+      view = open(ctx.conn, task)
+      assert says?(view, one("job-banner"), "No pull request was opened")
+      assert says?(view, one("job-banner"), "Nobody pushed it in time.")
+    end
   end
 
   test "a source is a link only when it is a web address", ctx do

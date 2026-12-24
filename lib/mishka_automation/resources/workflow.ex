@@ -523,6 +523,7 @@ defmodule MishkaAutomation.Workflow do
       argument :note, :string, constraints: [max_length: 500]
       argument :unchecked, :boolean, default: false
       argument :anyway, :string, constraints: [max_length: 500]
+      argument :tell, :boolean, default: false
       change {Changes.Publish, source: :draft}
     end
 
@@ -535,6 +536,7 @@ defmodule MishkaAutomation.Workflow do
       argument :note, :string, constraints: [max_length: 500]
       argument :unchecked, :boolean, default: false
       argument :anyway, :string, constraints: [max_length: 500]
+      argument :tell, :boolean, default: false
       change {Changes.Publish, source: :draft}
     end
 

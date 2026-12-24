@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.AI.Template.GitHub do
+defmodule MishkaAutomation.Template.GitHub do
   @moduledoc """
   What the templates that work on a GitHub repository share (#34): their answers, the fragment
-  `MishkaAutomation.AI.Template.GitHub.Asks` (the repository as `owner/name`, and the site's connection
+  `MishkaAutomation.Template.GitHub.Asks` (the repository as `owner/name`, and the site's connection
   that signs in, "GitHub" unless the person picks another), their keys, the connection they need
   and one call of its API (`call/4`).
 

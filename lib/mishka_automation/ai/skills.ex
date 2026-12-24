@@ -133,6 +133,9 @@ defmodule MishkaAutomation.AI.Skills do
   (`MishkaAutomation.Skills.live/3`). A skill that is turned off stays in `:skills` for its use row
   and is left out of the prompt, so the step goes on without its rules.
 
+  A trial of an eval suite may name a skill at one version, `"blog-post@3"`
+  (`MishkaAutomation.Skills.tried/3`); in any other run that is no skill of the site.
+
   Skills given as `t:MishkaAutomation.Skills.live/0` in place of names are sent as they are, with
   no query: a test of a draft (`MishkaAutomation.AI.Ask`'s `skills`).
   """
@@ -141,7 +144,9 @@ defmodule MishkaAutomation.AI.Skills do
   def put(request, [%{slug: _slug} | _more] = given), do: sent_with(request, given)
 
   def put(request, slugs) do
-    case Skills.live(request.site_id, slugs, Skills.started_at(request[:run_id])) do
+    read = if(request[:trial?], do: &Skills.tried/3, else: &Skills.live/3)
+
+    case read.(request.site_id, slugs, Skills.started_at(request[:run_id])) do
       {:ok, skills} -> sent_with(request, skills)
       {:error, sentence} -> Map.put(request, :skills, {:error, sentence})
     end

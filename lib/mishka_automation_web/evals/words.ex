@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.Evals.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Evals, EvalSuite, Plugins}
+  import MishkaAutomation.Evals.Why
+
   alias MishkaAutomation.Evals.{Numbers, Runner, Sentences, Verdict}
   alias MishkaAutomationWeb.Design
 
@@ -138,7 +140,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   def result(%{cases: cases, no_result: none}) when cases == none, do: gettext("No result")
 
-  def result(%{why: why, state: :apart} = run) when why in ["publish", "baseline"],
+  def result(%{why: why, state: :apart} = run) when is_aside(why),
     do: result(%{run | why: nil, state: :done})
 
   def result(%{state: :apart, unsteady: 1}), do: gettext("One case: unsteady")
@@ -147,6 +149,50 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   def result(%{passing: passing, cases: cases, no_result: none}),
     do: gettext("{$passing} of {$cases} pass", passing: passing, cases: cases - none)
+
+  @doc """
+  What a night says that asked no model, as nothing changed since its answers were given
+  (`MishkaAutomation.Evals.Runner`, "What it reuses"); nil of every other run.
+  """
+  @spec kept(map()) :: String.t() | nil
+  def kept(%{
+        why: "night",
+        state: :done,
+        cases: cases,
+        reused: cases,
+        reused_from: %DateTime{} = from
+      }),
+      do:
+        gettext("Nothing changed since {$day}. The last result is kept.",
+          day: Calendar.strftime(from, "%A")
+        )
+
+  def kept(_run), do: nil
+
+  @doc """
+  How many examples of those with a result passed, and how many gave none, from the counts a version
+  keeps (`MishkaAutomation.Evals.Publish.kept/2`): the counts its run says (`result/1`).
+
+      iex> kept = %{"passing" => 3, "cases" => 4, "no_result" => 0}
+      iex> kept |> MishkaAutomationWeb.Evals.Words.passed() |> unmarked()
+      "3 of 4 passed"
+      iex> kept = %{"passing" => 0, "cases" => 4, "no_result" => 3}
+      iex> kept |> MishkaAutomationWeb.Evals.Words.passed() |> unmarked()
+      "0 of 1 passed, 3 gave no result"
+  """
+  @spec passed(%{optional(String.t()) => term()}) :: String.t()
+  def passed(%{"cases" => cases, "no_result" => cases}), do: gettext("none gave a result")
+
+  def passed(%{"passing" => passing, "cases" => cases, "no_result" => none}) when none > 0,
+    do:
+      gettext("{$passed} of {$total} passed, {$none} gave no result",
+        passed: passing,
+        total: cases - none,
+        none: none
+      )
+
+  def passed(%{"passing" => passing, "cases" => cases}),
+    do: gettext("{$passed} of {$total} passed", passed: passing, total: cases)
 
   @doc """
   What `suite` says of an example that was run by itself after its last full run, whose result the
@@ -389,6 +435,10 @@ defmodule MishkaAutomationWeb.Evals.Words do
   @spec cost(Decimal.t() | nil) :: String.t()
   def cost(nil), do: cost(Decimal.new(0))
   def cost(cost), do: MishkaAutomation.Spend.Words.cost(cost, 0)
+
+  @doc "What stands where a cost would, for a model whose price nobody knows."
+  @spec unpriced() :: String.t()
+  def unpriced, do: gettext("What it costs isn't known: a model it asks has no price.")
 
   @doc "A run's time, in seconds under a minute."
   @spec time(integer() | nil) :: String.t()

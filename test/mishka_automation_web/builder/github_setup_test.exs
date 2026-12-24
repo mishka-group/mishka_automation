@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
     }
   end
 
-  defp builder!(ctx, conn, settings \\ %{"connection" => "Code"}) do
+  defp builder!(ctx, conn, settings \\ %{"connection" => "Code"}, type \\ "github.pull_request") do
     draft = %{
       "meta" => %{"name" => "Hand it in"},
       "triggers" => [%{"type" => "manual"}],
@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
         %{
           "id" => "open",
           "group" => "main",
-          "type" => "github.pull_request",
+          "type" => type,
           "name" => "Open it",
           "settings" => settings
         }
@@ -78,6 +78,9 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
     view |> element(@picker) |> render_hook(event, Map.put(params, "filter", "repository"))
     render_async(view)
   end
+
+  defp type!(view, values),
+    do: view |> element("#step-setup-open-form") |> render_change(%{"form" => values})
 
   defp listed(view) do
     view
@@ -119,6 +122,33 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
 
       ask(view, "relation_select", %{"id" => "octo-org/shop", "label" => "octo-org/shop"})
       assert %{"repository" => "octo-org/shop", "connection" => "Code"} = settings(workflow)
+    end
+  end
+
+  test "a Coding agent step works on a repository of the same list, with the checks ticked",
+       ctx do
+    stand!(%{"GET /user/repos" => [repository("octo-org/shop")]})
+
+    for conn <- ctx.conns do
+      {view, workflow} = builder!(ctx, conn, %{"task" => "Fix the cart"}, "agent.session")
+      refute has_element?(view, @picker)
+      type!(view, %{"connection" => "Code"})
+      assert has_element?(view, @picker)
+
+      ask(view, "relation_focus")
+      assert [shop] = listed(view)
+      assert shop =~ "octo-org/shop"
+      ask(view, "relation_select", %{"id" => "octo-org/shop", "label" => "octo-org/shop"})
+      type!(view, %{"checks" => ["test"]})
+
+      assert %{"connection" => "Code", "repository" => "octo-org/shop", "checks" => ["test"]} =
+               settings(workflow)
+
+      # Without a connection it works on no code.
+      type!(view, %{"connection" => ""})
+      refute has_element?(view, @picker)
+      assert %{"checks" => []} = left = settings(workflow)
+      refute left["repository"]
     end
   end
 

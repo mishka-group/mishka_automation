@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Coding.Job do
 
   require Ash.Query
 
+  alias MishkaAutomation.Coding.Opening
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingTask}
 
@@ -26,13 +27,17 @@ defmodule MishkaAutomation.Coding.Job do
   @typedoc "One entry of the conversation: a line of the log, or what a person wrote."
   @type said :: CodingLine.t() | CodingMessage.t()
 
-  @typedoc "`cards`: the card in Decisions of each request the reader may answer, by the request."
+  @typedoc """
+  `cards`: the card in Decisions of each request the reader may answer, by the request. `push`: how the
+  branch of a task that is `:opening` gets to its code host (`MishkaAutomation.Coding.Opening.command/1`).
+  """
   @type t :: %{
           lines: [CodingLine.t()],
           ask: %{request: CodingMessage.t(), mine?: boolean(), card_id: String.t() | nil} | nil,
           talk: [said()],
           requests: [CodingMessage.t()],
           cards: %{String.t() => String.t()},
+          push: {:ok | :error, String.t()} | nil,
           more?: boolean()
         }
 
@@ -61,6 +66,7 @@ defmodule MishkaAutomation.Coding.Job do
   @spec read(CodingTask.t(), String.t() | nil, map(), pos_integer()) :: t()
   def read(task, tab, user, most) do
     %{lines: [], ask: ask(task, user), talk: [], requests: [], cards: %{}, more?: false}
+    |> Map.put(:push, push(task))
     |> Map.merge(tab(tab, task, user, most))
   end
 
@@ -116,6 +122,9 @@ defmodule MishkaAutomation.Coding.Job do
 
   defp newest(query, count),
     do: query |> Ash.Query.sort(id: :desc) |> Ash.Query.limit(count)
+
+  defp push(%{state: :opening} = task), do: Opening.command(task)
+  defp push(_task), do: nil
 
   # The oldest request the reader may answer, or else the oldest.
   defp ask(%{state: :waiting} = task, user) do

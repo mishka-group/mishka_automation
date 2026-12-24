@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Evals.RunnerTest do
   alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Evals, EvalSuite}
   alias MishkaAutomation.Evals.{Gate, Runner}
   alias MishkaAutomation.Test.ProbeEvals
+  alias MishkaAutomationWeb.Evals.Words
 
   doctest Runner
 
@@ -296,6 +297,66 @@ defmodule MishkaAutomation.Evals.RunnerTest do
       ProbeEvals.version("2")
       assert %{reused: 0} = run!(suite)
       assert :counters.get(asked, 1) == 8
+    end
+  end
+
+  describe "a night" do
+    setup ctx do
+      asked = :counters.new(1, [])
+
+      ProbeEvals.play(fn example ->
+        :counters.add(asked, 1, 1)
+        {:ok, %{data: example.input}}
+      end)
+
+      suite = suite!(ctx.site, "probe.search")
+      examples!(suite, 2)
+      Map.merge(ctx, %{suite: suite, night: fn -> night!(suite, asked) end})
+    end
+
+    # The night's run and how many tries it asked.
+    defp night!(suite, asked) do
+      before = :counters.get(asked, 1)
+      run = run!(suite, why: "night")
+      {run, :counters.get(asked, 1) - before}
+    end
+
+    test "with nothing changed asks nothing and keeps the last result", ctx do
+      assert {%{passing: 2, reused: 0} = first, 6} = ctx.night.()
+      assert {%{passing: 2, reused: 2, passed: true, cost: nil} = second, 0} = ctx.night.()
+      assert {%{reused: 2, reused_from: from}, 0} = ctx.night.()
+
+      asked_at = Enum.map(results(first), fn {_name, result} -> result.asked_at end)
+      assert from == Enum.min(asked_at, DateTime)
+      assert Words.kept(second) =~ "The last result is kept."
+      assert Words.kept(first) == nil
+      assert %{reused: 0} = run!(ctx.suite)
+    end
+
+    test "asks the whole suite when an example, a check or what it tests changed", ctx do
+      assert {_first, 6} = ctx.night.()
+      example!(ctx.suite, "one more", input: %{"good" => true}, expect: @says)
+      assert {%{reused: 0}, 9} = ctx.night.()
+      assert {%{reused: 3}, 0} = ctx.night.()
+
+      ProbeEvals.check_version("2")
+      assert {%{reused: 0}, 9} = ctx.night.()
+      ProbeEvals.version("2")
+      assert {%{reused: 0}, 9} = ctx.night.()
+    end
+
+    test "asks on the seventh day although nothing changed", ctx do
+      assert {_first, 6} = ctx.night.()
+      assert {%{reused: 2}, 0} = ctx.night.()
+
+      # The second night kept the time its answers were given.
+      for {_name, result} <- results(last_run(ctx.suite)) do
+        week_ago = DateTime.add(result.asked_at, -7, :day)
+        result |> Ecto.Changeset.change(asked_at: week_ago) |> MishkaAutomation.Repo.update!()
+      end
+
+      assert {%{reused: 0}, 6} = ctx.night.()
+      assert {%{reused: 2}, 0} = ctx.night.()
     end
   end
 

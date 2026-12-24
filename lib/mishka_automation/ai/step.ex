@@ -38,6 +38,8 @@ defmodule MishkaAutomation.AI.Step do
       * a call refused before it was sent (`MishkaAutomation.Spend.Gate.refusal?/1`: "Held: …", such
         as a provider whose cap stops its steps, or "Stopped: …", such as what one run may spend):
         the step's failure at once, with no retry (`retryable: false`);
+      * a request the provider turned down (`MishkaAutomation.AI.Said.turned_down?/1`, a 400 say):
+        the same, since the same request is turned down again;
       * anything else: the step's failure, tried again by its policy.
     * `sandbox/5`: in a sandbox run the step answers its sample with what it would have sent,
       unless its author picked "Run it for real" (`MishkaAutomation.Engine.Sandbox`): an AI step
@@ -57,7 +59,7 @@ defmodule MishkaAutomation.AI.Step do
   require Ash.Query
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, OwnAgent, Prompt, Skills}
+  alias MishkaAutomation.AI.{Call, OwnAgent, Prompt, Said, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Events
@@ -463,7 +465,7 @@ defmodule MishkaAutomation.AI.Step do
   def finish({:error, %{message: _said} = error}, _context), do: {:error, error}
 
   def finish({:error, sentence}, _context) do
-    if Gate.refusal?(sentence),
+    if Gate.refusal?(sentence) or Said.turned_down?(sentence),
       do: {:error, %{message: sentence, retryable: false}},
       else: {:error, sentence}
   end

@@ -163,7 +163,7 @@ defmodule MishkaAutomation.Evals.Sentences do
   defp meaning(:same, _broke, _of), do: nil
 
   defp meaning(:too_few, _broke, 1),
-    do: gettext("One example is too few to tell a change from luck.")
+    do: gettext("With only one example, that can be luck.")
 
   defp meaning(:too_few, _broke, of),
     do: gettext("{$Few} examples are too few to tell a change from luck.", Few: spelled(of))
@@ -199,9 +199,21 @@ defmodule MishkaAutomation.Evals.Sentences do
       when of > 0 do
     [
       as_good(kept["same"]),
-      if(better > 0, do: gettext("{$count} are better.", count: better)),
+      if(better > 0,
+        do:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 is better.}}\n* {{{$count} are better.}}",
+            count: better
+          )
+      ),
       if(worse > 0, do: gettext("{$count} got worse.", count: worse)),
-      if(kept["new"] > 0, do: gettext("{$count} are new.", count: kept["new"])),
+      if(kept["new"] > 0,
+        do:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 is new.}}\n* {{{$count} are new.}}",
+            count: kept["new"]
+          )
+      ),
       worse |> Numbers.compare(better, of) |> meaning(worse, of)
     ]
     |> Enum.reject(&is_nil/1)

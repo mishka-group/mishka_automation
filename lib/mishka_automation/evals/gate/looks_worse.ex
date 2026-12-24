@@ -14,15 +14,18 @@ defmodule MishkaAutomation.Evals.Gate.LooksWorse do
     summary: "A publish warns when more examples got worse than better, or one is unsteady.",
     subjects: ["workflow.steps"]
 
+  import MishkaAutomation.Evals.Why
+
   alias MishkaAutomation.Evals.Sentences
   alias MishkaCmsCore.Localized
 
   @impl true
   def decide(%{
-        why: "publish",
+        why: why,
         unsteady: unsteady,
         report: %{"publish" => %{"worse" => worse, "better" => better, "compared" => of}}
-      }) do
+      })
+      when is_tried(why) do
     [
       if(worse > better, do: worse |> Sentences.comparison(better, of) |> Localized.unmark()),
       unsteady(unsteady)

@@ -379,6 +379,11 @@ defmodule MishkaAutomation.Coding.Checks do
   defp to_run(%{state: state}, _last) when state in [:ready, :stopped | @working],
     do: {:error, gettext("There is nothing to check yet. The agent has not submitted.")}
 
+  defp to_run(%{kind: :step, state: state}, _last) when state in [:done, :failed],
+    do:
+      {:error,
+       gettext("Its run went on with what these checks said. Run the workflow again instead.")}
+
   defp to_run(_task, %{state: state}) when state in [:queued, :checking],
     do: {:error, gettext("The checks are still running.")}
 

@@ -30,6 +30,9 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
   @spec drawer_id() :: String.t()
   def drawer_id, do: @drawer
 
+  # The run of a workflow's step went on with what its checks said.
+  defp went_on?(%{kind: kind, state: state}), do: kind == :step and state in [:done, :failed]
+
   @doc "The tab."
   def tab(%{record: %{repository: nil}} = assigns), do: Parts.no_repository(assigns)
 
@@ -66,7 +69,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
           >
             <:actions>
               <Components.action_button
-                :if={@may_write?}
+                :if={@may_write? and not went_on?(@record)}
                 icon="refresh"
                 class={@running? && "opacity-60"}
                 phx-click="job_checks_again"

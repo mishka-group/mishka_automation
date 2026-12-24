@@ -28,7 +28,7 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
         MishkaAutomation.Template.Asks.Approver,
         MishkaAutomation.Template.Asks.Card,
         MishkaAutomation.Template.Asks.Schedule,
-        MishkaAutomation.AI.Template.Parts.Asks
+        MishkaAutomation.Template.Parts.Asks
       ]
 
     alias MishkaAutomation.Template.Questions
@@ -76,7 +76,7 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.Template.Parts
   alias MishkaAutomation.Template.Questions
 
   @tool "blog:blog_post:published"

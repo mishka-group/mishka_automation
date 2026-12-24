@@ -25,7 +25,7 @@ defmodule MishkaAutomation.AI.Template.TranslateDocs do
     use GuardedStruct,
       fragments: [
         MishkaAutomation.Template.Asks.Approver,
-        MishkaAutomation.AI.Template.Parts.Asks
+        MishkaAutomation.Template.Parts.Asks
       ]
 
     use Gettext, backend: MishkaCmsCore.Gettext
@@ -78,7 +78,7 @@ defmodule MishkaAutomation.AI.Template.TranslateDocs do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.Template.Parts
   alias MishkaAutomation.Template.Questions
   alias MishkaCmsCore.Runtime.Languages
 

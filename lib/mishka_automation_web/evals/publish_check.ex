@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   @moduledoc """
   What the examples of a workflow say of its draft, in the publish drawer of its page and in the
   builder's publish window (#332): which steps changed, "Try its examples" and what that may cost, how
-  far it is, and then the counts, the ones that got worse first, each with its answer before and now and
-  the check's sentence (`MishkaAutomation.Evals.Publish`).
+  far it is, and then the counts, the ones that got worse and those that gave no result, each with its
+  answer before and now and why (`MishkaAutomation.Evals.Publish`).
 
   What a person decides goes to the window that shows it: `on_choice`, a function handed
   `%{unchecked: true}` ("Publish without the check"), `%{anyway: reason}` (a master or the site's owner)
@@ -24,10 +24,9 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   require Ash.Query
 
   alias MishkaAutomation.{EvalResult, Evals, Scope, Workflow}
-  alias MishkaAutomation.Evals.{Beside, OfRun, Publish, Sentences}
-  alias MishkaAutomation.Evals.Check.Read
+  alias MishkaAutomation.Evals.{Beside, Publish, Sentences}
   alias MishkaAutomation.Evals.Page.AnywayForm
-  alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Evals.{Answers, Words}
   alias MishkaAutomationWeb.Routes
 
   @shown 5
@@ -133,17 +132,21 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   defp worse(%{state: :tried, run: %{state: :apart} = run, suite: suite, changed: changed}) do
     must = for %{"case_id" => id} <- get_in(run.report, ["publish", "must"]) || [], do: id
+    changed = Enum.map(changed, & &1.id)
 
     results =
       EvalResult
       |> Ash.Query.filter(
         run_id == ^run.id and
-          (change == :broke or case_id in ^must or (state == :unsteady and is_nil(reused_id)))
+          (change == :broke or case_id in ^must or state == :no_result or
+             (state == :unsteady and is_nil(reused_id)))
       )
       |> Ash.Query.sort(name: :asc)
       |> Ash.Query.limit(50)
       |> Ash.read!(tenant: run.site_id, authorize?: false)
-      |> Enum.sort_by(&{&1.case_id not in must, &1.change != :broke, &1.name})
+      |> Enum.sort_by(
+        &{&1.case_id not in must, &1.change != :broke, &1.state != :unsteady, &1.name}
+      )
       |> Enum.take(@shown)
 
     {_run, before} =
@@ -160,8 +163,8 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
         state: result.state,
         broke?: result.change == :broke,
         said: said(result),
-        now: answer(result, changed),
-        before: answer(before[result.case_id], changed)
+        now: Answers.line(result, changed),
+        before: Answers.line(before[result.case_id], changed)
       }
     end
   end
@@ -169,29 +172,11 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   defp worse(_look), do: []
 
   defp said(result) do
-    case Enum.find(result.verdicts, &(&1["status"] == "fail")) do
+    case Enum.find(result.verdicts, &(&1["status"] in ["fail", "no_result"])) do
       nil -> nil
       verdict -> verdict["reason"]
     end
   end
-
-  # What the changed steps answered in the try that shows the state: a failed one, else the first.
-  defp answer(%{tries: [_first | _rest] = tries}, changed) do
-    try = Enum.find(tries, hd(tries), &(&1["status"] == "fail"))
-    steps = get_in(try, ["outcome", "steps"]) || %{}
-
-    for(
-      %{id: id} <- changed,
-      %{"output" => %{}} = step <- [steps[id]],
-      {_field, value} <- step |> OfRun.wrote() |> Enum.sort(),
-      do: Read.said(value)
-    )
-    |> Enum.join(", ")
-    |> Read.short()
-    |> then(&if(&1 == "", do: nil, else: &1))
-  end
-
-  defp answer(_none, _changed), do: nil
 
   ## The page
 
@@ -420,6 +405,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   defp costs(%Decimal{} = cost),
     do: gettext("It costs {$cost} at most.", cost: Words.cost(cost))
 
+  defp costs(:unpriced), do: Words.unpriced()
   defp costs(_unknown), do: ""
 
   defp counts(run) do
@@ -443,6 +429,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   defp marks(%{must?: true}), do: gettext("must pass")
   defp marks(%{state: :unsteady}), do: gettext("unsteady")
+  defp marks(%{state: :no_result}), do: gettext("gave no result")
   defp marks(_broke), do: gettext("got worse")
 
   defp choice(%{anyway: reason}), do: gettext("It goes live anyway: {$reason}", reason: reason)

@@ -399,7 +399,8 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
 
   test "two rows of one name are refused" do
     row = %{name: "a", value: "", kind: "text", needed: true, help: ""}
-    assert {:error, _one_name} = Session.check_settings(%{input: [row, row], fields: []})
-    assert :ok = Session.check_settings(%{input: [row], fields: [row]})
+    settings = %{input: [row, row], fields: [], repository: nil, connection: nil}
+    assert {:error, _one_name} = Session.check_settings(settings)
+    assert :ok = Session.check_settings(%{settings | input: [row], fields: [row]})
   end
 end

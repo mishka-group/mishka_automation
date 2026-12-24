@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Evals.Night do
   @hours 0..23
   @shipped 2
   @cap Decimal.new(3)
+  @stale_days 7
 
   @typedoc "A site's night: whether its suites run, the hour they start at, and what they may cost together, in US dollars."
   @type night :: %{on?: boolean(), hour: 0..23, cap: Decimal.t()}
@@ -53,6 +54,10 @@ defmodule MishkaAutomation.Evals.Night do
     cap = night |> Map.get(:cap, @cap) |> Decimal.to_string(:normal)
     Store.put(actor, site_id, @key, %{"on" => on?, "hour" => hour, "cap" => cap})
   end
+
+  @doc "After how many days a night asks again although nothing changed: a provider can change a model behind its name."
+  @spec stale_days() :: pos_integer()
+  def stale_days, do: @stale_days
 
   @doc "The time zone the hour is said in: the site's own."
   @spec zone(String.t() | nil) :: String.t()

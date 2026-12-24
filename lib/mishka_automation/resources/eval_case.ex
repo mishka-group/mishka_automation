@@ -38,6 +38,7 @@ defmodule MishkaAutomation.EvalCase do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.EvalCaseAdmin]
 
+  alias MishkaAutomation.Evals.Why
   alias MishkaAutomation.Resources.Changes.EvalCaseFits
   alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -373,7 +374,7 @@ defmodule MishkaAutomation.EvalCase do
       public? true
       destination_attribute :case_id
       from_many? true
-      filter expr(run.why not in ["publish", "baseline"] or run.state == :done)
+      filter expr(run.why not in ^Why.aside() or run.state == :done)
       sort inserted_at: :desc
 
       description "Its newest result, of the version that is live: a draft's counts once it was published."
