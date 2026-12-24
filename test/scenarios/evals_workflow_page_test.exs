@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
   import MishkaAutomation.Test.UrlToDraft, only: [made!: 1, models!: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{EvalCase, EvalSuite}
+  alias MishkaAutomation.EvalCase
   alias MishkaAutomation.Test.{AI, BlogDesk}
   alias MishkaAutomationWeb.Routes
 
@@ -97,13 +97,6 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     end
   end
 
-  defp suite(ctx) do
-    EvalSuite
-    |> Ash.Query.for_read(:engine_read, %{}, authorize?: false, tenant: ctx.site.id)
-    |> Ash.read!(authorize?: false, page: false)
-    |> Enum.find(&(&1.workflow_id == ctx.workflow.id))
-  end
-
   defp add!(view, name, rules) do
     press(view, "eval-suite-add")
 
@@ -136,11 +129,10 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
   end
 
   test "the owner adds a case, and a rule that says too little is refused by its number", ctx do
+    suite = workflow_suite!(ctx.workflow, ctx.admin)
     tab = open(ctx.conn, Routes.workflow_path(ctx.workflow.id, "checks"))
     assert text(tab, "[data-testid=checks-suite-sub]") =~ "No case yet"
     refute has_element?(tab, "[data-testid=checks-run-suite]")
-
-    suite = suite(ctx)
 
     assert has_element?(
              tab,

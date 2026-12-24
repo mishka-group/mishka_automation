@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Evals.Overview do
   alias MishkaAutomation.Resources.Preparations.EvalSuiteList
 
   @worse 20
+  @template MishkaAutomation.Evals.FromTemplate.source()
   @suite [:id, :site_id, :subject, :part, :kind, :name, :stops, :workflow_id]
   @run [:id, :site_id, :suite_id, :state, :why, :cases, :done, :passing, :no_result, :worse, :bar] ++
          [:passed, :finished_at, :ms]
@@ -107,10 +108,14 @@ defmodule MishkaAutomation.Evals.Overview do
             hand:
               Ash.Query.filter(
                 EvalCase,
-                origin == :hand and (is_nil(source) or source != "samples")
+                origin == :hand and (is_nil(source) or source not in ["samples", ^@template])
               ),
             sample: Ash.Query.filter(EvalCase, origin == :hand and source == "samples"),
-            plugin: Ash.Query.filter(EvalCase, origin == :plugin),
+            plugin:
+              Ash.Query.filter(
+                EvalCase,
+                origin == :plugin or (origin == :hand and source == ^@template)
+              ),
             run: Ash.Query.filter(EvalCase, origin == :run),
             held: Ash.Query.filter(EvalCase, held)
           ],

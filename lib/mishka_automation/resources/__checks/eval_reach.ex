@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Resources.Checks.EvalReach do
   | read | the part's readers |
   | write | the part's managers, or `evals:write` with the part's readers |
 
+  A run that waits to become an example (`MishkaAutomation.EvalCandidate`, #331) is read by who may
+  write the suite, never by its other readers.
+
   A suite whose subject is not installed is listed to a reader of Evals, with its runs, and its
   examples to nobody. A workflow's suite also needs the workflow itself
   (`MishkaAutomation.Resources.Checks.ProjectRole`), which each resource's policies ask beside this.

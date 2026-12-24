@@ -47,6 +47,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     ConnectionCall,
     ConnectionChange,
     DurableRecord,
+    EvalCandidate,
     EvalCase,
     EvalFullRun,
     EvalResult,
@@ -696,6 +697,16 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     full_run = MishkaAutomation.Test.Evals.full_run!(site, admin)
 
+    # A run that waits to be read for a suite (#331), offered by the suite's own source.
+    eval_candidate =
+      Ash.create!(
+        EvalCandidate,
+        %{suite_id: eval_suite.id, run_id: run.id, source: "workflow.runs", why: :run},
+        action: :offer,
+        tenant: site.id,
+        authorize?: false
+      )
+
     # A source that captures by itself (#238): a feed into the Site memory, added by the admin and
     # never run here, with what its run would remember of one entry it found over the day's cap
     # (its run's own write), and a folder of the media library a folder source may name.
@@ -811,6 +822,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       eval_suite: eval_suite,
       eval_case: eval_case,
       eval_run: eval_run,
+      eval_candidate: eval_candidate,
       made_suite: made_suite,
       full_run: full_run,
       folder: folder,
@@ -1895,6 +1907,34 @@ defmodule MishkaAutomation.CrossSiteTest do
            actor
          )
        end, only: :site},
+      {EvalSuite, [:take_check], "takes a check for an eval suite of another site",
+       fn actor, _home, there ->
+         Scope.update(
+           fresh(there, EvalSuite, there.eval_suite.id),
+           :take_check,
+           %{problem: "Tried"},
+           actor
+         )
+       end, only: :site},
+      # The world's run asked no model, so its own admin cannot keep it either: `EvalsFromRunsTest` does.
+      {EvalCandidate, [:keep], "makes a run of another site an example",
+       fn actor, _home, there ->
+         Scope.update(
+           fresh(there, EvalCandidate, there.eval_candidate.id),
+           :keep,
+           %{mark: :good},
+           actor
+         )
+       end, only: :site, control: false},
+      {EvalCandidate, [:put_aside], "puts a run of another site aside",
+       fn actor, _home, there ->
+         Scope.update(
+           fresh(there, EvalCandidate, there.eval_candidate.id),
+           :put_aside,
+           %{why: :skipped},
+           actor
+         )
+       end, only: :site},
       {EvalSuite, [:remove], "removes an eval suite of another site",
        fn actor, _home, there ->
          case Scope.destroy(fresh(there, EvalSuite, there.made_suite.id), :remove, actor) do
@@ -2018,6 +2058,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Run, :wake},
     # An example of an eval suite is run by the suite's own run (`MishkaAutomation.Evals.Trial`).
     {Run, :try_example},
+    # What a source and a suite note by themselves about a run that waits to be read (#331).
+    {EvalCandidate, :offer},
+    {EvalCandidate, :checked},
+    {EvalCase, :from_run},
+    {EvalCase, :expect_more},
     {Run, :keep_memory},
     {Run, :progress},
     {StepRun, :record},

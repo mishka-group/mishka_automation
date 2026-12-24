@@ -40,7 +40,12 @@ defmodule MishkaAutomation.Evals.Shipped do
   def in_step(%{kind: :made}), do: :ok
 
   def in_step(suite) do
-    case Evals.parts(:eval_sources, suite.subject) do
+    offering =
+      :eval_sources
+      |> Evals.parts(suite.subject)
+      |> Enum.filter(&function_exported?(&1, :offer, 1))
+
+    case offering do
       [] -> :ok
       sources -> each(sources, suite)
     end

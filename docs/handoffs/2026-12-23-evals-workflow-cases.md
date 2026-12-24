@@ -30,4 +30,4 @@ there gets a cap of half a dollar a run.
 
 - What is pale and why: `TODO.md`, "Pale on the Evals page", and what an agent reads outside.
 - The three transcripts of `test/fixtures/meetings` are cases of "Keep meeting notes" in
-  `second_brain_recorded_test.exs`; a site gets them with the cases a template ships (#331).
+  `second_brain_recorded_test.exs`; "Keep meeting notes" does not ship them to a site yet.

@@ -23,6 +23,14 @@ defmodule MishkaAutomation.Evals.Source do
         end
       end
 
+  A source may also offer runs a person has to read first (`candidates/1`, #331): the core's
+  `workflow.runs` and `workflow.answers`. Each names a run and copies nothing; it waits as a
+  `MishkaAutomation.EvalCandidate` until a person says what it is
+  (`MishkaAutomation.Evals.Candidates`):
+
+        @impl true
+        def candidates(suite), do: {:ok, [%{run_id: "0198...", why: :run}]}
+
   At the start of each run the suite's examples are kept in step with what each of its sources
   offers (`MishkaAutomation.Evals.Shipped`): a new one is added, a changed one changed, one no
   longer offered removed. A person may hold one back, never change it, and an example a person
@@ -39,6 +47,12 @@ defmodule MishkaAutomation.Evals.Source do
 
     callback :offer, [suite :: struct()], {:ok, [map()]} | :keep,
       doc:
-        "The examples of `suite`, each the fields of `MishkaAutomation.Evals.Example`, or `:keep` when it cannot say now and those kept stay."
+        "The examples of `suite`, each the fields of `MishkaAutomation.Evals.Example`, or `:keep` when it cannot say now and those kept stay.",
+      optional: true
+
+    callback :candidates, [suite :: struct()], {:ok, [map()]},
+      doc:
+        "The runs a person may read for `suite`: `%{run_id:, why:}` each, with `card_id:` and `lesson:` for one a card's answer made.",
+      optional: true
   end
 end

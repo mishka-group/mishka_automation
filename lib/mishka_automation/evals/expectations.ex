@@ -47,9 +47,11 @@ defmodule MishkaAutomation.Evals.Expectations do
     end
   end
 
-  defp checked([]), do: {:error, :expect, gettext("Say what a good answer has.")}
+  @doc "Whether each check of `expect` is installed and reads its options, or `{:error, :expect, sentence}`."
+  @spec checked([Example.Expected.t()]) :: :ok | {:error, :expect, String.t()}
+  def checked([]), do: {:error, :expect, gettext("Say what a good answer has.")}
 
-  defp checked(expect) do
+  def checked(expect) do
     Enum.reduce_while(expect, :ok, fn expected, :ok ->
       with {:ok, grader} <- Plugins.fetch(:checks, expected.check),
            {:ok, _options} <- Grader.options(grader, expected.options) do

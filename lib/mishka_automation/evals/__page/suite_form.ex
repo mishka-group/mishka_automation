@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
   (`MishkaAutomation.Evals.Subject`, `case_form`) and may change, one card each, so an extension's
   subject is offered with no line here. What the page cannot do yet is shown and cannot be picked,
   each with what it waits for: a suite of a workflow's own, of a bot, of a tool or a prompt,
-  examples from past runs, private details taken out, who is told, and a cap on what a run costs.
+  examples from past runs (a workflow's own suite reads them, #331) and who is told.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -183,7 +183,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
             note fn ->
               dgettext(
                 "mishka_gervaz",
-                "Comes with cases from past runs. A case you write holds what you write."
+                "A case made from a run always has them taken out. A case you write holds what you write."
               )
             end
           end
@@ -373,7 +373,8 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
       [
         value: "runs",
         label: dgettext("mishka_gervaz", "Start with 50 cases from past runs"),
-        description: dgettext("mishka_gervaz", "Comes with reading your runs."),
+        description:
+          dgettext("mishka_gervaz", "On a workflow's own suite: \"Read your runs\" is there."),
         disabled: true
       ]
     ]

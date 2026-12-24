@@ -119,19 +119,30 @@ defmodule MishkaAutomation.Test.Evals do
 
   @doc """
   The suite of `workflow` (`workflow.steps`, #330), made when it has none, which acts as `reader`;
-  `opts` change its settings, as `suite!/3` does.
+  `opts` change its settings, as `suite!/3` does. The examples the workflow's template brought are
+  removed, so a test runs its own only; `template_examples: true` keeps them.
   """
   @spec workflow_suite!(map(), map(), keyword()) :: EvalSuite.t()
   def workflow_suite!(workflow, reader, opts \\ []) do
+    {brought?, opts} = Keyword.pop(opts, :template_examples, false)
     Provide.missing(workflow.site_id)
 
-    EvalSuite
-    |> Ash.Query.filter(workflow_id == ^workflow.id)
-    |> Ash.read_one!(tenant: workflow.site_id, authorize?: false, not_found_error?: true)
-    |> Ash.Changeset.for_update(:configure, Map.new(opts), authorize?: false)
-    |> Ash.Changeset.force_change_attribute(:reader_id, reader.id)
-    |> Ash.update!()
+    suite =
+      EvalSuite
+      |> Ash.Query.filter(workflow_id == ^workflow.id)
+      |> Ash.read_one!(tenant: workflow.site_id, authorize?: false, not_found_error?: true)
+      |> Ash.Changeset.for_update(:configure, Map.new(opts), authorize?: false)
+      |> Ash.Changeset.force_change_attribute(:reader_id, reader.id)
+      |> Ash.update!()
+
+    if !brought?, do: suite |> examples() |> Enum.each(&unshipped!/1)
+    suite
   end
+
+  defp unshipped!(%{source: "workflow.template"} = example),
+    do: Ash.destroy!(example, action: :remove, authorize?: false)
+
+  defp unshipped!(_own), do: :ok
 
   @doc """
   Asks a run of a workflow's suite as `actor` ("Run it now") and runs it to its end: its job waits

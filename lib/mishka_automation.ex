@@ -157,6 +157,7 @@ defmodule MishkaAutomation do
       define :eval_suite, action: :of_subject, args: [:subject]
       define :configure_eval_suite, action: :configure
       define :ask_eval_run, action: :ask
+      define :take_eval_check, action: :take_check, args: [:problem, :check]
     end
 
     resource MishkaAutomation.EvalFullRun do
@@ -170,6 +171,12 @@ defmodule MishkaAutomation do
       define :hold_eval_case, action: :hold
       define :remove_eval_case, action: :remove
       define :fetch_eval_case_again, action: :fetch_again
+    end
+
+    resource MishkaAutomation.EvalCandidate do
+      define :eval_candidates, action: :waiting, args: [:suite_id]
+      define :keep_eval_candidate, action: :keep, args: [:mark]
+      define :put_eval_candidate_aside, action: :put_aside, args: [:why]
     end
 
     resource MishkaAutomation.EvalRun do
@@ -623,6 +630,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.WhenForm
     resource MishkaAutomation.Evals.Page.WorkflowCaseForm
     resource MishkaAutomation.Evals.Page.ImportForm
+    resource MishkaAutomation.Evals.Page.MarkForm
+    resource MishkaAutomation.Evals.Page.CheckForm
     resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Bots.Search
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm

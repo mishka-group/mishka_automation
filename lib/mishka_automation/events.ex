@@ -123,6 +123,7 @@ defmodule MishkaAutomation.Events do
   | `eval_subjects/0` | `"automation:eval:subjects"` | `MishkaAutomation.Plugins`: the `:eval_subjects` kind, what a suite tests |
   | `eval_sources/0` | `"automation:eval:sources"` | `MishkaAutomation.Plugins`: the `:eval_sources` kind, where a suite's examples come from |
   | `checks/0` | `"automation:checks"` | `MishkaAutomation.Plugins`: the `:checks` kind, what reads an outcome |
+  | `eval_clean/0` | `"automation:eval:clean"` | `MishkaAutomation.Plugins`: the `:eval_cleaners` kind, what takes private details out of an example made from a run (#331) |
   | `eval_reports/0` | `"automation:eval:reports"` | `MishkaAutomation.Plugins`: the `:eval_reports` kind, what is said of a run |
   | `eval_gates/0` | `"automation:eval:gates"` | `MishkaAutomation.Plugins`: the `:eval_gates` kind, what a run means for the change that waits for it |
   | `theme_parts/0` | `"automation:theme_parts"` | `MishkaAutomation.Plugins`: the `:theme_parts` kind, the rows a site's theme is made of (#215) |
@@ -594,6 +595,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:checks` kind: `"automation:checks"`.)
   @spec checks() :: String.t()
   def checks, do: "automation:checks"
+
+  @doc ~s(The event of the `:eval_cleaners` kind: `"automation:eval:clean"`.)
+  @spec eval_clean() :: String.t()
+  def eval_clean, do: "automation:eval:clean"
 
   @doc ~s(The event of the `:eval_reports` kind: `"automation:eval:reports"`.)
   @spec eval_reports() :: String.t()

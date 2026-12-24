@@ -383,6 +383,36 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       assert text(view, "[data-testid=evals-drawer-full]") =~ "Could not run"
     end
 
+    test "a suite that could not run had its turn, and stays named after Stop", ctx do
+      refused = suite!(ctx.site, "probe.search")
+      played!(refused, [true])
+      played!(suite!(ctx.site, "probe.once"), [true])
+      admin = admin(ctx)
+      {:ok, full} = Scope.create(EvalFullRun, :start, %{}, admin, ctx.site.id)
+      [first | _second] = full.suite_ids
+
+      Ash.Seed.seed!(
+        MishkaAutomation.EvalRun,
+        %{
+          suite_id: first,
+          site_id: ctx.site.id,
+          full_run_id: full.id,
+          why: "hand",
+          state: :failed
+        },
+        tenant: ctx.site.id
+      )
+
+      view = open(admin)
+      assert text(view, "[data-testid=evals-strip-running]") =~ "Running every suite: 2 of 2"
+
+      press(view, "evals-stop-all")
+      render_click(view, "question_confirm", %{})
+      strip = view |> settled() |> text("[data-testid=evals-strip-ended]")
+      assert strip =~ "stopped at suite 1 of 2"
+      assert strip =~ "1 suite could not run, so it is not checked."
+    end
+
     test "a sample is counted as one, not as written by hand", ctx do
       suite = suite!(ctx.site, "probe.search")
       played!(suite, [true, true])

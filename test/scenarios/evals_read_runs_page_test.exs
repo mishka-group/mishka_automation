@@ -1,0 +1,151 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
+  @moduledoc """
+  "Read your runs" on a workflow's eval suite by hand (#331): two runs of "A URL to a draft blog post,
+  with approval" read in the drawer without their private details, one kept as good and one as not good
+  with what was wrong, the check offered for it, a refused card whose reason is filled in already, and
+  the examples in the suite. As a site admin, and as a master.
+
+  The page serves `localhost`, so this module runs on its own
+  (`MishkaAutomation.Test.KnowledgePageCase`).
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Evals,
+    only: [examples: 1, workflow_suite!: 2]
+
+  import MishkaAutomation.Test.UrlToDraft
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.Test.BlogDesk
+  alias MishkaAutomationWeb.Routes
+
+  @long "Mugs in blue, green and red are back in our shop since Monday"
+
+  setup :set_req_test_to_shared
+
+  setup ctx do
+    BlogDesk.install!()
+
+    admin =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:blog:post"],
+        site_id: ctx.site.id
+      )
+
+    ctx =
+      ctx
+      |> Map.merge(%{admin: admin, project: create_project!(actor: admin, tenant: ctx.site.id)})
+      |> Map.merge(models!(ctx.site, admin, %{}))
+
+    workflow = made!(ctx)
+    suite = workflow_suite!(workflow, admin)
+
+    Map.merge(ctx, %{
+      workflow: workflow,
+      suite: suite,
+      conn: log_in(build_conn_for_host(), admin),
+      path: Routes.eval_suite_path(suite.id)
+    })
+  end
+
+  defp ran!(ctx, title, reason) do
+    page!("<html><body><h1>Mugs</h1><p>Ask desk@shop.co.</p></body></html>")
+    facts!(ctx)
+    writes!(ctx, "<p>Write to desk@shop.co for one.</p>", title)
+
+    answer!(ctx, run!(ctx, ctx.workflow), %{
+      "answer" => "rejected",
+      "reason_kind" => reason,
+      "note" => "The title is too long"
+    })
+  end
+
+  defp open(conn, path) do
+    {:ok, view, _html} = live(conn, path)
+    _first = render_async(view)
+    _second = render_async(view)
+    view
+  end
+
+  defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
+
+  defp body(view), do: view |> element("[data-testid=eval-read-body]") |> render() |> unmarked()
+
+  defp said_wrong!(view, values) do
+    press(view, "eval-read-not-good")
+
+    view
+    |> element("[data-testid=eval-read-form] form")
+    |> render_submit(%{"form" => Map.merge(%{"mark" => "not_good"}, values)})
+  end
+
+  test "two runs are read and marked, and what was wrong becomes a check", ctx do
+    ran!(ctx, @long, "not_now")
+    ran!(ctx, "Mugs are back", "not_now")
+
+    view = open(ctx.conn, ctx.path)
+    press(view, "eval-suite-read")
+    assert body(view) =~ "Mugs are back"
+    assert body(view) =~ "Write to [email] for one."
+    refute render(view) =~ "desk@shop.co"
+    refute body(view) =~ "tokens_in"
+
+    press(view, "eval-read-good")
+    assert body(view) =~ @long
+    said_wrong!(view, %{"kind" => "__new", "problem" => "The title is too long"})
+    assert has_element?(view, "[data-testid=eval-read-over]")
+
+    press(view, "eval-read-done")
+    assert view |> element("#eval-check-window") |> render() |> unmarked() =~ "at most 13 letters"
+
+    view
+    |> element("#eval-check-window form")
+    |> render_submit(%{"form" => %{"pick" => "0"}})
+
+    refute has_element?(view, "#eval-check-window form")
+
+    assert [2, 2] = for(kase <- examples(ctx.suite), do: length(kase.expect))
+  end
+
+  test "a refused card's reason is filled in, and a run can be left out", ctx do
+    ran!(ctx, @long, "wrong")
+    ran!(ctx, "Cups", "should_not")
+
+    view = open(ctx.conn, ctx.path <> "?show=wait")
+    assert render(view) =~ "Wait for you"
+    assert has_element?(view, "[data-testid=eval-candidate][data-why=rejected]")
+
+    press(view, "eval-cases-read")
+    press(view, "eval-read-not-good")
+
+    assert view |> element("[data-testid=eval-read-form]") |> render() =~ "The title is too long"
+    press(view, "eval-read-back")
+    press(view, "eval-read-skip")
+    assert body(view) =~ @long
+    press(view, "eval-read-cannot-tell")
+    assert examples(ctx.suite) == []
+  end
+
+  test "a master reads another site's runs, and a workflow that never ran offers its template's",
+       ctx do
+    master = create_user_with_permissions!(["*"], site_id: nil)
+    view = open(log_in(build_conn_for_host(), master), ctx.path)
+
+    press(view, "eval-suite-read")
+    assert has_element?(view, "[data-testid=eval-read-sandbox]")
+    press(view, "eval-read-template")
+    assert length(examples(ctx.suite)) == 5
+
+    ran!(ctx, "Cups", "wrong")
+    render_async(view)
+    view = open(log_in(build_conn_for_host(), master), ctx.path <> "?show=wait")
+    press(view, "eval-cases-read")
+    press(view, "eval-read-good")
+    assert length(examples(ctx.suite)) == 6
+  end
+end

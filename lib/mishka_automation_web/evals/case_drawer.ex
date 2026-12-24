@@ -195,7 +195,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           {(@result && gettext("Run it again")) || gettext("Run this case")}
         </Components.action_button>
         <Components.action_button
-          :if={@kase.origin == :hand and @edits?}
+          :if={@kase.origin in [:hand, :run] and @edits?}
           icon="edit"
           phx-click="eval_case_edit"
           data-testid="eval-case-edit"
@@ -214,7 +214,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           {(@kase.held && gettext("Use it for training again")) || gettext("Hold it back")}
         </Components.action_button>
         <Components.action_button
-          :if={@kase.origin == :hand}
+          :if={@kase.origin in [:hand, :run]}
           variant={:danger_outline}
           icon="trash"
           phx-click="eval_case_remove"

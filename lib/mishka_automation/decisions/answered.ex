@@ -33,8 +33,10 @@ defmodule MishkaAutomation.Decisions.Answered do
         def call(data), do: {:reply, data}
       end
 
-  Automation's own listener is Knowledge's (`MishkaAutomation.Hooks.KnowledgeLessons`): a reason
-  kept as a lesson becomes a note that waits for a person.
+  Automation's own listeners are Knowledge's (`MishkaAutomation.Hooks.KnowledgeLessons`), where a
+  reason kept as a lesson becomes a note that waits for a person, and that of Evals
+  (`MishkaAutomation.Hooks.EvalCandidates`), where the run of an answer that was wrong waits as an
+  example.
 
   Queries: none, and one update of the card when a plugin said something.
   """

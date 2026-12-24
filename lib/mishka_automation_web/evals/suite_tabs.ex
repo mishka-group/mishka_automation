@@ -11,6 +11,9 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     * `cases/1`: All, Do not pass, Pass and Held back, a search of the names and questions, and
       the cases' table (`MishkaAutomation.EvalCase`'s `:eval_cases`), driven by the page's
       address (`show`, `q`);
+      A workflow's suite has "Wait for you" beside them for who may change it (#331): the runs a
+      person has not read yet (`MishkaAutomation.EvalCandidate`'s `:eval_candidates`), with Read your
+      runs;
     * `runs/1`: the runs' table (`MishkaAutomation.EvalRun`'s `:eval_runs`);
     * `settings/1`: the suite's settings form (`MishkaAutomation.Evals.Page.SettingsForm`),
       its cases as a file (`MishkaAutomation.Evals.CasesFile`) and Delete, for a person who may
@@ -18,7 +21,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
 
   ## Test ids
 
-  `eval-cases-show-<key>`, `eval-cases-search`, `eval-settings`, `eval-settings-save`,
+  `eval-cases-show-<key>`, `eval-cases-search`, `eval-cases-read`, `eval-settings`, `eval-settings-save`,
   `eval-settings-read`, `eval-settings-file`, `eval-cases-export`, `eval-cases-import`,
   `eval-settings-delete`.
   """
@@ -42,7 +45,10 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
   @spec cases(map()) :: Phoenix.LiveView.Rendered.t()
   def cases(assigns) do
     filters = assigns.context.filters
-    shown = filters["show"] || "all"
+    reads? = assigns.record.kind == :workflow and assigns.context.may_manage?
+
+    shown =
+      if(filters["show"] == "wait" and not reads?, do: "all", else: filters["show"] || "all")
 
     assigns =
       assigns
@@ -53,7 +59,11 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         for(
           {key, label} <- @shows,
           do: {key, Gettext.dgettext(MishkaCmsCore.Gettext, "default", label)}
-        )
+        ) ++
+          if(reads?,
+            do: [{"wait", gettext("Wait for you {$n}", n: assigns.context.waiting)}],
+            else: []
+          )
       )
 
     ~H"""
@@ -78,7 +88,18 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
             {label}
           </.link>
         </div>
+        <Components.action_button
+          :if={@shown == "wait"}
+          class="ms-auto"
+          icon="eye"
+          phx-click="eval_read_runs"
+          phx-disable-with={gettext("Looking…")}
+          data-testid="eval-cases-read"
+        >
+          {gettext("Read your runs")}
+        </Components.action_button>
         <form
+          :if={@shown != "wait"}
           id="eval-cases-search-form"
           phx-submit="eval_cases_search"
           phx-change="eval_cases_search"
@@ -98,6 +119,15 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         </form>
       </div>
       <.live_component
+        :if={@shown == "wait"}
+        module={MishkaGervaz.Table.Web.Live}
+        id="eval-candidates"
+        resource={MishkaAutomation.EvalCandidate}
+        current_user={@context.actor}
+        fixed_filters={%{suite: @record.id}}
+      />
+      <.live_component
+        :if={@shown != "wait"}
         module={MishkaGervaz.Table.Web.Live}
         id="eval-cases"
         resource={MishkaAutomation.EvalCase}
