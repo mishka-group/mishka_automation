@@ -140,7 +140,8 @@ defmodule MishkaAutomation.Evals.Subject do
     field :stops, list(atom()),
       default: [],
       derives: "validate(list)",
-      doc: "What a failure of its suite can stop, besides nothing: `:space`, `:publish`."
+      doc:
+        "What a failure of its suite can stop, besides nothing: `:space`, `:publish`. `[:everything]` always stops: nobody may turn it into a warning."
 
     field :provided, boolean(),
       default: true,

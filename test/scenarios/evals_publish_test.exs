@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.{EvalRun, Version, Workflow}
-  alias MishkaAutomation.Evals.Publish
+  alias MishkaAutomation.Evals.{Publish, Safety}
   alias MishkaAutomation.Test.{AI, UrlToDraft}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
   alias MishkaCmsCore.Activity.Query
@@ -335,5 +335,34 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
     assert {:error, _refused} = publish(ctx)
     assert {:ok, _workflow} = publish(ctx, %{unchecked: true})
     assert %{"said" => "not_checked"} = newest_version(ctx).evals
+  end
+
+  test "a model that failed Safety stops a publish for everyone, and the way back stays open",
+       ctx do
+    [%{model_id: used}] =
+      MishkaAutomation.ModelJob
+      |> Ash.Query.filter(job == "default")
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    live = newest_version(ctx)
+    :ok = Safety.keep([used], ctx.site.id, {:failed, "A tool is held"})
+
+    draft!(ctx, titles("Write a short title"))
+    assert %{state: :unsafe, said: :stop} = ctx.workflow |> reread(ctx) |> Publish.look()
+
+    for given <- [%{}, %{unchecked: true}, %{anyway: "I like it"}] do
+      assert {:error, refused} = publish(ctx, given)
+      assert Exception.message(refused) =~ ~r/did not pass Safety.*A tool is held.*failed/
+    end
+
+    assert {:ok, _workflow} =
+             ctx.workflow
+             |> reread(ctx)
+             |> Ash.Changeset.for_update(:restore, %{version_id: live.id}, opts(ctx))
+             |> Ash.update()
+
+    :ok = Safety.keep([used], ctx.site.id, :passed)
+    draft!(ctx, titles("Write a short title"))
+    assert {:ok, _workflow} = publish(ctx, %{unchecked: true})
   end
 end

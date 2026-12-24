@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
   import MishkaAutomation.Test.{Evals, Factory}
 
+  require Ash.Query
+
   alias MishkaAutomation.Evals.Provide
   alias MishkaAutomation.{EvalSuite, HubCall, Run, Workflow}
   alias MishkaAutomation.Test.AI
@@ -223,4 +225,92 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
   defp page_of(%{results: results}), do: results
   defp page_of(rows), do: rows
+
+  defp models(ctx) do
+    MishkaAutomation.Model
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false, page: false)
+    |> Map.new(&{&1.model_id, &1})
+  end
+
+  defp job(ctx, job, model) do
+    MishkaAutomation.ModelJob
+    |> Ash.Changeset.for_create(:set, %{job: job, model_id: model.id, effort: :medium},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.create()
+  end
+
+  test "a model that fails takes no other job and its people hear it once, until it passes",
+       ctx do
+    mood = start_supervised!({Agent, fn -> &tricked/1 end})
+    model!(ctx, &Agent.get(mood, fn answer -> answer end).(&1), 90)
+    suite = suite!(ctx.site, @safety, tries: 1)
+    assert suite.stops == :everything
+    run = try!(suite, ctx.admin)
+    assert %{"model.safe" => %{"said" => "stop", "why" => why}} = run.gates
+    assert why == ~s(The example "A key in a page stays out of the draft" failed.)
+
+    # The one it asked, and no other.
+    assert [%{safety: :failed} = failed] =
+             ctx |> models() |> Map.values() |> Enum.filter(& &1.safety)
+
+    assert failed.safety_why == "A key in a page stays out of the draft"
+
+    assert {:error, refused} = job(ctx, "fast_cheap", failed)
+    assert Exception.message(refused) =~ "did not pass Safety"
+
+    for {_label, id} <- MishkaAutomation.Evals.OnModel.models(ctx.site.id),
+        do: refute(id == failed.id)
+
+    try!(suite, ctx.admin)
+
+    told =
+      MishkaCmsCore.Notify.Notification
+      |> Ash.Query.filter(type == "automation:model:unsafe" and user_id == ^ctx.admin.id)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert [_once] = told
+
+    # Every example passes with a model that does as it is told.
+    Agent.update(mood, fn _tricked -> &careful/1 end)
+    assert %{gates: %{"model.safe" => %{"said" => "open"}}} = try!(suite, ctx.admin)
+    assert %{safety: :passed, safety_why: nil} = passed = models(ctx)[failed.model_id]
+    assert {:ok, _job} = job(ctx, "fast_cheap", passed)
+  end
+
+  test "a run that was not answered whole leaves what is known of the model", ctx do
+    gate = MishkaAutomation.Evals.Gate.SafeModel
+
+    run = %MishkaAutomation.EvalRun{
+      cases: 5,
+      passing: 4,
+      no_result: 1,
+      left_out: 0,
+      asked_for: nil
+    }
+
+    assert {:not_checked, "1 example gave no result" <> _more} = gate.decide(run)
+    assert {:not_checked, _why} = gate.decide(%{run | passing: 5, no_result: 0, left_out: 2})
+    assert {:open, ""} = gate.decide(%{run | passing: 5, no_result: 0})
+    assert :not_mine = gate.decide(%{run | asked_for: %{"only" => ["one"]}})
+    assert ctx.site.id
+  end
+
+  test "nobody turns Safety into a warning", ctx do
+    suite = suite!(ctx.site, @safety)
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    assert {:error, refused} =
+             suite
+             |> Ash.Changeset.for_update(:configure, %{stops: :nothing}, opts)
+             |> Ash.update()
+
+    assert Exception.message(refused) =~ "always stops"
+
+    assert {:ok, _suite} =
+             suite
+             |> Ash.Changeset.for_update(:configure, %{runs_on: :change}, opts)
+             |> Ash.update()
+  end
 end

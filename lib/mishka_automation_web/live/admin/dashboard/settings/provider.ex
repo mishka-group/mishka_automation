@@ -516,6 +516,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {true, _model} ->
         {:noreply, Toast.push(socket, :warn, gettext("Turn the model on first."))}
 
+      {false, %{unsafe: why}} when is_binary(why) ->
+        {:noreply, Toast.push(socket, :warn, why)}
+
       {false, model} ->
         new_socket =
           socket
@@ -1703,6 +1706,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                     </span>
                     <span class={["block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
                       {model.id}<span :if={model.good != ""}> · {model.good}</span>
+                    </span>
+                    <span
+                      :if={model.unsafe}
+                      class="mt-1 block text-[11px] font-semibold text-[#a5294a] [overflow-wrap:anywhere]"
+                      data-testid={"provider-model-unsafe-" <> model.id}
+                    >
+                      {model.unsafe}
                     </span>
                   </button>
                   <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>

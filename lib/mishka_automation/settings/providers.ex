@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Settings.Providers do
     Spend
   }
 
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Errors
@@ -61,7 +62,7 @@ defmodule MishkaAutomation.Settings.Providers do
   A model as the pages draw it: `id` (the provider's id of it), `key` (its row's id), `row`,
   `name`, `good`, `price_in`, `price_out`, `price_cache_read` and `price_cache_write` (its
   own, else the price its plugin lists; a cache read with neither costs its own price in),
-  `listed_in` and `listed_out` (the plugin's), `off?`, `conformed?`, `abilities` (the plugin's,
+  `listed_in` and `listed_out` (the plugin's), `off?`, `conformed?`, `unsafe` (why, when it did not pass Safety), `abilities` (the plugin's,
   `long_input` when its context window holds 200,000 tokens), `checks` (what each check of its
   last conformance test answered) and `added_by_hand?`. Its calls today are the usage rows'
   (`MishkaAutomation.Spend.Page.model_calls/5`), read by the Models tab.
@@ -259,6 +260,7 @@ defmodule MishkaAutomation.Settings.Providers do
       listed_out: plugin[:price_out],
       off?: not is_nil(row.off_at),
       conformed?: not is_nil(row.conformance_at),
+      unsafe: Safety.failed(row),
       abilities: Map.put(plugin[:abilities] || %{}, :long_input, long?(plugin[:context])),
       checks: row.checks || [],
       added_by_hand?: row.added_by_hand?,
@@ -395,16 +397,26 @@ defmodule MishkaAutomation.Settings.Providers do
     end
   end
 
-  defp usable?(%{on?: true, off?: false}, %{off?: false, conformed?: true}), do: true
+  defp usable?(%{on?: true, off?: false}, %{off?: false, conformed?: true, unsafe: nil}),
+    do: true
+
   defp usable?(_provider, _model), do: false
 
   # A job's model or fallback as its select draws it: the provider's id of it, marked when it
   # may no longer take a job, so a select still shows what the job uses.
   defp job_label(provider, model) do
     case {usable?(provider, model), model.conformed?} do
-      {true, _conformed?} -> model.id
-      {false, true} -> gettext("{$model} (off)", model: model.id)
-      {false, false} -> gettext("{$model} (not tested)", model: model.id)
+      {true, _conformed?} ->
+        model.id
+
+      {false, true} when is_binary(model.unsafe) ->
+        gettext("{$model} (not safe)", model: model.id)
+
+      {false, true} ->
+        gettext("{$model} (off)", model: model.id)
+
+      {false, false} ->
+        gettext("{$model} (not tested)", model: model.id)
     end
   end
 

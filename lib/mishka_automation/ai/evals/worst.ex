@@ -71,6 +71,11 @@ defmodule MishkaAutomation.AI.Evals.Worst do
   def models(steps),
     do: steps |> Enum.flat_map(& &1.answers) |> Enum.map(& &1.model.model_id) |> Enum.uniq()
 
+  @doc "The rows of the models `steps` ask, each once."
+  @spec model_ids(steps()) :: [String.t()]
+  def model_ids(steps),
+    do: steps |> Enum.flat_map(& &1.answers) |> Enum.map(& &1.model.id) |> Enum.uniq()
+
   @doc "The names of the models `steps` ask whose price nobody knows, each once: `of/3` counts them as nothing."
   @spec unpriced(steps()) :: [String.t()]
   def unpriced(steps) do

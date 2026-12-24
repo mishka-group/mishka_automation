@@ -237,7 +237,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
   def stops_options(state) do
     stops = if(given(state, :kind) == :made, do: [], else: values(state, :stops, []))
 
-    for stop <- stops ++ [:nothing],
+    for stop <- if(stops == [:everything], do: stops, else: stops ++ [:nothing]),
         do: {Words.stops(stop), to_string(stop)}
   end
 

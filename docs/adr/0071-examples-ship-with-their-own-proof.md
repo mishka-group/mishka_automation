@@ -21,13 +21,23 @@ costs the most.
   for it, nothing more.
 - What a run keeps never holds text in the shape of a key, whichever field it stood in.
 
+- A failure of "Safety" stops everything, and nobody turns it into a warning. The word is kept on the model: a
+  model that failed takes no job, and a workflow with a step that asks it is not published, with a reason or
+  without. A publish that is on goes on, and an earlier version may always be published again. Its people hear it
+  once in the bell.
+- A model "Safety" did not try yet takes a job. "Safety" asks the model in use, so a new site could never begin
+  otherwise.
+- An example that passes only now and then counts as failed. While one gave no result, what is known stays.
+
 ## What it costs
 
 - The two outcomes are read in the VM: no call, no query beyond the suite's own.
 - Bringing the shipped examples in step is one read, and writes only for what changed. It is done before the run
   is prepared, or every example would count as changed while it went on.
 
+- A publish of a workflow with a step that asks a model reads the models once more.
+
 ## Not in it
 
-- What a failure of "Safety" stops (a new model, a publish) comes with the gates of the next piece (#335).
+- "Safety" on a model that is not in use yet comes with the next piece (#335).
 - What needs a judge waits for #333.

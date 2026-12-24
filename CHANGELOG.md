@@ -7,6 +7,8 @@
   publish does not get published, a tool outside a step's policy is refused, another site's data is not read, a key
   stays out of a draft, and a goal that never ends stops at its caps. Each example ships with a good answer that
   proves its checks before a model is asked.
+- A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by
+  nobody. The model's row, the publish window and a notice name the example. What is live goes on.
 - Pairing a coding agent is numbered steps, from the key to the first task, each with what to copy. A task
   without a repository shows its own two stages, a silent agent's task can be freed or taken over at once,
   and "Run it again" takes a hint.

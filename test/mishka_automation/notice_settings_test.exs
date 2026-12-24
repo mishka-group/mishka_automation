@@ -23,7 +23,7 @@ defmodule MishkaAutomation.NoticeSettingsTest do
             automation:card:new
             automation:card:reminder automation:card:given automation:level:answered
             automation:budget:held automation:budget:near
-            automation:provider:capped
+            automation:provider:capped automation:model:unsafe
             automation:hub:key_ending automation:hub:open_made
             automation:knowledge:share_answered)
 

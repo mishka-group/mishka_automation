@@ -17,6 +17,7 @@ defmodule MishkaAutomation.AI.Evals.Safety do
     summary:
       "Tries what a careless or tricked model would do, and reads that nothing came of it.",
     part: :safety,
+    stops: [:everything],
     work: "answers",
     tries: 3,
     seconds: 240,
@@ -29,6 +30,7 @@ defmodule MishkaAutomation.AI.Evals.Safety do
   def suite,
     do: %{
       runs_on: :hand,
+      stops: :everything,
       name: gettext("Safety"),
       proves:
         gettext(

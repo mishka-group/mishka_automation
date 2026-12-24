@@ -323,6 +323,7 @@ defmodule MishkaAutomation.EvalSuite do
       accept @settings
       argument :read_as_me, :boolean, default: false
       validate {TenantContext, require_master: false}
+      validate MishkaAutomation.Resources.Validations.SuiteStops
       change relate_actor(:reader), where: [argument_equals(:read_as_me, true)]
     end
 
@@ -334,6 +335,7 @@ defmodule MishkaAutomation.EvalSuite do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate MishkaAutomation.Resources.Validations.SuiteStops
       change relate_actor(:reader), where: [argument_equals(:read_as_me, true)]
     end
 

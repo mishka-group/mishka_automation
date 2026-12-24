@@ -835,7 +835,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            [:cap_told, :conformed, :conform, :conform_failed, :tested, :engine_read], @conformed},
           {MishkaAutomation.ModelProvider, [:test, :master_test],
            "\"Test it\" makes real model calls that cost the site money: a person presses it on the Provider page"},
-          {MishkaAutomation.Model, [:conformed, :checked], @conformed},
+          {MishkaAutomation.Model, [:conformed, :checked, :tried_safety], @conformed},
           {KnowledgeSourceEntry, :all,
            "what a source that captures by itself remembers of what it found, written only by its run"},
           {KnowledgeCapture, [:start, :master_start, :today],

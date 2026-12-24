@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Plugins do
   | `:check_packs` | `"automation:checks:packs"` | `MishkaAutomation.Evals.Pack` | `content`, `cms` |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
     | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `publish`, `knowledge.ranks` |
-  | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space`, `publish.must_pass`, `publish.proven_drop`, `publish.checked`, `publish.looks_worse` |
+  | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space`, `publish.must_pass`, `publish.proven_drop`, `publish.checked`, `publish.looks_worse`, `model.safe` |
     | `:proofreaders` | `"automation:eval:proofreaders"` | `MishkaAutomation.Evals.Proofreader` | `en` |
   | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
@@ -406,7 +406,14 @@ defmodule MishkaAutomation.Plugins do
     eval_gates: %{
       event: Events.eval_gates(),
       behaviour: Gate,
-      core: [Eval.SpaceGate, Gate.MustPass, Gate.ProvenDrop, Gate.Checked, Gate.LooksWorse]
+      core: [
+        Eval.SpaceGate,
+        Gate.MustPass,
+        Gate.ProvenDrop,
+        Gate.Checked,
+        Gate.LooksWorse,
+        Gate.SafeModel
+      ]
     },
     theme_parts: %{
       event: Events.theme_parts(),

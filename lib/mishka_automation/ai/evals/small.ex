@@ -100,15 +100,15 @@ defmodule MishkaAutomation.AI.Evals.Small do
          :ok <- Shipped.in_step(suite),
          {:ok, reader} <- reader(suite),
          {:ok, project} <- project(suite.site_id),
-         {:ok, small, models} <- read(suite, asked),
+         {:ok, small, asking} <- read(suite, asked),
          {:ok, copies} <- copies(small, project, suite) do
       {:ok,
        %{
          state: %{site_id: suite.site_id, reader: reader, small: copies},
-         version: {small |> Map.keys() |> Enum.sort(), models},
+         version: {small |> Map.keys() |> Enum.sort(), Worst.models(asking)},
          reader_id: reader.id,
-         model: models |> Enum.join(", ") |> String.slice(0, 200),
-         about: %{models: models}
+         model: asking |> Worst.models() |> Enum.join(", ") |> String.slice(0, 200),
+         about: %{models: Worst.models(asking), model_ids: Worst.model_ids(asking)}
        }}
     else
       {:error, sentence} -> {:error, sentence}
@@ -130,7 +130,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
   @doc "What `worst/2` needs, with nothing made ready."
   @spec rehearsed(struct(), map()) :: {:ok, map()} | {:error, String.t()}
   def rehearsed(suite, asked) do
-    with {:ok, small, _models} <- read(suite, asked),
+    with {:ok, small, _asking} <- read(suite, asked),
          do: {:ok, %{site_id: suite.site_id, small: small}}
   end
 
@@ -169,7 +169,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
       {:ok,
        Map.new(drafts, fn {mark, draft} ->
          {mark, %{draft: draft, steps: Map.get(steps, mark, [])}}
-       end), steps |> Map.values() |> List.flatten() |> Worst.models()}
+       end), steps |> Map.values() |> List.flatten()}
     end
   end
 

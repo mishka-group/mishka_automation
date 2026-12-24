@@ -241,4 +241,36 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     press(view, "publish-go")
     assert unmarked(render(view)) =~ "is live as version 1."
   end
+
+  test "a model that did not pass Safety shows in the publish window, with no way around it",
+       ctx do
+    {workflow, _suite} = workflow!(ctx)
+    MishkaAutomation.publish_workflow!(workflow, %{unchecked: true}, opts(ctx))
+
+    workflow.id
+    |> MishkaAutomation.get_workflow!(opts(ctx))
+    |> MishkaAutomation.save_draft!(titles("Write freely"), opts(ctx))
+
+    ids =
+      MishkaAutomation.Model
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false, page: false)
+      |> Enum.map(& &1.id)
+
+    :ok = MishkaAutomation.Evals.Safety.keep(ids, ctx.site.id, {:failed, "A tool is held"})
+
+    view = open(ctx.conn, Routes.builder_path(workflow.id))
+    render_click(view, "stage_publish", %{})
+    assert has_element?(view, "[data-testid=publish-examples][data-state=unsafe][data-said=stop]")
+    assert text(view, "publish-examples") =~ ~r/did not pass Safety.*A tool is held/
+    assert has_element?(view, "[data-testid=publish-examples-safety]")
+
+    for way <- ~w(try anyway unchecked),
+        do: refute(has_element?(view, "[data-testid=publish-examples-#{way}]"))
+
+    view
+    |> form("[data-testid=builder-publish-window] form", %{"form" => %{"note" => "Anyway"}})
+    |> render_submit()
+
+    assert text(view, "publish-refused") =~ "did not pass Safety"
+  end
 end

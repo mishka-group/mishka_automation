@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Validations.ModelJobRules do
 
     * its `job` is a job kind that is installed (`MishkaAutomation.Plugins`, `:model_jobs`);
     * its model and its fallback are models of the row's site, on, and passed their conformance
-      test: a model that is off or untested cannot take a job;
+      test: a model that is off or untested cannot take a job, nor one that failed the suite
+      Safety (`MishkaAutomation.Evals.Safety`);
     * a job never falls back to its own model;
     * a job that differs from another (`MishkaAutomation.ModelJob.apart/1`: the judge from the
       writer) shares no model with it by any path: not its model, not its fallback, and the two
@@ -27,6 +28,7 @@ defmodule MishkaAutomation.Resources.Validations.ModelJobRules do
 
   require Ash.Query
 
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.{Model, ModelJob, Plugins}
 
   @impl true
@@ -57,7 +59,7 @@ defmodule MishkaAutomation.Resources.Validations.ModelJobRules do
 
     Model
     |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.select([:id, :name, :off_at, :conformance_at])
+    |> Ash.Query.select([:id, :name, :off_at, :conformance_at, :safety, :safety_why])
     |> Ash.read(authorize?: false, tenant: site_id, page: false)
     |> case do
       {:ok, models} -> {:ok, Map.new(models, &{&1.id, &1})}
@@ -87,8 +89,11 @@ defmodule MishkaAutomation.Resources.Validations.ModelJobRules do
              model: name
            )}
 
-      _usable ->
-        :ok
+      model ->
+        case Safety.failed(model) do
+          nil -> :ok
+          sentence -> {:error, field: field, message: sentence}
+        end
     end
   end
 

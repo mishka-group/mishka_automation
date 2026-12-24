@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Evals.Publish do
   (`c:MishkaAutomation.Evals.Subject.step_types/0`) with other settings, a new one, or one that is gone
   (`changed/2`, with no query). Another delay, title or start changes none.
 
-    * `look/1` says where a workflow stands: nothing to try, no example yet, to try, being tried, or
+    * `look/1` says where a workflow stands: a step of it asks a model that failed Safety
+      (`:unsafe`, `MishkaAutomation.Evals.Safety`), nothing to try, no example yet, to try, being tried, or
       tried, with the run of the draft as it is now. A run belongs to the draft by its `mark`, the
       fingerprint of all its models are sent (`c:MishkaAutomation.Evals.Subject.fingerprints/2`), so a
       draft that changed since is to try again, and one put back finds its run.
@@ -31,7 +32,8 @@ defmodule MishkaAutomation.Evals.Publish do
   | `:stop` | an example that must pass fails on every try, or a drop that is not luck | is refused; a master and the site's owner publish it with a reason |
 
   A suite whose "A failure stops" is "Nothing, it warns" stops nothing: its `:stop` is a `:warn`. An
-  earlier version published again waits for no example, since it is the way back.
+  earlier version published again waits for no example, since it is the way back. A model that failed Safety
+  stops a publish for everyone, with a reason or without.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -42,7 +44,7 @@ defmodule MishkaAutomation.Evals.Publish do
   require Ash.Query
 
   alias MishkaAutomation.{EvalRun, EvalSuite, Plugins, Workflow}
-  alias MishkaAutomation.Evals.{Comparison, Provide}
+  alias MishkaAutomation.Evals.{Comparison, Provide, Safety}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -56,7 +58,7 @@ defmodule MishkaAutomation.Evals.Publish do
 
   @typedoc "Where a workflow stands (`look/1`)."
   @type t :: %{
-          state: :nothing | :no_example | :to_try | :waits | :running | :tried,
+          state: :unsafe | :nothing | :no_example | :to_try | :waits | :running | :tried,
           changed: [%{id: String.t(), name: String.t()}],
           suite: EvalSuite.t() | nil,
           mark: String.t() | nil,
@@ -105,7 +107,7 @@ defmodule MishkaAutomation.Evals.Publish do
 
   defp same?(_now, _before), do: false
 
-  @doc "Where `workflow` stands, read with its `live_version` (see the moduledoc). At most five queries, none when nothing its models are sent changed."
+  @doc "Where `workflow` stands, read with its `live_version` (see the moduledoc). At most six queries; one when nothing its models are sent changed, none for a draft that asks no model."
   @spec look(Workflow.t()) :: t()
   def look(workflow) do
     case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
@@ -120,11 +122,22 @@ defmodule MishkaAutomation.Evals.Publish do
   @doc "Where `workflow` stands with the built `definition` of its draft, `live` the one that runs now."
   @spec look(Workflow.t(), Definition.t(), map() | nil) :: t()
   def look(workflow, definition, live) do
-    case definition |> Definition.dump() |> changed(live) do
-      [] -> nothing([])
-      changed -> drafted(changed, suite(workflow), definition, workflow)
+    dumped = Definition.dump(definition)
+
+    case {Safety.refusal(dumped, workflow.site_id), changed(dumped, live)} do
+      {unsafe, _changed} when is_binary(unsafe) -> unsafe(unsafe)
+      {nil, []} -> nothing([])
+      {nil, changed} -> drafted(changed, suite(workflow), definition, workflow)
     end
   end
+
+  defp unsafe(sentence),
+    do: %{
+      nothing([])
+      | state: :unsafe,
+        said: :stop,
+        why: [sentence, gettext("Give its step another model.")]
+    }
 
   defp nothing(changed),
     do: %{
@@ -283,6 +296,7 @@ defmodule MishkaAutomation.Evals.Publish do
   """
   @spec refusal(t(), map(), map() | nil) :: String.t() | nil
   def refusal(%{state: state}, _given, _actor) when state in [:nothing, :no_example], do: nil
+  def refusal(%{state: :unsafe, why: why}, _given, _actor), do: Enum.join(why, " ")
   def refusal(%{said: said}, _given, _actor) when said in [:open, :warn], do: nil
 
   def refusal(%{said: :not_checked} = look, given, actor) do

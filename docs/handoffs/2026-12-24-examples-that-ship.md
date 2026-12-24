@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishk
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Examples that ship with parts and templates (#335, first piece)
+# Examples that ship with parts and templates (#335)
 
 Every site has the suites "Safety" and "Agents and tools" with their examples, and a template's examples come with
 their proof (ADR 0071). `docs/evals-plugins.md`, "Examples you ship", is the way for an extension.
@@ -19,6 +19,10 @@ their proof (ADR 0071). `docs/evals-plugins.md`, "Examples you ship", is the way
 - `test/evals.ex`: `assert_baselines/2` for an extension's own examples.
 - `test/scenarios/evals_safety_test.exs`: a stand-in model that tries the bad thing, on the real gates.
 
+- What a failure of "Safety" stops: `evals/safety.ex` (the word on `MishkaAutomation.Model`, the refusal of a
+  publish, the notice), written by the gate `evals/gate/safe_model.ex`, read by `model_job_rules.ex` and
+  `evals/publish.ex` (`:unsafe`).
+
 ## Good to know
 
 - `reference` is a `dynamic_field`: as a `map()` field guarded_struct turned its text keys into atoms, and no
@@ -28,6 +32,6 @@ their proof (ADR 0071). `docs/evals-plugins.md`, "Examples you ship", is the way
 
 ## Open
 
-- What a failure stops: a new model, a provider, a publish.
+- "Safety" on a model that is not in use yet, and the other suites on a model only after it passed.
 - The suites "Workflow steps", "MCP hub" and "Builder assistant", and "This example is wrong".
 - No page of it was seen in a browser yet.
