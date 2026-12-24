@@ -397,8 +397,6 @@ defmodule MishkaAutomation.Theme.Write do
         why: why
       )
 
-  defp sentence(sentence) when is_binary(sentence), do: sentence
-
   defp sentence(error),
     do: error |> Ash.Error.to_error_class() |> Map.get(:errors) |> AshAi.Tool.Errors.format()
 end
