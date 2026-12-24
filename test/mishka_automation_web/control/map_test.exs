@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Control.MapTest do
   end
 
   test "the connections, Knowledge and the budget, read or not" do
-    for connections <- [nil, counts(0, 0), counts(1, 0), counts(2, 1)] do
+    for connections <- [nil, counts(0, 0), counts(1, 0), counts(2, 1), counts(2, 0, 2)] do
       assert "conns" in drawn(%{connections: connections}) == is_map(connections)
     end
 
@@ -158,5 +158,12 @@ defmodule MishkaAutomationWeb.Control.MapTest do
     %{id: id, name: "Project", total: count, states: @states, workflows: workflows}
   end
 
-  defp counts(total, look), do: %{total: total, ok: total - look, look: look, paused: 0}
+  defp counts(total, look, untested \\ 0),
+    do: %{
+      total: total,
+      ok: total - look - untested,
+      untested: untested,
+      look: look,
+      paused: 0
+    }
 end

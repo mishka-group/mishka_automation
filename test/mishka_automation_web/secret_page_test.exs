@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.SecretPageTest do
   alias MishkaAutomation.AI.Hooks.KeyCheck
   alias MishkaAutomationWeb.{Routes, SecretPage}
 
-  @key "sk-test/not a real key-0280"
+  # A key its field takes, so with no space, whose two encodings differ from it and from each other.
+  @key "sk-test/not^a^real^key-0280"
 
   setup :serve_localhost!
   setup :set_req_test_to_shared
