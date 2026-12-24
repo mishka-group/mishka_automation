@@ -48,6 +48,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A machine's pairing code** (`CodingMachine :pair`, `:new_code`, `:new_key`, #71): shown
       once to the person who made it, so no agent asks for one. `machines.pair`, hand-written
       (`MishkaAutomation.Hooks.CodingTools`), is where an agent uses it.
+    * **A coding agent's own work** (`MishkaAutomation.Coding.Tasks.Agent`, #40): the hand-written
+      `tasks.*` tools, which know the agent's machine.
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
@@ -147,6 +149,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       off and on, and turning it on widens the hub, so both wait for a person.
     * `:person`: the machines of the coding agents (`CodingMachine`): changing one, giving it work
       again and unpairing it say where an agent may work and with what.
+    * `:person`: the coding tasks (`CodingTask`) and what is said to their agents
+      (`CodingMessage`): no agent makes work for an agent, frees itself from a stop or speaks as a
+      person.
     * `:person`: people and trust. A person's roles and their removal from Automation
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
@@ -218,7 +223,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ChannelAccount,
     ChannelEvent,
     ChannelRoom,
+    CodingLine,
     CodingMachine,
+    CodingMessage,
+    CodingTask,
     Connection,
     ConnectionCall,
     ConnectionChange,
@@ -680,6 +688,26 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a new key's first letters, written by the key's own making"},
           {HubClient, [:sign_in, :touch], @sign_in},
           {HubClient, [:end_at], "moved only by the machine the client is (`CodingMachine`)"},
+          {MishkaAutomation.Coding.Tasks.Agent, :all, "hand-written: the tasks.* tools"},
+          {CodingTask, [:read], @primary},
+          {CodingTask, [:master_get], @one_row},
+          {CodingTask,
+           [
+             :engine_read,
+             :claim,
+             :progress,
+             :hear,
+             :ask,
+             :answered,
+             :let_go,
+             :quiet,
+             :trim,
+             :trimmed
+           ], @engine},
+          {CodingLine, [:read], @primary},
+          {CodingLine, [:write], @line},
+          {CodingMessage, [:read], @primary},
+          {CodingMessage, [:hint, :ask, :answer, :told, :close], @engine},
           {CodingMachine, [:read], @primary},
           {CodingMachine, [:master_get], @one_row},
           {CodingMachine, [:pair, :new_code, :new_key],
@@ -819,6 +847,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @person [
     {HubClient, [:issue, :rotate, :revoke, :change_scope]},
     {CodingMachine, [:edit, :resume, :unpair, :undo_unpair]},
+    {CodingTask, [:add, :free, :stop, :take_over, :undo_stop, :again]},
+    {CodingMessage, [:say]},
     {HubMcp, [:add, :edit, :resume, :remove]},
     {HubMcpPerson, [:add, :remove]},
     {HubServer, [:add, :edit, :limits, :rotate_key, :resume, :remove]},

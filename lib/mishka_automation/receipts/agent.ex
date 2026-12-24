@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Receipts.Agent do
   hub's `receipts.read` and `receipts.recent` (`MishkaAutomation.Hooks.HubTools`) and behind the
   JSON:API routes of `MishkaAutomation`, so all of them answer the same.
 
-  `:read_receipt` answers one receipt (`MishkaAutomation.Receipts.show/3`): from this node's memory
+  `:read_receipt` answers one receipt (`MishkaAutomation.Receipts.fetch/3`): from this node's memory
   while the core holds it, so an agent sees the receipt of what it just did, else the saved row.
   `:read_recent` answers a short list from the saved rows, newest first; the stages come from
   `:read_receipt`.

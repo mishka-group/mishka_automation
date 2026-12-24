@@ -65,6 +65,8 @@ defmodule MishkaAutomation.Dev.Generator do
     Channel,
     ChannelAccount,
     CodingMachine,
+    CodingMessage,
+    CodingTask,
     Connection,
     ConnectionCall,
     HubClient,
@@ -833,6 +835,51 @@ defmodule MishkaAutomation.Dev.Generator do
         project_ids: [],
         site_id: nil
       )
+    )
+  end
+
+  @doc """
+  A coding task that is ready (`MishkaAutomation.CodingTask`, `:add`; a master's `:master_add` names
+  the site). `project_id` is needed, a project of its site:
+
+      generate(coding_task(project_id: project.id, title: "Feed shows drafts", actor: admin, tenant: site.id))
+  """
+  @spec coding_task(keyword()) :: Ash.Generator.stream_data()
+  def coding_task(opts \\ []) do
+    changeset_generator(
+      CodingTask,
+      twin(CodingTask, :add, opts),
+      options(opts,
+        project_id: nil,
+        repository: "mishka-group/shop",
+        source: "written by hand",
+        number: nil,
+        title: sequence(:automation_coding_task, &"Task #{&1}"),
+        body: nil,
+        base: nil,
+        agent: nil,
+        level: 1,
+        outside: false,
+        rounds: 2,
+        budget: nil,
+        checks: [],
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  What a person writes to the agent that has a task (`MishkaAutomation.CodingMessage`, `:say`).
+  `task_id` is needed, a task a machine holds:
+
+      generate(coding_message(task_id: task.id, actor: admin, tenant: site.id))
+  """
+  @spec coding_message(keyword()) :: Ash.Generator.stream_data()
+  def coding_message(opts \\ []) do
+    changeset_generator(
+      CodingMessage,
+      twin(CodingMessage, :say, opts),
+      options(opts, task_id: nil, text: "Look at the feed first.")
     )
   end
 

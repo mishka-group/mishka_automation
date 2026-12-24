@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Template.Core do
     * `MishkaAutomation.Template.NightlyCveCheck`: every night, an advisory feed asked through
       the site's connection "The advisory feed", and a person told when a package is listed;
     * `MishkaAutomation.Template.SharePost`: a post of the blog goes live, one approval, then a
-      message to a channel of the site.
+      message to a channel of the site;
+    * `MishkaAutomation.Template.CheckReceipts`: a tool answered, the CMS did not verify what it
+      changed, and a person is asked to look.
   """
 
   @doc "The core's template modules, in the gallery's order."
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.Template.Core do
       MishkaAutomation.Template.WelcomeEmail,
       MishkaAutomation.Template.DailyDigest,
       MishkaAutomation.Template.NightlyCveCheck,
-      MishkaAutomation.Template.SharePost
+      MishkaAutomation.Template.SharePost,
+      MishkaAutomation.Template.CheckReceipts
     ]
 end

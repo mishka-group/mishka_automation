@@ -1707,16 +1707,15 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert render(view) =~ "watches the log now"
     end
 
-    test "New alert refuses a line or window that is not a whole number of 1 or more", ctx do
+    test "New alert refuses a line or window that is not a whole number in its range", ctx do
       view = open(ctx.admin)
       view |> element("[data-testid=control-new-alert]") |> render_click()
 
       for {field, value, error} <- [
-            {"more_than", "-4", "must be 1 or more"},
-            {"more_than", "0", "must be 1 or more"},
+            {"more_than", "-4", "must be 0 or more"},
             {"more_than", "abc", "must be a number"},
             {"more_than", "2.5", ~r/is invalid|must be a whole number/},
-            {"within", "-1", "must be 1 or more"},
+            {"within", "0", "must be 1 or more"},
             {"within", "1441", "must be 1440 or less"}
           ] do
         values =

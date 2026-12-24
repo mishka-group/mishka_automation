@@ -1009,8 +1009,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # Where the answer's toast leads: the run, the workflow's level for a level card, the log an
   # alert's card came from, the note a share request's card is about, or the budget or provider
   # whose cap a card asked to raise.
-  defp follow(%{purpose: :alert, decision: %{"link" => link}}) when is_binary(link),
-    do: [navigate: link, link_label: gettext("Open the log")]
+  defp follow(%{purpose: :alert, decision: %{"link" => link} = card}) when is_binary(link),
+    do: [navigate: link, link_label: alert_link(card)]
 
   defp follow(%{purpose: :share, decision: %{"link" => link}}) when is_binary(link),
     do: [navigate: link, link_label: gettext("Open the note")]
@@ -1028,6 +1028,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: [navigate: Routes.run_path(run_id), link_label: gettext("Follow the run")]
 
   defp follow(_card), do: []
+
+  # The card of one failed receipt opens that receipt (`MishkaAutomation.Alert.OnReceipts`).
+  defp alert_link(%{"failure" => failure}) when is_binary(failure),
+    do: gettext("Open the receipt")
+
+  defp alert_link(_card), do: gettext("Open the log")
 
   defp answer_kind(%{"answer" => kind}) when is_binary(kind), do: kind
   defp answer_kind(_form), do: "answered"
@@ -2012,7 +2018,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           navigate={@card.decision["link"]}
           data-testid="chosen-alert-log"
         >
-          {gettext("Open the log")}
+          {alert_link(@card.decision)}
         </Components.action_button>
         <Components.action_button
           :if={@card.purpose == :share and is_binary((@card.decision || %{})["link"])}

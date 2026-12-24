@@ -22,7 +22,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
   says so. "Ask to go up" is the page's too (`raise`): the window that asks a person who may
   raise it, when the rule holds, else what is missing in a toast. The evidence is measured from
-  its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`).
+  its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`). Under it, read after the tab opened,
+  how many of the changes its tools made the CMS verified (`MishkaAutomation.Receipts.counts/2`, one
+  query, #84), only for a workflow that left a receipt: it is there to read, and moves no level.
 
   The words of a level history entry (`entry_title/1`, `entry_note/2`, `entry_dot/1`) are
   `MishkaAutomationWeb.Trust.History`'s, shared with the builder's Level drawer
@@ -31,7 +33,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   ## Test ids
 
   `workflow-trust`, `trust-level`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
-  `trust-evidence`, `trust-checks`, `trust-check`, `trust-group-levels`, `workflow-trust-requests`
+  `trust-evidence`, `trust-checks`, `trust-check`, `trust-receipts`, `trust-group-levels`, `workflow-trust-requests`
   (the request table), `workflow-trust-matrix` (with `trust-cell` each, `data-current` on the
   workflow's level), `workflow-trust-budget` (`trust-change-budget`, `trust-budget-used`,
   `trust-budget-of`, `trust-budget-bar`, `trust-budget-uncounted`, and its lines
@@ -67,13 +69,31 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   end
 
   defp read_once(%{assigns: %{budget: _read}} = socket), do: socket
-  defp read_once(socket), do: read_budget(socket)
+  defp read_once(socket), do: socket |> read_budget() |> read_receipts()
+
+  defp read_receipts(%{assigns: %{workflow: workflow, context: %{actor: actor}}} = socket) do
+    MishkaGervaz.Messages.assign_async(socket, :receipts, fn ->
+      {:ok, %{receipts: MishkaAutomation.Receipts.counts(workflow, actor)}}
+    end)
+  end
 
   defp read_budget(%{assigns: %{workflow: workflow, context: %{actor: actor}}} = socket) do
     MishkaGervaz.Messages.assign_async(socket, :budget, fn ->
       with {:ok, month} <- SpendPage.workflow_month(workflow, actor),
            do: {:ok, %{budget: month}}
     end)
+  end
+
+  defp receipts_line(%{verified: 0, failed: 0, open: 0}), do: nil
+
+  defp receipts_line(%{verified: verified, failed: failed, open: open}) do
+    gettext(
+      ".input {$all :number}\n.match $all\none {{The CMS checked the change its tools made in the last 30 days: {$verified} verified, {$failed} failed, {$open} not fully verified.}}\n* {{The CMS checked {$all} changes its tools made in the last 30 days: {$verified} verified, {$failed} failed, {$open} not fully verified.}}",
+      all: verified + failed + open,
+      verified: verified,
+      failed: failed,
+      open: open
+    )
   end
 
   @impl true
@@ -194,6 +214,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               </li>
             </ul>
           </div>
+          <p
+            :if={line = @receipts.ok? && receipts_line(@receipts.result)}
+            class="m-0 mt-2.5 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]"
+            data-testid="trust-receipts"
+          >
+            {line}
+          </p>
           <div :if={@group_levels != []} class="mt-3.5" data-testid="trust-group-levels">
             <div class="text-[11px] font-bold text-[#6f6d68]">
               {gettext("Groups with their own level")}

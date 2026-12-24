@@ -1523,7 +1523,8 @@ defmodule MishkaAutomation.Hub.Call do
         actor: context.actor,
         site_id: site_id,
         subject_id: args["id"],
-        source: if(how[:tool_step] == true, do: :system, else: :agent)
+        source: if(how[:tool_step] == true, do: :system, else: :agent),
+        context: given
       ],
       fn receipt ->
         context = %{context | context: %{given | shared: Map.merge(given.shared, receipt)}}

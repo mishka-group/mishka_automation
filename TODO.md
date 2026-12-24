@@ -51,6 +51,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Runs list and one run
 
+- [ ] **A check on a live step** (One run: a verdict on the step that made a change): `cms.receipt` (`receipts/check.ex`) reads a receipt in an example's outcome, and says it can run on a `:step`, but nothing runs a check on a live step yet; One run shows the step's receipt itself. Issue: [#330](https://github.com/mishka-group/mishka_automation/issues/330)
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
 - [ ] **A model call cut by a stop leaves no usage row:** the provider may charge for what it read and wrote so far, and nothing here counts it. Issue: [#320](https://github.com/mishka-group/mishka_automation/issues/320). `spend/in_flight.ex` `release_run/2`
@@ -99,7 +100,9 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **What a machine does** is pale on its page until tasks and steps reach it: its tasks, the steps set to run on it, their two counts and the cost of a server runner, and "Restart the runner". Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
+- [ ] **What a machine does** is pale on its page until tasks and steps reach it: its tasks (they are real, and their lists are not drawn yet), the steps set to run on it, their two counts and the cost of a server runner, and "Restart the runner". Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
+- [ ] **A coding task has no page yet:** agents take tasks, log, ask and hand in, and the pages still show no task and make none. Issues: [#40](https://github.com/mishka-group/mishka_automation/issues/40), [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/`
+- [ ] **No work can pass:** `tasks.submit` answers `no_result` until a site has a place to run the checks. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/tasks/tool.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
 - [ ] **No task can be made:** the floor, the MCP command with its tools and "Working now" are pale, "New task" is disabled, and One task says that nothing is there. Issues: [#40](https://github.com/mishka-group/mishka_automation/issues/40), [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/`
 - [ ] **The workspace rules** are pale until the server runs the checks. The three settings of the plugin are kept and nothing reads them yet. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding.ex`

@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Events do
   | `step_confidence/0` | `"automation:step:confidence"` | `MishkaAutomation.Trust.Gate` |
   | `tool_risks/0` | `"automation:tool_risks"` | `MishkaAutomation.Tools` |
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
+  | `receipt_finished/0` | `"mishka_automation:receipt:finished"` | `MishkaAutomation.Receipts.Finished`: a saved receipt has its answer; a workflow may start on it, so its name begins as an extension's does, not as Automation's own plugin points |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
   | `event_write/0` | `"automation:event:write"` | `MishkaAutomation.Run.LogSources`: the sources an extension adds to the Control room's log for the kinds it writes |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
@@ -318,6 +319,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(Where an extension ships skills, `%{skills: [folder path | module | attributes]}`: `"automation:skills"`.)
   @spec skills() :: String.t()
   def skills, do: "automation:skills"
+
+  @doc ~s(A saved receipt has its answer, what a workflow may start on: `"mishka_automation:receipt:finished"`.)
+  @spec receipt_finished() :: String.t()
+  def receipt_finished, do: "mishka_automation:receipt:finished"
 
   @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
   @spec receipt_links() :: String.t()

@@ -22,6 +22,10 @@ defmodule MishkaAutomation.Alert do
   on the days of `quiet_days` (every day by default), until `quiet_until` (no end by default), in
   the site's time zone (`MishkaAutomation.Alert.Watch`). Its form's "Customize" opens it.
 
+  With the source `"receipt"` it counts saved agent receipts (`MishkaAutomation.Alert.OnReceipts`,
+  #84), by `operation`, `receipt_status` and `stage`, for people who may read them; its `level`
+  follows from the status, and it goes by no message.
+
   `people` are people of the alert's site; a master may also name masters
   (`MishkaAutomation.Resources.Validations.SitePeople`, `masters: :to_masters`), and the form
   offers no one else (`MishkaAutomationWeb.Pickers.people/2`). `deliver` names only targets
@@ -59,9 +63,9 @@ defmodule MishkaAutomation.Alert do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Alert.Watch
-
+  alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Resources.Changes.ReceiptRule
   alias MishkaAutomation.Resources.Validations.{DeliverTargets, SitePeople}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -78,6 +82,9 @@ defmodule MishkaAutomation.Alert do
     :source,
     :level,
     :contains,
+    :operation,
+    :receipt_status,
+    :stage,
     :more_than,
     :within,
     :people,
@@ -88,7 +95,7 @@ defmodule MishkaAutomation.Alert do
     :quiet_days,
     :quiet_until
   ]
-  @sources ~w(run step model tool check decision channel agent system)
+  @sources ~w(run step model tool check decision channel agent receipt system)
 
   postgres do
     table "mishka_automation_alerts"
@@ -152,7 +159,18 @@ defmodule MishkaAutomation.Alert do
 
       groups do
         group :rule do
-          fields [:site_id, :name, :source, :level, :contains, :more_than, :within]
+          fields [
+            :site_id,
+            :name,
+            :source,
+            :level,
+            :contains,
+            :operation,
+            :receipt_status,
+            :stage,
+            :more_than,
+            :within
+          ]
 
           ui do
             columns 2
@@ -217,6 +235,7 @@ defmodule MishkaAutomation.Alert do
           required true
           default "error"
           options &MishkaAutomation.Alert.level_options/0
+          visible &MishkaAutomation.Alert.of_lines?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Level") end
@@ -225,6 +244,7 @@ defmodule MishkaAutomation.Alert do
 
         field :contains, :text do
           max_length 120
+          visible &MishkaAutomation.Alert.of_lines?/1
 
           ui do
             span 2
@@ -240,14 +260,53 @@ defmodule MishkaAutomation.Alert do
           end
         end
 
+        field :operation, :select do
+          options &OnReceipts.operation_options/0
+          mode :search
+          page_size 20
+          visible &MishkaAutomation.Alert.of_receipts?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Operation") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "What the CMS checks after a tool changed something, whatever the tool answered."
+              )
+            end
+          end
+        end
+
+        field :receipt_status, :select do
+          default "failed"
+          options &OnReceipts.status_options/0
+          visible &MishkaAutomation.Alert.of_receipts?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Status") end
+          end
+        end
+
+        field :stage, :select do
+          options &OnReceipts.stage_options/0
+          visible &MishkaAutomation.Alert.of_receipts?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Stage that did not pass") end
+          end
+        end
+
         field :more_than, :number do
           required true
           default 3
-          min 1
+          min 0
           max 1000
 
           ui do
             label fn -> dgettext("mishka_gervaz", "More than") end
+            description fn -> dgettext("mishka_gervaz", "0 tells at the first one.") end
             suffix fn -> dgettext("mishka_gervaz", "events") end
           end
         end
@@ -409,9 +468,12 @@ defmodule MishkaAutomation.Alert do
 
     field :source, :string,
       derives:
-        "validate(optional=[enum=String[run::step::model::tool::check::decision::channel::agent::system]])"
+        "validate(optional=[enum=String[run::step::model::tool::check::decision::channel::agent::receipt::system]])"
 
     field :level, :string, derives: "validate(enum=String[warn::error])"
+
+    field :receipt_status, :string,
+      derives: "validate(optional=[enum=String[failed::partial::open]])"
   end
 
   actions do
@@ -447,6 +509,7 @@ defmodule MishkaAutomation.Alert do
 
       validate {SitePeople, masters: :to_masters}
       validate DeliverTargets
+      change ReceiptRule
       change relate_actor(:user, allow_nil?: true)
     end
 
@@ -462,6 +525,7 @@ defmodule MishkaAutomation.Alert do
       change TenantFromSite
       validate {SitePeople, masters: :to_masters}
       validate DeliverTargets
+      change ReceiptRule
       change relate_actor(:user, allow_nil?: true)
     end
 
@@ -550,7 +614,7 @@ defmodule MishkaAutomation.Alert do
 
     attribute :source, :string do
       public? true
-      constraints match: ~r/\A(run|step|model|tool|check|decision|channel|agent|system)\z/
+      constraints match: ~r/\A(run|step|model|tool|check|decision|channel|agent|receipt|system)\z/
       description "The source of the lines it watches; nil: any source."
     end
 
@@ -568,12 +632,33 @@ defmodule MishkaAutomation.Alert do
       description "Words the message holds; nil: any message."
     end
 
+    attribute :operation, :string do
+      public? true
+      constraints max_length: 200, trim?: true
+      description "Of an alert on receipts: the one operation it watches; nil: any."
+    end
+
+    attribute :receipt_status, :string do
+      public? true
+      constraints match: ~r/\A(failed|partial|open)\z/
+
+      description "Of an alert on receipts: `failed`, `partial` (failed or partly verified) or `open` (anything not verified)."
+    end
+
+    attribute :stage, :string do
+      public? true
+      constraints max_length: 40, match: ~r/\A[a-z_]+\z/
+
+      description "Of an alert on receipts: the kind of stage that did not pass, such as `db_read_back`; nil: any."
+    end
+
     attribute :more_than, :integer do
       public? true
       allow_nil? false
       default 3
-      constraints min: 1, max: 1000
-      description "Its line: more than this many matching lines tell its people."
+      constraints min: 0, max: 1000
+
+      description "Its line: more than this many matching lines tell its people; 0, the first one."
     end
 
     attribute :within, :integer do
@@ -698,6 +783,15 @@ defmodule MishkaAutomation.Alert do
     [{dgettext("mishka_gervaz", "Any source"), ""}] ++
       Enum.map(@sources, &{Watch.source_label(&1), &1})
   end
+
+  @doc "Whether the form's alert counts receipts, for the fields only such an alert has."
+  @spec of_receipts?(map()) :: boolean()
+  def of_receipts?(state),
+    do: MishkaAutomationWeb.FormState.value(state, :source, "") == OnReceipts.source()
+
+  @doc "Whether the form's alert counts lines of the log: its level and its words."
+  @spec of_lines?(map()) :: boolean()
+  def of_lines?(state), do: not of_receipts?(state)
 
   @doc """
   Where an alert may go, for its form: the bell, a decision card and the targets installed

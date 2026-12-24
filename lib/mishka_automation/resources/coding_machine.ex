@@ -50,7 +50,8 @@ defmodule MishkaAutomation.CodingMachine do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Coding.Machines.{Client, Fits, PairAgent, PutCode}
+  alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.Machines.{Client, Fits, PairAgent, PutCode, Release}
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaAutomation.Resources.Validations.SitePeople
@@ -248,6 +249,7 @@ defmodule MishkaAutomation.CodingMachine do
       change set_attribute(:unpaired_at, &DateTime.utc_now/0)
       change set_attribute(:unpaired_why, arg(:why))
       change {Client, to: :hold}
+      change Release
     end
 
     update :undo_unpair do
@@ -269,6 +271,7 @@ defmodule MishkaAutomation.CodingMachine do
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
+      change Release
       change {Client, to: :revoke}
       change set_attribute(:key_hash, nil)
       change set_attribute(:hub_client_id, nil)
@@ -561,21 +564,11 @@ defmodule MishkaAutomation.CodingMachine do
   `load` is loaded with it.
   """
   @spec of(String.t(), map(), list()) :: {:ok, t()} | {:error, term()}
-  def of(id, reader, load \\ [])
-
-  def of(id, %{site_id: nil} = reader, load),
-    do: Ash.get(__MODULE__, id, action: :master_get, actor: reader, load: load)
-
-  def of(id, %{site_id: site_id} = reader, load),
-    do: Ash.get(__MODULE__, id, actor: reader, tenant: site_id, load: load)
+  def of(id, reader, load \\ []), do: Coding.one(__MODULE__, id, reader, load)
 
   @doc "Runs the update `action` on `machine` as `actor`, on the machine's own site."
   @spec change(t(), atom(), map(), map()) :: {:ok, t()} | {:error, term()}
-  def change(machine, action, params, actor) do
-    machine
-    |> Ash.Changeset.for_update(action, params, actor: actor, tenant: machine.site_id)
-    |> Ash.update()
-  end
+  defdelegate change(machine, action, params, actor), to: Coding
 
   @doc "The permission names that make and change machines, on both surfaces."
   @spec writers() :: [String.t()]

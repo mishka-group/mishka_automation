@@ -29,7 +29,9 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   The line it keeps carries the rule in its metadata (`line.__metadata__.rule`). After the commit
   it forgets the scope's rules in memory (`MishkaAutomation.Hub.Rules.Kept.forget/1`), tells the
   rows' table (`Ash.Notifier.PubSub` notifications of `MishkaAutomation.HubRule`), the site's open pages
-  (`{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`) and the activity log.
+  (`{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`) and the activity log. A
+  rule taken away or changed also lets go the workflows that waited for a tool it held
+  (`MishkaAutomation.WaitReason.changed/0`).
 
   ## Telemetry
 
@@ -51,7 +53,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   alias MishkaAutomation.Hub.{Catalog, Rule, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Rules.Kept
-  alias MishkaAutomation.{HubClient, HubMcp, HubRule}
+  alias MishkaAutomation.{HubClient, HubMcp, HubRule, WaitReason}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @changed [:mishka_cms, :automation_hub, :rule, :changed]
@@ -518,6 +520,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
       })
     end
 
+    :ok = let_go(line.kind)
     Rules.told(site_id, place.source)
 
     UnionSource.changed(site_id)
@@ -529,6 +532,11 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   end
 
   defp committed(_changeset, error, _place, _actor, _rule), do: error
+
+  # A rule taken away or changed may give back a tool a workflow waits for; one added or put back
+  # only holds more.
+  defp let_go(kind) when kind in [:rule_removed, :rule_changed], do: WaitReason.changed()
+  defp let_go(_kind), do: :ok
 
   defp scope(:master), do: :all_sites
   defp scope(source), do: source

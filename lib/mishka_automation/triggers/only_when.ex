@@ -4,11 +4,12 @@
 
 defmodule MishkaAutomation.Triggers.OnlyWhen do
   @moduledoc """
-  The "Only when" of a CMS event trigger (#56): one condition on the data of the event, written as
+  The "Only when" of a CMS event trigger (#56): a condition on the data of the event, written as
   a person says it, `language is "en"` or `status is not "draft"`, with a dotted path for a value
-  inside another (`author.role is "editor"`). Empty means always.
+  inside another (`author.role is "editor"`). Several joined with `and` hold together:
+  `status is not "verified" and source is "agent"`. Empty means always.
 
-  It is read into one rule of the condition step (`MishkaAutomation.StepType.Condition`) and
+  It is read into rules of the condition step (`MishkaAutomation.StepType.Condition`) and
   checked by it, so the comparison is the one the builder's "Choose a path" makes, and nothing is
   ever evaluated as code.
   """
@@ -17,35 +18,50 @@ defmodule MishkaAutomation.Triggers.OnlyWhen do
 
   @rule ~r/^([a-z0-9_]+(?:\.[a-z0-9_]+)*)\s+is(\s+not)?\s+"([^"]*)"$/
 
-  @typedoc "A condition read from its text, or `nil` for always."
-  @type rule :: %{path: String.t(), op: String.t(), value: String.t()} | nil
+  # An "and" between two conditions, never one inside a quoted value.
+  @joined ~r/(?<=")\s+and\s+(?=[a-z0-9_.]+\s+is\s)/
 
-  @doc "Reads the condition's text: `{:ok, nil}` for an empty one, `:error` for one it cannot read."
-  @spec parse(String.t() | nil) :: {:ok, rule()} | :error
-  def parse(nil), do: {:ok, nil}
+  @typedoc "One condition read from its text."
+  @type rule :: %{path: String.t(), op: String.t(), value: String.t()}
+
+  @doc """
+  Reads the text into its conditions, `[]` for an empty one (always), `:error` for one it cannot
+  read.
+
+      iex> MishkaAutomation.Triggers.OnlyWhen.parse(~s(language is "en" and status is not "draft"))
+      {:ok, [%{path: "language", op: "eq", value: "en"}, %{path: "status", op: "neq", value: "draft"}]}
+      iex> MishkaAutomation.Triggers.OnlyWhen.parse(~s(name is "salt and pepper"))
+      {:ok, [%{path: "name", op: "eq", value: "salt and pepper"}]}
+      iex> MishkaAutomation.Triggers.OnlyWhen.parse("language = en")
+      :error
+  """
+  @spec parse(String.t() | nil) :: {:ok, [rule()]} | :error
+  def parse(nil), do: {:ok, []}
 
   def parse(text) when is_binary(text) do
     case String.trim(text) do
-      "" -> {:ok, nil}
-      line -> line |> then(&Regex.run(@rule, &1)) |> rule()
+      "" -> {:ok, []}
+      line -> @joined |> Regex.split(line) |> Enum.map(&rule(Regex.run(@rule, &1))) |> all()
     end
   end
 
   def parse(_text), do: :error
 
-  defp rule([_all, path, "", value]), do: {:ok, %{path: path, op: "eq", value: value}}
-  defp rule([_all, path, _not, value]), do: {:ok, %{path: path, op: "neq", value: value}}
+  defp rule([_all, path, "", value]), do: %{path: path, op: "eq", value: value}
+  defp rule([_all, path, _not, value]), do: %{path: path, op: "neq", value: value}
   defp rule(_no_match), do: :error
 
-  @doc "Whether the condition's text holds for `data`; an empty one always holds."
+  defp all(rules), do: if(:error in rules, do: :error, else: {:ok, rules})
+
+  @doc "Whether every condition of the text holds for `data`; an empty one always holds."
   @spec holds?(String.t() | nil, map()) :: boolean()
   def holds?(text, data) do
     case parse(text) do
-      {:ok, nil} ->
+      {:ok, []} ->
         true
 
-      {:ok, rule} ->
-        settings = %{match: "all", rules: [rule]}
+      {:ok, rules} ->
+        settings = %{match: "all", rules: rules}
 
         {:ok, %{output: %{"holds" => holds}}} =
           Condition.run(%{settings: settings, input: data}, %{})

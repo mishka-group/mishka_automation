@@ -359,7 +359,9 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
         " " <>
         plain(
           "default",
-          gettext_noop("tools/list names them too, unless it names only the fixed tools."),
+          gettext_noop(
+            "tools/list names them too, unless it names only the fixed tools. describe_tool says what one takes."
+          ),
           []
         )
 

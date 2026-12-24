@@ -48,4 +48,23 @@ defmodule MishkaAutomation.Coding do
     %{"box" => box, "rounds" => rounds, "wait" => wait} = PluginSettings.read(@plugin, site_id)
     %{box: box, rounds: rounds, wait: wait}
   end
+
+  @doc """
+  The machine or task `id` as `reader` may read it: any site's for a master, else one of their own
+  site. `load` is loaded with it.
+  """
+  @spec one(module(), String.t(), map(), list()) :: {:ok, struct()} | {:error, term()}
+  def one(resource, id, %{site_id: nil} = reader, load),
+    do: Ash.get(resource, id, action: :master_get, actor: reader, load: load)
+
+  def one(resource, id, %{site_id: site_id} = reader, load),
+    do: Ash.get(resource, id, actor: reader, tenant: site_id, load: load)
+
+  @doc "Runs the update `action` on `record`, a machine or a task, as `actor`, on the record's own site."
+  @spec change(struct(), atom(), map(), map()) :: {:ok, struct()} | {:error, term()}
+  def change(record, action, params, actor) do
+    record
+    |> Ash.Changeset.for_update(action, params, actor: actor, tenant: record.site_id)
+    |> Ash.update()
+  end
 end

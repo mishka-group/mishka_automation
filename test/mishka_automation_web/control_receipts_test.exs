@@ -332,4 +332,70 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     view = open(ctx.reader, @path <> "?receipt=#{hidden.receipt_id}")
     assert has_element?(view, "[data-testid=control-receipt-gone]")
   end
+
+  describe "an alert on receipts" do
+    @form "#control-alert-form-1-form"
+
+    defp field?(view, name), do: has_element?(view, "#{@form} [name^='form[#{name}]']")
+
+    test "its form asks for the operation, the status and the stage, and keeps them", ctx do
+      seed!(ctx.site)
+      view = open(ctx.reader, @path)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+
+      assert field?(view, "level") and field?(view, "contains")
+      refute field?(view, "receipt_status") or field?(view, "stage")
+
+      view |> form(@form) |> render_change(%{"form" => %{"source" => "receipt"}})
+      refute field?(view, "level") or field?(view, "contains")
+      assert field?(view, "receipt_status") and field?(view, "stage")
+
+      view
+      |> form(@form)
+      |> render_submit(%{
+        "form" => %{
+          "name" => "Broken changes",
+          "source" => "receipt",
+          "receipt_status" => "partial",
+          "stage" => "db_read_back",
+          "more_than" => "0",
+          "within" => "5"
+        }
+      })
+
+      assert [alert] = Ash.read!(MishkaAutomation.Alert, actor: ctx.reader, tenant: ctx.site.id)
+      assert {alert.source, alert.level, alert.operation} == {"receipt", "warn", nil}
+      assert {alert.receipt_status, alert.stage} == {"partial", "db_read_back"}
+    end
+
+    test "its chip counts the receipts it watches, and its drawer shows them", ctx do
+      [_one, _two, _partial, failed, _five] = seed!(ctx.site)
+
+      alert =
+        MishkaAutomation.create_alert!(
+          %{name: "Broken refunds", source: "receipt", operation: "shop:order:refund"}
+          |> Map.merge(%{more_than: 0, within: 5, people: [ctx.reader.id]}),
+          actor: ctx.reader,
+          tenant: ctx.site.id
+        )
+
+      view = open(ctx.reader, @path)
+      chip = "[data-testid=control-alert-chip][data-id='#{alert.id}']"
+      assert unmarked(text(view, chip <> " [data-role=count]")) == "1 now"
+      assert has_element?(view, chip <> "[data-hot=true]")
+
+      view |> element(chip) |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-testid=control-alert-drawer-body]",
+               words("shop:order:refund")
+             )
+
+      view |> element("[data-testid=control-alert-show]") |> render_click()
+      assert_patch(view)
+      render_async(view)
+      assert receipts(view) == [failed.receipt_id]
+    end
+  end
 end

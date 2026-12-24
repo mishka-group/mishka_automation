@@ -359,7 +359,7 @@ One piece of coding work in one repository, on a branch of its own.
 _Avoid_: job (that is a queue's), run (that is a workflow's), decision
 
 **Claim** (a task):
-To take a ready task, so nobody else does.
+To take a ready task, so nobody else does. It ends after thirty minutes with no call.
 
 **Bot**:
 A worker of a site with one narrow job, its own account, tools, level and caps, and an owner who answers for
@@ -749,6 +749,8 @@ _Avoid_: irreversible tool, one-way change
 What the CMS itself verified of one change an operation made, stage by stage (the action committed,
 the row read back, the broadcast sent), saved from the core (`MishkaAutomation.Receipt`). It is
 beside the answer of the tool and may disagree with it: a step is green and its receipt failed.
+A failed one can tell a person (an alert on receipts), start a workflow (the event
+`mishka_automation:receipt:finished`) and fail an example (the check `cms.receipt`).
 _Avoid_: proof, confirmation, audit log
 
 **Usage row**:

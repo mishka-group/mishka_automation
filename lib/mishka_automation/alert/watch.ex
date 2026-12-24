@@ -28,6 +28,9 @@ defmodule MishkaAutomation.Alert.Watch do
   `tell/3` sends its message, with a link to the Control room's log kept to the alert's rule
   (`log_params/1`), to each of its targets (`MishkaAutomation.Alert.Deliver`): its people's bell,
   a decision card for them, or a target a plugin adds.
+
+  An alert whose source is "Receipts" counts saved agent receipts in place of lines and says what
+  they say: `MishkaAutomation.Alert.OnReceipts`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -36,17 +39,20 @@ defmodule MishkaAutomation.Alert.Watch do
 
   require Ash.Query
 
+  alias MishkaAutomation.Alert.OnReceipts
   alias MishkaAutomation.Run.Log
 
   @quiet_from ~T[22:00:00]
   @quiet_to ~T[07:00:00]
   @days ~w(mon tue wed thu fri sat sun)
 
-  @doc "How many lines of the alert's site match its rule within its window up to `now`."
+  @doc "How many lines (or receipts) of the alert's site match its rule within its window up to `now`."
   @spec count(map(), DateTime.t()) :: non_neg_integer()
   def count(alert, now \\ DateTime.utc_now()) do
-    alert
-    |> matching(now)
+    case OnReceipts.on?(alert) do
+      true -> OnReceipts.matching(alert, now)
+      false -> matching(alert, now)
+    end
     |> Ash.Query.set_tenant(alert.site_id)
     |> Ash.count(authorize?: false)
     |> case do
@@ -241,6 +247,8 @@ defmodule MishkaAutomation.Alert.Watch do
   in quiet hours.
   """
   @spec tell(map(), :tell | :morning, non_neg_integer()) :: :ok
+  def tell(%{source: "receipt"} = alert, kind, count), do: OnReceipts.tell(alert, kind, count)
+
   def tell(alert, kind, count) do
     MishkaAutomation.Alert.Deliver.deliver(alert, %{
       title: plain("default", gettext_noop("Alert: {$name}"), name: alert.name),
@@ -288,6 +296,8 @@ defmodule MishkaAutomation.Alert.Watch do
 
   @doc "The Control room's address params that keep the log to the alert's rule."
   @spec log_params(map()) :: map()
+  def log_params(%{source: "receipt"} = alert), do: OnReceipts.log_params(alert)
+
   def log_params(alert) do
     window = if alert.within > 60, do: "day", else: "hour"
 
@@ -307,6 +317,7 @@ defmodule MishkaAutomation.Alert.Watch do
       "decision" => gettext("Decisions"),
       "channel" => gettext("Channels"),
       "agent" => gettext("Coding agents"),
+      "receipt" => gettext("Receipts"),
       "system" => gettext("System")
     }
 

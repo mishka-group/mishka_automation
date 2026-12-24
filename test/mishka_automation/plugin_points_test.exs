@@ -193,6 +193,8 @@ defmodule MishkaAutomation.PluginPointsTest do
     step_on_error:
       {"test/mishka_automation/engine/step_hooks_test.exs",
        ~s(plug_in("automation:step:on_error", )},
+    receipt_finished:
+      {"test/scenarios/receipt_reaches_person_test.exs", "plug_in(Events.receipt_finished(), "},
     receipt_links:
       {"test/mishka_automation/receipts/links_test.exs", "plug_in(Events.receipt_links(), "},
     event_write:
@@ -296,7 +298,7 @@ defmodule MishkaAutomation.PluginPointsTest do
   defp events do
     for {name, 0} <- Events.__info__(:functions),
         event = apply(Events, name, []),
-        String.starts_with?(event, ["automation:", "knowledge:"]),
+        String.starts_with?(event, ["automation:", "knowledge:", "mishka_automation:"]),
         do: {name, event}
   end
 

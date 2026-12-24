@@ -166,6 +166,21 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
     assert_receive {:hub_rules, ^site_id, :mcp}
   end
 
+  test "a rule taken away lets go what waited for its tool; one added or put back asks for no pass",
+       ctx do
+    passes = fn ->
+      Oban.Job
+      |> MishkaAutomation.Repo.all()
+      |> Enum.count(&(&1.worker == inspect(MishkaAutomation.Engine.Workers.ReleaseNeeding)))
+    end
+
+    {:ok, [rule]} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: @create, cap: :never}])
+    assert passes.() == 0
+
+    :ok = Row.remove(ctx.admin, {:mcp, ctx.mcp.id}, rule.id, "Agents may create again")
+    assert passes.() == 1
+  end
+
   test "an MCP's and a key's rule lines name where the rule is, kept with no query more", ctx do
     key = key!(ctx)
     {:ok, [_rule]} = Row.add(ctx.admin, {:key, key.id}, [%{tool: "*", cap: :read_only}])

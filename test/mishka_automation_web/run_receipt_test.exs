@@ -120,6 +120,28 @@ defmodule MishkaAutomationWeb.RunReceiptTest do
     assert view |> element("[data-testid=run-lane]") |> render() |> unmarked() =~ "receipt failed"
   end
 
+  test "the Trust tab says how many of a workflow's changes the CMS verified, to who may read them",
+       ctx do
+    run = run!(ctx, tool_step("/old"))
+    saved!(ctx.ref)
+    path = "/admin/dashboard/automation/workflows/#{run.workflow_id}?tab=trust"
+    line = "[data-testid=trust-receipts]"
+
+    for conn <- [log_in(build_conn_for_host(), ctx.admin), ctx.conn] do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+
+      assert view |> element(line) |> render() |> unmarked() =~
+               "checked the change its tools made in the last 30 days: 1 verified, 0 failed"
+    end
+
+    {:ok, view, _html} =
+      live(conn_of(["admin:dashboard:automation:*"], site_id: ctx.site.id), path)
+
+    render_async(view)
+    refute has_element?(view, line)
+  end
+
   test "a person who may read the run and not its receipt sees no line", ctx do
     run = run!(ctx, tool_step("/old"))
     saved!(ctx.ref)
