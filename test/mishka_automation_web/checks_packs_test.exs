@@ -182,8 +182,14 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       assert has_element?(view, "[data-testid=checks-packs-all-sites]")
       refute has_element?(view, "[data-testid=checks-pack]")
 
-      press(view, "checks-head-automation.checks.new_pack")
-      refute has_element?(view, "[data-testid=checks-new-pack-save]")
+      for key <- ["new_pack", "new_check"],
+          do:
+            assert(
+              has_element?(view, "[data-testid='checks-head-automation.checks.#{key}'][disabled]")
+            )
+
+      render_click(view, "head", %{"key" => "automation.checks.new_pack"})
+      refute view |> settled() |> has_element?("[data-testid=checks-new-pack-save]")
     end
 
     test "who only reads the page changes no pack", ctx do

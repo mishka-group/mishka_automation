@@ -57,13 +57,17 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         label: gettext_noop("New check"),
         order: 10,
         icon: "plus",
-        tone: :secondary
+        tone: :secondary,
+        area: "one_site",
+        shown?: {Packs, :may_make?}
       },
       %{
         key: "automation.checks.new_pack",
         label: gettext_noop("New pack"),
         order: 20,
-        icon: "plus"
+        icon: "plus",
+        area: "one_site",
+        shown?: {Packs, :may_make?}
       }
     ]
 

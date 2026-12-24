@@ -44,6 +44,11 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   @spec topics(String.t()) :: [String.t()]
   def topics(site_id), do: ["automation:check_pack:#{site_id}:changed"]
 
+  @doc "Whether the reader of `context` may make a pack, so its head buttons are drawn."
+  @spec may_make?(map()) :: boolean()
+  def may_make?(%{actor: actor, site_id: site_id}),
+    do: Scope.may?(CheckPack, :make, actor, site_id)
+
   @impl true
   def mount(socket) do
     {:ok,
@@ -67,7 +72,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     new_socket =
       socket
       |> assign(id: assigns.id, context: context, profile: profile(context.params["profile"]))
-      |> assign(may?: Scope.may?(CheckPack, :make, context.actor, context.site_id))
+      |> assign(may?: may_make?(context))
       |> first()
 
     {:ok, new_socket}

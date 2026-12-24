@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   that reads by itself, and a plugin on `"checks:sections"`
   (`MishkaAutomation.Events.checks_sections/0`) is handed `%{page:, context:, sections:}` and hides
   or reorders them. What a section is given, hears and asks is in
-  `MishkaAutomationWeb.Checks.Section`. The head's buttons are the page's `:header_action` parts.
+  `MishkaAutomationWeb.Checks.Section`. The head's buttons are the page's `:header_action` parts; one
+  whose `area` is `"one_site"` is pale on All sites and says why.
 
   A site admin sees their site, a master the picked one, or every site on All sites, where a section
   that is one site's says so. The page opens with its own permission or the workflows';
@@ -23,8 +24,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
 
   ## Test ids
 
-  `automation-checks-page`, `checks-evals` (`MishkaAutomationWeb.Evals.Pill`), each `checks-section-<key>` and `checks-head-<key>`; the sections' own in
-  their modules.
+  `automation-checks-page`, `checks-evals` (`MishkaAutomationWeb.Evals.Pill`), `checks-eval-set`
+  (`MishkaAutomationWeb.Checks.EvalSet`), each `checks-section-<key>` and `checks-head-<key>`; the
+  sections' own in their modules.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -38,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
 
   alias MishkaAutomation.{Events, Topics}
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.Checks.{EvalSet, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.Pill
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -48,6 +50,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
 
   @page Events.checks_page()
   @areas ~w(top proof learning)
+  @eval_set "checks-eval-set"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -100,7 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
           topic <- component.topics(site_id),
           do: topic
 
-    Topics.checks(site_id) ++ own
+    Topics.checks(site_id) ++ EvalSet.topics(site_id) ++ own
   end
 
   @impl true
@@ -164,12 +167,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
         only in [nil, id],
         do: send_update(component, id: id, heard: message)
 
+    if only in [nil, @eval_set], do: send_update(EvalSet, id: @eval_set, heard: message)
     socket
   end
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :placed, Enum.group_by(assigns.sections, &area/1))
+    assigns =
+      assign(assigns, placed: Enum.group_by(assigns.sections, &area/1), eval_set: @eval_set)
 
     ~H"""
     <div
@@ -199,19 +204,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
         </:sub>
         <:actions>
           <.live_component module={Pill} id="checks-evals" user={@current_user} view={:parts} />
-          <Components.action_button
-            :for={part <- @head}
-            variant={(Map.get(part, :tone) == :secondary && :secondary) || :primary}
-            icon={part.icon}
-            icon_size={13}
-            icon_stroke="2.2"
-            phx-click="head"
-            phx-value-key={part.key}
-            class={["max-[640px]:h-11", Map.get(part, :tone) == :secondary && "h-10!"]}
-            data-testid={"checks-head-" <> part.key}
-          >
-            {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
-          </Components.action_button>
+          <.live_component module={EvalSet} id={@eval_set} context={@context} />
+          <span :for={part <- @head} title={cannot(part, @context)}>
+            <Components.action_button
+              variant={(Map.get(part, :tone) == :secondary && :secondary) || :primary}
+              icon={part.icon}
+              icon_size={13}
+              icon_stroke="2.2"
+              phx-click="head"
+              phx-value-key={part.key}
+              disabled={cannot(part, @context) != nil}
+              class={["max-[640px]:h-11", Map.get(part, :tone) == :secondary && "h-10!"]}
+              data-testid={"checks-head-" <> part.key}
+            >
+              {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+            </Components.action_button>
+          </span>
         </:actions>
       </Components.page_head>
 
@@ -233,6 +241,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     </div>
     """
   end
+
+  defp cannot(%{area: "one_site"}, %{site_id: nil}),
+    do: gettext("Packs are one site's. Pick a site at the top first.")
+
+  defp cannot(_part, _context), do: nil
 
   defp area(%{area: area}) when area in @areas, do: area
   defp area(_part), do: "other"
