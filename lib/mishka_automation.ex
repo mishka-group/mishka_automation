@@ -467,6 +467,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.RefusedStreak
     resource MishkaAutomation.StartCount
+    resource MishkaAutomation.AnswerChange
     resource MishkaAutomation.GatheredEvent
     resource MishkaAutomation.GatheredItem
 

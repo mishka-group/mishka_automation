@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   alias Ash.Changeset
   alias MishkaAutomation.Connection.Missing
+  alias MishkaAutomation.Engine.ChangedAnswers
   alias MishkaAutomation.Evals.{Provide, Publish}
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
@@ -383,6 +384,10 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     cached(mode, version)
 
     changeset
+    |> Changeset.after_action(fn _changeset, workflow ->
+      :ok = ChangedAnswers.published(workflow.id, workflow.site_id)
+      {:ok, workflow}
+    end)
     |> tell(version)
     |> Draft.put(Workflow.Draft.of(definition))
     |> Changeset.force_change_attributes(%{

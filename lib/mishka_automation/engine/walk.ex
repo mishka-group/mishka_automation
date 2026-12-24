@@ -507,7 +507,7 @@ defmodule MishkaAutomation.Engine.Walk do
        do: way
 
   defp unless_needs(way, state, step, _answer) do
-    case step |> Needs.of_step() |> Needs.missing(state.run.site_id) do
+    case step |> Needs.of_step(state.run.workflow_id) |> Needs.missing(state.run.site_id) do
       missing when missing == %{} -> way
       missing -> {:needs, missing}
     end
@@ -1297,6 +1297,7 @@ defmodule MishkaAutomation.Engine.Walk do
   # What the step's "done" line says in place of "done" when its checks kept it.
   defp kept_by_checks({:again, %{"round" => round}}), do: {:held, round - 1}
   defp kept_by_checks({:ask, _card}), do: {:held, nil}
+  defp kept_by_checks(:wait), do: {:held, nil}
   defp kept_by_checks(:go), do: nil
 
   # The step's checks said what comes next (`MishkaAutomation.Engine.StepChecks`): it goes on, does
@@ -1312,6 +1313,9 @@ defmodule MishkaAutomation.Engine.Walk do
     asked? = get_in(state.data, ["cleared", id]) == piece.visit
     state |> covers_next(step, asked?) |> move(id, back)
   end
+
+  # Somebody is asked about the same already: the run waits at its step for the answer.
+  defp after_checks(:wait, state, piece, _step_run, _done), do: move(state, piece.step["id"])
 
   defp after_checks({:ask, asked}, state, piece, step_run, %{outcome: outcome}) do
     review = %{
@@ -1458,12 +1462,17 @@ defmodule MishkaAutomation.Engine.Walk do
   defp found_over(_state, %{"on" => "checks"}, %{"answer" => "changes"}), do: :ok
 
   defp found_over(%{current: id} = state, %{"on" => "checks"}, %{"answer" => "approved"}),
-    do: Findings.answered(state, id, :let_through)
+    do: checks_answered(state, id, :let_through)
 
   defp found_over(%{current: id} = state, %{"on" => "checks"}, _answer),
-    do: Findings.answered(state, id, :stopped)
+    do: checks_answered(state, id, :stopped)
 
   defp found_over(_state, _review, _answer), do: :ok
+
+  defp checks_answered(state, id, how) do
+    :ok = Findings.answered(state, id, how)
+    StepChecks.answered(state, state.steps[id], how)
+  end
 
   defp not_let_on(step, %{"note" => note}) when is_binary(note) and note != "",
     do:

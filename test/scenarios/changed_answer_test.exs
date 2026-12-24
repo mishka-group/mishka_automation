@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Scenarios.ChangedAnswerTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Evals.AnswerShape
   alias MishkaAutomation.{StepRun, Wait, Workflow}
   alias MishkaAutomationWeb.Routes
 
@@ -47,7 +48,7 @@ defmodule MishkaAutomation.Scenarios.ChangedAnswerTest do
     end)
   end
 
-  defp workflow!(ctx) do
+  defp workflow!(ctx, checks \\ []) do
     step = fn id, type, name, settings ->
       %{"id" => id, "group" => "main", "type" => type, "name" => name, "settings" => settings}
     end
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.Scenarios.ChangedAnswerTest do
       "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Prices"}],
       "steps" => [
-        step.("list", "http", "Price list", %{"url" => @url}),
+        "list" |> step.("http", "Price list", %{"url" => @url}) |> Map.put("checks", checks),
         step.("write", "flow.log", "Write the prices", %{"message" => "Prices are in."})
       ],
       "pipes" => []
@@ -150,6 +151,38 @@ defmodule MishkaAutomation.Scenarios.ChangedAnswerTest do
     assert %{state: :succeeded} = run!(ctx, both)
     answers(@before)
     assert %{state: :succeeded} = run!(ctx, both)
+  end
+
+  test "while its card is open the next start waits, and the pages of both say for what", ctx do
+    shape = AnswerShape.remember(nil, @before, ~D[2026-12-24])
+    check = %{"check" => "rule.answer_shape", "options" => %{"shape" => shape}}
+    live = workflow!(ctx, [Map.put(check, "when_fails", "hold")])
+    answers(@after_it)
+    held = run!(ctx, live)
+    card = card!(ctx, held)
+    assert %{state: :held} = waits = run!(ctx, live)
+
+    for person <- [ctx.admin, ctx.master] do
+      conn = log_in(build_conn_for_host(), person)
+      {:ok, page, _html} = live(conn, Routes.workflow_path(live.id))
+      needs = page |> element("[data-testid=workflow-needs]") |> render() |> unmarked()
+      assert needs =~ "answers another way"
+      assert needs =~ "the service is asked every 15 minutes"
+      refute needs =~ "The live version runs without it"
+      assert has_element?(page, "[data-testid=workflow-needs] a[href*='#{held.id}']")
+
+      assert has_element?(
+               page,
+               "[data-testid=workflow-answer-card][href$='card=#{card.id}']"
+             )
+
+      {:ok, run_page, _html} = live(conn, Routes.run_path(waits.id))
+      assert run_page |> render() |> unmarked() =~ "answers another way"
+    end
+
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+    for run <- [held, waits], do: assert(wrote?(ctx, run))
   end
 
   test "an outage says nothing about the shape, and a step without a good answer asks nothing",

@@ -13,10 +13,10 @@ defmodule MishkaAutomation.Engine.Needs do
 
     * **A start.** `of_workflow/2` is what every way from a start surely reaches
       (`MishkaAutomation.Workflow.Ways`), kept with the version when it is published
-      (`of_version/1`, `MishkaAutomation.Version` `needs`), so a start reads it with its workflow's own row.
+      (`of_version/2`, `MishkaAutomation.Version` `needs`), so a start reads it with its workflow's own row.
       While one is missing the start waits in the queue of `MishkaAutomation.Triggers.Waiting`
       (`held_for: :needs`), with the version that was live when it came.
-    * **A step.** The engine asks before a step runs (`of_step/1`,
+    * **A step.** The engine asks before a step runs (`of_step/2`,
       `MishkaAutomation.Engine.Walk`): the run waits there (`MishkaAutomation.Wait`, `purpose: :needs`),
       its earlier steps done and kept.
 
@@ -71,12 +71,12 @@ defmodule MishkaAutomation.Engine.Needs do
 
   ## What needs what
 
-  @doc "What one step, built or as a run keeps it, cannot run without. No query."
-  @spec of_step(map()) :: [need()]
-  def of_step(step), do: of_step(step, reasons())
+  @doc "What one step of the workflow, built or as a run keeps it, cannot run without. No query."
+  @spec of_step(map(), String.t() | nil) :: [need()]
+  def of_step(step, workflow_id), do: of_step(step, workflow_id, reasons())
 
-  defp of_step(step, reasons) do
-    step = as_data(step)
+  defp of_step(step, workflow_id, reasons) do
+    step = step |> as_data() |> Map.put("workflow_id", workflow_id)
 
     for reason <- reasons, name <- asked(reason, :needs, [step], []), do: need(reason, name)
   end
@@ -84,8 +84,13 @@ defmodule MishkaAutomation.Engine.Needs do
   # As a run keeps it, so a reason reads one shape.
   defp as_data(%{"type" => _type} = step), do: step
 
-  defp as_data(%{type: type, settings: settings}),
-    do: %{"type" => type, "settings" => Shapes.to_data(settings || %{})}
+  defp as_data(%{id: id, type: type, settings: settings, checks: checks}),
+    do: %{
+      "id" => id,
+      "type" => type,
+      "settings" => Shapes.to_data(settings || %{}),
+      "checks" => Shapes.to_data(checks || [])
+    }
 
   defp need(reason, name), do: Plugins.key(reason) <> ":" <> name
 
@@ -93,13 +98,13 @@ defmodule MishkaAutomation.Engine.Needs do
   What the starts of a built definition cannot run without, as its version keeps it: the keys of the
   reasons that were asked, and the needs of each start that has some.
   """
-  @spec of_version(Definition.t()) :: map()
-  def of_version(%{steps: steps} = definition) do
+  @spec of_version(Definition.t(), String.t() | nil) :: map()
+  def of_version(%{steps: steps} = definition, workflow_id) do
     reasons = reasons()
 
     by_step =
       for step <- steps,
-          needs = of_step(step, reasons),
+          needs = of_step(step, workflow_id, reasons),
           needs != [],
           into: %{},
           do: {step.id, needs}
@@ -157,12 +162,12 @@ defmodule MishkaAutomation.Engine.Needs do
     version =
       Version
       |> Ash.Query.filter(id == ^id)
-      |> Ash.Query.select([:id, :site_id, :definition])
+      |> Ash.Query.select([:id, :site_id, :workflow_id, :definition])
       |> Ash.read_one!(tenant: site_id, authorize?: false)
 
     case Definition.builder(version.definition) do
       {:ok, definition} ->
-        needs = of_version(definition)
+        needs = of_version(definition, version.workflow_id)
 
         version
         |> Ash.Changeset.for_update(:keep_needs, %{needs: needs},

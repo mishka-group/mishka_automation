@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Evals.Check.AnswerShape do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.ChangedAnswers
   alias MishkaAutomation.Evals.{AnswerShape, Verdict}
   alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Shapes
@@ -29,17 +30,25 @@ defmodule MishkaAutomation.Evals.Check.AnswerShape do
   @told 20
 
   @impl true
-  def grade(%{data: data}, %{step: id, shape: shape}, _context) do
+  def grade(%{data: data}, %{step: id, shape: shape}, context) do
     shape = Shapes.to_data(shape)
 
     case {get_in(data, ["steps", id]), AnswerShape.any?(shape)} do
       {nil, _any?} -> Read.missing(data, "steps." <> id)
       {_step, false} -> Verdict.skipped(gettext("No good answer is remembered yet."))
-      {step, true} -> compared(shape, AnswerShape.answer(step["output"]))
+      {step, true} -> compared(shape, AnswerShape.answer(step["output"]), context)
     end
   end
 
-  defp compared(shape, answer) do
+  # A change is asked about once for the runs that wait for it (`ChangedAnswers`).
+  @impl true
+  def held(step, %{evidence: %{"mark" => mark}}, context),
+    do: ChangedAnswers.held(step, mark, context)
+
+  @impl true
+  def answered(step, how, context), do: ChangedAnswers.answered(step, how, context)
+
+  defp compared(shape, answer, context) do
     case AnswerShape.differences(shape, answer) do
       %{differences: [], new: []} ->
         Verdict.pass(gettext("It has every field of its good answers."))
@@ -53,12 +62,26 @@ defmodule MishkaAutomation.Evals.Check.AnswerShape do
         )
 
       %{differences: found} ->
+        changed(found, ChangedAnswers.mark(found), shape, context)
+    end
+  end
+
+  defp changed(found, mark, shape, context) do
+    case ChangedAnswers.let_through?(shape, mark, context) do
+      true ->
+        Verdict.pass(
+          gettext(
+            "The answer changed, and a person let this change through for the runs that waited."
+          )
+        )
+
+      false ->
         Verdict.fail(
           gettext(
-            ".input {$count :number}\n.match $count\none {{The answer changed at 1 field.}}\n* {{The answer changed at {$count} fields.}}",
+            ".input {$count :number}\n.match $count\none {{The answer changed at 1 field. A yes lets this change through for the runs of this workflow that wait already. Any other change asks again.}}\n* {{The answer changed at {$count} fields. A yes lets this change through for the runs of this workflow that wait already. Any other change asks again.}}",
             count: length(found)
           ),
-          evidence: %{problems: found |> Enum.take(@told) |> Enum.map(&problem/1)},
+          evidence: %{problems: found |> Enum.take(@told) |> Enum.map(&problem/1), mark: mark},
           measure: length(found)
         )
     end

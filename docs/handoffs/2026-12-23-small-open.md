@@ -31,6 +31,14 @@
   `:skip` stays the default, `:wait` holds its triggers' starts for the reason
   `WaitReason.Connection`. `Connection.Skips.needs/1` names the need from the workflow's row, for
   `Fire` and `StartRun`; `Skips.cleared/1` wakes them. ADR 0065. A new column.
+  Starts that waited their turn when it was refused get the reason at the next release
+  (`ReleaseHeld.refused_since/1`); a run by hand begins past them (`Fire.hold/2`, `held_by_hand`).
+  `starts_refused` says when a workflow reads as failing for it: not once a start waits.
+- **#345, a service that answers another way.** A step keeps the shape of its good answers
+  (`Evals.AnswerShape`, `Check.AnswerShape`, `Builder.AnswerShapePart`) and a changed answer holds the run
+  at that step. One card asks for the spell (`AnswerChange`, `Engine.ChangedAnswers`,
+  `WaitReason.Answer`, ADR 0070): the check says so by two optional callbacks of `Evals.Grader`, `held/3` and
+  `answered/3`, that `Engine.StepChecks` asks. `Needs.of_step/2` and `of_version/2` take the workflow.
 - **#352, a master's tools.** `Catalog.above_site?/1`: the hub offers no tool that names no site.
 - **A tool step's values.** `Tools.Arguments.wrong/3` checks names, needed inputs and written values
   against the tool's own schema, in `Workflow.Draft.definition/3`, so apply, the Audit, publish and
@@ -64,8 +72,4 @@ restart. The price list has no table; its job starts with the restart.
 
 - #9: the pages stay open while Automation is off, as #31 designs it (runs finish, cards wait). The
   issue's own test steps never asked for more.
-- **#345, second stage.** The first is in: a step keeps the shape of its good answers
-  (`Evals.AnswerShape`, `Check.AnswerShape`, `Builder.AnswerShapePart`) and an answer that changed holds
-  the run at that step. Left: one card for a spell of changed answers instead of one a run, later starts
-  that wait, and a try every 15 minutes. The idea is a `WaitReason`, so the fire stays as it is.
 - #37: what a bot spends (#58), and the level that drops after failed checks (#336, #41).

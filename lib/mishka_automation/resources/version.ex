@@ -153,7 +153,7 @@ defmodule MishkaAutomation.Version do
     end
 
     attribute :needs, :map do
-      description "What each of its starts surely needs, by the start's key, and the keys of the reasons that were asked (`MishkaAutomation.Engine.Needs.of_version/1`); nil until it was asked."
+      description "What each of its starts surely needs, by the start's key, and the keys of the reasons that were asked (`MishkaAutomation.Engine.Needs.of_version/2`); nil until it was asked."
     end
 
     create_timestamp :published_at, public?: true

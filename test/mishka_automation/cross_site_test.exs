@@ -113,6 +113,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   # Rows only the engine or the hub's door reads, on its own path: a person, a master too, reads none.
   @engine_read [
     MishkaAutomation.RefusedStreak,
+    MishkaAutomation.AnswerChange,
     MishkaAutomation.StartCount,
     MishkaAutomation.GatheredEvent,
     MishkaAutomation.HubClaim,
@@ -200,6 +201,15 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     workflow = published_workflow!(%{project_id: project.id, draft: @draft}, opts)
     run = start_run!(%{workflow_id: workflow.id}, opts)
+
+    Ash.create!(
+      MishkaAutomation.AnswerChange,
+      %{workflow_id: workflow.id, run_id: run.id, name: "prices", step: %{}, mark: "renamed"},
+      action: :began,
+      tenant: site.id,
+      context: @engine
+    )
+
     drain()
 
     [step_run | _step_runs] = step_runs(run, opts)
@@ -2169,6 +2179,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.MemoryStat, :write},
     {MishkaAutomation.MemoryAction, :record},
     {MishkaAutomation.RefusedStreak, :refused},
+    {MishkaAutomation.AnswerChange, :began},
     {MishkaAutomation.StartCount, :add},
     {MishkaAutomation.StartCount, :told},
     {MishkaAutomation.GatheredEvent, :hear},

@@ -125,7 +125,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   # Nothing the step may wait on: no need, no check, no look of a person.
   defp unheld?(step),
-    do: Needs.of_step(step) == [] and StepChecks.of(step) == [] and is_nil(Walk.review(step))
+    do: Needs.of_step(step, nil) == [] and StepChecks.of(step) == [] and is_nil(Walk.review(step))
 
   @doc "The chunks of a for-each's items, as `{key, start, item}` for `Engine.Branches`."
   @spec starts([term()], String.t()) :: [map()]

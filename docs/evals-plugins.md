@@ -99,6 +99,11 @@ A check may be added by a part of the step's own panel instead of by its row. Th
 (`Evals.AnswerShape`) in the check's `shape` option, so they are versioned and restored with the
 workflow. It keeps names and kinds, no values.
 
+Two optional callbacks let a check ask once for many runs (ADR 0070). `held(step, verdict, context)` is
+asked before the card opens: `:wait` says that somebody is asked about the same already, and the run waits
+at its step for what the step needs (`MishkaAutomation.WaitReason`). `answered(step, how, context)` hears
+that the card was let through or stopped.
+
 ### A pack of checks
 
 A pack is a name steps use a few checks by. A step keeps the pack and a profile, so a check you add to

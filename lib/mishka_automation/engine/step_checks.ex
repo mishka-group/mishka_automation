@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
     * `{:ask, asked}`: a person decides on `card`: the fix rounds are used, the step cannot fix it, the
       check asks a person, or it had no answer. They let it go on, stop the run, or have a step that
       can fix it try once more with their words (`back/2`), while the run may be sent back. A check with no result (it took too long, a site did not
-      answer) holds the step as a failed one does, and is told as "unknown".
+      answer) holds the step as a failed one does, and is told as "unknown";
+    * `:wait`: every check that holds the step says that a person is asked about the same already
+      (`held/3` of `MishkaAutomation.Evals.Grader`): the run waits at the step, with no card of its own.
 
   A line that names a pack is opened first (`MishkaAutomation.Evals.Packs.expand/2`, #337), and a pack
   that is switched off says so in the log. What the checks found is kept
@@ -40,7 +42,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
   ## Telemetry
 
   `[:mishka_cms, :automation_step_checks, :done]`: `passed`, `failed`, `unknown`, `skipped` and `ms`,
-  with `site_id`, `run_id`, `step_id`, `round` and `went` (`:go`, `:again` or `:ask`).
+  with `site_id`, `run_id`, `step_id`, `round` and `went` (`:go`, `:again`, `:wait` or `:ask`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -57,7 +59,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
   @models [:ai, :agent]
 
   @typedoc "What the engine does next, and the lines the step's log gets."
-  @type answer :: {:go | {:again, map()} | {:ask, map()}, state :: map(), log :: [map()]}
+  @type answer :: {:go | :wait | {:again, map()} | {:ask, map()}, state :: map(), log :: [map()]}
 
   @doc "The checks `step` (as a run reads it) has."
   @spec of(map()) :: [map()]
@@ -90,7 +92,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
       |> then(&Findings.note(state, step, &1, done))
 
     :ok = StepCheck.write(state, step_run, read, round, done.output)
-    went = went(read, state, step, round)
+    went = read |> went(state, step, round) |> asked_already(read, state, step)
     :ok = hold(went, read, state, step_run)
 
     told(read, state, step, %{
@@ -208,6 +210,43 @@ defmodule MishkaAutomation.Engine.StepChecks do
     end
   end
 
+  # A person is asked, unless every check that holds the step says that somebody is asked already.
+  defp asked_already(:ask, read, state, step) do
+    held =
+      for {check, verdict} <- read,
+          open?(check, verdict),
+          do: held(check, verdict, step, context(state))
+
+    if held != [] and Enum.all?(held, &(&1 == :wait)), do: :wait, else: :ask
+  end
+
+  defp asked_already(went, _read, _state, _step), do: went
+
+  defp held(%{"check" => key}, %{status: :fail} = verdict, step, context) do
+    with {:ok, grader} <- Plugins.fetch(:checks, key),
+         true <- function_exported?(grader, :held, 3) do
+      grader.held(step, verdict, context)
+    else
+      _says_nothing -> :ask
+    end
+  end
+
+  defp held(_check, _no_result, _step, _context), do: :ask
+
+  @doc "The card of the checks that held `step` was answered: each grader that asks to hear it does."
+  @spec answered(map(), map(), :let_through | :stopped) :: :ok
+  def answered(state, step, how) do
+    for %{"check" => key} <- of(step),
+        {:ok, grader} <- [Plugins.fetch(:checks, key)],
+        function_exported?(grader, :answered, 3),
+        do: :ok = grader.answered(step, how, context(state))
+
+    :ok
+  end
+
+  defp context(%{run: run}),
+    do: %{site_id: run.site_id, run_id: run.id, workflow_id: run.workflow_id}
+
   # It fails, or nobody knows: either one keeps the step, unless it is known or only written down.
   defp open?(%{"known" => true}, _verdict), do: false
   defp open?(%{"when_fails" => "note"}, _verdict), do: false
@@ -230,7 +269,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     end
   end
 
-  defp answer(:go, _read, _step, _done, _state, _round), do: :go
+  defp answer(went, _read, _step, _done, _state, _round) when went in [:go, :wait], do: went
 
   defp answer(:again, read, step, _done, _state, round),
     do: {:again, %{"name" => step["name"], "found" => found(read), "round" => round + 1}}

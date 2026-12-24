@@ -104,6 +104,18 @@ defmodule MishkaAutomation.Evals.Grader do
         "What each of the examples' options names, by the names a person knows (the titles of its notes), as `context.actor` may read them on `context.site_id`: read for all of them at once, one list each.",
       optional: true
 
+    callback :held, [step :: map(), verdict :: Verdict.t(), context :: map()], :ask | :wait,
+      doc: """
+      Its fail holds a live run at `step`, and a person is about to be asked. `:wait` when somebody is
+      asked about the same already: the run goes back to its step and waits there for what the step needs
+      (`MishkaAutomation.WaitReason`), so only answer it for a step that may run again.
+      """,
+      optional: true
+
+    callback :answered, [step :: map(), how :: :let_through | :stopped, context :: map()], :ok,
+      doc: "The card of a run its fail held was answered.",
+      optional: true
+
     callback :version, [options :: struct() | map()], String.t(),
       doc: "Which reading this is with these options; its `version` when not given.",
       optional: true

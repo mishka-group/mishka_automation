@@ -154,6 +154,13 @@ side takes or the trial every 15 minutes clears it. A 429, a 5xx or no answer ne
 nor clears it: it says nothing about the secret.
 _Avoid_: failure count, error streak
 
+**Changed answer**:
+The answer of an outside service that is not like the good ones a step remembered: a field is gone, of
+another kind or newly empty (`MishkaAutomation.AnswerChange`, ADR 0070). One card asks for all the runs of
+the workflow that need the answer, and they wait meanwhile. A yes lets that change through for those that
+waited, no other change and no later start.
+_Avoid_: schema drift, contract break
+
 **Deep stops**:
 How often today a CMS event tap refused a hop of a chain for its depth, kept on each event trigger
 that listens on that event (`deep_stops`, `MishkaAutomation.Triggers.DeepStops`): "Stopped 3 times
