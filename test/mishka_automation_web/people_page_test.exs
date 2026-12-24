@@ -50,10 +50,11 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     view
   end
 
-  # Opens People while a table both its reads need is gone. The page's read and the read of its
-  # list fail side by side, and a page that failed drops its list, which ends the list's read
-  # wherever it is: in the middle of a query that takes the test's one connection along. So each
-  # read waits at its failed query until the other is there too.
+  # Opens People while a table its three reads need is gone: the page's own and the two of its list.
+  # They fail side by side, and a page that failed drops its list, which ends the list's reads
+  # wherever they are: in the middle of a query that takes the test's one connection along. So each
+  # read waits at its failed query until the others are there too, and goes on once the one before
+  # it has ended: a read that is ended then is ended while it waits, never in a query.
   defp open_failing(conn) do
     test = self()
     handler = "people-failing-#{System.unique_integer([:positive])}"
@@ -62,13 +63,19 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     {:ok, view, _html} = live(conn, @path)
 
     readers =
-      for _read <- [:page, :list] do
+      for _read <- 1..3 do
         assert_receive {:query_failed, reader}
         reader
       end
 
     :telemetry.detach(handler)
-    Enum.each(readers, &send(&1, :go))
+
+    for reader <- readers do
+      ref = Process.monitor(reader)
+      send(reader, :go)
+      assert_receive {:DOWN, ^ref, :process, ^reader, _reason}
+    end
+
     render_async(view)
     render_async(view)
     view
