@@ -8,15 +8,20 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
   `MishkaAutomation.CodingTask`'s `:add`, or `:master_add` for a master, as the person on the page. The
   answer's `task` is the task that was made.
 
-  The work is an issue, a link or words. The site reads neither the issue nor the link yet: its
-  agent does, so the task says which one it is.
+  The work is an issue, a link or words about a repository. The site reads neither the issue nor the
+  link yet: its agent does, so the task says which one it is. Or it has no repository
+  (`from: :plain`): what is wanted, the values its agent works with and the fields of the answer,
+  which the site checks when the agent hands it in; files come back with it.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Coding.Tasks.TaskForm.Save
+  import MishkaAutomation.Coding.WorkRows, only: [answer_rows: 0, value_rows: 1]
+
+  alias MishkaAutomation.Coding.Tasks.TaskForm.{Save, Shaped}
+  alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
   alias MishkaAutomationWeb.Pickers
@@ -41,14 +46,17 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           fields [
             :site_id,
             :project_id,
+            :from,
             :repository,
             :connection_id,
-            :from,
             :issue,
             :link,
             :outside,
             :title,
-            :body
+            :body,
+            :wanted,
+            :input,
+            :fields
           ]
 
           ui do
@@ -65,7 +73,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         end
 
         group :rules do
-          fields [:level, :rounds, :budget]
+          fields [:level, :checks, :rounds, :budget]
 
           ui do
             columns 2
@@ -101,6 +109,19 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
+        notice :factory do
+          position {:after_group, :work}
+          type :info
+          show_when &Choices.repository?/1
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "Its agent does the whole task for now. The factory workflows, such as \"Issue to pull request\", are not built yet."
+            )
+          end
+        end
+
         notice :open do
           position {:after_group, :worker}
           type :info
@@ -117,6 +138,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         notice :checks do
           position {:after_group, :rules}
           type :info
+          show_when &Choices.repository?/1
 
           content fn ->
             dgettext(
@@ -166,6 +188,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         field :repository, :text do
           required true
           max_length 200
+          visible &Choices.repository?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Repository") end
@@ -188,6 +211,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           load_action :pick
           load &Choices.connections/2
           depends_on :project_id
+          visible &Choices.repository?/1
 
           ui do
             span 2
@@ -269,7 +293,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
         field :title, :text do
           max_length 90
-          visible &Choices.text?/1
+          visible &(Choices.text?(&1) or Choices.plain?(&1))
 
           ui do
             span 2
@@ -304,6 +328,67 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
               )
             end
           end
+        end
+
+        field :wanted, :textarea do
+          max_length 20_000
+          visible &Choices.plain?/1
+
+          ui do
+            span 2
+            rows 4
+            label fn -> dgettext("mishka_gervaz", "What you want back") end
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Sort the price list by country and write one sentence about each change."
+              )
+            end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Its agent hands in words, values and files.")
+            end
+          end
+        end
+
+        field :input, :nested do
+          visible &Choices.plain?/1
+          row_label fn _field, index -> dgettext("mishka_gervaz", "Value {$n}", n: index + 1) end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Values it works with") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add a value") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The agent gets each by its name.")
+            end
+          end
+
+          value_rows("tea;4.20")
+        end
+
+        field :fields, :nested do
+          visible &Choices.plain?/1
+          row_label fn _field, index -> dgettext("mishka_gervaz", "Field {$n}", n: index + 1) end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "The fields of its answer") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add a field") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "An answer that does not fit goes back to the agent. None: only its words and files."
+              )
+            end
+          end
+
+          answer_rows()
         end
 
         field :agent, :choice_cards do
@@ -344,6 +429,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         field :level, :choice_cards do
           default "1"
           options &Choices.levels/0
+          visible &Choices.repository?/1
 
           ui do
             span 2
@@ -353,6 +439,23 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
               dgettext(
                 "mishka_gervaz",
                 "Opening a pull request is an outside action. At level 1 and 2 a person says yes first."
+              )
+            end
+          end
+        end
+
+        field :checks, :multi_select do
+          options &Choices.checks/0
+          visible &Choices.repository?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Checks the server runs") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "At least one. All of them are ticked unless you take one away."
               )
             end
           end
@@ -390,6 +493,10 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         end
       end
 
+      hooks do
+        on_validate fn params, _state -> WorkRows.started(params) end
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -404,37 +511,68 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         :site_id,
         :project_id,
         :repository,
+        :connection_id,
         :from,
         :issue,
         :link,
         :outside,
         :title,
         :body,
+        :wanted,
+        :input,
+        :fields,
         :agent,
         :machine_id,
         :level,
+        :checks,
         :rounds,
         :budget
       ]
 
       validate present(:project_id)
 
+      validate present(:repository),
+        where: [attribute_does_not_equal(:from, :plain)],
+        message: gettext_noop("Name the repository, like owner/name.")
+
       validate match(:repository, ~r/\A[\w.-]+(\/[\w.-]+)*\z/),
+        where: [present(:repository)],
         message: gettext_noop("A repository, like owner/name.")
 
-      validate present(:issue), where: [attribute_equals(:from, :issue)]
+      validate present(:issue),
+        where: [attribute_equals(:from, :issue)],
+        message: gettext_noop("Write the number of the issue, like 219.")
 
       validate match(:issue, ~r/\A#?[1-9]\d{0,8}\z/),
         where: [attribute_equals(:from, :issue), present(:issue)],
         message: gettext_noop("An issue number, like 219.")
 
-      validate present(:link), where: [attribute_equals(:from, :link)]
+      validate present(:link),
+        where: [attribute_equals(:from, :link)],
+        message: gettext_noop("Paste the link to the work.")
 
       validate match(:link, ~r/\Ahttps:\/\/\S+\z/),
         where: [attribute_equals(:from, :link), present(:link)],
-        message: gettext_noop("A link that starts with https://")
+        message: gettext_noop("A link starts with https:// and has no spaces.")
 
-      validate present([:title, :body]), where: [attribute_equals(:from, :text)]
+      validate present(:title),
+        where: [attribute_in(:from, [:text, :plain])],
+        message: gettext_noop("Give the work a title.")
+
+      validate present(:body),
+        where: [attribute_equals(:from, :text)],
+        message: gettext_noop("Say what is wrong, and how to see it.")
+
+      validate present(:wanted),
+        where: [attribute_equals(:from, :plain)],
+        message: gettext_noop("Say what you want back.")
+
+      validate Shaped, where: [attribute_equals(:from, :plain)]
+
+      validate attribute_does_not_equal(:checks, []),
+        where: [attribute_does_not_equal(:from, :plain)],
+        message: gettext_noop("A task needs at least one check on the server.")
+
       manual Save
     end
   end
@@ -444,10 +582,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
     attribute :site_id, :uuid, public?: true
     attribute :project_id, :uuid, public?: true
 
-    attribute :repository, :string,
-      allow_nil?: false,
-      public?: true,
-      constraints: [max_length: 200]
+    attribute :repository, :string, public?: true, constraints: [max_length: 200]
 
     attribute :connection_id, :uuid, public?: true
 
@@ -455,13 +590,16 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       default: :issue,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:issue, :link, :text]]
+      constraints: [one_of: [:issue, :link, :text, :plain]]
 
     attribute :issue, :string, public?: true
     attribute :link, :string, public?: true, constraints: [max_length: 500]
     attribute :outside, :boolean, default: true, allow_nil?: false, public?: true
     attribute :title, :string, public?: true, constraints: [max_length: 90]
     attribute :body, :string, public?: true, constraints: [max_length: 20_000]
+    attribute :wanted, :string, public?: true, constraints: [max_length: 20_000]
+    attribute :input, {:array, :map}, default: [], public?: true
+    attribute :fields, {:array, :map}, default: [], public?: true
     attribute :agent, :string, default: "any", allow_nil?: false, public?: true
     attribute :machine_id, :uuid, public?: true
 
@@ -470,6 +608,12 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       allow_nil?: false,
       public?: true,
       constraints: [min: 1, max: 2]
+
+    attribute :checks, {:array, :string},
+      default: [],
+      allow_nil?: false,
+      public?: true,
+      constraints: [max_length: 20, items: [max_length: 80]]
 
     attribute :rounds, :integer,
       default: 2,
@@ -487,6 +631,26 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
   end
 end
 
+defmodule MishkaAutomation.Coding.Tasks.TaskForm.Shaped do
+  @moduledoc "The rows of a task without a repository have names its agent can use, each once."
+
+  use Ash.Resource.Validation
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Builder.Rows
+  alias MishkaAutomation.Coding.WorkRows
+
+  @impl true
+  def validate(changeset, _opts, _context) do
+    Enum.find_value([input: &WorkRows.value/1, fields: &Rows.field/1], :ok, fn {field, kept} ->
+      sentence =
+        changeset |> Changeset.get_attribute(field) |> Rows.kept(kept) |> WorkRows.refused()
+
+      sentence && {:error, field: field, message: sentence}
+    end)
+  end
+end
+
 defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   @moduledoc """
   Saves `MishkaAutomation.Coding.Tasks.TaskForm` as the person on the page, through their twin of
@@ -496,6 +660,9 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.Rows
+  alias MishkaAutomation.Coding.Step.Job
+  alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.{CodingTask, Scope}
   alias MishkaAutomationWeb.Coding.TaskChoices
 
@@ -504,7 +671,13 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     {:ok, form} = Ash.Changeset.apply_attributes(changeset)
-    params = form |> Map.take(@kept) |> Map.merge(worker(form)) |> Map.merge(work(form))
+
+    params =
+      form
+      |> Map.take(@kept)
+      |> Map.put(:checks, TaskChoices.only(form.checks))
+      |> Map.merge(worker(form))
+      |> Map.merge(work(form))
 
     with {:ok, task} <-
            Scope.create(CodingTask, :add, params, actor, actor.site_id || form.site_id),
@@ -537,6 +710,23 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
       outside: outside?
     }
 
+  # What only work on a repository has is taken back, whatever was picked before.
+  defp work(%{from: :plain} = form),
+    do: %{
+      source: gettext("written by hand"),
+      title: form.title,
+      body: form.wanted,
+      input: form.input |> Rows.kept(&WorkRows.value/1) |> Map.new(&{&1["name"], &1["value"]}),
+      output_shape: form.fields |> Rows.kept(&Rows.field/1) |> Enum.map(&asked/1) |> Job.shape(),
+      repository: nil,
+      connection_id: nil,
+      level: 1,
+      checks: []
+    }
+
   defp work(%{from: :text, title: title, body: body}),
     do: %{source: gettext("written by hand"), title: title, body: body}
+
+  defp asked(row),
+    do: %{name: row["name"], kind: row["kind"], needed: row["needed"], help: row["help"]}
 end

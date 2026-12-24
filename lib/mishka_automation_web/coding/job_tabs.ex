@@ -115,6 +115,21 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           class="m-0 max-h-[420px] overflow-y-auto whitespace-pre-wrap text-[13px] font-medium leading-[1.6] text-[#3a382f] [overflow-wrap:anywhere]"
           phx-no-format
         >{@task.body || gettext("Its agent reads the work where it is written.")}</p>
+        <div :if={@task.input != %{}} class="mt-3" data-testid="job-input">
+          <Components.drawer_code
+            id="job-input-code"
+            title={gettext("Values it works with")}
+            code={@task.input |> :json.format() |> IO.iodata_to_binary() |> String.trim()}
+          />
+        </div>
+        <div
+          :if={fields = @task.output_shape["fields"]}
+          class="mt-3 flex flex-wrap items-center gap-1.5"
+          data-testid="job-asked"
+        >
+          <span class="text-[11.5px] font-medium text-[#6f6d68]">{gettext("Its answer has")}</span>
+          <Components.chip :for={field <- fields}>{field["label"]}</Components.chip>
+        </div>
         <div :if={@link || @task.branch} class="mt-3 flex flex-wrap gap-2">
           <Components.action_button
             :if={@link}

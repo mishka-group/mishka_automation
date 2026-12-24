@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Hub.SeenTest do
   @project "automation:project:update"
   @page "runtime:page:update"
   @remove "runtime:page:destroy"
+  @archive "automation:workflow:archive"
 
   setup do
     people = people!(["admin:dashboard:automation:*", "admin:dashboard:runtime:page"])
@@ -129,6 +130,39 @@ defmodule MishkaAutomation.Hub.SeenTest do
     yes!(now, ctx.admin)
     assert {:ok, %{"name" => "Older"}} = Call.status(agent(ctx), older)
     assert name_of(ctx) == "Older"
+  end
+
+  test "a card whose record lost its name is drawn again too, with what the record is called read on the call's site",
+       ctx do
+    for {user, admin, site, on} <- [
+          {ctx.admin, ctx.admin, ctx.site, %{}},
+          {ctx.master, ctx.stranger, ctx.other, %{"site" => ctx.other.id}}
+        ] do
+      as = [actor: admin, tenant: site.id]
+      project = create_project!(as)
+      workflow = create_workflow!([name: "Orders", project_id: project.id] ++ as)
+      {:ok, _} = StandIns.set_tool_policy(ctx.master, site.id, Tools.of(@archive), :ask)
+      args = Map.put(on, "id", workflow.id)
+
+      assert {:asked, %{call: call, card: id}} = ctx |> agent(user) |> call_tool(@archive, args)
+      card = Ash.get!(Wait, id, action: :engine_read, authorize?: false)
+      assert %{"title" => "Orders"} = card.decision["about"]
+
+      Ecto.Adapters.SQL.query!(
+        MishkaAutomation.Repo,
+        "UPDATE mishka_automation_workflows SET name = '' WHERE id = $1",
+        [Ecto.UUID.dump!(workflow.id)]
+      )
+
+      assert {:error, refused} = answer(card, user)
+      assert Exception.message(refused) =~ "read it again"
+      now = Ash.get!(Wait, id, action: :engine_read, authorize?: false)
+      assert %{"id" => id, "title" => ""} = now.decision["about"]
+      assert id == workflow.id
+
+      yes!(now, user)
+      assert {:ok, _archived} = Call.status(agent(ctx, user), call)
+    end
   end
 
   test "a no needs no second look, and a record as the card shows it none either", ctx do

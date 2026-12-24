@@ -947,22 +947,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp after?(draft, asks, step),
-    do:
-      MapSet.member?(
-        led_to([asks["group"]], List.wrap(draft["pipes"]), MapSet.new()),
-        step["group"]
-      )
+    do: step["group"] in led_to([asks["group"]], List.wrap(draft["pipes"]), [])
 
   defp led_to([], _pipes, seen), do: seen
 
   defp led_to([group | rest], pipes, seen) do
-    next =
-      for %{"from" => ^group, "to" => to} <- pipes,
-          not MapSet.member?(seen, to),
-          uniq: true,
-          do: to
-
-    led_to(rest ++ next, pipes, MapSet.union(seen, MapSet.new(next)))
+    next = for %{"from" => ^group, "to" => to} <- pipes, to not in seen, uniq: true, do: to
+    led_to(rest ++ next, pipes, next ++ seen)
   end
 
   # The lowest of the workflow's level and those of the groups the step is in, as the engine takes it.

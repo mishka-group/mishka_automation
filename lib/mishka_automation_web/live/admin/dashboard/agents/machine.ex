@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   ## Test ids
 
   `automation-agent-machine-page`, `agent-machine-not-here`, `agents-off`, `machine-pill`,
-  `machine-kind`, `machine-pair`, `machine-rename`, `machine-limits`, `machine-pause`,
+  `machine-kind`, `machine-back`, `machine-pair`, `machine-rename`, `machine-limits`, `machine-pause`,
   `machine-unpair`, `machine-restart`, `machine-banner` (with `data-state`), `machine-banner-act`,
   `machine-stat-steps`, `machine-stat-tasks`, `machine-stat-cost`, `machine-stat-seen`,
   `machine-form-window`, `machine-form-save`, `machine-runner-drawer`; the tabs' in
@@ -344,7 +344,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
     assigns =
       assigns
-      |> assign(:tab_links, RecordPage.tab_links(assigns.tabs, assigns.machine, path, tab))
+      |> assign(
+        :tab_links,
+        assigns.tabs
+        |> RecordPage.tab_links(assigns.machine, path, tab)
+        |> Enum.map(&counted(&1, assigns.work))
+      )
       |> assign(
         :part_context,
         Map.merge(
@@ -432,12 +437,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     """
   end
 
+  # The number of its tasks is read with the page, so the tab asks for nothing more.
+  defp counted(%{key: "tasks"} = link, %{all: count}), do: %{link | count: count}
+  defp counted(link, _work), do: link
+
   attr(:machine, :map, required: true)
   attr(:may_write?, :boolean, required: true)
   attr(:may_unpair?, :boolean, required: true)
 
   defp actions(assigns) do
     ~H"""
+    <Parts.back testid="machine-back" />
     <Components.action_button
       :if={@may_write? and @machine.state == :not_paired}
       variant={:primary}
@@ -700,10 +710,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   defp seen_note(%{state: :waiting} = machine), do: MachineWords.code_ends(machine)
   defp seen_note(%{state: :not_paired}), do: gettext("waiting for its first call")
-  defp seen_note(%{state: :connected, kind: :mcp}), do: gettext("the agent is open")
-  defp seen_note(%{state: :connected}), do: gettext("the runner calls every 10 s")
-  defp seen_note(%{kind: :mcp}), do: gettext("the agent is closed")
-  defp seen_note(_machine), do: gettext("the runner does not call")
+
+  defp seen_note(%{kind: kind} = machine) do
+    case {kind, MachineWords.open?(machine)} do
+      {:mcp, true} -> gettext("the agent is open")
+      {:mcp, false} -> gettext("the agent is closed")
+      {_runner, true} -> gettext("the runner calls every 10 s")
+      {_runner, false} -> gettext("the runner does not call")
+    end
+  end
 
   attr(:other, :map, required: true)
   attr(:round, :integer, required: true)
@@ -722,12 +737,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       request_close={Windows.ask_close("machine-unpair-window")}
       class="sm:w-[min(560px,calc(100vw-48px))]"
     >
-      <p
-        class="mt-0 mb-4 rounded-xl border border-[#f0d5dc] bg-[#fdf5f7] px-3.5 py-2.5 text-[12.5px] leading-[1.55] font-semibold text-[#a23a52] [overflow-wrap:anywhere]"
-        data-testid="machine-key-ends"
-      >
-        {MachineWords.key_ends(@machine, @other)}
-      </p>
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}
@@ -735,10 +744,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         current_user={@user}
         submit={:external}
         notify_dirty
-        defaults={%{machine_id: @machine.id, keyed: to_string(is_binary(@machine.key_name))}}
+        defaults={
+          %{
+            machine_id: @machine.id,
+            keyed: to_string(is_binary(@machine.key_name)),
+            ends: MachineWords.key_ends(@machine, @other),
+            goes_on: MachineWords.key_goes_on(@machine)
+          }
+        }
       />
       <:footer>
-        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+        <span class="min-w-0 flex-1 basis-[220px] text-[11.5px] font-medium text-[#6f6d68]">
           {gettext("Its open tasks go back to the list. You can undo this for {$minutes} minutes.",
             minutes: CodingMachine.undo_minutes()
           )}

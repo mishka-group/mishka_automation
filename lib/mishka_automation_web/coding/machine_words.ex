@@ -79,10 +79,19 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
         when: RunRows.ago(at)
       )
 
-  @doc "The chips of its line: its agent and how it signs in."
+  @doc "What goes on when the key of `machine` is kept."
+  @spec key_goes_on(CodingMachine.t()) :: String.t()
+  def key_goes_on(machine),
+    do:
+      gettext("Its key \"{$name}\" goes on everywhere else. Only the machine leaves the list.",
+        name: machine.key_name || ""
+      )
+
+  @doc "The chips of its line: its agent, how it signs in, and the version of its runner once it told it."
   @spec tags(CodingMachine.t()) :: [String.t()]
   def tags(%{kind: :mcp} = machine), do: [agent(machine), gettext("their login")]
-  def tags(machine), do: [agent(machine), gettext("unattended")]
+  def tags(%{version: nil} = machine), do: [agent(machine), gettext("unattended")]
+  def tags(machine), do: [agent(machine), gettext("unattended"), version(machine)]
 
   @doc "Where a task it took came from: its repository and number, and who or what made it."
   @spec from(MishkaAutomation.CodingTask.t()) :: String.t()
@@ -147,11 +156,24 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
     gettext("code ends in {$minutes} min", minutes: minutes)
   end
 
+  @doc """
+  Whether its agent or runner calls now, paused or not: it was seen in the last
+  `MishkaAutomation.CodingMachine.connected_minutes/0` minutes and nobody unpaired it.
+  """
+  @spec open?(CodingMachine.t()) :: boolean()
+  def open?(%{state: :connected}), do: true
+
+  def open?(%{state: :paused, seen_at: %DateTime{} = at}),
+    do: DateTime.diff(DateTime.utc_now(), at, :second) < CodingMachine.connected_minutes() * 60
+
+  def open?(_machine), do: false
+
   @doc "When it was seen last, in a word or two."
   @spec seen(CodingMachine.t()) :: String.t()
   def seen(%{seen_at: nil}), do: gettext("never")
-  def seen(%{state: :connected}), do: gettext("now")
-  def seen(%{seen_at: at}), do: RunRows.ago(at)
+
+  def seen(%{seen_at: at} = machine),
+    do: if(open?(machine), do: gettext("now"), else: RunRows.ago(at))
 
   @doc "The label of its agent, or its key once the agent's extension is gone."
   @spec agent(CodingMachine.t()) :: String.t()

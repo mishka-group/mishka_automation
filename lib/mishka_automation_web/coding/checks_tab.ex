@@ -58,79 +58,81 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
         </:actions>
       </Components.banner>
       <div class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
-        <Components.block
-          title={gettext("Server checks")}
-          sub={gettext("Only these can pass the task. The agent cannot pass its own work.")}
-          testid="job-checks"
-        >
-          <:actions>
-            <Components.action_button
-              :if={@may_write?}
-              icon="refresh"
-              class={@running? && "opacity-60"}
-              phx-click="job_checks_again"
-              data-testid="job-checks-again"
-            >
-              {if @running?, do: gettext("Running…"), else: gettext("Run the checks again")}
-            </Components.action_button>
-          </:actions>
-          <p
-            :if={note = ChecksWords.note(@round)}
-            class="m-0 border-t border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] [overflow-wrap:anywhere]"
-            data-testid="job-checks-note"
+        <div class="min-w-0">
+          <Components.block
+            title={gettext("Server checks")}
+            sub={gettext("Only these can pass the task. The agent cannot pass its own work.")}
+            testid="job-checks"
           >
-            {note}
-          </p>
-          <button
-            :for={row <- @rows}
-            type="button"
-            class="mk-row flex w-full cursor-pointer items-center gap-[11px] border-0 border-t border-solid border-[#f0efea] bg-white px-5 py-[11px] text-left"
-            phx-click="job_check_open"
-            phx-value-key={row.key}
-            data-testid="job-check"
-            data-state={row.state}
-          >
-            <span
-              class={[
-                "flex size-[22px] flex-none items-center justify-center rounded-full text-[11px] font-extrabold text-white",
-                circle(row.state)
-              ]}
-              aria-hidden="true"
+            <:actions>
+              <Components.action_button
+                :if={@may_write?}
+                icon="refresh"
+                class={@running? && "opacity-60"}
+                phx-click="job_checks_again"
+                data-testid="job-checks-again"
+              >
+                {if @running?, do: gettext("Running…"), else: gettext("Run the checks again")}
+              </Components.action_button>
+            </:actions>
+            <p
+              :if={note = ChecksWords.note(@round)}
+              class="m-0 border-t border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] [overflow-wrap:anywhere]"
+              data-testid="job-checks-note"
             >
-              {mark(row.state)}
-            </span>
-            <span class="min-w-0 flex-auto">
-              <span class="block text-[13px] font-bold text-[#17161a]">{row.name}</span>
-              <span class="block text-[11.5px] font-medium text-[#6f6d68] [overflow-wrap:anywhere]">
-                {row.run}
+              {note}
+            </p>
+            <button
+              :for={row <- @rows}
+              type="button"
+              class="mk-row flex w-full cursor-pointer items-center gap-[11px] border-0 border-t border-solid border-[#f0efea] bg-white px-5 py-[11px] text-left"
+              phx-click="job_check_open"
+              phx-value-key={row.key}
+              data-testid="job-check"
+              data-state={row.state}
+            >
+              <span
+                class={[
+                  "flex size-[22px] flex-none items-center justify-center rounded-full text-[11px] font-extrabold text-white",
+                  circle(row.state)
+                ]}
+                aria-hidden="true"
+              >
+                {mark(row.state)}
               </span>
-            </span>
-            <span
-              class={[Components.mono_font(), "flex-none text-[11px]", ink(row.state)]}
-              data-testid="job-check-result"
+              <span class="min-w-0 flex-auto">
+                <span class="block text-[13px] font-bold text-[#17161a]">{row.name}</span>
+                <span class="block text-[11.5px] font-medium text-[#6f6d68] [overflow-wrap:anywhere]">
+                  {row.run}
+                </span>
+              </span>
+              <span
+                class={[Components.mono_font(), "flex-none text-[11px]", ink(row.state)]}
+                data-testid="job-check-result"
+              >
+                {ChecksWords.result(row)}
+              </span>
+            </button>
+            <Components.dark_block
+              :if={@shown}
+              class="border-t border-[#f0efea] px-4 py-3"
+              data-testid="job-checks-output"
             >
-              {ChecksWords.result(row)}
-            </span>
-          </button>
-          <Components.dark_block
-            :if={@shown}
-            class="border-t border-[#f0efea] px-4 py-3"
-            data-testid="job-checks-output"
-          >
-            <div class={["text-[10.5px] font-bold", over(@shown.state)]}>
-              {ChecksWords.shown_title(@shown)}
-            </div>
-            <div
-              class={[
-                Components.mono_font(),
-                "mt-1.5 max-h-[420px] overflow-y-auto text-[11.5px] leading-[1.6] whitespace-pre-wrap text-[#e8e6f0] [overflow-wrap:anywhere]"
-              ]}
-              phx-no-format
-            >{Enum.join(@shown.lines, "\n")}</div>
-          </Components.dark_block>
-        </Components.block>
+              <div class={["text-[10.5px] font-bold", over(@shown.state)]}>
+                {ChecksWords.shown_title(@shown)}
+              </div>
+              <div
+                class={[
+                  Components.mono_font(),
+                  "mt-1.5 max-h-[420px] overflow-y-auto text-[11.5px] leading-[1.6] whitespace-pre-wrap text-[#e8e6f0] [overflow-wrap:anywhere]"
+                ]}
+                phx-no-format
+              >{Enum.join(@shown.lines, "\n")}</div>
+            </Components.dark_block>
+          </Components.block>
+        </div>
 
-        <div class="flex flex-col gap-4">
+        <div class="flex min-w-0 flex-col gap-4">
           <Components.block
             title={gettext("Evidence")}
             sub={gettext("Before and after, recorded by the server.")}

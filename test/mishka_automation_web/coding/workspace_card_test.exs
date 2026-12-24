@@ -114,6 +114,9 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCardTest do
   test "a master on All sites changes the list every site starts from", ctx do
     AdminSite.keep(ctx.master, "all")
     view = open(ctx.master_conn)
+    assert has_element?(view, "[data-testid=agents-rules]", "holds for every site")
+    press_add = view |> element("[data-testid=agents-host-add]") |> render_click()
+    assert press_add =~ "You are on All sites"
     _added = add(view, @npm, "Every site builds with it")
     assert shown?(view, @npm)
     assert @npm in Workspace.hosts(ctx.site.id)

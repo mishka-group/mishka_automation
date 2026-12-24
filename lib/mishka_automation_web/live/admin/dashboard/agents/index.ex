@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   alias MishkaAutomationWeb.Coding.{AsksCard, FloorCard, MachinesCard, NewTask, NowCard}
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard, WorkspaceCard}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Evals.Pill
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -243,6 +244,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
           )}
         </:sub>
         <:actions :if={@on?}>
+          <.live_component module={Pill} id="agents-evals" user={@current_user} view={:parts} />
           <Components.action_button
             :if={@may_write?}
             icon="laptop"

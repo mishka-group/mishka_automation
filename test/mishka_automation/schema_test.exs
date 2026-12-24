@@ -342,6 +342,34 @@ defmodule MishkaAutomation.SchemaTest do
                })
     end
 
+    test "says a length or a format in words, by the field's label" do
+      field = %{"name" => "words", "label" => "Your answer"}
+
+      for {rules, value, said} <- [
+            {%{"type" => "text", "max" => 5}, "far too long",
+             "Your answer has at most 5 characters."},
+            {%{"type" => "string", "min" => 5}, "no", "Your answer has at least 5 characters."},
+            {%{
+               "type" => "multi_select",
+               "max" => 1,
+               "options" => [%{"value" => "a", "label" => "A"}, %{"value" => "b", "label" => "B"}]
+             }, ["a", "b"], "Your answer takes at most 1."},
+            {%{"type" => "string", "format" => "email"}, "nobody",
+             "Your answer is an e-mail address, such as ana@example.com."},
+            {%{"type" => "string", "format" => "slug"}, "Not a slug!",
+             "Your answer has small letters, digits and dashes alone, such as my-page."},
+            {%{"type" => "string", "format" => "uuid"}, "7",
+             "Your answer is an id, such as 0189f7ea-4c3b-7a10-9f6e-2f1c5a7d9b20."}
+          ] do
+        schema = shape([Map.merge(field, rules)])
+
+        assert {:error, [%{field: "words", message: message}]} =
+                 Schema.cast(schema, %{"words" => value})
+
+        assert String.replace(message, ["\u2068", "\u2069"], "") == said
+      end
+    end
+
     test "never makes an atom from a key it is given", %{schema: schema} do
       key = "never_an_atom_#{System.unique_integer([:positive])}"
       assert {:ok, _} = Schema.cast(schema, %{"title" => "x", key => "y"})

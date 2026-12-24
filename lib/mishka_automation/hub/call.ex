@@ -1188,10 +1188,10 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, {:ask, {_action, _subject, record} = built}} <-
            prechecked(caller, tool, args, site_id),
          [_name | _more] = names <- Seen.changed(seen, record),
-         writes =
-           DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id),
+         opts = [actor: actor(caller, site_id), tenant: site_id],
+         writes = DryRun.writes(tool, args, built, opts),
          {:ok, said} <- card_said(caller, tool, args, {site_id, writes}) do
-      about = Asked.about(args, caller.site_id, writes.record)
+      about = Asked.about(args, opts, writes.record)
       shown = writes |> shown(said) |> Map.put("about", about)
       {:changed, Seen.told(names, tool.resource), shown, seen(tool, args, built)}
     else

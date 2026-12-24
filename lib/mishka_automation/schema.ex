@@ -387,15 +387,66 @@ defmodule MishkaAutomation.Schema do
     field
     |> derives()
     |> Validate.run(value)
-    |> placed(path)
+    |> placed(field, path)
   end
 
-  defp placed({:ok, value}, _path), do: {:ok, value}
+  defp placed({:ok, value}, _field, _path), do: {:ok, value}
 
-  defp placed({:error, errors}, path) do
-    at_path = Enum.map(errors, &%{&1 | field: path})
+  defp placed({:error, errors}, field, path) do
+    at_path = Enum.map(errors, &%{&1 | field: path, message: words(&1, field)})
     {:error, at_path}
   end
+
+  # guarded_struct names the value it was given, which a person who fills in the field never saw.
+  defp words(%{action: :max_len}, %{type: type} = field) when type in ~w(multi_select list),
+    do:
+      plain("default", gettext_noop("{$label} takes at most {$count}."),
+        label: field.label,
+        count: field.max
+      )
+
+  defp words(%{action: :min_len}, %{type: type} = field) when type in ~w(multi_select list),
+    do:
+      plain("default", gettext_noop("{$label} takes at least {$count}."),
+        label: field.label,
+        count: field.min
+      )
+
+  defp words(%{action: :max_len}, field),
+    do:
+      plain("default", gettext_noop("{$label} has at most {$count} characters."),
+        label: field.label,
+        count: field.max
+      )
+
+  defp words(%{action: :min_len}, field),
+    do:
+      plain("default", gettext_noop("{$label} has at least {$count} characters."),
+        label: field.label,
+        count: field.min
+      )
+
+  defp words(_error, field), do: plain("default", format_text(field), label: field.label)
+
+  defp format_text(%{format: "email"}),
+    do: gettext_noop("{$label} is an e-mail address, such as ana@example.com.")
+
+  defp format_text(%{format: "slug"}),
+    do: gettext_noop("{$label} has small letters, digits and dashes alone, such as my-page.")
+
+  defp format_text(%{format: "hostname"}),
+    do: gettext_noop("{$label} is a host name, such as www.example.com.")
+
+  defp format_text(%{format: "uuid"}),
+    do: gettext_noop("{$label} is an id, such as 0189f7ea-4c3b-7a10-9f6e-2f1c5a7d9b20.")
+
+  defp format_text(%{format: "hex_color"}),
+    do: gettext_noop("{$label} is a colour, such as #4f4bcc.")
+
+  defp format_text(%{format: "file"}),
+    do: gettext_noop("{$label} is a file of the media library.")
+
+  defp format_text(_field), do: gettext_noop("{$label} has a value it can not take.")
 
   defp check_content(%{type: "select", options: options}, value, path),
     do:

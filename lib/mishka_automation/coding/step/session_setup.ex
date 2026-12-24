@@ -17,9 +17,11 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @behaviour MishkaAutomation.Builder.SetupForm
 
   import MishkaAutomation.Builder.RowsMove, only: [movable_rows: 0]
+  import MishkaAutomation.Coding.WorkRows, only: [answer_rows: 0, value_rows: 1]
 
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
   alias MishkaAutomation.Coding.Step.SessionSetup
+  alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.{Plugins, Shapes}
 
   @numbers ~w(rounds hours)
@@ -107,19 +109,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
             end
           end
 
-          nested_field :name, :text do
-            ui do
-              label fn -> dgettext("mishka_gervaz", "Name") end
-              placeholder "rows"
-            end
-          end
-
-          nested_field :value, :text do
-            ui do
-              label fn -> dgettext("mishka_gervaz", "Value") end
-              placeholder "{{input.rows}}"
-            end
-          end
+          value_rows("{{input.rows}}")
         end
 
         field :fields, :nested do
@@ -143,40 +133,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
             end
           end
 
-          nested_field :name, :text do
-            ui do
-              label fn -> dgettext("mishka_gervaz", "Name") end
-              placeholder "summary"
-            end
-          end
-
-          nested_field :kind, :select do
-            options [
-              {dgettext_noop("mishka_gervaz", "Text"), "text"},
-              {dgettext_noop("mishka_gervaz", "Number"), "number"},
-              {dgettext_noop("mishka_gervaz", "Whole number"), "whole_number"},
-              {dgettext_noop("mishka_gervaz", "Yes or no"), "yes_no"},
-              {dgettext_noop("mishka_gervaz", "Date"), "date"}
-            ]
-
-            ui do
-              label fn -> dgettext("mishka_gervaz", "Kind") end
-            end
-          end
-
-          nested_field :help, :text do
-            ui do
-              label fn -> dgettext("mishka_gervaz", "What the agent reads about it") end
-            end
-          end
-
-          nested_field :needed, :checkbox do
-            default true
-
-            ui do
-              label fn -> dgettext("mishka_gervaz", "Needed") end
-            end
-          end
+          answer_rows()
         end
 
         field :rounds, :number do
@@ -287,7 +244,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
       agent: settings["agent"],
       task: settings["task"],
       input: List.wrap(settings["input"]),
-      fields: settings["fields"] |> List.wrap() |> Enum.map(&kinded/1),
+      fields: settings["fields"] |> List.wrap() |> Enum.map(&WorkRows.kinded/1),
       rounds: settings["rounds"],
       hours: settings["hours"],
       trusted: settings["trusted"] == true
@@ -296,18 +253,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
   @doc "The form's `on_validate`: a field just added starts as a needed text, then what is typed is saved."
   @spec changed(map(), map()) :: map()
-  def changed(%{"form" => %{"fields" => %{} = rows} = form} = params, state) do
-    started = Map.new(rows, fn {at, row} -> {at, kinded(row)} end)
-    Typed.changed(%{params | "form" => %{form | "fields" => started}}, state)
-  end
-
-  def changed(params, state), do: Typed.changed(params, state)
-
-  defp kinded(%{"kind" => kind} = row) when kind not in [nil, ""], do: needed(row)
-  defp kinded(%{} = row), do: row |> Map.put("kind", "text") |> needed()
-  defp kinded(row), do: row
-
-  defp needed(row), do: Map.put(row, "needed", Rows.needed?(row))
+  def changed(params, state), do: params |> WorkRows.started() |> Typed.changed(state)
 
   @impl SetupForm
   @doc "One op a setting the browser sent, so what it did not send stays."
@@ -319,7 +265,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
   defp setting(key, value) when key in ["agent", "task"], do: {:ok, text(value)}
   defp setting("trusted", value), do: {:ok, value in [true, "true", "on"]}
-  defp setting("input", rows), do: {:ok, Rows.kept(rows, &value_row/1)}
+  defp setting("input", rows), do: {:ok, Rows.kept(rows, &WorkRows.value/1)}
   defp setting("fields", rows), do: {:ok, Rows.kept(rows, &Rows.field/1)}
 
   # What is not a number yet is left as it was saved; the field says so.
@@ -332,13 +278,6 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   end
 
   defp setting(_shown_only, _value), do: :error
-
-  defp value_row(row) do
-    case {row["name"] |> to_string() |> String.trim(), to_string(row["value"])} do
-      {"", ""} -> nil
-      {name, value} -> %{"name" => name, "value" => value}
-    end
-  end
 
   defp text(value) when is_binary(value) do
     case String.trim(value) do
