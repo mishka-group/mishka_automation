@@ -15,8 +15,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
       what was found (`back`, `MishkaAutomation.Engine.Step.sent_back/2`): a step of a model that is safe to
       run again, up to the site's "Fix rounds after a failed check"
       (`MishkaAutomation.Settings.SiteLimits.fix_rounds/1`);
-    * `{:ask, card}`: a person decides: the fix rounds are used, the step cannot fix it, the check
-      asks a person, or it had no answer. A check with no result (it took too long, a site did not
+    * `{:ask, asked}`: a person decides on `card`: the fix rounds are used, the step cannot fix it, the
+      check asks a person, or it had no answer. They let it go on, stop the run, or have a step that
+      can fix it try once more with their words (`back/2`), while the run may be sent back. A check with no result (it took too long, a site did not
       answer) holds the step as a failed one does, and is told as "unknown".
 
   A line that names a pack is opened first (`MishkaAutomation.Evals.Packs.expand/2`, #337), and a pack
@@ -235,7 +236,35 @@ defmodule MishkaAutomation.Engine.StepChecks do
     do: {:again, %{"name" => step["name"], "found" => found(read), "round" => round + 1}}
 
   defp answer(:ask, read, step, done, state, round),
-    do: {:ask, card(read, step, done, state, round)}
+    do: {:ask, %{card: card(read, step, done, state, round), found: found(read), round: round}}
+
+  @doc """
+  What sends the step `step` back to its work when a person answered its checks' card (`review`, with
+  the `found` and `round` of `{:ask, asked}`) with "Try again": their `note` first, then what the
+  checks found.
+  """
+  @spec back(map(), map(), String.t()) :: map()
+  def back(step, %{"found" => found, "round" => round}, note) do
+    said = plain("default", gettext_noop("A person says: {$note}"), note: note)
+    %{"name" => step["name"], "found" => [said | found], "round" => round + 1}
+  end
+
+  @doc """
+  Whether a new try of `step` on `site_id` only asks its model again: a step of a model that changes
+  nothing itself nor through a tool. The yes that let it run covers its fix rounds.
+  """
+  @spec only_asks?(map(), String.t() | nil) :: boolean()
+  def only_asks?(%{"type" => type} = step, site_id) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} ->
+        Plugins.values(module).kind in @models and
+          StepType.effect(module, step, site_id) == :none and
+          StepType.reach(%{type: type, settings: step["settings"]}, site_id) == :none
+
+      :error ->
+        false
+    end
+  end
 
   defp kept(state, %{"id" => id}, read, round, went) do
     counts = Enum.frequencies_by(read, fn {_check, verdict} -> verdict.status end)
@@ -315,9 +344,18 @@ defmodule MishkaAutomation.Engine.StepChecks do
         |> Handed.listed(gettext("What the step made")),
       why: why(read, step, state, round),
       answered_by: ["role:publisher"],
-      may_send_back: false,
       expires_at: nil
     }
+    |> Map.merge(try_again(step, state))
+  end
+
+  # "Try again" is for a step that reads the person's words: the run's own limit says whether it may
+  # (`MishkaAutomation.Decisions.Card`).
+  defp try_again(step, state) do
+    case fixable?(step, state) do
+      true -> %{back_to: [%{"id" => step["id"], "name" => step["name"]}]}
+      false -> %{back_to: [], may_send_back: false}
+    end
   end
 
   # Why a person is asked: a check of the step asks one, or it keeps the step and the step had its

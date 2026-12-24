@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Spend.CapCard
+  alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
@@ -1022,6 +1023,57 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     assert {sent.answer_kind, sent.answer["back_to"], sent.answer["note"]} ==
              {:changes, "first", "Plainer."}
+  end
+
+  test "the card of a step's checks offers Try again, with words the step reads", ctx do
+    stand_in = AI.stand_in!()
+
+    AI.provider!(stand_in,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      models: ["stand-in-small"],
+      fallback: false
+    )
+
+    for text <- ["A long text about tea", "Tea"], do: AI.expect_call(stand_in, {:text, text})
+
+    # The check asks at once, so its first round is the person's.
+    short = %{
+      "check" => "rule.length",
+      "options" => %{"path" => "output.text", "most" => 10},
+      "when_fails" => "ask"
+    }
+
+    write = %{
+      "id" => "write",
+      "type" => "ai.generate",
+      "name" => "Write it",
+      "settings" => %{"prompt" => "Write about tea."},
+      "checks" => [short]
+    }
+
+    run = run!(ctx, "Checked", [write])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    assert has_element?(view, "[data-testid=chosen-changes]", "Try again")
+    assert has_element?(view, "[data-testid=phone-changes]", "Try again")
+
+    master = create_user_with_permissions!(["*"])
+    :ok = AdminSite.keep(master, ctx.site.id)
+    {:ok, theirs, _html} = live(log_in(build_conn_for_host(), master), @path)
+    render_async(theirs)
+    assert has_element?(theirs, "[data-testid=chosen-changes]", "Try again")
+
+    view |> element("[data-testid=chosen-changes]") |> render_click()
+    assert has_element?(view, "##{Index.window_ids().changes}-panel", "Try again")
+    changes = "[id^=changes-form] form"
+    view |> form(changes) |> render_submit(%{"form" => %{"note" => "One word."}})
+    assert render(view) =~ "It is tried again with your words."
+
+    drain()
+    assert reload_run(ctx, run).state == :succeeded
+    AI.assert_asked(stand_in)
+    assert JSON.encode!(AI.assert_asked(stand_in).body["messages"]) =~ "One word."
   end
 
   test "the deck costs the same queries for many people and cards as for few", ctx do

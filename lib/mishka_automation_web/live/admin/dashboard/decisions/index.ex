@@ -693,7 +693,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   def handle_info({:form_saved, :create, %ChangesForm{} = done}, socket) do
-    words = gettext("Sent back for changes. You are asked again when it is ready.")
+    words = sent_back_text(socket.assigns.window_card)
     {:noreply, after_answer(socket, done, "changes", words)}
   end
 
@@ -1897,7 +1897,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           phx-value-id={@card.id}
           data-testid="phone-changes"
         >
-          {gettext("Ask for changes")}
+          {changes_text(@card)}
         </Components.action_button>
         <Components.action_button
           :for={action <- @card_actions}
@@ -2311,7 +2311,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 phx-value-id={@card.id}
                 data-testid="chosen-changes"
               >
-                {gettext("Ask for changes")}
+                {changes_text(@card)}
               </Components.action_button>
               <Components.action_button
                 class="h-10 border-[#f0dcd8] bg-[#fdf3f1]! leading-[normal] text-[#c0473d]"
@@ -2572,6 +2572,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: d["may_send_back"] == true
 
   defp may_send_back?(_card), do: false
+
+  defp changes_text(card) do
+    case Card.tries_again?(card) do
+      true -> gettext("Try again")
+      false -> gettext("Ask for changes")
+    end
+  end
+
+  # The changes window's own words, for the card it was opened for.
+  defp changes_sub({_window, card}) do
+    case Card.tries_again?(card) do
+      true ->
+        gettext(
+          "The step does its work once more with your words, then its checks read it again."
+        )
+
+      false ->
+        gettext("The run goes back to an earlier step with your note, then asks again.")
+    end
+  end
+
+  defp changes_sub(_none), do: changes_sub({nil, nil})
+
+  defp changes_title({_window, card}), do: changes_text(card)
+  defp changes_title(_none), do: changes_text(nil)
+
+  defp sent_back_text({_window, card}) do
+    case Card.tries_again?(card) do
+      true ->
+        gettext("It is tried again with your words. You are asked if a check stops it again.")
+
+      false ->
+        gettext("Sent back for changes. You are asked again when it is ready.")
+    end
+  end
+
+  defp sent_back_text(_none), do: sent_back_text({nil, nil})
 
   # The card the window `window` was opened for, as a list of one to draw its form with.
   defp window_card({window, card}, window), do: [card]
