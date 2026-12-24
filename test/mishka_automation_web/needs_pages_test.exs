@@ -313,6 +313,21 @@ defmodule MishkaAutomationWeb.NeedsPagesTest do
     assert traced =~ "Waits: something is off"
   end
 
+  test "an archived workflow is not among those a tool's page says wait for it", ctx do
+    ctx = three!(ctx)
+    path = Routes.tool_path(tool_name())
+    assert ctx.admin |> open!(path) |> said("tool-waits-list") =~ "Orders"
+
+    ctx.workflow |> Ash.reload!(opts(ctx)) |> MishkaAutomation.archive_workflow!(%{}, opts(ctx))
+
+    for who <- [:site_admin, :master] do
+      view = who |> viewer(ctx) |> open!(path)
+      render_async(view)
+      refute has_element?(view, "[data-testid=tool-waits]")
+      refute has_element?(view, "[data-testid=tool-waits-workflow]")
+    end
+  end
+
   test "a paused workflow says nothing of new starts, which do not come", ctx do
     ctx = workflow!(ctx, in_a_row())
     ctx.workflow |> Ash.reload!(opts(ctx)) |> MishkaAutomation.pause_workflow!(%{}, opts(ctx))
