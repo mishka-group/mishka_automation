@@ -92,7 +92,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
-  alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.AsyncResult
 
   @page MishkaAutomation.Events.run_page()
@@ -126,6 +125,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         may: %{stop: false, run: false, edit: false},
         answer: %{may?: false, approval?: false, who: nil},
         held_by: nil,
+        stopped_by: nil,
         needs: [],
         last_seq: 0,
         log_of: [],
@@ -142,6 +142,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         run_open: false,
         events_open: false,
         run_sandbox: false,
+        run_off: nil,
         run_refusal: nil
       )
       |> Press.guard(nil)
@@ -192,6 +193,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     socket
     |> assign(
       page_title: gettext("Run {$number}", number: Words.number(run)),
+      # The back arrow of the core's top bar on a phone: a run goes back to its workflow (#78).
+      topbar_back: %{
+        label: run.workflow.name,
+        path: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)
+      },
       run: run,
       zone: RunList.zone(run.site_id),
       context: context,
@@ -208,6 +214,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       may: may(run, user),
       answer: Page.answer(run, user),
       held_by: Page.held_by(run, user),
+      stopped_by: Page.stopped_by(run, user),
       needs: MishkaAutomationWeb.Needs.of_run(run, user),
       read_notes: read_notes(run, user, lane)
     )
@@ -622,6 +629,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> assign(
         run_open: true,
         run_sandbox: params["sandbox"] == "true" or refusal != nil,
+        run_off: Starts.off_note(run.workflow, socket.assigns.current_user),
         run_refusal: refusal
       )
       |> update(:form_round, &(&1 + 1))

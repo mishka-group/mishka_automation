@@ -242,7 +242,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       data-testid="evals-strip-running"
     >
       <span class={[
-        "flex h-9 w-9 flex-none items-center justify-center rounded-[10px] [animation:mk-glow_2s_infinite]",
+        "flex h-9 w-9 flex-none items-center justify-center rounded-[10px] mk-pulse-i",
         tile_class(:l)
       ]}>
         <Components.glyph name="beaker" size={18} />

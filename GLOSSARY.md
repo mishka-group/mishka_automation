@@ -1748,6 +1748,22 @@ line), or a guarded_struct module an extension names. An answer that does not fi
 more, then takes `invalid`.
 _Avoid_: schema (on a page), template, form
 
+**Theme**:
+The rows a site looks by: its stylesheets, JS hooks, components, layouts, error pages, head code,
+redirects, translations and pages, and what an extension adds (`MishkaAutomation.Theme`). Each kind is
+a **theme part**, a plugin.
+_Avoid_: template (a workflow's), skin, design
+
+**Theme bundle**:
+A theme as it travels between two sites: one JSON object in which every link is a name, with what was
+left out and why. It is data; nothing in it runs when it is read.
+_Avoid_: export file, package, backup
+
+**Theme import**:
+One theme brought to a site: held while nobody published it, then published or undone, each time all of
+it or nothing.
+_Avoid_: sync, migration, restore
+
 **Stable prefix**:
 What an AI step sends first and the same in every run (its task, instructions and skills), so the
 provider's prompt cache reads it; the run's values come last, in the prompt.

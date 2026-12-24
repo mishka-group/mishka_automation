@@ -146,6 +146,7 @@ defmodule MishkaAutomation.PluginPointsTest do
     coding_hosts: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_hosts, "},
     channel_heard:
       {"test/mishka_automation/channels_test.exs", "plug_in(Events.channel_heard(), "},
+    theme_parts: {"test/outside_shop/theme_test.exs", "plug_in(:theme_parts, "},
     step_types:
       {"test/mishka_automation/step_types_plugin_test.exs",
        "plug_in(:step_types, MishkaAutomation.Test.Hooks.ExtraStepTypes)"},

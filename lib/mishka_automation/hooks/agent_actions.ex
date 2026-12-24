@@ -94,6 +94,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A receipt by its id and the latest ones** (`Receipt :get_by_receipt_id`, `:recent`, #83):
       the hand-written `receipts.read` and `receipts.recent` (`MishkaAutomation.Receipts.Agent`) are
       the one way, and find a receipt that is not saved yet.
+    * **A theme's copy** (`MishkaAutomation.Theme.Agent`, `MishkaAutomation.ThemeImport`, #215):
+      the hand-written `themes.*` tools are its actions' own.
     * **Knowledge's writes with a tool of their own**: a note's add (`KnowledgeNote :add`,
       `:master_add`) is `knowledge.save` and a source's add (`KnowledgeSource :add`,
       `:master_add`) is `knowledge.add_source` (`MishkaAutomation.Hooks.HubTools`), so an agent
@@ -223,6 +225,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ChannelAccount,
     ChannelEvent,
     ChannelRoom,
+    CodingFile,
     CodingLine,
     CodingMachine,
     CodingMessage,
@@ -443,6 +446,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {MishkaAutomation.Run.Agent, :all, "a run's answer, hand-written: runs.answer"},
           {MishkaAutomation.Receipts.Agent, :all,
            "the receipts' own tools, hand-written: receipts.read and receipts.recent"},
+          {MishkaAutomation.Theme.Agent, :all,
+           "a theme's copy, hand-written: themes.export, .compare, .import, .publish and .undo"},
+          {MishkaAutomation.ThemeImport, :all,
+           "what themes.import holds, written and read by the theme tools only"},
           {DurableRecord, :all, "Jido.Durable's own records of a run's pieces"},
           {Effect, :all,
            "the engine's outbox of a step's effects, written and delivered by its jobs"},
@@ -702,6 +709,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :claim,
              :progress,
              :hear,
+             :hand_in,
              :ask,
              :answered,
              :let_go,
@@ -709,6 +717,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :trim,
              :trimmed
            ], @engine},
+          {CodingFile, [:read], @primary},
+          {CodingFile, [:write, :replaced], @line},
           {CodingLine, [:read], @primary},
           {CodingLine, [:write], @line},
           {CodingMessage, [:read], @primary},

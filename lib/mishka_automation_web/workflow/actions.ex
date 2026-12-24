@@ -31,10 +31,12 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   alias MishkaAutomation.Engine.{Lines, Needs}
   alias MishkaAutomation.Helpers.{RunStart, Value}
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Resources.Validations.MayDelete
+  alias MishkaAutomation.Resources.Validations.{MayDelete, SiteOn}
   alias MishkaAutomation.{Schema, Scope, Workflow}
+  alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Triggers.Waiting
   alias MishkaAutomation.Workflow.{Archived, Definition, PutBack, StarterPermission}
+  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -440,6 +442,16 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   def start_refusal(workflow, user) do
     with "" <> sentence <- StarterPermission.refusal(workflow, user),
          do: sentence <> " " <> gettext("You can still try it in the sandbox.")
+  end
+
+  @doc """
+  Why nothing of `workflow` starts, a sandbox run included: Automation is off for its site, with who
+  switched it off and why as `user` may read it; nil, with no query, while it is on.
+  """
+  @spec off_note(Workflow.t(), map()) :: String.t() | nil
+  def off_note(%{site_id: site_id}, user) do
+    with %{} = why <- Switch.why(site_id, user),
+         do: Enum.join([SiteOn.refusal() | List.wrap(Frame.why_line(why))], " ")
   end
 
   @doc """

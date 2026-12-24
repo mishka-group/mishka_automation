@@ -895,7 +895,8 @@ defmodule MishkaAutomation.Hub.Call do
     writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
     pending = %{args: args, seen: seen(tool, args, built)}
 
-    with {:ok, card} <- card(caller, tool, args, writes, {asking, opts[:tried_on]}),
+    with {:ok, said} <- card_said(caller, tool, args, {site_id, writes}),
+         {:ok, card} <- card(caller, tool, args, {writes, said}, {asking, opts[:tried_on]}),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
              args: args,
@@ -905,7 +906,11 @@ defmodule MishkaAutomation.Hub.Call do
            }) do
       {:asked, %{call: call.id, card: card.id, status: "waiting"}}
     else
-      _failed -> {:failed, gettext("The decision card could not be opened.")}
+      {:refused, _why} = refused ->
+        refused(caller, tool.name, args, {System.monotonic_time(), %{}}, refused)
+
+      _failed ->
+        {:failed, gettext("The decision card could not be opened.")}
     end
   end
 
@@ -990,7 +995,36 @@ defmodule MishkaAutomation.Hub.Call do
   # The most letters of a call's values its card keeps for its drawer, `MishkaAutomation.Tools.Handed`.
   @most_shown 200_000
 
-  defp card(caller, tool, args, writes, {asking, tried_on}) do
+  # What the card says the call does: a plugin's words (`"hub:card"`), such as each change an
+  # import makes, else every value it writes. A plugin that fails refuses the call: nobody approves
+  # what they were not told.
+  defp card_said(caller, tool, args, {site_id, writes}) do
+    data = %{
+      tool: tool.name,
+      args: args,
+      site_id: site_id || caller.site_id,
+      user: caller.user,
+      body: nil
+    }
+
+    case Chain.run(Events.hub_card(), data) do
+      %{body: body} when is_binary(body) ->
+        {:ok, body}
+
+      {:raised, plugin} ->
+        {:refused, {:check, check_failed(plugin)}}
+
+      :cannot_run ->
+        {:refused, {:check, checks_cannot_run()}}
+
+      _none ->
+        {:ok, writes.values |> Handed.lines(handed()) |> Enum.join("\n")}
+    end
+  end
+
+  defp handed, do: gettext("What it hands the tool")
+
+  defp card(caller, tool, args, {writes, said}, {asking, tried_on}) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
@@ -1025,7 +1059,7 @@ defmodule MishkaAutomation.Hub.Call do
         "answered_by" => people,
         "expires_at" => until
       }
-      |> Map.merge(shown(writes))
+      |> Map.merge(shown(writes, said))
       |> Map.merge(asked)
 
     MishkaAutomation.Wait
@@ -1044,22 +1078,15 @@ defmodule MishkaAutomation.Hub.Call do
     |> Ash.create()
   end
 
-  @doc "The words and the drawer of a card, of what its call writes (`MishkaAutomation.Hub.DryRun.writes/4`)."
-  @spec shown(map()) :: map()
-  def shown(%{values: values}) do
-    place = gettext("What it hands the tool")
-
-    %{
-      "body" => values |> Handed.lines(place) |> Enum.join("\n"),
-      "look" => Handed.listed(values, place, @most_shown)
-    }
-  end
+  # The words and the drawer of a card.
+  defp shown(%{values: values}, said),
+    do: %{"body" => said, "look" => Handed.listed(values, handed(), @most_shown)}
 
   @doc """
   Whether the asked `call` of `caller` would still write on the record its card shows:
-  `:as_shown`, or `{:changed, told, writes, seen}` with what changed in words, what the call
-  writes now and the marks to hold it to. A call its tool or its checks refuse by now is
-  `:as_shown`: a yes to it runs nothing, and its agent reads why.
+  `:as_shown`, or `{:changed, told, shown, seen}` with what changed in words, the words and the
+  drawer of what the call writes now and the marks to hold it to. A call its tool or its checks
+  refuse by now is `:as_shown`: a yes to it runs nothing, and its agent reads why.
   """
   @spec look_again(Caller.t(), HubCall.t()) :: :as_shown | {:changed, String.t(), map(), map()}
   def look_again(%Caller{} = caller, %HubCall{pending: %{"seen" => %{} = seen} = pending} = call) do
@@ -1070,9 +1097,11 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, site_id, _verdict} <- sited(caller, tool, args, verdict),
          {:ok, {:ask, {_action, _subject, record} = built}} <-
            prechecked(caller, tool, args, site_id),
-         [_name | _more] = names <- Seen.changed(seen, record) do
-      writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
-      {:changed, Seen.told(names, tool.resource), writes, seen(tool, args, built)}
+         [_name | _more] = names <- Seen.changed(seen, record),
+         writes =
+           DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id),
+         {:ok, said} <- card_said(caller, tool, args, {site_id, writes}) do
+      {:changed, Seen.told(names, tool.resource), shown(writes, said), seen(tool, args, built)}
     else
       _as_shown_or_refused -> :as_shown
     end

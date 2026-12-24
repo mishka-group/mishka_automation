@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
                       binary_part(topic, 0, min(byte_size(topic), 16)) == "automation:eval_")
 
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
@@ -160,6 +160,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       workflow: workflow,
       context: context,
       may: may(workflow, user),
+      start_off: Actions.off_note(workflow, user),
       start_refusal: Actions.start_refusal(workflow, user),
       banner: Page.banner(newest, user),
       tabs: tabs,
@@ -223,14 +224,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   # A change of another workflow's run on the site is not this page's. A signal is followed by the
   # Triggers tab for those that started nothing: a started one is heard as its run.
-  # A tool of its site was turned off or on, or may run in another way: its starts may wait now.
-  defp tools_changed?(
+  # A tool of its site was turned off or on, or may run in another way, so its starts may wait now; or
+  # Automation itself was, so nothing starts or it may again.
+  defp moves_page?(
          %{payload: %{data: %{key: key, site_id: site_id}}},
          %{assigns: %{workflow: %{site_id: own}}}
        ),
-       do: key in StandIns.tool_keys() and site_id in [nil, own]
+       do: key in [Switch.keys().on | StandIns.tool_keys()] and site_id in [nil, own]
 
-  defp tools_changed?(_message, _socket), do: false
+  defp moves_page?(_message, _socket), do: false
 
   defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{id: id}), do: true
   defp ours?(%{payload: %{data: %Run{}}}, _workflow), do: false
@@ -634,7 +636,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     with %{tab: %{component: tab, key: key}} when tab != nil <- socket.assigns,
          do: send_update(tab, id: "workflow-tab-" <> key, heard: message)
 
-    {:noreply, if(tools_changed?(message, socket), do: reload(socket), else: socket)}
+    {:noreply, if(moves_page?(message, socket), do: reload(socket), else: socket)}
   end
 
   def handle_info(
@@ -810,6 +812,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         workflow={@workflow}
         sandbox={@run_sandbox}
         input={@run_input}
+        off={@start_off}
         refusal={@start_refusal}
         form_id={"workflow-run-form-#{@form_round}"}
         user={@current_user}

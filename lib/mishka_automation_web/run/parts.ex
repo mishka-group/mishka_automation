@@ -52,6 +52,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:may, :map, required: true)
   attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
   attr(:held_by, :map, default: nil)
+  attr(:stopped_by, :string, default: nil, doc: "of `MishkaAutomationWeb.Run.Page.stopped_by/2`")
   attr(:needs, :list, default: [], doc: "why it waits (`MishkaAutomationWeb.Needs.of_run/2`)")
 
   attr(:guarded, :string,
@@ -357,7 +358,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
         <:title>{stopped_title(@begun?, @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-stopped-text">
-          {stopped_text(@begun?, stopped_why(@run, @user), Page.ago(@run.finished_at))}
+          {stopped_text(@begun?, stopped_why(@run, @user, @stopped_by), Page.ago(@run.finished_at))}
           <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
         </p>
         <p
@@ -592,18 +593,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
         "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
       )
 
-  @doc "Why a stopped run stopped, as the panel says it."
+  @doc "Who stopped a stopped run, `name` or the reader themselves, as the panel says it."
   @spec stopped_why(map(), map(), String.t() | nil) :: String.t()
-  def stopped_why(run, user, name \\ nil)
-
   def stopped_why(%{stopped_by_id: id}, %{id: id}, _name) when is_binary(id),
     do: gettext("You stopped it")
 
   def stopped_why(_run, _user, name) when is_binary(name),
     do: gettext("Stopped by {$name}", name: name)
-
-  def stopped_why(%{stopped_by: %{email: email} = person}, _user, _name) when not is_nil(email),
-    do: gettext("Stopped by {$name}", name: MishkaAutomation.People.display(person))
 
   def stopped_why(_run, _user, _name), do: gettext("It was stopped")
 

@@ -172,6 +172,31 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
         do: assert(has_element?(view, "[data-testid=workflows-filter-#{name}]"))
   end
 
+  test "a phone keeps all filters but the search under one button that says how many are on",
+       ctx do
+    workflow(ctx, "Narrowing")
+    view = open(ctx.conn)
+    more = "[data-testid=workflows-more-filters]"
+
+    assert has_element?(view, more, "More filters")
+    refute has_element?(view, "[data-testid=workflows-more-filters-on]")
+
+    assert has_element?(
+             view,
+             "[data-testid=workflows-filters] > [data-testid=workflows-filter-q]"
+           )
+
+    for name <- ~w(project owner level trigger) do
+      assert has_element?(
+               view,
+               "#workflows-more-filters > [data-testid=workflows-filter-#{name}]"
+             )
+    end
+
+    view |> filter_form() |> render_change(%{"level" => "1"})
+    assert has_element?(view, "[data-testid=workflows-more-filters-on]", "1")
+  end
+
   test "Pause live holds a workflow made elsewhere out of the table until Resume", ctx do
     workflow(ctx, "Older")
     view = open(ctx.conn)

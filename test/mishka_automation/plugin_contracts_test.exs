@@ -17,7 +17,8 @@ for kind <- [
       :templates,
       :coding_agents,
       :coding_boxes,
-      :wait_reasons
+      :wait_reasons,
+      :theme_parts
     ],
     module <- MishkaAutomation.Plugins.core(kind) do
   defmodule Module.concat([MishkaAutomation.PluginContractsTest, module]) do

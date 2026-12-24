@@ -37,6 +37,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     Bot,
     BotItem,
     Branch,
+    CodingFile,
     CodingLine,
     CodingMachine,
     CodingMessage,
@@ -726,6 +727,17 @@ defmodule MishkaAutomation.CrossSiteTest do
         paired.__metadata__.code,
         hello
       )
+
+    # A task with no repository, handed in with a file.
+    aside =
+      [project_id: project.id, repository: nil]
+      |> Keyword.merge(opts)
+      |> Generator.coding_task()
+      |> Generator.generate()
+
+    {:ok, aside} = MishkaAutomation.Coding.Tasks.claim(machine, aside.id)
+    work = %{answer: "Done", output: %{}, files: [%{name: "report.md", text: "A report"}]}
+    {:ok, %{state: :done}} = MishkaAutomation.Coding.Tasks.hand_in(aside, work, "Handed in")
 
     # A task that machine took, with the line of it and a word for its agent.
     ready = [project_id: project.id] |> Keyword.merge(opts) |> Generator.coding_task()
@@ -2034,6 +2046,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubClient, :sign_in},
     {CodingMachine, :bind},
     # A task's lines, hints and requests are the site's and its agent's own.
+    {CodingFile, :write},
     {CodingLine, :write},
     {CodingMessage, :hint},
     {CodingMessage, :ask},

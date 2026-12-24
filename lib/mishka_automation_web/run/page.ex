@@ -85,7 +85,6 @@ defmodule MishkaAutomationWeb.Run.Page do
       workflow: [:actor_role, :trigger_kind, :live_version],
       version: [:number],
       site: [:name],
-      stopped_by: [:email, :name],
       restarted_from: [:number],
       parent_run: [:number, workflow: [:name]],
       child_runs: child_runs,
@@ -999,16 +998,27 @@ defmodule MishkaAutomationWeb.Run.Page do
   def held_by(%{shown_state: :fail, error: error, step_runs: step_runs} = run, person)
       when is_binary(error) and is_list(step_runs) do
     case Enum.find(step_runs, &(Gate.refusal?(&1.error) and String.contains?(error, &1.error))) do
-      %{error: refusal} -> stopped_by(run, refusal, reads(run, person))
+      %{error: refusal} -> cap_of(run, refusal, reads(run, person))
       nil -> nil
     end
   end
 
   def held_by(_run, _person), do: nil
 
+  @doc """
+  The name of the person who stopped `run`, or who archived its workflow, as `reader` may read it
+  (`MishkaAutomation.People.by_id/2`); nil for any other run. One query for a stopped run, none for
+  any other.
+  """
+  @spec stopped_by(Run.t(), map()) :: String.t() | nil
+  def stopped_by(%{stopped_by_id: id}, reader) when is_binary(id),
+    do: MishkaAutomation.People.by_id([id], reader)[id][:name]
+
+  def stopped_by(_run, _reader), do: nil
+
   defp reads(%{site_id: site_id}, person), do: [actor: person, tenant: site_id]
 
-  defp stopped_by(run, refusal, opts) do
+  defp cap_of(run, refusal, opts) do
     counts = [run.workflow_id, run.workflow.project_id, run.started_by_id]
     refused_by(refusal, counts, opts)
   end

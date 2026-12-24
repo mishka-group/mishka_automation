@@ -75,6 +75,23 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     assert text(html, "[data-testid=workflow-state]") == "Healthy"
     assert text(html, "p") == "Runs when a post is published."
     assert text(html, "button") == "Run it"
+    refute html =~ "max-[640px]:sr-only"
+  end
+
+  test "on a phone the head of a page of the menu leaves its name to the top bar" do
+    assigns = %{}
+
+    html =
+      rendered_to_string(~H"""
+      <C.page_head title="Runs" crumbs={[%{label: "Workflows", navigate: "/w"}, %{label: "Runs"}]} />
+      """)
+
+    assert text(html, "h1") == "Runs"
+
+    for quiet <- ["h1", "[data-testid=page-crumbs]"] do
+      assert [class] = attr_of(html, quiet, "class")
+      assert class =~ "max-[640px]:sr-only"
+    end
   end
 
   test "a state that is happening now pulses, a past fact does not" do

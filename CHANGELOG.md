@@ -14,6 +14,11 @@
   hours a start may wait. Every page says what waits, since when, who turned the tool off and why, and
   what to do; the tool's page says which workflows wait. An extension may add a reason to wait
   (`MishkaAutomation.WaitReason`).
+- An agent connected to the MCP of two sites copies a theme from one to the other: `themes.export`,
+  `.compare`, `.import`, `.publish` and `.undo`. Links travel as names, the comparison names every change
+  before anything is written, a person approves a card that names them too, and one undo takes all of it
+  back. An extension adds its own part (`MishkaAutomation.Theme.Part`).
+- A plugin may write what the card of an agent's call says (`"hub:card"`).
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A
   workflow whose step publishes a post, for example, may now ask a person first. The editor's Audit
   names such a step before a run.

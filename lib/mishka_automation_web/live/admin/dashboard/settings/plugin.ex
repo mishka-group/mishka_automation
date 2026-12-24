@@ -1288,6 +1288,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:coding_boxes), do: gettext("adds boxes a coding agent runs in")
   defp kind_text_of(:coding_hosts), do: gettext("adds places code is kept")
   defp kind_text_of(:eval_gates), do: gettext("adds what an eval run may stop")
+  defp kind_text_of(:theme_parts), do: gettext("adds a part of the themes copied between sites")
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 
   defp other_event_text(@run_before_start), do: gettext("runs before a run starts")

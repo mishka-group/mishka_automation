@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Coding.Tasks.Branch do
   @moduledoc """
   Names the branch of a new coding task, from its number, its first words and six letters nobody
   can guess: `auto/341-sitemap-misses-pages-of-the-3f9a1c`. Only small letters, digits and dashes, so
-  it can never be read as an option or another branch. A task that names no fix rounds gets the
+  it can never be read as an option or another branch. A task with no repository has none. A task that names no fix rounds gets the
   site's (`MishkaAutomation.Coding.settings/1`).
   """
 
@@ -23,9 +23,14 @@ defmodule MishkaAutomation.Coding.Tasks.Branch do
     site_id = Changeset.get_attribute(changeset, :site_id) || changeset.to_tenant
 
     changeset
-    |> Changeset.force_change_attribute(:branch, name(changeset))
+    |> branch(Changeset.get_attribute(changeset, :repository))
     |> rounds(Changeset.get_attribute(changeset, :rounds), site_id)
   end
+
+  defp branch(changeset, nil), do: changeset
+
+  defp branch(changeset, _repository),
+    do: Changeset.force_change_attribute(changeset, :branch, name(changeset))
 
   defp rounds(changeset, nil, site_id),
     do: Changeset.force_change_attribute(changeset, :rounds, Coding.settings(site_id).rounds)

@@ -220,10 +220,14 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.CodingLine
+    resource MishkaAutomation.CodingFile
     resource MishkaAutomation.CodingMessage
     resource MishkaAutomation.Coding.Tasks.Agent
     resource MishkaAutomation.Coding.Machines.PairForm
     resource MishkaAutomation.Coding.Machines.EditForm
+
+    resource MishkaAutomation.Theme.Agent
+    resource MishkaAutomation.ThemeImport
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create
