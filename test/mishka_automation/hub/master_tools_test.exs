@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
     automation:coding_machine:list
     automation:coding_message:list
     automation:coding_task:list
+    automation:coding_task:on_machine
   )
 
   setup do

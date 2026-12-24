@@ -509,6 +509,31 @@ defmodule MishkaAutomation.Coding.TasksTest do
                call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
     end
 
+    test "gives a ready one to an agent or a machine that may take it, and no other", ctx do
+      task = task!(ctx)
+      give = &CodingTask.change(task, :give, &1, ctx.admin)
+
+      assert {:error, _nobody} = give.(%{})
+      assert {:error, _another_agent} = give.(%{agent: "codex", machine_id: ctx.machine.id})
+      assert {:error, _nowhere} = give.(%{machine_id: Ash.UUID.generate()})
+      assert {:ok, given} = give.(%{machine_id: ctx.machine.id})
+      assert %{state: :ready, agent: nil} = given
+
+      call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
+      assert {:error, _taken} = give.(%{agent: "claude_code"})
+    end
+
+    test "takes over one that failed, whose Undo leaves it failed and over", ctx do
+      over = %{state: :failed, stage: :checks, ended_at: DateTime.utc_now()}
+      failed = Ash.Seed.update!(claimed!(ctx), over)
+
+      {:ok, mine} = CodingTask.change(failed, :take_over, %{}, ctx.admin)
+      assert %{state: :stopped, taken_over: true} = mine
+
+      assert {:ok, %{state: :failed, taken_over: false, ended_at: %DateTime{}}} =
+               CodingTask.change(mine, :undo_stop, %{}, ctx.admin)
+    end
+
     test "unpairs a machine, and what it held is ready for another", ctx do
       task = claimed!(ctx)
       {:ok, _gone} = CodingMachine.change(ctx.machine, :unpair, %{why: "Sold"}, ctx.admin)

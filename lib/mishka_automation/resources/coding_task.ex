@@ -235,6 +235,17 @@ defmodule MishkaAutomation.CodingTask do
       change LetGo
     end
 
+    update :give do
+      description "Keeps a task that nobody has for one agent, and for one machine of it when it is named: that agent takes it at its next call."
+      require_atomic? false
+      accept [:agent, :machine_id]
+      validate {TenantContext, require_master: false}
+      validate present([:agent, :machine_id], at_least: 1)
+      validate ForMachine
+      change filter(expr(state == :ready))
+      change {Log, tag: :ready, say: :given}
+    end
+
     update :stop do
       description "Stops a task, with a reason. Its agent hears it at its next call; the branch and the log stay."
       require_atomic? false
@@ -248,33 +259,33 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     update :take_over do
-      description "A person goes on with the task by hand: its agent is done with it, and the branch stays."
+      description "A person goes on with the task by hand, also after it failed: its agent is done with it, and the branch stays."
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change filter(expr(state in ^@held))
+      change filter(expr(state in ^[:failed | @held]))
       change set_attribute(:taken_over, true)
       change {LetGo, to: :stopped}
       change {Log, tag: :stopped, say: :taken_over}
     end
 
     update :undo_stop do
-      description "A stopped task goes on where it was, with the machine it had."
+      description "A stopped task goes on where it was, with the machine it had. Not a workflow's step: its run went on."
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change filter(expr(state == :stopped))
+      change filter(expr(state == :stopped and kind == :factory))
       change {LetGo, to: :before}
       change {Log, tag: :ready, say: :undone}
     end
 
     update :again do
-      description "A task that is over is ready once more, on the same branch with fresh fix rounds, and with a hint for its next agent."
+      description "A task that is over is ready once more, on the same branch with fresh fix rounds, and with a hint for its next agent. Not a workflow's step: its run went on."
       require_atomic? false
       accept [:agent]
       argument :hint, :string, constraints: [max_length: 2000]
       validate {TenantContext, require_master: false}
-      change filter(expr(state in ^@ended))
+      change filter(expr(state in ^@ended and kind == :factory))
       change set_attribute(:fix_round, 0)
       change LetGo
       change {Log, tag: :ready, say: :again}
@@ -436,7 +447,17 @@ defmodule MishkaAutomation.CodingTask do
       authorize_if {AccessPermissions, permissions: CodingMachine.readers()}
     end
 
-    policy action([:add, :master_add, :free, :stop, :take_over, :undo_stop, :again, :check_again]) do
+    policy action([
+             :add,
+             :master_add,
+             :give,
+             :free,
+             :stop,
+             :take_over,
+             :undo_stop,
+             :again,
+             :check_again
+           ]) do
       authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
     end
 
@@ -668,6 +689,11 @@ defmodule MishkaAutomation.CodingTask do
       public? true
     end
 
+    has_many :messages, MishkaAutomation.CodingMessage do
+      destination_attribute :task_id
+      public? true
+    end
+
     belongs_to :made_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
@@ -682,6 +708,20 @@ defmodule MishkaAutomation.CodingTask do
   calculations do
     calculate :made_by_text, :string, {PersonText, relationship: :made_by}, public?: true
     calculate :stopped_by_text, :string, {PersonText, relationship: :stopped_by}, public?: true
+  end
+
+  aggregates do
+    count :said_count, :messages do
+      multitenancy :bypass
+      public? true
+      filter expr(from == :person)
+    end
+
+    count :asked_count, :messages do
+      multitenancy :bypass
+      public? true
+      filter expr(from == :agent)
+    end
   end
 
   @doc """

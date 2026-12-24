@@ -63,6 +63,10 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
   defp moved(:before, %{stopped_from: :checking, stage: :checks}, _actor),
     do: Map.merge(@clear, %{state: :writing, stage: :fix, last_call_at: DateTime.utc_now()})
 
+  # A task that had failed is over all the same.
+  defp moved(:before, %{stopped_from: :failed} = task, _actor),
+    do: Map.merge(@clear, %{state: :failed, ended_at: task.ended_at})
+
   defp moved(:before, %{stopped_from: from} = task, _actor),
     do:
       Map.merge(@clear, %{

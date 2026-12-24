@@ -424,6 +424,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Coding.Machines.PairForm, "CodingMachine :pair, which a person does"},
     {MishkaAutomation.Coding.Machines.EditForm, "CodingMachine :edit"},
     {MishkaAutomation.Coding.Machines.UnpairForm, "CodingMachine :unpair, which a person does"},
+    {MishkaAutomation.Coding.Tasks.JobForm,
+     "CodingTask :give and :again and CodingMessage :say, which a person does"},
     {MishkaAutomation.Coding.Tasks.TaskForm, "CodingTask :add, which a person does"},
     {MishkaAutomation.Coding.Workspace.HostForm, "CodingHostChange :allow, which a person does"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},

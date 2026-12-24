@@ -159,6 +159,17 @@ ready ▶ claimed ▶ planning ▶ writing ▶ checking ▶ waiting ▶ opening 
 It takes none while it is paused, outside its hours, or while it has as many as it may. Work from outside goes
 only to a machine with a strict box. A claim locks the machine, then the task, so one machine gets it.
 
+**What a person does with one,** on its page (`automation:agents:write`):
+
+| | While | What happens |
+|---|---|---|
+| Give it to an agent | ready | it waits for that agent, on one machine when one is picked |
+| Free it | claimed | ready for any machine; Undo keeps it for the machine it had |
+| Stop the job, with a reason | not over | the agent hears why at its next call; Undo lets it go on |
+| Take it over | failed | a person goes on by hand; the branch stays |
+| Run it again, or with a hint | over, and no workflow's step | the same branch and fresh fix rounds; the next agent reads the hint first |
+| Tell the agent something | held | the agent reads it once, at its next call |
+
 ### The six tools
 
 In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.Agent`):
@@ -243,7 +254,7 @@ Ed25519 over exactly its bytes.
 | Address, under `/admin/dashboard/automation` | Page | Opens with |
 |---|---|---|
 | `/agents` | Coding agents (#40) | `automation:agents` |
-| `/agents/jobs/:id` | One task (#70): its stages, its changes and its checks | `automation:agents` |
+| `/agents/jobs/:id` | One task (#70): what happens now, its log, its changes and checks, the conversation, what its agent asked | `automation:agents` |
 | `/agents/machines/:id` | One machine (#71): what is on it now, the tasks it took, its calls and its settings | `automation:agents` |
 
 The list reads the floor once and splits it in memory (`Coding.Floor`): the tasks, who works now with the last
