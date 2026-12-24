@@ -481,6 +481,17 @@ defmodule MishkaAutomation.StepType do
       came: the step itself hears that.
       """
 
+    callback :outside_told,
+             [keys :: [String.t()], site_id :: String.t()],
+             %{optional(String.t()) => %{text: String.t(), path: String.t() | nil}},
+             optional: true,
+             doc: """
+             What the page of a run says of the answers from outside it waits for, by their `key`: `text`,
+             who has the work now, and `path`, the page that shows it. Read it all at once: a For each
+             may wait for many. A reader of the run reads it, so `text` holds nothing of the work. A
+             message on the run's first topic (`MishkaAutomation.Topics.run/1`) has the page ask again.
+             """
+
     callback :output, [], module(),
       optional: true,
       doc: """

@@ -379,7 +379,7 @@ defmodule MishkaAutomation.Coding.Tasks do
   @doc "The machine of `task` gives it back for the reason `why`: it is ready for another one."
   @spec give_back(CodingTask.t(), String.t()) :: {:ok, CodingTask.t()} | {:error, String.t()}
   def give_back(%{state: state} = task, why) when state in [:waiting | @working],
-    do: act(task, :give_back, %{why: why, given_back_by: [task.machine_id | task.given_back_by]})
+    do: act(task, :give_back, %{why: why})
 
   def give_back(_handed_in, _why) do
     {:error,

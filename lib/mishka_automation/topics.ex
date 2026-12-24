@@ -115,7 +115,10 @@ defmodule MishkaAutomation.Topics do
   @spec runs(String.t() | nil) :: [String.t()]
   def runs(site_id), do: site(site_id, "automation:run", ~w(created updated))
 
-  @doc "Everything one run's page follows: the run, its step runs, its branches and its lines."
+  @doc """
+  Everything one run's page follows: the run, its step runs, its branches and its lines. Work outside the
+  run it waits for says on the first that it moved (`MishkaAutomation.CodingTask`), and the page reads again.
+  """
   @spec run(String.t()) :: [String.t()]
   def run(run_id) do
     [

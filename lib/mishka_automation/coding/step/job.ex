@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   alias MishkaAutomation.{Coding, CodingTask, Run, Spend, Workflow}
   alias MishkaAutomation.Coding.Tasks
   alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomationWeb.Routes
 
   # The longest an agent may take for one task.
   @most_hours 72
@@ -236,6 +237,27 @@ defmodule MishkaAutomation.Coding.Step.Job do
       {:error, _changed} -> task.site_id |> made(task.step_key) |> stand(hours)
     end
   end
+
+  @doc "Who has each of the tasks `ids`, for the page of the run that waits for them. One query."
+  @spec told([String.t()], String.t()) :: %{String.t() => %{text: String.t(), path: String.t()}}
+  def told(ids, site_id) do
+    CodingTask
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id, :state, :machine_id])
+    |> Ash.Query.load(machine: [:name])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Map.new(&{&1.id, %{text: who(&1), path: Routes.coding_job_path(&1.id)}})
+  end
+
+  defp who(%{state: :ready, machine: nil}), do: gettext("Any machine may take it.")
+
+  defp who(%{state: :ready, machine: %{name: name}}),
+    do: gettext("It waits for the machine {$name}.", name: to_string(name))
+
+  defp who(%{machine: %{name: name}}),
+    do: gettext("The machine {$name} has it.", name: to_string(name))
+
+  defp who(_over), do: gettext("Its agent is done with it.")
 
   @doc "Stops the task `id` because its run goes on without it, or ended."
   @spec drop(String.t(), String.t()) :: :ok

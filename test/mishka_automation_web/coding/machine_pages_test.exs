@@ -17,8 +17,9 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
 
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.{CodingMachine, HubCall, HubClient}
+  alias MishkaAutomation.{CodingMachine, HubCall, HubClient, Plugins}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
+  alias MishkaAutomationWeb.Coding.Pairing
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Settings
@@ -76,6 +77,8 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     code = view |> element("[data-testid=coding-code]") |> render()
     assert [code] = Regex.run(~r/[2-9A-Z]{3}-[2-9A-Z]{3}/, code)
     assert has_element?(view, "#coding-command[data-copy*='/mcp/dev']")
+    refute has_element?(view, "#coding-command[data-copy*='#{code}']")
+    assert has_element?(view, "#coding-tell[data-copy*='#{code}']")
     assert has_element?(view, "[data-machine='#{machine.id}'][data-state=waiting]")
 
     render_click(view, "coding_code_done", %{})
@@ -93,12 +96,24 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
              "#coding-code-drawer [data-testid=coding-key-note] a[href='#{Routes.hub_mcp_path("dev")}']"
            )
 
+    assert view |> element("[data-testid=coding-key-note]", "Read only off") |> has_element?()
+    assert has_element?(view, "#coding-key-command[data-copy^='export MISHKA_MCP_KEY=']")
     assert view |> element("[data-testid=coding-pull-command]") |> render() =~ "$MISHKA_MCP_KEY"
 
     Settings.put(HubSettings.keys().registration, true, site_id: ctx.site.id)
     {view, opened} = command!(ctx, "Desk two")
     refute opened =~ "MISHKA_MCP_KEY"
     refute has_element?(view, "[data-testid=coding-key-note]")
+  end
+
+  test "the file for OpenCode is JSON as it is copied, and the code stands apart", ctx do
+    {:ok, open_code} = Plugins.fetch(:coding_agents, "opencode")
+    assert :pull in open_code.info().ways
+
+    machine = %{kind: :mcp, agent: "opencode", site_id: ctx.site.id, id: "m", name: "Desk"}
+    assert %{command: file, tell: told, key?: true} = Pairing.shown(machine, "ABC-234")
+    assert %{"mcp" => _servers} = JSON.decode!(file)
+    assert MishkaCmsCore.Test.Text.unmarked(told) == "Pair this machine with the code ABC-234"
   end
 
   # The page after a machine was made on it, and the command it shows.

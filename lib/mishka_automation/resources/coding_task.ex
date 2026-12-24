@@ -508,9 +508,15 @@ defmodule MishkaAutomation.CodingTask do
     update :give_back do
       description "Its agent cannot do it and says why: it is ready again, and not offered to the machines of `given_back_by`."
       require_atomic? false
-      accept [:given_back_by]
+      accept []
       argument :why, :string, allow_nil?: false
       change filter(expr(state in ^[:waiting | @working]))
+
+      change fn %{data: task} = changeset, _context ->
+        by = [task.machine_id | task.given_back_by]
+        Ash.Changeset.force_change_attribute(changeset, :given_back_by, by)
+      end
+
       change LetGo
       change set_attribute(:given_back_why, arg(:why))
       change {Log, tag: :ready, say: :given_back}
@@ -590,6 +596,12 @@ defmodule MishkaAutomation.CodingTask do
 
     # A line is announced by itself, so a call that only wrote one is not two messages.
     publish_all :update, [[nil, :site_id], "agents"],
+      event: "task",
+      except: [:hear, :given, :tell_step],
+      filter: &MishkaAutomation.CodingTask.moved?/1
+
+    # The page of the run that waits for it says who has it.
+    publish_all :update, ["run", :run_id],
       event: "task",
       except: [:hear, :given, :tell_step],
       filter: &MishkaAutomation.CodingTask.moved?/1

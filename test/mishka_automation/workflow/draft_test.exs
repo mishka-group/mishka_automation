@@ -623,6 +623,16 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       end
     end
 
+    test "a For each nothing leads to is said, beside a start group that holds steps or none" do
+      each =
+        Map.merge(group("each"), %{"mode" => "for_each", "rules" => %{"items" => "input.rows"}})
+
+      for steps <- [[http("a", "write"), http("b", "each")], [http("b", "each")]] do
+        result = Draft.definition(draft([group("write"), each], steps))
+        assert {:error, [%{group: "each", rule: "unreached"}]} = result
+      end
+    end
+
     test "a group inside a group nothing leads to says the pipe goes into the group on the canvas" do
       groups = [
         group("write"),

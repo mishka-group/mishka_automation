@@ -337,6 +337,20 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["fallback"]
   end
 
+  test "a step added beside others of its type gets a name of its own", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    {:ok, session} = find_session(workflow.id)
+    entry = %{type: "delay", label: "Wait"}
+
+    {:ok, first} = Document.new_node(entry, session.document, %{})
+    document = %{session.document | nodes: [Map.put(first, "id", "a") | session.document.nodes]}
+    {:ok, second} = Document.new_node(entry, document, %{})
+    assert [first["label"], second["label"]] == ["Wait 2", "Wait 3"]
+  end
+
   test "a step's Sandbox says what the sandbox does with it and keeps the answer typed",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))

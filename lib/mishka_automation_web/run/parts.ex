@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
   @cut 1200
+  @outside_shown 5
 
   ## The panel under the lane
 
@@ -52,6 +53,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:may, :map, required: true)
   attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
   attr(:held_by, :map, default: nil)
+  attr(:outside, :list, default: [], doc: "of `MishkaAutomationWeb.Run.Page.outside/1`")
   attr(:stopped_by, :string, default: nil, doc: "of `MishkaAutomationWeb.Run.Page.stopped_by/2`")
   attr(:needs, :list, default: [], doc: "why it waits (`MishkaAutomationWeb.Needs.of_run/2`)")
 
@@ -67,12 +69,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
     assigns =
       assign(assigns,
-        kind: Page.panel(run),
+        kind: (assigns.outside == [] && Page.panel(run)) || :outside,
         at: at,
         at_name: (at && at.name) || run.current_step_name || "",
         begun?: Enum.any?(assigns.lane, & &1.step_run),
         card: Page.card(run),
         timer: Page.timer(run),
+        outside_shown: @outside_shown,
         made: Page.made(run),
         ended_on: Page.ended_on(run),
         for_real: Page.for_real(assigns.lane)
@@ -231,6 +234,38 @@ defmodule MishkaAutomationWeb.Run.Parts do
             {gettext("Open the budget")}
           </Components.action_button>
         </:actions>
+      </.panel_box>
+
+      <.panel_box :if={@kind == :outside} tone={:info} icon="clock">
+        <:title>{gettext("Waits for {$who}", who: hd(@outside).for)}</:title>
+        <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0" data-testid="run-outside">
+          <li
+            :for={wait <- Enum.take(@outside, @outside_shown)}
+            class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] font-medium"
+            data-testid="run-outside-one"
+          >
+            <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <b class="text-[#17161a]">{wait.step}</b> {wait.text}
+              {gettext("With no answer it goes on in")}
+              <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
+                id={"run-outside-left-" <> wait.id}
+                at={wait.until}
+                done={gettext("a moment")}
+              />.
+            </span>
+            <.link
+              :if={wait.path}
+              navigate={wait.path}
+              class="flex-none font-bold text-[#4f4bcc] no-underline"
+              data-testid="run-outside-open"
+            >
+              {gettext("Open it")}
+            </.link>
+          </li>
+        </ul>
+        <p :if={length(@outside) > @outside_shown} class="m-0 mt-2 text-[12px] font-semibold">
+          {gettext("and {$count} more", count: length(@outside) - @outside_shown)}
+        </p>
       </.panel_box>
 
       <.panel_box :if={@kind == :timer} tone={:info} icon="clock">

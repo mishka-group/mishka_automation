@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import MishkaAutomation.Engine.Helpers, only: [moved: 1]
+  import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Branch
@@ -152,8 +152,8 @@ defmodule MishkaAutomation.Engine.Branches do
     |> case do
       nil ->
         {:error,
-         plain("default", gettext_noop("Step {$id} has no join step to gather its branches."),
-           id: step["id"]
+         plain("default", gettext_noop("\"{$step}\" has no join step to gather its branches."),
+           step: step_name(step)
          )}
 
       join ->
@@ -194,8 +194,8 @@ defmodule MishkaAutomation.Engine.Branches do
 
       _other ->
         {:error,
-         plain("default", gettext_noop("Step {$id} goes through {$path}, which is not a list."),
-           id: id,
+         plain("default", gettext_noop("\"{$step}\" goes through {$path}, which is not a list."),
+           step: step_name(step),
            path: path
          )}
     end

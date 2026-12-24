@@ -432,6 +432,22 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp free_name(base, taken),
     do: base |> numbered() |> Enum.find(&(not MapSet.member?(taken, &1)))
 
+  # Two steps of one name can't be told apart in the list of a run's steps.
+  defp free_label(label, document) do
+    taken = MapSet.new(document.nodes, &Helpers.field(&1, :label))
+
+    case MapSet.member?(taken, label) do
+      true ->
+        2
+        |> Stream.iterate(&(&1 + 1))
+        |> Stream.map(&"#{label} #{&1}")
+        |> Enum.find(&(not MapSet.member?(taken, &1)))
+
+      false ->
+        label
+    end
+  end
+
   defp numbered(base) do
     Stream.iterate(1, &(&1 + 1))
     |> Stream.map(fn
@@ -2536,7 +2552,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
          %{
            "id" => step_id(type, document),
            "type" => type,
-           "label" => entry[:label] || type,
+           "label" => free_label(entry[:label] || type, document),
            "line" => Library.line(%{"type" => type, "settings" => settings}),
            "icon" => Library.icon(type),
            "tone" => Library.tone(type),

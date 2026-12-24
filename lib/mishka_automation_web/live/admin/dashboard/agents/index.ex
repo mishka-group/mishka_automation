@@ -310,7 +310,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         icon="layers"
         title={gettext("Factory templates")}
         text={gettext("Workflows that bring a task from an issue to its pull request.")}
-        why={gettext("Not built yet. They come with the coding step of a workflow.")}
+        why={gettext("Not built yet. They need a step that works on a repository.")}
         testid="agents-later-templates"
       />
 

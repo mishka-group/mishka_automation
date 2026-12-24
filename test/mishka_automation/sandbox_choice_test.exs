@@ -215,6 +215,22 @@ defmodule MishkaAutomation.SandboxChoiceTest do
     assert error.message =~ "cannot run for real"
   end
 
+  test "Ready says a step an agent does is written down, as the sandbox does with it" do
+    ask = %{
+      "id" => "ask",
+      "type" => "agent.session",
+      "name" => "Ask",
+      "settings" => %{"task" => "Name a city"}
+    }
+
+    assert [%{level: :info, text: text}] = Ready.lines(draft([ask]))
+    assert text =~ "no agent is asked"
+    refute text =~ "waits for real"
+
+    for_real = Ready.lines(draft([Map.put(ask, "sandbox", %{"mode" => "run"})]))
+    assert Enum.any?(for_real, &(&1.text =~ "waits for an agent"))
+  end
+
   test "Ready says what to set up before a try, warnings first" do
     read_later = draft([message(nil, %{"test_chat" => nil}), after_step()])
     lines = Ready.lines(read_later)

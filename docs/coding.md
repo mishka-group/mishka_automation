@@ -252,6 +252,9 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
   such as from `late` to a step with a model of the site.
 - **One task for a step of a run**, whatever runs the step twice. A later round of a loop is the same task,
   ready again with what sent it back as a message. Each item of a For each has a task of its own.
+- **The page of its run** says for each such step which machine has the task, or that any may take it, and opens
+  the task (`c:StepType.outside_told/2`).
+- **In the sandbox** no agent is asked: the steps after it get a sample, or the sandbox answer its author gave.
 - **Undo a stop** and **start again** are for tasks a person made: a step's run went on without them.
 - **A run started from outside**, such as by a web address, may hold a stranger's words. Its task waits for a
   machine with a strict sandbox, unless the author trusts any machine with it. A run that another workflow

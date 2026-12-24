@@ -128,6 +128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         may: %{stop: false, run: false, edit: false},
         answer: %{may?: false, approval?: false, who: nil},
         held_by: nil,
+        outside: [],
         stopped_by: nil,
         needs: [],
         last_seq: 0,
@@ -218,6 +219,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       may: may(run, user),
       answer: Page.answer(run, user),
       held_by: Page.held_by(run, user),
+      outside: Page.outside(run),
       stopped_by: Page.stopped_by(run, user),
       needs: MishkaAutomationWeb.Needs.of_run(run, user),
       read_notes: read_notes(run, user, lane)
