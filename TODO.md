@@ -62,14 +62,17 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Checks and learning
 
-- [ ] **The page holds the learning loop alone.** The rest of its board stands on it pale (`checks/later.ex`) until built: the lessons ([#338](https://github.com/mishka-group/mishka_automation/issues/338)), check packs and findings ([#337](https://github.com/mishka-group/mishka_automation/issues/337)), the judge ([#333](https://github.com/mishka-group/mishka_automation/issues/333)) and prompt versions ([#339](https://github.com/mishka-group/mishka_automation/issues/339)). `hooks/checks_page.ex`
+- [ ] **Three parts of the board stand pale** (`checks/later.ex`) until built: the lessons ([#338](https://github.com/mishka-group/mishka_automation/issues/338)), the judge ([#333](https://github.com/mishka-group/mishka_automation/issues/333)) and prompt versions ([#339](https://github.com/mishka-group/mishka_automation/issues/339)). `hooks/checks_page.ex`
+- [ ] **A judge in "New check"**: its choice is pale, "No judge can read a step yet." Real once a judge of a step is installed ([#333](https://github.com/mishka-group/mishka_automation/issues/333)). `evals/__page/pack_check_form.ex`
+- [ ] **Where a pack runs** has one answer, inside the run. Real once a pack can run on a paired machine or a server ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`
+- [ ] **Links that open one finding or one check**: "Its checks" on a decision card, "Open Checks and learning" on a workflow's tab Checks, and the address of one finding ([#41](https://github.com/mishka-group/mishka_automation/issues/41)). `checks/findings.ex`
 
 ## Autonomy levels
 
 The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, this month's raises and drops, the site's rule), Requests with where they stand (ready, needs checks, needs runs, closing soon), their moves and their panel beside the list (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with the last 30 days, each kind's count, Search, its kind filter and Export, How levels work with this month's calls per kind, Never allowed, and Budgets (#267: This month with the site's spend, cap, projection and daily limit, the budget rows by kind with On track, Near limit and Held, Today, By model with its drawer, New budget and Budget of <name>, opened from Workflows, One workflow and One person too) read real data. Hidden until their parts exist (#168):
 
 - [ ] **Bots on each level** (the tiles' second count): not drawn. Real once Automation has bots (#168).
-- [ ] **The row after a failed check** (How levels work): not drawn. Real once checks record their verdicts and drop a level for them (#168).
+- [ ] **The row after a failed check** (How levels work): not drawn. Real once failed checks drop a level ([#362](https://github.com/mishka-group/mishka_automation/issues/362)).
 - [ ] **The ready ones first** (Requests' order) counts only the checks put on record, not what the runs measured or a past expiry; the row's status says the rest. Real if the order should read every card's runs (#168). `resources/__fragments/level_request_table.ex` `ready_rank`
 
 ## Settings
@@ -125,7 +128,7 @@ The people, their roles, what they made, the runs they started, the cards they a
 The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes with what a run costs, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
 
 - [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1` (#38)
-- [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1` (#336)
+- [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1` ([#362](https://github.com/mishka-group/mishka_automation/issues/362))
 
 ## Control room
 
