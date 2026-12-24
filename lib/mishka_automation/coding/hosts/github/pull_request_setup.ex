@@ -19,9 +19,9 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
   alias MishkaAutomation.Coding.Hosts.GitHub.{
     PickerHandler,
-    PullRequest,
     PullRequestSetup,
-    RepositoryPicker
+    RepositoryPicker,
+    Signed
   }
 
   alias MishkaAutomation.Shapes
@@ -210,12 +210,12 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
   @doc """
   The connections the form offers, `{name, name}`
-  (`MishkaAutomation.Coding.Hosts.GitHub.PullRequest.connections/1`), with the one the step names
+  (`MishkaAutomation.Coding.Hosts.GitHub.Signed.connections/1`), with the one the step names
   when it is none of them, so the box shows what is saved.
   """
   @spec connections(map()) :: [{String.t(), String.t()}]
   def connections(%{defaults: %{site_id: _site_id, actor: _actor} = defaults}) do
-    offered = PullRequest.connections(defaults)
+    offered = Signed.connections(defaults)
 
     case Map.get(defaults, :connection) do
       name when is_binary(name) and name != "" ->

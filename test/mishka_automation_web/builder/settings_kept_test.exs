@@ -233,6 +233,12 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "hours" => 5,
       "trusted" => true
     },
+    "github.open_work" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "title" => "{{input.title}}",
+      "issue" => "12"
+    },
     "for_each" => %{"items" => "input.lines", "times" => 3},
     "join" => %{
       "join" => "count",
@@ -285,6 +291,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "cms.tool_call" => {"settings", {"limit", "7"}},
     "agent.session" => {"task", "Another task"},
     "github.pull_request" => {"title", "Another title"},
+    "github.open_work" => {"settings", {"title", "Another title"}},
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},
     "data.transform" => :nothing
@@ -310,7 +317,9 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "site_audit" => %{},
     "tag_tickets" => %{"topics" => "bill, bug"},
     "release_notes" => %{},
-    "review_pull" => %{}
+    "review_pull" => %{},
+    "post_deploy" => %{"expect_status" => "200, 204", "contains" => "fine"},
+    "dedupe" => %{}
   }
 
   setup :serve_localhost!
@@ -356,7 +365,8 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
   end
 
   test "the table has every template" do
-    assert Enum.map(Plugins.all(:templates), &Plugins.key/1) -- Map.keys(@answers) == []
+    made = Enum.reject(Plugins.all(:templates), &function_exported?(&1, :waits, 0))
+    assert Enum.map(made, &Plugins.key/1) -- Map.keys(@answers) == []
   end
 
   # One test each, so a broken one is named and none waits for the others.

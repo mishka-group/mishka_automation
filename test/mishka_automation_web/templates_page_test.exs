@@ -61,10 +61,10 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              share_post check_receipts),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "20")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "23")
     assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
-    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "2")
+    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "5")
     refute has_element?(view, "[data-testid=template-card-review_pull]")
     view |> element("[data-testid=templates-more]") |> render_click()
     assert has_element?(view, "[data-testid=template-card-review_pull]")
@@ -97,6 +97,16 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   describe "a template whose extension is not installed" do
     @sentence "It needs Mishka Blog, which is not installed."
+
+    test "one whose last step is not built says so too", ctx do
+      {view, _html} = open(ctx, "?cat=Engineering")
+      waits = "It waits for a coding step that works on a repository."
+
+      assert has_element?(view, "[data-testid=template-refused-cve_watch]", waits)
+      assert has_element?(view, "[data-testid=template-card-cve_watch][disabled]")
+      refute has_element?(view, "[data-testid=template-card-dedupe][disabled]")
+      assert has_element?(view, "[data-testid=template-card-dedupe]", "GitHub")
+    end
 
     test "says so on its card, which cannot be pressed", ctx do
       {view, _html} = open(ctx)

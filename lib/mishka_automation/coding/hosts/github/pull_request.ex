@@ -34,11 +34,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  require Ash.Query
-
-  alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Proposal, PullRequestSetup, Repository}
-  alias MishkaAutomation.Connection.{Calls, Skips}
+  alias MishkaAutomation.Coding.Hosts.GitHub.{Proposal, PullRequestSetup, Signed}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.{Helpers, Made}
@@ -49,11 +45,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   defmodule Settings do
     @moduledoc "The connection, the repository, the pushed branch with the tree that was checked, and the words of the pull request."
     use GuardedStruct
-    use Gettext, backend: MishkaCmsCore.Gettext
 
-    alias MishkaAutomation.Coding.Hosts.GitHub.Repository
+    alias MishkaAutomation.Coding.Hosts.GitHub.Signed
 
-    guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
+    guardedstruct authorized_fields: true, main_validator: {Signed, :check_repository} do
       field :connection, String.t(),
         enforce: true,
         derives: "sanitize(trim) validate(string, not_empty, max_len=40)"
@@ -89,24 +84,6 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
 
       field :draft, boolean(), default: true, derives: "validate(boolean)"
     end
-
-    @doc false
-    def check(%{repository: repository} = attrs) when is_binary(repository) do
-      case Repository.key?(String.trim(repository)) do
-        true ->
-          {:ok, attrs}
-
-        false ->
-          {:error,
-           %{
-             field: :repository,
-             action: :repository,
-             message: gettext("A repository is written as owner/name.")
-           }}
-      end
-    end
-
-    def check(attrs), do: {:ok, attrs}
   end
 
   defmodule Output do
@@ -154,49 +131,11 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   The Setup's keys: Connection a choice of the site's GitHub connections, then the settings' own.
   The Builder draws them in a form of its own (`setup_form/0`), where the repository is searched.
   """
-  def setup_keys(context) do
-    connection = [
-      name: :connection,
-      type: :select,
-      options: connections(context),
-      label: gettext("Connection"),
-      required: true
-    ]
-
-    rest =
-      Settings
-      |> MishkaCmsCoreWeb.Forms.GuardedKeys.keys()
-      |> Enum.reject(&(&1[:name] == :connection))
-
-    [connection | rest]
-  end
-
-  @doc """
-  The names of the GitHub connections of a site the person may pick, `{name, name}`; `context`
-  holds the `:site_id` and the `:actor`. One query, none without a site.
-  """
-  @spec connections(map()) :: [{String.t(), String.t()}]
-  def connections(%{site_id: site_id, actor: actor}) when is_binary(site_id) do
-    query = Ash.Query.filter(MishkaAutomation.Connection, kind == "github")
-
-    [tenant: site_id, actor: actor, query: query]
-    |> MishkaAutomation.list_sendable_connections()
-    |> case do
-      {:ok, connections} -> Enum.map(connections, &{to_string(&1.name), to_string(&1.name)})
-      {:error, _not_allowed} -> []
-    end
-  end
-
-  def connections(_no_site), do: []
+  def setup_keys(context), do: Signed.setup_keys(Settings, context)
 
   @impl StepType
   @doc "Why no yes lets it run now: the site switched its coding agents off."
-  def cannot(_settings, context) do
-    case Coding.on?(context[:site_id]) do
-      true -> nil
-      false -> gettext("The coding agents of this site are switched off, in Settings, Plugins.")
-    end
-  end
+  def cannot(_settings, context), do: Signed.cannot(context)
 
   @impl StepType
   @doc "The pull request a sandbox run writes down. GitHub is not asked."
@@ -278,78 +217,12 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   def run(%{settings: settings} = params, context) do
     asked = filled(settings, Map.get(params, :input) || %{})
 
-    with nil <- cannot(settings, context),
-         {:ok, signed} <- signed(settings, context) do
-      signed.connection
-      |> Api.client(signed.attach, &heard(&1, &2, signed, context))
-      |> Proposal.open(settings.repository, Map.put(asked, :draft?, asked.draft))
-      |> used(signed, context)
-      |> answered(asked)
-    else
-      {:error, reason} -> {:error, reason}
-      sentence -> {:error, %{message: sentence, retryable: false}}
-    end
+    settings
+    |> Signed.ask(context, fn client ->
+      Proposal.open(client, settings.repository, Map.put(asked, :draft?, asked.draft))
+    end)
+    |> answered(asked)
   end
-
-  @final [:not_here, :unattended, :other_host, :in_the_clear]
-
-  defp signed(settings, context) do
-    with {:ok, path} <- Repository.path(settings.repository),
-         {:ok, signed} <-
-           MishkaAutomation.sign_connection(context[:run_id], settings.connection, path,
-             authorize?: false
-           ) do
-      {:ok, signed}
-    else
-      {:error, %Ash.Error.Invalid{errors: [%{message: sentence} = refusal | _]}} ->
-        why = refusal |> Map.get(:vars, []) |> Keyword.get(:why)
-        {:error, %{message: sentence, retryable: why not in @final}}
-
-      {:error, %{message: _sentence} = failure} ->
-        {:error, Map.take(failure, [:message, :retryable])}
-    end
-  end
-
-  # Every call is a line on the connection's page.
-  defp heard(call, answer, signed, context) do
-    Calls.record(signed.connection, answer, taken(answer), %{
-      run_id: context[:run_id],
-      workflow_id: signed[:workflow_id],
-      step_id: context[:step_id],
-      method: call.method,
-      url: call.url,
-      ms: call.ms
-    })
-  end
-
-  defp taken({:ok, %{status: status}}) when status in 200..299, do: {:ok, %{}}
-  defp taken({:ok, %{status: status}}), do: {:error, %{message: to_string(status)}}
-  defp taken({_refused_or_error, sentence}), do: {:error, %{message: sentence}}
-
-  # Whether GitHub took the token, once for the step: a 403 that asks to wait says nothing of it.
-  defp used(result, %{connection: connection} = signed, context) do
-    status = status(result)
-
-    MishkaAutomation.connection_used!(connection, Skips.refused?(status),
-      tenant: connection.site_id,
-      authorize?: false
-    )
-
-    Skips.called(
-      connection,
-      %{
-        workflow_id: signed[:workflow_id],
-        run: context[:run_id],
-        sandbox: context[:sandbox] == true
-      },
-      status
-    )
-
-    result
-  end
-
-  defp status({:ok, _opened}), do: 200
-  defp status({:error, %{status: status}}), do: status
 
   defp answered({:ok, opened}, %{repository: repository, branch: branch}) do
     {:ok,
@@ -367,8 +240,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
      }}
   end
 
-  defp answered({:error, failure}, _asked),
-    do: {:error, Map.take(failure, [:message, :retryable])}
+  defp answered({:error, failure}, _asked), do: {:error, failure}
 
   defp made(%{new?: false}, _repository), do: []
 

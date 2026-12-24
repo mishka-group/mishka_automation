@@ -173,7 +173,8 @@ defmodule MishkaAutomation.Plugins do
         StepType.SendEmail,
         StepType.SendMessage,
         StepType.ToolCall,
-        GitHub.PullRequest
+        GitHub.PullRequest,
+        GitHub.OpenWork
       ]
     },
     group_modes: %{

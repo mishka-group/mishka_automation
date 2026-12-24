@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.RepositoryPicker do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Coding.Hosts.GitHub.{Api, PullRequest, Repository}
+  alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Repository, Signed}
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomationWeb.FormState
 
@@ -71,5 +71,5 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.RepositoryPicker do
   end
 
   defp offered?(name, defaults),
-    do: Enum.any?(PullRequest.connections(defaults), fn {_label, offered} -> offered == name end)
+    do: Enum.any?(Signed.connections(defaults), fn {_label, offered} -> offered == name end)
 end

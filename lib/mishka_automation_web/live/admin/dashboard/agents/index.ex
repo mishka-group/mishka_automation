@@ -19,8 +19,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   ## Test ids
 
-  `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`,
-  `agents-later-templates`; each card names its own in its module.
+  `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`; each card names its own in
+  its module.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -33,11 +33,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
-  alias MishkaAutomation.Coding.Floor
+  alias MishkaAutomation.Coding.{Factory, Floor}
   alias MishkaAutomation.Coding.Machines.PairForm
   alias MishkaAutomation.Coding.Tasks.TaskForm
   alias MishkaAutomation.Coding.Workspace.HostForm
-  alias MishkaAutomationWeb.Coding.{AsksCard, FloorCard, MachinesCard, NewTask, NowCard}
+
+  alias MishkaAutomationWeb.Coding.{
+    AsksCard,
+    FactoryCard,
+    FloorCard,
+    MachinesCard,
+    NewTask,
+    NowCard
+  }
+
   alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard, WaysCard, WorkspaceCard}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Evals.Pill
@@ -55,7 +64,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       socket
       |> assign(page_title: gettext("Coding agents"), current_user: user)
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
-      |> assign(machines: nil, floor: nil, rules: nil, failed?: false, form_round: 0)
+      |> assign(
+        machines: nil,
+        floor: nil,
+        rules: nil,
+        factory: nil,
+        failed?: false,
+        form_round: 0
+      )
       |> assign(q: nil, number: 1, repository: nil, mine?: false, shown: %{}, now: nil, fresh: [])
       |> Pairing.attach()
       |> NewTask.attach()
@@ -100,18 +116,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   defp task(%{assigns: %{current_user: user, q: q, number: number}}) do
     fn ->
       {{q, number}, MachinesCard.read(user, q, number), Floor.read(user),
-       WorkspaceCard.read(user)}
+       WorkspaceCard.read(user), Factory.read(user)}
     end
   end
 
   # Machines that were read for another search or page are not shown: the read after it is on its way.
   @impl true
-  def handle_async(:refresh, {:ok, {asked, page, floor, rules}}, socket) do
+  def handle_async(:refresh, {:ok, {asked, page, floor, rules, factory}}, socket) do
     machines = if(asked == asked(socket.assigns), do: page, else: socket.assigns.machines)
 
     new_socket =
       socket
-      |> assign(machines: machines, floor: floor, rules: rules, failed?: false)
+      |> assign(machines: machines, floor: floor, rules: rules, factory: factory, failed?: false)
       |> assign(:fresh, FloorCard.fresh(socket.assigns.floor, floor))
       |> Parts.look_again()
       |> Refresh.refreshed(&task/1)
@@ -305,14 +321,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         </div>
       </div>
 
-      <Components.later
-        :if={@on?}
-        icon="layers"
-        title={gettext("Factory templates")}
-        text={gettext("Workflows that bring a task from an issue to its pull request.")}
-        why={gettext("Not built yet. They need a step that works on a repository.")}
-        testid="agents-later-templates"
-      />
+      <FactoryCard.card :if={@on?} cards={@factory} />
 
       <Parts.agents :if={@on?} />
 

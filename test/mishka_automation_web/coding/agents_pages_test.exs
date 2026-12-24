@@ -11,6 +11,9 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
   # `plug_in/2` rebuilds a node-wide event, and the page's host is the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2, start_run!: 2]
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomationWeb.Routes
@@ -46,7 +49,7 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
       |> LazyHTML.query("[data-role=later]")
       |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
 
-    assert later == ~w(coding-way-later agents-later-templates)
+    assert later == ~w(coding-way-later)
     assert has_element?(view, "[data-way=pull] [data-testid=coding-way-copy]")
     refute has_element?(view, "[data-way=runner] [data-testid=coding-way-copy]")
 
@@ -57,6 +60,43 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
 
     for agent <- ~w(codex opencode),
         do: assert(has_element?(view, "[data-agent=#{agent}] [data-testid=coding-agent-push]"))
+  end
+
+  test "the factory templates open Templates, count their runs, and say why one is not here",
+       ctx do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    by = [actor: admin, tenant: ctx.site.id]
+    _project = create_project!([name: "Shop"], by)
+    made = MishkaAutomation.create_from_template!("dedupe", %{answers: %{"repo" => "a/b"}}, by)
+    run = &start_run!(%{workflow_id: made.id, sandbox: &1, input: %{}}, by)
+    for _run <- 1..2, do: run |> then(& &1.(true)) |> Ash.Seed.update!(%{sandbox: false})
+    _try = run.(true)
+
+    for conn <- [as(ctx, [@agents]), ctx.master_conn] do
+      view = open(conn, Routes.agents_path())
+      _read = render_async(view)
+      card = &"[data-testid=agents-factory-card][data-template=#{&1}]"
+
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("[data-testid=agents-factory-card]")
+             |> Enum.count() == 5
+
+      for {key, runs} <- [{"dedupe", "2 runs this week"}, {"post_deploy", "no run this week"}] do
+        assert has_element?(view, "a#{card.(key)}[href='#{Routes.templates_path(key)}']")
+        assert unmarked(view |> element(card.(key)) |> render()) =~ runs
+      end
+
+      for {key, why} <- [
+            {"cve_watch", "It waits for a coding step"},
+            {"issue_to_pr", "Not here yet."},
+            {"pr_babysitter", "Not here yet."}
+          ] do
+        assert has_element?(view, "div#{card.(key)} [data-testid=agents-factory-why]", why)
+        refute has_element?(view, "#{card.(key)} [data-testid=agents-factory-runs]")
+      end
+    end
   end
 
   test "an address that names nothing says so, with the way back", ctx do

@@ -46,7 +46,27 @@ only read there: it tells nobody, closes no issue but the one it is handed for, 
 The step "Open a pull request" (`github.pull_request`) does the same in a workflow. It is an outside action, so
 it asks a person below level 3. Its Repository list is read from GitHub, searched and paged.
 
+The step "Look for open work" (`github.open_work`) compares a title with the open issues and pull requests of
+a repository, the 300 touched last, and with the site's own tasks for it that are not over
+(`Coding.Alike`: two titles that share half of their words). With the number of an issue it finds what is
+for that issue whatever its title. It asks no model, so the words of a stranger are only compared.
+
 GitHub's answers in the tests (`MishkaAutomation.Test.CodeShelf`) are written from its docs, not recorded.
+
+## The factory templates
+
+`MishkaAutomation.Hooks.CodingTemplates` adds them to the gallery, and `Coding.Factory` reads the five cards of
+the page Coding agents: a card counts the runs of the last seven days of the workflows made from it.
+
+| Template | Starts on | Ends in |
+|---|---|---|
+| De-duplicate first (`dedupe`) | GitHub's webhook, an issue that opens | a notice of the open work it is like, or a line |
+| Post-deploy check (`post_deploy`) | the address the deploy calls | the signal `deploy.failed` and a notice, or a line |
+| CVE watch (`cve_watch`) | a schedule | the task of a coding agent, with GitHub's own Dependabot alerts |
+
+CVE watch waits for a coding step that works on a repository: `c:MishkaAutomation.Template.waits/0` gives the
+sentence, its card is pale and nobody can make it. "Issue to pull request" and "Pull request babysitter" are no
+template yet, and their cards say so.
 
 ## The runner
 

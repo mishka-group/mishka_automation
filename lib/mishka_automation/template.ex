@@ -62,6 +62,9 @@ defmodule MishkaAutomation.Template do
   needs an extension the CMS does not have is shown with that sentence and cannot be used
   (`MishkaAutomation.Template.Page.Entry` `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.
 
+  A template whose steps are not all built says so with an optional `waits/0`: its card is pale with that
+  sentence, as one that needs an extension is.
+
   An optional `budgets/1` gives the workflow made from it its own caps, a month's and a day's
   (`MishkaAutomation.Budget`), from the answers.
 
@@ -194,6 +197,11 @@ defmodule MishkaAutomation.Template do
     callback :examples, [], [map()],
       doc:
         "Examples for the eval suite of a workflow made from it (`MishkaAutomation.Evals.Example`), so it is checked before its first run (#331); none when left out.",
+      optional: true
+
+    callback :waits, [], String.t() | nil,
+      doc:
+        "Why nobody may use it yet, a sentence, while a part it is built on is not there; nil or left out when it may be used.",
       optional: true
 
     callback :describe, [answers :: struct()], String.t(),

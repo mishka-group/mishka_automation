@@ -27,8 +27,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
     * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`;
     * `featured_at`: when it was featured on the site it was read for
       (`MishkaAutomation.TemplateFeature`), or nil;
-    * `refused`: why nobody may use it here, a sentence: an extension it needs is not installed;
-      nil when it may be used. Its card says it and is not pressed, and the pickers leave it out;
+    * `refused`: why nobody may use it here, a sentence: an extension it needs is not installed, or it
+      waits for a part that is not built (`c:MishkaAutomation.Template.waits/0`); nil when it may be used. Its card says it and is not pressed, and the pickers leave it out;
     * `manage?`: whether the person it was read for may rename, update and remove it (a saved
       template only); `source_workflow`: `:ready` when the workflow it was saved from is there and
       the person may read it, `:gone` when it was removed, `:hidden` when they may not read it.
@@ -88,11 +88,13 @@ defmodule MishkaAutomation.Template.Page.Entry do
       keys_from: if(function_exported?(module, :setup_keys, 1), do: module),
       sample_input: sample_input(module),
       usual_cost: info.usual_cost,
-      refused: refused(info.needs),
+      refused: waits(module) || refused(info.needs),
       origin: {:module, module}
     }
     |> with_steps(module.draft(defaults(info.settings)))
   end
+
+  defp waits(module), do: if(function_exported?(module, :waits, 0), do: module.waits())
 
   defp refused(needs) do
     Enum.find_value(needs, fn

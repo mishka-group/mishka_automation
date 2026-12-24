@@ -14,13 +14,15 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Coding.Host
+  alias MishkaAutomation.Coding.{Alike, Host}
   alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Token}
 
   @shown 20
   @read 100
   # A search reads at most this many hundreds of repositories: GitHub cannot search a token's own.
   @most_reads 5
+  # The open issues and pull requests are read at most this many hundreds deep.
+  @open_reads 3
   @inside ~w(OWNER MEMBER COLLABORATOR)
 
   @doc "How many repositories a page holds."
@@ -280,6 +282,63 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
   defp state("success"), do: :passed
   defp state("pending"), do: :waits
   defp state(_failure_or_error), do: :failed
+
+  ## What is open
+
+  @doc """
+  The open issues and pull requests of a repository, the ones touched last first, at most 300 of them;
+  `more?` when there may be others. `closes` holds the numbers of the issues a pull request says it
+  closes.
+  """
+  @spec open_work(Api.client(), String.t()) ::
+          {:ok, %{work: [Alike.work()], more?: boolean()}} | {:error, Api.failure()}
+  def open_work(client, key) do
+    with {:ok, path} <- path(key), do: open_pages(client, path <> "/issues", key, 1, [])
+  end
+
+  defp open_pages(client, path, key, page, read) do
+    with {:ok, response} <-
+           Api.get(client, path, key, state: "open", sort: "updated", per_page: @read, page: page) do
+      listed = listed(response)
+      work = read ++ Enum.flat_map(listed, &open/1)
+
+      case {length(listed) < @read, page == @open_reads} do
+        {true, _last} -> {:ok, %{work: work, more?: false}}
+        {false, true} -> {:ok, %{work: work, more?: true}}
+        {false, false} -> open_pages(client, path, key, page + 1, work)
+      end
+    end
+  end
+
+  # GitHub lists a pull request as an issue with a `pull_request`.
+  defp open(%{"number" => number, "title" => title, "html_url" => url} = issue) do
+    case issue do
+      %{"pull_request" => %{}} ->
+        [
+          %{
+            kind: :pull_request,
+            number: number,
+            title: title,
+            url: url,
+            closes: closes(issue["body"])
+          }
+        ]
+
+      _issue ->
+        [%{kind: :issue, number: number, title: title, url: url, closes: []}]
+    end
+  end
+
+  defp open(_other), do: []
+
+  defp closes(body) when is_binary(body) do
+    ~r/(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#([1-9][0-9]{0,9})(?![0-9])/i
+    |> Regex.scan(body, capture: :all_but_first)
+    |> List.flatten()
+    |> Enum.map(&String.to_integer/1)
+  end
+
+  defp closes(_none), do: []
 
   ## The work of an issue
 

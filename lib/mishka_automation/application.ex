@@ -218,6 +218,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.CodingTools,
     MishkaAutomation.Hooks.CodingSecretShapes,
     MishkaAutomation.Hooks.CodingAnswered,
+    MishkaAutomation.Hooks.CodingTemplates,
     MishkaAutomation.Hooks.JobPage,
     MishkaAutomation.Hooks.MachinePage
   ]
