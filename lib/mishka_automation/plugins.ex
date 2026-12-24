@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Plugins do
   | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:coding_agents` | `"automation:coding:agents"` | `MishkaAutomation.Coding.Agent` | `claude_code`, `codex`, `opencode` |
   | `:coding_boxes` | `"automation:coding:boxes"` | `MishkaAutomation.Coding.Box` | `container`, `gvisor`, `microvm` |
-  | `:coding_checks` | `"automation:coding:checks"` | `MishkaAutomation.Coding.Check` | `format`, `compile`, `test`, `credo`, `dialyzer` |
+  | `:coding_checks` | `"automation:coding:checks"` | `MishkaAutomation.Coding.Check` | `format`, `compile`, `test`, `credo`, `sobelow`, `dialyzer`, the `js.*` ones |
   | `:coding_hosts` | `"automation:coding:hosts"` | `MishkaAutomation.Coding.Host` | `github` |
   | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
@@ -490,7 +490,13 @@ defmodule MishkaAutomation.Plugins do
         Checks.Compile,
         Checks.Tests,
         Checks.Credo,
-        Checks.Dialyzer
+        Checks.Sobelow,
+        Checks.Dialyzer,
+        Checks.JsFormat,
+        Checks.JsTypes,
+        Checks.JsTests,
+        Checks.JsLint,
+        Checks.JsBundle
       ]
     },
     coding_hosts: %{

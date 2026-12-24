@@ -42,12 +42,12 @@ defmodule MishkaAutomationWeb.Coding.ChecksWords do
 
     for key <- keys do
       one = Map.get(said, key, %{})
-      check = Map.get(known, key, %{label: key, run: key})
+      check = Map.get(known, key, %{label: key, run: key, shown: nil})
 
       %{
         key: key,
         name: check.label,
-        run: check.run,
+        run: check.shown || check.run,
         state: state(one["state"], key == now, task, round),
         seconds: one["seconds"],
         why: one["why"],

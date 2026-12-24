@@ -9,8 +9,18 @@ defmodule MishkaAutomation.Coding.Checks.Credo do
     label: "Credo",
     summary: "Credo finds nothing.",
     order: 40,
-    run: "mix credo --strict",
+    run: "mix credo --strict --format flycheck",
     needs: "mix help credo",
     seconds: 600,
-    setup: MishkaAutomation.Coding.Checks.Elixir.setup()
+    setup: MishkaAutomation.Coding.Checks.Elixir.setup(),
+    pack: "elixir",
+    profiles: [:standard, :strict],
+    kind: :rule,
+    settings: MishkaAutomation.Coding.Checks.Folder
+
+  alias MishkaAutomation.Coding.Checks.Found
+
+  @impl true
+  def found(lines),
+    do: Found.read(lines, ~r/^(?<file>[^\s:]+):(?<line>\d+)(?::\d+)?: \w: (?<said>.+)$/)
 end

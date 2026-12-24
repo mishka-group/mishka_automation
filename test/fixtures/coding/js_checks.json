@@ -1,0 +1,19 @@
+{
+  "setup": [
+    "folder='apps/web'\ncd -- \"$folder\" || exit 1\nif test -f pnpm-lock.yaml; then npx --yes pnpm install --frozen-lockfile\nelif test -f yarn.lock; then npx --yes yarn install --frozen-lockfile\nelif test -f bun.lock || test -f bun.lockb; then npx --yes bun install --frozen-lockfile\nelse npm ci; fi\n"
+  ],
+  "checks": [
+    {
+      "key": "js.test",
+      "run": "folder='apps/web'\ncd -- \"$folder\" || exit 1\nCI=true npm test",
+      "needs": "folder='apps/web'\ncd -- \"$folder\" || exit 1\nnode -e 'process.exit(require(\"./package.json\").scripts?.test ? 0 : 1)'",
+      "seconds": 1200
+    },
+    {
+      "key": "js.bundle",
+      "run": "folder='apps/web'\nmost_kb='20'\nout='dist'\ncd -- \"$folder\" || exit 1\nCI=true npm run build || exit 1\ntest -n \"$(find \"$out\" -name '*.js' -type f)\" || { echo \"The build left no JavaScript in $out.\"; exit 1; }\nkb=$(( $(find \"$out\" -name '*.js' -type f -exec cat {} + | gzip -c | wc -c) / 1024 ))\necho \"$kb KB of JavaScript, compressed. The limit is $most_kb KB.\"\ntest \"$kb\" -le \"$most_kb\"\n",
+      "needs": "folder='apps/web'\nmost_kb='20'\nout='dist'\ncd -- \"$folder\" || exit 1\nnode -e 'process.exit(require(\"./package.json\").scripts?.build ? 0 : 1)'",
+      "seconds": 900
+    }
+  ]
+}

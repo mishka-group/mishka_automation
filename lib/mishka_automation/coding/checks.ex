@@ -67,9 +67,9 @@ defmodule MishkaAutomation.Coding.Checks do
   def all,
     do: :coding_checks |> Plugins.all() |> Enum.map(& &1.info()) |> Enum.sort_by(& &1.order)
 
-  @doc "The checks `task` must pass: the ones it names, or all."
+  @doc "The checks `task` must pass: the ones it names, or all that need no picking (`picked?`)."
   @spec wanted(CodingTask.t()) :: [MishkaAutomation.Coding.Check.t()]
-  def wanted(%{checks: []}), do: all()
+  def wanted(%{checks: []}), do: Enum.reject(all(), & &1.picked?)
   def wanted(%{checks: keys}), do: Enum.filter(all(), &(&1.key in keys))
 
   @doc "The live server runner of `site_id`, or nil. One query."
