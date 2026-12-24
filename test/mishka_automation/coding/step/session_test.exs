@@ -281,6 +281,64 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
     end
   end
 
+  test "a stop takes the failure path made for it, and no path made for another end", ctx do
+    groups = @main ++ [%{"key" => "end", "name" => "End"}]
+
+    for {on, ended_on} <- [{"stopped", nil}, {"late", "stopped"}] do
+      pipe = %{"from" => "main", "to" => "end", "kind" => "failure", "on" => on}
+      attrs = %{"groups" => groups, "pipes" => [pipe]}
+      run = start!(ctx, [ask(), after_it("end")], %{}, attrs)
+      task = ctx |> tasks() |> List.last()
+      {:ok, _stopped} = CodingTask.change(task, :stop, %{why: "Not needed"}, ctx.admin)
+      drain()
+
+      run = reload(ctx, run)
+      assert %{state: :succeeded, ended_on: ^ended_on} = run
+      assert is_map_key(run.data["steps"], "after") == is_nil(ended_on)
+    end
+  end
+
+  test "at level 1 its card says the task, what goes with it and who may take it", ctx do
+    settings = %{
+      "task" => "Read {{input.what}}.\nSay it short.",
+      "agent" => "opencode",
+      "input" => [%{"name" => "rows", "value" => "{{input.rows}}"}]
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Cities"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => @main,
+      "steps" => [ask(settings)]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx))
+      |> at_level!(1)
+
+    input = %{"what" => "the list", "rows" => [1, 2]}
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    drain()
+
+    assert tasks(ctx) == []
+
+    [card] =
+      Wait
+      |> Ash.Query.filter(run_id == ^run.id and kind == :decision)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    %{"body" => body} = card.decision
+    body = unmarked(body)
+    assert body =~ "Task: Read the list. Say it short."
+    assert body =~ "Values: "
+    assert body =~ "Who may take it: OpenCode, on a machine of its project."
+
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+    assert [%{state: :ready, title: "Read the list.", agent: "opencode"}] = tasks(ctx)
+  end
+
   test "a later round of a loop is the same task, with what sent it back", ctx do
     again = %{
       "from" => "main",

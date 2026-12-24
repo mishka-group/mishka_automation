@@ -1791,46 +1791,57 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   @doc """
-  The names under `input` that `steps` (as data, string keys) read (`uses/1`), the first part of
-  each path, each once, in the order the steps read them: what a run started by hand should be
-  given when the workflow has no input shape.
+  The names under `input` that a workflow reads, each once: the lists its For each groups go through,
+  then the first part of each path its steps read (`uses/1`). They are what a run started by hand
+  should be given when the workflow has no input shape. `data` is a draft or a dumped definition, with
+  string keys.
 
-      iex> MishkaAutomation.Workflow.Definition.input_names([%{"type" => "log", "settings" => %{"message" => "{{input.order.id}} {{trigger.source}}"}}])
+      iex> alias MishkaAutomation.Workflow.Definition
+      iex> log = %{"type" => "log", "settings" => %{"message" => "{{input.order.id}} {{trigger.source}}"}}
+      iex> Definition.input_names(%{"steps" => [log]})
       ["order"]
+      iex> each = %{"key" => "rows", "mode" => "for_each", "rules" => %{"items" => "input.rows"}}
+      iex> Definition.input_names(%{"groups" => [each], "steps" => [log]})
+      ["rows", "order"]
   """
-  @spec input_names([map()] | nil) :: [String.t()]
-  def input_names(steps) when is_list(steps) do
-    for %{} = step <- steps,
-        {"input." <> path, _at} <- uses(step),
-        [name | _rest] = String.split(path, "."),
-        name != "",
-        uniq: true,
-        do: name
-  end
-
-  def input_names(_steps), do: []
+  @spec input_names(map()) :: [String.t()]
+  def input_names(data),
+    do: for({[name | _inner], _list?} <- input_paths(data), uniq: true, do: name)
 
   @doc """
-  The names under `input` whose inner values `steps` read, each with the inner names, in the order the
-  steps read them: such a value is a group, which a person types as JSON
-  (`MishkaAutomation.Schema.read_groups/2`).
+  The names under `input` whose inner values a workflow reads, each with the inner names, and those it
+  goes through as a list, with none: a person types such a value as JSON
+  (`MishkaAutomation.Schema.read_groups/2`). `data` is as in `input_names/1`.
 
-      iex> MishkaAutomation.Workflow.Definition.input_groups([%{"type" => "log", "settings" => %{"message" => "{{input.order.id}} {{input.name}}"}}])
-      %{"order" => ["id"]}
+      iex> alias MishkaAutomation.Workflow.Definition
+      iex> log = %{"type" => "log", "settings" => %{"message" => "{{input.order.id}} {{input.name}}"}}
+      iex> each = %{"type" => "for_each", "settings" => %{"items" => "input.rows"}}
+      iex> Definition.input_groups(%{"steps" => [log, each]})
+      %{"order" => ["id"], "rows" => []}
   """
-  @spec input_groups([map()] | nil) :: %{String.t() => [String.t()]}
-  def input_groups(steps) when is_list(steps) do
+  @spec input_groups(map()) :: %{String.t() => [String.t()]}
+  def input_groups(data) do
     read =
-      for %{} = step <- steps,
-          {"input." <> path, _at} <- uses(step),
-          [name, inner | _rest] when name != "" and inner != "" <- [String.split(path, ".")],
-          uniq: true,
-          do: {name, inner}
+      for {[name | inner], list?} <- input_paths(data), inner != [] or list?, do: {name, inner}
 
-    Enum.group_by(read, &elem(&1, 0), &elem(&1, 1))
+    read
+    |> Enum.group_by(&elem(&1, 0), &(&1 |> elem(1) |> Enum.take(1)))
+    |> Map.new(fn {name, inner} -> {name, inner |> Enum.concat() |> Enum.uniq()} end)
   end
 
-  def input_groups(_steps), do: %{}
+  # Every path under `input`, in its parts, and whether a For each goes through it. A draft keeps
+  # that list on the group, a definition in a step of its own.
+  defp input_paths(data) do
+    lists =
+      for %{"mode" => "for_each", "rules" => %{"items" => items}} <- List.wrap(data["groups"]),
+          do: %{"type" => "for_each", "settings" => %{"items" => items}}
+
+    for %{} = step <- lists ++ List.wrap(data["steps"]),
+        {"input." <> path, _at} <- uses(step),
+        [name | _inner] = parts <- [String.split(path, ".", trim: true)],
+        name != "",
+        do: {parts, step["type"] == "for_each"}
+  end
 
   defp placeholders(text, found) when is_binary(text),
     do: found ++ MishkaAutomation.StepType.Helpers.placeholders(text)

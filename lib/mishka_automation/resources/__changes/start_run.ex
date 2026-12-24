@@ -435,7 +435,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp input(%{inputs: nil}, given, %{context: %{automation_trigger: %{}}}), do: {:ok, given}
 
   defp input(%{inputs: nil} = definition, given, _changeset) do
-    groups = Definition.input_groups(Definition.dump(definition)["steps"])
+    groups = definition |> Definition.dump() |> Definition.input_groups()
     given |> Schema.read_groups(groups) |> input_read()
   end
 

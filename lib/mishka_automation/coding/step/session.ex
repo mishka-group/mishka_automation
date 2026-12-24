@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Coding.Checks
-  alias MishkaAutomation.Coding.Step.{Choices, Job, SessionSetup}
+  alias MishkaAutomation.Coding.Step.{Choices, Job, SessionCard, SessionSetup}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomationWeb.Routes
@@ -297,12 +297,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
       "files" => [],
       "rounds" => 0
     }
-    |> Map.merge(sample_of(settings && settings.repository))
+    |> Map.merge(sample_of(settings))
   end
 
-  defp sample_of(none) when none in [nil, ""], do: %{}
-
-  defp sample_of(_repository) do
+  defp sample_of(%{repository: repository, checks: checks}) when repository not in [nil, ""] do
     %{
       "branch" => "auto/sample",
       "tree" => String.duplicate("0", 40),
@@ -310,11 +308,17 @@ defmodule MishkaAutomation.Coding.Step.Session do
       "changes" => [%{"path" => "README.md", "added" => 1, "removed" => 1}],
       "evidence" => %{
         "first" => true,
-        "checks" => for(check <- Checks.all(), do: %{"name" => check.label, "state" => "passed"}),
+        "checks" =>
+          for(
+            check <- Checks.wanted(%{checks: checks || []}),
+            do: %{"name" => check.label, "state" => "passed"}
+          ),
         "text" => gettext("The tests failed on the first commit and pass now.")
       }
     }
   end
+
+  defp sample_of(_no_code), do: %{}
 
   defp example(kind) when kind in ["number", "whole_number"], do: 1
   defp example("yes_no"), do: true
@@ -327,6 +331,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
     do: [gettext("Run it for real waits for an agent on a paired machine.")]
 
   def sandbox_warnings(_settings, _context), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "What its agent would get, and who may take it."
+  defdelegate card(settings, context), to: SessionCard
 
   @impl MishkaAutomation.StepType
   @doc "Why its agent's work came to nothing."

@@ -126,6 +126,19 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert refused(reads, "tasks.list", %{}) =~ "a key that may change things"
     end
 
+    test "a key that is no machine any more reads one plain sentence", ctx do
+      kept = %{why: "Sold", keep_key: true}
+      {:ok, _gone} = CodingMachine.change(ctx.machine, :unpair, kept, ctx.admin)
+
+      for {tool, input} <- [
+            {"tasks.list", %{}},
+            {"tasks.claim", %{"task_id" => Ash.UUIDv7.generate()}}
+          ] do
+        said = refused(ctx.agent, tool, input)
+        assert said =~ ~s("You are not a machine of this site yet.)
+      end
+    end
+
     test "offer what fits the machine, the oldest first, and what it has", ctx do
       first = task!(ctx, title: "First")
       second = task!(ctx, title: "Second", repository: "mishka-group/blog")

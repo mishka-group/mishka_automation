@@ -156,17 +156,27 @@ defmodule MishkaAutomation.Coding.Step.Job do
     |> said()
   end
 
-  @doc "The title of a task whose text is `body`: its first line with words."
+  @doc "The title of a task whose text is `body`: its first line with words, at most 80 letters of it."
   @spec title(String.t()) :: String.t()
   def title(body) do
     body
     |> String.split("\n", trim: true)
     |> Enum.find_value(gettext("A task of a workflow"), fn line ->
-      case line |> String.trim() |> String.slice(0, 200) do
+      case String.trim(line) do
         "" -> nil
-        words -> words
+        words -> short(words)
       end
     end)
+  end
+
+  @most_title 80
+
+  # Cut after a whole word.
+  defp short(words) do
+    case String.length(words) <= @most_title do
+      true -> words
+      false -> (words |> String.slice(0, @most_title) |> String.replace(~r/\s+\S*$/u, "")) <> "…"
+    end
   end
 
   @doc """

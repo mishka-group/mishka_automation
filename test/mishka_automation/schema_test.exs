@@ -470,6 +470,20 @@ defmodule MishkaAutomation.SchemaTest do
                %{name: "days", placeholder: "value"}
              ]
     end
+
+    test "a list a For each goes through is a box of JSON that shows a list" do
+      assert Schema.input_rows(nil, ["rows"], %{"rows" => []}) == [
+               %{name: "rows", placeholder: ~s(["…"]), kind: :lines}
+             ]
+
+      assert Schema.read_groups(%{"rows" => ~s(["a"])}, %{"rows" => []}) ==
+               {:ok, %{"rows" => ["a"]}}
+
+      assert {:error, [%{message: message}]} =
+               Schema.read_groups(%{"rows" => "a, b"}, %{"rows" => []})
+
+      assert unmarked(message) =~ ~s(such as ["…"])
+    end
   end
 
   describe "read_groups/2" do

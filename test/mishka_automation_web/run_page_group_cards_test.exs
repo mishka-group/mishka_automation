@@ -375,6 +375,39 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
   end
 
+  test "a group that went through no item says so on each of its steps", ctx do
+    line = %{"id" => "say", "group" => "rows", "type" => "flow.log", "name" => "Say"}
+    each = %{"key" => "rows", "name" => "Rows", "mode" => "for_each"}
+
+    # The start group is empty and no pipe leaves it, so a run begins in the group.
+    draft = %{
+      "meta" => %{"name" => "Clean rows"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{"key" => "start", "name" => "Start"},
+        Map.put(each, "rules", %{"items" => "input.rows"})
+      ],
+      "steps" => [Map.put(line, "settings", %{"level" => "info", "message" => "{{item}}"})]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+
+    for {input, short, whole} <- [
+          {%{"rows" => []}, "the list was empty", "The list was empty, so nothing was done."},
+          {%{"input" => "[1]"}, "input.rows was not there",
+           "The run held nothing at input.rows, so there was no list to go through and nothing was done."}
+        ] do
+      run = start_run!(%{workflow_id: workflow.id, input: input}, ctx.opts)
+      drain()
+
+      for step <- ["rows__each", "say", "rows__join"] do
+        {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=" <> step)
+        assert words_of(view, "[data-testid=run-log-none]") =~ whole
+        assert words_of(view, "[data-testid=run-lane-step-#{step}]") =~ short
+      end
+    end
+  end
+
   test "a step not reached says why: its condition was false, or the run went another way", ctx do
     line = fn id, group ->
       settings = %{"level" => "info", "message" => id}

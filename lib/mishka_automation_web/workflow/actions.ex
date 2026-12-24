@@ -359,7 +359,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
     definition = definition || %{}
     {hidden, shown} = Map.split_with(input, &Lines.hides?(Map.new([&1])))
-    rows = input_rows(definition["inputs"], input, definition["steps"])
+    rows = input_rows(definition, input)
     named = MapSet.new(rows, & &1.name)
     more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
 
@@ -385,11 +385,13 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp stand_ins(defaults, stand_ins),
     do: Map.put(defaults, :stand_ins, Lines.received(stand_ins))
 
-  defp input_rows(shape, input, steps) do
-    case {shape, Definition.input_names(steps)} do
-      {%{"fields" => [_ | _]}, _read} -> Schema.input_rows(shape)
-      {_no_shape, []} when map_size(input) > 0 -> []
-      {_no_shape, read} -> Schema.input_rows(shape, read, Definition.input_groups(steps))
+  defp input_rows(%{"inputs" => %{"fields" => [_ | _]} = shape}, _input),
+    do: Schema.input_rows(shape)
+
+  defp input_rows(definition, input) do
+    case Definition.input_names(definition) do
+      [] when map_size(input) > 0 -> []
+      read -> Schema.input_rows(nil, read, Definition.input_groups(definition))
     end
   end
 

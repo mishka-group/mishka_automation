@@ -910,8 +910,9 @@ defmodule MishkaAutomation.StepType do
 
   @doc """
   The outcomes of one step of the type `module` that end its run with steps after it not run:
-  those that are not among `followed`, the outcomes its edges take, once a good one is followed.
-  None for a step nothing follows when it goes well (a last step needs no path), one that chooses a
+  those that are not among `followed`, the outcomes its edges take, once a good one is followed. With
+  only paths for when it did not go well, the other outcomes that mean the same: a last step needs no
+  path, but a failure path for one of them says nothing of the rest. None for one that chooses a
   path (its false side may end the run) and one that asks a person (a refusal nothing follows stops
   the run and says so). `MishkaAutomation.Workflow.Definition.warnings/2` warns about them, and the
   engine marks a run that ends on one (`MishkaAutomation.Run`'s `ended_on`).
@@ -920,9 +921,10 @@ defmodule MishkaAutomation.StepType do
   def unfollowed(module, settings, followed) do
     info = Plugins.values(module)
 
-    case info.kind in [:branch, :human] or followed -- failures(info) == [] do
-      true -> []
-      false -> outcomes(module, settings) -- followed
+    cond do
+      info.kind in [:branch, :human] or followed == [] -> []
+      followed -- failures(info) == [] -> (info.failures || []) -- followed
+      true -> outcomes(module, settings) -- followed
     end
   end
 

@@ -201,7 +201,7 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
     assert has_element?(
              view,
              ~s|[data-testid=step-value][data-seo-var="{{steps.fetch.output.body}}"]|,
-             "steps.fetch.output.body"
+             " · body"
            )
 
     refute has_element?(view, ~s|[data-testid=step-value][data-seo-var^="{{steps.note"]|)

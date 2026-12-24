@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Engine.Branches do
   defp opened([], step, join, _rules, visit, state) do
     state
     |> Walk.put_in_data(["visits", step["id"]], visit)
-    |> Walk.put_step(step["id"], "ok", %{"branches" => 0})
+    |> Walk.put_step(step["id"], "ok", nothing(state, step))
     |> Map.put(:current, join["id"])
     |> Walk.put_in_data(["visits", join["id"]], visit)
     |> Walk.put_step(join["id"], "ok", [])
@@ -129,6 +129,16 @@ defmodule MishkaAutomation.Engine.Branches do
     |> moved()
     |> going(step, join, starts, visit, state)
   end
+
+  # A path the run holds nothing at is told apart from a list that is empty.
+  defp nothing(state, %{"settings" => %{"items" => path}}) when is_binary(path) do
+    case Condition.read(state.owner.given(state), path) do
+      nil -> %{"branches" => 0, "no_value" => path}
+      _empty -> %{"branches" => 0}
+    end
+  end
+
+  defp nothing(_state, _step), do: %{"branches" => 0}
 
   defp going(:stale, _step, _join, _starts, _visit, state), do: state.owner.over(state)
 

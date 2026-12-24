@@ -136,8 +136,8 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   @spec defaults(map()) :: map()
   def defaults(%{resource_id: id, document: document} = session) do
     draft = Document.to_draft(document)
-    read = Definition.input_names(draft["steps"])
-    groups = Definition.input_groups(draft["steps"])
+    read = Definition.input_names(draft)
+    groups = Definition.input_groups(draft)
     rows = Schema.input_rows(get_in(document.meta, ["draft", "inputs"]), read, groups)
     sample = sample(draft, rows)
     asks_people? = Enum.any?(document.nodes, &(Library.kind(&1.type) == :human))

@@ -807,7 +807,8 @@ defmodule MishkaAutomation.CodingTask do
       public? true
       default []
       constraints max_length: 20, items: [max_length: 80]
-      description "The checks it must pass, by key; every check of the site when none is named."
+
+      description "The checks it must pass, by key; every one that needs no picking when none is named."
     end
 
     attribute :input, :map do

@@ -1593,6 +1593,40 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                MishkaAutomation.list_runs!(opts(ctx))
     end
 
+    test "the list a For each goes through is a row, and only a list is taken for it", ctx do
+      each = %{
+        "key" => "rows",
+        "name" => "Rows",
+        "mode" => "for_each",
+        "rules" => %{"items" => "input.rows"}
+      }
+
+      say = %{"id" => "say", "group" => "rows", "type" => "flow.log", "name" => "Say"}
+
+      draft = %{
+        "meta" => %{"name" => "Clean rows"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [each],
+        "steps" => [Map.put(say, "settings", %{"level" => "info", "message" => "{{item}}"})]
+      }
+
+      published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      view = ctx.conn |> open() |> press_run()
+      assert has_element?(view, "[data-role=automation-run-input] label", "rows")
+
+      send_rows = fn rows ->
+        view
+        |> form("[id^=run-form] form")
+        |> render_submit(%{"form" => %{"input" => %{"rows" => rows}}})
+      end
+
+      assert unmarked(send_rows.("a, b")) =~ "Write it as JSON, such as"
+      assert [] = MishkaAutomation.list_runs!(opts(ctx))
+
+      _html = send_rows.(~s(["a", "b"]))
+      assert [%{input: %{"rows" => ["a", "b"]}}] = MishkaAutomation.list_runs!(opts(ctx))
+    end
+
     test "each name of the input is a row that labels its value, and a blank value is left out",
          ctx do
       view = open_run(ctx)

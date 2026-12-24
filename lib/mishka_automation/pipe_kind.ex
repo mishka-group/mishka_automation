@@ -327,9 +327,10 @@ defmodule MishkaAutomation.PipeKind do
   @spec ending(String.t()) :: String.t()
   def ending("error"), do: gettext("it fails")
   def ending("failed"), do: gettext("it fails")
+  def ending("late"), do: gettext("it is late")
+  def ending("stopped"), do: gettext("a person stops it")
   def ending("refused"), do: gettext("it is refused")
   def ending("capped"), do: gettext("it stops at its cap")
-  def ending("stopped"), do: gettext("a person says no")
   def ending("no_tools"), do: gettext("it may use none of its tools")
   def ending("no_answer"), do: gettext("the notes do not answer it")
   def ending("invalid"), do: gettext("its answer does not fit")
@@ -343,7 +344,7 @@ defmodule MishkaAutomation.PipeKind do
   def ending(outcome),
     do: gettext("it ends with \"{$outcome}\"", outcome: name(outcome))
 
-  @doc "`ending/1` of each of `outcomes`, as one list: \"it is refused, it stops at its cap or a person says no\"."
+  @doc "`ending/1` of each of `outcomes`, as one list: \"it is refused, it stops at its cap or a person stops it\"."
   @spec endings([String.t()]) :: String.t()
   def endings([one]), do: ending(one)
 

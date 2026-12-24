@@ -49,9 +49,9 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
          {:ok, answer} <- answer(name, machine, arguments, context.actor) do
       {:ok, answer}
     else
+      # Each is a whole sentence of its own, so no field's name stands before it.
       {:error, sentence} ->
-        field = if Map.has_key?(arguments, :task_id), do: :task_id, else: :repository
-        {:error, InvalidArgument.exception(field: field, message: sentence)}
+        {:error, InvalidArgument.exception(message: sentence)}
     end
   end
 

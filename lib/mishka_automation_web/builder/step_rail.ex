@@ -1291,9 +1291,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           data-seo-var={"{{" <> value.path <> "}}"}
           data-testid="step-value"
           title={"#{value.from} · #{value.path} · #{value.kind}"}
-          class="inline-flex h-6 max-w-full items-center truncate rounded-full border border-(--pb-border) bg-(--pb-float) px-2 font-mono text-[10.5px] font-semibold text-(--pb-ink) hover:bg-(--pb-subtle)"
+          class="inline-flex h-6 max-w-full items-center truncate rounded-full border border-(--pb-border) bg-(--pb-float) px-2 text-[10.5px] font-semibold text-(--pb-ink) hover:bg-(--pb-subtle)"
         >
-          {value.path}
+          {Values.words(value)}
         </button>
       </div>
       <p :if={@more > 0} class="m-0 mt-1.5 text-[11px] font-medium text-(--pb-text-hint)">

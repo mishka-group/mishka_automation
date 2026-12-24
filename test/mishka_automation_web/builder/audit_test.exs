@@ -727,7 +727,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       lost = [
         {"ai.agent", %{"prompt" => "Look"},
-         "it is refused, it stops at its cap, a person says no or it may use none of its tools"},
+         "it is refused, it stops at its cap, a person stops it or it may use none of its tools"},
         {"ai.classify", %{"prompt" => "Sort", "labels" => labels},
          ~s(it ends with "billing", it ends with "bug" or it is refused)},
         {"flow.subflow", %{"workflow_id" => ctx.workflow.id}, "it fails"},
@@ -742,13 +742,11 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       end
     end
 
-    test "is none on a last step, one that chooses a path, one that asks, or a failure path alone",
-         ctx do
+    test "is none on a last step, one that chooses a path, or one that asks", ctx do
       agent = typed("agent", "ai.agent", %{"prompt" => "Look"})
       rules = %{"rules" => [%{"path" => "input.topic", "op" => "eq", "value" => "x"}]}
       say = %{typed("say", "flow.log", %{"message" => "Done"}) | "group" => "decide"}
       groups = @draft["groups"]
-      failure = %{"from" => "collect", "to" => "decide", "kind" => "failure", "on" => "capped"}
 
       assert no_path(ctx, [agent], [hd(groups)], []) == []
 
@@ -756,7 +754,21 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
                []
 
       assert no_path(ctx, [asking("ask", "collect"), say], groups, @draft["pipes"]) == []
-      assert no_path(ctx, [agent, say], groups, [failure]) == []
+    end
+
+    test "names what a failure path does not catch, as the run ends there with a warning", ctx do
+      task = %{"task" => "Look"}
+      say = %{typed("say", "flow.log", %{"message" => "Done"}) | "group" => "decide"}
+      pipe = %{"from" => "collect", "to" => "decide", "kind" => "failure"}
+      caught = &no_path(ctx, [typed("work", "agent.session", task), say], @draft["groups"], [&1])
+
+      assert [%{node: "work", level: :warning, message: message}] =
+               caught.(Map.put(pipe, "on", "late"))
+
+      assert unmarked(message) =~ "Work has no path for when it fails or a person stops it"
+
+      assert [%{message: message}] = caught.(Map.put(pipe, "on", "stopped"))
+      assert unmarked(message) =~ "Work has no path for when it is late or it fails"
     end
 
     test "is none on the last step of a branch, and one on a step before it", ctx do

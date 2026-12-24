@@ -874,6 +874,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def effect_word("change"), do: gettext("change")
   def effect_word("read"), do: gettext("only reads")
   def effect_word("model"), do: gettext("asks a model")
+  def effect_word("agent"), do: gettext("asks a coding agent")
   def effect_word(_own), do: gettext("changes nothing")
 
   @doc "The tone of a step's effect chip."

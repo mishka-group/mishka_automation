@@ -24,11 +24,12 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
   @each %{
     "key" => "each",
     "name" => "Each city",
-    "mode" => "for_each",
-    "rules" => %{"items" => "input.cities"}
+    "mode" => "for_each"
   }
 
-  defp waiting!(ctx, cities) do
+  defp waiting!(ctx, cities), do: waiting!(ctx, "input.cities", %{"cities" => cities})
+
+  defp waiting!(ctx, items, input) do
     step = %{
       "id" => "ask",
       "type" => "agent.session",
@@ -40,13 +41,13 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     draft = %{
       "meta" => %{"name" => "Cities"},
       "triggers" => [%{"type" => "manual"}],
-      "groups" => [@each],
+      "groups" => [Map.put(@each, "rules", %{"items" => items})],
       "steps" => [step]
     }
 
     opts = [tenant: ctx.site.id, actor: ctx.admin]
     workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
-    run = start_run!(%{workflow_id: workflow.id, input: %{"cities" => cities}}, opts)
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts)
     drain()
     run
   end
@@ -88,11 +89,17 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     assert Text.unmarked(render(view)) =~ "The machine Desk has it."
   end
 
-  test "a list that is none names the group, not its key", ctx do
-    run = waiting!(ctx, "Dubai")
+  test "a list inside a value that is none names the group, not its key", ctx do
+    run = waiting!(ctx, "input.trip.cities", %{"trip" => %{"cities" => "Dubai"}})
     %{error: error} = MishkaAutomation.get_run!(run.id, tenant: ctx.site.id, actor: ctx.admin)
 
     assert Text.unmarked(error) =~
-             ~s("Each city: one run for each item" goes through input.cities)
+             ~s("Each city: one run for each item" goes through input.trip.cities)
+  end
+
+  test "a run whose list is none does not start, and says which value it is", ctx do
+    error = assert_raise Ash.Error.Invalid, fn -> waiting!(ctx, "Dubai") end
+    assert %{errors: [%{field: "cities", message: message}]} = error
+    assert Text.unmarked(message) =~ "Write it as JSON, such as"
   end
 end

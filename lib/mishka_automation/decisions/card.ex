@@ -460,6 +460,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp effect_word(%{effect: :outside}), do: "outside"
   defp effect_word(%{effect: :undoable}), do: "change"
   defp effect_word(%{kind: :ai}), do: "model"
+  defp effect_word(%{kind: :agent}), do: "agent"
   defp effect_word(%{kind: kind}) when kind in [:tool, :check], do: "read"
   defp effect_word(_type), do: "own"
 

@@ -298,6 +298,9 @@ defmodule MishkaAutomationWeb.Run.Page do
       id in after_end ->
         gettext("\"{$outcome}\" led nowhere", outcome: PipeKind.name(why.outcome))
 
+      is_map_key(why.empty, id) ->
+        empty_words(why.empty[id])
+
       turn = turn(id, why) ->
         if turn.outcome == "true", do: gettext("condition was true")
 
@@ -317,6 +320,9 @@ defmodule MishkaAutomationWeb.Run.Page do
           step: step_name(run, run.current_step_id),
           outcome: PipeKind.name(why.outcome)
         )
+
+      is_map_key(why.empty, id) ->
+        nothing_done(why.empty[id])
 
       turn = turn(id, why) ->
         turned(turn)
@@ -348,6 +354,18 @@ defmodule MishkaAutomationWeb.Run.Page do
     )
   end
 
+  defp empty_words(nil), do: gettext("the list was empty")
+  defp empty_words(path), do: gettext("{$path} was not there", path: path)
+
+  defp nothing_done(nil), do: gettext("The list was empty, so nothing was done.")
+
+  defp nothing_done(path),
+    do:
+      gettext(
+        "The run held nothing at {$path}, so there was no list to go through and nothing was done.",
+        path: path
+      )
+
   # The last condition the run answered on its way to the step: the one that sent it elsewhere.
   defp turn(id, %{turns: turns}), do: Enum.find(turns, &(id in &1.after))
 
@@ -367,11 +385,29 @@ defmodule MishkaAutomationWeb.Run.Page do
     %{
       outcome: run.ended_on,
       after_end: after_steps(run.ended_on && [run.current_step_id], next),
-      turns: turns
+      turns: turns,
+      empty: empty(run)
     }
   end
 
   defp unreached(_run), do: nil
+
+  # The steps of each group that went through no item, by id: nil for an empty list, else the path the
+  # run held nothing at.
+  defp empty(%{data: %{"steps" => done}} = run) when is_map(done) do
+    groups =
+      for %{"type" => "for_each", "id" => id, "group" => group} <- steps(run),
+          %{"output" => %{"branches" => 0} = output} <- [done[id]],
+          into: %{},
+          do: {group, output["no_value"]}
+
+    for %{"id" => id, "group" => group} <- steps(run),
+        is_map_key(groups, group),
+        into: %{},
+        do: {id, groups[group]}
+  end
+
+  defp empty(_run), do: %{}
 
   # A condition in the builder's words, `input.topic == "x"`; one written as a script by its name.
   defp rule(%{"settings" => %{"rules" => [_one | _more] = rules} = settings}) do

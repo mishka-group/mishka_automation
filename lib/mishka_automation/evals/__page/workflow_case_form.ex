@@ -313,8 +313,8 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
 
   # A name the start does not ask for any more still shows, so nothing of the case is lost unseen.
   defp boxes(draft, start) do
-    read = Definition.input_names(draft["steps"] || [])
-    rows = Schema.input_rows(draft["inputs"], read, Definition.input_groups(draft["steps"] || []))
+    read = Definition.input_names(draft)
+    rows = Schema.input_rows(draft["inputs"], read, Definition.input_groups(draft))
     named = MapSet.new(rows, & &1.name)
 
     rows ++

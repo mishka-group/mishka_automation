@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Helpers.RunStart do
           Schema.cast(shape, Schema.with_file(shape, given, file_id))
 
         _no_shape ->
-          Schema.read_groups(given, Definition.input_groups(draft["steps"]))
+          Schema.read_groups(given, Definition.input_groups(draft))
       end
 
     with {:error, errors} <- read, do: {:error, Enum.map(errors, &refused/1)}

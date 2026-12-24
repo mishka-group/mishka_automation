@@ -144,6 +144,21 @@ defmodule MishkaAutomationWeb.Builder.Values do
     end
   end
 
+  @doc """
+  A value as a chip says it: the step's name and the value's own name, "Coding agent · subject"; what
+  no step gives by its path. The path itself is the chip's title.
+  """
+  @spec words(value()) :: String.t()
+  def words(%{from_id: id, from: from, path: path}) when is_binary(id) do
+    case String.replace_prefix(path, "steps.#{id}.output", "") do
+      "" -> from
+      "." <> name -> from <> " · " <> String.replace_prefix(name, "output.", "")
+      _another -> path
+    end
+  end
+
+  def words(%{path: path}), do: path
+
   defp settings(data), do: Shapes.to_data(data || %{})["settings"] || %{}
 
   defp from(graph, "steps." <> rest) do

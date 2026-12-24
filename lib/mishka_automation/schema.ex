@@ -121,7 +121,8 @@ defmodule MishkaAutomation.Schema do
   `input_rows/1`, but a workflow with no input shape asks for `read`, the names its steps read
   under `input` (`MishkaAutomation.Workflow.Definition.input_names/1`), before falling back to one
   row named `input`. A name of `groups` (`input_groups/1` of the same module) is typed as JSON in a
-  box of more lines, its placeholder the names the steps read in it (`read_groups/2`).
+  box of more lines, its placeholder the names the steps read in it, or a list for one with none
+  (`read_groups/2`).
   """
   @spec input_rows(map() | nil, [String.t()], %{String.t() => [String.t()]}) :: [input_row()]
   def input_rows(shape, read, groups \\ %{})
@@ -167,6 +168,7 @@ defmodule MishkaAutomation.Schema do
         )
     }
 
+  defp named([]), do: ~s(["…"])
   defp named(inner), do: inner |> Map.new(&{&1, "…"}) |> JSON.encode!()
 
   defp placeholder(%{"default" => default}) when is_binary(default) and default != "",
