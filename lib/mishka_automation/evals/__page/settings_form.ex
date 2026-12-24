@@ -82,6 +82,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
 
         field :bar, :select do
           options &SettingsForm.bar_options/0
+          visible &SettingsForm.bar?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "It passes when") end
@@ -231,6 +232,10 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
         bar <- [90, 95, 100],
         do: {dgettext("mishka_gervaz", "{$bar}% of its cases pass", bar: bar), to_string(bar)}
       )
+
+  @doc "Whether the suite has a bar to set: one whose every case must pass has none."
+  @spec bar?(map()) :: boolean()
+  def bar?(state), do: values(state, :stops, []) != [:everything]
 
   @doc "What a failure of the suite may stop: what its subject says, and nothing."
   @spec stops_options(map()) :: [{String.t(), String.t()}]

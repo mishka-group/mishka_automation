@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
 
   import MishkaAutomation.Evals.Why
 
+  alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.{OnModel, Safety, Sentences}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.{Components, Routes}
@@ -177,7 +178,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
             </span>
             <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">{row.note}</span>
           </span>
-          <.share row={row} bar={@record.bar} trying?={@trying == row.id} />
+          <.share row={row} bar={Evals.bar(@record)} trying?={@trying == row.id} />
           <span class={[
             "text-end text-[12px] max-[1100px]:text-start",
             Components.mono_font()
@@ -230,7 +231,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
           </.link>
         </p>
         <div
-          :if={text = note(row, @record.bar)}
+          :if={text = note(row, Evals.bar(@record))}
           class={[
             "mx-5 mb-3 rounded-[11px] border px-3 py-[9px] text-[12px] font-semibold leading-[1.55]",
             note_class(row)
@@ -252,14 +253,14 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
         :if={@fallback}
         class="m-0 border-b border-[#f0efea] px-5 py-3 text-[12px] font-medium leading-[1.55] text-[#5c5a54]"
         data-testid="eval-models-fallback"
-        data-standing={OnModel.standing(@fallback, @record.bar)}
+        data-standing={OnModel.standing(@fallback, Evals.bar(@record))}
       >
         <b class="text-[#17161a]">
           {gettext("When its model refuses it goes on with {$models}.",
             models: Enum.join(@fallback.about["models"] || [], ", ")
           )}
         </b>
-        {fallback(@fallback, @record.bar)}
+        {fallback(@fallback, Evals.bar(@record))}
         <.link
           patch={Routes.eval_suite_path(@record.id, "runs") <> "&run=" <> @fallback.id}
           class="ms-1 font-bold text-[#4f4bcc]"
@@ -280,7 +281,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
               )) ||
             gettext(
               "The bar of this suite, {$bar}%. A model proven under it cannot be used. Under it and not proven asks you first.",
-              bar: @record.bar
+              bar: Evals.bar(@record)
             )}
         </span>
         <Components.action_button

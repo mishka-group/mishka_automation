@@ -326,8 +326,13 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
     assert Exception.message(refused) =~ "only when a person presses it"
 
-    assert {:ok, %{bar: 95}} =
+    assert {:error, refused} =
              suite |> Ash.Changeset.for_update(:configure, %{bar: 95}, opts) |> Ash.update()
+
+    assert Exception.message(refused) =~ "Every case of this suite must pass"
+
+    assert {:ok, %{tries: 2}} =
+             suite |> Ash.Changeset.for_update(:configure, %{tries: 2}, opts) |> Ash.update()
   end
 
   test "the night and Run every suite send no case of Safety to a model", ctx do

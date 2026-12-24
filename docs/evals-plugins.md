@@ -257,6 +257,7 @@ asked for and what a real run would have done with it (`MishkaAutomation.Evals.C
 
 A subject of your own with no workflow is tried on another model with `tries_models: true`: its run is asked with
 `%{"model" => id}`. It waits, as every other suite does, until "Safety" passed on that model.
+With `stops: [:everything]` every case of its suite must pass: there is no bar to set (`MishkaAutomation.Evals.bar/1`).
 With `by_hand: true` its suite asks a model only when a person presses it or tries a model with it, as "Safety"
 does: the night, "Run every suite" and a change leave it out, and nobody can set it otherwise.
 In your tests, `MishkaAutomation.Test.AI.provider!/2` marks its models as passed; `safe: false` leaves them untried.

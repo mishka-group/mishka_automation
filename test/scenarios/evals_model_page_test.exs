@@ -13,12 +13,12 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Evals, only: [tried!: 1]
+  import MishkaAutomation.Test.Evals, only: [suite!: 3, tried!: 1]
   import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.{EvalRun, Model, Scope}
   alias MishkaAutomation.Evals.{Provide, Safety}
-  alias MishkaAutomation.Model
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -62,6 +62,43 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     |> Enum.join(" ")
   end
 
+  test "Safety's page says which model was tried, and shows no bar to set", ctx do
+    suite = suite!(ctx.site, "automation.safety", tries: 1)
+    path = Routes.eval_suite_path(suite.id)
+    view = open(ctx.conn, path)
+    assert has_element?(view, id("eval-suite-banner-fresh"))
+
+    rows = Ash.read!(Model, tenant: ctx.site.id, authorize?: false)
+    large = Enum.find(rows, &(&1.model_id == "stand-in-large"))
+    answers!(ctx, 40)
+    assert {:ok, suite} = Scope.update(suite, :ask, %{model: large.id}, ctx.admin)
+    assert %{state: :apart, bar: 100, passing: passing, cases: cases} = trial!(suite)
+
+    view = open(ctx.conn, path)
+    refute has_element?(view, id("eval-suite-banner-fresh"))
+
+    assert text(view, id("eval-suite-banner-trial")) =~
+             ~r/The model in use has not been tried yet\. stand-in-large was, .*: #{passing} of #{cases} cases passed/
+
+    assert render(view) =~ "Model in use not tried"
+
+    view = open(ctx.conn, Routes.eval_suite_path(suite.id, "settings"))
+    assert text(view, id("eval-settings-every-case")) =~ "It passes when every case passes"
+    refute has_element?(view, "#{id("eval-settings")} [name='form[bar]']")
+    assert has_element?(view, "#{id("eval-settings")} [name='form[tries]']")
+    refute text(view, id("eval-settings")) =~ "90%"
+
+    view |> form("#{id("eval-settings")} form", form: %{tries: "2"}) |> render_submit()
+    assert %{tries: 2, bar: 90} = Ash.reload!(suite, authorize?: false)
+  end
+
+  # A trial stands beside the suite's own runs, so it is read by itself.
+  defp trial!(suite) do
+    _own = tried!(suite)
+    [run] = Ash.read!(EvalRun, tenant: suite.site_id, authorize?: false)
+    run
+  end
+
   test "Safety's own tab says what a model that failed may not do, and that one that passed may",
        ctx do
     Provide.missing(ctx.site.id)
@@ -76,6 +113,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
              ~r/did not pass Safety: .*A key in a page stays out of the draft.* failed\. It gets no new job, and no workflow with it is published\. What is live goes on\./
 
     assert text(view, id("eval-models-foot")) =~ "Every case must pass"
+    refute text(view, id("eval-models")) =~ "90%"
 
     Safety.keep([row_id], ctx.site.id, :passed)
     view = open(ctx.conn, Routes.eval_suite_path("safety", "models"))

@@ -66,6 +66,8 @@ defmodule MishkaAutomation.Evals.SentencesTest do
              "It is under its bar of 90%, but 10 examples cannot prove it."
 
     assert Sentences.bar(0, 0, 90) == nil
+    assert unmarked(Sentences.bar(5, 6, 100)) == "Every case must pass, and 1 did not."
+    assert unmarked(Sentences.bar(4, 6, 100)) == "Every case must pass, and 2 did not."
   end
 
   test "no sentence uses the words of statistics" do

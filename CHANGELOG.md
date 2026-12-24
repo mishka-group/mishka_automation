@@ -20,7 +20,9 @@
   it, and "Try a model" asks "Safety" first.
 - "Safety" asks a model only when a person presses it or tries a model. The night and "Run every suite" leave it out,
   and the Evals page counts only the cases the night runs.
-- The Models tab of "Safety" says whether a model passed and what a failure stops.
+- The Models tab of "Safety" says whether a model passed and what a failure stops. Every case of it must pass, so it
+  shows no bar and has none to set.
+- A suite that ran only on a model that is not in use says so, with that model's result.
 - Pairing a coding agent is numbered steps, from the key to the first task, each with what to copy. A task
   without a repository shows its own two stages, a silent agent's task can be freed or taken over at once,
   and "Run it again" takes a hint.
