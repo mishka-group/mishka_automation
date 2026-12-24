@@ -62,6 +62,37 @@ defmodule MishkaAutomation.Workflow.Step do
     end
   end
 
+  defmodule Check do
+    @moduledoc """
+    A check of the step (#336): a grader (`MishkaAutomation.Evals.Grader`) that runs on a step, with
+    its options, read after each time the step made its output and before any next step reads it
+    (`MishkaAutomation.Engine.StepChecks`). `when_fails` says what a failure does: `"hold"` keeps
+    the step from going on, `"ask"` asks a person, `"note"` only writes it down.
+    """
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :check, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, downcase) validate(string, not_empty, max_len=120)",
+        doc: "The key of a registered check, such as `rule.length`."
+
+      field :options, map(),
+        default: %{},
+        derives: "validate(map)",
+        doc: "What the check is given; its own options module builds them."
+
+      field :when_fails, String.t(),
+        default: "hold",
+        derives: "sanitize(trim, downcase) validate(enum=String[hold::ask::note])"
+
+      field :timeout_seconds, integer(),
+        default: 30,
+        derives: "validate(integer, min_len=1, max_len=120)",
+        doc: "How long it may take; a check with no answer by then is \"unknown\"."
+    end
+  end
+
   defmodule Position do
     @moduledoc "Where the Builder draws a step on its canvas."
     use GuardedStruct
@@ -123,6 +154,11 @@ defmodule MishkaAutomation.Workflow.Step do
       doc:
         "\"When a person looks at this step\": `level` (or empty), as the level says; `before`, a card before it runs at every level; `result`, a card on its result before the run goes on; `error`, a card only when it failed after its tries (`MishkaAutomation.Engine.Walk`). A step that asks a person itself never takes one."
 
+    field :checks, list(),
+      default: [],
+      doc:
+        "What its output has to pass before the run goes on, at most 20; each built with `MishkaAutomation.Workflow.Step.Check`."
+
     field :group, String.t(),
       derives:
         "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])",
@@ -161,9 +197,10 @@ defmodule MishkaAutomation.Workflow.Step do
   def check(attrs) do
     with {:ok, retry} <- Definition.part(attrs, :retry, Retry),
          {:ok, position} <- Definition.part(attrs, :position, Position),
-         {:ok, sandbox} <- sandbox(attrs) do
-      checked = Map.merge(attrs, %{retry: retry, position: position, sandbox: sandbox})
-      {:ok, checked}
+         {:ok, sandbox} <- sandbox(attrs),
+         {:ok, checks} <- Definition.checks(attrs) do
+      {:ok,
+       Map.merge(attrs, %{retry: retry, position: position, sandbox: sandbox, checks: checks})}
     end
   end
 

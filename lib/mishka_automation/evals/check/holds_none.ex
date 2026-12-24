@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Evals.Check.HoldsNone do
     key: "rule.holds_none",
     label: "It holds none of these",
     summary: "The text holds none of the words or phrases you name.",
+    runs_on: [:example, :step],
     settings: MishkaAutomation.Evals.Check.Holds.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

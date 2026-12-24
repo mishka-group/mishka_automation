@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Evals.Check.Value do
     key: "rule.value",
     label: "A value",
     summary: "One value of the result compares with the one you give.",
+    runs_on: [:example, :step],
     settings: MishkaAutomation.Evals.Check.Value.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

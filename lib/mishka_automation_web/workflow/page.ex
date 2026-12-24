@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
-  alias MishkaAutomationWeb.Workflow.{Proof, Sample}
+  alias MishkaAutomationWeb.Workflow.{Proof, Sample, StepChecks}
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -917,7 +917,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   def banner(%{shown_state: :draft} = workflow, _viewer) do
     evals = Proof.to_do(workflow.__metadata__[:evals])
-    kept = evals ++ budget_item(workflow) ++ (workflow.to_do || [])
+    kept = evals ++ StepChecks.item(workflow) ++ budget_item(workflow) ++ (workflow.to_do || [])
     done = Enum.count(kept, & &1.done)
 
     %{
@@ -929,7 +929,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           else: gettext("Finish the list, then publish it. A draft costs nothing.")
         ),
       count: gettext("{$done} of {$total} done", done: done, total: length(kept)),
-      items: Sample.draft_items(lane(workflow), kept)
+      items: kept
     }
   end
 

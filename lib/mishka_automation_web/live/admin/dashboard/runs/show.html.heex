@@ -146,6 +146,7 @@
           picked={@picked}
           builder={@may.edit && builder(@run, @step)}
         />
+        <StepVerdicts.verdicts read={@verdicts} />
         <div
           class="-mx-5 mt-3.5 border-y border-[#ecebe6] bg-[#f2f1ec] px-[18px] py-1.5"
           data-testid="run-tabs-strip"

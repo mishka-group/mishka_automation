@@ -178,11 +178,16 @@ SPDX-License-Identifier: Apache-2.0
       values={filter_values(@filters)}
     />
     <Parts.log_sources
-      sources={sources(shown_counts(@log, @log_failed?), @filters[:source] || [])}
+      sources={
+        sources(shown_counts(@log, @log_failed?), @filters[:source] || [], @reads_receipts?)
+      }
       events_label={@view && @view.box_label}
     />
     <ReceiptParts.receipt_filters
-      :if={:receipt in (@filters[:source] || []) && @log && @log.counts[:receipts]}
+      :if={
+        @reads_receipts? && :receipt in (@filters[:source] || []) && @log &&
+          @log.counts[:receipts]
+      }
       counts={@log.counts.receipts}
       filters={@filters}
     />
@@ -197,11 +202,12 @@ SPDX-License-Identifier: Apache-2.0
 
     <Parts.trace_gone :if={@trace[:gone?]} />
     <Parts.trace :if={@trace && !@trace[:gone?]} trace={@trace} only?={@filters.only?} />
-    <ReceiptParts.receipt_gone :if={@rtrace[:gone?]} />
+    <ReceiptParts.receipt_gone :if={@rtrace[:gone?]} land?={@land == @rtrace.receipt_id} />
     <ReceiptParts.receipt_trace
       :if={@rtrace && !@rtrace[:gone?]}
       trace={@rtrace}
       only?={@filters.only?}
+      land?={@land == @rtrace.receipt_id}
     />
 
     <div class="mt-3.5 overflow-x-auto max-[640px]:mt-3 max-[640px]:overflow-hidden max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white">
@@ -234,7 +240,7 @@ SPDX-License-Identifier: Apache-2.0
         </div>
         <Parts.log_empty
           :if={@log && @log.shown == 0}
-          text={empty_text(@filters, quiet?(@log, @args))}
+          text={empty_text(@filters, quiet?(@log, @args), @reads_receipts?)}
           quiet?={quiet?(@log, @args)}
         />
       </div>

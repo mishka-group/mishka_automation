@@ -38,10 +38,11 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
   | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `workflow.runs`, `workflow.answers` |
-  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, the `rule.*` ones |
+  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, `text.links`, `text.spelling`, the `rule.*` ones |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
-  | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `publish`, `knowledge.ranks` |
+    | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `publish`, `knowledge.ranks` |
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space`, `publish.must_pass`, `publish.proven_drop`, `publish.checked`, `publish.looks_worse` |
+    | `:proofreaders` | `"automation:eval:proofreaders"` | `MishkaAutomation.Evals.Proofreader` | `en` |
   | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
@@ -116,7 +117,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.Channels.Platform
   alias MishkaAutomation.Coding.{Agent, Box, Checks, Host}
   alias MishkaAutomation.Coding.Hosts.GitHub
-  alias MishkaAutomation.Evals.{Check, Clean, Gate, Grader, Report, Subject}
+  alias MishkaAutomation.Evals.{Check, Clean, Gate, Grader, Proofreader, Report, Subject}
   alias MishkaAutomation.Evals.Source.{Answers, Runs}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
@@ -370,6 +371,8 @@ defmodule MishkaAutomation.Plugins do
         Check.Shape,
         Check.Called,
         Check.Accepts,
+        Check.Links,
+        Check.Spelling,
         MishkaAutomation.Receipts.Check
       ]
     },
@@ -377,6 +380,11 @@ defmodule MishkaAutomation.Plugins do
       event: Events.eval_reports(),
       behaviour: Report,
       core: [Report.Range, Report.Comparison, Report.Publish, Eval.Ranks]
+    },
+    proofreaders: %{
+      event: Events.proofreaders(),
+      behaviour: Proofreader,
+      core: [Proofreader.English]
     },
     eval_gates: %{
       event: Events.eval_gates(),
@@ -497,6 +505,7 @@ defmodule MishkaAutomation.Plugins do
           | :checks
           | :eval_reports
           | :eval_gates
+          | :proofreaders
           | :theme_parts
           | :memory_systems
           | :model_providers

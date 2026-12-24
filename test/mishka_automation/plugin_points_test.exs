@@ -142,6 +142,8 @@ defmodule MishkaAutomation.PluginPointsTest do
     checks: {"test/outside_shop/evals_test.exs", "plug_in(:checks, "},
     eval_reports: {"test/outside_shop/evals_test.exs", "plug_in(:eval_reports, "},
     eval_gates: {"test/outside_shop/evals_test.exs", "plug_in(:eval_gates, "},
+    proofreaders:
+      {"test/mishka_automation/evals/content_checks_test.exs", "plug_in(:proofreaders, "},
     channel_platforms: {"test/mishka_automation/channels_test.exs", "plug_in(:platforms, "},
     coding_agents: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_agents, "},
     coding_checks: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_checks, "},
@@ -466,6 +468,16 @@ defmodule MishkaAutomation.PluginPointsTest do
     assert {:ok, %{label: "Probe: a parcel is shipped"}} = Triggers.Events.fetch(key)
     assert {"Probe: a parcel is shipped · #{key}", key} in Triggers.Events.flat_options(nil)
     assert MishkaAutomation.TriggerType.Event.title(%{"event" => key}) =~ "a parcel is shipped"
+  end
+
+  test "an event stands for the raw ones its instead_of names, so a person picks one receipt event" do
+    keys = nil |> Triggers.Events.flat_options() |> Enum.map(&elem(&1, 1))
+
+    assert "mishka_automation:receipt:finished" in keys
+    refute "agent:receipt:finished" in keys
+
+    assert {:ok, %{covers: ["agent:receipt:finished"]}} =
+             Triggers.Events.fetch("agent:receipt:finished")
   end
 
   test "a request to share a note wider is told on knowledge:share:asked, and taking it back on knowledge:share:decided" do

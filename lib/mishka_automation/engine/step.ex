@@ -128,8 +128,23 @@ defmodule MishkaAutomation.Engine.Step do
       nil
   """
   @spec sent_back(String.t() | nil, map() | nil) :: map() | nil
-  def sent_back(id, %{"back" => back} = data) when is_map_key(back, id) do
-    %{"from" => from, "name" => name} = back[id]
+  def sent_back(id, %{"back" => back} = data) when is_map_key(back, id),
+    do: sent_back(back[id], id, data)
+
+  def sent_back(_id, _data), do: nil
+
+  # The step's own checks found something (`MishkaAutomation.Engine.StepChecks`).
+  defp sent_back(%{"found" => found, "name" => name}, id, data) do
+    %{
+      from: "checks",
+      name: name,
+      outcome: "checks",
+      said: %{"found" => found},
+      before: get_in(data, ["steps", id, "output"])
+    }
+  end
+
+  defp sent_back(%{"from" => from, "name" => name}, id, data) do
     said = get_in(data, ["steps", from]) || %{}
 
     %{
@@ -140,8 +155,6 @@ defmodule MishkaAutomation.Engine.Step do
       before: get_in(data, ["steps", id, "output"])
     }
   end
-
-  def sent_back(_id, _data), do: nil
 
   defp run_as(module, params, context) do
     case actor(context) do

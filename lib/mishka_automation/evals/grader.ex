@@ -63,6 +63,12 @@ defmodule MishkaAutomation.Evals.Grader do
       derives: "validate(list, not_empty)",
       doc: "Where it can be used: on an `:example` of a suite, on a live `:step`."
 
+    field :profiles, list(atom()),
+      default: [],
+      derives: "validate(list)",
+      doc:
+        "The sets of a step's checks it is part of, `:light`, `:standard` and `:strict` (`MishkaAutomation.Evals.Profile`)."
+
     field :cost, atom(),
       default: :free,
       derives: "validate(enum=Atom[free::model])",
@@ -121,6 +127,18 @@ defmodule MishkaAutomation.Evals.Grader do
     case grader.__contract_values__().settings do
       nil -> {:ok, options}
       module -> module.builder(options)
+    end
+  end
+
+  @doc """
+  The options of a check of the step `step_id`: a check about a step (`step` among its options) is
+  about the one it is on.
+  """
+  @spec of_step(module(), map(), String.t()) :: map()
+  def of_step(grader, options, step_id) do
+    case grader.__contract_values__().settings do
+      nil -> options
+      module -> if(:step in module.keys(), do: Map.put(options, "step", step_id), else: options)
     end
   end
 

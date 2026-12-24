@@ -71,7 +71,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   The saved agent receipts (#82, `MishkaAutomation.Receipt`) are lines of the log beside the
   runs', source "Receipts", newest first by time (`MishkaAutomationWeb.Control.Receipts.merge/4`
   pages both). While the source is on, Status, Who and Operation narrow them (`rstatus=`,
-  `rsource=`, `op=`, `rnode=` in the address). A receipt's trace id opens its stages (`receipt=`), read
+  `rsource=`, `op=`, `rnode=` in the address). A receipt's trace id opens its stages (`receipt=`; a page
+  opened on one, as "Open the receipt" of a card does, goes to its trace), read
   again when the site's events topic (`MishkaAutomation.Topics.events/1`) says a receipt was
   saved, so a late stage shows by itself.
   """
@@ -81,10 +82,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   require Logger
 
   alias MishkaAutomation.{Alert, LogExport, Receipt, RunEvent, Scope}
-  alias MishkaAutomation.Alert.Watch
+  alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Receipts.Links
   alias MishkaAutomation.Receipts.Log, as: ReceiptLog
+  alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Words
@@ -140,7 +142,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def receipt_trace_event, do: @receipt_trace_event
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     user = socket.assigns.current_user
 
     new_socket =
@@ -148,11 +150,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> assign(
         page_title: gettext("Control room"),
         params: %{},
-        zone: RunList.zone(user.site_id)
+        zone: RunList.zone(user.site_id),
+        reads_receipts?: ReceiptReader.reads?(user)
       )
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil, rtrace: nil)
       |> assign(rdays: nil, rdays_of: nil)
+      |> assign(land: receipt_param(params["receipt"]))
       |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
       |> assign(export_round: 0, export_defaults: nil, writing: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)
@@ -678,8 +682,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   # Shown while the Receipts source is on, read again when the operation or the site changes.
   defp read_rdays(%{assigns: %{filters: filters, rdays_of: read}} = socket) do
     asked = %{op: filters.op, site_id: Value.blank(filters.site)}
+    shown? = socket.assigns.reads_receipts? and :receipt in (filters.source || [])
 
-    case {connected?(socket), :receipt in (filters.source || [])} do
+    case {connected?(socket), shown?} do
       {true, true} when asked != read -> start_rdays(assign(socket, rdays_of: asked), asked)
       {_connected?, true} -> socket
       {_connected?, false} -> assign(socket, rdays: nil, rdays_of: nil)
@@ -1406,10 +1411,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp counted(%{} = counts, part, key), do: counts |> Map.fetch!(part) |> Map.get(key, 0)
   defp counted(not_read, _part, _key), do: not_read
 
+  # The Receipts chip is left out for somebody who may not read receipts: a 0 would say that there
+  # are none. One the address picked stays, with no number, so it can be taken off.
   @doc false
-  def sources(counts, picked) do
-    for source <- Log.log_sources() do
-      count = counted(counts, :sources, source)
+  def sources(counts, picked, reads_receipts?) do
+    for source <- Log.log_sources(),
+        mine? = source != :receipt or reads_receipts?,
+        mine? or source in picked do
+      count = if mine?, do: counted(counts, :sources, source)
 
       %{
         value: to_string(source),
@@ -1447,13 +1456,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def quiet?(_log, _args), do: false
 
   @doc false
-  def empty_text(filters, true) do
+  def empty_text(%{source: [:receipt]}, _quiet?, false),
+    do:
+      gettext(
+        "You may not read receipts, so none is shown. The permission \"{$name}\" lets you read them.",
+        name: OnReceipts.permission()
+      )
+
+  def empty_text(filters, quiet?, _reads_receipts?), do: empty_text(filters, quiet?)
+
+  defp empty_text(filters, true) do
     gettext("No run wrote an event in {$window}. A run's events show here as it goes.",
       window: window_words(filters.window)
     )
   end
 
-  def empty_text(filters, false) do
+  defp empty_text(filters, false) do
     words = window_words(filters.window)
 
     first =

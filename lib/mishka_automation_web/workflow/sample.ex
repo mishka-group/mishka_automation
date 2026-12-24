@@ -5,9 +5,7 @@
 defmodule MishkaAutomationWeb.Workflow.Sample do
   @moduledoc """
   What the Automation pages draw where Automation keeps no record yet: the kind of a step the
-  samples stand in for, what a workflow uses (tools, skills, models, knowledge), the checks on its
-  steps, the evidence for a higher level and the names of a version's checks. Each follows the design's own
-  rule from the workflow's lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no
+  samples stand in for, and what a workflow uses (tools, skills, models, knowledge). Each follows the design's own rule from the workflow's lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no
   AI step (`:ai` or `:agent`) uses no skill and no model. Where the design
   shows a number or a name that no record holds yet, the value is a sample worked out from the workflow, so the same workflow always shows the same, and every
   function says in its `# TODO` what to connect.
@@ -182,109 +180,5 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
           do: %{label: name, href: Routes.agents_path()}
 
     models ++ agents
-  end
-
-  ## Checks and evals
-
-  @doc """
-  The checks on its steps, one row per step that carries them: an AI step, a check step, a tool
-  step and a coding agent, as `%{step:, checks:, fail:, rate:}`; a step that failed in its newest
-  run passes less often.
-  """
-  @spec checks([map()]) :: [map()]
-  def checks(lane), do: Enum.flat_map(lane, &step_checks/1)
-
-  # TODO: read the checks each step carries, what happens when one fails and its pass rate once checks are recorded
-  defp step_checks(%{kind: :ai} = step),
-    do: [
-      row(
-        step,
-        [
-          gettext("Output has the needed fields"),
-          gettext("Facts have a source"),
-          gettext("No private data")
-        ],
-        :retry,
-        "99%"
-      )
-    ]
-
-  defp step_checks(%{kind: :check} = step),
-    do: [
-      row(
-        step,
-        [gettext("Tests pass"), gettext("Format is clean"), gettext("A judge reads it")],
-        :stop,
-        "97%"
-      )
-    ]
-
-  defp step_checks(%{kind: :tool} = step),
-    do: [
-      row(
-        step,
-        [gettext("A guard asks at level 1 and 2"), gettext("The same action twice does nothing")],
-        :ask,
-        "100%"
-      )
-    ]
-
-  defp step_checks(%{kind: :agent} = step),
-    do: [
-      row(
-        step,
-        [gettext("Works only in its own branch"), gettext("Cannot read secrets")],
-        :stop,
-        "100%"
-      )
-    ]
-
-  defp step_checks(_step), do: []
-
-  defp row(step, checks, fail, rate),
-    do: %{
-      step: step.name,
-      checks: checks,
-      fail: fail_text(fail),
-      rate: if(step.state == :fail, do: "71%", else: rate)
-    }
-
-  defp fail_text(:retry), do: gettext("Try again once, then ask a person")
-  defp fail_text(:stop), do: gettext("Stop the run")
-  defp fail_text(:ask), do: gettext("Ask a person")
-
-  @doc "How many checks its steps carry in all."
-  @spec check_count([map()]) :: non_neg_integer()
-  def check_count(lane), do: lane |> checks() |> Enum.sum_by(&length(&1.checks))
-
-  @doc "What the \"Sample\" chip over the checks and the eval suite says makes them real."
-  @spec why() :: String.t()
-  def why, do: gettext("A sample until the checks on a step keep their results.")
-
-  ## A draft's list
-
-  @doc """
-  The draft's list as the design draws it for a workflow with an AI step: "Every AI step has a check"
-  after `items`, marked `sample?: true`: a Sample chip and no part of the count, since no check runs
-  on a step yet. A workflow with no AI step keeps `items` alone.
-  """
-  # TODO: move it into MishkaAutomation.Workflow.ToDo once checks are stored (#41)
-  @spec draft_items([map()], [map()]) :: [map()]
-  def draft_items(lane, items) do
-    case ai?(lane) do
-      true ->
-        items ++
-          [
-            %{
-              key: "checks",
-              label: gettext("Every AI step has a check"),
-              done: false,
-              sample?: true
-            }
-          ]
-
-      false ->
-        items
-    end
   end
 end

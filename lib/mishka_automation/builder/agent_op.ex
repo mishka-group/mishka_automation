@@ -133,7 +133,10 @@ defmodule MishkaAutomation.Builder.AgentOp do
         "attempts" => "tries in all",
         "fallback" => "when every try failed: " <> offered(:fallbacks),
         "review" =>
-          "when a person looks at it: level (as the workflow's), before, result or error"
+          "when a person looks at it: level (as the workflow's), before, result or error",
+        "checks" =>
+          "what its output has to pass, a list of check, options and when_fails (hold, ask or note), in place of those it has; a path is output.<name>. The checks: " <>
+            checks_offered()
       }
     }
 
@@ -521,10 +524,41 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   defp guard_ops(_id, nil), do: {:ok, []}
 
+  defp guard_ops(id, %{"checks" => checks} = setup) do
+    with {:ok, built} <- checks_of(id, checks),
+         {:ok, guard} <- guard_ops(id, setup |> Map.delete("checks") |> or_nil()) do
+      {:ok, [%{"kind" => "set_data", "id" => id, "path" => ["checks"], "value" => built} | guard]}
+    end
+  end
+
   defp guard_ops(id, setup) do
     with {:ok, _checked} <- form(StepGuard, :keep, atomized(setup, StepGuard, :keep), :record) do
       {:ok, Typed.ops(StepGuard, id, Shapes.to_data(setup), %{})}
     end
+  end
+
+  defp or_nil(setup) when setup == %{}, do: nil
+  defp or_nil(setup), do: setup
+
+  defp checks_of(id, checks) when is_list(checks) do
+    case Definition.checks(%{id: id, checks: checks}) do
+      {:ok, _built} -> {:ok, Shapes.to_data(checks)}
+      {:error, errors} -> {:error, first_error(errors, :setup)}
+    end
+  end
+
+  defp checks_of(_id, _checks),
+    do:
+      {:error,
+       {:setup, plain("default", gettext_noop("The checks of a step are a list of maps."), [])}}
+
+  defp checks_offered do
+    for grader <- Plugins.all(:checks),
+        key = Plugins.key(grader),
+        :step in Plugins.values(grader).runs_on do
+      "#{key} (#{grader.info().summary})"
+    end
+    |> Enum.join("; ")
   end
 
   # A NEW GROUP is the toolbar's + Group: in order, under the key the agent names, else one made

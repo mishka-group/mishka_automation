@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Evals.Check.Length do
     key: "rule.length",
     label: "How long it is",
     summary: "The text is no shorter and no longer than you say.",
+    runs_on: [:example, :step],
     settings: MishkaAutomation.Evals.Check.Length.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

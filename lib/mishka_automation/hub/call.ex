@@ -1134,7 +1134,7 @@ defmodule MishkaAutomation.Hub.Call do
           plain("default", gettext_noop("May an agent use the tool {$name} as you?"),
             name: tool.name
           ),
-        "title" => tool.name |> Asked.named(asked) |> String.slice(0, 160),
+        "title" => Asked.title(tool.name, asked),
         "subject" => Asked.does(tool),
         "chips" => [gettext("MCP hub"), caller.group],
         "next" => [],
@@ -1173,7 +1173,7 @@ defmodule MishkaAutomation.Hub.Call do
   @doc """
   Whether the asked `call` of `caller` would still write on the record its card shows:
   `:as_shown`, or `{:changed, told, shown, seen}` with what changed in words, the words and the
-  drawer of what the call writes now and the marks to hold it to. A call its tool or its checks
+  drawer of what the call writes now, the record under its name of now, and the marks to hold it to. A call its tool or its checks
   refuse by now is `:as_shown`: a yes to it runs nothing, and its agent reads why.
   """
   @spec look_again(Caller.t(), HubCall.t()) :: :as_shown | {:changed, String.t(), map(), map()}
@@ -1189,7 +1189,9 @@ defmodule MishkaAutomation.Hub.Call do
          writes =
            DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id),
          {:ok, said} <- card_said(caller, tool, args, {site_id, writes}) do
-      {:changed, Seen.told(names, tool.resource), shown(writes, said), seen(tool, args, built)}
+      about = Asked.about(args, caller.site_id, writes.record)
+      shown = writes |> shown(said) |> Map.put("about", about)
+      {:changed, Seen.told(names, tool.resource), shown, seen(tool, args, built)}
     else
       _as_shown_or_refused -> :as_shown
     end

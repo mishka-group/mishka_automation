@@ -522,7 +522,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "note" => step["note"],
         "sandbox" => step["sandbox"],
         "fallback" => step["fallback"],
-        "review" => step["review"]
+        "review" => step["review"],
+        "checks" => step["checks"]
       }
     }
   end
@@ -1502,7 +1503,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "note" => data["note"],
       "sandbox" => data["sandbox"],
       "fallback" => data["fallback"],
-      "review" => data["review"]
+      "review" => data["review"],
+      "checks" => if(data["checks"] != [], do: data["checks"])
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end

@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Model calls one message to the assistant may make | `automation.assistant.max_calls` | calls, 1 to 20 | the assistant's run before each model call (`MishkaAutomation.AI.Assistant`, `assistant_calls/1`); "Rounds in one AI agent step" holds when it is lower |
   | Most one message to the assistant may cost | `automation.assistant.max_cost_cents` | US cents, 1 to 1,000 | the assistant's run before each model call (`MishkaAutomation.AI.Assistant`, `assistant_cost/1`) |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
-  | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
+  | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | `MishkaAutomation.Engine.StepChecks` |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.steps_room/1`) |
@@ -103,6 +103,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
   # this many fix rounds
   @fix_rounds "automation.checks.fix_rounds"
+  @fix_rounds_shipped 2
   @eval_days "automation.evals.keep_days"
   @eval_shipped 365
   # Not obeyed yet (TODO.md, Settings): a removed case goes at once
@@ -219,6 +220,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@agent_rounds, nil, site_id) do
       rounds when is_integer(rounds) and rounds > 0 -> rounds
       _unset -> @agent_rounds_shipped
+    end
+  end
+
+  @doc """
+  How often a step of `site_id` whose check failed is asked to fix it before a person decides
+  (`MishkaAutomation.Engine.StepChecks`): 2 unless set, 0 for never.
+  """
+  @spec fix_rounds(String.t() | nil) :: non_neg_integer()
+  def fix_rounds(site_id) do
+    case Settings.get(@fix_rounds, nil, site_id) do
+      rounds when is_integer(rounds) and rounds >= 0 -> rounds
+      _unset -> @fix_rounds_shipped
     end
   end
 
@@ -438,7 +451,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         unit: gettext_noop("rounds"),
         min: 0,
         max: 5,
-        default: 2,
+        default: @fix_rounds_shipped,
         order: 30
       },
       %Row{

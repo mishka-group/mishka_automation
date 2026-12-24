@@ -5,14 +5,14 @@
 defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   @moduledoc """
   The "Checks and evals" tab of One workflow (#56, #330): on the left the checks on its steps (the
-  step, its checks, what happens when one fails, how often they pass) with "Add a check", which opens
-  the builder where a check is added to a step; on the right its eval suite, each case with its
+  step, its checks, what happens when one fails, how often they passed;
+  `MishkaAutomationWeb.Workflow.StepChecks`), each opening the page's drawer of its step, with "Add a
+  check", which opens the builder on a step that has none; on the right its eval suite, each case with its
   newest result, Run it now and the way to the suite's own page. A part of `automation.workflow`'s
   `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
   The suite is `MishkaAutomationWeb.Workflow.Proof`'s, read off the paint and again as its cases and runs
-  change; a workflow with no AI step has none. Automation records no check on a step yet, so those
-  come from `MishkaAutomationWeb.Workflow.Sample`.
+  change; a workflow with no AI step has none. How often the checks passed is read beside it.
   """
 
   use Phoenix.LiveComponent
@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.{CaseDrawer, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Page, Proof, Sample}
+  alias MishkaAutomationWeb.Workflow.{Proof, StepChecks}
 
   @impl true
   def update(%{heard: %{topic: "automation:eval_" <> _rest}}, socket), do: {:ok, read(socket)}
@@ -34,17 +34,29 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
     new_socket =
       socket
       |> assign(workflow: assigns.record, actor: assigns.context.actor)
-      |> assign(checks: assigns.record |> Page.lane() |> Sample.checks())
+      |> assign(checks: StepChecks.rows(assigns.record), bare: bare(assigns.record))
       |> read_once()
 
     {:ok, new_socket}
   end
 
+  # Where "Add a check" opens the builder: the first AI step with no check, the first step for none.
+  defp bare(workflow) do
+    case StepChecks.item(workflow) do
+      [%{done: false, href: href}] -> href
+      _every_one_has -> Routes.builder_path(workflow.id)
+    end
+  end
+
+  defp ai?(workflow), do: StepChecks.item(workflow) != []
+
   defp read_once(%{assigns: %{proof: _read}} = socket), do: socket
   defp read_once(socket), do: read(socket)
 
   defp read(%{assigns: %{workflow: workflow, actor: actor}} = socket) do
-    MishkaGervaz.Messages.assign_async(socket, :proof, fn ->
+    counted? = socket.assigns.checks != []
+
+    MishkaGervaz.Messages.assign_async(socket, [:proof, :rates], fn ->
       suite = Proof.suite(workflow, actor)
 
       {:ok,
@@ -53,7 +65,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
            suite: suite,
            cases: Proof.cases(suite, actor),
            may?: suite != nil and Ash.can?({suite, :configure}, actor, tenant: suite.site_id)
-         }
+         },
+         rates: if(counted?, do: StepChecks.rates(workflow, actor), else: %{})
        }}
     end)
   end
@@ -90,11 +103,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
           <div>
             <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
               {gettext("Checks on its steps")}
-              <Components.sample_chip
-                :if={@checks != []}
-                title={Sample.why()}
-                testid="checks-sample"
-              />
             </h2>
             <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
               {gettext("A check runs right after its step, on every run.")}
@@ -102,7 +110,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
           </div>
           <Components.action_button
             icon="plus"
-            href={Routes.builder_path(@workflow.id)}
+            href={@bare}
             class={Components.wide_only()}
             data-testid="checks-add"
           >
@@ -110,20 +118,27 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
           </Components.action_button>
         </div>
         <div class="overflow-x-auto">
-          <div class="min-w-[520px]">
+          <div class="sm:min-w-[520px]">
             <div class={[
               "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
               grid()
             ]}>
               <span>{gettext("Step")}</span>
               <span>{gettext("Checks")}</span>
-              <span>{gettext("When one fails")}</span>
+              <span class="max-sm:hidden">{gettext("When one fails")}</span>
               <span class="text-right">{gettext("Pass")}</span>
             </div>
-            <div
+            <button
               :for={row <- @checks}
-              class={["grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]", grid()]}
+              type="button"
+              phx-click="open_step"
+              phx-value-step={row.id}
+              class={[
+                "mk-row grid w-full cursor-pointer items-center gap-3 border-0 border-b border-solid border-[#f0efea] bg-white px-5 py-[13px] text-left text-[#1b1a18]",
+                grid()
+              ]}
               data-testid="checks-row"
+              data-step={row.id}
             >
               <span class="text-[12.5px] font-bold text-[#17161a]">{row.step}</span>
               <span class="flex flex-wrap gap-[5px]">
@@ -131,18 +146,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
                   :for={check <- row.checks}
                   class="inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[10.5px] font-semibold text-[#3a382f]"
                 >
-                  {check}
+                  {check.title}
                 </span>
               </span>
-              <span class="text-xs font-medium text-[#6f6d68]">{row.fail}</span>
-              <span class={[
-                "text-right text-[13px] font-semibold tracking-[-0.02em]",
-                Components.space_font(),
-                (low?(row.rate) && "text-[#a23a52]") || "text-[#17161a]"
-              ]}>
-                {row.rate}
-              </span>
-            </div>
+              <span class="text-xs font-medium text-[#6f6d68] max-sm:hidden">{row.fail}</span>
+              <.rate share={share(@rates, row.id)} read?={@rates.ok?} />
+            </button>
           </div>
         </div>
         <div
@@ -152,7 +161,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
         >
           <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No step has a check")}</div>
           <div class="text-xs font-medium text-[#6f6d68]">
-            {gettext("It has no AI step and no outside action, so nothing needs one.")}
+            {if ai?(@workflow),
+              do:
+                gettext(
+                  "What its AI steps make goes on unread. With a check, it goes on only when the check passes."
+                ),
+              else: gettext("It has no AI step and no outside action, so nothing needs one.")}
           </div>
         </div>
       </section>
@@ -161,6 +175,28 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
     </div>
     """
   end
+
+  attr(:share, :integer, default: nil)
+  attr(:read?, :boolean, required: true)
+
+  defp rate(assigns) do
+    ~H"""
+    <span
+      class={[
+        "text-right text-[13px] font-semibold tracking-[-0.02em]",
+        Components.space_font(),
+        (@share && @share < 90 && "text-[#a23a52]") || "text-[#17161a]"
+      ]}
+      title={@read? && is_nil(@share) && gettext("No run has read it yet.")}
+      data-testid="checks-rate"
+    >
+      {if @share, do: gettext("{$share}%", share: @share), else: "–"}
+    </span>
+    """
+  end
+
+  defp share(%{ok?: true, result: rates}, id), do: StepChecks.share(rates[id])
+  defp share(_reading, _id), do: nil
 
   attr(:proof, :map, required: true)
   attr(:myself, :any, required: true)
@@ -273,7 +309,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   defp ran(%{last_run: %{finished_at: at}}) when not is_nil(at), do: WorkflowParts.ago(at)
   defp ran(_not_yet), do: ""
 
-  defp grid, do: "grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_54px]"
-
-  defp low?(rate), do: rate |> Integer.parse() |> elem(0) < 90
+  defp grid,
+    do:
+      "grid-cols-[1.2fr_1.4fr_44px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_54px]"
 end

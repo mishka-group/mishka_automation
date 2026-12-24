@@ -5,10 +5,10 @@
 defmodule MishkaAutomationWeb.Builder.StepInspector do
   @moduledoc """
   The part of the Step tab a step type draws itself (`c:MishkaAutomation.StepType.inspector/0`), for
-  a type whose Setup is more than one form, such as an AI step's Prompt, Tools, Skills and Checks.
+  a type whose Setup is more than one form, such as an AI step's Prompt, Tools and Skills.
 
   It is a `Phoenix.LiveComponent` that answers `chips/1`: its chips stand before the rail's own
-  (Guard, Sandbox, Logs), and its `"setup"` chip takes the place of the rail's Setup. A chip of its
+  (Checks, Guard, Logs, Sandbox), and its `"setup"` chip takes the place of the rail's Setup. A chip of its
   own may not take the key of one of the rail's. The rail (`MishkaAutomationWeb.Builder.StepRail`)
   mounts it once for the chosen step, whatever chip is open, and hands it:
 

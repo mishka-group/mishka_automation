@@ -74,11 +74,13 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   use GuardedStruct
   alias MishkaAutomation.Engine.{Branches, Origin}
+  alias MishkaAutomation.Evals.Grader
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Triggers.{Events, Gather, OnlyWhen}
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
   alias MishkaAutomation.Run.Answer
@@ -553,6 +555,112 @@ defmodule MishkaAutomation.Workflow.Definition do
 
       built ->
         built
+    end
+  end
+
+  @max_checks 20
+
+  @doc """
+  The checks a step's `attrs` give it (`MishkaAutomation.Workflow.Step.Check`), each with a grader
+  that is installed, reads a step and takes its options, or the first error. A model's judgement
+  never keeps a step from going on by itself: it asks a person or is written down.
+  """
+  @spec checks(map()) :: {:ok, [Step.Check.t()]} | {:error, [map()]}
+  def checks(%{checks: checks} = attrs) when is_list(checks) and length(checks) <= @max_checks do
+    checks
+    |> Shapes.build_all(&check(&1, to_string(attrs[:id])))
+    |> case do
+      {:ok, built} ->
+        {:ok, built}
+
+      {:error, errors} ->
+        {:error,
+         for({_place, found} <- errors, error <- found, do: Map.put(error, :step, attrs[:id]))}
+    end
+  end
+
+  def checks(%{checks: checks}) when checks not in [nil, []],
+    do: error(:checks, gettext("A step has at most {$count} checks.", count: @max_checks))
+
+  def checks(_attrs), do: {:ok, []}
+
+  defp check(%Step.Check{} = built, _step_id), do: {:ok, built}
+
+  defp check(raw, step_id) when is_map(raw) do
+    with {:ok, check} <- Step.Check.builder(raw),
+         {:ok, grader} <- grader(check.check),
+         :ok <- on_a_step(grader),
+         :ok <- may_hold(grader, check.when_fails),
+         {:ok, _options} <- options(grader, check, step_id) do
+      {:ok, check}
+    end
+  end
+
+  defp check(_raw, _step_id), do: error(:checks, gettext("A check must be a map."))
+
+  defp grader(key) do
+    case Plugins.fetch(:checks, key) do
+      {:ok, grader} ->
+        {:ok, grader}
+
+      :error ->
+        error(
+          :checks,
+          plain("default", gettext_noop("The check {$check} is not installed now."), check: key)
+        )
+    end
+  end
+
+  defp on_a_step(grader) do
+    case :step in Plugins.values(grader).runs_on do
+      true ->
+        :ok
+
+      false ->
+        error(
+          :checks,
+          plain(
+            "default",
+            gettext_noop("The check {$check} reads an example, not a step of a run."),
+            check: grader.info().label
+          )
+        )
+    end
+  end
+
+  defp may_hold(grader, "hold") do
+    case Plugins.values(grader).kind do
+      :judge ->
+        error(
+          :checks,
+          plain(
+            "default",
+            gettext_noop(
+              "{$check} is a model's judgement: it may ask a person or write a finding, not hold the step."
+            ),
+            check: grader.info().label
+          )
+        )
+
+      _code ->
+        :ok
+    end
+  end
+
+  defp may_hold(_grader, _asks_or_notes), do: :ok
+
+  defp options(grader, check, step_id) do
+    case Grader.options(grader, Grader.of_step(grader, check.options, step_id)) do
+      {:ok, options} ->
+        {:ok, options}
+
+      {:error, _errors} ->
+        error(
+          :checks,
+          plain("default", gettext_noop("The check \"{$check}\" does not say enough yet."),
+            check: grader.info().label
+          )
+        )
     end
   end
 

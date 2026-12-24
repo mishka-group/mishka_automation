@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.AI.StepInspector do
   @moduledoc """
   An AI step in the Builder's Step tab (#266), drawn as the board Editor draws it: the chips
-  Prompt, Tools, Skills and Checks, before the rail's Guard, Logs and Sandbox.
+  Prompt, Tools and Skills, before the rail's Checks, Guard, Logs and Sandbox.
 
     * **Prompt** (`MishkaAutomation.AI.Builder.PromptSetup`): what it asks, who does the work, the
       job or model with its fallback, and what its type adds. The jobs and models of the site are
@@ -19,12 +19,10 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       them stand what the step reads from Knowledge and what it writes there, and the two switches
       that say so (`MishkaAutomation.AI.Builder.NotesSetup`), for a type that holds them. The
       memories they name are read once, when the chip first opens, and not waited for.
-    * **Checks**: a sample until checks exist.
 
   Each is a form of its own that writes only its settings, so one never puts back what another
   changed. The step types name this module in `inspector/0`; an extension's AI step type may too.
   """
-  # TODO: read a step's check packs and its findings once checks exist (the Checks chip is a sample)
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -35,7 +33,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   alias MishkaAutomation.{Plugins, Shapes, StepType}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Builder.{Document, Parts, StepRail}
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Routes
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
 
@@ -44,8 +42,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
     [
       {"setup", gettext("Prompt")},
       {"tools", gettext("Tools {$count}", count: count(step, "tools"))},
-      {"skills", gettext("Skills {$count}", count: count(step, "skills"))},
-      {"checks", gettext("Checks")}
+      {"skills", gettext("Skills {$count}", count: count(step, "skills"))}
     ]
   end
 
@@ -169,13 +166,12 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
     ~H"""
     <div
       id={@id}
-      class={["px-4", @chip in ~w(setup tools skills checks) && "py-3"]}
+      class={["px-4", @chip in ~w(setup tools skills) && "py-3"]}
       data-testid="ai-step-inspector"
     >
       <.prompt :if={@chip == "setup"} {assigns} />
       <.tools :if={@chip == "tools"} {assigns} />
       <.skills :if={@chip == "skills"} {assigns} />
-      <.checks :if={@chip == "checks"} />
     </div>
     """
   end
@@ -404,56 +400,6 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
 
   defp on_or(%{"on" => true}, words, _off), do: words
   defp on_or(_off, _words, off), do: off
-
-  defp checks(assigns) do
-    assigns =
-      assign(assigns,
-        profiles: [gettext("Light"), gettext("Standard"), gettext("Strict")],
-        checks: [
-          {gettext("Links resolve"), gettext("Every link in the draft answers")},
-          {gettext("Grammar and spelling"), gettext("With the site word list")},
-          {gettext("Rubric judge"), gettext("A model other than the writer")}
-        ]
-      )
-
-    ~H"""
-    <div data-testid="ai-step-checks" class="flex flex-col gap-[9px]">
-      <div class="flex items-start justify-between gap-2">
-        <p class="m-0 text-[12px] font-medium text-(--pb-text-hint)">
-          {gettext("A step is done when its checks pass, not when the model says so.")}
-        </p>
-        <Components.sample_chip
-          title={gettext("A sample: no check runs on a step yet.")}
-          testid="ai-checks-sample"
-        />
-      </div>
-      <div class="flex gap-[3px] rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) p-[3px]">
-        <button
-          :for={{label, index} <- Enum.with_index(@profiles)}
-          type="button"
-          disabled
-          class={[
-            "h-7 min-w-0 flex-1 cursor-not-allowed rounded-[7px] border-0 text-[11.5px] font-bold",
-            (index == 1 && "bg-(--pb-float) text-(--pb-ink) shadow-sm") ||
-              "bg-transparent text-(--pb-text-hint)"
-          ]}
-        >
-          {label}
-        </button>
-      </div>
-      <div
-        :for={{name, line} <- @checks}
-        class="flex items-center gap-2.5 rounded-[12px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5"
-      >
-        <span class="size-2 flex-none rounded-full bg-(--pb-text-muted)" aria-hidden="true"></span>
-        <div class="min-w-0">
-          <div class="text-[12.5px] font-bold text-(--pb-ink)">{name}</div>
-          <div class="text-[11.5px] font-medium text-(--pb-text-hint)">{line}</div>
-        </div>
-      </div>
-    </div>
-    """
-  end
 
   attr(:to, :string, required: true)
   attr(:id, :string, required: true)

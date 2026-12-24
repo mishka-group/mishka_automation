@@ -217,6 +217,24 @@ defmodule MishkaAutomation.CrossSiteTest do
     )
 
     Ash.create!(
+      MishkaAutomation.StepCheck,
+      %{
+        run_id: run.id,
+        step_run_id: step_run.id,
+        step_id: step_run.step_id,
+        place: 1,
+        check: "rule.length",
+        check_version: "1",
+        when_fails: :hold,
+        status: :pass,
+        reason: "It holds 5 letters."
+      },
+      action: :write,
+      tenant: site.id,
+      context: @engine
+    )
+
+    Ash.create!(
       MishkaAutomation.MemoryStat,
       %{
         workflow_id: workflow.id,
@@ -2087,6 +2105,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Version, :create},
     {RunEvent, :write},
     {MishkaAutomation.Effect, :write},
+    {MishkaAutomation.StepCheck, :write},
     # The rows of a bulk action are kept by its own start.
     {MishkaAutomation.BulkRow, :add},
     {Connection, :sign},

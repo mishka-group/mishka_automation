@@ -20,6 +20,9 @@ defmodule MishkaAutomation.Receipts.Check do
   | none, and the site keeps no receipts | skipped |
 
   With `stages` the whole receipt may be only partly verified, never failed.
+
+  On a live step (#336) it waits for the stages that arrive a moment after the change, as long as the
+  step gives the check; a job that takes longer leaves it unknown.
   """
 
   defmodule Options do
@@ -63,6 +66,10 @@ defmodule MishkaAutomation.Receipts.Check do
     do: %{id: whole["id"], status: status, stages: stages, required: whole["required"] || []}
 
   defp receipt(%{"id" => id}, context), do: receipt(id, context)
+  # Right after a live step its last stages may still be on their way.
+  defp receipt("rcpt_" <> _rest = id, %{step: step} = context) when is_binary(step),
+    do: Receipts.settled(id, context.site_id)
+
   defp receipt("rcpt_" <> _rest = id, context), do: Receipts.standing(id, context.site_id)
   defp receipt(_none, _context), do: nil
 

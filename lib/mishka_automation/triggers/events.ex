@@ -55,7 +55,9 @@ defmodule MishkaAutomation.Triggers.Events do
   (`after_create`) or `:info` (`published`, `paid`). A `:before` event asks "may this happen?" and
   is not offered to a trigger that runs in the background (#146). Nor is a name that does not
   read `app:thing:what` in lower case: a plugin point that collects parts (`agent:operations`) or
-  one named after a module.
+  one named after a module. Nor is an event another one stands for: a described event names those in
+  its `instead_of`, so a person does not choose between two that read the same. A trigger that
+  already listens on one goes on.
 
   `options/1` is the picker of one site: the core's events and those of every library always, an
   extension's only when the site has it (`MishkaCmsCore.Install.Extensions.installed?/2`), grouped
@@ -117,7 +119,8 @@ defmodule MishkaAutomation.Triggers.Events do
           resource: module() | nil,
           fields: [String.t()],
           id: [atom()] | nil,
-          covers: [String.t()]
+          covers: [String.t()],
+          instead_of: [String.t()]
         }
 
   @doc "The event another extension describes its events on."
@@ -221,10 +224,13 @@ defmodule MishkaAutomation.Triggers.Events do
   @spec options(String.t() | nil, String.t() | nil) :: [{String.t(), [{String.t(), String.t()}]}]
   def options(site_id, kept \\ nil) do
     extensions = MapSet.new(Extensions.installable(), & &1.app)
+    all = all()
+    stood_for = Enum.flat_map(all, & &1.instead_of)
 
     offered =
-      for entry <- all(),
+      for entry <- all,
           entry.kind != :before,
+          entry.key not in stood_for,
           event_shaped?(entry.key),
           on_site?(entry, site_id, extensions),
           do: entry
@@ -373,7 +379,8 @@ defmodule MishkaAutomation.Triggers.Events do
       resource: resource,
       fields: fields_of(given, resource, kind),
       id: given && Map.get(given, :id),
-      covers: [key]
+      covers: [key],
+      instead_of: given |> Kernel.||(%{}) |> Map.get(:instead_of, []) |> List.wrap()
     }
   end
 
@@ -396,7 +403,8 @@ defmodule MishkaAutomation.Triggers.Events do
       resource: resource,
       fields: fields_of(nil, resource, :after),
       id: nil,
-      covers: covers
+      covers: covers,
+      instead_of: []
     }
   end
 

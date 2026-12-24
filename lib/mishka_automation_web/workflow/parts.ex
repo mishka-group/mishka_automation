@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.UIAdapter
-  alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample}
+  alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample, StepChecks}
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
@@ -678,7 +678,6 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           {Gettext.dgettext(MishkaCmsCore.Gettext, "default", item.label)}
           <.to_do_why item={item} />
         </span>
-        <Components.sample_chip :if={Map.get(item, :sample?)} title={Sample.why()} />
         <.to_do_action :if={!item.done} item={item} workflow={@workflow} may={@may} />
       </li>
     </ul>
@@ -1077,7 +1076,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   The drawer of a step of the lane (#56): what it is and does, its type (a link to One step type),
-  its last 20 records and, on the step that failed, why.
+  its checks, its last 20 records and, on the step that failed, why.
   """
   attr(:workflow, :map, required: true)
   attr(:step, :string, default: nil)
@@ -1086,7 +1085,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   def step_drawer(assigns) do
     lane = Page.lane(assigns.workflow)
     step = Enum.find(lane, &(&1.id == assigns.step))
-    assigns = assign(assigns, id: @step_drawer, lane: lane, it: step)
+    checks = step && Enum.find(StepChecks.rows(assigns.workflow), &(&1.id == step.id))
+    assigns = assign(assigns, id: @step_drawer, lane: lane, it: step, checks: checks)
 
     ~H"""
     <Windows.drawer
@@ -1129,6 +1129,13 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             class={["mt-1.5 inline-block text-[12px]", Components.mono_font()]}
             testid="step-drawer-type"
           />
+        </section>
+        <section :if={@checks} data-testid="step-drawer-checks">
+          <h3 class="m-0 mb-2 text-[12px] font-bold text-[#6f6d68]">{gettext("Its checks")}</h3>
+          <Components.drawer_list items={@checks.checks} />
+          <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
+            {gettext("When one fails: {$fail}.", fail: @checks.fail)}
+          </p>
         </section>
         <section data-testid="step-drawer-numbers">
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">

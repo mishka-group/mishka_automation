@@ -54,11 +54,21 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomationWeb.Builder.Parts
 
-  alias MishkaAutomation.Builder.{KnowledgeSetup, SetupForm, Typed, WorkflowKnowledge}
+  alias MishkaAutomation.Builder.{
+    KnowledgeSetup,
+    SetupForm,
+    StepChecks,
+    Typed,
+    WorkflowKnowledge
+  }
+
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
+  alias MishkaAutomation.Evals.Profile
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ScriptWriter
@@ -215,8 +225,18 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           in_order?: in_order?(session.document, step),
           round: round
         }),
+      checks: base |> Map.merge(checked(step.type, data)) |> Map.put(:round, round),
       sandbox: base |> Map.merge(sandbox(info(step.type), data)) |> Map.put(:round, round)
     })
+  end
+
+  # What the form of its checks opens with, `had` the checks as the draft holds them.
+  defp checked(type, data) do
+    had = data["checks"] || []
+
+    had
+    |> StepChecks.opened(StepChecks.looks(type, data["settings"]))
+    |> Map.put(:had, had)
   end
 
   # A Lua step's code box completes what a script may call on the site
@@ -530,6 +550,37 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     {:noreply, new_socket}
   end
 
+  # A set of checks in place of the last one: one undo step, and the form opens again on it.
+  def handle_event(
+        "profile",
+        %{"set" => set},
+        %{assigns: %{step: step, session: session}} = socket
+      ) do
+    name = Enum.find(Profile.names(), &(to_string(&1) == set))
+    checks = Profile.put((step.data || %{})["checks"] || [], name)
+    ops = [%{"kind" => "set_data", "id" => step.id, "path" => ["checks"], "value" => checks}]
+
+    label =
+      plain("default", gettext_noop("Checks of {$part}: {$set}"),
+        part: step.label,
+        set: Profile.label(name)
+      )
+
+    new_socket =
+      if_editing(socket, fn socket ->
+        case DocumentSession.apply_ops(session.token, ops, label,
+               actor: socket.assigns.current_user,
+               params: %{"id" => session.resource_id}
+             ) do
+          {:ok, _session} -> socket
+          {:error, reason} when is_binary(reason) -> Parts.say(socket, :error, reason)
+          {:error, _reason} -> Parts.say(socket, :error, gettext("It stays."))
+        end
+      end)
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("remove", _params, %{assigns: %{step: step, session: session}} = socket) do
     user = socket.assigns.current_user
     params = %{"id" => session.resource_id}
@@ -757,6 +808,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         info: info,
         inspector: inspector,
         chips: chips(assigns.step, inspector),
+        profile: Profile.of((assigns.step.data || %{})["checks"] || []),
         level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2,
         ready: ready(assigns),
         uses: Values.uses(assigns.session.document, assigns.step),
@@ -951,6 +1003,58 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           session={@session}
           current_user={@current_user}
         />
+      </div>
+
+      <div
+        :if={@chip == "checks"}
+        class="flex flex-col gap-2.5 px-4 py-3"
+        data-testid="step-checks"
+      >
+        <p class="m-0 text-[12px] font-medium text-(--pb-text-hint)">
+          {gettext("A step is done when its checks pass, not when the model says so.")}
+        </p>
+        <div
+          :if={@info && @info.kind in [:ai, :agent] && is_nil(@kept.checks.looked)}
+          role="group"
+          aria-label={gettext("Start from a set of checks")}
+          class="flex gap-[3px] rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) p-[3px]"
+        >
+          <button
+            :for={name <- Profile.names()}
+            type="button"
+            id={"step-checks-set-#{name}"}
+            phx-click="profile"
+            phx-value-set={name}
+            phx-target={@myself}
+            aria-pressed={to_string(name == @profile)}
+            class={[
+              "h-7 min-w-0 flex-1 cursor-pointer rounded-[7px] border-0 text-[11.5px] font-bold",
+              (name == @profile && "bg-(--pb-float) text-(--pb-ink) shadow-sm") ||
+                "bg-transparent text-(--pb-text-3)"
+            ]}
+          >
+            {Profile.label(name)}
+          </button>
+        </div>
+        <Parts.base
+          form={form_id("step-checks", @step.id, @kept.checks.looked, @kept.round)}
+          defaults={@kept.checks}
+          mark={@kept.mark}
+        />
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={form_id("step-checks", @step.id, @kept.checks.looked, @kept.round)}
+          resource={StepChecks}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@kept.checks}
+        />
+        <p
+          class="m-0 text-[11.5px] font-medium text-(--pb-text-hint)"
+          data-testid="step-checks-line"
+        >
+          {fails_line(@info)}
+        </p>
       </div>
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">
@@ -1224,12 +1328,28 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       end
 
     own ++
+      checks_chip(info(step.type)) ++
       [
         {"guard", gettext("Guard")},
         {"logs", gettext("Logs")},
         {"sandbox", gettext("Sandbox")}
       ]
   end
+
+  # A step a person answers, or one that only steers the run, has no output to check.
+  defp checks_chip(%{kind: kind}) when kind not in [:human, :branch],
+    do: [{"checks", gettext("Checks")}]
+
+  defp checks_chip(_none), do: []
+
+  defp fails_line(%{kind: kind}) when kind in [:ai, :agent],
+    do:
+      gettext(
+        "A step kept from going on is asked to fix what was found, as often as the site's limits say. Then a person decides."
+      )
+
+  defp fails_line(_info),
+    do: gettext("A step kept from going on waits for a person, who reads what was found.")
 
   # The type's own part of the tab (`MishkaAutomationWeb.Builder.StepInspector`), or nil.
   defp inspector(type) do

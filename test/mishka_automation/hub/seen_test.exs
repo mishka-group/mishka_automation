@@ -105,6 +105,7 @@ defmodule MishkaAutomation.Hub.SeenTest do
     {newer, newer_card} = ask!(ctx, @project, renames(ctx, "Newer"))
     {older, older_card} = ask!(ctx, @project, renames(ctx, "Older"))
     assert text(older_card) =~ "as it is now: Shop"
+    assert unmarked(older_card.title) =~ "Shop"
 
     yes!(newer_card, ctx.admin)
     assert {:ok, %{"name" => "Newer"}} = Call.status(agent(ctx), newer)
@@ -120,6 +121,9 @@ defmodule MishkaAutomation.Hub.SeenTest do
     assert text(now) =~ "Changed since this was asked: name"
     assert text(now) =~ "as it is now: Newer"
     refute text(now) =~ "Shop"
+    assert unmarked(now.title) =~ ~r/Newer.*Older/
+    assert now.decision["title"] == now.title
+    refute unmarked(now.title) =~ "Shop"
     assert name_of(ctx) == "Newer"
 
     yes!(now, ctx.admin)

@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Receipts.ToolReceiptTest do
   """
   use MishkaAutomation.Test.Case, async: false
 
+  require Ash.Query
+
   alias MishkaAutomation.Engine.Piece
   alias MishkaAutomation.Receipts.{ToolReceipt, Writer}
   alias MishkaAutomation.{Run, StepRun, Tools}
@@ -50,7 +52,7 @@ defmodule MishkaAutomation.Receipts.ToolReceiptTest do
     %{ref: watch_telemetry([Writer.saved_event(), @kept])}
   end
 
-  defp workflow!(ctx, tool, args) do
+  defp workflow!(ctx, tool, args, checks) do
     draft = %{
       "meta" => %{"name" => "Old address"},
       "triggers" => [%{"type" => "manual"}],
@@ -61,7 +63,8 @@ defmodule MishkaAutomation.Receipts.ToolReceiptTest do
           "group" => "g",
           "type" => "cms.tool_call",
           "name" => "Send the old address on",
-          "settings" => %{"tool" => tool, "args" => args}
+          "settings" => %{"tool" => tool, "args" => args},
+          "checks" => checks
         }
       ]
     }
@@ -69,8 +72,8 @@ defmodule MishkaAutomation.Receipts.ToolReceiptTest do
     %{project_id: ctx.project.id, draft: draft} |> published_workflow!(opts(ctx)) |> at_level!(4)
   end
 
-  defp ran!(ctx, tool, args, input \\ %{}) do
-    workflow = workflow!(ctx, tool, args)
+  defp ran!(ctx, tool, args, input \\ %{}, checks \\ []) do
+    workflow = workflow!(ctx, tool, args, checks)
     run = start_run!(Map.merge(%{workflow_id: workflow.id, input: %{}}, input), opts(ctx))
     drain()
 
@@ -138,6 +141,40 @@ defmodule MishkaAutomation.Receipts.ToolReceiptTest do
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
     assert ToolReceipt.summary(step_run.receipt_id, other) == nil
+  end
+
+  test "a step checked by its receipt goes on when the CMS verified it, else a person decides",
+       ctx do
+    checks = [%{"check" => "cms.receipt"}]
+    {run, step_run} = ran!(ctx, @create, to("/old"), %{}, checks)
+    assert run.state == :succeeded
+    assert [%{status: :pass, check: "cms.receipt"} = passed] = checked(ctx, step_run)
+    assert passed.evidence["receipt"] == step_run.receipt_id
+
+    Fixture.move_new_redirects!()
+    {run, step_run} = ran!(ctx, @create, to("/other"), %{}, checks)
+    assert run.state == :waiting
+    assert step_run.state == :succeeded
+    assert [%{status: :fail}] = checked(ctx, step_run)
+
+    assert [%{decision: %{"review" => "checks", "body" => body}}] =
+             MishkaAutomation.Wait
+             |> Ash.Query.filter(run_id == ^run.id and state == :open)
+             |> Ash.read!(opts(ctx))
+
+    assert unmarked(body) =~
+             "The CMS did not verify it: it stopped at Read back from the database."
+
+    Receipts.switch(false)
+    {run, step_run} = ran!(ctx, @create, to("/off"), %{}, checks)
+    assert run.state == :succeeded
+    assert [%{status: :skipped}] = checked(ctx, step_run)
+  end
+
+  defp checked(ctx, step_run) do
+    MishkaAutomation.StepCheck
+    |> Ash.Query.filter(step_run_id == ^step_run.id)
+    |> Ash.read!(opts(ctx))
   end
 
   test "a tool that failed leaves its receipt on the failed step", ctx do

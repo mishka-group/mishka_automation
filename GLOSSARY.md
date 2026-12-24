@@ -1319,6 +1319,17 @@ no result or skipped, with a sentence and what it found. **No result** means it 
 judged (a provider was away), is shown apart, and is never a failure.
 _Avoid_: scorer, assertion, error (for no result)
 
+**Check on a step**:
+The same check read on a live run (#336, ADR 0066, `MishkaAutomation.Engine.StepChecks`): right after
+the step made its output, before anything reads it. When it fails it holds the step (a model's step is
+asked to fix it, a **fix round**, then a person decides), asks a person at once, or only writes down
+what it found. Each answer is a `MishkaAutomation.StepCheck`.
+
+**Proofreader**:
+Who reads a text of one language for the check "Grammar and spelling"
+(`MishkaAutomation.Evals.Proofreader`, plugin kind `:proofreaders`). English ships with Automation; a
+text of a language nobody reads is skipped, never passed.
+
 **Unsteady**:
 An example that passes on some of its tries and fails on others (`EvalResult.state`).
 _Avoid_: flaky

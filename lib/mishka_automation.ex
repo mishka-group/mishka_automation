@@ -87,6 +87,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.EmailSetup
     resource MishkaAutomation.Builder.KnowledgeSetup
     resource MishkaAutomation.Builder.StepGuard
+    resource MishkaAutomation.Builder.StepChecks
     resource MishkaAutomation.Builder.StepSandbox
     resource MishkaAutomation.Builder.RunLimit
     resource MishkaAutomation.Builder.WorkflowInputs
@@ -305,6 +306,7 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.Effect
+    resource MishkaAutomation.StepCheck
     resource MishkaAutomation.MemoryStat
 
     resource MishkaAutomation.Branch do

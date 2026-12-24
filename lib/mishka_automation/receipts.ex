@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Receipts do
 
   alias MishkaAutomation.Receipt
   alias MishkaAutomation.Receipts.{Finished, Terminal}
+  alias MishkaAutomation.Topics
   alias MishkaCmsCore.Agent.Receipt, as: CoreReceipt
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
 
@@ -281,24 +282,49 @@ defmodule MishkaAutomation.Receipts do
   `"kind"`, `"name"` and `"status"` and nothing else, or nil. One query, read as the system.
   """
   @spec standing(String.t(), String.t()) :: map() | nil
-  def standing(id, site_id) do
+  def standing(id, site_id), do: id |> saved(site_id) |> stands()
+
+  @doc """
+  As `standing/2`, for a check that asks right after the change (#336): it waits until the receipt is
+  saved and none of its stages waits any more (`MishkaAutomation.Receipts.Finished.settled?/1`),
+  each save told on the site's events topic. It has no end of its own: the caller's time is its
+  limit, and the caller is a process of the check alone, for it subscribes.
+  """
+  @spec settled(String.t(), String.t()) :: map()
+  def settled(id, site_id) do
+    Enum.each(Topics.events(site_id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+    await_settled(saved(id, site_id), id, site_id)
+  end
+
+  defp await_settled(receipt, id, site_id) do
+    case receipt && Finished.settled?(receipt) do
+      true ->
+        stands(receipt)
+
+      _not_yet ->
+        receive do
+          %Phoenix.Socket.Broadcast{payload: %{data: %Receipt{receipt_id: ^id}}} ->
+            await_settled(saved(id, site_id), id, site_id)
+        end
+    end
+  end
+
+  defp saved(id, site_id) do
     Receipt
     |> Ash.Query.filter(receipt_id == ^id)
     |> Ash.Query.select([:receipt_id, :status, :required, :stages])
     |> Ash.read_one!(tenant: site_id, authorize?: false)
-    |> case do
-      nil ->
-        nil
-
-      receipt ->
-        %{
-          id: receipt.receipt_id,
-          status: to_string(receipt.status),
-          required: receipt.required,
-          stages: Enum.map(receipt.stages, &Map.take(&1, ["kind", "name", "status"]))
-        }
-    end
   end
+
+  defp stands(nil), do: nil
+
+  defp stands(receipt),
+    do: %{
+      id: receipt.receipt_id,
+      status: to_string(receipt.status),
+      required: receipt.required,
+      stages: Enum.map(receipt.stages, &Map.take(&1, ["kind", "name", "status"]))
+    }
 
   @doc """
   How many receipts the runs of `workflow` left in the last 30 days, by status, as `actor` may read
