@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
   alias MishkaAutomationWeb.Templates.WorkflowChrome
+  alias MishkaCmsCore.Layouts.SidebarStatus
 
   @path "/admin/dashboard/automation/workflows"
   @area "admin:dashboard:automation:workflow"
@@ -683,11 +684,18 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   test "a page of rows costs the queries one row does", ctx do
     workflow(ctx, "Lane 0")
-    {view, few} = queries_anywhere(fn -> open(ctx.conn) end)
+
+    # The sidebar keeps its count of failed jobs for a while: both openings start without it.
+    counted = fn ->
+      SidebarStatus.changed(ctx.site.id)
+      queries_anywhere(fn -> open(ctx.conn) end)
+    end
+
+    {view, few} = counted.()
     # An open list reads each new row as it hears of it.
     GenServer.stop(view.pid)
     for n <- 1..12, do: workflow(ctx, "Lane #{n}")
-    {view, many} = queries_anywhere(fn -> open(ctx.conn) end)
+    {view, many} = counted.()
 
     assert length(names(view)) == 13
     assert Enum.frequencies(many) == Enum.frequencies(few)
