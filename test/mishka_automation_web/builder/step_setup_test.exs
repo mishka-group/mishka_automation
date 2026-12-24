@@ -1108,6 +1108,45 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  describe "a tool step's Setup" do
+    test "picks its tool by name from the site's tools, and one that is gone stays named", ctx do
+      draft = %{
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "call",
+            "group" => "main",
+            "type" => "cms.tool_call",
+            "name" => "Call",
+            "settings" => %{"tool" => "gone:thing:do", "args" => %{}}
+          }
+        ]
+      }
+
+      opts = [actor: ctx.admin, tenant: ctx.workflow.site_id]
+      workflow = MishkaAutomation.save_draft!(ctx.workflow, draft, opts)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "call"))
+
+      refute has_element?(view, "[name='form[settings][tool]'][type=text]")
+      assert has_element?(view, "[name='form[settings][tool]'][value='gone:thing:do']")
+
+      search = fn event, params ->
+        view
+        |> element("[id^=search-select-][id$='-settings.tool']")
+        |> render_hook(event, Map.put(params, "filter", "settings.tool"))
+      end
+
+      search.("relation_focus", %{})
+      search.("relation_search", %{"value" => "automation:project:create"})
+      assert has_element?(view, "[role=option]", "automation:project:create")
+
+      search.("relation_select", %{"id" => "automation:project:create"})
+      [step] = MishkaAutomationWeb.Builder.Document.to_draft(session(workflow).document)["steps"]
+      assert step["settings"]["tool"] == "automation:project:create"
+    end
+  end
+
   describe "a CMS event trigger's Setup" do
     @event_draft %{
       "triggers" => [

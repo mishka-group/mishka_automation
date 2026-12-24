@@ -186,6 +186,36 @@ defmodule MishkaAutomation.StepType.ToolCall do
     }
 
   @impl MishkaAutomation.StepType
+  @doc """
+  The Setup's keys in the builder: the tool, a search picker of the tools the Library lists for the site
+  by name or key, then the settings' own.
+  """
+  @spec setup_keys(map()) :: [keyword()]
+  def setup_keys(context) do
+    for key <- MishkaCmsCoreWeb.Forms.GuardedKeys.keys(Settings) do
+      case key[:name] do
+        :tool ->
+          Keyword.merge(key,
+            type: :select,
+            mode: :search,
+            page_size: 20,
+            options: offered(context[:site_id]),
+            placeholder: gettext("Search the tools by name or key"),
+            span: 2
+          )
+
+        _own ->
+          key
+      end
+    end
+  end
+
+  defp offered(site_id) do
+    for %{name: name, resource: resource} <- Catalog.library(site_id),
+        do: {"#{Tools.readable(name, resource)} · #{name}", name}
+  end
+
+  @impl MishkaAutomation.StepType
   @doc "What its Setup says under its fields: who sees what the step hands the tool."
   def setup_note,
     do: gettext("Who answers when it asks first: they see what this step hands the tool.")
