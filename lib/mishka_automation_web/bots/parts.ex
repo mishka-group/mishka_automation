@@ -167,7 +167,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
       />
       <:footer>
         <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
-          {!@bot && gettext("It is asleep until something reaches it.")}
+          {if(is_nil(@bot), do: gettext("It is asleep until something reaches it."))}
         </span>
         <Components.action_button phx-click={Windows.ask_close("bot-window")}>
           {gettext("Cancel")}
