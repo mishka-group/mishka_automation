@@ -1,7 +1,7 @@
 # Handoff: a model tried before it is used (#334, 2026-12-24)
 
 Stage 7 of the plan on #25, after [the examples before a publish](2026-12-24-evals-before-a-publish.md).
-Decisions: ADR 0065. For a plugin's author: `docs/evals-plugins.md`, `with_tried/3`.
+Decisions: ADR 0068. For a plugin's author: `docs/evals-plugins.md`, `with_tried/3`.
 
 ## What is built
 

@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp known(site_id, id) do
     case List.keymember?(models(site_id), id, 1) do
       true -> :ok
-      false -> {:error, gettext("This model is off, or did not pass its first test.")}
+      false -> {:error, gettext("This model is off, or did not pass its first check.")}
     end
   end
 

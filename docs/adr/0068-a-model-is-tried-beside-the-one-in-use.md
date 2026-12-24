@@ -1,4 +1,4 @@
-# 65. A model is tried beside the one in use
+# 68. A model is tried beside the one in use
 
 2026-12-24. #334. Builds on ADR 0064 (a publish tries the draft beside the live version).
 
