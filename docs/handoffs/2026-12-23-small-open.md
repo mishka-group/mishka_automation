@@ -27,6 +27,10 @@
 - **#36, tools by meaning.** `Hub.ToolVectors` keeps each tool's vector on the node, by the site's
   space and the tool's text. `Catalog.search/4` is what an agent's search answers; `find/3` stays by
   words, with no call. The first search after a start is by words and starts the reading.
+- **#357, starts wait for a refused connection.** `while_refused` on a workflow (`WorkflowSkips`):
+  `:skip` stays the default, `:wait` holds its triggers' starts for the reason
+  `WaitReason.Connection`. `Connection.Skips.needs/1` names the need from the workflow's row, for
+  `Fire` and `StartRun`; `Skips.cleared/1` wakes them. ADR 0060. A new column.
 
 ## Tests
 

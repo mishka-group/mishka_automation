@@ -113,6 +113,38 @@ defmodule MishkaAutomationWeb.ConnectionSkipsPageTest do
   end
 
   @tag :capture_log
+  test "kept waiting: the banner says that starts will wait, then how many do and for what",
+       ctx do
+    keep = %{refused_before_skip: 1, while_refused: :wait}
+    MishkaAutomation.update_workflow_settings!(ctx.workflow, keep, ctx.opts)
+    path = "/admin/dashboard/automation/workflows/#{ctx.workflow.id}"
+    fire!(ctx)
+
+    {:ok, view, _html} = live(ctx.conn, path)
+    banner = "[data-testid=workflow-banner][data-kind=skipping]"
+
+    assert has_element?(
+             view,
+             banner,
+             words(~s(New starts will wait: the connection "Warehouse API"))
+           )
+
+    assert %{outcome: :queued} = fire!(ctx)
+    {:ok, view, _html} = live(ctx.conn, path)
+    refute has_element?(view, banner)
+    html = view |> render() |> unmarked()
+    assert html =~ "1 start waits"
+
+    assert html =~
+             "What waits goes on when a test of the connection passes or it gets a new secret."
+
+    assert has_element?(
+             view,
+             "a[data-testid=needs-open][href*='/settings/connections/#{ctx.connection.slug}']"
+           )
+  end
+
+  @tag :capture_log
   test "a skipped run says why, can be run again, and the Runs list filters it", ctx do
     %{run_id: id, note: note} = skipped!(ctx)
 
@@ -125,6 +157,33 @@ defmodule MishkaAutomationWeb.ConnectionSkipsPageTest do
     render_async(runs)
     assert has_element?(runs, "[data-testid=run-row][data-state=skipped]")
     refute has_element?(runs, "[data-testid=run-row][data-state=fail]")
+  end
+
+  test "a master and the site's admin choose to keep the starts waiting", ctx do
+    master = create_user_with_permissions!(["*"])
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+    for {user, kept} <- [{ctx.admin, "wait"}, {master, "skip"}, {master, "wait"}] do
+      {:ok, view, _html} =
+        build_conn_for_host()
+        |> log_in(user)
+        |> live("/admin/dashboard/automation/workflows/#{ctx.workflow.id}?tab=settings")
+
+      render_async(view)
+      assert has_element?(view, "[id^=workflow-settings]", "While a connection is refused")
+
+      view
+      |> form("[id^=workflow-settings] form")
+      |> render_submit(%{"form" => %{"while_refused" => kept}})
+
+      workflow =
+        Ash.get!(MishkaAutomation.Workflow, ctx.workflow.id,
+          tenant: ctx.site.id,
+          authorize?: false
+        )
+
+      assert to_string(workflow.while_refused) == kept
+    end
   end
 
   test "the Settings tab keeps its own number, empty for the site's", ctx do

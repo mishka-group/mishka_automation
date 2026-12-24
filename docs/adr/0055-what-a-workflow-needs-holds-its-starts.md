@@ -21,7 +21,7 @@ tried again when the tool came back, and the owner read "This tool is off." once
    run's time. Past the hours the step fails with the reason, and its error way is taken if it has one.
 4. **Why something is missing is a plugin** (`MishkaAutomation.WaitReason`, event
    `automation:wait_reasons`): what a step needs, which of it a site does not give, and the story a person
-   reads. The core has one, `tool`. Another reason needs no change in the engine or on a page.
+   reads. The core has `tool`, and `connection` since ADR 0063. Another reason needs no change in the engine or on a page.
 5. **One place says whether a tool runs**: `MishkaAutomation.StepType.ToolCall.stands/3`, for the step,
    the start and every page.
 6. **A change wakes what waits, nothing polls.** Whoever changes a tool, a rule or a server says so

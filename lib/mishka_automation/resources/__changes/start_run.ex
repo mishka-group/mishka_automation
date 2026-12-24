@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   require Logger
 
   alias Ash.Changeset
+  alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Helpers
@@ -157,7 +158,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp needing(changeset, workflow, key) do
     case Changeset.get_attribute(changeset, :state) == :held and not given_up?(changeset) do
       true ->
-        needs = Needs.of_workflow(workflow, key)
+        needs = Needs.of_workflow(workflow, key) ++ refused(changeset, workflow)
 
         changeset
         |> Changeset.force_change_attribute(:needs, needs)
@@ -167,6 +168,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         changeset
     end
   end
+
+  # Only a trigger's start waits for a refused connection: a person's runs, as ever.
+  defp refused(%{context: %{automation_trigger: %{}}}, workflow), do: Skips.needs(workflow)
+  defp refused(_changeset, _workflow), do: []
 
   defp spell(changeset, workflow, needs, :needs) do
     first? = Needs.begin(workflow, waited_for(needs, workflow.site_id))

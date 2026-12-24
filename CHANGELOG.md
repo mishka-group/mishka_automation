@@ -22,6 +22,9 @@
   before anything is written, a person approves a card that names them too, and one undo takes all of it
   back. An extension adds its own part (`MishkaAutomation.Theme.Part`).
 - A plugin may write what the card of an agent's call says (`"hub:card"`).
+- A workflow says what its starts do while a connection is refused: they are skipped, as before, or they
+  wait and go on in order once the connection is tested or gets a new secret ("While a connection is
+  refused" on its Settings tab).
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A
   workflow whose step publishes a post, for example, may now ask a person first. The editor's Audit
   names such a step before a run.

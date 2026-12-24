@@ -34,6 +34,13 @@ defmodule MishkaAutomation.Connection.Skips do
   connection skips runs (the connection's `:try_again`, an AshOban trigger; set it with
   `config :mishka_automation, MishkaAutomation.Connection.Skips, try_every_minutes: 15`).
 
+  ## Skipping or waiting
+
+  A workflow says what its starts do meanwhile (`while_refused`, #357, ADR 0063). `:skip`, the default,
+  is all of the above. With `:wait` each start a trigger makes waits in the queue of
+  `MishkaAutomation.Triggers.Waiting` (`held_for: :needs`) for the reason
+  `MishkaAutomation.WaitReason.Connection`, and `cleared/1` lets them go on, the oldest first.
+
   A memory run (ADR 0017) counts and clears the same way (`MishkaAutomation.Memory.Connections`),
   and a memory workflow's trigger skips its start from the flag in the trigger cache
   (`MishkaAutomation.Memory.Fire`).
@@ -54,7 +61,7 @@ defmodule MishkaAutomation.Connection.Skips do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Connection, RefusedStreak, Workflow}
+  alias MishkaAutomation.{Connection, RefusedStreak, WaitReason, Workflow}
   alias MishkaAutomation.Settings.Defaults
 
   @engine %{private: %{ash_oban?: true}}
@@ -194,8 +201,24 @@ defmodule MishkaAutomation.Connection.Skips do
   def answered(%Connection{} = connection), do: cleared(connection)
 
   @doc """
+  What the starts of `workflow` wait for because of a refused connection, as
+  `MishkaAutomation.Engine.Needs` names a need: the connection that is refused now, and one that older
+  starts still wait for, so none that comes in between goes first. `[]` for a workflow that skips its
+  starts. Read from its row alone.
+  """
+  @spec needs(map()) :: [String.t()]
+  def needs(%{while_refused: :wait} = workflow) do
+    now = for id <- List.wrap(workflow.skipping_connection_id), do: "connection:" <> id
+    older = Enum.filter(workflow.waits_for, &String.starts_with?(&1, "connection:"))
+    Enum.uniq(now ++ older)
+  end
+
+  def needs(_skips), do: []
+
+  @doc """
   `connection` works again: its streaks are deleted, every workflow it skips starts runs again,
-  and its own `skipping_since` is cleared. Three writes, each only of the rows it changes.
+  and its own `skipping_since` is cleared. Three writes, each only of the rows it changes. The starts
+  that waited for it go on (`MishkaAutomation.WaitReason.changed/0`).
   """
   @spec cleared(Connection.t()) :: :ok
   def cleared(%Connection{id: id, site_id: site_id}) do
@@ -217,6 +240,8 @@ defmodule MishkaAutomation.Connection.Skips do
     Connection
     |> Ash.Query.filter(id == ^id and not is_nil(skipping_since))
     |> Ash.bulk_update!(:working, %{}, opts ++ [strategy: [:atomic, :stream], notify?: true])
+
+    if Enum.any?(workflows || [], &(&1.waits_for != [])), do: :ok = WaitReason.changed()
 
     :telemetry.execute(@working, %{workflows: length(workflows || [])}, %{
       site_id: site_id,

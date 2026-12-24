@@ -9,11 +9,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowSkips do
     * `refused_before_skip`, set on its Settings tab: how many times in a row one connection may
       be refused to its runs before its triggers stop starting them; empty for the site's
       "Refused calls before runs are skipped" (`MishkaAutomation.Settings.Defaults.refused_before_skip/1`);
+    * `while_refused`, set beside it: `:skip` (the default) skips those starts, `:wait` keeps them
+      waiting until the connection is taken again (#357, ADR 0063,
+      `MishkaAutomation.WaitReason.Connection`);
     * `skipping_connection_id`, `skipping_name`, `skipping_count` and `skipping_since`: the flag
       a trigger's start reads on the workflow it has already read
       (`MishkaAutomation.Resources.Actions.Fire`), so a start asks nothing more. While it is set,
-      each start is kept as a `skipped` run that names the connection, and the workflow's page
-      says so.
+      each start is kept as a `skipped` run that names the connection, or waits, and the workflow's
+      page says so.
 
   The engine sets the flag (`:skip_runs`) when a connection's refusals in a row reach the
   workflow's number (`MishkaAutomation.Connection.Skips.refused/2`), and clears it
@@ -60,6 +63,15 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowSkips do
       constraints min: 1, max: 100
 
       description "How many times in a row one connection may be refused to its runs before its triggers' starts are skipped; empty for the site's."
+    end
+
+    attribute :while_refused, :atom do
+      public? true
+      allow_nil? false
+      default :skip
+      constraints one_of: [:skip, :wait]
+
+      description "What its triggers' starts do while a connection it uses is refused: they are skipped, or they wait and go on in order when the connection is taken again."
     end
 
     attribute :skipping_name, :string do
