@@ -29,8 +29,7 @@ defmodule MishkaAutomation.PeopleRow do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias Ash.Query.Operator.{Eq, In}
-  alias Ash.Query.Ref
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -176,19 +175,9 @@ defmodule MishkaAutomation.PeopleRow do
   def args(query) do
     [:q, :project, :kind]
     |> Map.new(&{&1, Ash.Query.get_argument(query, &1)})
-    |> Map.put(:ids, ids(query.filter))
+    |> Map.put(:ids, Reads.ids(query))
   end
 
   defp from_first(query, []), do: query
   defp from_first(query, page), do: Ash.Query.page(query, Keyword.put(page, :offset, 0))
-
-  defp ids(nil), do: nil
-
-  defp ids(filter) do
-    Ash.Filter.find_value(filter, fn
-      %In{left: %Ref{attribute: %{name: :id}}, right: ids} -> Enum.to_list(ids)
-      %Eq{left: %Ref{attribute: %{name: :id}}, right: id} -> [id]
-      _other -> nil
-    end)
-  end
 end

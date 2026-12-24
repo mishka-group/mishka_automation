@@ -10,6 +10,9 @@ defmodule MishkaAutomation.Helpers.Reads do
 
   require Ash.Query
 
+  alias Ash.Query.Operator.{Eq, In}
+  alias Ash.Query.Ref
+
   @doc """
   The options of a read for one user: the user as actor and their site as tenant. A master's
   `site_id` is `nil`, which reads across sites.
@@ -70,6 +73,21 @@ defmodule MishkaAutomation.Helpers.Reads do
     do: text |> String.split() |> Enum.take(8) |> Enum.reduce(query, word)
 
   def words(query, _text, _word), do: query
+
+  @doc """
+  The ids `query` names its rows by, nil when it names none: how a table over
+  `Ash.DataLayer.Simple` reads single rows again.
+  """
+  @spec ids(Ash.Query.t()) :: [term()] | nil
+  def ids(%{filter: nil}), do: nil
+
+  def ids(%{filter: filter}) do
+    Ash.Filter.find_value(filter, fn
+      %In{left: %Ref{attribute: %{name: :id}}, right: ids} -> Enum.to_list(ids)
+      %Eq{left: %Ref{attribute: %{name: :id}}, right: id} -> [id]
+      _other -> nil
+    end)
+  end
 
   @doc """
   The name of one count of an aggregate read, which `Ash.aggregate/3` takes only as an atom:

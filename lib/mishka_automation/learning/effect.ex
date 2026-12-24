@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Learning.Effect do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Wait
 
   @enough 10
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.Learning.Effect do
       Ash.aggregate!(Wait, Enum.flat_map(lessons, &counts/1), tenant: site_id, authorize?: false)
 
     Map.new(lessons, fn {lesson, n} ->
-      count = &Map.fetch!(counts, name(&1, n))
+      count = &Map.fetch!(counts, Reads.key(&1, n))
 
       {lesson.id,
        %{
@@ -84,15 +85,14 @@ defmodule MishkaAutomation.Learning.Effect do
     since = Ash.Query.filter(answers, answered_at > ^lesson.active_since)
 
     [
-      {name(:before, n), :count, query: before},
-      {name(:good_before, n), :count, query: Ash.Query.filter(before, answer_kind == :approved)},
-      {name(:since, n), :count, query: since},
-      {name(:good_since, n), :count, query: Ash.Query.filter(since, answer_kind == :approved)}
+      {Reads.key(:before, n), :count, query: before},
+      {Reads.key(:good_before, n), :count,
+       query: Ash.Query.filter(before, answer_kind == :approved)},
+      {Reads.key(:since, n), :count, query: since},
+      {Reads.key(:good_since, n), :count,
+       query: Ash.Query.filter(since, answer_kind == :approved)}
     ]
   end
-
-  # A page of lessons is short, so these are few atoms, the same ones on every page.
-  defp name(side, n) when n < 100, do: :"#{side}_#{n}"
 
   @doc """
   What `effect` allows to be said, see the moduledoc.
