@@ -1,0 +1,281 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Learning.Prompts do
+  @moduledoc """
+  The versions of a step's prompt (#339), for Checks and learning.
+
+  A workflow has versions, and there is no second kind: a prompt version is a version of the workflow in
+  which what the step asks its model with changed (its type or its settings,
+  `MishkaAutomation.Evals.Publish.changed/2`). It carries that version's number and holds until a later
+  one changes the step again. A draft that changes the step is the newest one, not live yet, and stands
+  where its examples left it (`MishkaAutomation.Evals.Publish.look/1`).
+
+  ## Where a version stands
+
+  | State | When |
+  |---|---|
+  | `:draft` | written, its examples not asked or not worth a stop |
+  | `:examples` | its examples are asked now |
+  | `:stopped` | not promoted: it breaks an example that must pass, is proven worse, or its model failed Safety |
+  | `:live` | the runs use it |
+  | `:replaced` | a later one is live |
+
+  Everything is read as the person: whoever may not read the workflow gets nothing.
+  """
+
+  import Ash.Expr, only: [expr: 1]
+
+  require Ash.Query
+  require Ash.Sort
+
+  alias MishkaAutomation.Evals.{Provide, Publish}
+  alias MishkaAutomation.{Plugins, Run, Version, Workflow}
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaCmsCore.Accounts.User
+
+  # The most versions of a workflow that are looked through, the newest.
+  @back 200
+  @texts ~w(instructions prompt question)
+
+  @typedoc "What a version changed against the one before it: the lines its words gained and lost, and the settings beside them by their label."
+  @type change :: %{added: [String.t()], removed: [String.t()], others: [String.t()]}
+
+  @typedoc "One version of a prompt, as the page draws it; `evals` is what the examples said (`MishkaAutomation.Evals.Publish.kept/2`), `next` the number that replaced it."
+  @type t :: %{
+          number: pos_integer(),
+          state: :draft | :examples | :stopped | :live | :replaced,
+          evals: map() | nil,
+          change: change() | nil,
+          runs: non_neg_integer(),
+          at: DateTime.t() | nil,
+          by: User.t() | nil,
+          next: pos_integer() | nil,
+          replaced_at: DateTime.t() | nil,
+          why: [String.t()]
+        }
+
+  @doc """
+  The workflow `id` of the site of `actor` with the steps of its live version that ask a model; with no
+  id the one published last that has such a step. nil when there is none they may read.
+  """
+  @spec workflow(String.t() | nil, map()) ::
+          %{workflow: Workflow.t(), steps: [%{id: String.t(), name: String.t()}]} | nil
+  def workflow(id, %{site_id: site_id} = actor) when is_binary(site_id) do
+    Workflow
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(listed and state != :archived and live_version.ai_step_count > 0)
+    |> picked(id)
+    |> Ash.Query.sort([{Ash.Sort.expr_sort(live_version.published_at), :desc}, id: :asc])
+    |> Ash.Query.limit(1)
+    |> Ash.Query.load(:live_version)
+    |> Ash.read_one!()
+    |> then(&(&1 && %{workflow: &1, steps: steps(&1.live_version.definition)}))
+  end
+
+  defp picked(query, nil), do: query
+
+  defp picked(query, id) do
+    case Ash.Type.cast_input(:uuid, id) do
+      {:ok, id} when is_binary(id) -> Ash.Query.filter(query, id == ^id)
+      _no_id -> Ash.Query.filter(query, false)
+    end
+  end
+
+  defp steps(definition) do
+    types = Provide.step_types()
+
+    for %{"type" => type, "id" => id} = step <- definition["steps"] || [],
+        type in types,
+        do: %{id: id, name: step["name"] || id}
+  end
+
+  @doc """
+  The versions of the prompt of the step `step_id` of `workflow` (`workflow/2`), the newest first, at most
+  `limit`, and whether there are more. The runs of a version are counted for those answered alone.
+  """
+  @spec versions(Workflow.t(), String.t(), pos_integer()) :: {[t()], boolean()}
+  def versions(workflow, step_id, limit) do
+    published = workflow |> published(step_id) |> held(workflow.live_version_id)
+    all = draft(workflow, step_id) ++ published
+    {all |> Enum.take(limit) |> counted(workflow.site_id), length(all) > limit}
+  end
+
+  ## The published ones
+
+  defp published(workflow, step_id) do
+    Version
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.Query.select([:id, :number, :evals, :published_at])
+    |> Ash.Query.calculate(:step, :map, step_of(step_id))
+    |> Ash.Query.load(published_by: Ash.Query.select(User, [:id, :email, :name]))
+    |> Ash.Query.sort(number: :desc)
+    |> Ash.Query.limit(@back)
+    |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+    |> Enum.reverse()
+  end
+
+  defp step_of(step_id),
+    do:
+      expr(
+        fragment(
+          "(SELECT step FROM jsonb_array_elements(?->'steps') AS step WHERE step->>'id' = ? LIMIT 1)",
+          definition,
+          ^step_id
+        )
+      )
+
+  # One prompt version is the run of workflow versions that ask alike, named by its first.
+  defp held(versions, live_id) do
+    versions
+    |> Enum.chunk_by(&asks(&1.calculations.step))
+    |> Enum.reject(&is_nil(hd(&1).calculations.step))
+    |> then(&Enum.zip([[nil | &1], &1, Enum.drop(&1, 1) ++ [nil]]))
+    |> Enum.map(fn {before, now, next} -> shaped(now, before, next, live_id) end)
+    |> Enum.reverse()
+  end
+
+  defp shaped([first | _same] = now, before, next, live_id) do
+    %{
+      number: first.number,
+      state: if(Enum.any?(now, &(&1.id == live_id)), do: :live, else: :replaced),
+      evals: now |> Enum.reverse() |> Enum.find_value(&tried(&1.evals)),
+      change: before && change(hd(before).calculations.step, first.calculations.step),
+      ids: Enum.map(now, & &1.id),
+      runs: 0,
+      at: first.published_at,
+      by: first.published_by,
+      next: next && hd(next).number,
+      replaced_at: next && hd(next).published_at,
+      why: []
+    }
+  end
+
+  defp tried(%{"cases" => cases} = evals) when cases > 0, do: evals
+  defp tried(_not_tried), do: nil
+
+  defp asks(nil), do: nil
+  defp asks(step), do: {step["type"], step["settings"]}
+
+  ## The draft
+
+  defp draft(%{live_version: live} = workflow, step_id) do
+    look = Publish.look(workflow)
+
+    case Enum.any?(look.changed, &(&1.id == step_id)) and drafted(workflow, step_id) do
+      %{} = step ->
+        [
+          %{
+            number: live.number + 1,
+            state: stands(look),
+            evals: look |> Publish.kept(%{}) |> tried(),
+            change: change(step(live.definition, step_id), step),
+            ids: [],
+            runs: 0,
+            at: workflow.updated_at,
+            by: nil,
+            next: nil,
+            replaced_at: nil,
+            why: look.why
+          }
+        ]
+
+      _the_step_is_as_it_was ->
+        []
+    end
+  end
+
+  defp drafted(workflow, step_id) do
+    with {:ok, definition} <-
+           Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries),
+         do: definition |> Definition.dump() |> step(step_id)
+  end
+
+  defp step(definition, id), do: Enum.find(definition["steps"] || [], &(&1["id"] == id))
+
+  # Read as if the suite stopped a publish: one set to warn alone lets it go on, and it is worse all the same.
+  defp stands(%{state: :unsafe}), do: :stopped
+
+  defp stands(%{state: :tried, run: run}) do
+    case Publish.verdict(run, %{stops: :publish}) do
+      {:stop, _why} -> :stopped
+      _open -> :draft
+    end
+  end
+
+  defp stands(%{state: state}) when state in [:waits, :running], do: :examples
+  defp stands(_look), do: :draft
+
+  ## What a version changed
+
+  @doc "What the step `now` asks its model with that `before` did not (two steps of a definition)."
+  @spec change(map() | nil, map()) :: change()
+  def change(nil, now), do: change(%{"type" => now["type"], "settings" => %{}}, now)
+
+  def change(before, now) do
+    {old, new} = {before["settings"] || %{}, now["settings"] || %{}}
+    lines = Enum.flat_map(@texts, &lines(old[&1], new[&1]))
+
+    others =
+      for key <- Enum.uniq(Map.keys(old) ++ Map.keys(new)) -- @texts,
+          old[key] != new[key],
+          do: label(now["type"], key)
+
+    %{
+      added: for({:ins, line} <- lines, do: line),
+      removed: for({:del, line} <- lines, do: line),
+      others: others |> Enum.uniq() |> Enum.sort()
+    }
+  end
+
+  defp lines(same, same), do: []
+
+  defp lines(before, now) do
+    for {mark, lines} <- List.myers_difference(split(before), split(now)),
+        mark != :eq,
+        line <- lines,
+        String.trim(line) != "",
+        do: {mark, line}
+  end
+
+  defp split(text) when is_binary(text), do: String.split(text, "\n")
+  defp split(_none), do: []
+
+  defp label(type, key) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :labels, 0),
+         {_key, label} <- Enum.find(module.labels(), &(to_string(elem(&1, 0)) == key)) do
+      label
+    else
+      _none -> key
+    end
+  end
+
+  ## How many runs used it
+
+  defp counted(prompts, site_id) do
+    ids = Enum.flat_map(prompts, & &1.ids)
+    runs = runs(ids, site_id)
+
+    Enum.map(prompts, fn prompt ->
+      %{ids: ids} = prompt
+      prompt |> Map.delete(:ids) |> Map.put(:runs, ids |> Enum.map(&runs[&1]) |> Enum.sum())
+    end)
+  end
+
+  defp runs([], _site_id), do: %{}
+
+  defp runs(ids, site_id) do
+    Version
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.calculate(
+      :runs,
+      :integer,
+      expr(count(Run, query: [filter: expr(version_id == parent(id) and not sandbox)]))
+    )
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Map.new(&{&1.id, &1.calculations.runs || 0})
+  end
+end
