@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Scenarios.ControlRoomLogTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, RunEvent}
+  alias MishkaAutomation.Engine.Journal
+  alias MishkaAutomation.{LogExport, Run, RunEvent, StepRun}
+  alias MishkaAutomation.Run.LogFile
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Hooks.HubOperations
@@ -125,6 +127,64 @@ defmodule MishkaAutomation.Scenarios.ControlRoomLogTest do
     tool = row.("tool_called")
     assert has_element?(view, tool <> "[data-source=tool]", @read)
     assert has_element?(view, tool <> " a[href='#{Routes.tool_path(@read, nil, ctx.site.id)}']")
+  end
+
+  test "lines written before they named what they called still open, stand in the trace and export",
+       ctx do
+    {_workflow, run} = run!(ctx)
+
+    [step_run | _tries] =
+      Ash.read!(Ash.Query.filter(StepRun, run_id == ^run.id),
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+
+    old = [
+      {"model_call",
+       %{
+         "model" => "old-model",
+         "tokens_in" => 7,
+         "tokens_out" => 3,
+         "cache_read" => 0,
+         "cost" => nil
+       }},
+      {"check_info", %{}},
+      {"wait_opened", %{"attempt" => 1, "visit" => 1, "until" => nil}},
+      {"card_answered", %{"wait_id" => run.id, "answered_by" => ctx.admin.id}}
+    ]
+
+    {:ok, _lines} =
+      Journal.write_many(
+        run,
+        for {kind, meta} <- old do
+          {kind,
+           message: "Before: #{kind}", meta: meta, step_run: step_run, key: "before:#{kind}"}
+        end
+      )
+
+    view = open(ctx, @path <> "?level=debug&trace=#{run.id}")
+
+    for {kind, _meta} <- old do
+      row = "[data-testid=control-line][data-seq='#{line!(ctx, kind).seq}']"
+      assert has_element?(view, row, "Before: #{kind}")
+    end
+
+    model = "[data-testid=control-line][data-seq='#{line!(ctx, "model_call").seq}']"
+    assert has_element?(view, model, "old-model")
+    refute has_element?(view, model <> " a[href*='/settings/providers/']")
+    assert has_element?(view, "[data-testid=control-span][data-kind=ai]", "old-model")
+
+    for format <- [:csv, :jsonl, :otel] do
+      export =
+        MishkaAutomation.make_log_export!(
+          %{levels: [:debug, :info, :warn, :error], format: format, leave_out_text: false},
+          opts(ctx)
+        )
+
+      drain()
+      {:ok, %{body: body}} = LogExport |> Ash.get!(export.id, opts(ctx)) |> LogFile.file()
+      for {kind, _meta} <- old, do: assert(body =~ "Before: #{kind}")
+    end
   end
 
   test "a connection refused outside every run is a line that says no run", ctx do
