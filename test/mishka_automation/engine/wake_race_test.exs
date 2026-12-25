@@ -4,13 +4,16 @@
 
 defmodule MishkaAutomation.Engine.WakeRaceTest do
   @moduledoc """
-  What wakes a waiting run comes at the worst moment, and the run goes on at once: a person answers
-  before Oban wrote down that the job which parked the run is done, and a server is lost while its run
-  parks and the run it waits for has already ended.
+  The end of a run, and what wakes a waiting one, at the worst moment: a server is lost right after it
+  wrote a run's end, or while its run parks and the run it waits for has already ended; a person answers
+  before Oban wrote down that the job which parked the run is done; two runs a group waits for end at
+  the same instant. Each run goes on at once, and ends with its one last line.
   """
   use MishkaAutomation.Test.RealQueues, async: false
 
-  alias MishkaAutomation.Topics
+  require Ash.Query
+
+  alias MishkaAutomation.{Repo, Run, RunEvent, Topics}
 
   @moduletag :capture_log
   @done [:oban, :engine, :complete_job, :start]
@@ -37,6 +40,14 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
       "settings" => %{"prompt" => "Go on?", "answered_by" => ["role:publisher"]}
     }
 
+  defp child_step(id, child),
+    do: %{
+      "id" => id,
+      "type" => "flow.subflow",
+      "name" => "Run the child",
+      "settings" => %{"workflow_id" => child.id, "input" => %{}}
+    }
+
   defp start!(ctx, workflow) do
     run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
     Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Topics.run_events(run.id))
@@ -48,6 +59,9 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
       assert_hears(%Phoenix.Socket.Broadcast{
         payload: %{data: %{kind: "run_finished", run_id: ^id}}
       })
+
+  defp writes?(%{query: query, params: params}, state),
+    do: query =~ ~s(UPDATE "mishka_automation_runs") and state in params
 
   # The first job of `worker` that parks a run ends its work, and Oban does not know it yet.
   defp holds_done!(worker) do
@@ -96,21 +110,11 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
   test "a server lost while its run parks for a run that has ended leaves no run waiting", ctx do
     child = workflow!(ctx, "Child", [log("said")])
 
-    parent =
-      workflow!(ctx, "Parent", [
-        %{
-          "id" => "sub",
-          "type" => "flow.subflow",
-          "name" => "Run the child",
-          "settings" => %{"workflow_id" => child.id, "input" => %{}}
-        }
-      ])
+    parent = workflow!(ctx, "Parent", [child_step("sub", child)])
 
     Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "automation:run_event:#{ctx.site.id}:created")
 
-    stand_after!(fn %{query: query, params: params} ->
-      query =~ ~s(UPDATE "mishka_automation_runs") and "waiting" in params
-    end)
+    stand_after!(&writes?(&1, "waiting"))
 
     %{id: id} = start!(ctx, parent)
     assert_hears({:stands, _parks})
@@ -123,5 +127,67 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
     kill_server!()
     start_server!()
     finishes!(id)
+  end
+
+  test "a server lost right after it wrote a run's end says nothing, and the run ends once",
+       ctx do
+    workflow = workflow!(ctx, "Says", [log("said")])
+    stand_after!(&writes?(&1, "succeeded"))
+
+    %{id: id} = start!(ctx, workflow)
+    assert_hears({:stands, _ends})
+    refute_received %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "run_finished"}}}
+
+    kill_server!()
+    start_server!()
+    finishes!(id)
+
+    assert [_once] =
+             RunEvent
+             |> Ash.Query.filter(run_id == ^id and kind == "run_finished")
+             |> Ash.read!(ctx.opts)
+  end
+
+  test "two runs that end at the same instant bring on the group that waits for both", ctx do
+    child = workflow!(ctx, "Child", [log("said")])
+    group = [%{"key" => "main", "name" => "Main", "mode" => "together"}]
+    parent = workflow!(ctx, "Parent", for(id <- ~w(one two), do: child_step(id, child)), group)
+
+    ends_together!(2)
+    %{id: id} = start!(ctx, parent)
+
+    ending = for _child <- 1..2, do: ({:ends, job} = assert_hears({:ends, _job})) && job
+    Enum.each(ending, &send(&1, :go))
+    finishes!(id)
+
+    assert [%{state: :succeeded}, %{state: :succeeded}] =
+             Run |> Ash.Query.filter(parent_run_id == ^id) |> Ash.read!(ctx.opts)
+
+    # a deadlock would be an error of a job, and hidden by its next try
+    assert %{rows: []} =
+             Repo.query!(
+               "SELECT worker, errors FROM oban_jobs WHERE queue LIKE 'automation%' AND errors <> '{}'"
+             )
+  end
+
+  # The first `many` runs whose end is written stand there, their rows locked, until each is told to go.
+  defp ends_together!(many) do
+    test = self()
+    name = "wake-race-#{System.unique_integer([:positive])}"
+    count = :atomics.new(1, [])
+
+    :telemetry.attach(
+      name,
+      Repo.config()[:telemetry_prefix] ++ [:query],
+      fn _event, _took, query, _config ->
+        if writes?(query, "succeeded") and :atomics.add_get(count, 1, 1) <= many do
+          send(test, {:ends, self()})
+          receive(do: (:go -> :ok))
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(name) end)
   end
 end

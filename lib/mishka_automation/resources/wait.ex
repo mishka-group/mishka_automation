@@ -154,6 +154,22 @@ defmodule MishkaAutomation.Wait do
         worker_module_name(MishkaAutomation.Engine.Workers.Expire)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Expire)
       end
+
+      # `:run_ended` answers these at once; this finds the ones whose signal was lost
+      trigger :child_ended do
+        action :child_ended
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(child_over)
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        max_attempts(5)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
+        worker_module_name(MishkaAutomation.Engine.Workers.ChildEnded)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.ChildEnded)
+      end
     end
   end
 
@@ -171,7 +187,7 @@ defmodule MishkaAutomation.Wait do
     end
 
     read :engine_read do
-      description "The `:expire` trigger's read: every site's waits in one query when no tenant is given (its scheduler), one site's when it is (its worker)."
+      description "The triggers' read: every site's waits in one query when no tenant is given (its scheduler), one site's when it is (its worker)."
       multitenancy :allow_global
       pagination keyset?: true, required?: false
     end
@@ -183,15 +199,9 @@ defmodule MishkaAutomation.Wait do
     end
 
     read :open_of_child do
-      description "The open wait of a \"Run another workflow\" step whose run has ended, while the run (or branch) that waits on it is parked: the one `:run_ended` answers. A child that only parked (it waits, too) is no end; a waiter not parked yet answers it itself as it parks (`MishkaAutomation.Engine.Subflow.wake_ended/3`)."
+      description "The open wait of a \"Run another workflow\" step whose run has ended, while the run (or branch) that waits on it is parked: the one `:run_ended` answers. A child that only parked (it waits, too) is no end; a waiter not parked yet has it answered as it parks (`MishkaAutomation.Engine.Subflow.wake_ended/3`)."
       argument :run_id, :uuid, allow_nil?: false
-
-      filter expr(
-               child_run_id == ^arg(:run_id) and state == :open and
-                 child_run.state in [:succeeded, :failed, :cancelled] and
-                 ((is_nil(branch_id) and run.state == :waiting) or
-                    (not is_nil(branch_id) and branch.state == :waiting))
-             )
+      filter expr(child_run_id == ^arg(:run_id) and child_over)
 
       pagination keyset?: true, required?: false
     end
@@ -710,6 +720,21 @@ defmodule MishkaAutomation.Wait do
         read_action: :open_of_gate,
         args: [:gate_id],
         delivery: {AshOban.Signals, queue: :automation}
+    end
+  end
+
+  calculations do
+    calculate :child_over,
+              :boolean,
+              expr(
+                kind == :subflow and state == :open and
+                  child_run.state in [:succeeded, :failed, :cancelled] and
+                  ((is_nil(branch_id) and run.state == :waiting) or
+                     (not is_nil(branch_id) and branch.state == :waiting))
+              ) do
+      public? false
+
+      description "Whether the run it waits for has ended while the run (or branch) that waits is parked: it is to be answered."
     end
   end
 

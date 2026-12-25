@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   The body of a run's `:advance` job: `MishkaAutomation.Engine.Advance.run/2` moves the run as far
   as it can go, before any transaction, then this action writes where it stopped. That write and
   all that follows from it are one transaction, so a server killed at any moment leaves either the
-  whole end or a job that writes it again. When the run opened a group, its ready branches' jobs are
+  whole end or a job that writes it again. Nothing in it leaves the database: no step, no plugin
+  and no message; the notifiers tell after the commit. It locks the run, then a child run it waits for
+  (ADR 0084). When the run opened a group, its ready branches' jobs are
   queued with it, so a branch that ends at once finds its run waiting; a job that yielded
   (`MishkaAutomation.Engine.Limits`) queues its successor the same way. A run
   that ended here, or now waits, emits `:run_ended` (`MishkaAutomation.Engine.Signals`): a waiting
@@ -89,7 +91,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   defp ended(_changeset, run), do: {:ok, run}
 
   # A child run of a "Run another workflow" step may have ended while this job still walked; its
-  # end found no parked run to wake, so the run wakes itself as it parks
+  # end found no parked run to wake, so the run has itself woken as it parks
   # (`MishkaAutomation.Engine.Subflow.wake_ended/3`).
   defp parked(%{state: :waiting} = run) do
     :ok = MishkaAutomation.Engine.Subflow.wake_ended(run.site_id, run.id, nil)

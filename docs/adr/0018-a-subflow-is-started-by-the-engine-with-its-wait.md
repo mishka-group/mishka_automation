@@ -56,3 +56,11 @@ Two things the first version left open are closed:
    nothing. No end is lost between the two: the delivery reads after the child's end is
    committed and the waiter's check reads after its park is committed, so whichever reads second
    sees both. Item 3's retry sentence above no longer holds.
+
+## Amendment, 2026-12-25
+
+The check of item 2 ran after the park was committed, so a server lost between the two left a run
+that waited for ever for a child that had ended. It is now part of the transaction that parks
+(ADR 0084): it holds the child's row, and queues the answer as a job of the wait's own trigger
+(`Wait :child_ended`) instead of answering. That trigger looks each minute too, for a run left
+behind before this change or by a lost signal.
