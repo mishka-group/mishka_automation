@@ -38,8 +38,9 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   number a minute a developer sets, a page that says so, `429` with `retry-after`.
 
   An error before the agent's own address is known (no client, an address it never registered)
-  is a page here, never a redirect (OAuth 2.1 §4.1.2.1); any later one goes back to the agent. A
-  site without the hub answers `404`.
+  is a page here, never a redirect (OAuth 2.1 §4.1.2.1); any later one goes back to the agent, once
+  a person signed in (RFC 9700 §4.11.2). An address the agent goes back to is a strict URI with no
+  user info. A site without the hub answers `404`.
 
   The page is drawn in the host's root layout with the admin's stylesheet, so the site's own
   Content-Security-Policy stands as it is. Every answer is `cache-control: no-store`, whatever its
@@ -162,14 +163,15 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   end
 
   defp validated(conn, params, site_id) do
-    case Authorize.validate_request(OAuth, params, tenant: site_id) do
+    case plain_address?(params["redirect_uri"]) &&
+           Authorize.validate_request(OAuth, params, tenant: site_id) do
       {:ok, validated} ->
         {:ok, validated}
 
       {:error, :bad_client, _code, _why} ->
         refused(conn, 400, gettext("This agent is not known to this site."))
 
-      {:error, :bad_redirect_uri} ->
+      wrong when wrong in [false, {:error, :bad_redirect_uri}] ->
         refused(
           conn,
           400,
@@ -180,6 +182,13 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
         back(conn, site_id, params, code, why)
     end
   end
+
+  # The answer is sent to the address as it came, so everyone must read it alike: a strict URI with
+  # no user part.
+  defp plain_address?(address) when is_binary(address) and address != "",
+    do: match?({:ok, %URI{userinfo: nil}}, URI.new(address))
+
+  defp plain_address?(_omitted), do: true
 
   defp back(conn, site_id, params, code, why) do
     case Authorize.error_redirect_uri(OAuth, params, tenant: site_id) do

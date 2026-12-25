@@ -620,6 +620,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
           @redirect <> "/../../evil",
           @redirect <> "?next=//evil.example",
           "http://127.0.0.1:33418@evil.example/callback",
+          "http://me@127.0.0.1:33418/callback",
           "javascript:alert(1)"
         ] do
       {params, _verifier} = authorize_params(client, ctx.site.id, %{"redirect_uri" => address})
