@@ -211,7 +211,7 @@ defmodule MishkaAutomation.Coding.Tasks do
       wanted.agent not in [nil, machine.agent] ->
         {:error, gettext("This machine has another agent.")}
 
-      wanted[:runs_on] not in [nil, machine.kind] ->
+      Map.get(wanted, :runs_on) not in [nil, machine.kind] ->
         {:error, gettext("This work is for another kind of machine.")}
 
       wanted.project_id not in machine.project_ids ->

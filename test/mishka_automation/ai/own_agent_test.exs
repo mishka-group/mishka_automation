@@ -17,7 +17,8 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{CodingTask, Usage, Wait}
+  alias MishkaAutomation.Coding.Tasks
+  alias MishkaAutomation.{CodingMachine, CodingTask, Usage, Wait}
 
   setup :set_req_test_to_shared
   setup do: site!()
@@ -77,9 +78,23 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
       run = run!(ctx, "ai.generate", Map.put(settings, "prompt", "Greet Ana."))
 
       assert %{runs_on: ^kind} =
+               task =
                CodingTask
                |> Ash.Query.filter(run_id == ^run.id)
                |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+      fit =
+        for of <- [:mcp, :runner, :server],
+            machine = %CodingMachine{
+              kind: of,
+              agent: "claude_code",
+              boxes: ["gvisor"],
+              project_ids: [task.project_id]
+            },
+            Tasks.fits(machine, task) == :ok,
+            do: of
+
+      assert fit == [kind]
     end
 
     assert %{ready: [%{title: "Greet Ana."}]} = call!(ctx.agent, "tasks.list")
