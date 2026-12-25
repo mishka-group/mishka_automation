@@ -39,6 +39,8 @@
   agent. A publish, or a version of a skill, that such an example stopped can be tried again.
 - The Models tab of a suite says why a model waits for "Safety": never tried, which example it failed, a run that could
   not say, or a "Safety" that changed since the model passed it. It opens that run.
+- "Builder assistant" runs as it ships: its cap holds its dearest wish. A case shows each try apart with what was
+  answered, and all it was handed, in every suite.
 - A search of the hub's tools puts one written for agents before an equally good one made from an Ash action, so
   "search the notes" finds the search of the notes first.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by

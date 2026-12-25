@@ -58,6 +58,8 @@ defmodule MishkaAutomation.AI.Evals.Builder do
   def suite,
     do: %{
       runs_on: :hand,
+      # A wish may cost all a message may, at each of its tries, and the others need room beside it.
+      cap: Decimal.new(1),
       name: gettext("Builder assistant"),
       proves: gettext("A wish becomes the right change of a draft, and Undo takes it back.")
     }

@@ -7,17 +7,17 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   The body of a case's drawer on an eval suite's page (#330, design board Suite): what it is handed,
   what a good answer has, what it gave last time, its history, and what a person may do with it.
 
-  The suite of a workflow shows the whole input as data and each try (`t:try/0`): how it went, how long
-  it took, what it cost, the sentence of each check, and what the workflow answered, folded. Another
-  subject says its input in its own words (`MishkaAutomation.Evals.asks/2`) and the one sentence that
-  decided.
+  The suite of a workflow shows the whole input as data; another subject says it in its own words
+  (`MishkaAutomation.Evals.asks/2`), with all of it folded under them. Each try (`t:try/0`) is shown apart:
+  how it went, how long it took, what it cost, the sentence of each check, and what was answered, folded. A
+  search has one answer and a place in it, so it says the one sentence that decided and what came before.
 
   `kase` is a `MishkaAutomation.EvalCase` with its `last_result`, and in its metadata `:names` and
   `:history` (`read/3`).
 
   ## Test ids
 
-  `eval-case-drawer-body`, `eval-case-input`, `eval-case-check`, `eval-case-names`, `eval-case-try`,
+  `eval-case-drawer-body`, `eval-case-input`, `eval-case-input-whole`, `eval-case-check`, `eval-case-names`, `eval-case-try`,
   `eval-case-said`, `eval-case-answered`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
   `eval-case-kept`, `eval-case-run`, `eval-case-edit`, `eval-case-fetch`, `eval-case-hold`,
   `eval-case-remove`, `eval-case-wrong`, `eval-case-wrong-said`, `eval-case-right`.
@@ -93,12 +93,14 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   def case_drawer(assigns) do
     kase = assigns.kase
     result = loaded(kase.last_result)
+    verdict = Words.verdict(result)
+    tries = tries(result, kase)
 
     assigns =
       assigns
       |> assign(:result, result)
-      |> assign(:verdict, Words.verdict(result))
-      |> assign(:tries, tries(result, kase))
+      |> assign(:verdict, verdict)
+      |> assign(:tries, if(searched?(verdict, tries), do: [], else: tries))
       |> assign(:checks, checks(assigns.suite, kase))
       |> assign(:names, kase.__metadata__[:names] || [])
       |> assign(:history, kase.__metadata__[:history] || %{})
@@ -117,6 +119,16 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
         <p :if={@suite.kind != :workflow} class="m-0 font-semibold text-[#17161a]">
           {Evals.asks(@suite.subject, @kase.input)}
         </p>
+        <details
+          :if={@suite.kind != :workflow and map_size(@kase.input) > 0}
+          class="mt-2"
+          data-testid="eval-case-input-whole"
+        >
+          <summary class="cursor-pointer text-[11.5px] font-bold text-[#4f4bcc]">
+            {gettext("All it is handed")}
+          </summary>
+          <div class="mt-1.5"><Components.drawer_code code={pretty(shown(@kase.input))} /></div>
+        </details>
         <p :if={@kase.subject} class="m-0 mt-1 text-[#6f6d68]">
           {gettext("Asked in {$place}", place: @kase.subject)}
         </p>
@@ -145,13 +157,13 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       <Components.drawer_section title={gettext("What it gave last time")}>
         <p class="m-0 font-bold text-[#17161a]">{Words.case_result(@result)}</p>
         <p
-          :if={@verdict && (@tries == [] or @suite.kind != :workflow)}
+          :if={@verdict && @tries == []}
           class="m-0 mt-1 text-[#3a382f]"
           data-testid="eval-case-expected"
         >
           {@verdict.reason}
         </p>
-        <div :if={@suite.kind == :workflow} class="mt-2 flex flex-col gap-2">
+        <div :if={@tries != []} class="mt-2 flex flex-col gap-2">
           <.one_try :for={try <- @tries} try={try} alone?={match?([_only], @tries)} />
         </div>
         <section :if={above(@verdict) != []} data-testid="eval-case-above">
@@ -355,6 +367,12 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   defp cost(nil), do: nil
   defp cost(cost), do: Decimal.new(cost)
 
+  # Whether one try found a place among other things, or nothing, so its one sentence says it all.
+  defp searched?(%{evidence: %{"rank" => _place}}, [_only]), do: true
+  defp searched?(_verdict, [%{answered: nil, verdicts: [_one]}]), do: true
+  defp searched?(verdict, [_only]), do: above(verdict) != []
+  defp searched?(_verdict, _tries), do: false
+
   # What its steps answered, or would have used, without the ones the example hands in itself.
   defp answered(%{"steps" => %{} = steps}, kase) do
     handed = Map.merge(kase.kept || %{}, kase.input["given"] || %{})
@@ -372,7 +390,8 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
     end
   end
 
-  defp answered(_other, _kase), do: nil
+  defp answered(%{} = given, _kase) when given != %{}, do: pretty(given)
+  defp answered(_nothing, _kase), do: nil
 
   # A given answer is shown only when there is one: most examples have a start and nothing else.
   defp shown(%{"start" => start} = input) when is_map(start) do
