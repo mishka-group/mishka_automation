@@ -278,6 +278,60 @@ defmodule MishkaAutomation.ThemeTest do
     end
   end
 
+  describe "an attribute whose default is empty" do
+    setup ctx do
+      declared = [
+        %{name: "testid", type: "string", opts: %{"default" => nil}},
+        %{name: "label", type: "string", opts: %{}}
+      ]
+
+      create_component!(
+        site_id: ctx.here.id,
+        name: "tag-empty",
+        template: "<p data-testid={@testid}>{@label}</p>",
+        attrs: declared,
+        slots: [],
+        helpers: []
+      )
+
+      :ok
+    end
+
+    test "keeps it on the other site, and is the same component there", ctx do
+      bundle = exported!(ctx, nil, parts: ["components"], names: ["tag-empty"])
+      published!(ctx, bundle)
+
+      assert [%{opts: %{"default" => nil}}, %{opts: opts}] =
+               value(ctx.there, Component, "tag-empty", :attrs)
+
+      assert opts == %{}
+
+      assert {:ok, %{"items" => [], "same" => %{"components" => ["tag-empty"]}}} =
+               Theme.compare(ctx.there.id, ctx.master, bundle)
+    end
+
+    test "is offered again to a site it reached without it", ctx do
+      bundle = exported!(ctx, nil, parts: ["components"], names: ["tag-empty"])
+      published!(ctx, bundle)
+
+      Component
+      |> row(ctx.there, "tag-empty")
+      |> Ash.update!(
+        %{attrs: for(name <- ["testid", "label"], do: %{name: name, type: "string", opts: %{}})},
+        tenant: ctx.there.id,
+        authorize?: false
+      )
+
+      assert {:ok, %{"items" => [%{"change" => "update"}]}} =
+               Theme.compare(ctx.there.id, ctx.master, bundle)
+
+      published!(ctx, bundle)
+
+      assert [%{opts: %{"default" => nil}}, _label] =
+               value(ctx.there, Component, "tag-empty", :attrs)
+    end
+  end
+
   describe "what calls a component the other site lacks" do
     setup ctx do
       call = fn name -> ~s(<.component component_name="#{name}" site="#{ctx.here.name}" />) end
