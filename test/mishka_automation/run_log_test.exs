@@ -9,7 +9,7 @@ defmodule MishkaAutomation.RunLogTest do
   read keeps only its lines.
   """
 
-  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
