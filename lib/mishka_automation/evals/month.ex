@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Evals.Month do
   @moduledoc """
   What the evals of a site may spend in a month (#334): "Evals may spend at most a month" of the site
-  limits (`MishkaAutomation.Settings.SiteLimits.eval_month/1`), less what its runs cost since the first
-  day of the month in the site's own time zone.
+  limits (`MishkaAutomation.Settings.SiteLimits.eval_month/1`), less what its runs and its prompts in shadow
+  (`MishkaAutomation.PromptShadow`) cost since the first day of the month in the site's own time zone.
 
   It holds every run that pays a model, whatever asked it, beside the cap of its suite and of its night
   (`MishkaAutomation.Evals.Runner`). Once it is used a night's suites end without asking, and a run
@@ -20,20 +20,23 @@ defmodule MishkaAutomation.Evals.Month do
 
   require Ash.Query
 
-  alias MishkaAutomation.EvalRun
+  alias MishkaAutomation.{EvalRun, PromptShadowAnswer}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Workflow.Trust
 
-  @doc "What is left of the month of `site_id`, never under zero. One query."
+  @doc "What is left of the month of `site_id`, never under zero. Two queries."
   @spec left(String.t()) :: Decimal.t()
   def left(site_id),
     do: site_id |> SiteLimits.eval_month() |> Decimal.sub(spent(site_id)) |> Decimal.max(0)
 
-  # What its eval runs cost this month, in US dollars.
+  # What its eval runs and its prompts in shadow cost this month, in US dollars.
   defp spent(site_id) do
     since = Trust.month_start(site_id)
+    Decimal.add(cost(EvalRun, since, site_id), cost(PromptShadowAnswer, since, site_id))
+  end
 
-    EvalRun
+  defp cost(resource, since, site_id) do
+    resource
     |> Ash.Query.filter(inserted_at >= ^since and not is_nil(cost))
     |> Ash.sum!(:cost, tenant: site_id, authorize?: false, default: Decimal.new(0))
   end

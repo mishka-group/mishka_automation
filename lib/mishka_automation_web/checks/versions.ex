@@ -9,8 +9,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   mark where the live version stands, and how far it came: its examples, in shadow, on a share of runs, live. A press
   opens what it changed. Under them stands what its eval set holds, with a link to it. Nothing goes live here: a publish is a person's, on the workflow's own page.
 
-  A version that went live without running in shadow or on a share of runs shows those two as passed
-  over.
+  Whoever edits the workflow runs a draft in shadow from its drawer, for as many runs as they say, and stops it
+  there (`MishkaAutomation.PromptShadow`). A version that went live without it shows it as passed over, and
+  so does every one the share of runs, which is not here yet.
 
   It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`) and reads `prompt`
   (`workflow:step`, the one published last when it names none) and `versions` (`all` for every one)
@@ -20,27 +21,30 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot|set|worn|suite>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
-  drawer `checks-version-<drawer|lines|others|evals>`.
+  drawer `checks-version-<drawer|lines|others|evals|shadow|shadow-start|shadow-stop>` and the window
+  `checks-shadow`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Evals.Sealed
-  alias MishkaAutomation.Learning.{PromptPick, Prompts}
-  alias MishkaAutomation.{People, Topics}
-  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomation.Learning.{PromptPick, Prompts, Shadow, ShadowForm}
+  alias MishkaAutomation.{People, PromptShadow, Topics}
+  alias MishkaAutomationWeb.Checks.{FormWindow, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaGervaz.Toast
 
   # The version, its count and its track, as the board has them; on a phone the track goes under them.
   @row "grid grid-cols-[46px_minmax(0,1fr)_150px] gap-3 max-[640px]:grid-cols-[46px_minmax(0,1fr)]"
 
   @drawer "checks-version-drawer"
+  @window "checks-shadow"
   @few 4
   @all 200
 
@@ -52,18 +56,30 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       dot: "bg-[#5b57d6]",
       pulse: "mk-pulse-i"
     },
+    shadow: %{bg: "bg-[#f2f1fc]", fg: "text-[#4f4bcc]", dot: "bg-[#5b57d6]", pulse: "mk-pulse-i"},
     stopped: %{bg: "bg-[#fbeaee]", fg: "text-[#a3324a]", dot: "bg-[#c8455f]"},
     live: %{bg: "bg-[#e7f5ed]", fg: "text-[#1d7a4c]", dot: "bg-[#2f9e68]"},
     replaced: %{bg: "bg-[#f2f1ec]", fg: "text-[#6f6d68]", dot: "bg-[#b9b6ad]"}
   }
 
-  @doc "What it follows beside the page's own: the workflows of the site, and the runs of their examples."
+  @doc "What it follows beside the page's own: the workflows of the site, the runs of their examples, and the prompts in shadow."
   @spec topics(String.t()) :: [String.t()]
-  def topics(site_id), do: Topics.workflows(site_id) ++ Topics.eval_runs(site_id)
+  def topics(site_id),
+    do: Topics.workflows(site_id) ++ Topics.eval_runs(site_id) ++ Topics.shadows(site_id)
 
   @impl true
   def mount(socket),
-    do: {:ok, assign(socket, read: nil, open: nil, failed?: false, asked: nil, refresh_due: nil)}
+    do:
+      {:ok,
+       assign(socket,
+         read: nil,
+         open: nil,
+         shadow_of: nil,
+         round: 0,
+         failed?: false,
+         asked: nil,
+         refresh_due: nil
+       )}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -112,16 +128,36 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     end
   end
 
-  defp versions(nil, _actor, _limit), do: %{versions: [], more?: false}
+  defp versions(nil, _actor, _limit), do: %{versions: [], more?: false, edits?: false}
 
   defp versions(prompt, actor, limit) do
-    {versions, more?} =
-      prompt |> Prompts.workflow(actor) |> Prompts.versions(prompt.step_id, limit)
-
-    %{versions: versions, more?: more?}
+    workflow = Prompts.workflow(prompt, actor)
+    {versions, more?} = Prompts.versions(workflow, prompt.step_id, limit)
+    %{versions: versions, more?: more?, edits?: Prompts.edits?(workflow, actor)}
   end
 
   ## What it hears
+
+  # A person let the held page go and looks now.
+  defp heard(%{assigns: %{started?: true}} = socket, {:moved, :all}),
+    do: Refresh.refresh(socket, &read/1, now: true)
+
+  defp heard(socket, {:form_saved, :create, %ShadowForm{kept: shadow}}) do
+    Section.window(:close, @window)
+
+    Toast.send_toast(
+      :ok,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{v{$number} answers beside the live version in its next run. Nobody sees its answer.}}\n* {{v{$number} answers beside the live version in its next {$count} runs. Nobody sees its answers.}}",
+        number: to_string(shadow.number),
+        count: shadow.wanted
+      )
+    )
+
+    Refresh.refresh(socket, &read/1, now: true)
+  end
+
+  defp heard(socket, {:answer, "shadow_stop", %{"id" => id}}), do: stopped(socket, id)
 
   defp heard(%{assigns: %{started?: true}} = socket, {:moved, topics}) do
     case Section.moved?(topics, topics(socket.assigns.context.site_id)) do
@@ -135,11 +171,25 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp heard(socket, _message), do: socket
 
+  defp stopped(%{assigns: %{context: %{actor: actor}}} = socket, id) do
+    opts = [actor: actor, tenant: actor.site_id]
+
+    with {:ok, shadow} <- Ash.get(PromptShadow, id, opts),
+         {:ok, _stopped} <- MishkaAutomation.stop_shadow(shadow, %{}, opts) do
+      Toast.send_toast(:ok, gettext("It runs in shadow no more. What it found stays."))
+    else
+      {:error, _gone_or_ended} ->
+        Toast.send_toast(:info, gettext("Nothing was changed: it had ended already."))
+    end
+
+    Refresh.refresh(socket, &read/1, now: true)
+  end
+
   @impl true
   def handle_async(:refresh, {:ok, read}, socket) do
     new_socket =
       socket
-      |> assign(read: read, failed?: false)
+      |> assign(read: read, failed?: false, open: again(socket.assigns.open, read))
       |> Refresh.refreshed(&read/1)
 
     {:noreply, new_socket}
@@ -154,6 +204,12 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     {:noreply, new_socket}
   end
 
+  # The open drawer follows its version.
+  defp again(nil, _read), do: nil
+
+  defp again(%{number: number} = open, read),
+    do: Enum.find(read.versions, open, &(&1.number == number))
+
   @impl true
   def handle_event("retry", _params, socket),
     do: {:noreply, socket |> assign(:failed?, false) |> Refresh.refresh(&read/1, now: true)}
@@ -163,6 +219,30 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     if open, do: Section.drawer(@drawer)
     {:noreply, assign(socket, :open, open)}
   end
+
+  def handle_event("shadow", _params, %{assigns: %{open: open, read: %{picked: picked}}} = socket)
+      when is_map(open) do
+    Section.window(:open, @window)
+
+    {:noreply,
+     socket
+     |> assign(:shadow_of, Map.put(picked, :number, open.number))
+     |> update(:round, &(&1 + 1))}
+  end
+
+  def handle_event("shadow_stop", _params, %{assigns: %{open: %{shadow: %{id: id}}}} = socket) do
+    confirm = [
+      title: gettext("Stop running it in shadow?"),
+      body: gettext("What it found so far stays. The live version goes on as it is."),
+      confirm_label: gettext("Stop it")
+    ]
+
+    {:noreply, Section.ask(socket, confirm, "shadow_stop", %{"id" => id})}
+  end
+
+  # It ended while the drawer was open.
+  def handle_event(event, _params, socket) when event in ["shadow", "shadow_stop"],
+    do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
 
   ## Drawing
 
@@ -284,6 +364,22 @@ defmodule MishkaAutomationWeb.Checks.Versions do
             {gettext("Close")}
           </Components.action_button>
           <Components.action_button
+            :if={@open && @open.state == :shadow && @read.edits?}
+            phx-click="shadow_stop"
+            phx-target={@myself}
+            data-testid="checks-version-shadow-stop"
+          >
+            {gettext("Stop it")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@open && @open.state == :draft && @read.edits?}
+            phx-click="shadow"
+            phx-target={@myself}
+            data-testid="checks-version-shadow-start"
+          >
+            {gettext("Run it in shadow")}
+          </Components.action_button>
+          <Components.action_button
             :if={@open && @picked}
             variant={:primary}
             navigate={Routes.workflow_path(@picked.workflow_id, tab(@open))}
@@ -292,6 +388,27 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           </Components.action_button>
         </:actions>
       </Windows.drawer>
+      <FormWindow.window
+        :if={@shadow_of}
+        id="checks-shadow"
+        form={"checks-shadow-form-#{@round}"}
+        resource={ShadowForm}
+        user={@context.actor}
+        defaults={Map.take(@shadow_of, [:workflow_id, :step_id])}
+        icon="eye"
+        title={gettext("Run v{$number} in shadow", number: to_string(@shadow_of.number))}
+        sub={"#{@shadow_of.step} · #{@shadow_of.workflow}"}
+        width="sm:w-[min(560px,calc(100vw-48px))]"
+        note={gettext("The live version stays the one that counts.")}
+        submit={gettext("Start it")}
+        save="checks-shadow-save"
+      >
+        <p class="mb-3.5 mt-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          {gettext(
+            "After each run of the live version, the draft's step is asked the same, and the step's checks read both answers. Nothing is sent and nothing is changed. It asks the model once more a run, paid from what evals may spend in a month."
+          )}
+        </p>
+      </FormWindow.window>
     </div>
     """
   end
@@ -388,7 +505,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       phx-target={@myself}
       class={[
         "mk-card block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-start",
-        (@version.state == :examples && "border-[#c3c1f0] bg-[#faf9ff]") ||
+        (@version.state in [:examples, :shadow] && "border-[#c3c1f0] bg-[#faf9ff]") ||
           "border-[#ecebe6] bg-white"
       ]}
       data-testid="checks-version"
@@ -400,7 +517,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           v{@version.number}
         </span>
         <.count version={@version} live={@live} />
-        <.track state={@version.state} tried?={is_map(@version.evals)} />
+        <.track version={@version} />
       </span>
       <span class="mt-[7px] flex flex-wrap items-center justify-between gap-2">
         <span
@@ -456,11 +573,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp bar(:replaced), do: "bg-[#cfccc3]"
   defp bar(_moving), do: "bg-[#5b57d6]"
 
-  attr(:state, :atom, required: true)
-  attr(:tried?, :boolean, required: true)
+  attr(:version, :map, required: true)
 
   defp track(assigns) do
-    assigns = assign(assigns, :dots, dots(assigns.state, assigns.tried?))
+    assigns = assign(assigns, :dots, dots(assigns.version))
 
     ~H"""
     <span
@@ -480,10 +596,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     """
   end
 
-  defp dots(state, tried?) do
+  defp dots(%{state: state} = version) do
     [
-      dot(gettext("Eval"), examples(state, tried?)),
-      dot(gettext("Shadow"), later(state)),
+      dot(gettext("Eval"), examples(state, is_map(version.evals))),
+      dot(gettext("Shadow"), shadow(state, version.shadow)),
       dot(gettext("5%"), later(state)),
       dot(gettext("Live"), if(state in [:live, :replaced], do: :reached, else: :ahead))
     ]
@@ -493,9 +609,14 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp examples(:stopped, _tried?), do: :stopped
   defp examples(_state, true), do: :reached
   defp examples(:draft, false), do: :ahead
+  defp examples(:shadow, false), do: :over
   defp examples(_published, false), do: :over
 
-  # Shadow and a share of runs are not built, so no version was ever there.
+  defp shadow(:shadow, _shadow), do: :now
+  defp shadow(_state, %{compared: compared}) when compared > 0, do: :reached
+  defp shadow(state, _none), do: later(state)
+
+  # A share of runs is not built, so no version was ever there.
   defp later(state) when state in [:live, :replaced], do: :over
   defp later(_not_live), do: :ahead
 
@@ -561,6 +682,19 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           {why}
         </Components.drawer_note>
       </Components.drawer_section>
+      <Components.drawer_section
+        :if={@version.shadow}
+        title={gettext("Beside the live version, in shadow")}
+        testid="checks-version-shadow"
+      >
+        <p class="m-0 mb-2 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          {Shadow.says(@version.shadow)}
+        </p>
+        <Components.drawer_rows rows={shadow_rows(@version.shadow)} />
+        <Components.drawer_note :if={@version.shadow.why} tone={:warn} class="mt-2">
+          {@version.shadow.why}
+        </Components.drawer_note>
+      </Components.drawer_section>
       <Components.drawer_section :if={published?(@version)} title={gettext("Since then")}>
         <Components.drawer_rows rows={[
           {gettext("Published"), When.title(@version.at, @site_id)},
@@ -573,6 +707,15 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   end
 
   ## Words
+
+  defp shadow_rows(shadow) do
+    [
+      {gettext("Runs"),
+       gettext("{$asked} of {$wanted}", asked: shadow.asked, wanted: shadow.wanted)},
+      shadow.cost && {gettext("Cost"), Words.cost(shadow.cost)}
+    ]
+    |> Enum.filter(& &1)
+  end
 
   defp choices(prompts), do: Enum.map(prompts, &{"#{&1.step} · #{&1.workflow}", &1.id})
 
@@ -599,6 +742,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp state(%{state: :draft}), do: gettext("Draft")
   defp state(%{state: :examples}), do: gettext("On the examples")
+
+  defp state(%{state: :shadow, shadow: shadow}),
+    do: gettext("In shadow · {$asked} of {$wanted}", asked: shadow.asked, wanted: shadow.wanted)
+
   defp state(%{state: :stopped}), do: gettext("Not promoted")
   defp state(%{state: :live, runs: runs}), do: gettext("Live · {$runs}", runs: runs(runs))
   defp state(%{state: :replaced, runs: runs}), do: gettext("Replaced · {$runs}", runs: runs(runs))
@@ -631,6 +778,11 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       )
 
   defp stands(%{state: :examples}, _site_id), do: gettext("Its examples are asked now.")
+
+  defp stands(%{shadow: %{asked: asked} = shadow}, _site_id) when asked > 0,
+    do: Shadow.says(shadow)
+
+  defp stands(%{state: :shadow, shadow: shadow}, _site_id), do: Shadow.says(shadow)
   defp stands(%{evals: nil}, _site_id), do: gettext("Written, and used by no run yet.")
   defp stands(%{why: [_one | _more] = why}, _site_id), do: Enum.join(why, " ")
 

@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Learning.Prompts do
   |---|---|
   | `:draft` | written, its examples not asked or not worth a stop |
   | `:examples` | its examples are asked now |
+  | `:shadow` | it answers beside the live version now (`MishkaAutomation.Learning.Shadow`) |
   | `:stopped` | not promoted: it breaks an example that must pass, is proven worse, or its model failed Safety |
   | `:live` | the runs use it |
   | `:replaced` | a later one is live |
@@ -30,8 +31,9 @@ defmodule MishkaAutomation.Learning.Prompts do
   require Ash.Query
   require Ash.Sort
 
-  alias MishkaAutomation.Evals.{Provide, Publish}
-  alias MishkaAutomation.{EvalSuite, Plugins, Run, Version, Workflow}
+  alias MishkaAutomation.Evals.{Provide, Publish, Trial}
+  alias MishkaAutomation.{EvalSuite, Plugins, PromptShadow, Run, Version, Workflow}
+  alias MishkaAutomation.Learning.Shadow
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaCmsCore.Accounts.User
 
@@ -53,11 +55,12 @@ defmodule MishkaAutomation.Learning.Prompts do
   @typedoc "What a version changed against the one before it: the lines its words gained (`:ins`) and lost (`:del`), and the settings beside them by their label."
   @type change :: %{lines: [{:ins | :del, String.t()}], others: [String.t()]}
 
-  @typedoc "One version of a prompt, as the page draws it; `evals` is what the examples said (`MishkaAutomation.Evals.Publish.kept/2`), `next` the number that replaced it."
+  @typedoc "One version of a prompt, as the page draws it; `evals` is what the examples said (`MishkaAutomation.Evals.Publish.kept/2`), `shadow` its newest shadow, `next` the number that replaced it."
   @type t :: %{
           number: pos_integer(),
-          state: :draft | :examples | :stopped | :live | :replaced,
+          state: :draft | :examples | :shadow | :stopped | :live | :replaced,
           evals: map() | nil,
+          shadow: PromptShadow.t() | nil,
           change: change() | nil,
           runs: non_neg_integer(),
           at: DateTime.t() | nil,
@@ -134,6 +137,12 @@ defmodule MishkaAutomation.Learning.Prompts do
     |> Ash.read_one!()
   end
 
+  @doc "Whether `actor` may change the draft of `workflow`, and so run it in shadow."
+  @spec edits?(Workflow.t(), map()) :: boolean()
+  def edits?(workflow, actor),
+    do:
+      Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor, tenant: workflow.site_id)
+
   @doc """
   The versions of the prompt of the step `step_id` of `workflow` (`workflow/2`), the newest first, at most
   `limit`, and whether there are more. The runs of a version are counted for those answered alone.
@@ -142,7 +151,9 @@ defmodule MishkaAutomation.Learning.Prompts do
   def versions(workflow, step_id, limit) do
     published = workflow |> published(step_id) |> held(workflow.live_version_id)
     all = draft(workflow, step_id) ++ published
-    {all |> Enum.take(limit) |> counted(workflow.site_id), length(all) > limit}
+
+    {all |> Enum.take(limit) |> shadowed(workflow) |> counted(workflow.site_id),
+     length(all) > limit}
   end
 
   ## The published ones
@@ -184,6 +195,7 @@ defmodule MishkaAutomation.Learning.Prompts do
       number: first.number,
       state: if(Enum.any?(now, &(&1.id == live_id)), do: :live, else: :replaced),
       evals: now |> Enum.reverse() |> Enum.find_value(&tried(&1.evals)),
+      asks: first.calculations.step,
       change: before && change(hd(before).calculations.step, first.calculations.step),
       ids: Enum.map(now, & &1.id),
       runs: 0,
@@ -213,6 +225,7 @@ defmodule MishkaAutomation.Learning.Prompts do
             number: live.number + 1,
             state: stands(look),
             evals: look |> Publish.kept(%{}) |> tried(),
+            asks: step,
             change: change(step(live.definition, step_id), step),
             ids: [],
             runs: 0,
@@ -290,6 +303,29 @@ defmodule MishkaAutomation.Learning.Prompts do
       _none -> key
     end
   end
+
+  ## In shadow
+
+  # The draft's own stands beside the version that is live now; one beside an older one is over.
+  defp shadowed(prompts, workflow) do
+    shadows = Shadow.of(workflow, Enum.map(prompts, & &1.asks))
+
+    Enum.map(prompts, fn %{asks: step, state: state} = prompt ->
+      shadow = shadows[{step["id"], Trial.mark(step)}]
+      published? = state in [:live, :replaced]
+      now = if published? or beside?(shadow, workflow), do: shadow
+
+      prompt
+      |> Map.delete(:asks)
+      |> Map.merge(%{shadow: now, state: moved(state, now)})
+    end)
+  end
+
+  defp beside?(nil, _workflow), do: false
+  defp beside?(shadow, workflow), do: shadow.version_id == workflow.live_version_id
+
+  defp moved(:draft, %{state: :running}), do: :shadow
+  defp moved(state, _shadow), do: state
 
   ## How many runs used it
 

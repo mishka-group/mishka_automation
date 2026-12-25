@@ -1014,6 +1014,13 @@ so nothing in a lesson is read as a placeholder. Checks and learning lists the v
 (`MishkaAutomation.Learning.Prompts`): a prompt version is a version of the workflow in which that step asks its
 model something else. The lesson stays active until a person retires it.
 
+**A prompt in shadow (built, #339, ADR 0072).** "Run it in shadow" in a draft's drawer asks the draft's step
+the same as each run of the live version did, once that run is over, and the live step's checks read both answers
+(`MishkaAutomation.Learning.Shadow`, `MishkaAutomation.PromptShadow`). It runs for as many runs as the person
+said, five a minute at most, is paid from what evals may spend in a month, and stops by itself when the draft's
+step changes or another version goes live. The run never sees the other answer, and only what the checks said of it
+is kept.
+
 **A lesson from a rejection (built, #315).** "Keep this as a lesson" on a decision card, for a
 rejection and for a draft sent back, keeps the reviewer's reason as a note of the kind Lesson
 (`MishkaAutomation.Knowledge.Lesson`): the reason word for word, "Reviewer said: …" as its title,

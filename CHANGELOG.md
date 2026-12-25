@@ -13,6 +13,9 @@
   examples passed beside the live version, and how far it came. "Make it part of the prompt" writes an active
   lesson into the instructions of the step it came from, in the draft alone; its examples decide next, and a
   person publishes it.
+- A changed prompt can run in shadow: after each run of the live version the draft's step is asked the same, its
+  checks read both answers, and Prompt versions says how often each passed. The run never sees the other
+  answer, and evals' monthly limit pays for it.
 - Before a publish, the held-back examples that fail or got worse are told as one count, never by name, so no
   prompt is written for them. After ten such decisions the suite asks to hold new ones back.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its

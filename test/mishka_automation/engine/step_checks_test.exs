@@ -57,6 +57,8 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Workflow.Definition
 
+  doctest StepChecks
+
   @short %{"check" => "rule.length", "options" => %{"path" => "output.text", "most" => 10}}
   @tea %{"check" => "rule.holds", "options" => %{"path" => "output.text", "texts" => ["tea"]}}
 
