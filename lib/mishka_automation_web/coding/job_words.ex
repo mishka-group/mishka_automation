@@ -126,6 +126,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   @spec answer(CodingMessage.t()) :: map()
   def answer(%{answer: nil}), do: pill(:warn, gettext("Waits for a person"))
   def answer(%{answer: :approved}), do: pill(:ok, gettext("Approved once"))
+  def answer(%{answer: :answered}), do: pill(:ok, gettext("Answered in words"))
   def answer(%{answer: :rejected}), do: pill(:bad, gettext("Refused"))
   def answer(%{answer: :closed}), do: pill(:mute, gettext("Not needed any more"))
 
@@ -143,7 +144,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
       {gettext("Asked by"), TaskWords.worker(task)},
       {gettext("Task"), task.title},
       {gettext("Branch"), task.branch},
-      {gettext("Covers"), gettext("This one call")},
+      {gettext("Covers"), if(request.wants == :yes, do: gettext("This one call"))},
       {gettext("Asked"), RunRows.ago(request.inserted_at)},
       {gettext("Answer"), answer(request).label},
       {gettext("Answered by"), answered_by(request)}
