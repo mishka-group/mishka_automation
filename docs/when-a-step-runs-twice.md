@@ -122,6 +122,8 @@ For a step whose receiver may not honour its key:
 1. **Mark the receiver as one that ignores the key.** The engine then calls it once for a visit, also
    when the server stops in the middle of the call; a failure goes to its `error` path. Tries set to 1
    (`retry.max_attempts`) stop only the retries: a stop of the server still repeats the call.
+   Tries emptied again gives the step the workflow's own number back, also after the Audit's "Try it
+   once"; an **unsafe** step is tried once whatever Tries says.
 2. **Mark one that honours it.** When the receiver honours the key, say so in the step's Setup.
 3. **Ask a person first.** A Question or Approval step before it lets a person check the run, and a
    step that went wrong is looked at by a person before anything runs twice.
