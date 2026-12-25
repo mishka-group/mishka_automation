@@ -194,3 +194,8 @@
   when a workflow's own limit of step runs stops a shorter list.
 - On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
   words. Its answer and the MCP hub say how it finds.
+- A master who looks at All sites reads it over every Automation page: the "Master view" band says how many sites and
+  workflows that is, and a press on a site opens it alone. The site switcher says how many workflows each site has.
+- A counter on an open page changes at most once a second, however many runs end in it.
+- A person's page says how many notes they added to Knowledge, under Made by them, and opens Knowledge on them. The
+  bots of People and of a person are in the order of today's wakes, the most first.
