@@ -4,7 +4,10 @@
 
 defmodule MishkaAutomationWeb.Hub.ClientTools do
   @moduledoc """
-  One client's "What it may call" tab (#182, `automation.hub.client`, key `tools`): the tools an
+  One client's "What it may call" tab (#67, #182, `automation.hub.client`, key `tools`), three
+  parts: the groups of the hub with the one it gets (`MishkaAutomationWeb.Hub.ClientGroups`), the
+  tools it called today (`MishkaAutomation.Hub.Page.Facts.tools_called/1`, drawn by
+  `MishkaAutomationWeb.Hub.ServerTools` with its own calls and its group's rules), and every tool an
   agent with this key finds at its group's address today, as the hub works it out on each call
   (`MishkaAutomation.Hub.Catalog.for/2` on the caller the door would sign it in as,
   `MishkaAutomation.Hub.Auth.caller_of/1`), searchable by words and ten to a page, each a link to
@@ -16,7 +19,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   refuse (revoked, ended, its person gone from the site or no longer allowed the group) lists
   nothing; a read that fails says so (`hub-client-tools-failed`). The page sends `reread: true`
   when the site's tool settings change (`MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client`),
-  and the list is read again, as on the first open.
+  and the three are read again, as on the first open; `reread: :calls` when the hub has a new call,
+  and only what it called today is.
 
   ## Test ids
 
@@ -31,16 +35,33 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   alias MishkaAutomation.Hub.{Auth, Catalog}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Hub.Cells
+  alias MishkaAutomationWeb.Hub.{Cells, ClientGroups, ServerTools}
   alias MishkaAutomationWeb.Library.Page
 
   @per 10
+  @groups "hub-client-groups"
+  @called "hub-client-called"
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, q: "", page: 1)}
 
   @impl true
-  def update(%{reread: true}, socket), do: {:ok, read(socket)}
+  def update(%{reread: :calls}, socket) do
+    send_update(ServerTools, id: @called, reread: true)
+    {:ok, read_called(socket)}
+  end
+
+  def update(%{reread: true}, socket) do
+    send_update(ClientGroups, id: @groups, reread: true)
+    send_update(ServerTools, id: @called, reread: true)
+
+    new_socket =
+      socket
+      |> read()
+      |> read_called()
+
+    {:ok, new_socket}
+  end
 
   def update(assigns, socket) do
     new_socket =
@@ -53,10 +74,17 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
 
   defp read_once(%{assigns: %{tools: _read}} = socket), do: socket
 
-  defp read_once(socket), do: read(socket)
+  defp read_once(socket), do: socket |> read() |> read_called()
 
   defp read(%{assigns: %{record: client}} = socket),
     do: MishkaGervaz.Messages.assign_async(socket, [:tools, :full?], fn -> tools(client) end)
+
+  defp read_called(%{assigns: %{record: client}} = socket) do
+    MishkaGervaz.Messages.assign_async(socket, [:called, :group], fn ->
+      with {:ok, tools} <- Facts.tools_called(client),
+           do: {:ok, %{called: tools, group: Catalog.group(client.site_id, client.group)}}
+    end)
+  end
 
   defp tools(client) do
     case Auth.caller_of(client) do
@@ -99,9 +127,50 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
         all: all,
         shown: Enum.slice(kept, (page - 1) * @per, @per),
         pages: pages,
-        at: page
+        at: page,
+        groups_id: @groups,
+        called_id: @called
       )
 
+    ~H"""
+    <div class="flex min-w-0 flex-col gap-4">
+      <.live_component
+        module={ClientGroups}
+        id={@groups_id}
+        actor={@context.actor}
+        client={@record}
+        change?={"change_scope" in (@context[:heads] || [])}
+      />
+      <.live_component
+        :if={@called.ok?}
+        module={ServerTools}
+        id={@called_id}
+        actor={@context.actor}
+        site_id={@record.site_id}
+        client={@record.id}
+        group={@group.ok? && @group.result}
+        tools={@called.result}
+        title={gettext("Tools it called today")}
+        sub={gettext("Press one to open it.")}
+        foot={
+          gettext(
+            "Today is the UTC day. What the hub itself offers, such as find_tools, is not counted."
+          )
+        }
+        empty={called_none(@record)}
+      />
+      <.all {assigns} />
+    </div>
+    """
+  end
+
+  defp called_none(%{revoked_at: %DateTime{}}),
+    do: gettext("It is revoked, so it calls nothing.")
+
+  defp called_none(_client), do: gettext("It has not called a tool today.")
+
+  # Every tool it may call.
+  defp all(assigns) do
     ~H"""
     <section
       class="rounded-2xl border border-[#ecebe6] bg-white p-4 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -109,7 +178,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div class="text-[14px] font-extrabold text-[#17161a]">{gettext("What it may call")}</div>
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Every tool it may call")}
+          </h2>
           <div
             class="mt-0.5 text-[12px] font-medium text-[#6f6d68]"
             data-testid="hub-client-tools-count"

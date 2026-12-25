@@ -250,6 +250,27 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   defp unlisted(nil, _tools, _site_id), do: 0
 
   @doc """
+  The tools `client` called today (the UTC day), by name, as the hub has them now: one the site
+  turned off since is still listed, one no longer installed is not, nor are the hub's own
+  (`find_tools` and the rest of `door/0`). Two queries: the names called and the site's outside
+  servers.
+  """
+  @spec tools_called(HubClient.t()) :: {:ok, [MishkaAutomation.Hub.Tool.t()]} | {:error, term()}
+  def tools_called(%HubClient{id: id, site_id: site_id}) do
+    with {:ok, [_one | _more] = names} <- Numbers.tools_today(site_id, id) do
+      called = MapSet.new(names)
+
+      tools =
+        site_id
+        |> Catalog.site_known()
+        |> Enum.filter(&MapSet.member?(called, &1.name))
+        |> Enum.sort_by(& &1.name)
+
+      {:ok, tools}
+    end
+  end
+
+  @doc """
   The newest `limit` calls of `client`, newest first, as `actor` may read them on its site: what
   One client's Recent calls list and its live status read. One query.
   """
@@ -749,16 +770,50 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     for group <- Catalog.groups(site_id), do: group_option(group, tools)
   end
 
-  defp group_option(group, tools) do
-    {label, summary, count} =
-      case Group.made?(group) do
-        true ->
-          {group.label, group.summary, length(Catalog.made_names(group, tools))}
+  @doc """
+  The tool groups of `site_id` as one client's page lists them (#67), in the hub's order: each
+  `%{key, label, summary, path, tools}`, counted as `group_options/2` counts them. Its two reads.
+  """
+  @spec group_rows(String.t(), map() | nil) :: [
+          %{
+            key: String.t(),
+            label: String.t(),
+            summary: String.t() | nil,
+            path: String.t(),
+            tools: non_neg_integer()
+          }
+        ]
+  def group_rows(site_id, viewer) do
+    tools = Catalog.site_tools(site_id, viewer)
 
-        false ->
-          {words(group.label), group.summary && words(group.summary),
-           Enum.count(tools, &Group.holds?(group, &1))}
-      end
+    for group <- Catalog.groups(site_id) do
+      {label, summary, count} = group_told(group, tools)
+
+      %{
+        key: group.key,
+        label: label,
+        summary: summary,
+        path: Group.address(group),
+        tools: count
+      }
+    end
+  end
+
+  # A group's name and what it is for, in the reader's language when it is one in code, and how
+  # many of `tools` it holds.
+  defp group_told(group, tools) do
+    case Group.made?(group) do
+      true ->
+        {group.label, group.summary, length(Catalog.made_names(group, tools))}
+
+      false ->
+        {words(group.label), group.summary && words(group.summary),
+         Enum.count(tools, &Group.holds?(group, &1))}
+    end
+  end
+
+  defp group_option(group, tools) do
+    {label, summary, count} = group_told(group, tools)
 
     [
       label:

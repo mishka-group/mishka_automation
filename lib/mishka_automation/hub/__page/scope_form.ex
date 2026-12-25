@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Hub.Page.ScopeForm do
   @moduledoc """
-  One client's "Change its access" (#67): its tool group, read only, calls a minute and how its
+  One client's "Change what it may call" (#67): its tool group, read only, calls a minute and how its
   tools are sent (`list_mode`, ADR 0035 point 6), with a reason, saved through `MishkaAutomation.HubClient`'s `:change_scope` as the person on the page,
   so its policies decide (the hub's manage area; a master or staff of the site lets a client change
   things, `MishkaAutomation.Resources.Validations.HubWrites`). The next call of the client uses

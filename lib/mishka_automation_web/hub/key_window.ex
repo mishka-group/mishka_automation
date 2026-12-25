@@ -326,7 +326,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
     do: Facts.end_options(HubSettings.key_defaults(Pickers.site_id(state)).ends_in_days)
 
   @doc """
-  How a key sends its tools, as the key form's and "Change its access"'s three cards
+  How a key sends its tools, as the key form's and "Change what it may call"'s three cards
   (`MishkaAutomation.HubClient`'s `list_mode`): as its MCP says (empty, the default), always
   search or always the full list.
   """

@@ -6,12 +6,13 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   @moduledoc """
   One client of the MCP hub's own tabs (#67, design board Client), each a `:tab` part of
   `automation.hub.client` (`MishkaAutomation.Hooks.HubPage`) drawn with the client as `record` and
-  `%{actor:, site_id:, record:, numbers:, origin:}` as its context (`numbers`, an
+  `%{actor:, site_id:, record:, numbers:, origin:, heads:}` as its context (`numbers`, an
   `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/2` for the client):
 
-    * `tiles/1`, over the tabs: four numbers of the day (calls, answered, asked a person,
-      refused) and the tools it sees now (`MishkaAutomation.Hub.Page.Facts.tools_seen/1`, as its
-      next call would be handed them; "none" when it cannot connect);
+    * `banner/1`, over the numbers of one that is revoked or has ended, with when and why;
+    * `tiles/1`, over the tabs: three numbers of the day (calls, asked a person, refused) and the
+      tools it sees now (`MishkaAutomation.Hub.Page.Facts.tools_seen/1`, as its next call would be
+      handed them; "none" when it cannot connect) of those on the hub;
     * `overview/1`: who it is (whom it acts as, a link to their People page for a reader who may
       open it, kind, its address, group, who made it, when, calls a minute), the calls of each
       hour with the first hour and "now" under them, its ten newest calls (`recent` in the
@@ -21,16 +22,21 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     * `person/1`: whom it acts as, a link to their People page when the reader may open it;
     * `calls/1`: its calls, the hub's call log kept to it, live, with All, Answered, Asked a person
       and Refused or failed (`MishkaAutomationWeb.Hub.CallsBlock`);
-    * `key/1`: its key's first letters (the key itself is never shown again), what rotating and
-      revoking do, and why it was last changed or revoked.
+    * `key/1`, an access key's: what is known of it (the key itself is never shown again), Rotate
+      and Revoke, the rules every key has, and what it may do with why that last changed;
+    * `sign_in/1`, a client's with no key (an agent, or the agents of a machine): whom it is
+      signed in as, until when, End the sign-in, what a sign-in means, and what it may do.
 
   ## Test ids
 
   `hub-client-overview`, `hub-client-numbers`,
-  `hub-client-number-<calls|answered|asked|refused|sees>`,
+  `hub-client-number-<calls|asked|refused|sees>`,
   `hub-client-facts`, `hub-client-acts-as`, `hub-client-bars`, `hub-client-recent`,
   `hub-client-recent-call` (with `data-outcome`), `hub-client-recent-all`,
-  `hub-client-calls`, `hub-client-key`, `hub-client-prefix`, `hub-client-revoked`.
+  `hub-client-calls`, `hub-client-key`, `hub-client-key-rotate`, `hub-client-key-revoke`,
+  `hub-client-key-rules`, `hub-client-made-by`, `hub-client-sign-in`, `hub-client-sign-in-end`,
+  `hub-client-sign-in-means`, `hub-client-may`, `hub-client-scope-why`, `hub-client-revoked`,
+  `hub-client-ended`.
   """
 
   use Phoenix.Component
@@ -41,12 +47,58 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomation.{HubCall, People}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts
-  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells}
+  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, ServerTabs}
+  alias Phoenix.LiveView.JS
 
-  @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+  @doc "The band over the tabs of a client that is revoked or has ended: every call of it is refused."
+  attr(:client, :map, required: true)
+
+  def banner(%{client: %{revoked_at: %DateTime{}}} = assigns) do
+    ~H"""
+    <ServerTabs.band
+      tone={:revoked}
+      title={gettext("Revoked")}
+      text={cut_off_text(@client)}
+      why={
+        gettext("Revoked {$when}: {$why}",
+          when: day(@client.revoked_at),
+          why: @client.revoked_why || "—"
+        )
+      }
+      testid="hub-client-revoked"
+    />
+    """
+  end
+
+  def banner(%{client: client} = assigns) do
+    assigns = assign(assigns, :ended?, DateTime.before?(client.ends_at, DateTime.utc_now()))
+
+    ~H"""
+    <ServerTabs.band
+      :if={@ended?}
+      tone={:ended}
+      title={gettext("Ended")}
+      text={cut_off_text(@client)}
+      why={gettext("It ended on {$when}.", when: day(@client.ends_at))}
+      testid="hub-client-ended"
+    />
+    """
+  end
+
+  defp cut_off_text(%{kind: :key}),
+    do:
+      gettext(
+        "Its key no longer works. A call with it is refused before it reaches a tool. Its calls stay in the log."
+      )
+
+  defp cut_off_text(_agent),
+    do:
+      gettext(
+        "It is cut off from the hub. Every call from it is refused. Its calls stay in the log."
+      )
 
   @doc """
-  The four numbers of the day over the tabs, as the design puts them, then the tools it sees:
+  The four numbers over the tabs, as the design puts them, the last one the tools it sees:
   `numbers` is the `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/3` for the
   client, with `sees` (`MishkaAutomation.Hub.Page.Facts.tools_seen/1`).
   """
@@ -59,18 +111,12 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     assigns = assign(assigns, :numbers, (numbers && numbers.ok? && numbers.result) || nil)
 
     ~H"""
-    <div class="grid grid-cols-5 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
+    <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
       <Components.stat_tile
         label={gettext("Calls today (UTC)")}
         value={(@numbers && @numbers.calls) || "—"}
         note={Cells.used_text(@record)}
         testid="hub-client-number-calls"
-      />
-      <Components.stat_tile
-        label={gettext("Answered")}
-        value={(@numbers && @numbers.answered) || "—"}
-        note={gettext("today (UTC), the tool ran and said so")}
-        testid="hub-client-number-answered"
       />
       <Components.stat_tile
         label={gettext("Asked a person")}
@@ -112,7 +158,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         count: unlisted
       )
 
-  defp sees_note(_numbers), do: gettext("on its next call, for its person")
+  defp sees_note(%{hub_tools: all}), do: gettext("of {$count} on the hub", count: all)
+  defp sees_note(_unread), do: gettext("on its next call, for its person")
 
   @doc "The Overview tab."
   def overview(assigns) do
@@ -352,38 +399,215 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     """
   end
 
-  @doc "The Key and access tab."
+  @doc """
+  The Key tab of an access key: what is known of it (never the key), Rotate the key and Revoke for
+  who may, the rules every key has, and what it may do.
+  """
   def key(assigns) do
+    assigns =
+      assign(assigns, heads: assigns.context[:heads] || [], rows: key_rows(assigns))
+
     ~H"""
-    <section class={[card(), "flex flex-col gap-4 p-5"]} data-testid="hub-client-key">
-      <Components.drawer_section title={gettext("Its key")}>
-        <Components.dark_block class="rounded-xl px-[13px] py-[11px]">
-          <span
-            class={[Components.mono_font(), "text-[13px] text-[#e8e6f0]"]}
-            data-testid="hub-client-prefix"
+    <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-client-key">
+      <Components.block
+        title={gettext("Its access key")}
+        sub={
+          gettext(
+            "A key is for scripts and CI. It acts as its person, with at most that person's permissions."
+          )
+        }
+        span={7}
+      >
+        <:actions>
+          <Components.action_button
+            :if={"rotate" in @heads}
+            icon="refresh"
+            phx-click={JS.push("head_rotate")}
+            data-testid="hub-client-key-rotate"
           >
-            {(@record.prefix && @record.prefix <> "…") || "—"}
-          </span>
-        </Components.dark_block>
-        <p class="m-0 mt-2 text-xs font-medium text-[#6f6d68]">
-          {gettext(
-            "The key was shown once, when it was made. Only its first letters can be seen now. Lost it? Rotate the key: it gets a new one and the old one stops at once."
-          )}
-        </p>
-      </Components.drawer_section>
-      <Components.drawer_note :if={@record.revoked_at} tone={:danger} testid="hub-client-revoked">
-        {gettext("Revoked {$when}: {$why}",
-          when: day(@record.revoked_at),
-          why: @record.revoked_why || "—"
-        )}
-      </Components.drawer_note>
-      <Components.drawer_section :if={@record.scope_why} title={gettext("Its access last changed")}>
-        <p class="m-0 text-[12.5px] font-semibold text-[#3a382f]">{@record.scope_why}</p>
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("What it may do")}>
-        <Components.drawer_list items={access(@record)} />
-      </Components.drawer_section>
-    </section>
+            {gettext("Rotate the key")}
+          </Components.action_button>
+          <Components.action_button
+            :if={"revoke" in @heads}
+            variant={:danger_outline}
+            phx-click={JS.push("head_revoke")}
+            data-testid="hub-client-key-revoke"
+          >
+            {gettext("Revoke")}
+          </Components.action_button>
+        </:actions>
+        <Components.facts rows={@rows} mono={[gettext("Starts with")]} />
+      </Components.block>
+      <Components.block
+        title={gettext("Rules for keys")}
+        sub={gettext("A key cannot do more than its person.")}
+        span={5}
+        testid="hub-client-key-rules"
+      >
+        <Components.drawer_list items={key_rules()} roomy />
+      </Components.block>
+      <.may client={@record} />
+    </div>
+    """
+  end
+
+  defp key_rows(%{record: client, context: context}) do
+    [
+      {gettext("Name"), client.name},
+      {gettext("Starts with"), (client.prefix && client.prefix <> "…") || "—"},
+      {gettext("Made by"),
+       Cells.person_link(%{
+         __changed__: nil,
+         id: client.made_by_id,
+         name: made_by(client),
+         viewer: context[:actor],
+         testid: "hub-client-made-by"
+       })},
+      {gettext("Made on"), day(client.inserted_at)},
+      {gettext("Last used"), Cells.used_text(client)},
+      {ends_label(client), day(client.revoked_at || client.ends_at)},
+      {gettext("Stored"), gettext("sealed, shown once when it is made")}
+    ]
+  end
+
+  defp ends_label(%{revoked_at: %DateTime{}}), do: gettext("Revoked on")
+  defp ends_label(_client), do: gettext("Ends on")
+
+  defp key_rules,
+    do: [
+      %{
+        title: gettext("A key ends by itself"),
+        note: gettext("After 180 days at the latest. Its maker is told 14 days before."),
+        tone: :warn
+      },
+      %{
+        title: gettext("Read only by default"),
+        note:
+          gettext(
+            "A key that may change something is a choice, and each change still asks the site's rules."
+          ),
+        tone: :ok
+      },
+      %{
+        title: gettext("A key cannot answer a card or publish"),
+        note: gettext("Those need a person, at every level."),
+        tone: :danger
+      }
+    ]
+
+  @doc """
+  The Sign-in tab of a client with no key: an agent that signed in as a person in a browser, or the
+  agents of a paired machine, each with a token for its one task (ADR 0077); with End the sign-in for
+  who may, what a sign-in means, and what it may do.
+  """
+  def sign_in(assigns) do
+    assigns =
+      assigns
+      |> assign(:heads, assigns.context[:heads] || [])
+      |> assign(:rows, sign_in_rows(assigns))
+      |> assign(:means, means(assigns.record))
+
+    ~H"""
+    <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-client-sign-in">
+      <Components.block title={gettext("Its sign-in")} sub={sign_in_text(@record)} span={7}>
+        <:actions>
+          <Components.action_button
+            :if={"end_sign_in" in @heads}
+            variant={:danger_outline}
+            phx-click={JS.push("head_end_sign_in")}
+            data-testid="hub-client-sign-in-end"
+          >
+            {gettext("End the sign-in")}
+          </Components.action_button>
+        </:actions>
+        <Components.facts rows={@rows} mono={[]} />
+      </Components.block>
+      <Components.block
+        title={gettext("What that means")}
+        sub={gettext("The agent is {$who} on the hub.", who: Cells.who(@record))}
+        span={5}
+        testid="hub-client-sign-in-means"
+      >
+        <Components.drawer_list items={@means} roomy />
+      </Components.block>
+      <.may client={@record} />
+    </div>
+    """
+  end
+
+  defp sign_in_text(%{kind: :runner}),
+    do:
+      gettext(
+        "The runner of a paired machine starts these agents. No key is stored: each one has a token for its one task."
+      )
+
+  defp sign_in_text(_agent),
+    do:
+      gettext(
+        "The agent signed in as a person, in a browser on that person's machine. No key is stored on this site."
+      )
+
+  defp sign_in_rows(%{record: client, context: context}) do
+    who = Cells.who(client)
+
+    [
+      {gettext("Signed in as"),
+       person(%{__changed__: nil, client: client, viewer: context[:actor]})},
+      {gettext("On"), day(client.inserted_at)},
+      client.app && {gettext("App"), client.app},
+      {gettext("Kept fresh"), fresh_text(client)},
+      {ends_label(client), sign_in_ends(client)},
+      {gettext("May do"),
+       gettext("what {$who} may do, inside \"{$group}\"",
+         who: who,
+         group: Facts.group_label(client.group)
+       )}
+    ]
+    |> Enum.filter(& &1)
+  end
+
+  defp fresh_text(%{kind: :runner}), do: gettext("a new token for every task")
+  defp fresh_text(_agent), do: gettext("a new token every hour, by itself")
+
+  defp sign_in_ends(%{revoked_at: %DateTime{} = at}), do: day(at)
+  defp sign_in_ends(%{kind: :runner} = client), do: day(client.ends_at)
+
+  defp sign_in_ends(client),
+    do: gettext("{$when}, or after 30 days without a call", when: day(client.ends_at))
+
+  defp means(client),
+    do: [
+      %{
+        title: gettext("A call shows in the log under both names"),
+        note: gettext("\"{$name}\", as {$who}", name: client.name, who: Cells.who(client)),
+        tone: :ok
+      },
+      %{
+        title: gettext("It cannot see what {$who} cannot see", who: Cells.who(client)),
+        note: gettext("Permissions are checked on every call, not once."),
+        tone: :ok
+      },
+      %{
+        title: gettext("An outside action still asks"),
+        note: gettext("The card goes to the people who may answer for that tool."),
+        tone: :warn
+      }
+    ]
+
+  attr(:client, :map, required: true)
+
+  defp may(assigns) do
+    ~H"""
+    <Components.block title={gettext("What it may do")} testid="hub-client-may">
+      <Components.drawer_list items={access(@client)} roomy />
+      <p
+        :if={@client.scope_why}
+        class="m-0 px-5 pb-4 text-[12.5px] font-medium text-[#6f6d68]"
+        data-testid="hub-client-scope-why"
+      >
+        {gettext("Last changed because: {$why}", why: @client.scope_why)}
+      </p>
+    </Components.block>
     """
   end
 
@@ -409,6 +633,4 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       }
     ]
   end
-
-  defp card, do: @card
 end
