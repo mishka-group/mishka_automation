@@ -14,6 +14,9 @@ defmodule MishkaAutomationWeb.FormState do
   A field the browser sent empty was taken back: it is empty, never again what the form opened with.
   So a panel that stays open while it is typed in shows a choice put back at once. Only a field that
   was not sent, one not drawn yet or a picker's, still holds what the form opened with.
+
+  What the page alone says and nobody types, such as a yes or no for a `visible`, is read from
+  `state.defaults`: a hidden field that holds `true` is drawn, and so sent, empty.
   """
 
   alias MishkaAutomation.Shapes
