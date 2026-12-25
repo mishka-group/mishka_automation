@@ -113,6 +113,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       |> another(assigns.session)
       |> assign(Map.take(assigns, [:id, :session, :current_user, :editable?]))
       |> open()
+      |> stand()
 
     {:ok, new_socket}
   end
@@ -209,6 +210,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
         budgets: opened.budgets
       )
       |> older(opened)
+      |> stand()
       |> follow()
       |> send_kept()
 
@@ -247,6 +249,30 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       _sent_or_not_to_send -> socket
     end
   end
+
+  # What was taken back is known from the history of the page, which goes with the page. So the page
+  # that edits keeps it on the answers, whoever pressed Undo or Redo and wherever.
+  defp stand(%{assigns: %{read: :ok, editable?: true} = assigns} = socket) do
+    %{messages: messages, session: session, site_id: site_id} = assigns
+
+    if is_nil(Open.locked(session)) do
+      for back? <- [true, false] do
+        messages
+        |> Enum.filter(&(&1.taken_back != back? and stood?(&1, session, back?)))
+        |> Enum.map(& &1.id)
+        |> AssistantMessage.stands(site_id, back?)
+      end
+    end
+
+    socket
+  end
+
+  defp stand(socket), do: socket
+
+  defp stood?(%{step_ids: [first | _rest]}, %{past: past, future: future}, back?),
+    do: Enum.any?(if(back?, do: future, else: past), &(&1.id == first))
+
+  defp stood?(_no_change, _session, _back?), do: false
 
   # Messages read. One heard while they were read is newer and stays.
   defp older(socket, %{messages: read, names: names}) do
@@ -624,11 +650,11 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   defp writer(%{person_id: id}, names, _me), do: get_in(names, [id, :name]) || gettext("Someone")
 
   # Whether the answer's change can be taken back: it is in the history, was taken back already, or
-  # neither, since the history of the page that made it is gone.
-  defp undo(%{step_ids: [first | _rest]}, session) do
+  # neither, since the history of the page that made it is gone: then the answer itself says it.
+  defp undo(%{step_ids: [first | _rest]} = message, session) do
     cond do
       Enum.any?(session.past, &(&1.id == first)) -> :there
-      Enum.any?(session.future, &(&1.id == first)) -> :undone
+      Enum.any?(session.future, &(&1.id == first)) or message.taken_back -> :undone
       true -> :gone
     end
   end

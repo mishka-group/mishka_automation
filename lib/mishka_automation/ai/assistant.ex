@@ -614,12 +614,15 @@ defmodule MishkaAutomation.AI.Assistant do
   defp line(%{role: :person, text: text}), do: "Person: #{text}"
 
   defp line(%{role: :assistant} = answer) do
-    landed = if answer.changed != [], do: "Changed: " <> Enum.join(answer.changed, "; ")
+    landed = if answer.changed != [], do: made(answer) <> Enum.join(answer.changed, "; ")
 
     ["Assistant: #{answer.text || answer.note}", landed, tried_out(answer.trial)]
     |> Enum.reject(&is_nil/1)
     |> Enum.join("\n")
   end
+
+  defp made(%{taken_back: true}), do: "Changed, and taken back by a person since: "
+  defp made(_there), do: "Changed: "
 
   defp tried_out(%{"state" => state, "steps" => steps}) do
     steps =
