@@ -757,8 +757,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <div class={["text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
           {@step.name}
         </div>
-        <div class={["text-[11.5px]", Components.mono_font()]}>
-          <MishkaAutomationWeb.StepType.Parts.type_link key={@step.type} testid="run-record-type" />
+        <div class="text-[11.5px]">
+          <MishkaAutomationWeb.StepType.Parts.type_link key={@step.type} testid="run-record-type">
+            {kind_words(@kind, @step.type)}
+          </MishkaAutomationWeb.StepType.Parts.type_link>
         </div>
         <ReceiptLine.line receipt={@step[:receipt]} class="mt-1.5" />
         <ReceiptLine.items counts={@items_receipts} run={@run} class="mt-1.5" />
@@ -1389,14 +1391,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  # A step's kind in words; the steps that shape a run's path (all of the kind `:branch`) say
-  # which one they are.
-  defp kind_label(names, row) do
-    case kind(names, row) do
-      :branch -> branch_label(row.type)
-      kind -> Design.step_kind(kind).label
-    end
-  end
+  defp kind_label(names, row), do: names |> kind(row) |> kind_words(row.type)
+
+  # A step's kind in words, the same in the step record and in the table of steps; the steps that
+  # shape a run's path (all of the kind `:branch`) say which one they are.
+  defp kind_words(:branch, type), do: branch_label(type)
+  defp kind_words(kind, _type), do: Design.step_kind(kind).label
 
   defp branch_label("fan_out"), do: gettext("Together")
   defp branch_label("for_each"), do: gettext("For each")
