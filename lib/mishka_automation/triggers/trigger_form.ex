@@ -181,7 +181,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "A condition on the data of the event. Empty means always."
+                "A condition on the data of the event, with is, is not or contains, several joined with and. Empty means always."
               )
             end
           end
