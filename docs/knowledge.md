@@ -1234,6 +1234,24 @@ in 64 to 90 ms to 12,000 blocks in 26 to 37 ms:
     common word's 13,000 matches took 74 ms out of the row and 19 ms in it. The scale data's
     pieces (60 words) are not moved, so the table above does not show it.
 
+**On a quiet machine, and at the size of a big normal site** (2026-12-25, `scale_test.exs` alone on
+GitHub's `ubuntu-latest`: 4 cores, 16 GB, Postgres 18 with its default settings in a container,
+pgvector 1.0.0; the same million pieces over 500 sites, 40 searches each). The first column is the
+large site with 100,000 of them, the second with 200,000:
+
+| What | Site of 100,000, p50 / p95 | Site of 200,000, p50 / p95 |
+|---|---|---|
+| Words, Automation admin | 73 / 99 ms | 173 / 235 ms |
+| Hybrid, Automation admin | 86 / 112 ms | 187 / 259 ms |
+| Words, project member (permission filter) | 55 / 70 ms | 120 / 172 ms |
+| Hybrid, project member | 73 / 96 ms | 135 / 186 ms |
+
+So a site of 100,000 pieces is answered under 150 ms at the 95th percentile, and one of 200,000 is
+not: about 260 ms there. Its time is the words arm, which ranks every match of the question's common
+words; the meaning arm took 3 ms on both. A site of 2,000 pieces took 25 to 30 ms by words and 39 to
+44 ms in hybrid mode, one of 100 took 19 to 23 and 25 to 30 ms (p50): these cores are slower than the
+laptop's.
+
 **Deploy note.** On a server, give Postgres memory for the large partition's HNSW index and its
 GIN indexes (about 1.3 GB at a million pieces): `shared_buffers` at a quarter of the server's
 memory and `effective_cache_size` at about three quarters, so a cold part of the graph is never

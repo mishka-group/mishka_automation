@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
   agent. Two steps side by side are two tasks, each on a branch of its own.
 
   A run somebody outside the site started may hold a stranger's words, so its task goes only to a
-  machine with a strict box (`MishkaAutomation.Coding.Box`), unless the author says with `trusted`
+  machine with a strict sandbox (`MishkaAutomation.Coding.Box`), unless the author says with `trusted`
   that any machine may have it. So does the task whose `outside` a step before it answered with yes, such
   as an issue a stranger wrote (`MishkaAutomation.Coding.Hosts.GitHub.Issue`).
 
@@ -69,6 +69,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomationWeb.Routes
+
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "Claude Code, Codex, OpenCode, programmer, repository, fix code"
 
   defmodule Settings do
     @moduledoc "What a Coding agent step gives its agent, and what it waits for."
@@ -167,7 +171,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
         default: false,
         derives: "validate(boolean)",
         doc:
-          "Whether a machine with no strict box may have the task of a run somebody outside started."
+          "Whether a machine with no strict sandbox may have the task of a run somebody outside started."
 
       field :outside, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=300])",
@@ -301,7 +305,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       agent: gettext("Agent"),
       rounds: gettext("Fix rounds"),
       hours: gettext("Waits for a machine"),
-      trusted: gettext("Any machine may have it"),
+      trusted: gettext("Any machine may take it"),
       outside: gettext("Its words come from outside"),
       choices: gettext("What the start chose")
     }

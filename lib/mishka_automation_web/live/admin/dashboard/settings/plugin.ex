@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomation.Settings.Store
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.FieldTypes.SettingFields
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Settings.Plugins, as: PluginsPart
@@ -138,6 +139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         tab: "adds",
         params: %{},
         round: 0,
+        refused: 0,
         q: nil,
         used_page: 1,
         event: nil,
@@ -431,6 +433,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
     {:noreply, new_socket}
   end
+
+  # Gervaz moves the focus to the top of a refused form in the update it queued just now; the move to the
+  # refused input comes after that one.
+  def handle_info({:form_failed, _form_id, _failure}, socket) do
+    send(self(), :focus_refused)
+    {:noreply, socket}
+  end
+
+  def handle_info(:focus_refused, socket), do: {:noreply, update(socket, :refused, &(&1 + 1))}
 
   def handle_info({:form_cancelled, StandInForm}, socket),
     do: {:noreply, Windows.close(socket, @window)}
@@ -1003,7 +1014,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           current_user={@current_user}
           submit={:external}
           notify_dirty
+          notify_failed
           defaults={%{setting: "plugin:" <> @plugin.id, keys: @plugin.settings, values: @values}}
+        />
+        <span
+          :if={@refused > 0}
+          id={"plugin-settings-refused-#{@refused}"}
+          hidden
+          phx-mounted={SettingFields.focus_refused("#" <> @form_id <> "-form")}
         />
         <:footer>
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">

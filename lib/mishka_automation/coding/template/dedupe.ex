@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Coding.Template.Dedupe do
     [
       GitHub.repo_key(),
       Questions.approver_key(context) |> Keyword.put(:label, gettext("Who is told?")),
-      GitHub.connection_key(context)
+      GitHub.connection_key(context, ["github"])
     ]
   end
 

@@ -83,5 +83,10 @@ defmodule MishkaAutomation.TriggerType do
       doc:
         "What it hands the run it starts, read as `{{input.<name>}}`: said to an agent that builds a workflow (`MishkaAutomation.Builder.StepSearch`).",
       optional: true
+
+    callback :asked_by, [], String.t(),
+      doc:
+        "Other names people know it by, in English, which the builder's Library finds it by (\"cron, timer\" for a schedule).",
+      optional: true
   end
 end

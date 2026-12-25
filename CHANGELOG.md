@@ -13,9 +13,19 @@
   hosts of its list by their own names, and its work ends once its folder holds more than 10 GB (`docs/coding.md`).
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
   have a strict sandbox. The log no longer says that a machine takes a task before it did.
+- A step that runs another workflow says "Waits for the workflow it runs to end", and one that waits for an answer
+  from outside says so, on the run, the workflow's page and the canvas; both said "Waits for its time".
+- What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
+  master started the run: every 15 minutes the service is asked as the run's own person.
+- An example made of a run names none of the people of that run, a master neither.
+- The builder's Library knows steps and triggers by their other names: "http", "webhook" or "api" for "Call a web
+  address", "loop" for "For each", "if" for "Choose a path", "cron" for a schedule. A plugin's step or trigger adds
+  its own (`asked_by/0`).
 - A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with
   it where its step has failures of its own: an agent that is refused, late or stopped at its cap takes the one
   path. A path for one of them alone still goes first. Paths drawn before keep what they say.
+- A workflow made without naming a level starts at level 1 everywhere, by the hub's tools and the API too.
+- A master opens and answers a decision card by its link whatever site they picked; the card names its site.
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
   it for the step, the workflow, the project or the site, and the next run in its reach reads it. Before that

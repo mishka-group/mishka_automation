@@ -33,6 +33,10 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
   # The run of a workflow's step went on with what its checks said.
   defp went_on?(%{kind: kind, state: state}), do: kind == :step and state in [:done, :failed]
 
+  defp run_text(true, _round), do: gettext("Running…")
+  defp run_text(false, nil), do: gettext("Run the checks")
+  defp run_text(false, _round), do: gettext("Run the checks again")
+
   @doc "The tab."
   def tab(%{record: %{repository: nil}} = assigns), do: Parts.no_repository(assigns)
 
@@ -75,7 +79,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
                 phx-click="job_checks_again"
                 data-testid="job-checks-again"
               >
-                {if @running?, do: gettext("Running…"), else: gettext("Run the checks again")}
+                {run_text(@running?, @round)}
               </Components.action_button>
             </:actions>
             <p

@@ -37,6 +37,10 @@ defmodule MishkaAutomation.StepType.Log do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.Helpers
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "print, debug, trace, message"
+
   defmodule Settings do
     @moduledoc """
     The line a log step writes: its level (`info` when not set) and its text, where `{{path}}`

@@ -68,6 +68,17 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     assert %{key: "trigger.start", label: "Add another start"} = List.last(triggers)
   end
 
+  test "an entry carries the other names people know it by, for the search" do
+    entries = Library.steps(%{})
+    known = %{"http" => "webhook", "for_each" => "loop", "condition" => "if", "delay" => "sleep"}
+
+    for {type, word} <- known do
+      assert Enum.find(entries, &(&1[:type] == type)).words =~ word
+    end
+
+    assert Enum.find(entries, &(&1[:trigger] == "schedule")).words =~ "cron"
+  end
+
   test "a card names its retries only when the step sets them itself" do
     step = %{"type" => "delay", "settings" => %{"seconds" => 60}}
 

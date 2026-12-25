@@ -696,6 +696,18 @@ defmodule MishkaAutomation.Plugins do
   @spec key(module()) :: String.t()
   def key(module), do: values(module).key
 
+  @doc """
+  The words people ask for a module by that its label and summary do not say: its key, and its
+  `asked_by/0` when it has one (a step type, a trigger type).
+  """
+  @spec asked_by(module()) :: String.t()
+  def asked_by(module) do
+    case function_exported?(module, :asked_by, 0) do
+      true -> key(module) <> ", " <> module.asked_by()
+      false -> key(module)
+    end
+  end
+
   @doc "The module of `kind` with `key`, after the kind's plugins had their say."
   @spec fetch(kind(), String.t()) :: {:ok, module()} | :error
   def fetch(kind, key) when is_binary(key) do

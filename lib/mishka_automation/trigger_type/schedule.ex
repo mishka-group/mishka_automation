@@ -23,6 +23,9 @@ defmodule MishkaAutomation.TriggerType.Schedule do
   @weekdays ~w(0 1 2 3 4 5 6 7)
 
   @impl true
+  def asked_by, do: "cron, timer, interval, every day, every hour, at a time"
+
+  @impl true
   def gives,
     do: [
       %{

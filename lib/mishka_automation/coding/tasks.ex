@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Coding.Tasks do
   A machine takes a ready task of its projects, for its own agent or for any, and one that names a
   machine only when it is that one (`fits/2`). It takes none while it is
   paused, outside its hours (the site's time zone), or while it holds as many as it may. A task
-  with work from outside goes only to a machine that has a strict box, or to the one a person gave it to by
+  with work from outside goes only to a machine that has a strict sandbox, or to the one a person gave it to by
   name (`MishkaAutomation.Coding.Tasks.Vouch`)
   (`MishkaAutomation.Coding.Box`).
 

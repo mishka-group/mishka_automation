@@ -70,6 +70,10 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   require Ash.Query
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "LLM, judge, best of, A/B"
+
   @judge_turn 3
   @woken_turn @judge_turn + 2
   @call_ms 300_000

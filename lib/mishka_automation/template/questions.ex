@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Template.Questions do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.StepType.Page.Fields
@@ -438,11 +439,15 @@ defmodule MishkaAutomation.Template.Questions do
   @doc """
   The `:key_map` key of "Which connection does it call with?" for `context`, under "More
   options": `default`, the connection the template names (connected now or not), then the site's
-  other connections that may be sent (one read; none on All sites).
+  other connections that may be sent (one read; none on All sites). `kinds` narrows them to some
+  kinds, for a template whose steps take no other.
   """
-  @spec service_key(map(), String.t()) :: keyword()
-  def service_key(context, default) do
-    others = Enum.reject(site_connections(context), fn {name, _value} -> name == default end)
+  @spec service_key(map(), String.t(), [String.t()] | nil) :: keyword()
+  def service_key(context, default, kinds \\ nil) do
+    others =
+      context
+      |> site_connections(kinds)
+      |> Enum.reject(fn {name, _value} -> name == default end)
 
     [
       name: :connection,
@@ -453,14 +458,19 @@ defmodule MishkaAutomation.Template.Questions do
     ]
   end
 
-  defp site_connections(%{site_id: site_id, actor: actor}) when is_binary(site_id) do
+  defp site_connections(context, kinds \\ nil)
+
+  defp site_connections(context, [_kind | _more] = kinds),
+    do: Repositories.connections(context, kinds)
+
+  defp site_connections(%{site_id: site_id, actor: actor}, nil) when is_binary(site_id) do
     case MishkaAutomation.list_sendable_connections(tenant: site_id, actor: actor) do
       {:ok, rows} -> Enum.map(rows, &{to_string(&1.name), to_string(&1.name)})
       {:error, _error} -> []
     end
   end
 
-  defp site_connections(_context), do: []
+  defp site_connections(_context, _kinds), do: []
 
   @doc """
   `draft` with `connection` named on every step that signs in with one (its `connection` setting

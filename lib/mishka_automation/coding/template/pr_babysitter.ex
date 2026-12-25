@@ -136,7 +136,7 @@ defmodule MishkaAutomation.Coding.Template.PrBabysitter do
   def setup_keys(context) do
     [GitHub.repo_key() | Parts.budget_keys()] ++
       [
-        GitHub.connection_key(context),
+        GitHub.connection_key(context, ["github"]),
         [
           name: :hours,
           type: :number,

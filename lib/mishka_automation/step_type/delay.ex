@@ -36,6 +36,10 @@ defmodule MishkaAutomation.StepType.Delay do
 
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "sleep, pause, timer, later, hold"
+
   defmodule Settings do
     @moduledoc """
     How a delay step waits: for `seconds` (at least a second, at most 30 days), or, with `mode`
