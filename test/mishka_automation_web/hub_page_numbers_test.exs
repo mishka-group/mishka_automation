@@ -11,7 +11,9 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  alias MishkaAutomation.Hub.Numbers
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
+  alias MishkaAutomation.Hub.{Catalog, Numbers}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubServer}
   alias MishkaAutomation.Test.Hub
@@ -91,6 +93,19 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
              view,
              ~s([data-testid=hub-mcp-person][data-user="#{ctx.site_admin.id}"] [data-testid=hub-mcp-person-calls][data-calls="2"])
            )
+  end
+
+  test "a master's key counts its tools of all a master may see, whoever reads its page", ctx do
+    key = Hub.hub_key!(name: "of-a-master", group: "all", actor: ctx.master, tenant: ctx.site.id)
+    %{sees: sees, listed: nil} = Facts.tools_held(key)
+    all = length(Catalog.site_tools(ctx.site.id, ctx.master))
+    assert sees <= all and all > length(Catalog.site_tools(ctx.site.id, ctx.site_admin))
+
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      {:ok, view, _html} = open_hub(conn, :client, key)
+      tile = view |> element("[data-testid=hub-client-number-sees]") |> render() |> unmarked()
+      assert tile =~ "of #{all} on the hub"
+    end
   end
 
   test "a client says how many tools it sees on its next call", ctx do

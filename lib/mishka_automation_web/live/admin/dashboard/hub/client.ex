@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{Catalog, Numbers, RuleForm}
+  alias MishkaAutomation.Hub.{Auth, Catalog, Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.{HubClient, Topics}
   alias MishkaAutomation.Settings.StandIns
@@ -197,11 +197,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   defp last_call(_assigns), do: nil
 
+  # What it sees is counted of what its person may read of, so a master's key says the same to a
+  # site admin as to a master. The person is read once for both.
   defp numbers(client, viewer) do
-    hub = length(Catalog.site_tools(client.site_id, viewer))
-
-    with {:ok, numbers} <- Numbers.of(client.site_id, client_id: client.id),
-         do: {:ok, numbers |> Map.merge(Facts.tools_held(client)) |> Map.put(:hub_tools, hub)}
+    with {:ok, person} <- Auth.person(client),
+         {:ok, numbers} <- Numbers.of(client.site_id, client_id: client.id) do
+      hub = length(Catalog.site_tools(client.site_id, person || viewer))
+      held = Facts.tools_held(%{client | user: person})
+      {:ok, numbers |> Map.merge(held) |> Map.put(:hub_tools, hub)}
+    end
   end
 
   @impl true
@@ -533,7 +537,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
-        <ClientTabs.banner client={@client} />
+        <ClientTabs.banner client={@client} numbers={@numbers} />
         <ClientTabs.tiles record={@client} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part

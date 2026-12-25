@@ -477,6 +477,26 @@ defmodule MishkaAutomation.HubClientTest do
                |> update(:rotate, %{}, ctx.manager)
     end
 
+    test "another group and writes on the key of someone who holds more are theirs or a master's to give",
+         ctx do
+      wider = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      client = issue!(wider, ctx.site)
+
+      for given <- [%{group: "content"}, %{read_only: false}] do
+        given = Map.put(given, :why, "x")
+        assert {:error, %Ash.Error.Invalid{}} = update(client, :change_scope, given, ctx.manager)
+        assert {:ok, _changed} = update(client, :change_scope, given, ctx.master)
+      end
+
+      opened = Ash.get!(HubClient, client.id, authorize?: false, tenant: ctx.site.id)
+      held = %{group: opened.group, read_only: true, calls_a_minute: 1, why: "slower"}
+
+      assert {:ok, %{calls_a_minute: 1, read_only: true}} =
+               update(opened, :change_scope, held, ctx.manager)
+
+      assert {:ok, _revoked} = update(client, :revoke, %{why: "leaked"}, ctx.manager)
+    end
+
     test "a site's manager never touches another site's key; a master does", ctx do
       elsewhere = create_user_with_permissions!([@keys], site_id: ctx.other.id)
       client = issue!(elsewhere, ctx.other)

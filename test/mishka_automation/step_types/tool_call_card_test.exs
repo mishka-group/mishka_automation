@@ -351,6 +351,23 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
       assert read!(ctx, run).state == :succeeded
     end
+
+    test "a yes holds for the server's address of the card, and another one asks again", ctx do
+      run = run!(ctx, "outside:issues:close_issue", %{"args" => %{"issue_number" => 7}})
+      card = open_card(ctx, run)
+      [server] = Ash.read!(HubServer, opts(ctx))
+      moved = OutsideServer.start!(tools: server.tools)
+
+      server
+      |> Ash.Changeset.for_update(:edit, %{url: moved.url}, opts(ctx))
+      |> Ash.update!()
+
+      drain()
+      answer!(ctx, card, "approved")
+
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+      assert open_card(ctx, run).id != card.id
+    end
   end
 
   describe "what runs is what was shown" do
