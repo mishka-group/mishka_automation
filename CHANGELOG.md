@@ -60,6 +60,11 @@
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.
+- A coding agent can work on a repository of a GitHub connection: its commits go through the site's checks,
+  and "Open a pull request" waits for a person's yes. Five templates use it: "Issue to pull request", "Pull
+  request babysitter", "CVE watch", "De-duplicate first" and "Post-deploy check".
+- Work from outside waits for a machine with a strict sandbox. A person may give one such task to one machine
+  by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot

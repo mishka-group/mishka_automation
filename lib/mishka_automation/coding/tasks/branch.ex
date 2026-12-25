@@ -18,6 +18,16 @@ defmodule MishkaAutomation.Coding.Tasks.Branch do
   @words 5
   @most 60
 
+  @doc """
+  Whether `name` is a branch this site named.
+
+      iex> alias MishkaAutomation.Coding.Tasks.Branch
+      iex> {Branch.ours?("auto/341-feed-3f9a1c"), Branch.ours?("main")}
+      {true, false}
+  """
+  @spec ours?(String.t()) :: boolean()
+  def ours?(name), do: String.starts_with?(name, "auto/")
+
   @impl true
   def change(changeset, _opts, _context) do
     site_id = Changeset.get_attribute(changeset, :site_id) || changeset.to_tenant

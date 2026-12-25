@@ -183,7 +183,7 @@ defmodule MishkaAutomation.StepTypesTest do
                Enum.sort(
                  ~w(flow.log flow.answer condition script.lua delay health_check caught recover
                             approval question join fan_out for_each data.transform
-                            github.issue github.open_work)
+                            github.issue github.open_work github.pull_news)
                )
 
       for module <- Plugins.core(:step_types),

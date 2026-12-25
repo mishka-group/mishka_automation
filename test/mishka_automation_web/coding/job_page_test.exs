@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
   alias MishkaAutomation.Coding.{Job, Machines, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
-  alias MishkaAutomation.CodingTask
+  alias MishkaAutomation.{CodingMessage, CodingTask}
   alias MishkaAutomationWeb.Coding.JobHead
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -444,6 +444,21 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       assert view |> element(one("job-words")) |> render() =~ "/decisions"
     end
 
+    test "is shown with every answer it can have, in the list and in its drawer", ctx do
+      %{constraints: kept} = Ash.Resource.Info.attribute(CodingMessage, :answer)
+
+      cases = for answer <- [nil | kept[:one_of]], wants <- [:yes, :words], do: {answer, wants}
+
+      Enum.reduce(cases, ctx.request, fn {answer, wants}, request ->
+        kept = Ash.Seed.update!(request, %{answer: answer, wants: wants, note: "Euro, please."})
+        view = open(ctx.conn, ctx.task, "approvals")
+        press(view, "job-request")
+        assert has_element?(view, "#job-request-drawer", "Euro, please.")
+        assert has_element?(view, "#job-request-drawer", "This one call") == (wants == :yes)
+        kept
+      end)
+    end
+
     test "is shown to a reader, who may answer nothing", ctx do
       reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
       view = open(log_in(build_conn_for_host(), reader), ctx.task, "approvals")
@@ -452,6 +467,19 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       _pressed = render_click(view, "ask_approve", %{"id" => ctx.request.id})
       assert answer_of(ctx) == {nil, nil}
     end
+  end
+
+  test "a task is shown in every state it can have", ctx do
+    task = claimed!(ctx)
+    %{constraints: kept} = Ash.Resource.Info.attribute(CodingTask, :state)
+
+    cases = for state <- kept[:one_of], kind <- [:factory, :step], do: {state, kind}
+
+    Enum.reduce(cases, task, fn {state, kind}, task ->
+      kept = Ash.Seed.update!(task, %{state: state, kind: kind})
+      assert ctx.conn |> open(kept) |> has_element?(one("coding-stages"))
+      kept
+    end)
   end
 
   test "a task with no repository has the stages it goes through, and no others", ctx do
@@ -541,6 +569,23 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       assert says?(view, one("job-banner"), "No pull request was opened")
       assert says?(view, one("job-banner"), "Nobody pushed it in time.")
     end
+  end
+
+  test "work from outside says why it waits, and then who gave it to which machine", ctx do
+    task = task!(ctx, outside: true)
+    view = open(ctx.conn, task)
+    assert says?(view, one("job-banner"), "waits for a machine with a strict sandbox")
+    refute has_element?(view, one("job-vouched"))
+
+    view |> element(one("job-give")) |> render_click()
+
+    assert view |> element("#job-form-window") |> render() |> unmarked() =~
+             "your yes for this one task"
+
+    {:ok, _given} = CodingTask.change(task, :give, %{machine_id: ctx.desk.id}, ctx.master)
+    view = open(ctx.conn, task)
+    assert says?(view, one("job-vouched"), "A master gave it to Desk")
+    refute render(view) =~ to_string(ctx.master.email)
   end
 
   test "a source is a link only when it is a web address", ctx do

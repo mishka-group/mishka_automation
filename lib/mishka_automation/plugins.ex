@@ -178,7 +178,8 @@ defmodule MishkaAutomation.Plugins do
         StepType.ToolCall,
         GitHub.PullRequest,
         GitHub.OpenWork,
-        GitHub.Issue
+        GitHub.Issue,
+        GitHub.PullNews
       ]
     },
     group_modes: %{

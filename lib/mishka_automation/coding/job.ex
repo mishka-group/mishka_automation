@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Coding.Job do
   def loads do
     [
       :made_by_text,
+      :vouched_by_text,
+      :vouched_machine,
       :stopped_by_text,
       :files,
       :said_count,

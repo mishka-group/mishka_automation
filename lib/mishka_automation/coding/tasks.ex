@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Coding.Tasks do
   A machine takes a ready task of its projects, for its own agent or for any, and one that names a
   machine only when it is that one (`fits/2`). It takes none while it is
   paused, outside its hours (the site's time zone), or while it holds as many as it may. A task
-  with work from outside goes only to a machine that has a strict box
+  with work from outside goes only to a machine that has a strict box, or to the one a person gave it to by
+  name (`MishkaAutomation.Coding.Tasks.Vouch`)
   (`MishkaAutomation.Coding.Box`).
 
   `claim/2` locks the machine and then the task, so two machines that claim one task never both get
@@ -168,17 +169,18 @@ defmodule MishkaAutomation.Coding.Tasks do
     do: Ash.Query.filter(CodingTask, machine_id == ^machine.id and state in ^CodingTask.held())
 
   defp fitting(machine) do
-    strict? = strict?(machine)
-
     Ash.Query.filter(
       CodingTask,
       state == :ready and project_id in ^machine.project_ids and
         ((is_nil(machine_id) and ^machine.id not in given_back_by) or machine_id == ^machine.id) and
-        (is_nil(agent) or agent == ^machine.agent) and (not outside or ^strict?)
+        (is_nil(agent) or agent == ^machine.agent)
     )
+    |> Ash.Query.filter(not outside or ^strict?(machine) or vouched_machine_id == ^machine.id)
   end
 
-  defp strict?(%{boxes: boxes}) do
+  @doc "Whether `machine` has a box that holds work from outside."
+  @spec strict?(CodingMachine.t()) :: boolean()
+  def strict?(%{boxes: boxes}) do
     :coding_boxes
     |> Plugins.infos()
     |> Enum.any?(&(&1.key in boxes and &1.module.info().strict?))

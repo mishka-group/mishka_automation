@@ -66,7 +66,7 @@ defmodule MishkaAutomation.CodingTask do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Tasks.{Branch, ForMachine, LetGo, Log, Shape, Trim}
+  alias MishkaAutomation.Coding.Tasks.{Branch, ForMachine, LetGo, Log, Shape, Trim, Vouch}
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -116,6 +116,8 @@ defmodule MishkaAutomation.CodingTask do
       reference :connection, on_delete: :nilify
       reference :made_by, on_delete: :nilify
       reference :stopped_by, on_delete: :nilify
+      reference :vouched_machine, on_delete: :nilify
+      reference :vouched_by, on_delete: :nilify
       reference :run, on_delete: :nilify
     end
 
@@ -126,6 +128,8 @@ defmodule MishkaAutomation.CodingTask do
       index [:connection_id], where: "connection_id IS NOT NULL", all_tenants?: true
       index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
       index [:stopped_by_id], where: "stopped_by_id IS NOT NULL", all_tenants?: true
+      index [:vouched_machine_id], where: "vouched_machine_id IS NOT NULL", all_tenants?: true
+      index [:vouched_by_id], where: "vouched_by_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
 
       # the tasks that are over and whose step has not read it
@@ -267,8 +271,9 @@ defmodule MishkaAutomation.CodingTask do
       accept [:agent, :machine_id]
       validate {TenantContext, require_master: false}
       validate present([:agent, :machine_id], at_least: 1)
-      validate ForMachine
+      validate {ForMachine, vouches: true}
       change filter(expr(state == :ready))
+      change Vouch
       change set_attribute(:given_back_why, nil)
       change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :given}
@@ -752,6 +757,12 @@ defmodule MishkaAutomation.CodingTask do
       description "Whether it holds work of somebody nobody vouches for, such as a pull request from outside."
     end
 
+    attribute :vouched_at, :utc_datetime_usec do
+      public? true
+
+      description "When a person gave its work from outside to the vouched machine, which has no strict sandbox."
+    end
+
     attribute :state, :atom do
       allow_nil? false
       public? true
@@ -926,6 +937,15 @@ defmodule MishkaAutomation.CodingTask do
       domain MishkaCmsCore.Accounts
       public? true
     end
+
+    belongs_to :vouched_machine, MishkaAutomation.CodingMachine do
+      public? true
+    end
+
+    belongs_to :vouched_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
   end
 
   calculations do
@@ -935,6 +955,7 @@ defmodule MishkaAutomation.CodingTask do
 
     calculate :made_by_text, :string, {PersonText, relationship: :made_by}, public?: true
     calculate :stopped_by_text, :string, {PersonText, relationship: :stopped_by}, public?: true
+    calculate :vouched_by_text, :string, {PersonText, relationship: :vouched_by}, public?: true
   end
 
   aggregates do

@@ -12,7 +12,13 @@ defmodule MishkaAutomation.Hooks.CodingTemplates do
 
   alias MishkaAutomation.Coding.Template
 
-  @templates [Template.IssueToPr, Template.CveWatch, Template.PostDeploy, Template.Dedupe]
+  @templates [
+    Template.IssueToPr,
+    Template.PrBabysitter,
+    Template.CveWatch,
+    Template.PostDeploy,
+    Template.Dedupe
+  ]
 
   @impl true
   def call(data), do: {:reply, Map.update(data, :modules, @templates, &(&1 ++ @templates))}

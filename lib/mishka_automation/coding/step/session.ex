@@ -130,6 +130,11 @@ defmodule MishkaAutomation.Coding.Step.Session do
         doc:
           "The repository it works on, such as `owner/name`; none for a task that changes no code."
 
+      field :from, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        doc:
+          "The branch its work starts from, such as that of a pull request; the repository's first one without it."
+
       field :checks, list(String.t()),
         default: [],
         derives: "validate(list, max_len=20, each=[string, max_len=80])",
@@ -289,6 +294,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       fields: gettext("The fields of its answer"),
       connection: gettext("Connection"),
       repository: gettext("Repository"),
+      from: gettext("Starts from the branch"),
       checks: gettext("Checks it must pass"),
       js_folder: gettext("Folder of the JavaScript project"),
       js_most_kb: gettext("Most its JavaScript may weigh, in KB"),
@@ -433,6 +439,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       agent: settings.agent,
       rounds: settings.rounds,
       repository: settings.repository,
+      from: settings.from |> Helpers.written(data) |> String.trim(),
       connection: settings.connection,
       checks: checks(settings, context),
       check_options: options(settings)

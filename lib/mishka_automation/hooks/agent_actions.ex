@@ -952,7 +952,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @person [
     {HubClient, [:issue, :rotate, :revoke, :change_scope]},
     {CodingMachine, [:edit, :resume, :unpair, :undo_unpair]},
-    {CodingTask, [:add, :free, :stop, :take_over, :undo_stop, :again]},
+    {CodingTask, [:add, :give, :free, :stop, :take_over, :undo_stop, :again]},
     {CodingMessage, [:say]},
     {HubMcp, [:add, :edit, :resume, :remove]},
     {HubMcpPerson, [:add, :remove]},

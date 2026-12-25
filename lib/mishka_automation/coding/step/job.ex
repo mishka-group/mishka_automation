@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.{Coding, CodingMachine, CodingTask, Run, Spend, Workflow}
+  alias MishkaAutomation.{Coding, CodingMachine, CodingTask, Connection, Run, Spend, Workflow}
   alias MishkaAutomation.Coding.{Checks, Clean, Repositories, Tasks}
   alias MishkaAutomation.Coding.Checks.Found
   alias MishkaAutomation.Engine.{Lines, Origin}
@@ -107,9 +107,13 @@ defmodule MishkaAutomation.Coding.Step.Job do
        when key not in [nil, ""] do
     with {:ok, %{connection: connection}} <-
            MishkaAutomation.sign_connection(run_id, name, nil, authorize?: false),
-         {:ok, _host} <- Repositories.host_of(connection),
-         {:runner, %CodingMachine{}} <- {:runner, Checks.place(site_id)} do
-      {:ok, work |> Map.delete(:connection) |> Map.put(:connection_id, connection.id)}
+         {:ok, host} <- Repositories.host_of(connection),
+         {:runner, %CodingMachine{}} <- {:runner, Checks.place(site_id)},
+         {:ok, base} <- base(work[:from], host, connection, key) do
+      {:ok,
+       work
+       |> Map.drop([:connection, :from])
+       |> Map.merge(%{connection_id: connection.id, base: base})}
     else
       {:runner, nil} -> {:error, final(Checks.no_place())}
       {:error, %Ash.Error.Invalid{errors: [%{message: why} | _]}} -> {:error, final(why)}
@@ -118,7 +122,15 @@ defmodule MishkaAutomation.Coding.Step.Job do
   end
 
   defp placed(work, _context),
-    do: {:ok, Map.drop(work, [:repository, :connection, :checks, :check_options])}
+    do: {:ok, Map.drop(work, [:repository, :connection, :checks, :check_options, :from])}
+
+  # The last commit of the branch it starts from. Without one it is found when its agent asks for it.
+  defp base(none, _host, _connection, _repository) when none in [nil, ""], do: {:ok, nil}
+
+  defp base(branch, host, connection, repository) do
+    whole = Ash.get!(Connection, connection.id, tenant: connection.site_id, authorize?: false)
+    with {:ok, %{sha: sha}} <- host.commit(whole, repository, branch), do: {:ok, sha}
+  end
 
   defp from_outside?(context),
     do: not inside?(context[:started_by_kind], context.run_id, context.site_id)
@@ -149,7 +161,15 @@ defmodule MishkaAutomation.Coding.Step.Job do
   defp next_round(task, work, context) do
     given =
       work
-      |> Map.drop([:repository, :connection, :checks, :check_options, :machine_id, :budget])
+      |> Map.drop([
+        :repository,
+        :connection,
+        :from,
+        :checks,
+        :check_options,
+        :machine_id,
+        :budget
+      ])
       |> Map.merge(%{visit: context.visit, hint: hint(context[:sent_back])})
 
     task
@@ -288,11 +308,17 @@ defmodule MishkaAutomation.Coding.Step.Job do
   def told(ids, site_id) do
     CodingTask
     |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.select([:id, :state, :machine_id])
+    |> Ash.Query.select([:id, :state, :machine_id, :outside])
     |> Ash.Query.load(machine: [:name])
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Map.new(&{&1.id, %{text: who(&1), path: Routes.coding_job_path(&1.id)}})
   end
+
+  defp who(%{state: :ready, machine: nil, outside: true}),
+    do:
+      gettext(
+        "Its work comes from outside, so it waits for a machine with a strict sandbox, or for a person who gives it to one machine."
+      )
 
   defp who(%{state: :ready, machine: nil}), do: gettext("Any machine may take it.")
 
