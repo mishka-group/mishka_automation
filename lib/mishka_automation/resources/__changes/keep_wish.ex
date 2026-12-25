@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepWish do
 
   alias Ash.Changeset
   alias MishkaAutomation.{AssistantMessage, Drafter}
+  alias MishkaAutomationWeb.Builder.WorkflowKind
 
   @shortest 10
 
@@ -61,7 +62,9 @@ defmodule MishkaAutomation.Resources.Changes.KeepWish do
     do: Changeset.add_error(changeset, field: field, message: message)
 
   defp kept(_changeset, workflow, text, person_id) do
-    with {:ok, _message} <- AssistantMessage.said(workflow, person_id, %{text: text}),
+    subject = %{kind: WorkflowKind.key(), id: workflow.id, site_id: workflow.site_id}
+
+    with {:ok, _message} <- AssistantMessage.said(subject, person_id, %{text: text}),
          do: {:ok, workflow}
   end
 end

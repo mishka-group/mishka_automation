@@ -51,6 +51,18 @@ defmodule MishkaAutomation.Theme.Write do
     end)
   end
 
+  @doc """
+  Whether the held import `brought` could be written now, asked before a person is: `:ok`, or the
+  sentence `publish/3` would refuse with. It writes and locks nothing, and costs one comparison.
+  """
+  @spec publishable(struct(), map()) :: :ok | {:error, String.t()}
+  def publishable(brought, actor) do
+    with :ok <- in_state(brought, :held),
+         {:ok, plan} <- Compare.plan(brought.bundle, brought.site_id, actor, []),
+         :ok <- unmoved(brought, plan),
+         do: unblocked(plan)
+  end
+
   @doc "Takes the published import `brought` back as `actor`; `{:ok, brought}` undone, or the sentence why not."
   @spec undo(struct(), map(), map() | nil) :: {:ok, struct()} | {:error, String.t()}
   def undo(brought, actor, shared) do
@@ -99,16 +111,25 @@ defmodule MishkaAutomation.Theme.Write do
 
   defp rolled_back(done), do: done
 
-  defp in_state(%{state: state}, state), do: :ok
+  @doc "`:ok` for an import in the state `wanted`, else the sentence why it cannot be published (`:held`) or undone (`:published`)."
+  @spec in_state(struct(), :held | :published) :: :ok | {:error, String.t()}
+  def in_state(%{state: state}, state), do: :ok
 
-  defp in_state(%{state: :held}, _other),
+  def in_state(%{state: :held}, _published),
     do: {:error, gettext("This import is not published yet, so there is nothing to undo.")}
 
-  defp in_state(%{state: :published}, _other),
+  def in_state(%{state: :published}, _held),
     do: {:error, gettext("This import is published already.")}
 
-  defp in_state(%{state: :undone}, _other),
-    do: {:error, gettext("This import was undone. Import the theme again.")}
+  def in_state(%{state: :undone}, :published),
+    do: {:error, gettext("This import was undone already.")}
+
+  def in_state(%{state: :undone}, _held),
+    do:
+      {:error,
+       gettext(
+         "This import was undone, so it cannot be published again. Import the theme again: it is compared with the site as it is now."
+       )}
 
   defp gone, do: gettext("This site has no such import.")
 

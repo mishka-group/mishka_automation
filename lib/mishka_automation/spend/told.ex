@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Spend.Told do
   alias Ash.Error.Invalid
   alias MishkaAutomation.{Budget, Events, Spend}
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.Alert
+  alias MishkaAutomation.Spend.{Alert, State}
   alias MishkaInstaller.Event.Hook
 
   @events %{
@@ -112,19 +112,23 @@ defmodule MishkaAutomation.Spend.Told do
   def held(budgets) do
     for %{spent: spent, cap: cap, site_id: site_id} = budget <- untold(budgets),
         mark(:held, budget) do
-      share = spent |> Decimal.mult(100) |> Decimal.div_int(cap) |> Decimal.to_integer()
+      share = State.share(spent, cap)
       tell(:held, %{budget: budget, site_id: site_id, spent: spent, share: share})
     end
 
     :ok
   end
 
-  @doc "Those of `budgets`, `spent` loaded, that spent their cap and are not told of in their period."
+  @doc """
+  Those of `budgets`, `spent` loaded, that spent their cap and are not told of in their period. A cap
+  of 0 is what somebody chose, so nobody is told that it is reached.
+  """
   @spec untold([Budget.t()]) :: [Budget.t()]
   def untold(budgets),
     do: Enum.filter(budgets, &(spent?(&1) and &1.held_told_for != period(&1)))
 
-  defp spent?(%{spent: spent, cap: cap}), do: Decimal.compare(spent, cap) != :lt
+  defp spent?(%{spent: spent, cap: cap}),
+    do: Decimal.gt?(cap, 0) and Decimal.compare(spent, cap) != :lt
 
   @doc """
   Tells of the budgets `subject` counts against (a usage row, as `MishkaAutomation.Spend.applies/2`
