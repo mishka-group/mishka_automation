@@ -162,6 +162,21 @@ defmodule MishkaAutomation.Theme do
   def undo(site_id, actor, id, shared \\ nil),
     do: measured(:undo, site_id, fn -> done(site_id, actor, id, shared, &Write.undo/3) end)
 
+  @doc """
+  Whether `actor` could publish (`:publish`) or take back (`:undo`) the import `id` now: `:ok`, or the
+  sentence it would be refused with, for asking before a person is. An import whose rows changed on
+  the site since it was imported cannot be published (`Write.publishable/2`).
+  """
+  @spec doable(String.t(), map(), String.t(), :publish | :undo) :: :ok | {:error, String.t()}
+  def doable(site_id, actor, id, what) do
+    with {:ok, brought} <- fetch(site_id, actor, id) do
+      case what do
+        :publish -> Write.publishable(brought, actor)
+        :undo -> Write.in_state(brought, :published)
+      end
+    end
+  end
+
   @doc "The import `id` of the site, when `actor` may read it."
   @spec fetch(String.t(), map(), String.t()) :: {:ok, struct()} | {:error, String.t()}
   def fetch(site_id, actor, id) do
@@ -394,11 +409,9 @@ defmodule MishkaAutomation.Theme do
   defp held(_site_id, _actor, nil), do: {:ok, nil}
 
   defp held(site_id, actor, id) do
-    case fetch(site_id, actor, id) do
-      {:ok, %{state: :held} = brought} -> {:ok, brought}
-      {:ok, _published} -> {:error, gettext("This import is published already.")}
-      error -> error
-    end
+    with {:ok, brought} <- fetch(site_id, actor, id),
+         :ok <- Write.in_state(brought, :held),
+         do: {:ok, brought}
   end
 
   defp added(nil, bundle), do: {:ok, bundle}

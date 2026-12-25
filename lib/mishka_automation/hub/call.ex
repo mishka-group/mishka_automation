@@ -1178,8 +1178,13 @@ defmodule MishkaAutomation.Hub.Call do
   `:as_shown`, or `{:changed, told, shown, seen}` with what changed in words, the words and the
   drawer of what the call writes now, the record under its name of now, and the marks to hold it to. A call its tool or its checks
   refuse by now is `:as_shown`: a yes to it runs nothing, and its agent reads why.
+
+  A call that shows no record of its own, such as the publish of an imported theme, is put to its
+  action's prechecks again: one that would be refused by now is `{:refused, sentence}`, so a person
+  reads why before they approve it.
   """
-  @spec look_again(Caller.t(), HubCall.t()) :: :as_shown | {:changed, String.t(), map(), map()}
+  @spec look_again(Caller.t(), HubCall.t()) ::
+          :as_shown | {:changed, String.t(), map(), map()} | {:refused, String.t()}
   def look_again(%Caller{} = caller, %HubCall{pending: %{"seen" => %{} = seen} = pending} = call) do
     args = opened(pending)
 
@@ -1197,6 +1202,19 @@ defmodule MishkaAutomation.Hub.Call do
       {:changed, Seen.told(names, tool.resource), shown, seen(tool, args, built)}
     else
       _as_shown_or_refused -> :as_shown
+    end
+  end
+
+  def look_again(%Caller{} = caller, %HubCall{pending: %{} = pending} = call) do
+    args = opened(pending)
+
+    with {:ok, %Tool{server_id: nil} = tool, verdict} <-
+           Catalog.verdict_of(caller, call.group, call.tool),
+         {:ok, site_id, _verdict} <- sited(caller, tool, args, verdict),
+         {:refused, {:check, sentence}} <- own_prechecks(caller, tool, args, site_id) do
+      {:refused, sentence}
+    else
+      _as_asked -> :as_shown
     end
   end
 

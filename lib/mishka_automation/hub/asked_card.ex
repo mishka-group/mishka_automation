@@ -106,7 +106,8 @@ defmodule MishkaAutomation.Hub.AskedCard do
   @doc """
   Whether the record of the hub `card` is as the card shows it, for a yes: `:as_shown`, or
   `{:changed, sentence}`, what the person reads once the card was drawn again, here or by another's
-  yes. A call that names no record is as it was asked.
+  yes. A call that names no record is as it was asked, unless its action would refuse it by now: then
+  the sentence says why, and nothing is approved.
   """
   @spec look_again(struct()) :: :as_shown | {:changed, String.t()}
   def look_again(%{id: id, site_id: site_id} = card) do
@@ -128,6 +129,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
       {:changed, read_again()}
     else
       {:drawn, false} -> {:changed, read_again()}
+      {:refused, why} -> {:changed, not_any_more(why)}
       _as_shown_or_ended -> :as_shown
     end
   end
@@ -138,6 +140,13 @@ defmodule MishkaAutomation.Hub.AskedCard do
     do:
       gettext(
         "The record changed after this was asked, so nothing was approved. The card shows it as it is now: read it again, then answer."
+      )
+
+  defp not_any_more(why),
+    do:
+      gettext(
+        "Nothing was approved, because this cannot be done any more: {$why} Say no to close it.",
+        why: why
       )
 
   defp waiting_call(card) do
