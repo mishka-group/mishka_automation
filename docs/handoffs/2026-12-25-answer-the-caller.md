@@ -28,5 +28,6 @@ refuses it with a sentence on the form, or says a value (ADR 0080).
   picker offers the core's own `before_*` events only.
 - A page of a site is asked about at `cms_core:page:before_create`. The core's `:master_create` of a page carries no before
   hook, so a master's new page is not asked about.
-- On several servers one may learn of a tap before it made the tap's module. The installer then skips the event's plugins
-  on that server for that moment.
+- On several servers one may learn of a tap before it made the tap's module. mishka_installer 0.1.19 then runs no plugin of
+  the event there, and an event that refuses on failure refuses. The next release leaves the tap out of the chain on that
+  server until it has the module.
