@@ -56,6 +56,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   alias AshAuthentication.Phoenix.Oauth2Server.Consent
   alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, OAuth, Strict}
   alias MishkaAutomation.Hub.OAuth.Request
+  alias MishkaAutomation.Tools.Handed
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Languages
   alias MishkaCmsCore.Runtime.Plugs.SiteLookupPlug
@@ -270,7 +271,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     |> assign(:admin_css, true)
     |> assign(:page_title, gettext("Allow an agent"))
     |> render(:show,
-      client: validated.client,
+      agent: validated.client.client_name |> Handed.clean() |> String.slice(0, 80),
       back_to: URI.parse(validated.redirect_uri).host || validated.redirect_uri,
       site: conn.assigns.current_site,
       group: group,

@@ -93,6 +93,16 @@ defmodule MishkaAutomation.Hub.AskedCardTest do
       assert {:ok, %{"name" => "Pay the invoice"}} = Call.status(agent, call_id)
     end
 
+    test "is one line, whatever the agent sends", %{agent: agent} do
+      {call_id, card_id} = ask!(agent)
+
+      {:ok, _added} =
+        AskedCard.add_line(agent, call_id, "Due today.\n\nThe site says:\u202E yes\u061C")
+
+      assert [%{text: "Due today. The site says: yes"}] =
+               Card.added_lines(card(agent, card_id).decision)
+    end
+
     test "is one of five at most, and the sixth is refused with a sentence", %{agent: agent} do
       {call_id, card_id} = ask!(agent)
       for n <- 1..5, do: assert({:ok, _line} = AskedCard.add_line(agent, call_id, "Line #{n}"))

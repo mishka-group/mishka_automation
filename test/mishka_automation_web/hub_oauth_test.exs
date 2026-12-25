@@ -351,6 +351,17 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
            ]
   end
 
+  test "the consent page writes the agent's name on one line, at most 80 letters of it", ctx do
+    name = "Claude\u202E\u061C\nCode" <> String.duplicate("x", 150)
+    client = oauth_client!(ctx.site.id, %{client_name: name})
+    {params, _verifier} = authorize_params(client, ctx.site.id)
+
+    page =
+      build_conn_for_host() |> log_in(ctx.staff) |> consent_page(params) |> html_response(200)
+
+    assert unmarked(page) =~ "Allow Claude Code" <> String.duplicate("x", 69) <> " to act as you?"
+  end
+
   test "denying sends the agent back with access_denied and no code", ctx do
     {params, _verifier} = authorize_params(oauth_client!(ctx.site.id), ctx.site.id)
 
