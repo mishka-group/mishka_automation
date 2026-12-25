@@ -970,7 +970,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     ] ++
       if(share.acts == [],
         do: [],
-        else: [{gettext("May not be undone"), Enum.join(share.acts, ", ")}]
+        else: [{gettext("Cannot be taken back"), Enum.join(share.acts, ", ")}]
       )
   end
 
