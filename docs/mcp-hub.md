@@ -180,6 +180,38 @@ Or with no key: the client signs in by OAuth (`/.well-known/oauth-authorization-
 person approves it on the consent page. The MCP page's **Connect** tab shows the lines for each
 client.
 
+## An API as tools
+
+A service with an OpenAPI description (3.0, 3.1 or 3.2, as JSON or YAML) needs no MCP server. Press Add
+a server, pick "An API as tools" and give two addresses:
+
+- **Address**: the service's own, such as `https://api.example.com/v2`. Every call goes there, whatever
+  its file says.
+- **Address of the OpenAPI file**: where the description is, up to 8 MiB (2 MiB as YAML).
+
+The sign-in is one shared key in a header (for a bearer token leave the header `Authorization`), or none.
+The key goes to the service's address only.
+
+The hub reads the file after the save, on "Refresh its tools" and each hour. Each operation is then a tool
+named `outside:<prefix>:<operation>`:
+
+- its inputs are the operation's parameters and the fields of its body, in one flat list;
+- a GET is a change until a person confirms that it only reads, a DELETE is a permanent change, any other
+  is a change;
+- an answer is data: its text, and its JSON as structured data. A 4xx is an answer that says it failed. A
+  5xx counts as a failure of the service, which is turned off after a few in a row.
+
+With more than 50 operations none becomes a tool by itself. The server's Overview says what the file holds
+and why an operation cannot be a tool: it takes a file or a cookie, it is at another address, it asks for a
+sign-in the hub has none for, its service gave it up.
+
+To try it on one machine a developer allows the host in both places:
+
+```elixir
+config :mishka_automation, allow_private_hosts: true
+config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]
+```
+
 ## A local program behind a bridge
 
 Many MCP servers are programs that speak over their own input and output, on one machine. The hub

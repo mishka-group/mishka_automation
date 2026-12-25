@@ -217,7 +217,7 @@ defmodule MishkaAutomation.Branch do
       change filter(expr(state == :waiting))
       change set_attribute(:state, :ready)
       change Changes.PutResume
-      change Changes.EnqueueBranch
+      change {Changes.EnqueueBranch, successor: true}
     end
 
     update :release do

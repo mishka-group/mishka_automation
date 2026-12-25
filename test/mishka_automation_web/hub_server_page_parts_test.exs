@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.HubServerPagePartsTest do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server, tab: "sign_ins")
     render_async(view)
     view |> element("[data-testid=hub-sign-in-end]") |> render_click()
-    assert has_element?(view, "#admin-question", "cannot be undone")
+    assert has_element?(view, "#admin-question", "cannot be taken back")
     render_submit(view, "question_confirm", %{})
 
     assert Ash.read!(HubSignIn, tenant: ctx.site.id, authorize?: false) == []

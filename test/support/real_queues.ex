@@ -97,16 +97,27 @@ defmodule MishkaAutomation.Test.RealQueues do
   end
 
   @doc """
-  Hears `pattern` (with a `when`, like `assert_receive/2`) while the engine works: each thing it reads
-  or writes starts the wait again, so a slow machine is not taken for an engine that stands still.
-  Oban's own looking for jobs is no work.
+  Hears `pattern` (with a `when`, like `assert_receive/2`) while the engine works: each query of its
+  jobs starts the wait again, so a slow machine is not taken for an engine that stands still. What
+  Oban, a page or another part of the server asks the database is no work of the engine. A job that
+  computes sends no query and still works; the engine stands still when none of its processes came
+  further between two waits, and is named then, with its live runs and its jobs that are not done.
+  Answers the message it heard.
   """
   defmacro assert_hears(pattern) do
-    heard = [{:->, [], [[pattern], true]}]
+    message = Macro.unique_var(:message, __MODULE__)
+
+    named =
+      case pattern do
+        {:when, meta, [shape, guard]} -> {:when, meta, [{:=, [], [shape, message]}, guard]}
+        shape -> {:=, [], [shape, message]}
+      end
+
+    heard = [{:->, [], [[named], {:ok, message}]}]
 
     quote do
       MishkaAutomation.Test.RealQueues.hears(
-        fn -> receive(do: unquote(heard), after: (0 -> false)) end,
+        fn -> receive(do: unquote(heard), after: (0 -> nil)) end,
         unquote(Macro.to_string(pattern))
       )
     end
@@ -116,30 +127,136 @@ defmodule MishkaAutomation.Test.RealQueues do
   def hears(heard?, wanted) do
     test = self()
     event = Repo.config()[:telemetry_prefix] ++ [:query]
-    :ok = :telemetry.attach({__MODULE__, test}, event, &__MODULE__.queried/4, test)
+    :ok = :telemetry.attach({__MODULE__, test}, event, &__MODULE__.queried/4, {test, tops()})
 
     try do
-      heard(heard?, wanted)
+      heard(heard?, wanted, %{})
     after
       :telemetry.detach({__MODULE__, test})
     end
   end
 
   @doc false
-  def queried(_event, _took, %{source: "oban" <> _table}, _test), do: :ok
-  def queried(_event, _took, _query, test), do: send(test, :engine_works)
+  def queried(_event, _took, _query, {test, tops}),
+    do: if(at_work?(Process.get(), tops), do: send(test, :engine_works))
 
-  defp heard(heard?, wanted) do
-    if heard?.() do
-      :ok
-    else
-      receive do
-        :engine_works -> heard(heard?, wanted)
-      after
-        ExUnit.configuration()[:assert_receive_timeout] ->
-          heard?.() or flunk("the engine stands still, and never said #{wanted}")
-      end
+  defp heard(heard?, wanted, before) do
+    case heard?.() do
+      {:ok, message} ->
+        message
+
+      nil ->
+        receive do
+          :engine_works -> heard(heard?, wanted, before)
+        after
+          ExUnit.configuration()[:assert_receive_timeout] ->
+            now = at_work()
+
+            if further?(now, before),
+              do: heard(heard?, wanted, now),
+              else: stands_still(heard?.(), wanted)
+        end
     end
+  end
+
+  defp stands_still({:ok, message}, _wanted), do: message
+
+  defp stands_still(nil, wanted),
+    do: flunk("the engine stands still, and never said #{wanted}\n" <> standing())
+
+  # To be asked how far it came costs an idle process a few reductions too.
+  @idle 10_000
+
+  defp further?(now, before),
+    do: Enum.any?(now, fn {pid, count} -> count - Map.get(before, pid, 0) > @idle end)
+
+  # How far each process of the engine's jobs has come.
+  defp at_work do
+    tops = tops()
+
+    for pid <- Process.list(),
+        {:dictionary, dictionary} <- [Process.info(pid, :dictionary)],
+        at_work?(dictionary, tops),
+        {:reductions, count} <- [Process.info(pid, :reductions)],
+        into: %{},
+        do: {pid, count}
+  end
+
+  # What an engine that stands still left: the runs that have not ended and the jobs not done.
+  defp standing do
+    runs =
+      Repo.query!(
+        "SELECT id::text, state, current_step_id FROM mishka_automation_runs " <>
+          "WHERE state NOT IN ('succeeded', 'failed', 'cancelled', 'skipped')"
+      )
+
+    jobs =
+      Repo.query!(
+        "SELECT id, state, worker, attempt, scheduled_at, errors[array_upper(errors, 1)] ->> 'error' " <>
+          "FROM oban_jobs WHERE queue LIKE 'automation%' AND state NOT IN ('completed', 'cancelled')"
+      )
+
+    Enum.map_join([{"run", runs}, {"job", jobs}], "\n", fn {kind, %{rows: rows}} ->
+      Enum.map_join(rows, "\n", &"#{kind} #{inspect(&1, printable_limit: 2_000)}")
+    end)
+  end
+
+  @doc """
+  Stops the engine at one moment: the process that sends the engine's `nth` query from now on, or the
+  first one `nth` says yes to (handed the query's telemetry), works no more after it, until
+  `kill_server!/0`, and the test hears `{:stands, query}`. Only the engine's jobs and what runs
+  under them are counted.
+  """
+  @spec stand_after!(pos_integer() | (map() -> boolean())) :: :ok
+  def stand_after!(nth) do
+    name = {__MODULE__, :moment}
+    :telemetry.detach(name)
+    event = Repo.config()[:telemetry_prefix] ++ [:query]
+    moment = {self(), :atomics.new(1, []), nth, tops()}
+    :ok = :telemetry.attach(name, event, &__MODULE__.moment/4, moment)
+    on_exit(fn -> :telemetry.detach(name) end)
+  end
+
+  @doc false
+  def moment(_event, _took, query, {test, count, nth, tops}) do
+    if at_work?(Process.get(), tops) and moment?(nth, query, count) do
+      send(test, {:stands, query.query})
+      Process.sleep(:infinity)
+    end
+  end
+
+  defp moment?(nth, _query, count) when is_integer(nth), do: :atomics.add_get(count, 1, 1) == nth
+  defp moment?(says, query, count), do: says.(query) and :atomics.add_get(count, 1, 1) == 1
+
+  # Oban's own servers stand beside the jobs, under the same supervisors.
+  defp at_work?(dictionary, tops),
+    do:
+      dictionary |> Keyword.get(:"$ancestors", []) |> Enum.any?(&(&1 in tops)) and
+        not server_of_oban?(Keyword.get(dictionary, :"$initial_call"))
+
+  defp server_of_oban?({module, :init, _arity}),
+    do: module |> Atom.to_string() |> String.starts_with?("Elixir.Oban.")
+
+  defp server_of_oban?(_job), do: false
+
+  defp registered(pid) do
+    case Process.info(pid, :registered_name) do
+      {:registered_name, name} -> name
+      _none -> pid
+    end
+  end
+
+  # What a server runs of the engine: Oban, the engine's Jido instance and the step tasks.
+  defp tops do
+    instances =
+      for {_id, pid, _type, _modules} <- DynamicSupervisor.which_children(@instances),
+          is_pid(pid),
+          do: pid
+
+    Enum.flat_map(
+      [Oban.whereis(Oban), Process.whereis(@steps) | instances],
+      &Enum.uniq([&1, registered(&1)])
+    )
   end
 
   @doc """
@@ -159,34 +276,23 @@ defmodule MishkaAutomation.Test.RealQueues do
     :sys.resume(@instances)
   end
 
-  # Oban, the engine's Jido instance and the step tasks, each with every process started under it.
+  # Every process under them, and themselves but the steps' supervisor, which starts no child again.
   defp tree do
-    instances =
-      for {_id, pid, _type, _modules} <- DynamicSupervisor.which_children(@instances),
-          is_pid(pid),
-          do: pid
-
-    tops = [Oban.whereis(Oban) | instances]
+    tops = tops()
     steps = Process.whereis(@steps)
 
     for pid <- Process.list(),
         pid not in [steps, self()],
-        pid in tops or Enum.any?([steps | tops], &(&1 in ancestors(pid))),
+        pid in tops or Enum.any?(tops, &(&1 in ancestors(pid))),
         do: pid
   end
 
   defp ancestors(pid) do
     case Process.info(pid, :dictionary) do
-      {:dictionary, dictionary} ->
-        dictionary |> Keyword.get(:"$ancestors", []) |> Enum.map(&pid/1)
-
-      nil ->
-        []
+      {:dictionary, dictionary} -> Keyword.get(dictionary, :"$ancestors", [])
+      nil -> []
     end
   end
-
-  defp pid(name) when is_atom(name), do: Process.whereis(name)
-  defp pid(pid), do: pid
 
   @doc """
   Brings the server back: Oban's own Lifeline gives the jobs the lost server held back to their
@@ -199,8 +305,8 @@ defmodule MishkaAutomation.Test.RealQueues do
     ref = :telemetry_test.attach_event_handlers(self(), [event])
     start_oban!(queues: [], lifeline: [interval: 10, rescue_after: 1])
 
-    assert_receive {^event, ^ref, _took, %{rescued_jobs: rescued, discarded_jobs: discarded}}
-                   when rescued != [] or discarded != []
+    # The first look may begin in the millisecond a job was taken; the second finds every one.
+    for _look <- 1..2, do: assert_receive({^event, ^ref, _took, %{plugin: Oban.Lifeline}})
 
     :telemetry.detach(ref)
     :ok = stop_supervised(Oban)

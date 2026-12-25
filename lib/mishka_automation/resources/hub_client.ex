@@ -46,6 +46,9 @@ defmodule MishkaAutomation.HubClient do
     * A key acts as its maker, unless the maker holds manage and names another person of the same
       site (`user_id`) who holds no permission the maker lacks
       (`MishkaAutomation.Resources.Validations.HubActsAs`).
+    * The new key of a rotate comes back in clear, so the manage area rotates only a key it could
+      have made: of a person who holds no permission the actor lacks, never a master's
+      (`MishkaAutomation.Resources.Validations.HubActsAs`); a master rotates any.
     * A key may change something (`read_only: false`) only when a master or staff of its site
       (anything under `admin:dashboard`) makes or rescopes it; it stays capped by its person's own
       permissions, on every call. Read only is the default
@@ -314,6 +317,7 @@ defmodule MishkaAutomation.HubClient do
       validate {TenantContext, require_master: false}
       validate attribute_equals(:kind, :key)
       validate attribute_equals(:revoked_at, nil), message: "A revoked key cannot be rotated."
+      validate HubActsAs, before_action?: true
       change HubKey
     end
 

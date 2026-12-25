@@ -192,6 +192,25 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
       end
     end
 
+    test "a rotate the reader may not do says why, and shows no key", ctx do
+      wider = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+
+      key =
+        HubClient
+        |> Ash.Changeset.for_create(:issue, %{name: "wider", group: "read"},
+          actor: wider,
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+
+      view = open_tab(ctx.site_admin_conn, key, "key")
+
+      assert view |> render_hook("hub_do_rotate", %{}) |> unmarked() =~
+               "A key may act only as you"
+
+      refute has_element?(view, "[data-testid=hub-new-key]")
+    end
+
     test "a revoked key has neither button, and the band says when and why", ctx do
       ctx.key
       |> Ash.Changeset.for_update(:revoke, %{why: "The laptop was lost"},

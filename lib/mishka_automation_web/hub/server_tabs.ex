@@ -41,7 +41,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   `hub-server-error`, `hub-server-checks`, `hub-server-check` (with `data-outcome`),
   `hub-server-checks-empty`, `hub-server-check-now`, `hub-server-refresh-now`, `hub-server-key`,
   `hub-server-key-rotate`, `hub-server-sign-ins`, `hub-server-calls`, `hub-server-safety`,
-  `hub-server-kept-safe`, `hub-server-limits`, `hub-server-limits-change`; the tools' own in
+  `hub-server-description` (an API's file, with `hub-server-description-elsewhere` and
+  `hub-server-description-asks`), `hub-server-kept-safe`, `hub-server-limits`, `hub-server-limits-change`; the tools' own in
   `MishkaAutomationWeb.Hub.ServerTools`.
   """
 
@@ -50,6 +51,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Servers
+  alias MishkaAutomation.Hub.Servers.OpenApi
+  alias MishkaAutomation.Hub.Servers.OpenApi.Description
   alias MishkaAutomation.{HubServer, HubSignIn, People}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, Sections, ServerCells, ServerTools}
@@ -168,11 +171,97 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
           <Components.facts rows={@facts} mono={[gettext("Address"), gettext("Tool names")]} />
         </Components.block>
         <.hours numbers={@context[:numbers]} sub={bars_text(@record)} />
+        <.description :if={@record.spec} server={@record} facts={@record.spec_facts} />
         <.checks server={@record} check?={"check" in @heads} />
       </div>
     </div>
     """
   end
+
+  attr(:server, :map, required: true)
+  attr(:facts, :map, required: true, doc: "the server's `spec_facts`, nil until it was read")
+
+  # What the last read found in an API's description, in the service's own words.
+  defp description(assigns) do
+    assigns = assign(assigns, :rows, description_rows(assigns.server, assigns.facts || %{}))
+
+    ~H"""
+    <Components.block
+      title={gettext("Its OpenAPI file")}
+      sub={gettext("The hub reads the tools from it. The words are the service's own.")}
+      span={7}
+      testid="hub-server-description"
+    >
+      <Components.facts rows={@rows} mono={[gettext("File")]} />
+      <div :if={@facts} class="flex flex-col gap-2.5 px-5 pb-4 pt-1">
+        <Components.drawer_note
+          :if={@facts["names"] not in [nil, []]}
+          tone={:info}
+          testid="hub-server-description-elsewhere"
+        >
+          {gettext("The file names another address: {$names}. Calls go only to {$address}.",
+            names: Enum.join(@facts["names"], ", "),
+            address: Idna.display(@server.url)
+          )}
+        </Components.drawer_note>
+        <Components.drawer_note
+          :if={asks_other_key?(@server, @facts["asks"])}
+          tone={:warn}
+          testid="hub-server-description-asks"
+        >
+          {gettext(
+            "The file asks for a key in the header {$header}, and calls do not send one there.",
+            header: @facts["asks"]
+          )}
+        </Components.drawer_note>
+        <Components.drawer_list
+          :if={@facts["reasons"] not in [nil, []]}
+          items={
+            for %{"name" => name, "why" => why} <- @facts["reasons"],
+                do: %{title: name, note: Description.reason(why), tone: :warn}
+          }
+        />
+      </div>
+    </Components.block>
+    """
+  end
+
+  defp description_rows(server, facts) do
+    [
+      {gettext("File"), Idna.display(server.spec)},
+      {gettext("Describes"), described(facts)},
+      {gettext("Operations"), operations_text(facts)}
+    ]
+  end
+
+  defp described(facts) do
+    case Enum.reject([facts["title"], facts["version"]], &is_nil/1) do
+      [] -> "—"
+      words -> Enum.join(words, " ")
+    end
+  end
+
+  defp operations_text(%{"listed" => listed, "left" => 0}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 operation}}\n* {{{$count} operations}}",
+        count: listed
+      )
+
+  defp operations_text(%{"listed" => listed, "left" => left}),
+    do:
+      gettext("{$count :number} operations, {$left :number} of them cannot be a tool",
+        count: listed,
+        left: left
+      )
+
+  defp operations_text(_unread), do: "—"
+
+  defp asks_other_key?(_server, nil), do: false
+  defp asks_other_key?(%{auth: "none"}, _header), do: true
+
+  defp asks_other_key?(%{key_header: own}, header),
+    do: String.downcase(own || "authorization") != String.downcase(header)
 
   attr(:numbers, :any, required: true, doc: "the `AsyncResult` of `Numbers.of/3`, or nil")
   attr(:sub, :string, required: true)
@@ -483,13 +572,18 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       {gettext("Signed in"), signed_in(server, context[:sign_ins] || 0)},
       {gettext("Tool names"), "outside:" <> server.prefix <> ":…"},
       {gettext("Tool group"), Facts.group_label(server.group)},
-      {gettext("Protocol"), server.protocol_version || "—"},
+      {gettext("Protocol"), protocol(server)},
       {gettext("Tools read"), day(server.tools_read_at)},
       {gettext("Last checked"), day(server.checked_at)},
       {gettext("Added by"), added_by(server, context[:actor])},
       {gettext("Added"), day(server.inserted_at)}
     ]
   end
+
+  defp protocol(%{spec_facts: %{"openapi" => version}}),
+    do: gettext("OpenAPI {$version} over HTTPS", version: version)
+
+  defp protocol(server), do: server.protocol_version || "—"
 
   defp signed_in(%{auth: "key"}, _count), do: gettext("every caller, with one shared key")
 
@@ -549,7 +643,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       off?={@record.health == :paused}
       empty={
         (@gone? && gettext("The server was removed, so the hub lists none of its tools.")) ||
-          gettext("No tool read yet. Refresh its tools to read them now.")
+          no_tool(@record)
       }
     >
       <:actions>
@@ -566,6 +660,22 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     </.live_component>
     """
   end
+
+  defp no_tool(%{spec_facts: %{"listed" => listed, "left" => left}}) do
+    case listed - left > OpenApi.without_picking() do
+      true ->
+        gettext(
+          "Its file has {$count :number} operations. Up to {$most :number} become tools by themselves, so none of these did.",
+          count: listed,
+          most: OpenApi.without_picking()
+        )
+
+      false ->
+        gettext("No operation of its file can be a tool. Overview says why.")
+    end
+  end
+
+  defp no_tool(_server), do: gettext("No tool read yet. Refresh its tools to read them now.")
 
   @doc "The Sign-ins tab."
   def sign_ins(assigns) do
@@ -756,7 +866,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-server-safety">
-      <.kept_safe signs_in={Servers.per_person?(@record.auth)} />
+      <.kept_safe signs_in={Servers.per_person?(@record.auth)} api={@record.spec != nil} />
       <Components.block
         title={gettext("Its limits")}
         sub={gettext("The same for every caller.")}
@@ -787,9 +897,11 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   @doc """
   "How it is kept safe": what the hub does in each case, for an outside server (`signs_in` says
-  each person signs in there) or, with `inside`, for a part of the site.
+  each person signs in there, `api` that it is one with an OpenAPI file) or, with `inside`, for a
+  part of the site.
   """
   attr(:signs_in, :boolean, default: false)
+  attr(:api, :boolean, default: false)
   attr(:inside, :boolean, default: false)
   attr(:span, :integer, default: 7)
 
@@ -826,12 +938,15 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       {gettext("A tool the site turned off"), gettext("Leaves the hub at once"), :warn}
     ]
 
-  defp safe_rows(%{signs_in: signs_in}) do
+  defp safe_rows(%{signs_in: signs_in, api: api}) do
     [
       {gettext("A tool that is not on the list"), gettext("Cannot be called"), :bad},
       signs_in &&
         {gettext("A person without a sign-in"), gettext("Sees none of its tools"), :bad},
       {gettext("An address inside your network"), gettext("Is never called"), :bad},
+      api && {gettext("Another address its file names"), gettext("Is never called"), :bad},
+      api &&
+        {gettext("A call sent on to another address"), gettext("Is not followed"), :bad},
       {gettext("A caller over its rate limit"), gettext("Refused, told when to retry"), :warn},
       {gettext("A long answer"), gettext("Is shortened for the model"), :mute},
       {gettext("It stops answering"), gettext("Marked slow, then off by itself"), :warn},

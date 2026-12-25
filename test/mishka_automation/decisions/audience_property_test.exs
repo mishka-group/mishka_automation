@@ -3,8 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
-  # The worlds put role tables in the node's settings cache.
-  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.Case, async: true
   use ExUnitProperties
 
   require Ash.Expr

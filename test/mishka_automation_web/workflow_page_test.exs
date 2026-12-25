@@ -1440,6 +1440,57 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                "Monthly digest"
     end
 
+    test "a workflow of a site's admin with no role in its project saves for whoever opens it",
+         ctx do
+      owner =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      workflow = ctx |> live!() |> Ash.Seed.update!(%{owner_id: owner.id})
+      picking = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(picking, ctx.site.id)
+
+      for {person, days} <- [{picking, 30}, {ctx.admin, 365}, {owner, 90}] do
+        view = build_conn_for_host() |> log_in(person) |> settings(workflow)
+        save_settings(view, %{"keep_days" => to_string(days)})
+        assert unmarked(render(view)) =~ "The settings of &quot;Weekly digest&quot; are saved."
+        saved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
+        assert {saved.keep_days, saved.owner_id} == {days, owner.id}
+      end
+    end
+
+    test "the owner may be given to who holds all of Automation, and by a master to anyone of the site",
+         ctx do
+      workflow = live!(ctx)
+      holds_all = create_user_with_permissions!(["admin:*"], site_id: ctx.site.id)
+      outsider = create_user_with_permissions!([], site_id: ctx.site.id)
+      elsewhere = create_user_with_permissions!(["admin:*"], site_id: create_site!().id)
+
+      picking =
+        ["*"]
+        |> create_user_with_permissions!()
+        |> MishkaCmsCore.Accounts.AdminSite.acting(ctx.site.id)
+
+      given = fn owner, actor ->
+        workflow
+        |> Ash.Changeset.for_update(:update_settings, %{owner_id: owner.id},
+          actor: actor,
+          tenant: ctx.site.id
+        )
+        |> Ash.update()
+      end
+
+      assert {:ok, %{owner_id: id}} = given.(holds_all, ctx.admin)
+      assert id == holds_all.id
+
+      for {owner, actor} <- [{outsider, ctx.admin}, {elsewhere, ctx.admin}, {elsewhere, picking}] do
+        assert {:error, refused} = given.(owner, actor)
+        assert Exception.message(refused) =~ "The owner must hold a role in the project."
+      end
+
+      assert {:ok, %{owner_id: id}} = given.(outsider, picking)
+      assert id == outsider.id
+    end
+
     test "a workflow told in a chat keeps that choice shown, so its other settings still save",
          ctx do
       workflow = ctx |> live!() |> Ash.Seed.update!(%{tell_owner: :chat})

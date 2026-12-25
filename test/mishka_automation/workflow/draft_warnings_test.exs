@@ -43,11 +43,11 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
     }
   end
 
-  test "a retried in-order group holding a step that cannot be undone is warned about, not refused" do
+  test "a retried in-order group holding a step that cannot be taken back is warned about, not refused" do
     draft = draft(%{"retry" => %{"times" => 1}})
     assert {:ok, _definition} = Draft.definition(draft)
     assert [%{group: "main", step: "pay", message: message}] = Draft.warnings(draft)
-    assert message =~ "cannot be undone"
+    assert message =~ "cannot be taken back"
     assert [%{"warning" => true, "group" => "main"}] = DraftChange.problems(draft)
   end
 

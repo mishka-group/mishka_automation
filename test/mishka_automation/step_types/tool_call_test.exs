@@ -565,6 +565,28 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
                Ash.read!(MishkaAutomation.HubCall, authorize?: false, tenant: ctx.site.id)
     end
 
+    test "an operation of an API is called with a value of the run", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
+      api = MishkaAutomation.Test.OutsideApi.start!()
+
+      MishkaAutomation.HubServer
+      |> Ash.Changeset.for_create(:add, MishkaAutomation.Test.OutsideApi.attrs(api), opts(ctx))
+      |> Ash.create!()
+
+      drain()
+      tool = "outside:shop:createorder"
+      policy!(ctx, tool, :alone)
+      run = run!(ctx, tool, %{"sku" => "{{input.name}}"})
+
+      assert run.state == :succeeded
+
+      assert %{"answer" => %{"data" => %{"ok" => true}}} =
+               run.data["steps"]["use"]["output"]["result"]
+
+      assert_received {:outside_api, %{method: "POST", path: "/v2/orders", body: body}}
+      assert JSON.decode!(body) == %{"sku" => "From a run"}
+    end
+
     test "its card ends when the server is removed, whoever asks, and its run stops with why",
          ctx do
       tool = "outside:issues:close_issue"

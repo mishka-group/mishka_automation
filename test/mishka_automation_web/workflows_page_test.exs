@@ -2422,7 +2422,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       delete_button(view, waits) |> render_click()
       assert render(view) =~ "Its 2 runs are deleted with it"
-      assert render(view) =~ "This cannot be undone."
+      assert render(view) =~ "This cannot be taken back."
       confirm_delete(view, "Ran twice")
 
       assert {:error, _gone} = MishkaAutomation.get_workflow(waits.id, opts(ctx))
