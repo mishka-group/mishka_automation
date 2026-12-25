@@ -609,21 +609,11 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
   defp picked_event(state), do: FormState.value(state, :event, "")
 
-  # A setting of the builder Inspector's Setup as typed, else as kept.
-  defp setup_value(%{defaults: defaults} = state, name) do
-    typed =
-      case state do
-        %{form: %Phoenix.HTML.Form{} = form} -> Phoenix.HTML.Form.input_value(form, :settings)
-        _none -> nil
-      end
+  # A setting of the builder Inspector's Setup, nil for an empty one.
+  defp setup_value(state, name), do: state |> FormState.settings() |> Map.get(name) |> filled()
 
-    case {MishkaAutomation.Shapes.to_data(typed),
-          MishkaAutomation.Shapes.to_data(defaults[:settings])} do
-      {%{^name => value}, _kept} when value not in [nil, ""] -> value
-      {_typed, %{^name => value}} -> value
-      _none -> nil
-    end
-  end
+  defp filled(""), do: nil
+  defp filled(value), do: value
 
   @doc """
   What the form starts from: a new trigger with the site's defaults, or `trigger`'s own values.

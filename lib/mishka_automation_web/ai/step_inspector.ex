@@ -217,23 +217,24 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         defaults={@kept.setup}
         mark={@kept.mark}
       />
-      <.live_component
-        :if={is_map(@offers)}
-        module={MishkaGervaz.Form.Web.Live}
-        id={form_id("step-setup", assigns)}
-        resource={PromptSetup}
-        current_user={@current_user}
-        submit={:external}
-        defaults={
-          Map.merge(@kept.setup, %{
-            offers: @offers,
-            versions: versions(@session.resource_id, @step.id, @current_user),
-            notes: notes(@values),
-            rail: "#" <> @rail,
-            inspector: "#" <> @id
-          })
-        }
-      />
+      <Parts.form_ground :if={is_map(@offers)}>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={form_id("step-setup", assigns)}
+          resource={PromptSetup}
+          current_user={@current_user}
+          submit={:external}
+          defaults={
+            Map.merge(@kept.setup, %{
+              offers: @offers,
+              versions: versions(@session.resource_id, @step.id, @current_user),
+              notes: notes(@values),
+              rail: "#" <> @rail,
+              inspector: "#" <> @id
+            })
+          }
+        />
+      </Parts.form_ground>
       <p
         :if={line = leads(@step, @session.document)}
         class="m-0 mt-2.5 text-[11.5px] font-medium text-(--pb-text-hint)"
@@ -295,15 +296,16 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         defaults={@kept.setup}
         mark={@kept.mark}
       />
-      <.live_component
-        :if={@agent?}
-        module={MishkaGervaz.Form.Web.Live}
-        id={form_id("step-tools", assigns)}
-        resource={ToolsSetup}
-        current_user={@current_user}
-        submit={:external}
-        defaults={defaults(assigns, ToolsSetup)}
-      />
+      <Parts.form_ground :if={@agent?}>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={form_id("step-tools", assigns)}
+          resource={ToolsSetup}
+          current_user={@current_user}
+          submit={:external}
+          defaults={defaults(assigns, ToolsSetup)}
+        />
+      </Parts.form_ground>
       <.more to={Routes.library_path()} id="ai-all-tools">
         {gettext("All tools and their defaults")}
       </.more>
@@ -321,14 +323,16 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
     ~H"""
     <div data-testid="ai-step-skills" class="flex flex-col gap-2">
       <Parts.base form={form_id("step-skills", assigns)} defaults={@kept.setup} mark={@kept.mark} />
-      <.live_component
-        module={MishkaGervaz.Form.Web.Live}
-        id={form_id("step-skills", assigns)}
-        resource={SkillsSetup}
-        current_user={@current_user}
-        submit={:external}
-        defaults={defaults(assigns, SkillsSetup)}
-      />
+      <Parts.form_ground>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={form_id("step-skills", assigns)}
+          resource={SkillsSetup}
+          current_user={@current_user}
+          submit={:external}
+          defaults={defaults(assigns, SkillsSetup)}
+        />
+      </Parts.form_ground>
       <StepRail.knowledge :if={@lines} lines={@lines} />
       <span
         :if={@notes? and @memories == :reading}
@@ -354,14 +358,16 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       </p>
       <div :if={is_list(@memories)} data-testid="ai-step-notes">
         <Parts.base form={form_id("step-notes", assigns)} defaults={@kept.setup} mark={@kept.mark} />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={form_id("step-notes", assigns)}
-          resource={NotesSetup}
-          current_user={@current_user}
-          submit={:external}
-          defaults={assigns |> defaults(NotesSetup) |> Map.put(:memories, @memories)}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={form_id("step-notes", assigns)}
+            resource={NotesSetup}
+            current_user={@current_user}
+            submit={:external}
+            defaults={assigns |> defaults(NotesSetup) |> Map.put(:memories, @memories)}
+          />
+        </Parts.form_ground>
       </div>
       <.more to={Routes.library_path() <> "#skills"} id="ai-all-skills">
         {gettext("All skills")}

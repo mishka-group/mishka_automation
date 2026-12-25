@@ -8,8 +8,10 @@ defmodule MishkaAutomation.Workflow.RunsOn do
   say so itself. The step's own choice comes first, then the nearest group's on its way up; with none a model
   of the site does it.
 
-  A group's `runs_on` is `"server"`, the site's server runner ("Server agent"), or the id of one machine
-  (`MishkaAutomation.Coding.Machines.Named` says which may be named). It counts for:
+  A group's `runs_on` is `"server"`, the site's server runner ("Server agent"), the id of one machine
+  (`MishkaAutomation.Coding.Machines.Named` says which may be named), or `"api"`, a model of the site as with no
+  choice at all ("The server"), for a group inside one that says something else: its steps take nothing from the
+  groups around it. The first two count for:
 
     * a step whose settings have `work` (`MishkaAutomation.AI.StepType.OwnAgentFields`), while that is empty;
     * a Coding agent step that names neither an agent nor a machine, for one machine. "Server agent" does not count
@@ -25,10 +27,11 @@ defmodule MishkaAutomation.Workflow.RunsOn do
 
   @filled "runs_on_from_group"
   @server "server"
+  @model "api"
   # `MishkaAutomation.Coding.Step.Session`
   @session "agent.session"
 
-  @typedoc "What a group says: the server runner, or the id of a machine."
+  @typedoc "What a group says: the server runner, a model of the site, or the id of a machine."
   @type choice :: String.t()
 
   @doc "The name in a definition's `metadata` of the ids of the steps `put/1` filled."
@@ -38,6 +41,10 @@ defmodule MishkaAutomation.Workflow.RunsOn do
   @doc "The value of `runs_on` that means the site's server runner."
   @spec server() :: String.t()
   def server, do: @server
+
+  @doc "The value of `runs_on` that means a model of the site, whatever the groups around say."
+  @spec model() :: String.t()
+  def model, do: @model
 
   @doc "`draft` with each step that says nothing set to what its group says; unchanged when no group says anything."
   @spec put(map()) :: map()
@@ -72,15 +79,22 @@ defmodule MishkaAutomation.Workflow.RunsOn do
   @spec of(map(), String.t() | nil) :: {choice(), String.t()} | nil
   def of(draft, key), do: draft |> by_key() |> up(key, [])
 
-  @doc "The choices the groups of `draft` make themselves."
-  @spec choices(map()) :: [choice()]
-  def choices(draft) do
+  @doc "The ids of the machines the groups of `draft` name."
+  @spec machines(map()) :: [String.t()]
+  def machines(draft), do: Enum.reject(choices(draft), &(&1 in [@server, @model]))
+
+  defp choices(draft) do
     for group <- List.wrap(draft["groups"]),
         is_map(group),
         "" <> choice <- [group["runs_on"]],
         choice != "",
         do: choice
   end
+
+  @doc "The name of the group in what `of/2` answered, when that group names a machine; nil else."
+  @spec machine_of({choice(), String.t()} | nil) :: String.t() | nil
+  def machine_of({who, group}) when who not in [@server, @model], do: group
+  def machine_of(_none), do: nil
 
   @doc "The step a definition holds as its draft had it, `filled` the ids `put/1` filled."
   @spec out(map(), [String.t()]) :: map()
@@ -124,6 +138,7 @@ defmodule MishkaAutomation.Workflow.RunsOn do
     end
   end
 
+  defp said(@model, _type, _settings), do: nil
   defp said(@server, @session, _settings), do: nil
 
   defp said(machine, @session, settings) do

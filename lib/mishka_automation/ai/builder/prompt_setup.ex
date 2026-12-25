@@ -720,7 +720,9 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   def of_group(%{defaults: defaults}), do: defaults[:group_runs_on]
 
   defp by_group(nil), do: "api"
-  defp by_group({who, _group}), do: if(who == RunsOn.server(), do: who, else: "mine")
+
+  defp by_group({who, _group}),
+    do: if(who in [RunsOn.server(), RunsOn.model()], do: who, else: "mine")
 
   @doc "Whether a coding agent does the step on any machine that may take it, as the form stands."
   @spec any_machine?(map()) :: boolean()

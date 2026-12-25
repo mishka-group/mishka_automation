@@ -167,9 +167,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       field :runs_on, String.t(),
         derives:
-          "sanitize(trim, downcase) validate(optional=[string, max_len=36, regex=^(server|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$])",
+          "sanitize(trim, downcase) validate(optional=[string, max_len=36, regex=^(api|server|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$])",
         doc:
-          "Who does the work of its steps that do not say so themselves: `server`, the site's server runner, or the id of a machine; empty, what each step says (`MishkaAutomation.Workflow.RunsOn`)."
+          "Who does the work of its steps that do not say so themselves: `server`, the site's server runner, the id of a machine, or `api`, a model of the site whatever the group around says; empty, what the group around or each step says (`MishkaAutomation.Workflow.RunsOn`)."
 
       sub_field :rules, struct(), authorized_fields: true do
         field :items, String.t(),
