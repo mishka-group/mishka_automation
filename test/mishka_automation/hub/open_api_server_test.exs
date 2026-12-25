@@ -184,6 +184,46 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       assert %{tools: [_one, _two], spec_facts: %{"listed" => 2}} = act!(again, :refresh, ctx)
     end
 
+    test "a service that names its text is asked for a changed one only", ctx do
+      text = JSON.encode!(OutsideApi.description())
+
+      OutsideApi.set!(ctx.api, :described, fn request ->
+        case request.headers["if-none-match"] do
+          "\"one\"" -> {304, ""}
+          _none_or_another -> {200, [{"etag", "\"one\""}], text}
+        end
+      end)
+
+      server = added!(ctx)
+      assert [%{headers: headers}] = heard()
+      refute is_map_key(headers, "if-none-match")
+
+      again = act!(server, :refresh, ctx)
+      assert [%{headers: %{"if-none-match" => "\"one\""}}] = heard()
+      assert %{last_error: nil, tools: tools, spec_facts: facts} = again
+      assert {tools, facts} == {server.tools, server.spec_facts}
+
+      # Other picks make other tools of the same text, so it is read once more.
+      act!(again, :pick, ctx, %{drop: ["removeOrder"]})
+      Engine.drain()
+      assert [%{headers: headers}] = heard()
+      refute is_map_key(headers, "if-none-match")
+      assert length(row(server).tools) == 3
+    end
+
+    test "a name of the text that is no header is not sent back", ctx do
+      server = added!(ctx)
+
+      for {tag, number} <-
+            Enum.with_index(["one", "\"a b\"", "\"" <> String.duplicate("a", 300) <> "\""], 1) do
+        text = JSON.encode!(OutsideApi.description(OutsideApi.many(number)))
+        OutsideApi.set!(ctx.api, :described, fn _request -> {200, [{"etag", tag}], text} end)
+        act!(server, :refresh, ctx)
+        act!(row(server), :refresh, ctx)
+        refute Enum.any?(heard(), &is_map_key(&1.headers, "if-none-match"))
+      end
+    end
+
     test "one that is none, moved or too long is a sentence, and the tools stay", ctx do
       server = added!(ctx)
 

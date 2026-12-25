@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
       shared-key server), `calls` (40) and `safety` (50, its limits and the breaker), each given
       the server as `record` and `%{actor:, site_id:, record:, numbers:}`;
     * `:header_action`: `sign_in` (5, a server where each person signs in), `check` (10),
-      `refresh` (20), `edit` (30), `rotate_key` (35, a shared-key server), `pause` (40) or
+      `refresh` (20), `pick` (25, "Pick its tools", an API), `edit` (30), `rotate_key` (35, a shared-key server), `pause` (40) or
       `resume` (40) and `remove` (50, with a reason), all but the first two for the hub's manage
       area, each shown only when it can run.
 
@@ -470,6 +470,15 @@ defmodule MishkaAutomation.Hooks.HubPage do
         handle: {Actions, :refresh_server}
       },
       %{
+        key: "pick",
+        label: gettext_noop("Pick its tools"),
+        order: 25,
+        icon: "sliders",
+        permissions: @manage,
+        shown?: {__MODULE__, :picks?},
+        handle: {Actions, :pick_tools}
+      },
+      %{
         key: "edit",
         label: gettext_noop("Edit"),
         order: 30,
@@ -536,6 +545,11 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @spec running?(map()) :: boolean()
   def running?(%{record: %{removed_at: nil, health: health}}), do: health != :paused
   def running?(_context), do: false
+
+  @doc "Whether a person can pick the page's server's tools: a running API whose description was read."
+  @spec picks?(map()) :: boolean()
+  def picks?(%{record: %{kind: "openapi", spec_facts: %{}}} = context), do: running?(context)
+  def picks?(_context), do: false
 
   @doc "Whether the page's server is paused and not removed: it can be resumed."
   @spec paused?(map()) :: boolean()

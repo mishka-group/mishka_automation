@@ -74,6 +74,7 @@ defmodule MishkaAutomation.HubServer do
     HubServerAddress,
     HubServerHealth,
     HubServerKey,
+    HubServerPick,
     HubServerRemove,
     ServerToolsChanged
   }
@@ -174,7 +175,9 @@ defmodule MishkaAutomation.HubServer do
     end
 
     sub_field :spec_facts, struct() do
+      field :setup, String.t(), enforce: true, derives: "validate(string, max_len=64)"
       field :hash, String.t(), enforce: true, derives: "validate(string, max_len=64)"
+      field :etag, String.t(), derives: "validate(optional=[string, max_len=200])"
       field :title, String.t(), derives: "validate(optional=[string, max_len=200])"
       field :version, String.t(), derives: "validate(optional=[string, max_len=60])"
       field :openapi, String.t(), enforce: true, derives: "validate(string, max_len=20)"
@@ -288,6 +291,35 @@ defmodule MishkaAutomation.HubServer do
       accept @limits
       validate {TenantContext, require_master: false}
       validate attribute_equals(:removed_at, nil), message: "A removed server cannot be changed."
+    end
+
+    update :pick do
+      description "Picks which operations of an API's description are tools, at most 200: `add` and `drop` by name. The hub reads its tools again."
+      require_atomic? false
+      accept []
+
+      argument :add, {:array, :string},
+        default: [],
+        constraints: [max_length: 2000, items: [max_length: 128]],
+        description: "The names that become tools, from the operations its description lists."
+
+      argument :drop, {:array, :string},
+        default: [],
+        constraints: [max_length: 2000, items: [max_length: 128]],
+        description: "The names that are no tool any more."
+
+      validate {TenantContext, require_master: false}
+
+      validate attribute_equals(:kind, "openapi"),
+        message: "Only the operations of an API are picked."
+
+      validate attribute_equals(:removed_at, nil), message: "A removed server cannot be changed."
+
+      validate attribute_does_not_equal(:health, :paused),
+        message: "It is paused. Turn it on first."
+
+      change HubServerPick
+      change HubServerHealth
     end
 
     update :rotate_key do
@@ -415,6 +447,7 @@ defmodule MishkaAutomation.HubServer do
              :edit,
              :master_edit,
              :limits,
+             :pick,
              :rotate_key,
              :pause,
              :resume,
@@ -444,7 +477,7 @@ defmodule MishkaAutomation.HubServer do
   end
 
   changes do
-    change ServerToolsChanged, on: [:create, :update], where: [changing(:tools)]
+    change ServerToolsChanged, on: [:create, :update]
   end
 
   multitenancy do
@@ -677,6 +710,10 @@ defmodule MishkaAutomation.HubServer do
   @doc "`server` with its sealed key and OAuth client taken out."
   @spec sealed_out(t) :: t when t: struct()
   def sealed_out(%__MODULE__{} = server), do: %{server | sealed_key: nil, oauth_client: nil}
+
+  @doc "Who reads a server also reads its operations (`MishkaAutomation.HubOperationRow`): one list for both."
+  @spec readers() :: [String.t()]
+  def readers, do: @area
 
   @doc "How many health checks a server keeps."
   @spec kept_checks() :: pos_integer()

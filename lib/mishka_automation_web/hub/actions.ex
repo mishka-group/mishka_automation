@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   takes a person off with Undo, `person_back/3` puts them back, as the reader.
 
   One outside server (#66): `sign_in/2` sends the person to sign in there, `check_server/2` and
-  `refresh_server/2` ask the server now, `edit_server/2` opens the server's form, `ask_pause/2`
+  `refresh_server/2` ask the server now, `pick_tools/2` opens the window over an API's operations, `edit_server/2` opens the server's form, `ask_pause/2`
   asks before it pauses (the page's `hub_do_pause`), `resume_server/2` resumes it, and
   `ask_remove/2` asks why before it removes it (the page's `hub_do_remove`).
   """
@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, HubServer, HubSignIn}
-  alias MishkaAutomationWeb.Hub.McpWindow
+  alias MishkaAutomationWeb.Hub.{McpWindow, PickWindow}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -692,6 +692,15 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> assign(:limiting?, true)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open("hub-server-limits-window")
+  end
+
+  @doc "The window that picks which operations of the page's API are tools (`MishkaAutomationWeb.Hub.PickWindow`)."
+  @spec pick_tools(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def pick_tools(socket, _params) do
+    socket
+    |> assign(:picking?, true)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(PickWindow.id())
   end
 
   @doc "The window that changes the page's server."

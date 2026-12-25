@@ -6,6 +6,8 @@
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
+  tick them and make them tools, up to 200.
 - A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
   lesson or skill" under "When evals run".
 - "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays

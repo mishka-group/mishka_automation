@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   ## Test ids
 
   `automation-hub-server-page`, `hub-server-head-<key>`, `hub-server-not-here`,
-  `hub-server-health`, `hub-server-window`, `hub-server-save`, `hub-server-limits-window`,
+  `hub-server-health`, `hub-server-window`, `hub-server-save`, `hub-server-limits-window`, `hub-operations-window`,
   `hub-server-limits-save`; the tabs' own in
   `MishkaAutomationWeb.Hub.ServerTabs`.
   """
@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
-  alias MishkaAutomationWeb.Hub.{Actions, Calls, ServerCells, ServerTabs}
+  alias MishkaAutomationWeb.Hub.{Actions, Calls, PickWindow, ServerCells, ServerTabs}
 
   alias MishkaAutomationWeb.Library.ToolChanges
   alias MishkaCmsCore.Runtime.Idna
@@ -85,7 +85,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     new_socket =
       socket
       |> assign(page_title: gettext("Outside server"), id: id, params: %{})
-      |> assign(editing?: false, rotating_key?: false, limiting?: false, form_round: 0)
+      |> assign(editing?: false, rotating_key?: false, limiting?: false)
+      |> assign(picking?: false, form_round: 0)
       |> assign(numbers: AsyncResult.loading(), confirming: nil, call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -397,6 +398,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
      )}
   end
 
+  def handle_info({:operations_picked, {:ok, way, count}}, socket),
+    do: {:noreply, socket |> load() |> Toast.push(:ok, PickWindow.said(way, count))}
+
+  def handle_info({:operations_picked, {:error, sentence}}, socket),
+    do: {:noreply, Toast.push(socket, :error, sentence)}
+
   def handle_info({:form_cancelled, ServerLimitsForm}, socket) do
     new_socket =
       socket
@@ -542,6 +549,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       <.server_window :if={@editing?} round={@form_round} user={@current_user} server={@server} />
       <.key_window :if={@rotating_key?} round={@form_round} user={@current_user} server={@server} />
       <.limits_window :if={@limiting?} round={@form_round} user={@current_user} server={@server} />
+      <PickWindow.window :if={@picking?} round={@form_round} user={@current_user} server={@server} />
       <Calls.drawer call={@call} />
 
       <Ask.window question={@question} />
