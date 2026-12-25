@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Errors
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
@@ -1216,6 +1217,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
             {gettext("When one fails: {$fail}.", fail: @checks.fail)}
           </p>
+          <.link
+            :if={Features.on?(:checks)}
+            navigate={Routes.findings_path(@workflow.id)}
+            class="mt-1.5 inline-block text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
+            data-testid="step-drawer-findings"
+          >
+            {gettext("Open Checks and learning")}
+          </.link>
         </section>
         <section data-testid="step-drawer-numbers">
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">

@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.{Scope, Topics}
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
@@ -2452,7 +2453,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Evidence")}</span>
               <.link
                 :if={@workflow_id}
-                navigate={Routes.workflow_path(@workflow_id, "checks")}
+                navigate={
+                  if Features.on?(:checks),
+                    do: Routes.findings_path(@workflow_id),
+                    else: Routes.workflow_path(@workflow_id, "checks")
+                }
                 class="whitespace-nowrap text-[11px] font-extrabold text-[#4f4bcc] no-underline"
                 data-testid="chosen-checks"
               >
