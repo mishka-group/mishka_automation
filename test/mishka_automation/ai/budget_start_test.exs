@@ -101,6 +101,19 @@ defmodule MishkaAutomation.AI.BudgetStartTest do
     end
   end
 
+  test "a person's budget of 0 lets them start only what costs nothing, and tells nobody", ctx do
+    ref = watch_telemetry([Told.event(:held)])
+    budget!(ctx.site, scope: :person, scope_id: ctx.admin.id, cap: 0)
+
+    assert message(start(ctx, ctx.workflow)) =~
+             "Held: this person's budget of the month is 0, so nothing that costs may run."
+
+    log = workflow!(ctx, "flow.log", %{"message" => "No model here."})
+    assert {:ok, _run} = start(ctx, log)
+    :ok = quiet_tasks()
+    refute_received {[:mishka_cms, :automation_budget, :held], ^ref, _, _}
+  end
+
   test "a schedule of a held workflow starts nothing, and its signal says why", ctx do
     workflow =
       workflow!(ctx, "ai.generate", %{"prompt" => "Hello."}, %{
