@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Memory.RunModeTest do
   # The sites list is one global setting.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Memory, Version}
   alias MishkaAutomation.Memory.Plan
   alias MishkaCmsCore.Settings
@@ -120,18 +121,40 @@ defmodule MishkaAutomation.Memory.RunModeTest do
     assert unmarked(Exception.message(off)) =~ "Memory runs are off for this site"
   end
 
-  test "the builder's draft carries the mode, and a save moves it onto the workflow", ctx do
+  test "a first draft may name the mode; one saved later leaves the workflow's and is kept without it",
+       ctx do
     {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
-    workflow = workflow!(ctx)
+    named = &put_in(draft([@said]), ["limits"], %{"run_mode" => &1})
+    workflow = ctx |> workflow!() |> then(&settings(ctx, &1, %{run_mode: :memory})) |> elem(1)
 
-    draft = put_in(draft([@said]), ["limits"], %{"run_mode" => "memory"})
-
-    saved = MishkaAutomation.save_draft!(workflow, draft, opts(ctx))
-
+    saved = MishkaAutomation.save_draft!(workflow, named.("durable"), opts(ctx))
     assert saved.run_mode == :memory
     refute Map.has_key?(saved.draft["limits"], "run_mode")
 
-    assert MishkaAutomationWeb.Builder.Document.with_run_limit(saved)["limits"]["run_mode"] ==
-             "memory"
+    {:ok, durable} = settings(ctx, saved, %{run_mode: :durable})
+    assert MishkaAutomation.save_draft!(durable, named.("memory"), opts(ctx)).run_mode == :durable
+
+    made =
+      create_workflow!(
+        %{name: "Made", project_id: durable.project_id, draft: named.("memory")},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    assert made.run_mode == :memory
+    refute Map.has_key?(made.draft["limits"], "run_mode")
+  end
+
+  test "the builder offers a publish once the mode is another than the live version's", ctx do
+    {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
+    {:ok, live} = MishkaAutomation.publish_workflow(workflow!(ctx), opts(ctx))
+    changed? = fn -> Publishing.read(%{id: live.id, actor: ctx.admin}).changed? end
+    refute changed?.()
+
+    {:ok, memory} = settings(ctx, live, %{run_mode: :memory})
+    assert changed?.()
+
+    {:ok, _live} = MishkaAutomation.publish_workflow(memory, opts(ctx))
+    refute changed?.()
   end
 end

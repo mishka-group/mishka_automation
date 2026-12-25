@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Builder.StepSetup do
       fields do
         field :settings, :key_map do
           live_errors true
-          options fn state -> Typed.setup_keys(state.defaults) end
+          options &Typed.asked_keys/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What it does") end

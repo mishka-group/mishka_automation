@@ -7,15 +7,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The workflow builder's document (`MishkaCmsCore.Builder.Kind.Document`): how the builder reads,
   checks and writes one workflow's draft (`MishkaAutomation.Workflow.Draft`).
 
-  The draft's stamp is `{draft_revision, memory_mark}`: the workflow's `draft_revision` and the
-  mark of the memory limits (`limits.memory`) the session's document holds. `load/1` answers it as
+  The draft's stamp is `{draft_revision, {memory_mark, run_limit_mark}}`: the workflow's
+  `draft_revision` and the marks of the memory limits (`limits.memory`) and of the run limit
+  (`limits.max_run_seconds`) the session's document holds. `load/1` answers it as
   `stamp`, `save/2` writes from the one in `ctx.stamp` and answers the next. A session holding an
   older draft than the record's is refused with "Someone saved a newer draft; reload to see it.",
   and its edits stay unsaved in the builder. "How it runs" writes the memory limits without moving
   the revision (#163); the mark tells the save what the session left them as
   (`MishkaAutomation.Resources.Changes.SaveDraft`): untouched, the workflow keeps the ones it
   holds; changed in the Code view, the person's are saved, unless the workflow's changed since the
-  session read them, which is refused the same way. A restore moves the stamp; a rename, a level change or a publish leaves
+  session read them, which is refused the same way. The run limit is the workflow's too, on its
+  Settings tab and beside the trigger here: a new one saved there comes into the open session as one
+  undo step (`overlay/3`), and a save writes it only when the session changed it. How the workflow runs
+  (`run_mode`) is never in the document: the Audit reads it from the workflow. A restore moves the stamp; a rename, a level change or a publish leaves
   it, so none of them makes a save stale, and a save writes the workflow's own `meta` (its name
   and what it does), so it never puts back the name a rename replaced.
 
@@ -229,7 +233,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       crumbs: [{gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
       saved_at: workflow.updated_at,
-      stamp: stamp(workflow.draft_revision, workflow.draft),
+      stamp: stamp(workflow.draft_revision, workflow.draft, workflow.max_run_seconds),
       meta: %{
         workflow_id: workflow.id,
         site_id: workflow.site_id,
@@ -294,9 +298,21 @@ defmodule MishkaAutomationWeb.Builder.Document do
       containers: Enum.map(groups, &container(&1, keys, leads(triggers))),
       nodes: triggers ++ Enum.map(steps, &step_node/1),
       edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
-      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs knowledge limits metadata))}
+      meta: %{
+        "draft" =>
+          plain_draft
+          |> Map.take(~w(meta inputs knowledge limits metadata))
+          |> without_run_mode()
+      }
     }
   end
+
+  # How it runs is the workflow's own, never its draft's: a version's definition carries it, and so
+  # may a draft written by hand or by an agent.
+  defp without_run_mode(%{"limits" => %{} = limits} = draft),
+    do: Map.put(draft, "limits", Map.delete(limits, "run_mode"))
+
+  defp without_run_mode(draft), do: draft
 
   # One node per start (`MishkaAutomation.Workflow.Draft.starts/1`), in its start group, the main
   # one with the workflow's run limit. A start whose group is not among `groups` gets one.
@@ -471,17 +487,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The draft of `workflow` with its own run limit in `limits.max_run_seconds`, where the trigger's
-  part reads it, and its run mode in `limits.run_mode`, where the Audit reads it: both are kept
-  on the workflow (`MishkaAutomation.Workflow`'s `max_run_seconds` and `run_mode`), and the draft
-  the builder saves carries them back.
+  part reads it: it is kept on the workflow (`MishkaAutomation.Workflow`'s `max_run_seconds`), and
+  the draft the builder saves carries it back.
   """
   @spec with_run_limit(map()) :: map()
-  def with_run_limit(%{draft: draft, max_run_seconds: seconds} = workflow) do
+  def with_run_limit(%{draft: draft, max_run_seconds: seconds}) do
     limits =
       (draft |> Value.string_keys() |> Map.get("limits") || %{})
       |> Value.string_keys()
       |> Map.put("max_run_seconds", seconds)
-      |> Map.put("run_mode", Atom.to_string(Map.get(workflow, :run_mode) || :durable))
 
     Map.put(Value.string_keys(draft), "limits", limits)
   end
@@ -1374,7 +1388,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       {:ok,
        %{
          saved_at: saved.updated_at,
-         stamp: stamp(saved.draft_revision, draft),
+         stamp: stamp(saved.draft_revision, draft, draft["limits"]["max_run_seconds"]),
          problems: Audit.pinned(saved.draft_problems, document)
        }}
     else
@@ -1385,15 +1399,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp held_meta(draft, %{draft: %{"meta" => %{} = meta}}), do: Map.put(draft, "meta", meta)
   defp held_meta(draft, _workflow), do: draft
 
-  defp descended(params, {revision, mark}) when is_integer(revision),
-    do: Map.merge(params, %{stamp: revision, memory_mark: mark})
+  defp descended(params, {revision, {memory, run_limit}}) when is_integer(revision),
+    do: Map.merge(params, %{stamp: revision, memory_mark: memory, run_limit_mark: run_limit})
 
   defp descended(params, stamp) when is_integer(stamp), do: Map.put(params, :stamp, stamp)
   defp descended(params, _no_stamp), do: params
 
-  # The draft stamp: the workflow's `draft_revision` and the mark of the memory limits the
-  # session's document holds (`MishkaAutomation.Resources.Changes.SaveDraft.memory_mark/1`).
-  defp stamp(revision, draft), do: {revision, SaveDraft.memory_mark(draft)}
+  # The draft stamp: the workflow's `draft_revision` and the marks of what the session's document
+  # holds of its settings (`MishkaAutomation.Resources.Changes.SaveDraft`).
+  defp stamp(revision, draft, run_limit),
+    do: {revision, {SaveDraft.memory_mark(draft), SaveDraft.run_limit_mark(run_limit)}}
 
   defp refusal(%Ash.Error.Invalid{errors: errors} = error) do
     case Enum.any?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
@@ -2694,12 +2709,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
         %{id: id} = ctx
       ) do
     weigh(revision, ctx)
+    take_run_limit(workflow, change, ctx)
     _forwarded = Live.overlay(message, overlay, ctx)
 
-    overlay
-    |> settings_of(workflow)
-    |> staged(workflow, change)
-    |> followed(overlay)
+    next = overlay |> settings_of(workflow) |> staged(workflow, change)
+
+    case switched?(workflow, change) do
+      true -> {:ok, next, :audit}
+      false -> followed(next, overlay)
+    end
   end
 
   def overlay({:automation_newer_draft, revision}, overlay, _ctx),
@@ -2729,6 +2747,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  # Whether its Settings tab changed what a publish of the same draft would make: how it runs, or
+  # what happens when a step fails.
+  defp switched?(workflow, %{changeset: %{data: %Workflow{} = was}}) do
+    held = &Map.take(&1, [:run_mode, :step_retries])
+    held.(workflow) != held.(was)
+  end
+
+  defp switched?(_workflow, _change), do: false
+
   # Where the workflow stood when the page last read its stage: before the first message, what that
   # message's change began from.
   defp stood(%{stands: _stands} = overlay, _change), do: overlay
@@ -2755,9 +2782,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # takes the first draft it hears change as the live one.
   defp drafted(%{stands: {nil, _archived?}} = overlay, _workflow, _change), do: overlay
 
-  defp drafted(%{staged_revision: read} = overlay, %{draft_revision: read}, _change), do: overlay
+  defp drafted(%{staged_revision: read} = overlay, %{draft_revision: read} = workflow, change) do
+    case switched?(workflow, change) do
+      true -> compared(overlay, workflow, change)
+      false -> overlay
+    end
+  end
 
-  defp drafted(overlay, workflow, change) do
+  defp drafted(overlay, workflow, change), do: compared(overlay, workflow, change)
+
+  defp compared(overlay, workflow, change) do
     live_mark = overlay[:live_mark] || began(change)
     live? = Publishing.mark(workflow) == live_mark
 
@@ -2818,6 +2852,49 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp weigh(_revision, _ctx), do: :ok
+
+  # A run limit saved on the Settings tab is the one beside the trigger, so the session of the page
+  # that edits takes it, as one undo step, unless the person has another one there not written yet. A
+  # draft's save moves the revision, a setting's does not. A page that only watches follows the one
+  # that edits.
+  defp take_run_limit(
+         %{draft_revision: revision, max_run_seconds: seconds},
+         %{changeset: %{data: %Workflow{draft_revision: revision, max_run_seconds: was}}},
+         %{token: token, id: id, actor: actor}
+       )
+       when seconds != was and is_binary(token) do
+    page = self()
+
+    Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
+      with nil <- DocumentSession.locked(token, page),
+           {:ok, session} <-
+             MishkaCmsBuilder.EditorSession.Keeper.fetch(token, DocumentSession),
+           %{} = op <- run_limit_op(session, seconds) do
+        DocumentSession.apply_ops(token, [op], gettext("Time limit for a run, set in Settings"),
+          actor: actor,
+          params: %{"id" => id},
+          page: page
+        )
+      end
+    end)
+  end
+
+  defp take_run_limit(_workflow, _change, _ctx), do: :ok
+
+  defp run_limit_op(%{document: document, stamp: {_revision, {_memory, mark}}}, seconds) do
+    with %{} = main <- Enum.find(document.nodes, &TriggerPart.main?(plain(&1))),
+         held = TriggerPart.run_limit(main),
+         true <- held != seconds and SaveDraft.run_limit_mark(held) == mark do
+      %{
+        "kind" => "set_data",
+        "id" => Helpers.field(main, :id),
+        "path" => ["max_run_seconds"],
+        "value" => seconds
+      }
+    end
+  end
+
+  defp run_limit_op(_session, _seconds), do: nil
 
   defp say_renamed(%{token: token}) when is_binary(token) do
     with {:ok, session} <- DocumentSession.fetch(token),

@@ -136,9 +136,31 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
   def asks(resource) do
     for action <- Ash.Resource.Info.actions(resource),
         action.type in @written,
-        %Ash.Resource.Change{change: {PluginBeforeHook, opts}} <- Map.get(action, :changes, []),
+        event <- asked(resource, action),
         uniq: true,
+        do: event
+  end
+
+  defp asked(resource, action) do
+    for %Ash.Resource.Change{change: {PluginBeforeHook, opts}} <- Map.get(action, :changes, []),
         do: named(resource, "before_#{opts[:event] || action.name}")
+  end
+
+  @doc """
+  Whether `event`, one of `asks/1`, is not asked when a master does the same: the action it is named
+  for has a `master_` twin that runs no `PluginBeforeHook`. A person who picks the event is told so.
+  """
+  @spec master_unasked?(module(), String.t()) :: boolean()
+  def master_unasked?(resource, event) do
+    actions = Ash.Resource.Info.actions(resource)
+
+    Enum.any?(actions, fn action ->
+      named(resource, "before_#{action.name}") == event and
+        Enum.any?(
+          actions,
+          &(to_string(&1.name) == "master_#{action.name}" and asked(resource, &1) == [])
+        )
+    end)
   end
 
   @doc """

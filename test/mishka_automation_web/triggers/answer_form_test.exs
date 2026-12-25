@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Triggers.AnswerFormTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Test.AnswerDesk
+  alias MishkaAutomation.Triggers.Events
   alias MishkaAutomationWeb.Triggers.Words
 
   @page "cms_core:page:before_create"
@@ -99,6 +100,19 @@ defmodule MishkaAutomationWeb.Triggers.AnswerFormTest do
       MishkaAutomation.remove_trigger!(trigger, opts(ctx))
       :sys.get_state(MishkaAutomation.Triggers.Taps)
     end
+  end
+
+  test "says that a master's own is not asked about, while the core's action does not ask", ctx do
+    ctx = memory_site(ctx)
+    view = open(ctx, ctx.admin)
+    assert shows?(view, "Only a site admin's own is asked about") == Events.master_unasked?(@page)
+
+    view
+    |> form()
+    |> render_change(%{"form" => %{"kind" => "event", "event" => "cms_core:user:before_save"}})
+
+    assert shows?(view, "The action waits for this workflow")
+    refute shows?(view, "Only a site admin's own is asked about")
   end
 
   test "refuses a missing sentence and a wait longer than the site lets", ctx do

@@ -185,14 +185,12 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   end
 
   defp build(:draft, stored, changeset) do
-    retries = Changeset.get_attribute(changeset, :step_retries)
-    moded = moded(stored, Changeset.get_attribute(changeset, :run_mode))
+    held = [
+      step_retries: Changeset.get_attribute(changeset, :step_retries),
+      run_mode: Changeset.get_attribute(changeset, :run_mode) || :durable
+    ]
 
-    built(
-      Workflow.Draft.definition(moded, changeset.tenant, step_retries: retries),
-      stored,
-      changeset
-    )
+    stored |> Workflow.Draft.definition(changeset.tenant, held) |> built(stored, changeset)
   end
 
   defp build(:version, stored, changeset),
@@ -214,13 +212,6 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
     {:error, refused}
   end
-
-  defp moded(%{} = stored, mode) do
-    limits = Map.get(stored, "limits") || %{}
-    Map.put(stored, "limits", Map.put(limits, "run_mode", Atom.to_string(mode || :durable)))
-  end
-
-  defp moded(stored, _mode), do: stored
 
   # A step whose connection the site does not have would fail in every run, so it is not published.
   defp connections(stored, changeset) do

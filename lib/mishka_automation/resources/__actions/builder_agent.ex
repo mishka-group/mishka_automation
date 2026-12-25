@@ -193,16 +193,36 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call),
          :ok <- current(id, stamp, call),
          {:ok, graph} <- Graph.builder(read.document),
-         {:ok, whole} <- coded(draft, graph, ctx(id, call)) do
-      builder(
-        :apply_ops,
-        %{
-          id: id,
-          label: plain("default", gettext_noop("Kept a new draft"), []),
-          ops: [%{"kind" => "replace", "graph" => whole}]
-        },
-        call
-      )
+         {:ok, whole} <- draft |> own_run_limit(graph) |> coded(graph, ctx(id, call)),
+         {:ok, landed} <-
+           builder(
+             :apply_ops,
+             %{
+               id: id,
+               label: plain("default", gettext_noop("Kept a new draft"), []),
+               ops: [%{"kind" => "replace", "graph" => whole}]
+             },
+             call
+           ) do
+      {:ok, left_out(landed, draft, whole)}
+    end
+  end
+
+  # How long a run may take is the workflow's own setting, which its Settings tab changes without
+  # moving the stamp: a whole draft carries the one the agent read, if any, so the one held now stays.
+  defp own_run_limit(draft, graph) do
+    draft = Shapes.to_data(draft)
+    held = Document.to_draft(graph)["limits"]["max_run_seconds"]
+    limits = if is_map(draft["limits"]), do: draft["limits"], else: %{}
+
+    Map.put(draft, "limits", Map.put(limits, "max_run_seconds", held))
+  end
+
+  # The agent reads what of its draft was not taken over, as a person does in the Code view.
+  defp left_out(landed, draft, whole) do
+    case draft |> Shapes.to_data() |> Code.left_out(Document.to_draft(whole)) do
+      [] -> landed
+      sentences -> Map.put(landed, :left_out, sentences)
     end
   end
 

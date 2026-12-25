@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a group's Lua Done when or a Lua loop reads a name its place does not hand it (`MishkaAutomation.Script.Help.entries/2`) nor Lua has, one row per name (`MishkaAutomation.Script.Expression.unknown_names/2`) | warning | Groups and pipes | — |
   | `script`: a Done when or a loop in a script language other than Lua, where it runs (`MishkaAutomation.ScriptLanguage` `isolation`) | note | Groups and pipes | — |
   | `script`: a Done when or a loop in a script language a master has not turned on for the site (`MishkaAutomation.ScriptLanguages.on?/2`), which the save refuses too | error | Groups and pipes | — |
-  | `memory_off`: the workflow runs in memory (`limits.run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
+  | `memory_off`: the workflow runs in memory (its `run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
   | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
   | `answer_durable`, `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
@@ -166,8 +166,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
         paths(document) ++
-        memory(draft, ctx) ++
-        answering(draft, Document.site_of(ctx)) ++
+        memory(draft, ctx, run_mode(workflow)) ++
+        answering(draft, Document.site_of(ctx), run_mode(workflow)) ++
         starter_permission(workflow) ++
         sandbox(workflow, draft)
 
@@ -1085,11 +1085,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # Run mode (#142, ADR 0017): a workflow that runs in memory, every step that may not, with the
   # sentence `MishkaAutomation.Memory.Plan.findings/3` gives, and the site's switch. A publish
   # refuses the same. A draft that does not build has its own findings already.
-  defp memory(%{"limits" => %{"run_mode" => "memory"}} = draft, ctx) do
+  defp memory(draft, ctx, :memory) do
     site_id = Document.site_of(ctx)
 
     found =
-      case Draft.definition(draft, site_id) do
+      case Draft.definition(draft, site_id, run_mode: :memory) do
         {:ok, definition} ->
           definition
           |> MishkaAutomation.Workflow.Definition.dump()
@@ -1105,7 +1105,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     memory_off(site_id) ++ memory_pipeline(site_id) ++ Enum.map(found, &memory_row/1)
   end
 
-  defp memory(_draft, _ctx), do: []
+  defp memory(_draft, _ctx, _durable), do: []
+
+  # How it runs is the workflow's own, set on its Settings tab: the draft never says it.
+  defp run_mode(%{run_mode: mode}), do: mode
+  defp run_mode(nil), do: :durable
 
   defp own_retries(draft),
     do:
@@ -1116,8 +1120,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       )
 
   # A start that answers a CMS event (#146): what on its line cannot be there while an action waits.
-  defp answering(draft, site_id) do
-    case Draft.definition(draft, site_id) do
+  defp answering(draft, site_id, mode) do
+    case Draft.definition(draft, site_id, run_mode: mode) do
       {:ok, definition} ->
         definition |> Answering.findings(site_id) |> Enum.map(&answering_row/1)
 
