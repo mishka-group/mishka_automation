@@ -258,7 +258,7 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   # Its words may read who made it so: it is asked inside the suite's sandbox.
   def check!(:wait_reasons, plugin) do
-    MishkaCmsCore.DataCase.setup_sandbox(%{async: true})
+    MishkaAutomation.Test.Case.setup_sandbox(%{async: true})
 
     for step <- [
           %{"type" => "flow.log", "settings" => %{}},
