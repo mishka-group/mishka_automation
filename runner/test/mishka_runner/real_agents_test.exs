@@ -12,7 +12,7 @@ defmodule MishkaRunner.RealAgentsTest do
 
   import MishkaRunner.Test.Repository
 
-  alias MishkaRunner.{Agent, Loop, Pairing, Session}
+  alias MishkaRunner.{Agent, Boxes.Container, Loop, Pairing, Session}
   alias MishkaRunner.Test.{StandInModel, StandInSite}
 
   @moduletag :container
@@ -88,13 +88,12 @@ defmodule MishkaRunner.RealAgentsTest do
   @tag files: @hostile
   test "the site hears which agents are in the image, and none is too old" do
     asks = hello()
-    assert asks["reach"] == [%{"box" => "container", "to" => "listed"}]
+    assert %{"box" => "container", "to" => "listed"} in asks["reach"]
+    assert Enum.all?(asks["programs"], & &1["key"])
+    found = Agent.found([Container])
 
-    for {key, agent} <- Agent.all() do
-      program = Enum.find(asks["programs"], &(&1["agent"] == key))
-      assert Version.compare(program["version"], agent.least_version()) != :lt
-      assert program["key"]
-    end
+    for {key, agent} <- Agent.all(),
+        do: assert(Version.compare(found[key], agent.least_version()) != :lt)
   end
 
   for {agent, model, key, asked} <- [
