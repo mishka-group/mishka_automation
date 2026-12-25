@@ -389,6 +389,13 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
     end
   end
 
+  test "an edit to another kind leaves nothing of the description", ctx do
+    server = ctx |> added!() |> act!(:edit, ctx, %{kind: "mcp"})
+
+    assert %{spec: nil, spec_facts: nil, offered: []} =
+             Ash.load!(server, :offered, authorize?: false)
+  end
+
   test "a new address asks for the key again", ctx do
     server = added!(ctx, keyed())
 

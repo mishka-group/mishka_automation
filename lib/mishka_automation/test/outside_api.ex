@@ -204,6 +204,8 @@ defmodule MishkaAutomation.Test.OutsideApi do
   defp sent({status, headers, body}, conn) when is_map(body) or is_list(body),
     do: sent({status, [{"content-type", "application/json"} | headers], JSON.encode!(body)}, conn)
 
+  # The body is what the test wrote, answered to the hub's own client inside this VM.
+  # sobelow_skip ["XSS.SendResp"]
   defp sent({status, headers, body}, conn) do
     headers
     |> Enum.reduce(conn, fn {name, value}, conn ->
