@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.NeedsPagesTest do
 
       assert said(view, "workflow-needs-title") =~ ~s(3 starts wait: "Create a project" is off.)
       story = said(view, "workflow-needs")
-      assert story =~ ~r/Since .*\d\d:\d\d, by /
+      assert story =~ ~r/Since .*\d\d:\d\d \(.+\), by /
       assert story =~ ~s(Why: "Wrong projects were made".)
       assert story =~ "goes on when the tool is turned on again"
       assert story =~ "end after 24 h"
