@@ -34,7 +34,7 @@ defmodule MishkaAutomation.StepType.Question do
   # The kind of a form field's answer; every other type of field answers a text.
   @impl MishkaAutomation.StepType
   @doc "Other names people know it by."
-  def asked_by, do: "form, input, human in the loop, ask a person"
+  def asked_by, do: "form, input, human check, ask a person"
 
   @kinds %{
     "integer" => "number",
