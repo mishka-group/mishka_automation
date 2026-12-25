@@ -563,7 +563,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
             )}
           </p>
           <Components.drawer_note :if={@share_of.acts != []} tone={:warn} testid="checks-share-acts">
-            {gettext("Its runs do what cannot be undone: {$steps}.",
+            {gettext("Its runs do what cannot be taken back: {$steps}.",
               steps: Enum.join(@share_of.acts, ", ")
             )}
           </Components.drawer_note>

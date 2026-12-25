@@ -42,7 +42,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
        to the model;
     3. the run's level (`MishkaAutomation.Trust.Gate.of_tool/1`, the reading a "Use a CMS tool"
        step has of the same tool): a read or an undoable change waits at level 1, a call that
-       reaches outside or cannot be undone waits at levels 1 and 2 and when unsure at 3;
+       reaches outside or cannot be taken back waits at levels 1 and 2 and when unsure at 3;
     4. the step's own `ask_before`;
     5. the plugins of `"automation:ai:tool:before_call"` (`MishkaAutomation.Events.ai_tool_before_call/0`),
        in the site's pipeline (`MishkaAutomation.Engine.Hooks.call/3`: a package the site

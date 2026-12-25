@@ -731,7 +731,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       title: gettext("Delete \"{$name}\"?", name: suite.shown_name),
       body:
         gettext(
-          ".input {$count :number}\n.match $count\none {{Its case, its settings and every result are removed. This cannot be undone.}}\n* {{Its {$count} cases, its settings and every result are removed. This cannot be undone.}}",
+          ".input {$count :number}\n.match $count\none {{Its case, its settings and every result are removed. This cannot be taken back.}}\n* {{Its {$count} cases, its settings and every result are removed. This cannot be taken back.}}",
           count: suite.cases_count
         ),
       tone: :danger,

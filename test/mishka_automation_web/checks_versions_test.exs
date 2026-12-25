@@ -301,7 +301,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     assert [%{state: :running, share: 50}] = Ash.read!(MishkaAutomation.VersionShare, mine(ctx))
   end
 
-  test "a draft with a step that cannot be undone takes a share once its window hears a yes to it",
+  test "a draft with a step that cannot be taken back takes a share once its window hears a yes to it",
        ctx do
     ctx = bare!(ctx)
     sends!(ctx)

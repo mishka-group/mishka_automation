@@ -1478,7 +1478,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   @doc """
   What may surprise a person in a draft that builds, without stopping it from being published:
   a group that starts over when it fails (an in-order group with `retry.times` above 0) and holds
-  a step whose effect cannot be undone (`effect: :permanent`) runs that step again. One map per
+  a step whose effect cannot be taken back (`effect: :permanent`) runs that step again. One map per
   warning, with `:group`, `:step` and `:message`.
   """
   @spec warnings(map() | t()) :: [map()]
@@ -1495,7 +1495,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           plain(
             "default",
             gettext_noop(
-              "Group {$group} starts over when it fails, and runs {$step} again, which cannot be undone."
+              "Group {$group} starts over when it fails, and runs {$step} again, which cannot be taken back."
             ),
             group: group.name,
             step: step.name

@@ -218,7 +218,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
 
   @doc """
   Whether a tool just added asks a person first until its author says otherwise: one that reaches
-  outside or cannot be undone does.
+  outside or cannot be taken back does.
   """
   @spec asks_first?(entry()) :: boolean()
   def asks_first?(%{risk: risk}), do: risk in [:outside, :permanent]

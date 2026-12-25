@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Learning.Share do
   A draft that differs in its steps alone: the start of a run and its input are the live version's. It may not
   ask a person less: a step that asks one stays, and so does the risk class of a step
   (`MishkaAutomation.Trust.Gate`). Its examples have not stopped it, a changed step that can run in
-  shadow did, or a person went on without, and a person said yes to its steps that cannot be undone.
+  shadow did, or a person went on without, and a person said yes to its steps that cannot be taken back.
 
   ## What is compared
 
@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Learning.Share do
 
   @doc """
   The fields of a new share of the runs for the draft of the workflow `id`, its version made, or the field and
-  the sentence of why it cannot be. `yes`: `:acts` to its steps that cannot be undone, `:unshadowed` to a
+  the sentence of why it cannot be. `yes`: `:acts` to its steps that cannot be taken back, `:unshadowed` to a
   changed step that did not run in shadow.
   """
   @spec begun(String.t(), map(), map()) :: {:ok, map()} | {:error, atom(), String.t()}
@@ -228,7 +228,7 @@ defmodule MishkaAutomation.Learning.Share do
     case {lasting(draft, site_id), yes} do
       {[_ | _] = names, %{acts: false}} ->
         {:error, :acts,
-         gettext("These steps cannot be undone: {$steps}. Say yes to them first.",
+         gettext("These steps cannot be taken back: {$steps}. Say yes to them first.",
            steps: Enum.join(names, ", ")
          )}
 
@@ -237,7 +237,7 @@ defmodule MishkaAutomation.Learning.Share do
     end
   end
 
-  @doc "The steps of `definition`, by name, whose work leaves the site or cannot be undone."
+  @doc "The steps of `definition`, by name, whose work leaves the site or cannot be taken back."
   @spec lasting(map(), String.t()) :: [String.t()]
   def lasting(definition, site_id) do
     for step <- definition["steps"],
