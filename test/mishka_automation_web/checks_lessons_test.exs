@@ -159,6 +159,24 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert has_element?(view, "[data-testid=lessons-open]", @text)
   end
 
+  test "the open lesson is in the address, which opens it again on its own tab", ctx do
+    conn = as(ctx.admin)
+    view = open(conn)
+    press(view, "lessons-open")
+    assert assert_patch(view) =~ "lesson=#{ctx.lesson.id}"
+
+    {:ok, again, _html} =
+      live(conn, Routes.checks_path(lessons: "active", lesson: ctx.lesson.id))
+
+    assert again |> settled() |> has_element?("[data-testid=checks-lessons-drawer]")
+
+    render_click(again, "close_window", %{"id" => "checks-lesson-drawer"})
+    refute assert_patch(again) =~ "lesson="
+
+    {:ok, gone, _html} = live(conn, Routes.checks_path(lesson: Ash.UUID.generate()))
+    assert gone |> settled() |> render() =~ "This lesson is not here any more."
+  end
+
   test "a lesson kept before its workflow was written with it still names it, or says it is not known",
        ctx do
     text = "Say who sells the mug."

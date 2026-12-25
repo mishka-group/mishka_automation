@@ -33,4 +33,20 @@ defmodule MishkaAutomation.Spend.State do
       true -> :on_track
     end
   end
+
+  @doc """
+  The whole percent of `cap` that `spent` is; all of a cap of 0.
+
+      iex> MishkaAutomation.Spend.State.share(Decimal.new(30), Decimal.new(40))
+      75
+      iex> MishkaAutomation.Spend.State.share(Decimal.new(0), Decimal.new(0))
+      100
+  """
+  @spec share(Decimal.t(), Decimal.t()) :: non_neg_integer()
+  def share(%Decimal{} = spent, %Decimal{} = cap) do
+    case Decimal.gt?(cap, 0) do
+      true -> spent |> Decimal.mult(100) |> Decimal.div_int(cap) |> Decimal.to_integer()
+      false -> 100
+    end
+  end
 end

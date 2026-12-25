@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Spend.Gate do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Spend.Page
+  alias MishkaAutomation.Spend.{Page, State}
 
   @million Decimal.new(1_000_000)
   @states %{held: 3, near: 2, on_track: 1}
@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Spend.Gate do
       spent: spent,
       after: after_call,
       state: state(budget, spent, after_call),
-      share: share(after_call, budget.cap)
+      share: State.share(after_call, budget.cap)
     }
   end
 
@@ -100,9 +100,6 @@ defmodule MishkaAutomation.Spend.Gate do
       true -> :on_track
     end
   end
-
-  defp share(after_call, cap),
-    do: after_call |> Decimal.mult(100) |> Decimal.div_int(cap) |> Decimal.to_integer()
 
   defp rank(%{state: state, share: share, budget: budget}),
     do: {@states[state], share, @periods[budget.period], @scopes[budget.scope]}
@@ -184,8 +181,17 @@ defmodule MishkaAutomation.Spend.Gate do
   defp priced(_tokens, nil), do: Decimal.new(0)
   defp priced(tokens, %Decimal{} = price), do: Decimal.mult(Decimal.new(tokens), price)
 
-  @doc ~s(What a stopped call, and a run not started, say of `budget`: "Held: the site's budget of the month is spent.")
+  @doc """
+  What a stopped call, and a run not started, say of `budget`: "Held: the site's budget of the month
+  is spent.", or that it is 0.
+  """
   @spec said(map()) :: String.t()
+  def said(%{cap: %Decimal{coef: 0}} = budget),
+    do:
+      plain("default", gettext_noop("Held: {$budget} is 0, so nothing that costs may run."),
+        budget: named(budget)
+      )
+
   def said(budget),
     do: plain("default", gettext_noop("Held: {$budget} is spent."), budget: named(budget))
 

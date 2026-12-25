@@ -57,13 +57,11 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
-- [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 
 ## Checks and learning
 
 - [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`
-- [ ] **Links that open one finding or one check**: "Its checks" on a decision card, "Open Checks and learning" on a workflow's tab Checks, and the address of one finding ([#41](https://github.com/mishka-group/mishka_automation/issues/41)). `checks/findings.ex`
 
 ## Autonomy levels
 

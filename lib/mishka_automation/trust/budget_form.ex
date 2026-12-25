@@ -363,7 +363,12 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       validate present(:amount), message: dgettext_noop("mishka_gervaz", "This is needed.")
 
       validate compare(:amount, greater_than_or_equal_to: 1),
+        where: [attribute_does_not_equal(:scope, :person)],
         message: dgettext_noop("mishka_gervaz", "At least 1 USD.")
+
+      validate compare(:amount, greater_than_or_equal_to: 0),
+        where: [attribute_equals(:scope, :person)],
+        message: dgettext_noop("mishka_gervaz", "At least 0 USD.")
 
       validate compare(:amount, less_than_or_equal_to: 5000),
         message: dgettext_noop("mishka_gervaz", "At most 5000 USD.")
