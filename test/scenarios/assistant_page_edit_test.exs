@@ -146,6 +146,20 @@ defmodule MishkaAutomation.Scenarios.AssistantPageEditTest do
     assert now(document.token).past == []
   end
 
+  test "long words that end differently are told from where they differ", ctx do
+    document = AssistantPage.open_page!(ctx.page, ctx.editor)
+    {_paragraph, words} = document.token |> now() |> element("p")
+    long = "This page says who we are, what we make in our small shop and why you may like it."
+    applies(ctx, ctx.page, "Longer", [write(words, long)])
+    applies(ctx, ctx.page, "The answer time", [write(words, long <> " We answer in a day.")])
+    says(ctx, "It says when you answer.")
+
+    assert [_longer, added] = answered(document, "Say when we answer.", ctx.editor).changed
+
+    assert unmarked(added) ==
+             ~s(Changed the words "…may like it." to "…may like it. We answer in a day.".)
+  end
+
   test "what others change in the meantime stays", ctx do
     document = AssistantPage.open_page!(ctx.page, ctx.editor)
     {_heading, words} = element(now(document.token), "h1")

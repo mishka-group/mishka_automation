@@ -81,10 +81,8 @@ defmodule MishkaAutomation.Builder.PageChanged do
           said(gettext_noop(~s(Wrote "{$text}".)), text: cut(text))
 
         old ->
-          said(gettext_noop(~s(Changed the words "{$old}" to "{$text}".)),
-            old: cut(old),
-            text: cut(text)
-          )
+          {old, text} = both(old, text)
+          said(gettext_noop(~s(Changed the words "{$old}" to "{$text}".)), old: old, text: text)
       end
 
     {sentence, part(on, now)}
@@ -213,6 +211,23 @@ defmodule MishkaAutomation.Builder.PageChanged do
     |> case do
       "" -> cut(own)
       words -> words
+    end
+  end
+
+  # The words before and after. Long ones that begin alike are told from just before they differ.
+  defp both(old, text) do
+    case {cut(old), cut(text)} do
+      {same, same} ->
+        {old, text} = {String.split(old), String.split(text)}
+
+        alike =
+          old |> Enum.zip(text) |> Enum.take_while(fn {was, is} -> was == is end) |> length()
+
+        from = &("…" <> (&1 |> Enum.drop(max(alike - 3, 0)) |> Enum.join(" ") |> cut()))
+        {from.(old), from.(text)}
+
+      told ->
+        told
     end
   end
 
