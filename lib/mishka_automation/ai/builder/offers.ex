@@ -5,15 +5,17 @@
 defmodule MishkaAutomation.AI.Builder.Offers do
   @moduledoc """
   What a site offers the Prompt chip of an AI step (`MishkaAutomation.AI.Builder.PromptSetup`): its
-  jobs with the model, effort and fallback Settings gives each, the models a job may take, and the
-  shapes extensions offer. Read once when the chip opens (`read/1`), with the reads the Settings
-  page makes (`MishkaAutomation.Settings.Providers`).
+  jobs with the model, effort and fallback Settings gives each, the models a job may take, the
+  shapes extensions offer, and whether a machine starts coding agents (`agents`). Read once when the
+  chip opens (`read/1`), with the reads the Settings page makes
+  (`MishkaAutomation.Settings.Providers`).
 
   A choice is one text, `"job:<key>"` or `"model:<row id>"`, so a job and a model sit in one list.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Providers
 
@@ -27,6 +29,10 @@ defmodule MishkaAutomation.AI.Builder.Offers do
           required(:models) => [{String.t(), String.t()}],
           required(:shapes) => [{String.t(), String.t()}],
           required(:unpriced) => [String.t()],
+          required(:agents) => %{
+            runner: :ok | {:error, String.t()},
+            server: :ok | {:error, String.t()}
+          },
           optional(:usual) => map() | nil
         }
 
@@ -39,7 +45,8 @@ defmodule MishkaAutomation.AI.Builder.Offers do
       jobs: site_id |> Providers.jobs(providers) |> Enum.map(&cheaper/1),
       models: Providers.job_models(providers),
       shapes: Enum.map(Extract.shapes(), &{inspect(&1), inspect(&1)}),
-      unpriced: unpriced(providers)
+      unpriced: unpriced(providers),
+      agents: Ready.kinds(site_id)
     }
   end
 

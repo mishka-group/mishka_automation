@@ -204,6 +204,12 @@ defmodule MishkaAutomationWeb.Routes do
   def workflow_path(workflow_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/workflows/#{workflow_id}", tab)
 
+  @doc "Whether `path` is an admin page of Automation; false for another page and for none."
+  @spec automation?(String.t() | nil) :: boolean()
+  def automation?("/admin/dashboard/automation"), do: true
+  def automation?("/admin/dashboard/automation/" <> _page), do: true
+  def automation?(_path), do: false
+
   @doc "The address of the Workflows list."
   @spec workflows_path() :: String.t()
   def workflows_path, do: "/admin/dashboard/automation/workflows"

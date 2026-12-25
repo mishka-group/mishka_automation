@@ -11,6 +11,13 @@
   each, and a call opens. "Change the limits" changes them without reading its tools again. A paused or removed
   server says so, with why, on every tab. A program on your own machine is a kind of server, "A local program behind
   a bridge". The CMS and each extension with tools have a page of their own too.
+- A rule for a judge is never filled in with what was wrong: the window says what you called wrong and asks what a good
+  answer does, and a rule that only repeats the problem is refused. A problem left without a check is offered again in
+  "Read your runs". A run says beside a judge's answer when it only warns, and "Rules for a judge" says how many
+  marked answers the judge could not read, and why.
+- "When it is off, a step waits" and "Then" of a coding machine count: a step waits that long for it, from when the
+  machine opens again when it is outside its hours, and the site's model takes over only when the machine allows it.
+  The page of the run says when it works again.
 - A decision card about a coding job opens that job, whether an agent asks or a step after its work does.
 - "Give access" asks the site's owner and the masters for the person's budget a month too: 10 US dollars unless they
   say otherwise, and 0 for somebody who may not start a run that costs. Its Undo takes the budget back with the role.
@@ -28,6 +35,8 @@
   task may cost at most" is for tasks that name no limit. A task is still done only when the site's checks passed.
 - After a person said yes to a pull request, the runner of the machine that did the work pushes the branch, when its
   owner named the repository in its settings. The task's page says who pushes, and why one could not.
+- "Server agent" and "Send it to my machine" can be picked in an AI step once a machine starts agents. The page of a
+  machine says what it lacks, and "Restart the runner" starts its agents again.
 - `tasks.submit` answers work it did not take as an error with the reasons.
 - A GitHub step whose site has a connection to GitHub of another kind names it in a line under its fields, with the
   kind it takes. The reason stood in the box and was cut off.
@@ -235,6 +244,11 @@
   when a workflow's own limit of step runs stops a shorter list.
 - On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
   words. Its answer and the MCP hub say how it finds.
+- A master who looks at All sites reads it over every Automation page: the "Master view" band says how many sites and
+  workflows that is, and a press on a site opens it alone. The site switcher says how many workflows each site has.
+- A counter on an open page changes at most once a second, however many runs end in it.
+- A person's page says how many notes they added to Knowledge, under Made by them, and opens Knowledge on them. The
+  bots of People and of a person are in the order of today's wakes, the most first.
 - A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
   component drawn without that attribute failed to render there. Comparing the two sites offers such a component
   again.

@@ -241,6 +241,24 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert text(view, "[data-testid=provider-job-calls-default]") == "3"
       refute has_element?(view, "[data-testid=provider-jobs] [data-sample]")
     end
+
+    test "name the jobs that use each model, on Overview and on Models", ctx do
+      opus = ctx.anthropic.models["claude-opus-5-5"]
+      view = open(ctx.site_conn, "anthropic")
+      assert text(view, "[data-testid=provider-jobs-empty]") =~ "No job uses its models"
+
+      {:ok, _saved} =
+        Providers.save_jobs(ctx.admin, ctx.site.id, %{
+          "default" => %{"model" => opus.id, "fallback" => "stop"}
+        })
+
+      view = open(ctx.site_conn, "anthropic")
+      assert text(view, "[data-testid=provider-job]") =~ "Default"
+
+      view |> element("[data-testid=record-tabs-models]") |> render_click()
+      settled(view)
+      assert has_element?(view, "[data-testid=provider-model]", "Default")
+    end
   end
 
   describe "its states" do

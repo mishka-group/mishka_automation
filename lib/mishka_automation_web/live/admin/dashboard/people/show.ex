@@ -1244,6 +1244,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           loading?={@made_loading?}
           failed={@failed[:made]}
           person={@person}
+          notes?={SidebarMenu.opens?(@current_user, "automation.knowledge")}
         />
       </div>
 

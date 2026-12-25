@@ -57,7 +57,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
-- [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
+- [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#46)
 
 ## Checks and learning
 
@@ -94,11 +94,9 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **The steps set to run on a machine** are pale on its page with their number, and so is "Restart the runner", whose action is there (`CodingMachine :restart`). Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
-- [ ] **A runner starts the agents of its machine, and the pages do not say so yet:** Codex, OpenCode and the page of a machine still say that a person starts them, and what a machine lacks (`Dispatch.Ready.of/1`) stands on no page. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/ready.ex`, `coding/parts.ex`
+- [ ] **The steps set to run on a machine** are pale on its page with their number: they come with the steps an own agent does. Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
 - [ ] **A machine whose model has no known price gets no work from the site,** such as a local model, since its limit in dollars could not be kept. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
 - [ ] **"New task" without a workflow takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. A task of the workflow "Issue to pull request" has both. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`
-- [ ] **The runner's way to a step** is pale on the page Coding agents until a runner starts agents. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/ways_card.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
 - [ ] **The runner's agents have only met a stand-in model:** the real Claude Code, Codex and OpenCode do a small task in the container on GitHub, with no maker's model behind them. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/test/mishka_runner/real_agents_test.exs`
 - [ ] **A cached token kept for an hour is counted at the one price for writing it,** which is too low for a maker that takes more for the longer time. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/door/wires/anthropic.ex`
@@ -172,7 +170,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## The AI steps
 
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
-- [ ] **Server agent** under "Who does the work", and "Send it to my machine", are drawn and cannot be picked until a runner starts agents by itself. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `ai/inspector/work_field.ex`, `ai/inspector/reach_field.ex`
 - [ ] **Rows move only with mishka_gervaz 0.0.17:** the labels and fields of an AI step get "Move up" and "Move down" where the installed gervaz has them. After its release: `movable true` in the form, and this module goes. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `builder/rows_move.ex`
 - [ ] **Workarounds for gervaz's picks:** a pick that does not fit said at once, and a chip taken off that leaves its list shut, are in mishka_gervaz 0.0.17. The order the open list keeps while records are picked is there too ([mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82)): with 0.0.16 a pick made in the open list still goes to its top, and its chip pushes the open list down. A workflow archived in another tab leaves the ticked ones there too (with 0.0.16 "2 selected" stays, and its actions say that none of them is in the list any more). After its release only the most of three models, and the list that follows it, stay here. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `ai/inspector/picks_handler.ex`
 - [ ] **A saved cap out of its bounds is said by the Prompt form's own hook.** gervaz's `put_values/2` checks no `min` or `max` of the value it puts, so the form that opens on one said nothing. Once it does: `on_validate &Typed.changed/2` again. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `ai/builder/prompt_setup.ex` `changed/2`

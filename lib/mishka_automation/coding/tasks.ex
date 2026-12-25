@@ -45,7 +45,6 @@ defmodule MishkaAutomation.Coding.Tasks do
   alias MishkaAutomation.{Coding, CodingMachine, CodingMessage, CodingTask, Plugins}
   alias MishkaAutomation.Coding.{HandIn, Machines}
   alias MishkaAutomation.Coding.Tasks.Stage
-  alias MishkaAutomation.Triggers.Defaults
 
   @claimed [:mishka_cms, :automation_coding, :claimed]
   @page 20
@@ -189,6 +188,7 @@ defmodule MishkaAutomation.Coding.Tasks do
       (is_nil(machine_id) and ^machine.id not in given_back_by) or machine_id == ^machine.id
     )
     |> Ash.Query.filter(is_nil(agent) or agent == ^machine.agent)
+    |> Ash.Query.filter(is_nil(runs_on) or runs_on == ^machine.kind)
     |> Ash.Query.filter(not outside or ^strict? or vouched_machine_id == ^machine.id)
   end
 
@@ -209,6 +209,9 @@ defmodule MishkaAutomation.Coding.Tasks do
 
       wanted.agent not in [nil, machine.agent] ->
         {:error, gettext("This machine has another agent.")}
+
+      Map.get(wanted, :runs_on) not in [nil, machine.kind] ->
+        {:error, gettext("This work is for another kind of machine.")}
 
       wanted.project_id not in machine.project_ids ->
         {:error, gettext("This project may not send work to this machine.")}
@@ -232,28 +235,9 @@ defmodule MishkaAutomation.Coding.Tasks do
     do: {:error, gettext("This machine has as many tasks as it may: {$most}.", most: most)}
 
   defp room(machine, _count) do
-    case open?(machine.hours, hour(machine.site_id)) do
+    case Machines.Open.now?(machine) do
       true -> :ok
       false -> {:error, gettext("This machine takes no task at this hour.")}
-    end
-  end
-
-  @doc """
-  Whether a machine with `hours` may take a task in the hour `hour` of its site.
-
-      iex> alias MishkaAutomation.Coding.Tasks
-      iex> {Tasks.open?(:any, 3), Tasks.open?(:day, 18), Tasks.open?(:night, 5), Tasks.open?(:night, 6)}
-      {true, false, true, false}
-  """
-  @spec open?(atom(), 0..23) :: boolean()
-  def open?(:any, _hour), do: true
-  def open?(:day, hour), do: hour in 8..17
-  def open?(:night, hour), do: hour >= 20 or hour < 6
-
-  defp hour(site_id) do
-    case DateTime.now(Defaults.get("timezone", site_id)) do
-      {:ok, now} -> now.hour
-      {:error, _unknown} -> DateTime.utc_now().hour
     end
   end
 
