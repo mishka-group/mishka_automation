@@ -32,6 +32,7 @@ defmodule MishkaRunner.Loop do
 
   alias MishkaRunner.{
     Agent,
+    Agent.Setting,
     Box,
     Check,
     Door,
@@ -148,11 +149,13 @@ defmodule MishkaRunner.Loop do
   # What it says of itself, as the site's `MishkaAutomation.Coding.Machines.Hello` names it.
   defp asks(done) do
     boxes = Box.all()
+    found = boxes |> Map.values() |> Agent.found()
 
     asks = %{
       "version" => MishkaRunner.version(),
-      "agents" => Map.keys(Agent.all()),
+      "agents" => Map.keys(found),
       "boxes" => Map.keys(boxes),
+      "programs" => programs(found),
       "reach" => for({key, box} <- boxes, do: %{"box" => key, "to" => to_string(box.reach())}),
       "sessions" => for(one <- Session.all(), do: Map.take(one, [:task, :attempt])),
       "done" => done
@@ -161,6 +164,20 @@ defmodule MishkaRunner.Loop do
     case Check.all() do
       [] -> asks
       checks -> Map.put(asks, "checks", for(one <- checks, do: Map.delete(one, :ended?)))
+    end
+  end
+
+  # Of each agent that is in a box: its version, and the model this machine asks when the site names none.
+  defp programs(found) do
+    for {key, version} <- found do
+      setting = Setting.read(Agent.all()[key])
+
+      %{
+        "agent" => key,
+        "version" => version,
+        "model" => setting.model,
+        "key" => Setting.key?(setting)
+      }
     end
   end
 

@@ -18,6 +18,8 @@ defmodule MishkaRunner.Box do
         @impl true
         def reach, do: :nothing
         @impl true
+        def versions(_programs), do: %{}
+        @impl true
         def inside(folders), do: Map.new(folders, fn {name, _path} -> {name, "/\#{name}"} end)
         @impl true
         def wrap({program, args}, place), do: {"my-box", ["--at", place.folders.work, program | args]}
@@ -37,7 +39,7 @@ defmodule MishkaRunner.Box do
 
   @typedoc """
   What a box is made for: the `owner` (this runner's folder) and the `work` it belongs to, so it is
-  found again; the `folders` it gets; the paths in `work` it may only read (`closed`); the names of
+  found again; the `folders` it gets; the paths in one of them it may only read (`closed`); the names of
   the `env` that are handed on, one that is not in our own environment with its value; and the folder of
   its `door` (`MishkaRunner.Door`), or nothing when it goes nowhere. A value is never on a command line:
   everyone can read that.
@@ -46,7 +48,7 @@ defmodule MishkaRunner.Box do
           owner: String.t(),
           work: String.t(),
           folders: folders(),
-          closed: [String.t()],
+          closed: [{atom(), String.t()}],
           env: [String.t() | {String.t(), String.t()}],
           door: String.t() | nil
         }
@@ -56,6 +58,8 @@ defmodule MishkaRunner.Box do
   @callback ready?() :: boolean()
   @doc "What an agent in it reaches: nothing, or its model and the hosts the work lists."
   @callback reach() :: :nothing | :listed
+  @doc "The versions of those of `programs` that are in it."
+  @callback versions(programs :: [String.t()]) :: %{String.t() => String.t()}
   @doc "The same folders as the program inside sees them."
   @callback inside(folders()) :: folders()
   @doc """

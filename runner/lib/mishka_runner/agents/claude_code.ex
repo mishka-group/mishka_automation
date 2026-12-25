@@ -59,6 +59,14 @@ defmodule MishkaRunner.Agents.ClaudeCode do
   @impl true
   def keeps_between_tries, do: ["projects"]
 
+  @doc "A text that begins with a slash is a command to it, also where it has none, and then it ends."
+  @impl true
+  def prompt(prompt) do
+    if prompt |> String.trim_leading() |> String.starts_with?("/"),
+      do: "The task:\n" <> prompt,
+      else: prompt
+  end
+
   @impl true
   def env(task),
     do: [

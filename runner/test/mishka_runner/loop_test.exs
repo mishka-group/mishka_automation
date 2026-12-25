@@ -9,7 +9,7 @@ defmodule MishkaRunner.LoopTest do
   import MishkaRunner.Test.Repository
 
   alias MishkaRunner.{Envelope, Loop, Pairing, Session, Try}
-  alias MishkaRunner.Test.StandInSite
+  alias MishkaRunner.Test.{OpenBox, StandInSite}
 
   @moduletag :tmp_dir
 
@@ -475,6 +475,22 @@ defmodule MishkaRunner.LoopTest do
              lost |> StandInSite.task() |> told() |> List.last()
   end
 
+  test "an agent that is not in the box, or too old there, does not start", context do
+    start(context)
+
+    for {version, says} <- [
+          {nil, "The box of this machine has no claude."},
+          {"2.0.9", "The box has claude 2.0.9, and 2.1.352 is the oldest that works here."}
+        ] do
+      OpenBox.versions("claude", version)
+      work = work(context, [])
+      StandInSite.hand(context.site, [work])
+
+      assert %{"ended" => "failed", "why" => ^says} =
+               work |> StandInSite.task() |> told() |> List.last()
+    end
+  end
+
   test "work nobody signed for this machine is dropped and the site hears nothing", context do
     start(context)
     work = %{work(context, []) | signature: Base.encode64(:binary.copy(<<0>>, 64))}
@@ -498,6 +514,16 @@ defmodule MishkaRunner.LoopTest do
              "version" => MishkaRunner.version(),
              "agents" => ["claude_code", "codex", "opencode"],
              "boxes" => ["open"],
+             "programs" => [
+               %{
+                 "agent" => "claude_code",
+                 "version" => "2.1.352",
+                 "model" => nil,
+                 "key" => true
+               },
+               %{"agent" => "codex", "version" => "0.180.0", "model" => nil, "key" => false},
+               %{"agent" => "opencode", "version" => "2.2.6", "model" => nil, "key" => false}
+             ],
              "reach" => [%{"box" => "open", "to" => "listed"}],
              "sessions" => [%{"task" => task, "attempt" => 1}],
              "done" => []

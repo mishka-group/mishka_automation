@@ -57,6 +57,15 @@ defmodule MishkaRunner.Agents.Codex do
   @impl true
   def keeps_between_tries, do: ["sessions"]
 
+  @doc "It loads the skill of the repository that a word after a dollar sign names, so these are taken apart."
+  @impl true
+  def prompt(prompt) do
+    case String.replace(prompt, ~r/\$(?=[\p{L}\p{N}_:-])/u, "$ ") do
+      ^prompt -> prompt
+      apart -> "In this text a space was put after each dollar sign.\n\n" <> apart
+    end
+  end
+
   @impl true
   def env(task), do: [{"CODEX_HOME", task.config}]
 

@@ -251,10 +251,20 @@ defmodule MishkaRunner.Door do
     end
   end
 
-  # One tunnel more than there may be is closed at once.
   defp accept(socket, tunnels, door) do
-    {:ok, client} = :gen_tcp.accept(socket)
+    case :gen_tcp.accept(socket) do
+      {:ok, client} ->
+        given(client, tunnels, door)
+        accept(socket, tunnels, door)
 
+      # The door was closed.
+      {:error, :closed} ->
+        :ok
+    end
+  end
+
+  # One tunnel more than there may be is closed at once.
+  defp given(client, tunnels, door) do
     serve = fn ->
       receive do
         :yours -> serve(client, door)
@@ -269,8 +279,6 @@ defmodule MishkaRunner.Door do
       {:error, :max_children} ->
         :gen_tcp.close(client)
     end
-
-    accept(socket, tunnels, door)
   end
 
   defp serve(client, door) do

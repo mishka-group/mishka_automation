@@ -36,6 +36,9 @@ defmodule MishkaRunner.Test.AskingBox do
   defdelegate reach, to: OpenBox
 
   @impl true
+  defdelegate versions(programs), to: OpenBox
+
+  @impl true
   defdelegate inside(folders), to: OpenBox
 
   @impl true

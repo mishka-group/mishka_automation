@@ -25,6 +25,9 @@ defmodule MishkaRunner.Session do
   settings and conversations, of which a later start keeps the conversations), `door` with its socket, what
   each attempt used in `sums-<attempt>`, and the files `token`, `input` and `errors`, gone when the try is over.
 
+  The agent may only read the settings it was started with, and what it wrote beside them is gone at its next
+  start, but for its conversations.
+
   A secret this program knows (the machine's key, the task's token, the model's key) is taken out of
   every line before it is kept or sent, though the agent should never have seen one.
   """
@@ -161,11 +164,30 @@ defmodule MishkaRunner.Session do
       box.reach() == :nothing ->
         over(session, "failed", no_way_out())
 
+      why = too_old(session) ->
+        over(session, "failed", why)
+
       why = Setting.missing(session.setting, model(session)) || no_price(session) ->
         over(session, "failed", why)
 
       true ->
         open(session)
+    end
+  end
+
+  defp too_old(%{agent: agent, box: box}) do
+    version = Agent.found([box])[agent.key()]
+    least = agent.least_version()
+
+    cond do
+      version == nil ->
+        "The box of this machine has no #{agent.program()}."
+
+      Version.compare(version, least) == :lt ->
+        "The box has #{agent.program()} #{version}, and #{least} is the oldest that works here."
+
+      true ->
+        nil
     end
   end
 
@@ -216,7 +238,7 @@ defmodule MishkaRunner.Session do
   end
 
   defp missing(what), do: "This machine does not have the #{what} the task asks for."
-  defp no_way_out, do: "An agent cannot reach its model from the box of this machine yet."
+  defp no_way_out, do: "An agent cannot reach its model from the box of this machine."
   defp no_door, do: "The way out of the box could not be made on this machine."
   defp no_hand_in, do: "It ended without handing in."
   defp too_dear, do: "It reached the most it may cost."
@@ -303,13 +325,6 @@ defmodule MishkaRunner.Session do
   defp prompt(%{turn: turn}) when turn > 0, do: @go_on
   defp prompt(try), do: try.envelope.prompt
 
-  # Claude Code takes a text that begins with a slash as a command, also where it has none, and ends.
-  defp input(prompt) do
-    if prompt |> String.trim_leading() |> String.starts_with?("/"),
-      do: "The task:\n" <> prompt,
-      else: prompt
-  end
-
   defp run(task, %{agent: agent} = session) do
     config = Home.folder!(config(session))
 
@@ -326,7 +341,7 @@ defmodule MishkaRunner.Session do
         owner: session.shared.owner,
         work: try_name(session),
         folders: folders(session),
-        closed: [],
+        closed: for({name, _text} <- agent.files(task), do: {:config, name}),
         env: env,
         door: door_folder(session)
       })
@@ -334,7 +349,7 @@ defmodule MishkaRunner.Session do
         folder: session.folder,
         at: work(session),
         grace: session.shared.grace,
-        input: input(task.prompt),
+        input: agent.prompt(task.prompt),
         keeps: [],
         env: env
       })

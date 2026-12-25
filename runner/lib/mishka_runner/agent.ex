@@ -70,6 +70,11 @@ defmodule MishkaRunner.Agent do
   @callback usual() :: %{optional(atom()) => String.t()}
   @doc "The name a question to the model's maker has for `model`."
   @callback asks(model :: String.t()) :: String.t()
+  @doc """
+  What it reads for `prompt`, which strangers may have written: a text for its model and nothing its program
+  itself obeys.
+  """
+  @callback prompt(prompt :: String.t()) :: String.t()
   @doc "The environment it gets."
   @callback env(task()) :: [{String.t(), String.t()}]
   @doc """
@@ -86,12 +91,19 @@ defmodule MishkaRunner.Agent do
 
   @ours [MishkaRunner.Agents.ClaudeCode, MishkaRunner.Agents.Codex, MishkaRunner.Agents.OpenCode]
 
-  @doc "The agents this machine has, by key: each configured one whose program is installed."
+  @doc "Every agent of the config, by key."
   @spec all() :: %{String.t() => module()}
   def all do
-    for agent <- Application.get_env(:mishka_runner, :agents, @ours),
-        System.find_executable(agent.program()),
-        into: %{},
-        do: {agent.key(), agent}
+    :mishka_runner |> Application.get_env(:agents, @ours) |> Map.new(&{&1.key(), &1})
+  end
+
+  @doc "The version of each agent that is in one of `boxes`, by key. What is installed beside them does not count."
+  @spec found([module()]) :: %{String.t() => String.t()}
+  def found(boxes) do
+    agents = all()
+    programs = for {_key, agent} <- agents, do: agent.program()
+    versions = Enum.reduce(boxes, %{}, &Map.merge(&1.versions(programs), &2))
+
+    for {key, agent} <- agents, version = versions[agent.program()], into: %{}, do: {key, version}
   end
 end

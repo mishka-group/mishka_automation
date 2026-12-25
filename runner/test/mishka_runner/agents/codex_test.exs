@@ -58,6 +58,11 @@ defmodule MishkaRunner.Agents.CodexTest do
     refute Codex.files(%{@task | hub?: false})["config.toml"] =~ "mcp_servers"
   end
 
+  test "a word after a dollar sign in the task loads no skill of the repository" do
+    assert Codex.prompt("Pay $5 with $deploy") =~ ~r/dollar sign.\n\nPay \$ 5 with \$ deploy$/
+    assert Codex.prompt("It costs 5 $.") == "It costs 5 $."
+  end
+
   test "an old conversation goes on, with the flags before it" do
     refute "resume" in Codex.args(@task)
     assert ["resume", "ses_1", "-"] = Enum.take(Codex.args(%{@task | resume?: true}), -3)

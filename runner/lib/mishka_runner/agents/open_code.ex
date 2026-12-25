@@ -58,6 +58,9 @@ defmodule MishkaRunner.Agents.OpenCode do
   def keeps_between_tries, do: ["data"]
 
   @impl true
+  def prompt(prompt), do: prompt
+
+  @impl true
   def env(%{config: config}) do
     [
       {"OPENCODE_CONFIG_DIR", config},
