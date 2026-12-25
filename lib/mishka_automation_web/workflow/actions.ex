@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   alias MishkaAutomation.{Schema, Scope, Workflow}
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Triggers.Waiting
-  alias MishkaAutomation.Workflow.{Archived, Definition, PutBack, StarterPermission}
+  alias MishkaAutomation.Workflow.{Archived, Called, Definition, PutBack, StarterPermission}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       body:
         gettext(
           "New runs will not start. A run that is going now finishes. Its triggers stay as they are, and you can turn it on again at any time."
-        ),
+        ) <> run_by(socket, [workflow]),
       tone: :warn,
       confirm_label: gettext("Pause it"),
       reason: [
@@ -126,7 +126,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
         gettext(
           ".input {$count :number}\n.match $count\none {{It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.}}\n* {{It leaves this list and starts nothing. Its {$count} runs are kept. You can restore it from the Archived view.}}",
           count: workflow.run_count || 0
-        ) <> ended_with([workflow]),
+        ) <> ended_with([workflow]) <> run_by(socket, [workflow]),
       tone: :danger,
       confirm_label: gettext("Archive it"),
       reason: [
@@ -146,6 +146,22 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       "" -> ""
       said -> " " <> said
     end
+  end
+
+  @doc """
+  What the question before a pause, an archive or a delete adds about the live workflows that run one of
+  `workflows` (`MishkaAutomation.Workflow.Called.run_by/3`), if any.
+  """
+  @spec run_by(Phoenix.LiveView.Socket.t(), [Workflow.t()]) :: String.t()
+  def run_by(socket, workflows) do
+    workflows
+    |> Enum.group_by(& &1.site_id, & &1.id)
+    |> Enum.map_join(fn {site_id, ids} ->
+      case Called.run_by(ids, site_id, actor(socket)) do
+        nil -> ""
+        said -> " " <> said
+      end
+    end)
   end
 
   @doc "Archives the workflow `id` with `reason`, with Undo."
@@ -191,7 +207,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       :ok ->
         confirm = [
           title: gettext("Delete \"{$name}\" for good?", name: workflow.name),
-          body: delete_body(workflow.run_count || 0),
+          body: delete_body(workflow.run_count || 0) <> run_by(socket, [workflow]),
           tone: :danger,
           answer: workflow.name,
           answer_label: gettext("Type the name of the workflow to confirm"),

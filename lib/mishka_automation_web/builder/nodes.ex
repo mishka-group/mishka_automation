@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
   alias MishkaAutomation.PipeKind.Meet
+  alias MishkaAutomation.Workflow.Called
   alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, PipeRail, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
@@ -44,7 +45,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   when it comes back to that line (an undo) and stay as it was drawn.
   """
   def step(assigns) do
-    face = face(assigns.node)
+    face = assigns.node |> face() |> naming(assigns.overlay)
     {tile, ink} = Library.colours(face.tone || "action")
 
     assigns =
@@ -91,6 +92,16 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     </span>
     """
   end
+
+  # The card of a step that runs another workflow says which (`MishkaAutomationWeb.Builder.Live`).
+  defp naming(face, %{called: names}) do
+    case names[Called.of_node(face)] do
+      nil -> face
+      name -> %{face | line: gettext("runs \"{$name}\"", name: name)}
+    end
+  end
+
+  defp naming(face, _no_names), do: face
 
   defp missing?(%{type: "trigger"}), do: false
   defp missing?(%{type: type}) when is_binary(type), do: not Library.installed?(type)

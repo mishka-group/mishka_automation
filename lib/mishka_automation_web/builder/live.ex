@@ -27,6 +27,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
   `:toggle_overlay`); `toggle_label/1` is its words. The run log line at the foot of the canvas
   (`MishkaAutomationWeb.Builder.RunLog`) says what the latest run is doing, with `line/1`.
 
+  `called` names the workflows that "Run another workflow" steps run, for their cards: read as the
+  editor opens, and again on `:automation_called`, which the Step tab sends when such a step names
+  another one.
+
   ## The Preview's run
 
   The builder's Preview (`MishkaAutomationWeb.Builder.Preview`) follows one run's topics as well:
@@ -67,7 +71,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   alias MishkaAutomation.{AgentTurn, AssistantMessage, Run, StepRun}
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Engine.{Errors, Needs, Sandbox}
-  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomation.Workflow.{Called, Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
@@ -80,7 +84,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   @doc "The overlay after `message`, or `:ignore`."
   @spec overlay(term(), map(), map()) :: {:ok, map()} | :ignore
-  def overlay(:opened, overlay, %{id: id, actor: actor}) do
+  def overlay(:opened, overlay, %{id: id, actor: actor} = ctx) do
+    overlay = Map.put(overlay, :called, called(ctx))
+
     Run
     |> Ash.Query.filter(workflow_id == ^id)
     |> Ash.Query.sort(inserted_at: :desc)
@@ -115,6 +121,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def overlay({:automation_level, level}, overlay, _ctx) when level in 1..4,
     do: {:ok, Map.put(overlay, :level, level)}
 
+  # A "Run another workflow" step names another one: the cards say it by name.
+  def overlay(:automation_called, overlay, ctx),
+    do: {:ok, Map.put(overlay, :called, called(ctx))}
+
   # A rail tab drawn in this page that follows more than the page draws names itself once.
   def overlay({:automation_listens, {module, id}}, overlay, _ctx) when is_atom(module),
     do: {:ok, Map.put(overlay, :listens, {module, id})}
@@ -124,6 +134,23 @@ defmodule MishkaAutomationWeb.Builder.Live do
     MishkaGervaz.Table.Realtime.forward(message)
     :ignore
   end
+
+  # The names of the workflows the drawn steps run, one query and only when a step runs one.
+  defp called(%{token: token, actor: actor} = ctx) when is_binary(token) do
+    case DocumentSession.fetch(token) do
+      {:ok, %{document: document}} ->
+        document.nodes
+        |> Enum.map(&Called.of_node/1)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq()
+        |> Called.names(Document.site_of(ctx), actor)
+
+      :error ->
+        %{}
+    end
+  end
+
+  defp called(_no_session), do: %{}
 
   # The talk with the assistant and the turns of its run, for the tab that asked. A tab that is
   # closed is not there to hear one, and the message ends here.

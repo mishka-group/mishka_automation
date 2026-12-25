@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
+  | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
@@ -113,7 +114,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Stopped, Use}
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomation.Workflow.{Draft, StarterPermission}
+  alias MishkaAutomation.Workflow.{Called, Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -154,6 +155,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
         no_connection(draft, Document.site_of(ctx)) ++
+        called_stopped(draft, Document.site_of(ctx), ctx[:id]) ++
         tool_rights(draft, document, Document.site_of(ctx), ctx) ++
         same_again(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
@@ -1301,6 +1303,33 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       }
     end
   end
+
+  # A step that runs a workflow that starts nothing: a run waits there, and a start before it.
+  defp called_stopped(_draft, nil, _id), do: []
+
+  defp called_stopped(draft, site_id, id) do
+    for found <- Called.steps(draft, site_id, id) do
+      %{
+        rule: "called_stopped",
+        level: :warning,
+        holds: found.holds?,
+        group: steps_group(),
+        node: found.id,
+        message: found.message,
+        detail: called_detail(found.holds?),
+        suggestion: found.suggestion,
+        fixes: []
+      }
+    end
+  end
+
+  defp called_detail(true),
+    do:
+      gettext(
+        "No run gets past this step as the site stands now, so the workflow is not published."
+      )
+
+  defp called_detail(false), do: gettext("It may be published. Every run waits at this step.")
 
   # A tool step whose tool no run may use here, or the person the workflow runs as may not: the
   # person and their rights are read once.

@@ -5,11 +5,12 @@
 defmodule MishkaAutomation.WaitReason do
   @moduledoc """
   A reason why a workflow's starts wait (#348, ADR 0055): something a step cannot run without that
-  the site does not give now. The core has three. `tool` (`MishkaAutomation.WaitReason.Tool`): the tool of
+  the site does not give now. The core has four. `tool` (`MishkaAutomation.WaitReason.Tool`): the tool of
   a "Use a CMS tool" step is off, never allowed here, a person's only, or gone. `connection`
   (`MishkaAutomation.WaitReason.Connection`): a connection is refused, and the workflow keeps its starts
   waiting. `answer` (`MishkaAutomation.WaitReason.Answer`): the service of a step answers another way than
-  its good answers, and a person is asked. An extension adds its own on `"automation:wait_reasons"` (`MishkaAutomation.Plugins`):
+  its good answers, and a person is asked. `workflow` (`MishkaAutomation.WaitReason.Workflow`): the
+  workflow a step runs is archived, paused, never published or gone. An extension adds its own on `"automation:wait_reasons"` (`MishkaAutomation.Plugins`):
 
       defmodule Shop.WaitReason.OpenHours do
         use MishkaAutomation.WaitReason,

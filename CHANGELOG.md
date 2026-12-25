@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
+  Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
+  workflow whose step runs an archived, never published or missing one is not published. The question before a
+  workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
+  the one it has, and its card on the canvas says which it runs.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves

@@ -126,14 +126,15 @@ defmodule MishkaAutomation.StepType.Subflow do
   @doc """
   Its Setup: the workflow, picked by name from the live workflows of the site the person may see
   (a search picker, for a site with many, on the rail's whole width so a long name reads on one
-  line), then its input.
+  line), then its input. The one the step has now (`context`'s `:held`) stays in the list when it
+  starts nothing, by its name and why.
   """
   def setup_keys(context) do
     workflow = [
       name: :workflow_id,
       type: :select,
       mode: :search,
-      options: workflows(context[:site_id], context[:actor]),
+      options: context[:site_id] |> workflows(context[:actor]) |> with_held(context),
       label: gettext("Workflow it runs"),
       span: 2
     ]
@@ -159,6 +160,30 @@ defmodule MishkaAutomation.StepType.Subflow do
   end
 
   defp workflows(_site_id, _actor), do: []
+
+  defp with_held(options, %{held: %{"workflow_id" => id}, site_id: site_id} = context)
+       when is_binary(id) and id != "" and is_binary(site_id) do
+    case List.keymember?(options, id, 1) do
+      true -> options
+      false -> options ++ [{held(id, site_id, context[:actor]), id}]
+    end
+  end
+
+  defp with_held(options, _context), do: options
+
+  defp held(id, site_id, actor) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id, :name, :state])
+    |> Ash.read_one(tenant: site_id, actor: actor)
+    |> case do
+      {:ok, %{state: :archived, name: name}} -> gettext("{$name} (Archived)", name: name)
+      {:ok, %{state: :paused, name: name}} -> gettext("{$name} (Paused)", name: name)
+      {:ok, %{state: :draft, name: name}} -> gettext("{$name} (Never published)", name: name)
+      {:ok, %{name: name}} -> name
+      _gone_or_not_theirs -> gettext("A workflow that is gone, or that you may not see")
+    end
+  end
 
   @impl MishkaAutomation.StepType
   @doc "What a sandbox run writes down: the workflow it would run and its input, filled from the run."

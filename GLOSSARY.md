@@ -520,6 +520,12 @@ A run that a "Run another workflow" step (`flow.subflow`) started and waits for:
 parent's step goes on with how it ended (ADR 0018).
 _Avoid_: sub-run, nested workflow, child workflow (the workflow is not a child; its run is)
 
+**Called workflow**:
+The workflow a "Run another workflow" step runs (`MishkaAutomation.Workflow.Called`), as the live workflow with
+that step is its **caller**. While it is archived, paused, never published or gone, its caller waits for it
+(the wait reason `workflow`), and a new caller is not published, unless it is only paused.
+_Avoid_: child workflow, sub-workflow
+
 **Held run**:
 A run (fired by a trigger or started by hand) while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.
 _Avoid_: skipped run, already running, queued run (queued is the state of a run waiting for the engine)

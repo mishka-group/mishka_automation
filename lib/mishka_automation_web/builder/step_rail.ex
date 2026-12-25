@@ -76,6 +76,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Script.Help
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.StepType
+  alias MishkaAutomation.Workflow.Called
   alias MishkaAutomationWeb.Builder.AnswerShapePart
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Builder.Values
@@ -116,8 +117,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   # "Remove the step" asks about the step it was pressed on: another one chosen takes the question back.
-  defp chosen_step(%{assigns: %{step: %{id: id}}} = socket, %{id: id} = step),
-    do: assign(socket, :step, step)
+  # One that names another workflow to run since has its card name that one (`MishkaAutomationWeb.Builder.Live`).
+  defp chosen_step(%{assigns: %{step: %{id: id} = was}} = socket, %{id: id} = step) do
+    if Called.of_node(step) not in [nil, Called.of_node(was)],
+      do: send(self(), :automation_called)
+
+    assign(socket, :step, step)
+  end
 
   defp chosen_step(socket, step), do: assign(socket, step: step, removing?: false)
 
