@@ -61,11 +61,8 @@ defmodule MishkaAutomation.AgentFilesTest do
   end
 
   test "each page of the principles is short enough to be read and has its line" do
-    index = File.read!("docs/principles/README.md")
-    pages = Path.wildcard("docs/principles/*.md") -- ["docs/principles/README.md"]
-
-    assert Enum.reject(pages, &(&1 |> File.read!() |> String.split() |> length() <= 600)) == []
-    assert Enum.reject(pages, &String.contains?(index, "](#{Path.basename(&1)})")) == []
+    assert long_principles() == []
+    assert unnamed_principles() == []
   end
 
   test "no private extension is named" do
@@ -107,6 +104,17 @@ defmodule MishkaAutomation.AgentFilesTest do
         assert {2, "BLOCKED: " <> _why} = answer, command
       end
     end
+  end
+
+  defp principles, do: Path.wildcard("docs/principles/*.md") -- ["docs/principles/README.md"]
+
+  defp long_principles do
+    for page <- principles(), page |> File.read!() |> String.split() |> length() > 600, do: page
+  end
+
+  defp unnamed_principles do
+    index = File.read!("docs/principles/README.md")
+    for page <- principles(), not String.contains?(index, "](#{Path.basename(page)})"), do: page
   end
 
   defp words(file), do: file |> File.read!() |> String.split() |> length()
