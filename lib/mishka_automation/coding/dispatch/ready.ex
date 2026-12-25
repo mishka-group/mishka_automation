@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
          {:ok, boxes} <- boxes(machine),
          {:ok, name, maker} <- program(machine),
          {:ok, model} <- priced(name, maker),
-         {:ok, hub} <- hub(machine.site_id) do
+         {:ok, hub} <- hub_at(origin(machine.site_id)) do
       strict = for box <- Plugins.infos(:coding_boxes), box.module.info().strict?, do: box.key
       strict = Enum.filter(boxes, &(&1 in strict))
       {:ok, %{boxes: boxes, strict: strict, strict?: strict != [], model: model, hub: hub}}
@@ -192,12 +192,14 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
     end
   end
 
-  # The token of a task goes there, so in the open only on this computer.
-  defp hub(site_id) do
-    origin = origin(site_id)
-
+  @doc """
+  The address of the hub an agent calls for a site at `origin`. The token of its task goes there, so it is https,
+  and http only on this computer.
+  """
+  @spec hub_at(String.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def hub_at(origin) do
     case URI.parse(origin) do
-      %{scheme: "https", host: host} when is_binary(host) ->
+      %{scheme: "https", host: <<_, _::binary>>} ->
         {:ok, Facts.address(origin, @group)}
 
       %{scheme: "http", host: host} when is_binary(host) ->
