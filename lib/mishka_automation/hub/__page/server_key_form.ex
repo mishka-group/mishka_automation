@@ -94,14 +94,14 @@ defmodule MishkaAutomation.Hub.Page.ServerKeyForm.Save do
 
   use Ash.Resource.ManualCreate
 
-  alias MishkaAutomation.HubServer
+  alias MishkaAutomation.Hub.Servers
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     id = Ash.Changeset.get_attribute(changeset, :server_id)
     key = Ash.Changeset.get_attribute(changeset, :key)
 
-    with {:ok, server} <- server(id, actor),
+    with {:ok, server} <- Servers.of_person(id, actor),
          {:ok, changed} <-
            server
            |> Ash.Changeset.for_update(:rotate_key, %{key: key},
@@ -113,9 +113,4 @@ defmodule MishkaAutomation.Hub.Page.ServerKeyForm.Save do
        struct(changeset.resource, %{id: Ash.UUID.generate(), server_id: id, server: changed})}
     end
   end
-
-  defp server(id, %{site_id: nil} = actor),
-    do: Ash.get(HubServer, id, action: :master_get, actor: actor)
-
-  defp server(id, actor), do: Ash.get(HubServer, id, actor: actor, tenant: actor.site_id)
 end

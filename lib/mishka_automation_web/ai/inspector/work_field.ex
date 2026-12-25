@@ -5,27 +5,39 @@
 defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
   @moduledoc """
   "Who does the work" of an AI step (`MishkaAutomation.AI.Builder.PromptSetup`), a mishka_gervaz
-  field type: the board Editor's three choices. "My own agent" is for the steps whose settings hold
-  `work` (`MishkaAutomation.AI.StepType.OwnAgentFields`); "Server agent" is drawn and cannot be
-  picked, with why.
+  field type: the board Editor's three choices. An agent is for the steps whose settings hold `work`
+  (`MishkaAutomation.AI.StepType.OwnAgentFields`), and "Server agent" for a site whose server runner starts
+  agents; what it lacks is said in one sentence (`MishkaAutomation.Coding.Dispatch.Ready.kinds/1`).
   """
-  # TODO: let a person pick Server agent once a runner starts agents by itself (#24)
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaAutomationWeb.AI.Inspector.WaysField, only: [lacks: 2, ways: 1]
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
   alias MishkaAutomation.AI.Builder.PromptSetup
+  alias MishkaAutomationWeb.FormState
 
   @impl true
-  def render(assigns, _config) do
-    own? = PromptSetup.holds?(assigns.state, :work)
+  def render(%{state: state} = assigns, _config) do
+    picked =
+      if PromptSetup.by_agent?(state), do: FormState.value(state, :work, "api"), else: "api"
+
+    lacks = lacks(state, :server)
+
+    open =
+      cond do
+        not PromptSetup.holds?(state, :work) -> ["api"]
+        lacks -> Enum.uniq(["api", "mine", picked])
+        true -> ["api", "mine", "server"]
+      end
 
     assigns =
       assign(assigns,
-        open: if(own?, do: ["api", "mine"], else: ["api"]),
-        picked: if(PromptSetup.mine?(assigns.state), do: "mine", else: "api"),
-        own?: own?,
+        open: open,
+        picked: picked,
+        later: later(open, lacks),
         ways: [
           {"api", gettext("An API model")},
           {"mine", gettext("My own agent")},
@@ -35,32 +47,15 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
 
     ~H"""
     <div>
-      <div
-        role="radiogroup"
-        aria-labelledby={assigns[:label_id]}
-        class="flex gap-[3px] rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) p-[3px]"
-        data-testid="ai-work"
-      >
-        <label
-          :for={{key, label} <- @ways}
-          class={[
-            "relative flex h-7 min-w-0 flex-1 items-center justify-center rounded-[7px] px-1 text-center text-[11px] font-bold",
-            key == @picked && "bg-(--pb-float) text-(--pb-ink) shadow-sm",
-            (key in @open && "cursor-pointer") || "cursor-not-allowed text-(--pb-text-muted)"
-          ]}
-          data-testid={"ai-work-" <> key}
-        >
-          <input
-            type="radio"
-            name={@name}
-            value={key}
-            checked={key == @picked}
-            disabled={key not in @open or @disabled}
-            class="absolute inset-0 m-0 size-full cursor-[inherit] appearance-none rounded-[7px] opacity-0"
-          />
-          {label}
-        </label>
-      </div>
+      <.ways
+        name={@name}
+        label_id={assigns[:label_id]}
+        ways={@ways}
+        open={@open}
+        picked={@picked}
+        disabled={@disabled}
+        testid="ai-work"
+      />
       <p
         class="m-0 mt-1.5 text-[11.5px] font-medium text-(--pb-text-hint)"
         data-testid="ai-work-hint"
@@ -68,10 +63,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
         {hint(@picked)}
       </p>
       <p
+        :if={@later}
         class="m-0 mt-1 text-[11.5px] font-medium text-(--pb-text-hint)"
         data-testid="ai-work-later"
       >
-        {later(@own?)}
+        {@later}
       </p>
     </div>
     """
@@ -80,23 +76,29 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
   defp hint("mine"),
     do: gettext("Your own agent on your own machine does this step. The site key is not used.")
 
+  defp hint("server"),
+    do:
+      gettext(
+        "A coding agent started by the runner on the server, in a sandbox, with an API key. The key on that machine pays, up to the limit of the task and at most one question more."
+      )
+
   defp hint(_api),
     do:
       gettext(
         "A model called with the key of this site. It runs unattended and its cost counts against the budget."
       )
 
-  defp later(true),
-    do: gettext("Server agent cannot be picked yet: a runner starts no agent by itself.")
-
-  defp later(false),
+  defp later(["api"], _lacks),
     do:
       gettext(
         "This step asks a model of the site. To give work to your own agent, add the step Coding agent."
       )
 
+  defp later(_open, nil), do: nil
+  defp later(_open, lacks), do: gettext("Server agent: {$why}", why: lacks)
+
   @impl true
-  def parse_params("mine", _config), do: "mine"
+  def parse_params(work, _config) when work in ["mine", "server"], do: work
   def parse_params(_value, _config), do: "api"
 
   @impl true

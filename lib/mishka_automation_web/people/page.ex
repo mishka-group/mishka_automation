@@ -134,9 +134,9 @@ defmodule MishkaAutomationWeb.People.Page do
   The numbers of `MishkaAutomation.People.Tiles` (one site's, or every site's), shaped for the
   reader `user` with no query: the numbers at the top (`stats`), the segment counts (`kinds`),
   what a role allows with how many hold it (`roles`), the cards waiting on people (`waits`, the
-  people of each named as the reader may see them) and the newest `bots` with how many there are, for
-  a reader of the bots area (`bot/1`). "on N people" counts the people the cards wait for, a full admin of Automation (who
-  answers every card) apart.
+  people of each named as the reader may see them) and the `bots` that woke the most today with
+  how many there are, for a reader of the bots area (`bot/1`). "on N people" counts the people the
+  cards wait for, a full admin of Automation (who answers every card) apart.
   """
   @spec tiles(map(), map(), DateTime.t()) :: map()
   def tiles(numbers, user, now \\ DateTime.utc_now()) do

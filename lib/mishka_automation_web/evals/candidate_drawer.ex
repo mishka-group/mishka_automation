@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Evals.CandidateDrawer do
           done: non_neg_integer(),
           form: map() | nil,
           shipped: non_neg_integer(),
+          named?: boolean(),
           round: non_neg_integer()
         }
 
@@ -57,7 +58,19 @@ defmodule MishkaAutomationWeb.Evals.CandidateDrawer do
         {(@reading.done == 0 && gettext("No run waits. One shows here once the workflow ran.")) ||
           gettext("Every run that waited is read.")}
       </Components.drawer_note>
+      <Components.drawer_note :if={@reading.done == 0 and @reading.named?} tone={:info}>
+        {gettext("What you called wrong has no check yet.")}
+      </Components.drawer_note>
       <div :if={@reading.done == 0} class="flex flex-wrap gap-2">
+        <Components.action_button
+          :if={@reading.named?}
+          variant={:primary}
+          icon="check"
+          phx-click="eval_read_done"
+          data-testid="eval-read-check"
+        >
+          {gettext("Make a check for it")}
+        </Components.action_button>
         <Components.action_button
           :if={@reading.shipped > 0}
           variant={:primary}

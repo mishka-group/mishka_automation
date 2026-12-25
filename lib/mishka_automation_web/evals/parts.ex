@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Evals, EvalSuite, Plugins}
-  alias MishkaAutomation.Evals.Night
+  alias MishkaAutomation.Evals.{Night, UseModel}
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -787,7 +787,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         </span>
       </div>
       <.trial_running :if={@running} trial={@running} may?={@may?} />
-      <.trial_ended :if={@ended} trial={@ended} />
+      <.trial_ended :if={@ended} trial={@ended} may?={@may?} />
       <div :if={is_nil(@matrix)} class="mt-3.5 flex flex-col gap-1.5" aria-busy="true">
         <div :for={_ <- 1..4} class="mk-skel h-[30px] rounded-lg"></div>
       </div>
@@ -887,10 +887,11 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   end
 
   attr(:trial, :map, required: true)
+  attr(:may?, :boolean, required: true)
 
   defp trial_ended(%{trial: trial} = assigns) do
     {tone, title, text} = trial_said(trial)
-    assigns = assign(assigns, tone: tone, title: title, text: text)
+    assigns = assign(assigns, tone: tone, title: title, text: text, cannot: cannot_use(trial))
 
     ~H"""
     <div
@@ -904,6 +905,17 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       <div class="text-[13px] font-bold text-[#17161a]">{@title}</div>
       <div class="mt-[3px] text-[12px] font-medium leading-[1.55] text-[#5c5a54]">{@text}</div>
       <div class="mt-[9px] flex flex-wrap gap-2">
+        <span :if={@may?} title={@cannot}>
+          <Components.action_button
+            class="h-8!"
+            phx-click="use_trial"
+            phx-value-id={@trial.id}
+            disabled={is_binary(@cannot)}
+            data-testid="evals-trial-use"
+          >
+            {gettext("Use it where it passes")}
+          </Components.action_button>
+        </span>
         <Components.action_button
           :for={run <- Enum.take(@trial.tried, 3)}
           class="h-8!"
@@ -923,6 +935,17 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       </div>
     </div>
     """
+  end
+
+  # Why no part can take the model that was tried, nil when one may.
+  defp cannot_use(%{asked_for: %{"share" => "fifth"}}),
+    do: gettext("A first look tries one case in five. Try every case before you use it.")
+
+  defp cannot_use(%{model: nil}), do: gettext("This model is gone, or it is turned off now.")
+
+  defp cannot_use(%{tried: tried}) do
+    if not Enum.any?(tried, &(&1.standing == :above and UseModel.takes?(&1.suite))),
+      do: gettext("No part passes on it.")
   end
 
   # What a trial that is over says: how many suites stay at their bar, which do not, which gave nothing.

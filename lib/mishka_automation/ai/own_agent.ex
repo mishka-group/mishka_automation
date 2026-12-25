@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomation.AI.OwnAgent do
   @moduledoc """
-  A one-call AI step done by a person's own coding agent instead of a model of the site (#40): what
-  the model would have been sent is a coding task (`MishkaAutomation.Coding.Step.Job`), and what the
-  agent hands in is the answer, which the step then reads and checks as a model's.
+  A one-call AI step done by a coding agent, a person's own or one on the server, instead of a model
+  of the site (#40): what the model would have been sent is a coding task
+  (`MishkaAutomation.Coding.Step.Job`), and what the agent hands in is the answer, which the step then
+  reads and checks as a model's.
 
     * A step that asks for typed values gives their JSON schema among the task's values. An answer the
       step refuses is asked for once more, as from a model, in a task of its own.
@@ -55,7 +56,7 @@ defmodule MishkaAutomation.AI.OwnAgent do
   @spec proof(Answer.t()) :: [map()] | nil
   def proof(%Answer{provider: @provider, model: agent}),
     do: [
-      %{"text" => gettext("Own agent"), "value" => agent, "tone" => "ok"},
+      %{"text" => gettext("Coding agent"), "value" => agent, "tone" => "ok"},
       %{"text" => gettext("Cost on the site key"), "value" => gettext("None"), "tone" => "ok"}
     ]
 
@@ -113,7 +114,8 @@ defmodule MishkaAutomation.AI.OwnAgent do
       title: Job.title(asked),
       body: body,
       input: if(schema, do: %{"output_schema" => schema}, else: %{}),
-      agent: own.agent
+      agent: own.agent,
+      runs_on: own.runs_on
     }
   end
 

@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Hub.ServerKind do
     * `check/2`: whether it answers, `:ok`;
     * `limits/0` (optional): what the kind itself never takes past, `%{max_bytes:, max_tools:}`
       (the largest answer, the most tools it reads), each nil when it sets none; a server's page
-      shows them under Limits and safety.
+      shows them under Safety.
 
   Each answers `{:error, reason}` when it fails; `MishkaAutomation.Hub.Servers.sentence/1` says the
   reason in words, and a kind's own reason may be a sentence already.

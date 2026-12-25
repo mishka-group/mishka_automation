@@ -88,6 +88,7 @@ defmodule MishkaAutomation.CodingTask do
     :body,
     :base,
     :agent,
+    :runs_on,
     :machine_id,
     :level,
     :outside,
@@ -515,7 +516,7 @@ defmodule MishkaAutomation.CodingTask do
     update :next_round do
       description "Its step is run once more, in a later round of a loop: the same task is ready again on the same branch, with what is wanted now."
       require_atomic? false
-      accept [:title, :body, :input, :output_shape, :agent, :rounds, :visit]
+      accept [:title, :body, :input, :output_shape, :agent, :runs_on, :rounds, :visit]
       argument :hint, :string, constraints: [max_length: 2000]
       change set_attribute(:fix_round, 0)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
@@ -950,6 +951,13 @@ defmodule MishkaAutomation.CodingTask do
       public? true
       constraints max_length: 200
       description "Its agent's own id of the conversation."
+    end
+
+    attribute :runs_on, :atom do
+      public? true
+      constraints one_of: [:mcp, :runner, :server]
+
+      description "The kind of machine that may take it: one whose agent a person starts (mcp), one with a runner (runner), or the server runner (server); any without it."
     end
 
     attribute :starts, :integer do

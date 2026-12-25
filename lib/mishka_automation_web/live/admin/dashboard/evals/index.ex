@@ -55,11 +55,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{EvalFullRun, Evals, EvalSuite, Plugins, Scope, Topics}
-  alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide}
+  alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide, UseModel}
   alias MishkaAutomation.Evals.Page.{SuiteForm, TrialForm, WhenForm}
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
-  alias MishkaAutomationWeb.Evals.{Heard, Parts, Words}
+  alias MishkaAutomationWeb.Evals.{Heard, Parts, Using, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -292,6 +292,54 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, refresh(new_socket, now: true)}
   end
 
+  def handle_event(
+        "use_trial",
+        %{"id" => id},
+        %{assigns: %{may_all?: true, trial: %{id: id, model: model} = trial}} = socket
+      )
+      when is_binary(model) do
+    parts = tried_parts(trial, socket.assigns.reader)
+
+    new_socket =
+      case Enum.any?(parts, &is_nil(UseModel.kept(&1))) do
+        true ->
+          confirm = [
+            title: gettext("Use {$model} where it passes?", model: model),
+            body: Using.where_text(parts, model),
+            tone: :info,
+            confirm_label: gettext("Use it there")
+          ]
+
+          Ask.ask(socket, confirm, trial, "use_trial_yes", %{"id" => id})
+
+        false ->
+          Toast.push(socket, :info, Using.kept_text(parts))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(
+        "use_trial_yes",
+        %{"id" => id},
+        %{assigns: %{may_all?: true, trial: %{id: id, model: model} = trial}} = socket
+      ) do
+    user = socket.assigns.reader
+
+    done =
+      for part <- tried_parts(trial, user),
+          is_nil(UseModel.kept(part)),
+          do: {part, Using.press(part, user)}
+
+    new_socket =
+      socket
+      |> assign(:closed_trial, id)
+      |> Using.told_all(done, model)
+      |> refresh(now: true)
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("close_trial", %{"id" => id}, socket),
     do: {:noreply, assign(socket, :closed_trial, id)}
 
@@ -450,6 +498,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       {:error, _error} ->
         not_started(socket)
     end
+  end
+
+  # The parts of a trial that can take a model; Safety is no part of its own.
+  defp tried_parts(%{tried: tried, asked_for: asked}, user) do
+    tried
+    |> Enum.map(& &1.suite)
+    |> Enum.filter(&UseModel.takes?/1)
+    |> UseModel.parts(Map.take(asked, ["model", "job"]), user)
   end
 
   defp not_started(socket),
@@ -797,7 +853,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
           gettext("The same cases, on a model that is not in use. No job and no workflow changes.")
         }
         width="sm:w-[min(700px,calc(100vw-48px))]"
-        note={gettext("A switch is a separate step, on the page of each suite.")}
+        note={
+          gettext(
+            "A switch is a separate step: \"Use it where it passes\" on the result, or \"Use it\" on the page of a suite."
+          )
+        }
         submit={gettext("Start the trial")}
         save="evals-trial-save"
         defaults={trial_defaults(@reader, @tries)}

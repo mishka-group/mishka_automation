@@ -1363,7 +1363,5 @@ Each has its line in `TODO.md` too.
 - **Skills:** the eval suites of a skill
   before it goes live (#43).
 - **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
-- **Server agent** as the one who does the work (#24). "My own agent" is built:
-  [coding.md](coding.md#an-ai-step-your-own-agent-does).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is refused until teams of bots have rows (#58).

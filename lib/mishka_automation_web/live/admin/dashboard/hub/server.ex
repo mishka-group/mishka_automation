@@ -10,13 +10,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
   Its tabs and head buttons are parts of `automation.hub.server`
   (`MishkaAutomation.Events.hub_server_page/0`) on `"dashboard:page_parts"`: the hub's own from
-  `MishkaAutomation.Hooks.HubPage` (Overview, Tools, Sign-ins, Calls, Limits and safety; Sign in,
-  Check now, Refresh its tools, Edit, Pause or Resume, Remove), and an extension adds its own
-  the same way, given the server as `record` and `%{actor:, site_id:, record:, sign_ins:,
-  signed_in?:}`.
+  `MishkaAutomation.Hooks.HubPage` (Overview, Tools, Sign-ins or Key, Calls, Safety; Sign in,
+  Check now, Refresh its tools, Edit, Rotate the key, Pause or Turn it on, Remove), and an
+  extension adds its own the same way, given the server as `record` and `%{actor:, site_id:,
+  record:, sign_ins:, signed_in?:, heads:, tools:}`. A part of the site (the CMS or an extension) has its
+  own page, `MishkaAutomationWeb.Live.Admin.Dashboard.Hub.SiteServer`.
 
     * Edit opens the server's form (`MishkaAutomation.HubServer :edit`): its address, sign-in,
       tools and limits; an empty key keeps the sealed one. Saving reads its tools again.
+    * Change the limits, on the Safety tab, changes what the hub does around a call and nothing
+      else (`MishkaAutomation.Hub.Page.ServerLimitsForm`), so its tools are not read again.
     * Pause asks first; Remove asks why (a reason is needed): its tools leave the hub at once, its
       key and every sign-in are deleted, its calls stay in the log.
 
@@ -26,13 +29,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   A site admin opens their site's servers; a master any site's. Another site's server or a wrong
   id reads as "not here".
 
-  Live: it follows the site's hub (`MishkaAutomation.Topics.hub/1`); a change of the server (its
-  health moves, its tools are read) reads it again, once for a burst.
+  A call of the Calls tab opens in its drawer (`MishkaAutomationWeb.Hub.Calls`).
+
+  Live: it follows the site's hub and its tool choices (`topics/1`); a change of the server (its
+  health moves, its tools are read) or a call reads it again, once for a burst.
 
   ## Test ids
 
   `automation-hub-server-page`, `hub-server-head-<key>`, `hub-server-not-here`,
-  `hub-server-health`, `hub-server-window`, `hub-server-save`; the tabs' own in
+  `hub-server-health`, `hub-server-window`, `hub-server-save`, `hub-server-limits-window`,
+  `hub-server-limits-save`; the tabs' own in
   `MishkaAutomationWeb.Hub.ServerTabs`.
   """
 
@@ -55,10 +61,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Numbers, Servers}
-  alias MishkaAutomation.Hub.Page.{Facts, ServerKeyForm}
+  alias MishkaAutomation.Hub.Page.{Facts, ServerKeyForm, ServerLimitsForm}
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, ServerCells, ServerTabs}
+
+  alias MishkaAutomationWeb.Hub.{Actions, Calls, ServerCells, ServerTabs}
+
   alias MishkaAutomationWeb.Library.ToolChanges
   alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
@@ -68,19 +77,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   @page MishkaAutomation.Events.hub_server_page()
   @window "hub-server-window"
   @key_window "hub-server-key-window"
+  @limits_window "hub-server-limits-window"
+  @by [added_by: [:email, :name], key_changed_by: [:email, :name]]
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     new_socket =
       socket
       |> assign(page_title: gettext("Outside server"), id: id, params: %{})
-      |> assign(editing?: false, rotating_key?: false, form_round: 0)
-      |> assign(numbers: AsyncResult.loading(), confirming: nil)
+      |> assign(editing?: false, rotating_key?: false, limiting?: false, form_round: 0)
+      |> assign(numbers: AsyncResult.loading(), confirming: nil, call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> load()
-      |> MishkaAutomationWeb.Live.tables(&Topics.hub/1, &reload/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
 
     {:ok, new_socket}
   end
@@ -91,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     case read(user, socket.assigns.id) do
       {:ok, server} ->
         {count, mine?} = sign_ins(server, user)
+        server = Ash.Resource.put_metadata(server, :sign_ins, count)
 
         context = %{
           actor: user,
@@ -101,9 +113,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
         }
 
         socket
-        |> assign(server: server, page_title: server.name, context: context)
-        |> assign(tabs: PageParts.all(@page, :tab, context))
-        |> assign(header_parts: PageParts.all(@page, :header_action, context))
+        |> assign(server: server, page_title: server.name)
+        |> heads(context)
         |> read_numbers()
 
       _not_here ->
@@ -111,7 +122,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     end
   end
 
-  defp reload(socket), do: load(socket)
+  # The head's buttons the reader has now, whose keys the tabs draw their own by; its hub tools as
+  # the site's settings in memory leave them; and the tabs, whose counts follow the server.
+  defp heads(socket, context) do
+    parts = PageParts.all(@page, :header_action, context)
+    tools = hub_tools(context.record)
+
+    context =
+      Map.merge(context, %{
+        heads: Enum.map(parts, & &1.key),
+        tools: tools,
+        tools_note: ServerTabs.tools_note(context.record, tools)
+      })
+
+    assign(socket,
+      header_parts: parts,
+      context: context,
+      tabs: PageParts.all(@page, :tab, context)
+    )
+  end
+
+  defp hub_tools(%{removed_at: %DateTime{}}), do: []
+  defp hub_tools(server), do: Servers.hub_tools(server)
+
+  @doc """
+  What the page follows for `site_id`: the site's hub (`MishkaAutomation.Topics.hub/1`) and its
+  tool settings (`MishkaAutomation.Settings.StandIns.topics/1`), so a tool set to Never in the
+  Library says so here at once.
+  """
+  @spec topics(String.t() | nil) :: [String.t()]
+  def topics(site_id), do: Topics.hub(site_id) ++ StandIns.topics(site_id)
+
+  defp reload(socket) do
+    new_socket = load(socket)
+    ServerTabs.reread(new_socket.assigns[:tab])
+    new_socket
+  end
+
+  defp tools_changed(%{assigns: %{server: %HubServer{}, context: context}} = socket) do
+    ServerTabs.reread(socket.assigns[:tab])
+    heads(socket, context)
+  end
+
+  defp tools_changed(socket), do: socket
 
   # The Overview's numbers of the day, from the call log of this server's tools: one aggregate
   # read; and, while it does not answer, the workflows' steps that use it (one read more).
@@ -139,9 +192,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   defp waiting(_server), do: {:ok, nil}
 
   defp read(%{site_id: nil} = user, id),
-    do: Ash.get(HubServer, id, action: :master_get, actor: user, load: [site: [:name]])
+    do: Ash.get(HubServer, id, action: :master_get, actor: user, load: [{:site, [:name]} | @by])
 
-  defp read(user, id), do: Ash.get(HubServer, id, actor: user, tenant: user.site_id)
+  defp read(user, id),
+    do:
+      Ash.get(HubServer, id,
+        actor: user,
+        tenant: user.site_id,
+        load: [:added_by_text, :key_changed_by_text]
+      )
 
   defp sign_ins(server, user) do
     case Servers.per_person?(server.auth) do
@@ -226,6 +285,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       ),
       do: {:noreply, confirm_reads(socket, tool, params["reason"])}
 
+  def handle_event("hub_limits", params, %{assigns: %{server: %HubServer{}}} = socket),
+    do: {:noreply, Actions.change_limits(socket, params)}
+
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp confirm_reads(socket, tool, reason) do
@@ -270,15 +335,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   defp trimmed(nil), do: nil
   defp trimmed(text), do: String.trim(text)
 
-  defp settle(%{assigns: %{server: %HubServer{} = server}} = socket) do
-    context = %{socket.assigns.context | record: server}
+  # A press may hand back the server an action answered, without who added it: those were read
+  # with the page.
+  defp settle(%{assigns: %{server: %HubServer{} = server, context: %{record: read}}} = socket) do
+    kept = [:site, :added_by, :added_by_text, :key_changed_by, :key_changed_by_text]
+
+    server =
+      server
+      |> Map.merge(Map.take(read, kept))
+      |> Ash.Resource.put_metadata(:sign_ins, sign_ins_of(read))
 
     socket
-    |> assign(context: context)
-    |> assign(header_parts: PageParts.all(@page, :header_action, context))
+    |> assign(:server, server)
+    |> heads(%{socket.assigns.context | record: server})
   end
 
   defp settle(socket), do: socket
+
+  defp sign_ins_of(%{__metadata__: metadata}), do: Map.get(metadata, :sign_ins, 0)
 
   ## What the page hears
 
@@ -308,6 +382,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, :create, %ServerLimitsForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@limits_window)
+      |> assign(:limiting?, false)
+      |> load()
+
+    {:noreply,
+     Toast.push(
+       new_socket,
+       :ok,
+       gettext("The limits of \"{$name}\" are saved.", name: new_socket.assigns.server.name)
+     )}
+  end
+
+  def handle_info({:form_cancelled, ServerLimitsForm}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@limits_window)
+      |> assign(:limiting?, false)
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:form_cancelled, ServerKeyForm}, socket) do
     new_socket =
       socket
@@ -328,6 +426,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &reload/1)}
+
+  def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &tools_changed/1)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -402,6 +503,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
         </:pill>
         <:sub>
           <span class={Components.mono_font()}>{Idna.display(@server.url)}</span>
+          <span data-testid="hub-server-sub">
+            · {ServerCells.kind_text(@server.kind)}{added_by_text(@server)}
+          </span>
         </:sub>
         <:actions>
           <Components.action_button
@@ -416,8 +520,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
-        <ServerTabs.banner server={@server} numbers={@numbers} />
-        <ServerTabs.tiles record={@server} numbers={@numbers} />
+        <ServerTabs.banner server={@server} numbers={@numbers} heads={@context.heads} />
+        <ServerTabs.tiles
+          tools={length(@context.tools)}
+          note={@context.tools_note}
+          numbers={@numbers}
+        />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
           :if={@tab}
@@ -430,6 +538,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
       <.server_window :if={@editing?} round={@form_round} user={@current_user} server={@server} />
       <.key_window :if={@rotating_key?} round={@form_round} user={@current_user} server={@server} />
+      <.limits_window :if={@limiting?} round={@form_round} user={@current_user} server={@server} />
+      <Calls.drawer call={@call} />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
@@ -483,6 +593,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     """
   end
 
+  defp added_by_text(server) do
+    case ServerTabs.added_name(server) do
+      nil -> ""
+      name -> " · " <> gettext("added by {$who}", who: name)
+    end
+  end
+
   # What a head button says while the server is asked.
   defp busy_text("check"), do: gettext("Checking…")
   defp busy_text("refresh"), do: gettext("Reading its tools…")
@@ -528,6 +645,53 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
           data-testid="hub-server-key-save"
         >
           {gettext("Save the new key")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:server, :map, required: true)
+
+  defp limits_window(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "hub-server-limits-form-#{assigns.round}")
+      |> assign(:resource, ServerLimitsForm)
+      |> assign(:defaults, ServerLimitsForm.defaults(assigns.server))
+
+    ~H"""
+    <UIAdapter.window
+      id="hub-server-limits-window"
+      icon="sliders"
+      title={gettext("Limits of \"{$name}\"", name: @server.name)}
+      sub={gettext("What the hub does before and around every call to this server.")}
+      request_close={Windows.ask_close("hub-server-limits-window")}
+      class="sm:w-[min(640px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        defaults={@defaults}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto"></span>
+        <Components.action_button phx-click={Windows.ask_close("hub-server-limits-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="hub-server-limits-save"
+        >
+          {gettext("Save the limits")}
         </Components.action_button>
       </:footer>
     </UIAdapter.window>

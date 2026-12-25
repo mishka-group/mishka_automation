@@ -147,12 +147,20 @@ defmodule MishkaAutomation.AI.Step do
   defp group_budgets(_context, true), do: []
   defp group_budgets(context, false), do: context[:group_budgets] || []
 
-  defp own_agent(request, %{work: "mine"} = settings, context) do
-    own = settings |> Map.take([:agent, :hours, :if_off, :trusted]) |> Map.put(:context, context)
+  defp own_agent(request, %{work: work} = settings, context) when work in ["mine", "server"] do
+    own =
+      settings
+      |> Map.take([:agent, :hours, :if_off, :trusted])
+      |> Map.merge(%{context: context, runs_on: runs_on(settings)})
+
     Map.put(request, :own_agent, own)
   end
 
   defp own_agent(request, _settings, _context), do: request
+
+  defp runs_on(%{work: "server"}), do: :server
+  defp runs_on(%{reach: "push"}), do: :runner
+  defp runs_on(_own_agent_pulls), do: :mcp
 
   # The scope its usage rows' keys begin with: a woken piece's own.
   defp scope(%{scope: scope, piece_id: id}) when is_binary(scope) and is_binary(id) do

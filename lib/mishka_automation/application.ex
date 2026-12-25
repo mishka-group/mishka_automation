@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.KnowledgeLessons,
     MishkaAutomation.Hooks.EvalCandidates,
     MishkaAutomation.Hooks.FindingAnswered,
+    MishkaAutomation.Hooks.ModelAnswered,
     MishkaAutomation.Hooks.HubDefaultRules
   ]
 
@@ -167,8 +168,13 @@ defmodule MishkaAutomation.Application do
   # (`cms_core:user:after_save`).
   @people [MishkaAutomation.Hooks.PeoplePermissions]
 
-  # What the admin top bar's search finds in Automation (`topbar:search`).
-  @topbar_search [MishkaAutomation.Hooks.TopbarSearch]
+  # What the admin top bar's search finds in Automation (`topbar:search`), the "Master view" band
+  # under it (`topbar:bands`) and the workflows on each row of the site switcher (`topbar:sites`).
+  @topbar [
+    MishkaAutomation.Hooks.TopbarSearch,
+    MishkaAutomation.Hooks.TopbarBands,
+    MishkaAutomation.Hooks.TopbarSites
+  ]
 
   # Runs, tool changes, memory presses, webhook secrets, script language sites lists, themes, versions
   # their examples spoke against and the hosts the coding agents' box may reach, in the core's activity
@@ -253,7 +259,7 @@ defmodule MishkaAutomation.Application do
         @projects_page ++
         @knowledge_page ++
         @people ++
-        @topbar_search ++
+        @topbar ++
         @activity_sources ++
         @receipts ++
         @coding ++

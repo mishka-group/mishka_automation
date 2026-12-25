@@ -85,7 +85,7 @@ end
 ### A check that asks a model
 
 `kind: :judge` and `cost: :model` say that a check asks a model. It is read last, and only of an answer
-no rule failed. Automation's own is `judge.written` (#333, ADR 0075), a rule in a person's words. Four
+no rule failed. Automation's own is `judge.written` (#333, ADR 0078), a rule in a person's words. Four
 optional callbacks serve such a check:
 
 - `prepare(context)` makes ready once for a run what every reading needs, and is handed back as
@@ -290,6 +290,10 @@ With `stops: [:everything]` every case of its suite must pass: there is no bar t
 With `by_hand: true` its suite asks a model only when a person presses it or tries a model with it, as "Safety"
 does: the night, "Run every suite" and a change leave it out, and nobody can set it otherwise.
 In your tests, `MishkaAutomation.Test.AI.provider!/2` marks its models as passed; `safe: false` leaves them untried.
+
+"Use it" on its Models tab, and "Use it where it passes" on Evals, need one more: `jobs/1` names the jobs of the site
+its examples ask, and they get the model that passed. A subject without it, as "Safety" and Knowledge's search, is
+tried and never switched from there. `MishkaAutomation.Evals.UseModel` says who may, and asks the others' owners.
 
 ## Examples from runs
 
