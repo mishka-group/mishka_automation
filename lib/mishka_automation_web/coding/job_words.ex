@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   @spec taken_over(CodingTask.t()) :: String.t()
   def taken_over(%{kind: :step}) do
     gettext(
-      "The agent is done with it, and the task is yours. Its workflow does not wait for you: the step ends as stopped. This can't be undone."
+      "The agent is done with it, and the task is yours. Its workflow does not wait for you: the step ends as stopped. This cannot be taken back."
     )
   end
 

@@ -143,7 +143,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
       title: gettext("Stop every memory run in flight on {$node}?", node: name),
       body:
         gettext(
-          "Every memory run in flight on it stops now, of every site, and nothing of it is kept: it cannot be undone. It takes new starts as before."
+          "Every memory run in flight on it stops now, of every site, and nothing of it is kept: it cannot be taken back. It takes new starts as before."
         ),
       tone: :danger,
       confirm_label: gettext("Stop them all"),

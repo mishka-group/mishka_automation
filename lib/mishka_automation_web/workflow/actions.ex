@@ -222,12 +222,13 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   end
 
   defp delete_body(0),
-    do: gettext("This cannot be undone. The draft, its versions and its settings are removed.")
+    do:
+      gettext("This cannot be taken back. The draft, its versions and its settings are removed.")
 
   defp delete_body(runs),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{This cannot be undone. Its 1 run is deleted with it, with its steps and journal, and so are the draft, its versions and its settings.}}\n* {{This cannot be undone. Its {$count} runs are deleted with it, with their steps and journals, and so are the draft, its versions and its settings.}}",
+        ".input {$count :number}\n.match $count\none {{This cannot be taken back. Its 1 run is deleted with it, with its steps and journal, and so are the draft, its versions and its settings.}}\n* {{This cannot be taken back. Its {$count} runs are deleted with it, with their steps and journals, and so are the draft, its versions and its settings.}}",
         count: runs
       )
 

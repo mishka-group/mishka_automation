@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`); such a tool holds the publish. An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
+  | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses: a publish is held and refused, a try is not (`MishkaAutomation.StepType.Net.Inside`) | warning | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
   | `machine_off`: the machine a step names (`MishkaAutomation.Coding.Machines.Named`) takes no work of this project any more, where a publish is held unless an API model may do the step, or is off, paused, closed, busy or not ready now | warning | Steps | — |
@@ -63,7 +64,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it Otherwise" |
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it Otherwise" |
-  | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
+  | `retry_permanent`: a retried group runs again a step that cannot be taken back | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
   | `script`: a Lua script holds what looks like a key typed into its code, one row per line (`MishkaAutomation.Script.typed_keys/1`); a run's page shows the code of a step to whoever reads the run | warning | Steps | — |
@@ -114,6 +115,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.Net.Inside
   alias MishkaAutomation.StepType.SendEmail.Recipients
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
@@ -160,6 +162,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
+        inside_address(draft, workflow) ++
         no_connection(draft, Document.site_of(ctx), workflow) ++
         called_stopped(draft, Document.site_of(ctx), ctx[:id], workflow) ++
         called_circle(draft, Document.site_of(ctx), ctx[:id]) ++
@@ -1330,6 +1333,25 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         gettext("Take the step out, or lift the rule under Autonomy levels, Never allowed."),
       fixes: []
     }
+  end
+
+  # A step whose own address every run would refuse. It holds a publish and is no error, since an
+  # error would stop the try.
+  defp inside_address(draft, workflow) do
+    for %{id: id, message: message} <- Inside.steps(draft) do
+      %{
+        rule: "inside_address",
+        level: :warning,
+        holds: true,
+        group: steps_group(),
+        node: id,
+        field: "url",
+        message: message,
+        detail: gettext("Every real run would fail at this step.") <> " " <> held_back(workflow),
+        suggestion: gettext("Write an address that can be reached from outside this network."),
+        fixes: []
+      }
+    end
   end
 
   # A step whose connection was never made, was removed or renamed, or came with a draft from another

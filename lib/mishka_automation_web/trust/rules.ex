@@ -314,7 +314,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
       tone: :warn,
       doc:
         gettext(
-          "It cannot be undone, or undoing it is costly: a published post, a merged branch, a refund."
+          "It cannot be taken back, or undoing it is costly: a published post, a merged branch, a refund."
         )
     }
 end
