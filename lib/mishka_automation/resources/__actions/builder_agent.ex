@@ -160,7 +160,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   defp step(:apply, %{label: label} = args, call) do
     case applied_as(args, call) do
       {:apart, changes} ->
-        set_apart(call.answer, changes)
+        if !args.dry_run, do: set_apart(call.answer, changes)
+        invalid(:ops, further(changes))
 
       {:error, refused} ->
         if call.answer, do: tried(call.answer, label, refused)
@@ -283,7 +284,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     end
   end
 
-  # A fix of a changed answer reads it another way and does nothing else.
+  # A fix of a changed answer reads it another way and does nothing else. What a real call wanted beyond
+  # it is kept for the person; a dry run only asked.
   defp only_reads(_made, nil), do: :ok
 
   defp only_reads(made, %{"step" => step}) do
@@ -305,9 +307,10 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       authorize?: false
     )
     |> Ash.update!()
+  end
 
-    invalid(
-      :ops,
+  defp further(changes),
+    do:
       plain(
         "default",
         gettext_noop(
@@ -315,8 +318,6 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
         ),
         changes: Enum.join(changes, " ")
       )
-    )
-  end
 
   defp started_with(answer, workflow, input) do
     fix = AnswerFix.of(answer)

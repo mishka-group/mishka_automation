@@ -146,8 +146,13 @@ defmodule MishkaAutomation.Scenarios.FixChangedAnswerTest do
     builder
   end
 
-  defp applies(ctx, ops) do
-    input = %{"id" => ctx.workflow.id, "label" => "Read the new answer", "ops" => ops}
+  defp applies(ctx, ops, more \\ %{}) do
+    input =
+      Map.merge(
+        %{"id" => ctx.workflow.id, "label" => "Read the new answer", "ops" => ops},
+        more
+      )
+
     AI.expect_call(ctx.stand_in, {:tool_call, "workflows-apply", %{"input" => input}})
   end
 
@@ -217,6 +222,10 @@ defmodule MishkaAutomation.Scenarios.FixChangedAnswerTest do
       set_up("say", %{"message" => @reads_new}),
       set_up("list", %{"url" => other})
     ])
+
+    # What it only asks about is refused too, and is nothing the person has to say yes to.
+    asks = [%{"op" => "set_up_step", "step" => "list", "setup" => %{"timeout_seconds" => 60}}]
+    applies(ctx, asks, %{"dry_run" => true})
 
     applies(ctx, [set_up("say", %{"message" => @reads_new})])
     says(ctx, "The log reads the amount. The address was left as it is.")

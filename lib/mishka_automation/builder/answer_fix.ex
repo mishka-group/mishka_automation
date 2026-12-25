@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Builder.AnswerFix do
     new_first = Enum.sort_by(paths, &(&1["path"] not in new))
 
     gettext(
-      ~s(The answer of "{$step}" changed, and the workflow still reads the old one.\n\nWhat is different:\n{$changed}\n\nThe fields it has now, the new ones first:\n{$fields}\n\nChange the steps that read it, so that they read the new answer. Change nothing else. Then try the draft in the sandbox and tell me what each step did.),
+      ~s(The answer of "{$step}" changed, and the workflow still reads the old one.\n\nWhat is different:\n{$changed}\n\nThe fields it has now, the new ones first:\n{$fields}\n\nChange the steps that read it, so that they read the new answer. Change nothing else: the check of "{$step}" stays as it is, because I remember the new answer myself. Then try the draft in the sandbox and tell me what each step did.),
       step: name,
       changed: found |> Enum.map(&{&1.path, Rule.said(&1)}) |> listed(),
       fields: new_first |> Enum.map(&{&1["path"], Rule.kinds(&1["kinds"])}) |> listed()

@@ -635,14 +635,15 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
           not assigns.page? and first == [] and assigns.undo != :undone and
             (tries != [] or assigns.message.changed != []),
         again?: assigns.may_ask? and is_nil(assigns.budget) and nothing_done?(assigns.message),
-        old_answers: old_answers(assigns)
+        old_answers: old_answers(assigns),
+        said: if(assigns.undo != :undone, do: said_next(assigns.message, assigns.page?))
       )
 
     ~H"""
     <section
       :if={
         @newest? and
-          (said_next(@message, @page?) || @first != [] || @later != [] || @budget || @again?)
+          (@said || @first != [] || @later != [] || @budget || @again?)
       }
       class="mt-2.5"
       data-testid="assistant-next"
@@ -650,9 +651,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
         {gettext("What you do next")}
       </h4>
-      <p :if={said_next(@message, @page?)} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">
-        {said_next(@message, @page?)}
-      </p>
+      <p :if={@said} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">{@said}</p>
       <div :if={@first != []} class="mt-1.5" data-testid="assistant-to-do" data-holds="true">
         <p class="text-[12px] font-bold text-(--pb-warning)">
           {gettext("Set this up before you publish")}
