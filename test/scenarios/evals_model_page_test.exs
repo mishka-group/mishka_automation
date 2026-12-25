@@ -223,7 +223,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     assert has_element?(view, id("eval-settings-dirty"))
 
     view |> form(settings, form: %{proves: "Titles are short."}) |> render_submit()
-    assert view |> render() |> unmarked() =~ ~s(The settings of "Titles" are saved.)
+    assert text(view, "[data-role=gervaz-toast]") =~ ~s(The settings of "Titles" are saved.)
     refute has_element?(view, id("eval-settings-dirty"))
     assert %{proves: "Titles are short."} = Ash.reload!(ctx.suite, authorize?: false)
   end
