@@ -492,22 +492,38 @@ defmodule MishkaAutomationWeb.Pickers do
   """
   @spec templates(map()) :: [{String.t(), [{String.t(), String.t()}]}]
   def templates(state) do
-    context = %{actor: Map.get(state, :current_user), site_id: site_id(state)}
-
-    context
+    state
     |> offered()
     |> Enum.group_by(&(&1.group || ""), &{&1.name, &1.key})
     |> Enum.sort_by(fn {group, _options} -> group end)
   end
 
-  # The templates of the gallery that may be used here: one whose extension is missing is left out.
-  defp offered(context),
-    do: context |> MishkaAutomation.Template.list() |> Enum.filter(&is_nil(&1.refused))
+  @doc """
+  The templates of the gallery `person` may use on `site_id`: one whose extension is missing is left
+  out. A page reads it as its "New workflow" form opens and hands it in the form's `defaults`
+  (`gallery`), so no change of the form reads it again.
+  """
+  @spec gallery(map() | nil, String.t() | nil) :: [MishkaAutomation.Template.Page.Entry.t()]
+  def gallery(person, site_id),
+    do:
+      %{actor: person, site_id: site_id}
+      |> MishkaAutomation.Template.list()
+      |> Enum.filter(&is_nil(&1.refused))
+
+  defp offered(state) do
+    site_id = site_id(state)
+    defaults = Map.get(state, :defaults) || %{}
+
+    case {defaults[:site_id], defaults} do
+      {^site_id, %{gallery: gallery}} -> gallery
+      _of_another_site -> gallery(Map.get(state, :current_user), site_id)
+    end
+  end
 
   @doc """
   The template cards under the "New workflow" form's template search
   (`MishkaAutomationWeb.FieldTypes.TemplateCards`), from the templates the person may use on the
-  form's site, in one list read:
+  form's site (`gallery/2`):
 
     * `{:featured, entries}`: the newest `count` featured on that site
       (`MishkaAutomation.TemplateFeature`), the newest featured first;
@@ -517,7 +533,7 @@ defmodule MishkaAutomationWeb.Pickers do
   @spec start_templates(map(), pos_integer()) ::
           {:featured | :newest, [MishkaAutomation.Template.Page.Entry.t()]}
   def start_templates(state, count \\ 3) do
-    entries = offered(%{actor: Map.get(state, :current_user), site_id: site_id(state)})
+    entries = offered(state)
 
     case entries
          |> Enum.filter(& &1.featured_at)

@@ -439,6 +439,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
       end
 
       presentation do
+        debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
