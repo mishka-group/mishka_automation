@@ -266,7 +266,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
           title: permanent_title(mcp),
           body:
             gettext(
-              "This cannot be undone. Its list of people goes with it; its calls stay in the log."
+              "This cannot be taken back. Its list of people goes with it; its calls stay in the log."
             ),
           tone: :danger,
           confirm_label: gettext("Delete permanently")
@@ -509,7 +509,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       title: gettext("Revoke \"{$name}\"?", name: client.name),
       body:
         gettext(
-          "It ends for good and cannot be undone. Its next call is refused. Its calls stay in the log."
+          "It ends for good and cannot be taken back. Its next call is refused. Its calls stay in the log."
         ),
       tone: :danger,
       confirm_label: gettext("Revoke it"),
@@ -768,7 +768,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       title: gettext("Remove \"{$name}\"?", name: server.name),
       body:
         gettext(
-          "Its tools leave the hub at once, for every agent and workflow. Its key and every person's sign-in there are deleted. Its calls stay in the log. It cannot be undone."
+          "Its tools leave the hub at once, for every agent and workflow. Its key and every person's sign-in there are deleted. Its calls stay in the log. It cannot be taken back."
         ) <> steps_text(server),
       tone: :danger,
       confirm_label: gettext("Remove it"),
@@ -952,7 +952,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       title: gettext("Revoke \"{$name}\"?", name: client.name),
       body:
         gettext(
-          "It ends for good and cannot be undone. Its next call is refused. Its calls stay in the log."
+          "It ends for good and cannot be taken back. Its next call is refused. Its calls stay in the log."
         ),
       tone: :danger,
       confirm_label: gettext("Revoke it"),
@@ -983,7 +983,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
           title: gettext("End the sign-in of {$who}?", who: who(sign_in)),
           body:
             gettext(
-              "{$who} stops seeing the tools of \"{$server}\" and signs in again to get them back. Their tokens there are deleted, so it cannot be undone.",
+              "{$who} stops seeing the tools of \"{$server}\" and signs in again to get them back. Their tokens there are deleted, so it cannot be taken back.",
               who: who(sign_in),
               server: server_name(sign_in)
             ),

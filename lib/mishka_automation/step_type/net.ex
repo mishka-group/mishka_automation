@@ -55,6 +55,7 @@ defmodule MishkaAutomation.StepType.Net do
 
   alias MishkaAutomation.Connection.Address, as: ConnectionAddress
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.StepType.Net.Pinned
   alias MishkaCmsCore.Runtime.Idna
 
@@ -333,17 +334,14 @@ defmodule MishkaAutomation.StepType.Net do
     %URI{host: host} = URI.parse(ascii)
 
     with {:ok, [first | _others] = addresses} <- resolve(host),
-         :ok <-
-           allowed(
-             Application.get_env(:mishka_automation, :allow_private_hosts, false),
-             addresses,
-             inside
-           ) do
+         :ok <- allowed(private_hosts?(), addresses, inside) do
       {:ok, first}
     end
   end
 
   defp resolved_address({:error, reason}, _inside), do: {:refused, refusal(reason)}
+
+  defp private_hosts?, do: Application.get_env(:mishka_automation, :allow_private_hosts, false)
 
   defp allowed(true, _addresses, _inside), do: :ok
 
@@ -356,6 +354,46 @@ defmodule MishkaAutomation.StepType.Net do
 
   defp step_inside,
     do: gettext("The address points inside this network, which a step may not reach.")
+
+  @doc """
+  What `request/1` says of `url` at every run, known before one: its host is `localhost`, a name under it or an IP
+  address inside this network, as it is written. A publish asks it
+  (`MishkaAutomation.StepType.Net.Inside`), so a workflow that could only fail is not published. No name is looked up: any other host, and one a `{{path}}`
+  placeholder fills, is `:ok` here and stays the run's to check.
+
+      Net.fixed_address("http://localhost:8767/orders/{{input.id}}")
+      #=> {:error, "The address points inside this network, which a step may not reach."}
+      Net.fixed_address("http://{{input.host}}/orders")
+      #=> :ok
+  """
+  @spec fixed_address(String.t() | nil) :: :ok | {:error, String.t()}
+  def fixed_address(url) when is_binary(url) do
+    with [host] <- hosts(url),
+         {:ok, address} <- written_address(host),
+         {:refused, sentence} <- allowed(private_hosts?(), [address], nil) do
+      {:error, sentence}
+    else
+      _the_run_checks -> :ok
+    end
+  end
+
+  def fixed_address(_none), do: :ok
+
+  # The hosts `url` has with two different values in its placeholders: one when none is in the host.
+  defp hosts(url) do
+    for value <- ["x", "y"],
+        {:ok, ascii} <- [url |> String.trim() |> Helpers.masked(value) |> web()],
+        uniq: true,
+        do: ascii |> URI.parse() |> Map.fetch!(:host) |> String.downcase()
+  end
+
+  # `localhost` and every name under it are the machine itself (RFC 6761).
+  defp written_address(host) do
+    case String.ends_with?("." <> String.trim_trailing(host, "."), ".localhost") do
+      true -> {:ok, {127, 0, 0, 1}}
+      false -> host |> bare() |> :inet.parse_address()
+    end
+  end
 
   @doc """
   The main validator of a step type's settings that hold a `:url`: refuses one that is not a web
@@ -376,13 +414,17 @@ defmodule MishkaAutomation.StepType.Net do
   # An IP address is read here, never looked up: whether the system's lookup knows a short or
   # hexadecimal spelling of one (`127.1`, `0x7f.1`) depends on the system.
   defp resolve(host) do
-    name = host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.to_charlist()
+    name = bare(host)
 
     case :inet.parse_address(name) do
       {:ok, address} -> {:ok, [address]}
       {:error, _name} -> name |> lookup() |> found(host)
     end
   end
+
+  # The host as Erlang reads one: an IPv6 address without its brackets.
+  defp bare(host),
+    do: host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.to_charlist()
 
   defp lookup(name) do
     getaddrs = Application.get_env(:mishka_automation, :resolver, &:inet.getaddrs/2)

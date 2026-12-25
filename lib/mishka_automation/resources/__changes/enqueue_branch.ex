@@ -6,15 +6,15 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueBranch do
   @moduledoc """
   Queues a branch's `:advance` job (`AshOban.run_trigger/3`, queue `automation_branches`) once
   the action that made it ready has written it, in the same transaction. AshOban keeps one job per
-  branch.
+  branch; `successor: true` as `MishkaAutomation.Resources.Changes.EnqueueAdvance`.
   """
 
   use Ash.Resource.Change
 
   @impl true
-  def change(changeset, _opts, context) do
+  def change(changeset, opts, context) do
     Ash.Changeset.after_action(changeset, fn _changeset, branch ->
-      enqueue([branch], context.actor)
+      enqueue([branch], context.actor, opts)
       {:ok, branch}
     end)
   end

@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Engine.Journal do
 
   The line is written in AshOban's private context, the only one `:write` allows, and broadcast on
   `automation:run_event:<run_id>`. A run's start or end tells the core's open activity logs too
-  (`MishkaAutomation.Activity.written/1`).
+  (`MishkaAutomation.Activity`). Both are told once the line is committed.
 
   `write_many/2` writes several lines of one run in one insert (a step's log lines and its "done"
   line, `MishkaAutomation.Engine.Lines`): each is kept once by its key as above, and each new one
@@ -127,8 +127,6 @@ defmodule MishkaAutomation.Engine.Journal do
 
   defp written(%Ash.BulkResult{status: :success, records: events}) do
     Enum.each(events, fn event ->
-      :ok = MishkaAutomation.Activity.written(event)
-
       :telemetry.execute(@written, %{count: 1}, %{
         run_id: event.run_id,
         kind: event.kind,

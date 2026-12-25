@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.AI.Library do
   `refusal/2` says why nothing can be given, in the line and as a toast on a press: no AI step is
   chosen, the chosen one calls no tools, it has the most a step takes, or the page only shows the
   workflow. An entry a rule of the site keeps from every agent says so and is never given. A tool
-  that reaches outside or cannot be undone asks a person first, as one picked in the step's own
+  that reaches outside or cannot be taken back asks a person first, as one picked in the step's own
   Tools chip does (`MishkaAutomationWeb.AI.Inspector.Picks`).
 
   The Library has one search for its three tabs, kept by the builder: the box here sends its words

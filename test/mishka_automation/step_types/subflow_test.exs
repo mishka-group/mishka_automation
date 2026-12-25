@@ -462,7 +462,7 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
     assert [%{state: :open}] = Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts)
     refute_received {_event, ^ref, _measurements, %{run_id: _id}}
 
-    # The parent's job parks it, finds the child ended, and wakes it itself.
+    # The parent's job parks it, finds the child ended, and has it woken.
     drain()
 
     assert run!(ctx, run).state == :succeeded
@@ -471,5 +471,38 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
     run_id = run.id
     assert_received {_event, ^ref, _measurements, %{run_id: ^run_id, kind: :subflow}}
     refute_received {_event, ^ref, _measurements, %{run_id: ^run_id}}
+  end
+
+  test "a run left waiting for a child that has ended is found by the scheduler", ctx do
+    child = workflow!(ctx, "Child", [wait_step()])
+    parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+    run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+    drain()
+
+    # The child ends, and what tells its parent is lost with the server.
+    [started] = runs(ctx, child)
+    {:ok, _stopped} = MishkaAutomation.cancel_run(started, ctx.opts)
+    Oban.delete_all_jobs(Oban.Job)
+    drain()
+    assert run!(ctx, run).state == :waiting
+
+    AshOban.schedule(Wait, :child_ended)
+    drain()
+
+    assert run!(ctx, run).state == :succeeded
+    assert %{outcome: "failed", output: %{"state" => "cancelled"}} = step(ctx, run, "sub")
+  end
+
+  test "the scheduler leaves a wait alone whose child still runs", ctx do
+    child = workflow!(ctx, "Child", [wait_step()])
+    parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+    run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+    drain()
+
+    AshOban.schedule(Wait, :child_ended)
+    drain()
+
+    assert run!(ctx, run).state == :waiting
+    assert [%{state: :open}] = Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts)
   end
 end

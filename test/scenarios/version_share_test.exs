@@ -392,7 +392,7 @@ defmodule MishkaAutomation.Scenarios.VersionShareTest do
       }
 
       saved!(ctx, [title("A {{input.about}}"), ask(ctx), outside])
-      assert refused(start(ctx)) =~ "cannot be undone: Tell the list"
+      assert refused(start(ctx)) =~ "cannot be taken back: Tell the list"
       assert {:ok, %{acts: ["Tell the list"]}} = start(ctx, %{acts: true})
       assert refused(start(ctx, %{acts: true})) =~ "already"
     end

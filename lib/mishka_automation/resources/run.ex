@@ -388,7 +388,6 @@ defmodule MishkaAutomation.Run do
     update :advance do
       description "The engine's job: runs the run as far as it goes (MishkaAutomation.Engine.Advance). A run that ended meanwhile stays as it ended."
       require_atomic? false
-      transaction? false
       change filter(expr(state in [:queued, :running]))
       change set_attribute(:state, :running)
       emit MishkaAutomation.Engine.Signals, :run_ended, dynamic?: true
@@ -462,7 +461,7 @@ defmodule MishkaAutomation.Run do
       change filter(expr(state == :waiting))
       change set_attribute(:state, :running)
       change Changes.PutResume
-      change Changes.EnqueueAdvance
+      change {Changes.EnqueueAdvance, successor: true}
     end
 
     update :spare_waiting do
