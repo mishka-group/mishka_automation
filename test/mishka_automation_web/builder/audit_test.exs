@@ -952,7 +952,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
         "type" => "agent.session",
         "name" => "Triage it",
         "settings" => %{
-          "prompt" => "Read {{input.text}}",
+          "task" => "Read {{input.text}}",
           "fields" => [%{"name" => "subject", "kind" => "text", "needed" => true, "help" => ""}]
         }
       }
