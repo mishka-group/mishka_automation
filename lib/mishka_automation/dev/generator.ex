@@ -358,7 +358,7 @@ defmodule MishkaAutomation.Dev.Generator do
   end
 
   @doc """
-  `workflow`'s draft saved (`:save_draft`): `draft` is given; with no `memory_mark` it is a plain
+  `workflow`'s draft saved (`:save_draft`): `draft` is given; with no `memory_mark` and no `run_limit_mark` it is a plain
   save, not a builder session's.
   """
   @spec save_draft(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
@@ -366,7 +366,7 @@ defmodule MishkaAutomation.Dev.Generator do
     changeset_generator(
       subject(workflow, opts),
       twin(Workflow, :save_draft, opts),
-      options(opts, [draft: nil, stamp: nil, memory_mark: nil], workflow)
+      options(opts, [draft: nil, stamp: nil, memory_mark: nil, run_limit_mark: nil], workflow)
     )
   end
 
