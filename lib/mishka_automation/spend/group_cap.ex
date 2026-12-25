@@ -21,6 +21,10 @@ defmodule MishkaAutomation.Spend.GroupCap do
   `MishkaAutomation.Workflow.Step`, written when the workflow is published), which reach a call as its
   request's `group_budgets`. A call of a step with none asks nothing here: no query more.
 
+  The most one run of the workflow may spend (`max_cost` of its limits, `MishkaAutomation.Workflow.Definition`)
+  is held the same way, as the budget of a group that holds every step (`run/1`): the last one each
+  step carries, under a key no group can have.
+
   Empty is no limit. 0 lets nothing that costs run in the group, as 0 does in a person's budget. It is
   a limit of the run, like "At most, for one run" of a budget: no period gives it room, so the call is
   "Stopped" and not "Held", nobody is asked to let it go on, and the step fails without another try. What
@@ -35,6 +39,9 @@ defmodule MishkaAutomation.Spend.GroupCap do
   alias MishkaAutomation.{Spend, SpendHold}
   alias MishkaAutomation.Spend.{Gate, InFlight, Page}
 
+  # The mark of the run's own budget among those of its groups: no group's key can be it.
+  @run "*"
+
   @typedoc "A group's budget as a request holds it: the group's key and name, and the dollars a run may spend."
   @type budget :: %{
           required(:group) => String.t(),
@@ -45,6 +52,19 @@ defmodule MishkaAutomation.Spend.GroupCap do
 
   @typedoc "A group's budget and what the run spent in it, the calls in flight included."
   @type line :: %{budget: budget(), spent: Decimal.t()}
+
+  @doc """
+  The budget of a whole run, as a compiled step carries it: `cap` is the workflow's `max_cost`.
+
+      iex> MishkaAutomation.Spend.GroupCap.run(2)
+      %{"group" => "*", "name" => "*", "cap" => 2}
+  """
+  @spec run(number()) :: %{String.t() => String.t() | number()}
+  def run(cap), do: %{"group" => @run, "name" => @run, "cap" => cap}
+
+  @doc "Whether `key` is the whole run's mark (`run/1`) and no group's key."
+  @spec run?(String.t()) :: boolean()
+  def run?(key), do: key == @run
 
   @doc """
   The keys of the groups of `budgets`, as a usage row and a hold keep them: a request's, or a compiled
@@ -127,7 +147,7 @@ defmodule MishkaAutomation.Spend.GroupCap do
   could cost. One that alone could cost more than the whole budget says so (`Gate.too_big/3`).
   """
   @spec said(budget(), Decimal.t()) :: String.t()
-  def said(%{name: name} = budget, worst) do
+  def said(budget, worst) do
     cap = cap(budget)
 
     cond do
@@ -135,11 +155,21 @@ defmodule MishkaAutomation.Spend.GroupCap do
         plain(
           "default",
           gettext_noop("Stopped: {$budget} is 0, so nothing that costs may run in it."),
-          budget: named(name)
+          budget: named(budget)
         )
 
       Decimal.gt?(worst, cap) ->
-        Gate.too_big(named(name), worst, cap)
+        Gate.too_big(named(budget), worst, cap)
+
+      run?(budget.group) ->
+        plain(
+          "default",
+          gettext_noop(
+            "Stopped: {$budget} is reached. One run may spend {$cap} at most, and this call could pass that. Raise \"max_cost\" in the workflow's limits, or use a cheaper model."
+          ),
+          budget: named(budget),
+          cap: Page.money(cap)
+        )
 
       true ->
         plain(
@@ -147,14 +177,19 @@ defmodule MishkaAutomation.Spend.GroupCap do
           gettext_noop(
             "Stopped: {$budget} is reached. One run may spend {$cap} at most in it, and this call could pass that. Raise \"Budget for the group\" on its Group tab, or use a cheaper model."
           ),
-          budget: named(name),
+          budget: named(budget),
           cap: Page.money(cap)
         )
     end
   end
 
-  @doc ~s|The budget of the group `name` as a sentence names it: "the budget for the group "Write"".|
-  @spec named(String.t()) :: String.t()
-  def named(name),
+  @doc ~s|A budget as a sentence names it: "the budget for the group "Write"", or the whole run's.|
+  @spec named(budget() | %{String.t() => String.t() | number()}) :: String.t()
+  def named(%{"group" => group, "name" => name}), do: named(%{group: group, name: name})
+
+  def named(%{group: @run}),
+    do: plain("default", gettext_noop("the budget for one run of this workflow"), [])
+
+  def named(%{name: name}),
     do: plain("default", gettext_noop("the budget for the group \"{$name}\""), name: name)
 end

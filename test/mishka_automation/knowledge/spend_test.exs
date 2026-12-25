@@ -39,7 +39,6 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
     Usage
   }
 
-  alias MishkaAutomation.Test.Receipts
   alias MishkaCmsCore.Settings
 
   @spent "Held: the site's budget of the month is spent."
@@ -716,9 +715,6 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       assert run.data["steps"]["one"]["output"]["said"] in [nil, ""]
       assert run.data["steps"]["two"]["output"]["said"] =~ said
 
-      # ReqLLM reads its whole catalogue of models before it embeds, some 10 to 20 MB of the run's own
-      # process (TODO.md, Knowledge).
-      Receipts.setting!(ctx.site.id, "automation.scripts.max_mb", 64)
       {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
       gate_heard()
 
