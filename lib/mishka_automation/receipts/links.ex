@@ -16,15 +16,16 @@ defmodule MishkaAutomation.Receipts.Links do
     2. a page, a layout, a component and an error page open in the editor, at the address the cards
        of the Agent hub use (`MishkaCmsCore.Runtime.Authoring.Section.editor_url/3`), and a workflow
        opens on its own page;
-    3. any other record whose gervaz table names a page of the dashboard as its `route` (blog posts,
-       redirects, users) opens that list: "Open its list".
+    3. any other record whose gervaz table names a page of the dashboard as its `route` (redirects,
+       users) opens that list: "Open its list". A route with a part to fill in (`/sections/:id`) is
+       no page.
 
   Only a path on the site is kept: it starts with one `/` (never `//` or a backslash, so it cannot
   leave the site) and is at most 2,000 characters. Anything else, or no answer, is no link: the
   page shows the subject id as text to copy.
 
   A link is for whoever may open its page: the entry of the sidebar the path is under says who
-  (`MishkaCmsCore.Sidebar.opens?/2`), and a section of the editor its own permissions. The record is
+  (`MishkaCmsCore.Sidebar.opens?/2`; a `:id` in the entry's path stands for any part), and a section of the editor its own permissions. The record is
   then read once, as the person: one they may not read has no link, and one that is gone or
   archived answers `:deleted` (a second read, made only then, tells the two apart).
   """
@@ -130,7 +131,10 @@ defmodule MishkaAutomation.Receipts.Links do
 
   defp page(resource, _id, _user) do
     route = Table.route(resource)
-    if Enum.any?(entries(), &(&1.path == route)), do: list(route), else: nil
+
+    if is_binary(route) and not String.contains?(route, "/:") and
+         Enum.any?(entries(), &(&1.path == route)),
+       do: list(route)
   end
 
   defp list(path), do: %{label: gettext("Open its list"), path: path}
@@ -141,13 +145,18 @@ defmodule MishkaAutomation.Receipts.Links do
     parts = path |> URI.parse() |> Map.fetch!(:path) |> parts()
 
     entries()
-    |> Enum.filter(&(&1.key != Sidebar.home().key and List.starts_with?(parts, parts(&1.path))))
+    |> Enum.filter(&(&1.key != Sidebar.home().key and under?(parts, parts(&1.path))))
     |> Enum.max_by(&byte_size(&1.path), fn -> nil end)
     |> case do
       nil -> true
       entry -> Sidebar.opens?(user, entry.path)
     end
   end
+
+  defp under?(_parts, []), do: true
+  defp under?([_any | parts], [":" <> _name | entry]), do: under?(parts, entry)
+  defp under?([part | parts], [part | entry]), do: under?(parts, entry)
+  defp under?(_parts, _entry), do: false
 
   defp entries, do: Enum.filter(Sidebar.collect().items, &is_binary(&1.path))
 

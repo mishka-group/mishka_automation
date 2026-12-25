@@ -20,7 +20,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   run's cost or its going on changes, and the Cost tab (`MishkaAutomation.Spend.Page.step/5`),
   only while it is open and again only when its step or the run's calls change; "Show more
   calls" reads twenty more. The receipts the CMS kept of its tool steps (#341,
-  `MishkaAutomation.Receipts.of/3`) are one query more, only for a run whose steps left some.
+  `MishkaAutomation.Receipts.of/3`) are one query more, only for a run whose steps left some. A tool
+  step that ran once for each item counts its items' receipts in one more
+  (`MishkaAutomation.Receipts.of_items/3`), while it is the step shown and the CMS keeps receipts.
 
   ## Parts
 
@@ -41,10 +43,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   dropped), and its site's workflows, so a rename of the workflow it names (its own, the run that
   started it, the runs it started) shows; another workflow's change is dropped. The site's spend
   (`MishkaAutomation.Topics.spend/1`) moves its amounts as each call is kept; another run's call
-  is dropped. So does each agent receipt saved of a step it shows (`MishkaAutomation.Topics.events/1`,
-  #341), which the CMS may announce after the step ended. A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
-  since the last one it holds (`RunEvent :after_seq`), so a missed or doubled message changes
-  nothing. Pause live holds it all; Resume reads once. While it follows the newest run, a run of
+  is dropped. So does each agent receipt saved of a step it shows, or of the tool the step shown
+  calls for each item (`MishkaAutomation.Topics.events/1`, #341, #359), which the CMS may announce
+  after the step ended. A burst of changes reads the run again once (`LivePage.soon/2`), and the
+  lines written since the last one it holds (`RunEvent :after_seq`), so a missed or doubled message
+  changes nothing. Pause live holds it all; Resume reads once. While it follows the newest run, a run of
   its workflow that starts moves the page to it.
 
   ## Telemetry
@@ -81,6 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   alias MishkaAutomation.Decisions.{Card, RejectForm}
   alias MishkaAutomation.Decisions.People, as: Answerers
+  alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Triggers.Gather
@@ -90,6 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.Run.{Page, Parts, StepVerdicts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
+  alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
@@ -115,6 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         params: %{},
         lane: [],
         receipts: %{},
+        items_receipts: %{},
         verdicts: [],
         verdicts_of: nil,
         step: nil,
@@ -209,6 +215,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       context: context,
       lane: lane,
       receipts: receipts,
+      items_receipts: items_receipts(run, step, user),
       step: step,
       picked: picked,
       tabs: tabs,
@@ -231,6 +238,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> read_cost(run, step)
     |> read_named(run, step)
     |> read_verdicts(run, step)
+  end
+
+  defp items_receipts(run, step, user) do
+    with tool when is_binary(tool) <- Page.items_tool(run, step),
+         true <- CoreReceipts.on?() and ReceiptReader.reads?(user) do
+      Receipts.of_items(run, step.id, user)
+    else
+      _none -> %{}
+    end
   end
 
   # What the checks of the shown step said: read when the step has some and its attempts changed.
@@ -421,10 +437,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @impl true
   def handle_info(
-        %Phoenix.Socket.Broadcast{payload: %{data: %Receipt{receipt_id: id}}} = message,
-        %{assigns: %{run: %Run{} = run}} = socket
+        %Phoenix.Socket.Broadcast{payload: %{data: %Receipt{receipt_id: id} = receipt}} = message,
+        %{assigns: %{run: %Run{} = run, step: step}} = socket
       ) do
-    case id in Page.receipt_ids(run) do
+    case id in Page.receipt_ids(run) or receipt.operation == Page.items_tool(run, step) do
       true -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
       false -> to_tab(message, socket)
     end
