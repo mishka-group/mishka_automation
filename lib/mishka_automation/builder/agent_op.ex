@@ -156,6 +156,18 @@ defmodule MishkaAutomation.Builder.AgentOp do
     |> Enum.sort_by(& &1.op)
   end
 
+  @doc "Whether `op` is the name of an op an agent may send."
+  @spec op?(term()) :: boolean()
+  def op?(op) when is_binary(op), do: is_map_key(@takes, String.trim(op))
+  def op?(_no_text), do: false
+
+  @doc "What a call with no op of these, or a word that is none, is told: the ops by name."
+  @spec offered_ops() :: String.t()
+  def offered_ops do
+    names = @takes |> Map.keys() |> Enum.sort() |> Enum.join(", ")
+    plain("default", gettext_noop("op is one of {$ops}."), ops: names)
+  end
+
   # What each value a run asks for holds, as its form in the canvas does.
   defp input_keys,
     do: %{
@@ -216,7 +228,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   @doc false
   def fits(%{} = attrs) do
-    op = attrs |> Map.get(:op) |> to_string() |> String.trim()
+    op = with name when is_binary(name) <- Map.get(attrs, :op), do: String.trim(name)
     given = attrs |> Map.keys() |> Enum.map(&to_string/1) |> List.delete("op")
 
     case @takes do

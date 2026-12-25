@@ -461,6 +461,16 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
                |> Ash.read!(tenant: ctx.site.id, authorize?: false)
     end
 
+    test "a workflow made with no project names the input to send", ctx do
+      refused =
+        ctx.admin
+        |> hub(ctx.site)
+        |> approved("automation:workflow:create", %{"input" => %{"name" => "No project"}})
+
+      assert %{"errors" => [%{"code" => "required", "fields" => ["project_id"]}]} =
+               MishkaAutomation.Hub.Error.of(refused)
+    end
+
     test "an agent makes a workflow and a copy of one, each with its row in the ledger", ctx do
       %{"id" => made} =
         ctx.admin

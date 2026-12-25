@@ -2146,7 +2146,13 @@ defmodule MishkaAutomation.Hub.Call do
     do: {:ok, {:ok, made(%{"result" => value}, tool, nil)}, %{}}
 
   defp shaped({:error, text}, _action, tool, args) do
-    said = text |> sentence() |> with_fields_taken(text, tool) |> with_operators_taken(tool, args)
+    said =
+      text
+      |> by_input(tool)
+      |> sentence()
+      |> with_fields_taken(text, tool)
+      |> with_operators_taken(tool, args)
+
     {:failed, {:failed, said}, %{}}
   end
 
@@ -2174,6 +2180,19 @@ defmodule MishkaAutomation.Hub.Call do
 
     Map.put(answer, "made", [line])
   end
+
+  # Ash names a record that is missing by its relation ("project: is required"); the call sends its
+  # id, so the line names that input.
+  defp by_input(text, %{resource: resource}) when is_binary(text) and not is_nil(resource) do
+    Regex.replace(~r/^([a-z0-9_]+)(?=: is required$)/m, text, fn name, _group ->
+      case Info.relationship(resource, name) do
+        %{type: :belongs_to, source_attribute: id} -> Atom.to_string(id)
+        _no_relation -> name
+      end
+    end)
+  end
+
+  defp by_input(text, _tool), do: text
 
   # A filter or a sort that names a field the read does not take is told the ones it does.
   defp with_fields_taken(sentence, text, tool) do
