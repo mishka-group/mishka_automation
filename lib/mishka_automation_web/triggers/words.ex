@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomation.Triggers.{Gather, Waiting}
+  alias MishkaAutomation.Triggers.{Gather, Taps, Waiting}
   alias MishkaAutomationWeb.{Design, Needs}
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
   alias MishkaCmsCore.Localized
@@ -129,7 +129,11 @@ defmodule MishkaAutomationWeb.Triggers.Words do
     do: Enum.join([call(settings) | gathers(trigger)], " · ")
 
   def detail(%{type: "event", settings: %{} = settings} = trigger),
-    do: Enum.join([event_when(settings) | own_changes(settings) ++ gathers(trigger)], " · ")
+    do:
+      Enum.join(
+        [event_when(settings) | answers(settings) ++ own_changes(settings) ++ gathers(trigger)],
+        " · "
+      )
 
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
@@ -158,6 +162,37 @@ defmodule MishkaAutomationWeb.Triggers.Words do
         []
     end
   end
+
+  # An action waits for this one (`MishkaAutomation.Triggers.Answer`).
+  defp answers(%{"delivery" => "answer"} = settings) do
+    case settings["fallback"] do
+      "refuse" ->
+        [gettext("Answers the action that waits for it; with no answer in time it is refused.")]
+
+      _pass ->
+        [gettext("Answers the action that waits for it; with no answer in time it goes on.")]
+    end
+  end
+
+  defp answers(_background), do: []
+
+  @doc """
+  What the card of a trigger that answers says when an older one of another workflow answers the
+  event for the site (`MishkaAutomation.Triggers.Taps.answering/2`), so this one is not asked; nil
+  otherwise.
+  """
+  @spec not_asked(MishkaAutomation.Trigger.t()) :: String.t() | nil
+  def not_asked(%{settings: %{"delivery" => "answer", "event" => event}, on: true} = trigger) do
+    case Taps.answering(event, trigger.site_id) do
+      %{workflow_id: id} when id != trigger.workflow_id ->
+        gettext("Another workflow answers this event first, so this one is not asked.")
+
+      _this_one ->
+        nil
+    end
+  end
+
+  def not_asked(_trigger), do: nil
 
   defp event_when(%{"only_when" => only}) when is_binary(only) and only != "",
     do: gettext("Only when {$condition}", condition: only)

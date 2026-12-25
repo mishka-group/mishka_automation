@@ -175,6 +175,14 @@ defmodule MishkaAutomation.AI.AssistantTest do
     ]
   end
 
+  test "a person the model names by an id is named in the answer", ctx do
+    id = ctx.admin.id
+    name = MishkaAutomation.People.display(ctx.admin)
+    says(ctx, "It mails user:#{id} and tells you as user #{binary_part(id, 0, 8)}.")
+    answer = asked!(ctx, "Who hears of it?")
+    assert answer.text == "It mails #{name} and tells you as user #{name}."
+  end
+
   describe "a message" do
     test "changes the draft as the person who wrote it, as one undo step, with a computed account",
          ctx do

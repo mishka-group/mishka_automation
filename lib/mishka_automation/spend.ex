@@ -447,6 +447,28 @@ defmodule MishkaAutomation.Spend do
     |> Kernel.||(Decimal.new(0))
   end
 
+  @doc """
+  What the steps of each of the groups `keys` (at most ten) cost in the run `run_id` of `site_id`,
+  by key: one read of the run's usage rows, one sum each.
+  """
+  @spec spent_by_groups(String.t(), String.t(), [String.t()]) :: %{String.t() => Decimal.t()}
+  def spent_by_groups(site_id, run_id, keys) when length(keys) <= length(@sums) do
+    named = Enum.zip(@sums, keys)
+
+    sums =
+      Enum.map(named, fn {name, key} ->
+        {name, :sum,
+         expr: Ash.Expr.expr(if(^key in groups, do: cost, else: 0)),
+         expr_type: :decimal,
+         default: Decimal.new(0)}
+      end)
+
+    Usage
+    |> Ash.Query.filter(run_id == ^run_id)
+    |> Ash.aggregate!(sums, tenant: site_id, authorize?: false)
+    |> then(fn sums -> Map.new(named, fn {name, key} -> {key, sums[name]} end) end)
+  end
+
   defp summed({name, %{period: period} = budget}, today) do
     %Date.Range{first: first, last: last} = days(nil, {period, today})
 

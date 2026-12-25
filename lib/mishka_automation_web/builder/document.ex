@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
-  alias MishkaAutomationWeb.Builder.{Library, Live, Parts, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Library, Live, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
@@ -518,7 +518,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
             "mode" => mode,
             "rules" => group["rules"] || %{},
             "note" => group["note"],
-            "level" => group["level"]
+            "level" => group["level"],
+            "budget" => group["budget"]
           },
           fn {_key, value} -> is_nil(value) end
         )
@@ -1503,7 +1504,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "parent" => parent,
       "place" => parent && shifted(Helpers.field(container, :place), -(leads[parent] || 0)),
       "rules" => data["rules"] || %{},
-      "level" => data["level"]
+      "level" => data["level"],
+      "budget" => data["budget"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
@@ -1748,7 +1750,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
            &raised?(&1["level"] || top, Map.get(was, &1["key"], top))
          ) do
       nil ->
-        :ok
+        group_budgets_rule(before, next)
 
       group ->
         {:error,
@@ -1757,6 +1759,26 @@ defmodule MishkaAutomationWeb.Builder.Document do
          )}
     end
   end
+
+  # A group's budget, once a person set one, is never raised or taken away by an agent.
+  defp group_budgets_rule(before, next) do
+    was = Map.new(before["groups"] || [], &{&1["key"], &1["budget"]})
+
+    case Enum.find(next["groups"] || [], &spends_more?(&1["budget"], was[&1["key"]])) do
+      nil ->
+        :ok
+
+      group ->
+        {:error,
+         gettext("An agent does not raise or clear the budget for the group {$group}.",
+           group: group["name"] || group["key"]
+         )}
+    end
+  end
+
+  defp spends_more?(_now, nil), do: false
+  defp spends_more?(nil, _was), do: true
+  defp spends_more?(now, was), do: now > was
 
   defp raised?(level, was) when is_integer(level) and is_integer(was), do: level > was
   defp raised?(level, nil), do: is_integer(level)
@@ -2703,7 +2725,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     overlay
     |> settings_of(workflow)
-    |> staged(workflow, change, ctx)
+    |> staged(workflow, change)
     |> followed(overlay)
   end
 
@@ -2718,12 +2740,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # comes back to it. The message says whether one of them happened, so any other change reads
   # nothing; the versions' numbers are not in it, so the stage is read again, once and off the page.
   # The page that made the change reads its own.
-  defp staged(overlay, workflow, change, ctx) do
+  defp staged(overlay, workflow, change) do
     stands = {workflow.live_version_id, workflow.state == :archived}
 
     case stood(overlay, change) do
       %{stands: ^stands} = same ->
-        if watches?(ctx), do: drafted(same, workflow, change), else: same
+        drafted(same, workflow, change)
 
       moved ->
         if Map.get(change, :from) != self(), do: KindHost.refresh_stage()
@@ -2754,14 +2776,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp went_live(overlay, workflow),
     do: Map.merge(overlay, %{live_mark: Publishing.mark(workflow), live?: true})
 
-  defp watches?(%{token: token}) when is_binary(token), do: Parts.watches?(token)
-
-  defp watches?(_ctx), do: false
-
-  # Of the drafts another page saves, the one that leaves the live version ("Publish v2") and the
-  # one that comes back to it ("v1 is live") read the stage again, and none between. A page opened
-  # after the publish takes the first draft it hears change as the live one. A page reads its own
-  # saves itself.
+  # Of the drafts that are saved, the one that leaves the live version ("Publish v2") and the one
+  # that comes back to it ("v1 is live") read the stage again, and none between: another page saved
+  # it, or an agent or the assistant in the session of this one. A page opened after the publish
+  # takes the first draft it hears change as the live one.
   defp drafted(%{stands: {nil, _archived?}} = overlay, _workflow, _change), do: overlay
 
   defp drafted(%{staged_revision: read} = overlay, %{draft_revision: read}, _change), do: overlay
@@ -2769,13 +2787,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp drafted(overlay, workflow, change) do
     live_mark = overlay[:live_mark] || began(change)
     live? = Publishing.mark(workflow) == live_mark
-    if live? != overlay[:live?], do: KindHost.refresh_stage()
 
-    Map.merge(overlay, %{
-      live_mark: live_mark,
-      live?: live?,
-      staged_revision: workflow.draft_revision
-    })
+    if live? == overlay[:live?] do
+      overlay
+    else
+      KindHost.refresh_stage()
+
+      Map.merge(overlay, %{
+        live_mark: live_mark,
+        live?: live?,
+        staged_revision: workflow.draft_revision
+      })
+    end
   end
 
   defp began(%{changeset: %{data: %Workflow{} = was}}), do: Publishing.mark(was)

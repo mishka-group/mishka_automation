@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   alias MishkaAutomation.{KnowledgeMemory, Run, Workflow}
 
   @table __MODULE__
-  @call [:step_run_id, :scope, :visit, :attempt, :started_by_kind]
+  @call [:step_run_id, :scope, :visit, :attempt, :started_by_kind, :group_budgets]
   @event [:mishka_cms, :automation_knowledge, :run_reader]
 
   @typedoc "What a step reads and writes as."
@@ -106,7 +106,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
              step_id: context[:step_id],
              caller: caller,
              personal: false,
-             call: Map.take(context, @call)
+             call: in_memory(context)
            ) do
       told(site_id, nil, false)
 
@@ -147,9 +147,20 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
 
   # A trial of an eval suite reads what its workflow reads, and no budget of the workflow pays for it.
   defp call(%{trial: id} = context) when is_binary(id),
-    do: context |> Map.take(@call -- [:started_by_kind]) |> Map.put(:workflow_id, nil)
+    do:
+      context
+      |> Map.take(@call -- [:started_by_kind, :group_budgets])
+      |> Map.put(:workflow_id, nil)
 
   defp call(context), do: Map.take(context, @call)
+
+  # A memory run has no row, so its calls name none, but the budget of a group is the run's: they
+  # count together under the id the run spends as. Each step call has a scope of its own, since
+  # nothing of the run is kept that would run it again.
+  defp in_memory(%{group_budgets: [_budget | _more], spends_as: id} = context),
+    do: context |> Map.take(@call) |> Map.merge(%{run_id: id, scope: Ecto.UUID.generate()})
+
+  defp in_memory(context), do: Map.take(context, @call)
 
   defp kept_or_made(nil, run_id, actor, site_id), do: made(run_id, actor, site_id)
 

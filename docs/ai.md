@@ -255,6 +255,12 @@ model call, Knowledge's embeds, reranks and recordings among them, is checked be
    loop may go around (the step's `visit`). `stop` then says which limit it was and what to do
    about it: raise that field of the budget, or use a cheaper model.
 
+   A group of a workflow may hold its own part of a run ("Budget for the group", its draft's
+   `budget`): `MishkaAutomation.Spend.GroupCap`, asked here too. A step carries the budgets of the
+   groups around it (`group_budgets`), a usage row, a hold and a coding task the groups' keys
+   (`groups`), and the calls of one run ask one after another (an advisory lock), so steps side by
+   side never pass it together. Two queries more, none for a step in no such group.
+
 Calls sent at once near a cap never pass it together, on any number of nodes: the lock of their
 budget (`FOR NO KEY UPDATE`, always taken in the order of the budgets' ids) lets them read and hold
 one after another, so exactly as many go as fit (`ai/budget_gate_nodes_test.exs`, on real
@@ -333,7 +339,8 @@ the site. The oldest run goes first, as many as fit in the cap less what is spen
 most 50 a site in a pass. Each call passes the gate again, so the cap is never passed; one that
 finds no room waits again. A new day or month is found by the minute's pass.
 
-These still fail at once, since waiting would not help: a run's own `per_run` and `per_loop`, a
+These still fail at once, since waiting would not help: a run's own `per_run` and `per_loop`, the
+budget of a group (One run links the group in the builder), a
 provider whose cap stops its steps, a plugin that failed, a sandbox run (`MishkaAutomation.ask/1`
 among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
 $10.24, more than the site's budget of the month holds in all ($1.00). …"). Such a step is not tried
@@ -1335,6 +1342,13 @@ sentence an answer ends with, so nothing else asks which editor it is.
 - **It is there** on a site with Automation on.
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `builder/assistant_page_tab_test.exs`.
+
+### A fix of a changed answer (#358)
+
+On the card of a changed answer (`rule.answer_shape`, ADR 0070) a person may press "Ask the assistant to fix
+it". `Builder.AnswerFix.ask/2` keeps the message, the builder's Assistant tab sends it, and its answer may only
+change how that answer is read (ADR 0079). What it may not do is listed apart with a press of its own, and its
+try replays the run that asked.
 
 ## The summary and tags of a captured note (#312)
 

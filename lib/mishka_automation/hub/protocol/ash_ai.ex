@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   @behaviour MishkaAutomation.Hub.Protocol
 
   alias MishkaAutomation.Hub.{DoorInput, Strict}
+  alias MishkaAutomation.Script
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @tools [
@@ -54,7 +55,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
     }
 
     session = conn |> Plug.Conn.get_req_header("mcp-session-id") |> List.first()
-    lua? = MishkaAutomation.Script.enabled?(caller.site_id)
+    lua? = Script.enabled?(caller.site_id)
 
     conn
     |> Plug.Conn.register_before_send(&tabled/1)
@@ -126,6 +127,13 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   defp instructions(_search, false),
     do:
       "Find a tool with find_tools, read its arguments with describe_tool, run it with call_tool. A tool that asks a person first answers asked; look again with decision_status."
+
+  @doc """
+  The names of the hub's own tools `caller` is listed beside those of its group: finding, calling
+  and the decisions, and Lua where the site has it on. No query.
+  """
+  @spec own_tools(MishkaAutomation.Hub.Caller.t()) :: [atom()]
+  def own_tools(caller), do: tools(caller, Script.enabled?(caller.site_id))
 
   # The agent of a runner calls the tools of its task by their names, which `Full` hands to `call_tool`.
   defp tools(%{coding_task: id}, _lua?) when is_binary(id), do: [:call_tool]

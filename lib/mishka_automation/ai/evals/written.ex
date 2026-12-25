@@ -69,7 +69,7 @@ defmodule MishkaAutomation.AI.Evals.Written do
       ) do
     counts? = counts?(judge, rule, prepared)
 
-    case Rule.ask(judge, rule, material(data, context), context.site_id, context[:run]) do
+    case Rule.ask(judge, rule, material(data, context), context.site_id, paid_by(context)) do
       {:ok, said} ->
         verdict(said,
           evidence: %{rule: rule, words: said.words},
@@ -81,6 +81,15 @@ defmodule MishkaAutomation.AI.Evals.Written do
         Verdict.no_result(why, evidence: %{rule: rule}, counts: counts?)
     end
   end
+
+  # A live step's reading is paid by its run, and counts against the budgets of the step's groups.
+  defp paid_by(%{run: %{} = run} = context),
+    do:
+      run
+      |> Map.take([:id, :workflow_id, :started_by_kind, :started_by_id])
+      |> Map.put(:group_budgets, context[:group_budgets])
+
+  defp paid_by(_context), do: nil
 
   # An example says what the work started from; a live step has it in its run.
   defp material(data, %{example: nil, step: step_id}), do: Material.of_step(data, step_id)

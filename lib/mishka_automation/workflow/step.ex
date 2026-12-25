@@ -191,6 +191,11 @@ defmodule MishkaAutomation.Workflow.Step do
       derives: "validate(optional=[integer, min_len=1, max_len=4])",
       doc:
         "The lowest level of the groups it sits in (`MishkaAutomation.Workflow.Draft`); the level gate takes it when it is lower than the run's."
+
+    field :group_budgets, list(),
+      derives: "validate(optional=[list, max_len=20])",
+      doc:
+        "The budgets of the groups it sits in, the nearest first, each `%{\"group\", \"name\", \"cap\"}` (`MishkaAutomation.Workflow.Draft`); what its calls cost counts against each (`MishkaAutomation.Spend.GroupCap`)."
   end
 
   @doc false

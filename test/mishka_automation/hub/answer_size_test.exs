@@ -15,10 +15,12 @@ defmodule MishkaAutomation.Hub.AnswerSizeTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias MishkaAutomation.Hub.{AnswerSize, Call}
+  alias MishkaAutomation.Hub.Page.LongResultsForm
   alias MishkaAutomation.{Scope, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.HubLedgerActions
   alias MishkaAutomation.Test.HubLedger.{Book, Entry}
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Agent.Actions
 
   @moduletag :capture_log
@@ -109,6 +111,46 @@ defmodule MishkaAutomation.Hub.AnswerSizeTest do
 
     one = %{"filter" => %{"id" => %{"eq" => entry.id}}, "fields" => ["title"]}
     assert whole(ctx.caller, one, 0, "") == "Z" <> long
+  end
+
+  test "a site that keeps a text's end gets both, and reading on still misses nothing", ctx do
+    long = "Z" <> Enum.map_join(1..4_000, &"#{&1},") <> "THE END"
+    entry = Ash.Seed.seed!(Entry, %{site_id: ctx.site.id, book_id: ctx.book.id, title: long})
+    one = %{"filter" => %{"id" => %{"eq" => entry.id}}, "fields" => ["title"]}
+
+    save!(ctx, %{max: 2_000, how: :ends})
+    answer = ctx.caller |> call_tool(@entries, one) |> assert_allowed()
+    assert [%{"title" => cut}] = answer["records"]
+    assert byte_size(JSON.encode!(answer["records"])) <= 6_000
+    assert unmarked(cut) =~ ~r/^Z1,2,.*… \[cut: \d+ of #{String.length(long)} letters\].*THE END$/
+    assert whole(ctx.caller, one, 0, "") == long
+
+    save!(ctx, %{max: 2_000, how: :start})
+    answer = ctx.caller |> call_tool(@entries, one) |> assert_allowed()
+    assert [%{"title" => cut}] = answer["records"]
+    assert unmarked(cut) =~ ~r/letters\]$/
+  end
+
+  test "a site's own size holds there alone, and one out of range changes nothing", ctx do
+    host = AnswerSize.limits()[:bytes]
+    assert AnswerSize.of(ctx.site.id) == [bytes: host, ends: false]
+
+    save!(ctx, %{max: 1_000, how: :start})
+    assert AnswerSize.of(ctx.site.id)[:bytes] == 3_000
+    assert AnswerSize.of(nil)[:bytes] == host
+
+    master = AdminSite.acting(ctx.master, ctx.site.id)
+    assert {:error, _refused} = save(master, %{max: 499, how: :start})
+    assert AnswerSize.of(ctx.site.id)[:bytes] == 3_000
+  end
+
+  defp save!(ctx, given),
+    do: {:ok, _saved} = save(AdminSite.acting(ctx.master, ctx.site.id), given)
+
+  defp save(actor, given) do
+    LongResultsForm
+    |> Ash.Changeset.for_create(:save, given, actor: actor)
+    |> Ash.create()
   end
 
   test "a list leaves out its big objects, unless the call named them" do

@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A client of the MCP hub: which MCP of the hub it gets, what it called today, and a Key tab, or a Sign-in tab for an
+  agent, with what each may do. A client that is revoked or has ended says so, with when and why. The hub page shows
+  how its own evals went, and "Long results" there sets how many tokens an answer may have and whether a long text
+  keeps its end too.
 - A run that went on over a check says one thing everywhere: "Finished with a warning", with the step it went on
   over, and the step says "Went on, its checks still open" once a person let it. A for each with an empty list reads
   "Skipped, the list was empty" on the workflow's page too, and its run says that nothing was done.

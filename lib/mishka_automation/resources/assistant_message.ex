@@ -23,8 +23,9 @@ defmodule MishkaAutomation.AssistantMessage do
   model (`MishkaAutomation.Builder.Changed`), and `parts`, as long as it, which part of the draft
   each sentence is about; `to_do` what still stops a publish, computed when it
   ends; `step_ids` the undo steps of the builder it made, one unless a person changed something in
-  between; `cost` what its model calls cost in US dollars. A draft keeps what landed however the
-  answer ends.
+  between; `taken_back` that a person took them back, which the builder's own history forgets when
+  the page is closed; `cost` what its model calls cost in US dollars. A draft keeps what landed however
+  the answer ends.
 
   One answer at a time is `working` for a document (`:one_working`).
 
@@ -38,7 +39,8 @@ defmodule MishkaAutomation.AssistantMessage do
 
   Whoever may edit the workflow: the workflow area of Automation on their own site and the `editor`
   role in its project, all of Automation, or a master. `MishkaAutomation.AI.Assistant` writes the
-  rows (`:say`, `:answer`, `:landed`, `:finish`), and no person and no agent's tool does; whoever
+  rows (`:say`, `:answer`, `:landed`, `:finish`), the Assistant tab what its page's history says of them
+  (`:stands`), and no person and no agent's tool does; whoever
   may edit may clear the talk (`:clear`), but not an answer that is still working.
 
   ## Real time
@@ -55,6 +57,8 @@ defmodule MishkaAutomation.AssistantMessage do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
+
+  require Ash.Query
 
   alias MishkaAutomation.Builder.Changed
   alias MishkaAutomation.Engine.Lines
@@ -140,6 +144,26 @@ defmodule MishkaAutomation.AssistantMessage do
     end
   end
 
+  @doc """
+  Keeps that what the answers `ids` of `site_id` changed was taken back (`true`), or is there again
+  after a redo (`false`). One query.
+  """
+  @spec stands([String.t()], String.t(), boolean()) :: :ok
+  def stands([], _site_id, _taken_back?), do: :ok
+
+  def stands(ids, site_id, taken_back?) do
+    __MODULE__
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.bulk_update!(:stands, %{taken_back: taken_back?},
+      tenant: site_id,
+      authorize?: false,
+      strategy: :atomic,
+      notify?: true
+    )
+
+    :ok
+  end
+
   @doc "The answer the run `run_id` of `site_id` was started for, however it stands, or nil. One query."
   @spec of_run(String.t(), String.t()) :: t() | nil
   def of_run(run_id, site_id),
@@ -208,7 +232,8 @@ defmodule MishkaAutomation.AssistantMessage do
         :state,
         :note,
         :run_id,
-        :ask
+        :ask,
+        :about
       ]
 
       change set_attribute(:role, :assistant)
@@ -247,9 +272,27 @@ defmodule MishkaAutomation.AssistantMessage do
       accept [:tried]
     end
 
+    update :stands do
+      description "What it changed was taken back in the builder, or is there again after a redo."
+      accept [:taken_back]
+    end
+
     update :try_out do
       description "Its run tried the draft in the sandbox: what each step did (`MishkaAutomation.Builder.Trial`)."
       accept [:trial]
+    end
+
+    update :set_apart do
+      description "A fix of a changed answer was to do more than read it: what that was, kept in `about` as `apart` (`MishkaAutomation.Builder.AnswerFix`)."
+      require_atomic? false
+      argument :apart, {:array, :string}, allow_nil?: false
+
+      change fn changeset, _context ->
+        about = changeset.data.about || %{}
+        lines = List.wrap(Ash.Changeset.get_argument(changeset, :apart))
+        apart = Enum.uniq((about["apart"] || []) ++ lines)
+        Ash.Changeset.force_change_attribute(changeset, :about, Map.put(about, "apart", apart))
+      end
     end
 
     update :finish do
@@ -289,6 +332,8 @@ defmodule MishkaAutomation.AssistantMessage do
              :answer,
              :landed,
              :refused,
+             :set_apart,
+             :stands,
              :finish,
              :end_answer,
              :drop_with_document
@@ -361,7 +406,7 @@ defmodule MishkaAutomation.AssistantMessage do
     attribute :about, :map do
       public? true
 
-      description "The step, or a page's element, the person had chosen when they asked: its id as `step` and its `name` then."
+      description "The step, or a page's element, the person had chosen when they asked: its id as `step` and its `name` then. A fix of a changed answer (`MishkaAutomation.Builder.AnswerFix`) names the run that asked as `fixes`, and on its answer what it may not do as `apart`."
     end
 
     attribute :note, :string do
@@ -418,6 +463,13 @@ defmodule MishkaAutomation.AssistantMessage do
       public? true
       default []
       description "The undo steps of the builder it made."
+    end
+
+    attribute :taken_back, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Whether a person took back what it changed."
     end
 
     attribute :run_id, :uuid, public?: true, description: "The run that answers it."

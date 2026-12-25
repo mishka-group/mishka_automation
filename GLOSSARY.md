@@ -114,7 +114,8 @@ _Avoid_: hook, starter, event (when meaning the trigger)
 What a run tells whoever started it, a webhook's caller, an extension or an agent: the values its
 first finished step "Answer the caller" (`flow.answer`) hands out, and one word for how the run
 stands (`MishkaAutomation.Run.Answer`, ADR 0048). Asked for later at a signed address, or by the
-run's id.
+run's id. An action that fires an event before it does something waits for it: yes, no with a
+sentence, or a value (`MishkaAutomation.Triggers.Answer`, ADR 0080).
 _Avoid_: result, output (a step's), response, reply
 
 **Origin**:
@@ -734,6 +735,12 @@ _Avoid_: review step, manual check, checkpoint (a checkpoint is a step's own `co
 A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
 steps of the groups inside it take the lower of it and the run's level.
 _Avoid_: group trust, sub-level
+
+**Budget for the group**:
+What the steps of a group, and of the groups inside it, may cost in one run, in US dollars: empty is no
+limit, 0 lets nothing that costs run. It is a limit of the run, as a budget's "At most, for one run" is,
+and the budgets of the workflow, the project and the site still count everything the group spends.
+_Avoid_: group limit, stage budget
 
 **Drop after failures**:
 A workflow's level going down one by itself after its site's count of runs in a row ended failed
