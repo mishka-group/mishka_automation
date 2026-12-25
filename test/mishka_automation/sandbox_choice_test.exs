@@ -310,6 +310,13 @@ defmodule MishkaAutomation.SandboxChoiceTest do
     assert unmarked(note) =~ "Write"
     refute unmarked(note) =~ "Tell"
 
+    own = &%{ask | "name" => "Sort", "settings" => Map.put(&1, "work", "mine")}
+    assert workflow.([own.(%{"if_off" => "stop"})]) |> Actions.models_note() == nil
+
+    note = [ask, own.(%{})] |> workflow.() |> Actions.models_note() |> unmarked()
+    assert note =~ "pays for it: Write. A coding agent does this step. Only when none takes it"
+    assert note =~ ~r/a model of the site answer.*: Sort\.$/
+
     html =
       render_component(&MishkaAutomationWeb.Workflow.Parts.models_note/1,
         workflow: workflow.([ask, %{ask | "name" => "Check"}])
