@@ -1351,7 +1351,8 @@ defmodule MishkaAutomation.Engine.Walk do
       purpose: :review,
       until: nil,
       decision: card || looked_at(on, piece.step, review),
-      key: Piece.durable_id(piece) <> ":review_" <> on
+      key: Piece.durable_id(piece) <> ":review_" <> on,
+      held_workflow_id: if(on == "checks", do: state.run.workflow_id)
     }
 
     state

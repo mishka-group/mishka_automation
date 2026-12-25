@@ -20,14 +20,19 @@ defmodule MishkaRunner.Workspace do
 
   @typedoc "Where it comes from, the commit it starts at and the branch it is on."
   @type from :: %{
-          :repository => String.t(),
-          :base => String.t(),
-          :branch => String.t(),
+          :repository => String.t() | nil,
+          :base => String.t() | nil,
+          :branch => String.t() | nil,
           optional(atom()) => term()
         }
 
-  @doc "Clones the repository of `from` into `work`, unless it is there already."
+  @doc "Clones the repository of `from` into `work`, unless it is there already. Without one, `work` is an empty folder."
   @spec make(from(), String.t()) :: :ok | {:error, String.t()}
+  def make(%{repository: nil}, work) do
+    File.mkdir_p!(work)
+    :ok
+  end
+
   def make(from, work) do
     if File.dir?(Path.join(work, ".git")), do: :ok, else: clone(from, work)
   end
@@ -56,7 +61,9 @@ defmodule MishkaRunner.Workspace do
   defp protocols, do: Application.get_env(:mishka_runner, :git_protocols, "https")
 
   @doc "How many commits are on top of the commit `base` in `work`."
-  @spec commits(String.t(), String.t()) :: non_neg_integer()
+  @spec commits(String.t(), String.t() | nil) :: non_neg_integer()
+  def commits(_work, nil), do: 0
+
   def commits(work, base) do
     env = [{"GIT_NO_LAZY_FETCH", "1"}, {"GIT_ALLOW_PROTOCOL", ""}]
 

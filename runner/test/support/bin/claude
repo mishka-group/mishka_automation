@@ -7,7 +7,9 @@
 # first word of its prompt says what it does. What it was given is written to `seen` in the task's
 # folder, one line per start.
 
-seen="$CLAUDE_CONFIG_DIR/../seen"
+task="$CLAUDE_CONFIG_DIR/.."
+seen="$task/seen"
+. "$(dirname "$0")/door.sh"
 read -r word rest
 echo "start $* | $word $rest" >>"$seen"
 env >"$seen.env"
@@ -21,13 +23,21 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-init() { echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$session\"}"; }
+init() {
+  servers="[{\"name\":\"mishka\",\"status\":\"$1\"}]"
+  echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$session\",\"permissionMode\":\"dontAsk\",\"mcp_servers\":$servers}"
+}
 
 turn() {
   echo "{\"type\":\"assistant\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"$1-$$\",\"content\":[{\"type\":\"text\",\"text\":\"$2\"}]}}"
 }
 
 finish() {
+  hand_in
+  end "$1"
+}
+
+end() {
   turn last "All done."
   echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Done.\",\"total_cost_usd\":$1}"
   exit 0
@@ -39,13 +49,40 @@ hold() {
   wait
 }
 
-if [ "$word" != broken ]; then
-  init
+# What it was told first, also when it goes on.
+first=$(sed -n '1s/.* | \([a-z]*\).*/\1/p' "$seen")
+
+if [ "$first" = lost ] && [ "$resumed" = yes ]; then
+  echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"No conversation found with session ID: $session\"]}"
+  exit 1
+fi
+
+if [ "$word" != broken ] && [ "$word" != alone ]; then
+  init connected
+  [ "$resumed" = yes ] && { [ "$first" = never ] || [ "$first" = early ]; } && end 0.5
   [ "$resumed" = yes ] && finish 0.5
 fi
 
 case $word in
+  forget | never)
+    end 0.25
+    ;;
+  early)
+    hand_in
+    turn one "I handed in."
+    hold
+    ;;
+  lost)
+    [ "$(wc -l <"$seen")" -gt 1 ] && finish 0.5
+    turn one "I fall over."
+    kill -s KILL $$
+    ;;
+  alone)
+    init failed
+    hold
+    ;;
   work)
+    think /v1/messages
     turn one "I read the search."
     echo 'not json'
     git -c user.name=a -c user.email=a@b.test commit --quiet --allow-empty -m "fix"
@@ -71,11 +108,13 @@ case $word in
     ;;
   dear)
     turn one "I am dear."
-    echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":2.5,"errors":["over"]}'
-    exit 1
+    think /v1/messages
+    think /v1/messages
+    hold
     ;;
   leak)
-    turn one "$ANTHROPIC_API_KEY $(sed 's/.*Bearer \([^"]*\)".*/\1/' "$CLAUDE_CONFIG_DIR/servers.json")"
+    think /v1/messages
+    turn one "$rest"
     finish 0
     ;;
 esac

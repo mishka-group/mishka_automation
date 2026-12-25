@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Coding.Tasks.ForMachine do
   """
 
   use Ash.Resource.Validation
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
   alias MishkaAutomation.Coding.Tasks
@@ -20,13 +21,20 @@ defmodule MishkaAutomation.Coding.Tasks.ForMachine do
 
   @impl true
   def validate(changeset, opts, _context) do
-    with id when is_binary(id) <- Changeset.get_attribute(changeset, :machine_id),
-         {:error, why} <- changeset |> machine(id) |> Tasks.fits(wanted(changeset, opts)) do
-      {:error, field: :machine_id, message: why}
-    else
-      _none_or_fits -> :ok
+    case changeset |> Changeset.get_attribute(:machine_id) |> fits(changeset, opts) do
+      {:error, why} -> {:error, field: :machine_id, message: why}
+      _fits -> :ok
     end
   end
+
+  # With a yes to keep, work from outside needs the machine the yes is for.
+  defp fits(nil, changeset, opts) do
+    if opts[:vouches] && Changeset.get_attribute(changeset, :outside),
+      do: {:error, gettext("Its work comes from outside, so name the machine that may take it.")}
+  end
+
+  defp fits(id, changeset, opts),
+    do: changeset |> machine(id) |> Tasks.fits(wanted(changeset, opts))
 
   defp machine(changeset, id) do
     Ash.get!(CodingMachine, id,

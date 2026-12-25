@@ -40,7 +40,8 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     {"all", gettext_noop("All")},
     {"failing", gettext_noop("Do not pass")},
     {"passing", gettext_noop("Pass")},
-    {"held", gettext_noop("Held back")}
+    {"held", gettext_noop("Held back")},
+    {"wrong", gettext_noop("Marked as wrong")}
   ]
 
   @doc "The Cases tab."

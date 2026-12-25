@@ -131,7 +131,8 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   end
 
   test "OpenCode: its opencode.json parses, oauth off with a key, absent for the browser" do
-    [key] = lines("opencode", :key)
+    [key, %{note: true, text: note}] = lines("opencode", :key)
+    assert note =~ "opencode --standalone"
     {:ok, config} = JSON.decode(key.text)
     server = config["mcp"]["servers"]["mishka-shop"]
 

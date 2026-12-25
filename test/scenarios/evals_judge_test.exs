@@ -165,6 +165,22 @@ defmodule MishkaAutomation.Scenarios.EvalsJudgeTest do
     assert of_judge(result)["reason"] =~ "The site has no judge that answers."
   end
 
+  test "a judge whose price nobody knows says so before a run starts", ctx do
+    example(ctx, "The mugs", [judged()])
+    assert %Decimal{} = Evals.at_most(ctx.suite)
+
+    AI.provider!(ctx.judge,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      models: ["judge-unpriced"],
+      prices: %{},
+      job: "judge",
+      fallback: false
+    )
+
+    assert Evals.at_most(ctx.suite) == :unpriced
+  end
+
   test "the answers people marked are the judge's own examples, and the record is what came out",
        ctx do
     for {text, mark, problem} <- [

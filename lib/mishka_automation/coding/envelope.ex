@@ -26,9 +26,11 @@ defmodule MishkaAutomation.Coding.Envelope do
   | `kind` | `:start`, or `:resume` for the same conversation of the agent |
   | `session` | with `:resume`, the agent's own id of the conversation to go on with |
   | `agent`, `box` | keys of `MishkaAutomation.Coding.Agent` and `MishkaAutomation.Coding.Box` |
-  | `repository`, `base`, `branch` | the address, the full hash of the commit to start from, and the branch the site named |
+  | `repository`, `base`, `branch` | the address, the full hash of the commit to start from, and the branch the site named; none of the three for a task that changes no code |
+  | `model`, `models` | the model the agent starts with, as the machine named it (`MishkaAutomation.Coding.Machines.Hello`), and any other one it may ask; the runner lets no call to another model through |
+  | `prices` | US dollars for 1M tokens of each of them (`in`, `out`, `cache_read`, `cache_write`), so the runner can count while the agent works |
   | `prompt` | what the agent is told |
-  | `minutes`, `dollars` | when the machine stops it by itself |
+  | `minutes`, `dollars` | when the machine stops it by itself; with `dollars` and a `model`, each model has its price |
   | `hosts` | the only names the box may reach |
   | `hub` | the address of the MCP hub the agent's tools are on |
   | `number` | used once |
@@ -36,11 +38,14 @@ defmodule MishkaAutomation.Coding.Envelope do
   """
 
   use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding.Checks.Work
+  alias MishkaAutomation.Shapes
 
-  @derive JSON.Encoder
-  guardedstruct authorized_fields: true do
+  @code [:repository, :base, :branch]
+
+  guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
     field :machine, String.t(), enforce: true, derives: "validate(uuid)"
     field :task, String.t(), enforce: true, derives: "validate(uuid)"
     field :attempt, pos_integer(), enforce: true, derives: "validate(integer, min_len=1)"
@@ -54,17 +59,33 @@ defmodule MishkaAutomation.Coding.Envelope do
     field :agent, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=80)"
     field :box, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=80)"
 
-    field :repository, String.t(),
-      enforce: true,
-      derives: "validate(string, max_len=500, regex=^https://[^\\s@]+$)"
+    field :model, String.t(),
+      derives: "validate(optional=[string, max_len=200, regex=^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$])"
 
-    field :base, String.t(),
-      enforce: true,
-      derives: "validate(regex=^([0-9a-f]{40}|[0-9a-f]{64})$)"
+    field :models, list(String.t()),
+      default: [],
+      derives:
+        "validate(list, max_len=20, each=[string, max_len=200, regex=^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$])"
+
+    sub_field :prices, list(struct()),
+      structs: true,
+      default: [],
+      authorized_fields: true,
+      derives: "validate(list, max_len=21)" do
+      field :model, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=200)"
+      field :in, number(), enforce: true, derives: "validate(number, min_len=0)"
+      field :out, number(), enforce: true, derives: "validate(number, min_len=0)"
+      field :cache_read, number(), derives: "validate(optional=[number, min_len=0])"
+      field :cache_write, number(), derives: "validate(optional=[number, min_len=0])"
+    end
+
+    field :repository, String.t(),
+      derives: "validate(optional=[string, max_len=500, regex=^https://[^\\s@]+$])"
+
+    field :base, String.t(), derives: "validate(optional=[regex=^([0-9a-f]{40}|[0-9a-f]{64})$])"
 
     field :branch, String.t(),
-      enforce: true,
-      derives: "validate(string, max_len=120, regex=^[a-z0-9]+([-/][a-z0-9]+)*$)"
+      derives: "validate(optional=[string, max_len=120, regex=^[a-z0-9]+([-/][a-z0-9]+)*$])"
 
     field :prompt, String.t(),
       enforce: true,
@@ -88,6 +109,32 @@ defmodule MishkaAutomation.Coding.Envelope do
     field :ends, pos_integer(), enforce: true, derives: "validate(integer, min_len=1)"
   end
 
+  @doc false
+  @spec check(map()) :: {:ok, map()} | {:error, map()}
+  def check(given) do
+    named = Enum.count(@code, &given[&1])
+    priced = Enum.map(given[:prices] || [], & &1.model)
+    asked = [given[:model] | given[:models] || []]
+
+    cond do
+      named not in [0, length(@code)] ->
+        refused(:repository, gettext("A repository goes with its commit and its branch."))
+
+      given[:dollars] && given[:model] && asked -- priced != [] ->
+        refused(
+          :prices,
+          gettext("No price is known for {$model}, so a limit in dollars can't be kept.",
+            model: hd(asked -- priced)
+          )
+        )
+
+      true ->
+        {:ok, given}
+    end
+  end
+
+  defp refused(field, message), do: {:error, %{field: field, action: :check, message: message}}
+
   @doc """
   What goes over the wire: the JSON of an envelope, or of a round of checks
   (`MishkaAutomation.Coding.Checks.Work`), and the signature of it by `private_key` (Ed25519), in
@@ -95,7 +142,7 @@ defmodule MishkaAutomation.Coding.Envelope do
   """
   @spec seal(t() | Work.t(), binary()) :: %{body: String.t(), signature: String.t()}
   def seal(%kind{} = work, private_key) when kind in [__MODULE__, Work] do
-    body = JSON.encode!(work)
+    body = work |> Shapes.to_data() |> JSON.encode!()
 
     %{
       body: body,

@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   alias MishkaAutomation.Coding.Job
   alias MishkaAutomation.Coding.Tasks.JobForm
   alias MishkaAutomation.CodingTask
-  alias MishkaAutomationWeb.Coding.{AsksCard, JobWords, TaskChoices, TaskWords}
+  alias MishkaAutomationWeb.Coding.{AsksCard, JobHead, JobWords, Parts, TaskChoices, TaskWords}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -64,10 +64,10 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
 
   defp change("job_stop", _params, task, socket) do
     confirm = [
-      title: gettext("Stop this job?"),
+      title: gettext("Stop this task?"),
       body: stop(task),
       tone: :danger,
-      confirm_label: gettext("Stop the job"),
+      confirm_label: gettext("Stop the task"),
       reason: [
         label: gettext("Why"),
         placeholder: gettext("The issue was fixed by hand"),
@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
 
   defp change("job_stopped", %{"reason" => why}, task, socket) do
     undo = if task.kind == :factory, do: [undo: :job_go_on], else: []
-    did(socket, task, :stop, %{why: why}, :warn, gettext("The job was stopped."), undo)
+    did(socket, task, :stop, %{why: why}, :warn, gettext("The task was stopped."), undo)
   end
 
   defp change("job_free", _params, task, socket) do
@@ -119,7 +119,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
 
   defp stop(%{kind: :step}) do
     gettext(
-      "The agent hears it at its next call. The step of the workflow ends as stopped and its run goes on without this job, so a stop can't be undone and the job can't run again here."
+      "The agent hears it at its next call. The step of the workflow ends as stopped and its run goes on without this task, so a stop can't be undone and the task can't run again here."
     )
   end
 
@@ -132,7 +132,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   @doc "The Undo of a toast this module pushed; nil for another."
   @spec undo(term(), Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t() | nil
   def undo(:job_go_on, %{assigns: %{task: task}} = socket),
-    do: did(socket, task, :undo_stop, %{}, :ok, gettext("The job goes on."))
+    do: did(socket, task, :undo_stop, %{}, :ok, gettext("The task goes on."))
 
   # The task waits for the machine it had: the agent there takes it again at its next call.
   def undo({:job_give_back, machine_id}, %{assigns: %{task: task}} = socket) do
@@ -203,7 +203,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   defp given(%{outside: true}),
     do:
       gettext(
-        "Its work comes from outside. Name a machine without a strict sandbox only when you read that work: it is your yes for this one task."
+        "Its work comes from outside. Read it below before you name a machine without a strict sandbox: naming it is your yes for this one task."
       )
 
   defp given(_task),
@@ -241,6 +241,26 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
         notify_dirty
         defaults={@starts}
       />
+      <div
+        :if={@part == "give" && @task.outside}
+        class="mt-4 border-t border-[#f0efea] pt-4"
+        data-testid="job-give-work"
+      >
+        <Components.drawer_section title={gettext("The work")}>
+          <Parts.written task={@task} id="job-give-input" />
+          <Components.action_button
+            :if={JobHead.web?(@task.source)}
+            class="mt-3"
+            icon="ext"
+            href={@task.source}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="job-give-source"
+          >
+            {gettext("Open the source")}
+          </Components.action_button>
+        </Components.drawer_section>
+      </div>
       <:footer>
         <Components.action_button phx-click={Windows.ask_close("job-form-window")}>
           {gettext("Cancel")}
@@ -273,7 +293,8 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
 
   def starts(task, part), do: of(task, part)
 
-  defp of(task, part), do: %{task_id: task.id, site_id: task.site_id, part: part}
+  defp of(task, part),
+    do: %{task_id: task.id, site_id: task.site_id, part: part, outside: task.outside}
 
   attr(:request, :map, default: nil)
 

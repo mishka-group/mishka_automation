@@ -263,7 +263,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :provide do
       description "Makes the suite of a subject on a site once, with its first settings; a second call keeps the first: the system's own."
-      accept [:subject, :part, :name, :proves, :stops, :runs_on]
+      accept [:subject, :part, :name, :proves, :stops, :runs_on, :cap]
       upsert? true
       upsert_identity :one_subject
       upsert_fields []
@@ -732,7 +732,8 @@ defmodule MishkaAutomation.EvalSuite do
       public? true
       read_action :everywhere
       destination_attribute :suite_id
-      filter expr(is_nil(removed_at))
+      description "The examples that run and count: neither removed nor marked as wrong."
+      filter expr(is_nil(removed_at) and is_nil(wrong_at))
     end
 
     has_many :runs, MishkaAutomation.EvalRun do
@@ -845,6 +846,11 @@ defmodule MishkaAutomation.EvalSuite do
     count :cases_count, :cases do
       public? true
       description "Its examples."
+    end
+
+    max :cases_changed_at, :cases, :updated_at do
+      public? true
+      description "When one of its examples was last written or changed."
     end
 
     count :shipped_count, :cases do

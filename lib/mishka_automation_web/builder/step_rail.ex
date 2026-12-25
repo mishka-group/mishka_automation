@@ -159,20 +159,27 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
          %{assigns: %{chip: "checks", step: step, kept: %{checks: checks} = kept}} = socket
        )
        when not is_map_key(checks, :offered) do
-    offered =
-      checks.site_id
-      |> Packs.offered(checks.workflow_id)
-      |> placed(StepType.place?(step.type, (step.data || %{})["settings"]), checks.site_id)
+    packs = Packs.offered(checks.site_id, checks.workflow_id)
+    kept_out = kept_out(step, checks.site_id)
+    offered = if kept_out, do: Enum.reject(packs, &Packs.of_code?/1), else: packs
+    why = if offered != packs and StepType.places?(step.type), do: kept_out
 
-    assign(socket, :kept, %{kept | checks: Map.put(checks, :offered, offered)})
+    assign(socket, :kept, %{kept | checks: Map.merge(checks, %{offered: offered, kept_out: why})})
   end
 
   defp offering(socket), do: socket
 
-  defp placed(packs, place?, site_id) do
-    case place? and Checks.place(site_id) != nil do
-      true -> packs
-      false -> Enum.reject(packs, &Packs.of_code?/1)
+  # Why the packs that check code are not offered to `step`, or nil when they are.
+  defp kept_out(step, site_id) do
+    cond do
+      !StepType.place?(step.type, (step.data || %{})["settings"]) ->
+        gettext("The packs that check code are offered once this step has a repository.")
+
+      is_nil(Checks.place(site_id)) ->
+        gettext("The packs that check code are offered once this site has a server runner.")
+
+      true ->
+        nil
     end
   end
 
@@ -1127,6 +1134,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             )}
           </li>
         </ul>
+        <p
+          :if={@kept.checks[:kept_out]}
+          class="m-0 text-[11.5px] font-medium text-(--pb-text-3)"
+          data-testid="step-checks-no-code"
+        >
+          {@kept.checks.kept_out}
+        </p>
         <p
           class="m-0 text-[11.5px] font-medium text-(--pb-text-hint)"
           data-testid="step-checks-line"

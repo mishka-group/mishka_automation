@@ -103,10 +103,30 @@ defmodule MishkaAutomationWeb.Coding.Parts do
     """
   end
 
+  attr(:task, :map, required: true)
+  attr(:id, :string, required: true, doc: "of its values")
+
+  @doc "What is asked of a task, in its own words, and the values it works with."
+  def written(assigns) do
+    ~H"""
+    <p
+      class="m-0 max-h-[420px] overflow-y-auto whitespace-pre-wrap text-[13px] font-medium leading-[1.6] text-[#3a382f] [overflow-wrap:anywhere]"
+      phx-no-format
+    >{@task.body || gettext("Its agent reads the work where it is written.")}</p>
+    <div :if={@task.input != %{}} class="mt-3" data-testid="job-input">
+      <Components.drawer_code
+        id={@id}
+        title={gettext("Values it works with")}
+        code={@task.input |> :json.format() |> IO.iodata_to_binary() |> String.trim()}
+      />
+    </div>
+    """
+  end
+
   @doc "What a tab of a task says when the task has no repository, so nothing of it is there."
   def no_repository(assigns) do
     ~H"""
-    <Components.block title={gettext("This job has no repository.")} testid="job-no-repository">
+    <Components.block title={gettext("This task has no repository.")} testid="job-no-repository">
       <p class="m-0 px-5 pb-5 text-xs font-medium leading-[1.5] text-[#6f6d68]">
         {gettext("It ends with the answer of its agent and its files. There is no code to check.")}
       </p>

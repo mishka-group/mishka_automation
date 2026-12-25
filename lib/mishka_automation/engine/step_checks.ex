@@ -145,6 +145,11 @@ defmodule MishkaAutomation.Engine.StepChecks do
   # How many of its tries a person asked for on its card ("Try again").
   defp by_hand(state, %{"id" => id}), do: get_in(state.data, ["by_hand", id]) || 0
 
+  @doc "Whether a check still holds a step of a run with this `data`: a person let it go on."
+  @spec open?(map()) :: boolean()
+  def open?(data),
+    do: Enum.any?(data["checked"] || %{}, fn {_step, counts} -> (counts["open"] || 0) > 0 end)
+
   ## Asking them
 
   defp verdicts(checks, state, step, done, round) do

@@ -65,9 +65,11 @@ defmodule MishkaRunner.CLI do
     do: %{
       "code" => String.trim(code),
       "version" => MishkaRunner.version(),
-      "agents" => Map.keys(Agent.all()),
+      "agents" => Map.keys(agents()),
       "boxes" => Map.keys(Box.all())
     }
+
+  defp agents, do: Box.all() |> Map.values() |> Agent.found()
 
   defp box_says([]),
     do: say("It has no box to run work in yet, so it refuses work until it has one.")
@@ -98,7 +100,7 @@ defmodule MishkaRunner.CLI do
   defp status({:ok, pairing}) do
     say("\"#{pairing.name}\" on #{pairing.site}, version #{MishkaRunner.version()}")
     say("The site last answered: #{answered(Home.read(Path.join(Home.path(), "status")))}")
-    say("Agents: #{listed(Agent.all())}. Boxes: #{listed(Box.all())}.")
+    say("Agents: #{listed(agents())}. Boxes: #{listed(Box.all())}.")
 
     for folder <- Path.wildcard(Session.folder(Home.path(), "*")),
         {:ok, %{finished: nil} = try} <- [Try.read(folder)],

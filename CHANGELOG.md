@@ -14,6 +14,11 @@
   it about the answers your people marked. "Rules for a judge" on Checks and learning says how many good ones it
   accepted, how many bad ones it caught, where it said something else than a person, and what it still needs. Until
   it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing.
+- Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
+  have a strict sandbox. The log no longer says that a machine takes a task before it did.
+- A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with
+  it where its step has failures of its own: an agent that is refused, late or stopped at its cap takes the one
+  path. A path for one of them alone still goes first. Paths drawn before keep what they say.
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
   it for the step, the workflow, the project or the site, and the next run in its reach reads it. Before that
@@ -39,6 +44,13 @@
 - Evals has "Builder assistant", eight wishes told to the real assistant on a hidden draft: the draft holds what was
   asked and nothing else changed, nothing stops its publish, and Undo gives the draft before back. A question and a
   wish the site cannot do change nothing. It asks a model when a person runs it.
+- An example can be marked as wrong, with the reason, also one a plugin ships: it stays in the list, and the runs and
+  the numbers leave it out until somebody says it is right or its plugin changes it. Not in "Safety", and never by an
+  agent. A publish, or a version of a skill, that such an example stopped can be tried again.
+- The Models tab of a suite says why a model waits for "Safety": never tried, which example it failed, a run that could
+  not say, or a "Safety" that changed since the model passed it. It opens that run.
+- "Builder assistant" runs as it ships: its cap holds its dearest wish. A case shows each try apart with what was
+  answered, and all it was handed, in every suite.
 - A search of the hub's tools puts one written for agents before an equally good one made from an Ash action, so
   "search the notes" finds the search of the notes first.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by
@@ -50,6 +62,7 @@
 - The Models tab of "Safety" says whether a model passed and what a failure stops. Every case of it must pass, so it
   shows no bar and has none to set.
 - A suite that ran only on a model that is not in use says so, with that model's result.
+- The button on Workflows says "Workflow evals", since it counts the suites of workflows alone.
 - Pairing a coding agent is numbered steps, from the key to the first task, each with what to copy. A task
   without a repository shows its own two stages, a silent agent's task can be freed or taken over at once,
   and "Run it again" takes a hint.

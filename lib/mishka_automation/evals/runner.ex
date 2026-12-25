@@ -388,17 +388,17 @@ defmodule MishkaAutomation.Evals.Runner do
   defp count(suite, asked_for),
     do: suite |> cases(asked_for) |> Ash.count!(tenant: suite.site_id, authorize?: false)
 
-  # The suite's examples, or the one a person asked to try again.
-  defp cases(suite, %{"case_id" => id}),
-    do: Ash.Query.filter(EvalCase, suite_id == ^suite.id and id == ^id)
+  # The suite's examples, or the one a person asked to try again; never one marked as wrong.
+  defp cases(suite, asked_for) do
+    EvalCase
+    |> Ash.Query.filter(suite_id == ^suite.id and is_nil(wrong_at))
+    |> only(asked_for)
+  end
 
-  defp cases(suite, %{"case_ids" => ids}),
-    do: Ash.Query.filter(EvalCase, suite_id == ^suite.id and id in ^ids)
-
-  defp cases(suite, %{"only" => ids}),
-    do: Ash.Query.filter(EvalCase, suite_id == ^suite.id and id in ^ids)
-
-  defp cases(suite, _asked_for), do: Ash.Query.filter(EvalCase, suite_id == ^suite.id)
+  defp only(query, %{"case_id" => id}), do: Ash.Query.filter(query, id == ^id)
+  defp only(query, %{"case_ids" => ids}), do: Ash.Query.filter(query, id in ^ids)
+  defp only(query, %{"only" => ids}), do: Ash.Query.filter(query, id in ^ids)
+  defp only(query, _every), do: query
 
   # The run and the ask it takes, in one transaction: a job that dies in between leaves the ask.
   defp begin(suite, ask, prepared, count) do
@@ -652,6 +652,14 @@ defmodule MishkaAutomation.Evals.Runner do
       })
 
     for {at, example} <- cases, do: example |> measured_by(always, ready) |> Map.put(:at, at)
+  end
+
+  @doc "What the examples of `suite` are now: the fingerprints of each one's input and checks, as its results keep them. One read."
+  @spec marks(EvalSuite.t()) :: MapSet.t({String.t(), String.t()})
+  def marks(suite) do
+    suite
+    |> examples(nil, suite |> subject() |> always())
+    |> MapSet.new(&{&1.example_key, &1.checks_key})
   end
 
   # An example with its checks made ready once: their modules, options, versions and fingerprint.

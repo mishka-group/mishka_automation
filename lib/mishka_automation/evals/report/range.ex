@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Evals.Report.Range do
     [
       Sentences.range(passing, of, Evals.work(suite.subject)),
       Sentences.bar(passing, of, run.bar),
-      unsteady(kept["unsteady"]),
+      Sentences.unsteady(kept["unsteady"] || 0),
       no_result(kept["no_result"]),
       kept_from(run)
     ]
@@ -42,15 +42,6 @@ defmodule MishkaAutomation.Evals.Report.Range do
   end
 
   def say(_kept, _context), do: []
-
-  defp unsteady(count) when count in [0, nil], do: nil
-
-  defp unsteady(count),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 is unsteady: it passes on some tries only.}}\n* {{{$count} are unsteady: they pass on some tries only.}}",
-        count: count
-      )
 
   defp no_result(count) when count in [0, nil], do: nil
 

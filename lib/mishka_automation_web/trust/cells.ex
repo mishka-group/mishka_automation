@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
 
   alias MishkaAutomation.BlockRule
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
-  alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.{FormState, Routes}
   alias MishkaAutomationWeb.Trust.{History, Request, When}
 
   @muted "text-[11.5px] font-medium text-[#6f6d68]"
@@ -316,10 +316,19 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   @spec history_why(map(), map()) :: Phoenix.LiveView.Rendered.t()
   def history_why(entry, state) do
     me = state |> Map.get(:current_user) |> id_of()
-    assigns = %{text: History.note(entry, me)}
+    assigns = %{text: History.note(entry, me), runs: History.held_runs(entry)}
 
     ~H"""
     <span class={["line-clamp-2", value()]} data-testid="trust-history-why">{@text}</span>
+    <span :if={@runs != []} class="flex flex-wrap gap-x-2" data-testid="trust-history-runs">
+      <.link
+        :for={run <- @runs}
+        navigate={Routes.run_path(run["id"])}
+        class="text-[11.5px] font-bold text-[#4f4bcc] no-underline"
+      >
+        {gettext("Run \#{$number}", number: run["number"])}
+      </.link>
+    </span>
     """
   end
 

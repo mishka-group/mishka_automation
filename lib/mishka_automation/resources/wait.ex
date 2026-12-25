@@ -226,7 +226,14 @@ defmodule MishkaAutomation.Wait do
         :outside_type
       ]
 
+      argument :held_workflow_id, :uuid,
+        description: "The workflow whose step a check held, when that is why a person is asked."
+
       change MishkaAutomation.Resources.Changes.StillGoing
+
+      emit MishkaAutomation.Engine.Signals, :check_held,
+        values: [workflow_id: arg(:held_workflow_id)],
+        where: [present(:held_workflow_id)]
     end
 
     create :open_level do

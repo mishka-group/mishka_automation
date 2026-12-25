@@ -81,7 +81,7 @@ defmodule MishkaAutomation.PipeKind do
   | `always` | nothing | `plain` | none |
   | `condition` | `condition` | `blue`, its own | the condition's line, at most 28 letters |
   | `success` | `on`, a good outcome (the first by default) | `ok` | "If approved", "If it works" |
-  | `failure` | `on`, a failing outcome (the step type's own first, else `error`) | `no` | "If rejected", "If it fails" |
+  | `failure` | `on`, a failing outcome or all of them (`any_failure`, the first choice where the step type has failures of its own; else `error`) | `no` | "If it does not go well", "If rejected", "If it fails" |
   | `loop` | `max_visits` (the runs of its group, the first counted), `at_cap`, `keep_rounds` | `loop` | "At most 3 runs" |
   | `script_loop` | `script`, `max_visits`, `at_cap`, `keep_rounds` | `loop` | "At most 3 runs" |
   | `meet` | nothing | `plain` | "Joins <the group it enters>", else "Joins another line" |
@@ -208,6 +208,7 @@ defmodule MishkaAutomation.PipeKind do
 
   @badge 28
   @tones ~w(plain ok no loop)
+  @any_failure "any_failure"
   @palette ~w(blue purple teal pink)
 
   @doc false
@@ -289,6 +290,13 @@ defmodule MishkaAutomation.PipeKind do
   def outcomes?(kind), do: Code.ensure_loaded?(kind) and function_exported?(kind, :outcomes, 1)
 
   @doc """
+  What a failure path keeps in `on` to follow every way its group's last step may not go well:
+  each failing outcome that no other pipe of the group names (`MishkaAutomation.Workflow.Draft`).
+  """
+  @spec any_failure() :: String.t()
+  def any_failure, do: @any_failure
+
+  @doc """
   The words of an outcome on a pipe's badge: "If approved", "If it fails" for `error`, "If it
   works" for `ok`; an outcome named nowhere reads from its name ("If out of stock"). `labels`
   (the `:labels` of a kind's ctx) wins when it names the outcome.
@@ -298,6 +306,7 @@ defmodule MishkaAutomation.PipeKind do
 
   def words(outcome, labels) when is_map_key(labels, outcome), do: Map.fetch!(labels, outcome)
   def words("error", _labels), do: gettext("If it fails")
+  def words(@any_failure, _labels), do: gettext("If it does not go well")
   def words("ok", _labels), do: gettext("If it works")
   def words("approved", _labels), do: gettext("If approved")
   def words("rejected", _labels), do: gettext("If rejected")
@@ -379,7 +388,7 @@ defmodule MishkaAutomation.PipeKind do
   @doc """
   The kind a stored pipe stands for when it names none (a draft written in code or a template):
   a Lua expression is a `script_loop`, a cap a `loop`, a condition a `condition`, an `on` among
-  `failures` (or `error`) a `failure`, any other `on` a `success`, and nothing at all `always`.
+  `failures` (or `error`, or `any_failure/0`) a `failure`, any other `on` a `success`, and nothing at all `always`.
   """
   @spec read_kind(map(), [String.t()]) :: String.t()
   def read_kind(%{"kind" => kind}, _failures) when is_binary(kind) and kind != "", do: kind
@@ -390,7 +399,7 @@ defmodule MishkaAutomation.PipeKind do
     do: "condition"
 
   def read_kind(%{"on" => on}, failures) when is_binary(on) and on != "" do
-    case on in ["error" | failures] do
+    case on in ["error", @any_failure | failures] do
       true -> "failure"
       false -> "success"
     end

@@ -3,9 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaRunner.Agents.OpenCodeTest do
-  use ExUnit.Case
-
-  import MishkaRunner.Test.Repository, only: [env: 1]
+  use ExUnit.Case, async: true
 
   alias MishkaRunner.Agents.OpenCode
 
@@ -13,9 +11,10 @@ defmodule MishkaRunner.Agents.OpenCodeTest do
     prompt: "Fix the search",
     session: "ses_1",
     resume?: false,
-    dollars: nil,
-    hub: "https://site.test/mcp/dev",
-    token: "token-of-one-task",
+    model: "some/model",
+    wire: "openai_chat",
+    door: "http://127.0.0.1:41414",
+    hub?: true,
     work: "/work",
     config: "/config"
   }
@@ -66,23 +65,55 @@ defmodule MishkaRunner.Agents.OpenCodeTest do
     assert effect(policies, "skill.use", "evil") == "deny"
   end
 
-  test "the prompt and the token are not on the command line" do
-    line = Enum.join(OpenCode.args(@task), " ")
-    refute line =~ @task.prompt
-    refute line =~ @task.token
-    assert %{"mishka" => server} = settings(@task)["mcp"]["servers"]
-    assert %{"url" => "https://site.test/mcp/dev", "oauth" => false, "type" => "remote"} = server
-    assert server["headers"] == %{"Authorization" => "Bearer token-of-one-task"}
-    assert settings(%{@task | token: nil})["mcp"]["servers"] == %{}
+  test "its model and the hub are at the door, and no key and no token is with it" do
+    refute Enum.join(OpenCode.args(@task), " ") =~ @task.prompt
+
+    # 2.2.6 asks a stand-in at these addresses, for each way of asking.
+    for {wire, package, address} <- [
+          {"openai_chat", "openai-compatible", "/model"},
+          {"openai_responses", "openai-compatible/responses", "/model/v1"},
+          {"anthropic", "anthropic-compatible", "/model/v1"}
+        ] do
+      settings = settings(%{@task | wire: wire})
+      assert settings["model"] == "mishka/some/model"
+      assert %{"mishka" => provider} = settings["providers"]
+      assert provider["package"] == "@opencode/ai/providers/" <> package
+
+      assert provider["settings"] == %{
+               "baseURL" => "http://127.0.0.1:41414" <> address,
+               "apiKey" => "the-door-has-it"
+             }
+
+      assert %{"some/model" => %{"modelID" => "some/model"}} = provider["models"]
+    end
+
+    %{"policies" => policies, "share" => "disabled"} = settings(@task)
+    assert effect(policies, "provider.use", "mishka") == "allow"
+    assert effect(policies, "provider.use", "opencode") == "deny"
+    env = Map.new(OpenCode.env(@task))
+    assert env["OPENCODE_DISABLE_FREE_MODELS"] == "1"
+
+    assert settings(@task)["mcp"]["servers"] == %{
+             "mishka" => %{
+               "type" => "remote",
+               "url" => "http://127.0.0.1:41414/hub",
+               "oauth" => false
+             }
+           }
+
+    assert settings(%{@task | hub?: false})["mcp"]["servers"] == %{}
   end
 
-  test "it gets the key of its model's provider and no other" do
-    env(%{"MISHKA_RUNNER_OPENCODE_MODEL" => nil})
-    assert OpenCode.keeps() == ["OPENCODE_API_KEY"]
-    refute Map.has_key?(settings(@task), "model")
-    env(%{"MISHKA_RUNNER_OPENCODE_MODEL" => "my-provider/a/model"})
-    assert OpenCode.keeps() == ["MY_PROVIDER_API_KEY"]
-    assert settings(@task)["model"] == "my-provider/a/model"
+  test "it writes outside of the work only where its tools and a build keep things" do
+    %{"permissions" => permissions} = settings(@task)
+
+    for {path, effect} <- [
+          {"/tmp/build/a", "allow"},
+          {"/config/data/out", "allow"},
+          {"/config/opencode.json", "deny"},
+          {"/etc/passwd", "deny"}
+        ],
+        do: assert({path, effect(permissions, "external_directory", path)} == {path, effect})
   end
 
   test "an old conversation goes on" do
@@ -112,10 +143,19 @@ defmodule MishkaRunner.Agents.OpenCodeTest do
              [turn_cost: 0.1]
 
     assert OpenCode.read(line.("step_finish", %{"reason" => "stop", "cost" => 0.1})) ==
-             [turn_cost: 0.1, run_completed: ""]
+             [turn_cost: 0.1]
 
     assert OpenCode.read(line.("step_finish", %{"reason" => "length", "cost" => 0})) ==
-             [turn_cost: 0, run_failed: "The model stopped: length."]
+             [turn_cost: 0, output_text_final: "The model stopped: length."]
+
+    refused = %{
+      "tool" => "shell",
+      "state" => %{"status" => "error", "input" => %{"command" => "ls"}}
+    }
+
+    assert OpenCode.read(line.("tool_use", refused)) == [
+             tool_call: "Refused or failed: Shell: ls"
+           ]
 
     assert OpenCode.read(%{"type" => "error", "error" => %{"message" => "no"}}) == [
              run_failed: "no"

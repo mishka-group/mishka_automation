@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm do
 
         field :machine_id, :relation do
           resource MishkaAutomation.CodingMachine
-          display_field :name
+          display_field &Choices.machine_label/2
           search_field :name
           mode :search
           load_action :pick
@@ -67,15 +67,10 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Where it runs") end
-            placeholder fn -> dgettext("mishka_gervaz", "Any machine with this agent") end
+            placeholder fn -> dgettext("mishka_gervaz", "Find a machine by its name") end
             empty_text fn -> dgettext("mishka_gervaz", "No machine with this agent is paired") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A machine of a person works only while their agent is open."
-              )
-            end
+            description &Choices.where_text/1
           end
         end
 

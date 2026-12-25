@@ -650,10 +650,12 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @doc """
   The trust ladder's note: how many workflows ask to go up (Autonomy levels' requests) and how
-  many dropped a level by themselves today. Two queries.
+  many dropped a level by themselves today, `by_checks` of them after failed checks. Two queries.
   """
   @spec trust(map(), DateTime.t()) ::
-          {:ok, %{asks: non_neg_integer(), dropped: non_neg_integer()}} | {:error, term()}
+          {:ok,
+           %{asks: non_neg_integer(), dropped: non_neg_integer(), by_checks: non_neg_integer()}}
+          | {:error, term()}
   def trust(user, now \\ DateTime.utc_now()) do
     opts = Reads.reader(user)
     today = RunList.since("today", now, RunList.zone(user.site_id))
@@ -664,8 +666,14 @@ defmodule MishkaAutomationWeb.Overview.Page do
     |> Ash.count(opts)
     |> case do
       {:ok, asks} ->
+        counts = TrustPage.ledger_counts(user, today)
+
         {:ok,
-         %{asks: asks, dropped: Map.get(TrustPage.ledger_counts(user, today), :dropped_alone, 0)}}
+         %{
+           asks: asks,
+           dropped: Map.get(counts, :dropped_alone, 0),
+           by_checks: Map.get(counts, :dropped_by_checks, 0)
+         }}
 
       {:error, error} ->
         {:error, error}
