@@ -702,6 +702,10 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
   test "two thousand tools are built once, their words split once, and found without a query",
        ctx do
     hub = hub(ctx.master, ctx.site, group: "all")
+
+    # The node reads the rules people keep into its memory once, on the first call that asks: here,
+    # so neither search measured below is that first one.
+    Rules.Kept.of(ctx.site.id)
     {_found, before} = queries(fn -> Catalog.find(hub, "all", "copy 1999") end)
 
     ref = watch_telemetry([Catalog.built_event()])
