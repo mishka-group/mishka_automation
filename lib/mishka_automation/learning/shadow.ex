@@ -134,8 +134,8 @@ defmodule MishkaAutomation.Learning.Shadow do
 
   defp step(definition, id), do: Enum.find(definition["steps"] || [], &(&1["id"] == id))
 
-  defp only_asks(%{"settings" => %{"work" => "mine"}}, _site_id),
-    do: {:error, gettext("A person's own agent does this step, so it is not asked twice.")}
+  defp only_asks(%{"settings" => %{"work" => work}}, _site_id) when work in ["mine", "server"],
+    do: {:error, gettext("A coding agent does this step, so it is not asked twice.")}
 
   defp only_asks(step, site_id) do
     if StepChecks.only_asks?(step, site_id),

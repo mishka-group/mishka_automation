@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.HubServerPagePartsTest do
 
       gone = Ash.Seed.update!(server, %{removed_at: DateTime.utc_now(), removed_why: "Done."})
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, gone)
-      assert has_element?(view, "[data-testid=hub-server-overview]", "Done.")
+      assert has_element?(view, "[data-testid=hub-server-banner][data-tone=removed]", "Done.")
       refute has_element?(view, "[data-testid=hub-server-error]")
     end
   end
@@ -228,9 +228,12 @@ defmodule MishkaAutomationWeb.HubServerPagePartsTest do
 
     assert has_element?(
              view,
-             "[data-testid=server-paused-note][data-tone=mute]",
+             "[data-testid=hub-server-banner][data-tone=paused] [data-testid=hub-server-banner-why]",
              words("Paused: Maintenance")
            )
+
+    assert has_element?(view, "[data-testid=hub-server-banner]", "2 tools are off the hub")
+    assert has_element?(view, "[data-testid=hub-server-turn-on]", "Turn it on")
 
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     # Undo is a message the toast sends to the page; the next render follows it.

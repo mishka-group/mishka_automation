@@ -110,6 +110,7 @@ defmodule MishkaAutomation.Hub.CoverageTest do
     "automation.hub.clients" => ["automation:hub_client:"],
     "automation.hub.client" => ["automation:hub_client:", "automation:hub_rule:"],
     "automation.hub.server" => ["automation:hub_server:"],
+    "automation.hub.site_server" => ["automation:hub_call:"],
     "automation.hub.mcp" => ["automation:hub_mcp:"],
     "automation.knowledge" => ["automation:knowledge_note:", "knowledge."],
     "automation.knowledge.note" => ["automation:knowledge_note:"],

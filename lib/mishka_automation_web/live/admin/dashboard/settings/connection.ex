@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&topics/1)
+      |> MishkaAutomationWeb.Live.follow(&topics/1)
 
     {:ok, new_socket}
   end

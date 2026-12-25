@@ -180,6 +180,20 @@ Or with no key: the client signs in by OAuth (`/.well-known/oauth-authorization-
 person approves it on the consent page. The MCP page's **Connect** tab shows the lines for each
 client.
 
+## A local program behind a bridge
+
+Many MCP servers are programs that speak over their own input and output, on one machine. The hub
+does not start programs: a server with one key to a shell would run anything. Put a bridge in front
+of the program, one that speaks MCP over Streamable HTTP at an https address and asks for a key,
+then press Add a server and pick "A local program behind a bridge":
+
+- the address is the bridge's, https and reachable from the site; an address inside the network is
+  refused unless the developer option allows its host;
+- the sign-in is what the bridge asks for, most often one shared key;
+- from there it is like any outside server: its tools are read, each starts with the first rule,
+  its health is checked and its calls are logged. When the machine sleeps, the server is marked
+  unreachable and its tools wait until it answers.
+
 ## From a terminal
 
 The hub has no command-line tool of its own: any MCP client is one. With the MCP Inspector, the key

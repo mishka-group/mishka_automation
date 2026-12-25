@@ -5,16 +5,14 @@
 defmodule MishkaAutomationWeb.Coding.WaysCard do
   @moduledoc """
   "Use your own agent in a workflow, instead of the API" (#40) on the page Coding agents: the two ways
-  a step of a workflow reaches a person's own agent. The runner's is drawn pale with its reason, since
-  a runner starts no agent by itself yet (#24).
+  a step of a workflow reaches a person's own agent. The runner's is drawn pale while no machine of the site
+  starts agents, with what is missing (`MishkaAutomation.Coding.Dispatch.Ready.kinds/1`).
 
   ## Test ids
 
   `coding-ways`, each `coding-way` (`data-way`), `coding-way-copy`,
   `coding-way-later`.
   """
-
-  # TODO: draw the runner's way as the other once a runner starts agents by itself (#24)
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -24,9 +22,14 @@ defmodule MishkaAutomationWeb.Coding.WaysCard do
 
   attr(:command, :map, required: true, doc: "`Pairing.connect/1`'s, nil on All sites")
 
+  attr(:runner, :any,
+    required: true,
+    doc: "`Dispatch.Ready.kinds/1`'s for a machine with a runner"
+  )
+
   @doc "The card."
   def card(assigns) do
-    assigns = assign(assigns, :ways, ways())
+    assigns = assign(assigns, :ways, ways(assigns.runner))
 
     ~H"""
     <Components.card
@@ -100,7 +103,7 @@ defmodule MishkaAutomationWeb.Coding.WaysCard do
                 </div>
               </dl>
               <Components.action_button
-                :if={is_nil(way.why) and @command}
+                :if={way.key == "pull" and @command}
                 variant={:secondary}
                 icon="copy"
                 phx-click={LivePage.copy(@command.command)}
@@ -130,7 +133,7 @@ defmodule MishkaAutomationWeb.Coding.WaysCard do
     """
   end
 
-  defp ways do
+  defp ways(runner) do
     none = gettext("None")
 
     [
@@ -159,7 +162,7 @@ defmodule MishkaAutomationWeb.Coding.WaysCard do
         name: gettext("The runner sends it to your machine"),
         sub: gettext("A paired machine · nobody has to be there"),
         pill: gettext("Unattended"),
-        why: gettext("Not built yet: a runner starts no agent by itself."),
+        why: lacks(runner),
         steps: [
           gettext("The run reaches the step"),
           gettext("A signed task goes to your runner"),
@@ -167,11 +170,14 @@ defmodule MishkaAutomationWeb.Coding.WaysCard do
           gettext("The result returns, the server checks")
         ],
         facts: [
-          {gettext("Signs in with"), gettext("A key or a local model on that machine")},
+          {gettext("Signs in with"), gettext("A key on that machine, which pays")},
           {gettext("Someone must be there"), gettext("No")},
           {gettext("Cost on the site key"), none}
         ]
       }
     ]
   end
+
+  defp lacks({:error, why}), do: why
+  defp lacks(_ready_or_not_read), do: nil
 end

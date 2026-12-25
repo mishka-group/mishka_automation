@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> assign(sites: sites(socket.assigns))
       |> stream_configure(:lines, dom_id: & &1.id)
       |> stream(:lines, [])
-      |> LivePage.follow(&topics/1)
+      |> MishkaAutomationWeb.Live.follow(&topics/1)
       |> MishkaGervaz.Toast.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :alert_round)

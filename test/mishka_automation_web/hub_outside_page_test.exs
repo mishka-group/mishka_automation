@@ -290,14 +290,14 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
 
     view |> element("[data-testid=hub-server-head-check]") |> render_click()
-    assert render(view) =~ "It answers."
+    assert render(view) =~ words("&quot;Issues&quot; answered in")
 
     view |> element("[data-testid=hub-server-head-pause]") |> render_click()
     render_submit(view, "question_confirm", %{"reason" => "Testing"})
     assert has_element?(view, "[data-testid=hub-server-health][data-health=paused]")
     assert outside_tools(ctx) == []
 
-    assert has_element?(view, "[data-testid=hub-server-head-resume]", "Resume")
+    assert has_element?(view, "[data-testid=hub-server-head-resume]", "Turn it on")
     view |> element("[data-testid=hub-server-head-resume]") |> render_click()
     assert has_element?(view, "[data-testid=hub-server-health][data-health=reading]")
   end
@@ -498,7 +498,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
       render_submit(view, "question_confirm", %{"reason" => "Its docs say so"})
 
       assert risk(ctx) == :read
-      assert has_element?(view, @row <> "[data-policy=alone]", "Only reads")
+      assert has_element?(view, @row <> "[data-policy=alone]", "Read")
       refute has_element?(view, "[data-testid=hub-server-tool-confirm]")
 
       # A press for a tool that claims nothing, or that the server does not list, changes nothing.
@@ -557,9 +557,9 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
                ~s([data-testid=library-tool][data-name="runs.start"][data-policy=ask])
              )
 
-      refute has_element?(
+      assert has_element?(
                view,
-               ~s([data-testid=library-tool][data-name="runs.start"] a[data-testid=library-tool-from])
+               ~s([data-testid=library-tool][data-name="runs.start"] a[data-testid=library-tool-from][href*="/hub/site-servers/"])
              )
 
       {:ok, tool, _html} =

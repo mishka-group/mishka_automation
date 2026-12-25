@@ -188,6 +188,7 @@ defmodule MishkaAutomation.Coding.Tasks do
       (is_nil(machine_id) and ^machine.id not in given_back_by) or machine_id == ^machine.id
     )
     |> Ash.Query.filter(is_nil(agent) or agent == ^machine.agent)
+    |> Ash.Query.filter(is_nil(runs_on) or runs_on == ^machine.kind)
     |> Ash.Query.filter(not outside or ^strict? or vouched_machine_id == ^machine.id)
   end
 
@@ -208,6 +209,9 @@ defmodule MishkaAutomation.Coding.Tasks do
 
       wanted.agent not in [nil, machine.agent] ->
         {:error, gettext("This machine has another agent.")}
+
+      Map.get(wanted, :runs_on) not in [nil, machine.kind] ->
+        {:error, gettext("This work is for another kind of machine.")}
 
       wanted.project_id not in machine.project_ids ->
         {:error, gettext("This project may not send work to this machine.")}

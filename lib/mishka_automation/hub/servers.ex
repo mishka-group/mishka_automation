@@ -268,6 +268,17 @@ defmodule MishkaAutomation.Hub.Servers do
   end
 
   @doc """
+  The server `id` as `actor` may read it: one of their site, or any site's for a master on All
+  sites.
+  """
+  @spec of_person(String.t(), map()) :: {:ok, HubServer.t()} | {:error, term()}
+  def of_person(id, %{site_id: nil} = actor),
+    do: Ash.get(HubServer, id, action: :master_get, actor: actor)
+
+  def of_person(id, %{site_id: site_id} = actor),
+    do: Ash.get(HubServer, id, actor: actor, tenant: site_id)
+
+  @doc """
   The hub tools of one server row, built from the tools it last listed. A row read with a select
   holds its `id`, `site_id`, `kind`, `url`, `name`, `prefix`, `group`, `first_rule` and `tools`.
   """

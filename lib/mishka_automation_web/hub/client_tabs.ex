@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       `MishkaAutomation.Hub.Page.Facts.recent_calls/3`, each opening its drawer), and what the hub
       does for every client;
     * `person/1`: whom it acts as, a link to their People page when the reader may open it;
-    * `calls/1`: its calls, the hub's call log kept to it (`fixed_filters`), live, 20 a page;
+    * `calls/1`: its calls, the hub's call log kept to it, live, with All, Answered, Asked a person
+      and Refused or failed (`MishkaAutomationWeb.Hub.CallsBlock`);
     * `key/1`: its key's first letters (the key itself is never shown again), what rotating and
       revoking do, and why it was last changed or revoked.
 
@@ -38,10 +39,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, People}
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
+  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts
-  alias MishkaAutomationWeb.Hub.Cells
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells}
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
@@ -305,31 +305,15 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   attr(:testid, :string, default: "hub-client-acts-as")
 
   def person(assigns) do
-    assigns = assign(assigns, :to, person_path(assigns.client, assigns.viewer))
-
     ~H"""
-    <.link
-      :if={@to}
-      navigate={@to}
-      class="text-[#4f4bcc] no-underline hover:underline"
-      data-testid={@testid}
-    >
-      {Cells.who(@client)}
-    </.link>
-    <span :if={!@to} data-testid={@testid}>{Cells.who(@client)}</span>
+    <Cells.person_link
+      id={@client.user_id}
+      name={Cells.who(@client)}
+      viewer={@viewer}
+      testid={@testid}
+    />
     """
   end
-
-  defp person_path(%{user_id: id}, viewer) when is_binary(id) do
-    case AccessPermissions.match?(viewer, %{},
-           permissions: SidebarMenu.permissions("automation.people.person")
-         ) do
-      true -> Routes.person_path(id)
-      false -> nil
-    end
-  end
-
-  defp person_path(_client, _viewer), do: nil
 
   defp facts(client, origin, person) do
     [
@@ -356,32 +340,15 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y")
   defp day(_none), do: "—"
 
-  @doc "The Calls tab: the call log kept to this client."
+  @doc "The Calls tab: the call log kept to this client, with its filter."
   def calls(assigns) do
-    assigns = assign(assigns, :resource, HubCall)
-
     ~H"""
-    <Components.dark_block
-      tag="section"
-      class="rounded-2xl px-5 py-[18px] text-white"
-      data-testid="hub-client-calls"
-    >
-      <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls, as they happen")}</h2>
-      <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
-        {gettext("Kept {$days} days. Press a line to see what it asked and how it ended.",
-          days: HubCall.keep_days()
-        )}
-      </p>
-      <div class="mt-3">
-        <.live_component
-          module={MishkaGervaz.Table.Web.Live}
-          id="hub-client-calls-table"
-          resource={@resource}
-          current_user={@context.actor}
-          fixed_filters={%{client: @record.id}}
-        />
-      </div>
-    </Components.dark_block>
+    <.live_component
+      module={CallsBlock}
+      id="hub-client-calls"
+      actor={@context.actor}
+      keep={%{client: @record.id}}
+    />
     """
   end
 

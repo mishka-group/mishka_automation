@@ -206,6 +206,19 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   def policy_text(:never), do: gettext("Never")
   def policy_text(_policy), do: gettext("Ask first")
 
+  @doc "What an agent may do with a tool on the site, in words (`MishkaAutomation.Hub.Page.Facts.tool_standing/3`)."
+  @spec standing_text(atom()) :: String.t()
+  def standing_text(:off), do: gettext("Off")
+  def standing_text(:person), do: gettext("Only a person")
+  def standing_text(policy), do: policy_text(policy)
+
+  @doc "The class of that pill."
+  @spec standing_class(atom()) :: String.t()
+  def standing_class(:alone), do: "bg-[#edf7f1] text-[#177a53]"
+  def standing_class(:ask), do: "bg-[#fdf3dc] text-[#8a5a00]"
+  def standing_class(:off), do: "bg-[#f2f1ec] text-[#5c5a54]"
+  def standing_class(_never), do: "bg-[#fbeef1] text-[#a23a52]"
+
   @doc "The head of the Servers table."
   def head(assigns) do
     ~H"""
@@ -229,10 +242,9 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:server, :string, default: nil, doc: "what the row's `data-server` names")
   attr(:navigate, :string, required: true)
 
-  attr(:see_tools?, :boolean,
-    default: false,
-    doc:
-      "an inside server, which has no page: its name is plain and `navigate` is a \"See its tools\" link"
+  attr(:see_tools, :string,
+    default: nil,
+    doc: "where the Library lists its tools, drawn as a \"See its tools\" link"
   )
 
   attr(:name, :string, required: true)
@@ -281,9 +293,8 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:new?, :boolean, default: false)
 
   @doc """
-  One row of the Servers table, an inside server's or an outside one's. An outside server's name
-  opens its page; an inside server has none, so its name is plain and a "See its tools" link
-  under it opens the Library on its tools (`see_tools?`).
+  One row of the Servers table, an inside server's or an outside one's. Its name opens its page; an
+  inside server's row links to the Library on its tools too (`see_tools`).
   """
   def row(assigns) do
     assigns =
@@ -306,7 +317,6 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     >
       <span class="min-w-0">
         <.link
-          :if={!@see_tools?}
           navigate={@navigate}
           class="block truncate text-[13px] font-bold text-[#17161a] no-underline"
           data-testid="hub-server-name"
@@ -314,21 +324,14 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
           {@name}
         </.link>
         <span
-          :if={@see_tools?}
-          class="block truncate text-[13px] font-bold text-[#17161a]"
-          data-testid="hub-server-name"
-        >
-          {@name}
-        </span>
-        <span
           class={[Components.mono_font(), "block truncate text-[11.5px] text-[#6f6d68]"]}
           data-testid="hub-server-url"
         >
           {@address}
         </span>
         <.link
-          :if={@see_tools?}
-          navigate={@navigate}
+          :if={@see_tools}
+          navigate={@see_tools}
           class="text-[11.5px] font-bold whitespace-nowrap text-[#4b47c9] hover:underline"
           data-testid="hub-server-see-tools"
         >
