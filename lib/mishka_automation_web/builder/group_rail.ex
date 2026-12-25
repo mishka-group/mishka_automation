@@ -139,6 +139,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         time_limit_seconds: rules["time_limit_seconds"],
         note: data["note"],
         level: data["level"],
+        budget: data["budget"],
         workflow_level: (session.meta || %{})[:level]
       }
 

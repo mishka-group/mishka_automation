@@ -162,6 +162,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
         kind: :agent,
         run_id: task.run_id,
         project_id: task.project_id,
+        groups: task.groups,
         person_id: machine.owner_id
       }
       |> Map.merge(since |> Map.put(:model, one.model) |> usage(tried.model))

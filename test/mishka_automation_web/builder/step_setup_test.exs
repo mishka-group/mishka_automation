@@ -949,6 +949,46 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert %{"level" => 1} = live_group(workflow, "each")
     end
 
+    for who <- [:site_admin, :master] do
+      test "Budget for the group is kept in dollars, 0 is one, empty is none, less than a cent is refused: #{who}",
+           %{conn: conn, workflow: workflow} do
+        conn =
+          case unquote(who) do
+            :master ->
+              log_in(build_conn_for_host(), create_user_with_permissions!(["admin:dashboard:*"]))
+
+            :site_admin ->
+              conn
+          end
+
+        {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+        field = "#group-setup-each-form input[name='form[budget]']"
+        assert has_element?(view, field)
+        assert unmarked(render(view)) =~ "Budget for the group"
+
+        typed = fn amount ->
+          view
+          |> form("#group-setup-each-form", %{"form" => %{"budget" => amount}})
+          |> render_change()
+
+          live_group(workflow, "each")["budget"]
+        end
+
+        assert typed.("0.60") == 0.6
+        assert typed.("0") == 0
+        assert typed.("12") == 12.0
+
+        assert typed.("0.001") == 12.0
+        assert unmarked(render(view)) =~ "The budget for a group is 0, or from 0.01"
+        assert typed.("-1") == 12.0
+        assert typed.("") == nil
+
+        typed.("0.60")
+        {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+        assert has_element?(view, field <> "[value='0.6']")
+      end
+    end
+
     test "a for-each group asks How many times next to its list, and a count is kept as times",
          %{conn: conn, workflow: workflow} do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
