@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Hub.Caller do
     * `site_id`: the site of the request's host, the same as the client's;
     * `client_id`: the `MishkaAutomation.HubClient` it signed in with, and `client_name` its name,
       which a tool's action reads as `context.shared.hub.client_name` (the builder's History);
-      `client_kind` whether it is a key (`:key`) or an agent's browser sign-in (`:agent`), and
+      `client_kind` whether it is a key (`:key`), an agent's browser sign-in (`:agent`) or an agent a
+      runner started (`:runner`, whose one task is `coding_task`), and
       `client_app` the app it last said it is (`MishkaAutomation.Hub.ClientApp`), nil until it
       says;
     * `group`: the key of the group the client may use, and `tool_group` the
@@ -45,7 +46,8 @@ defmodule MishkaAutomation.Hub.Caller do
     field :site_id, String.t(), enforce: true, derives: "validate(string, uuid)"
     field :client_id, String.t(), derives: "validate(optional=[string, uuid])"
     field :client_name, String.t(), derives: "validate(optional=[string, max_len=80])"
-    field :client_kind, atom(), derives: "validate(optional=[enum=Atom[key::agent]])"
+    field :client_kind, atom(), derives: "validate(optional=[enum=Atom[key::agent::runner]])"
+    field :coding_task, String.t(), derives: "validate(optional=[string, uuid])"
     field :client_app, String.t(), derives: "validate(optional=[string, max_len=80])"
     field :group, String.t(), enforce: true, derives: "validate(string, max_len=40)"
     field :tool_group, struct()

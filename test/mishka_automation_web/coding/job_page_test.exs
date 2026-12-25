@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   import MishkaAutomation.Test.CodeShelf, only: [connection!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
 
-  alias MishkaAutomation.Coding.{Job, Machines, Tasks}
+  alias MishkaAutomation.Coding.{Job, Machines, Opening, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.{CodingMessage, CodingTask}
   alias MishkaAutomationWeb.Coding.JobHead
@@ -555,6 +555,36 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
       Ash.Seed.update!(task, %{outside: true})
       assert ctx.conn |> open(task) |> says?(one("job-banner"), "a person pushes it")
+    end
+
+    test "says what the runner of its machine does, and lets a person ask again", ctx do
+      connection!([actor: ctx.admin, tenant: ctx.site.id], %{name: "Code"})
+      Ash.Seed.update!(ctx.desk, %{kind: :runner})
+
+      task =
+        ctx
+        |> claimed!()
+        |> Ash.Seed.update!(%{
+          state: :opening,
+          stage: :pull_request,
+          asked_at: DateTime.utc_now()
+        })
+
+      pusher = one("job-pusher")
+      assert ctx.conn |> open(task) |> says?(pusher, "Desk may not push to #{task.repository}")
+
+      {:ok, address} = Opening.address(task)
+      Ash.Seed.update!(ctx.desk, %{pushes: [address]})
+      view = open(ctx.conn, task)
+      assert says?(view, pusher, "Desk pushes the branch in a moment")
+      refute has_element?(view, one("job-push-again"))
+
+      Ash.Seed.update!(task, %{push: :failed, push_why: "The branch holds something else."})
+      view = open(ctx.conn, task)
+      assert says?(view, pusher, "could not push it: The branch holds something else.")
+      view |> element(one("job-push-again")) |> render_click()
+      assert says?(view, pusher, "Desk pushes the branch in a moment")
+      assert now(task).push == nil
     end
 
     test "says why there is no command", ctx do

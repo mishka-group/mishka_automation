@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Coding.Machines do
 
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Machines.{Code, Hello}
-  alias MishkaAutomation.{CodingMachine, HubCall}
+  alias MishkaAutomation.{CodingMachine, HubCall, Shapes}
   alias MishkaAutomation.Hooks.CodingTools
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.RateLimitState
@@ -86,7 +86,7 @@ defmodule MishkaAutomation.Coding.Machines do
   def pair_runner(site_id, address, code, %Hello{} = hello) do
     key = Code.key()
     key_hash = Code.key_hash(key)
-    said = hello |> Map.take([:version, :agents, :boxes]) |> Map.put(:key_hash, key_hash)
+    said = hello |> said() |> Map.put(:key_hash, key_hash)
 
     with {:ok, machine} <-
            CodingMachine
@@ -111,9 +111,9 @@ defmodule MishkaAutomation.Coding.Machines do
   """
   @spec heard(CodingMachine.t(), Hello.t()) :: {:ok, CodingMachine.t()} | {:error, term()}
   def heard(machine, %Hello{} = hello) do
-    said = Map.take(hello, [:version, :agents, :boxes])
+    said = said(hello)
 
-    case Map.take(machine, [:version, :agents, :boxes]) == said and fresh?(machine) do
+    case Map.take(machine, CodingMachine.said()) == said and fresh?(machine) do
       true ->
         {:ok, machine}
 
@@ -122,6 +122,12 @@ defmodule MishkaAutomation.Coding.Machines do
         |> Ash.Changeset.for_update(:hear, said, tenant: machine.site_id, authorize?: false)
         |> Ash.update()
     end
+  end
+
+  defp said(hello) do
+    hello
+    |> Map.take(CodingMachine.said())
+    |> Map.merge(%{programs: Shapes.to_data(hello.programs), reach: Shapes.to_data(hello.reach)})
   end
 
   defp fresh?(%{last_seen_at: nil}), do: false

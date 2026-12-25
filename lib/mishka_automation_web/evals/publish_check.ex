@@ -297,7 +297,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   def title(%{said: :open}), do: gettext("Its examples say yes")
   def title(%{said: :warn}), do: gettext("Look before you publish")
   def title(%{said: :stop}), do: gettext("Its examples stop this publish")
-  def title(_not_checked), do: gettext("Not checked")
+  def title(look), do: unsure(look)
 
   defp line(%{state: :unsafe}, _cost),
     do: gettext("Nobody publishes it like this. What is live goes on.")

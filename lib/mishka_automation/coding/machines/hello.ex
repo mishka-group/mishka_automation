@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Coding.Machines.Hello do
   | `reach` | for a `box` what an agent in it reaches: `nothing`, or `listed`, its model and the hosts of the work |
   | `sessions` | the tries of tasks it has open, by `task` and `attempt` |
   | `checks` | the rounds of checks it runs |
+  | `pushes` | the addresses of the repositories the owner of the machine lets it push to; none unless they named them |
   | `done` | the ids of the orders it carried out (`MishkaAutomation.Coding.Order`), until the site sends them no more |
   """
 
@@ -59,6 +60,10 @@ defmodule MishkaAutomation.Coding.Machines.Hello do
       field :box, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=80)"
       field :to, String.t(), enforce: true, derives: "validate(enum=String[nothing::listed])"
     end
+
+    field :pushes, list(String.t()),
+      default: [],
+      derives: "validate(list, max_len=50, each=[string, max_len=500, regex=^https://[^\\s@]+$])"
 
     field :done, list(String.t()),
       default: [],
