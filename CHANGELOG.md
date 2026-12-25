@@ -15,7 +15,6 @@
 - The builder's Audit warns of a step that runs its own workflow, or one that leads back to it. A workflow's Runs tab
   has "Waits for a person".
 - In a window with tabs, a tab pressed right after something was typed opens at once.
-||||||| 060525700
 - A paired runner starts agents by itself: it gets the ready tasks of its projects, with the price of its model and
   a limit in dollars for the whole task, and the task's page shows the agent's lines, turns and cost. The setting "A
   task may cost at most" is for tasks that name no limit. A task is still done only when the site's checks passed.
