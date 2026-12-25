@@ -12,8 +12,10 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.{CodingMachine, Plugins}
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Coding.{MachineChoices, TaskWords}
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.RunRows
 
   @doc "What a page loads with a machine to say it."
@@ -181,6 +183,15 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   @doc "The label of its agent, or its key once the agent's extension is gone."
   @spec agent(CodingMachine.t()) :: String.t()
   def agent(%{agent: key}), do: label(:coding_agents, key)
+
+  @doc "That the `machine` a task waits for is outside its hours, and when it works again on the clock of its site."
+  @spec opens({DateTime.t(), CodingMachine.t()}, String.t()) :: String.t()
+  def opens({at, machine}, site_id),
+    do:
+      gettext("Outside its hours: the machine {$name} works again {$when}.",
+        name: to_string(machine.name),
+        when: Words.day_at(at, DateTime.utc_now(), RunList.zone(site_id))
+      )
 
   @doc "The rows of its Facts."
   @spec facts(CodingMachine.t()) :: [{String.t(), String.t()}]

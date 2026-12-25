@@ -156,6 +156,24 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
       assert %{ready: []} = call!(ctx.agent, "tasks.list")
     end
 
+    for {word, state} <- [api: :succeeded, stop: :failed] do
+      @tag :capture_log
+      test "a machine that is off, makes nobody wait and says \"#{word}\" has its word at once",
+           ctx do
+        answers!(ctx, "Hi from the model")
+
+        ctx.machine
+        |> Ash.reload!(tenant: ctx.site.id, authorize?: false)
+        |> Ash.Changeset.for_update(:edit, %{wait_hours: 0, when_off: unquote(word)}, opts(ctx))
+        |> Ash.update!()
+        |> Ash.Changeset.for_update(:pause, %{}, opts(ctx))
+        |> Ash.update!()
+
+        run = run!(ctx, "ai.generate", %{"prompt" => "Greet."})
+        assert reload(ctx, run).state == unquote(state)
+      end
+    end
+
     @tag :capture_log
     test "the step stops and says so, when its author wants that", ctx do
       run = run!(ctx, "ai.generate", %{"prompt" => "Greet.", "if_off" => "stop"})

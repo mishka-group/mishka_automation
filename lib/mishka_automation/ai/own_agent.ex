@@ -11,8 +11,9 @@ defmodule MishkaAutomation.AI.OwnAgent do
 
     * A step that asks for typed values gives their JSON schema among the task's values. An answer the
       step refuses is asked for once more, as from a model, in a task of its own.
-    * No machine took it in time: the model of the step's job answers, or the step fails, as its
-      author said (`MishkaAutomation.AI.StepType.OwnAgentFields`).
+    * No machine took it in time: the model of the step's job answers when the step's author
+      (`MishkaAutomation.AI.StepType.OwnAgentFields`) and the machine it waited for
+      (`MishkaAutomation.Coding.Machines.Open.model?/1`) both allow it, else the step fails.
     * The site pays nothing for it. Its usage row counts the step for the owner of the machine.
   """
 
@@ -20,6 +21,7 @@ defmodule MishkaAutomation.AI.OwnAgent do
 
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
@@ -68,14 +70,24 @@ defmodule MishkaAutomation.AI.OwnAgent do
          {:ok, task} <- Job.open(work, context, trusted: own.trusted, part: part) do
       case Job.stand(task, own.hours) do
         {:waits, wait} -> {:outside, wait}
-        {:over, task, outcome} -> task |> Job.given() |> over(outcome, own.if_off, schema)
+        {:over, task, "late"} -> late(task, own.if_off)
+        {:over, task, outcome} -> task |> Job.given() |> over(outcome, schema)
       end
     end
   end
 
-  defp over(given, "ok", _if_off, schema), do: answered(given, schema)
-  defp over(_given, "late", "api", _schema), do: :model
-  defp over(given, _outcome, _if_off, _schema), do: {:error, final(given["why"])}
+  # The model may only when the step's author and the machine it waited for both allow it.
+  defp late(task, if_off) do
+    given = Job.given(task)
+
+    case if_off == "api" and Open.model?(task) do
+      true -> :model
+      false -> {:error, final(given["why"])}
+    end
+  end
+
+  defp over(given, "ok", schema), do: answered(given, schema)
+  defp over(given, _outcome, _schema), do: {:error, final(given["why"])}
 
   defp schema(nil), do: {:ok, nil}
 

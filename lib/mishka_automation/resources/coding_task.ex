@@ -102,7 +102,7 @@ defmodule MishkaAutomation.CodingTask do
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
   @runners_own [:sent, :told, :push_told]
   @checks_own [:start_from, :warn, :check, :judge]
-  @steps_own [:for_step, :next_round, :drop, :given, :tell_step]
+  @steps_own [:for_step, :next_round, :drop, :given, :tell_step, :look_again]
   @openings_own [:open, :opened, :not_opened, :refuse]
   @system @agents_own ++
             @runners_own ++
@@ -156,6 +156,18 @@ defmodule MishkaAutomation.CodingTask do
         max_attempts(3)
         worker_module_name(MishkaAutomation.CodingTask.Workers.Quiet)
         scheduler_module_name(MishkaAutomation.CodingTask.Schedulers.Quiet)
+      end
+
+      trigger :look_again do
+        action :look_again
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(kind == :step and state == :ready)
+        queue(:automation)
+        scheduler_cron(false)
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.CodingTask.Workers.LookAgain)
       end
 
       trigger :tell_step do
@@ -266,6 +278,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :freed}
       change LetGo
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :give do
@@ -280,6 +293,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:given_back_why, nil)
       change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :given}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :stop do
@@ -538,6 +552,14 @@ defmodule MishkaAutomation.CodingTask do
       change MishkaAutomation.Coding.Step.Tell
     end
 
+    update :look_again do
+      description "Has the step that waits for it work out again how long (`MishkaAutomation.Coding.Machines.Open.ends/3`): it is free again, or a machine that may take it changed."
+      require_atomic? false
+      accept []
+      change filter(expr(state == :ready))
+      change MishkaAutomation.Coding.Step.Tell
+    end
+
     update :open do
       description "A person said yes to its pull request (`MishkaAutomation.Coding.Opening`): it waits for its branch to be pushed."
       require_atomic? false
@@ -633,6 +655,7 @@ defmodule MishkaAutomation.CodingTask do
       change LetGo
       change set_attribute(:given_back_why, arg(:why))
       change {Log, tag: :ready, say: :given_back}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :let_go do
@@ -642,6 +665,7 @@ defmodule MishkaAutomation.CodingTask do
       change filter(expr(state in ^[:ready | @held]))
       change LetGo
       change {Log, tag: :ready, say: :unpaired}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :quiet do
@@ -652,6 +676,7 @@ defmodule MishkaAutomation.CodingTask do
       change filter(expr(state in ^@working and last_call_at < ago(^@quiet_minutes, :minute)))
       change LetGo
       change {Log, tag: :ready, say: :quiet}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     action :trim, :atom do
@@ -667,7 +692,7 @@ defmodule MishkaAutomation.CodingTask do
 
   policies do
     bypass [
-      action([:quiet, :tell_step, :trim, :trimmed, :engine_read]),
+      action([:quiet, :tell_step, :look_again, :trim, :trimmed, :engine_read]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -711,13 +736,13 @@ defmodule MishkaAutomation.CodingTask do
     # A line is announced by itself, so a call that only wrote one is not two messages.
     publish_all :update, [[nil, :site_id], "agents"],
       event: "task",
-      except: [:hear, :given, :tell_step, :sent],
+      except: [:hear, :given, :tell_step, :sent, :look_again],
       filter: &MishkaAutomation.CodingTask.moved?/1
 
     # The page of the run that waits for it says who has it.
     publish_all :update, ["run", :run_id],
       event: "task",
-      except: [:hear, :given, :tell_step, :sent],
+      except: [:hear, :given, :tell_step, :sent, :look_again],
       filter: &MishkaAutomation.CodingTask.moved?/1
   end
 
