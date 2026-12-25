@@ -587,12 +587,8 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       {:ok, _same} = Document.overlay({:automation_newer_draft, ahead}, outside, page)
       refute_received :kind_restage
 
-      # What a page that watches hears of the drafts another page saves: the one that leaves the
-      # live version and the one that comes back to it, with no query of its own.
-      token = Ash.UUID.generate()
-      :ok = DocumentSession.lock(token, "You only watch.")
-      watching = %{page | token: token}
-
+      # What an open page hears of the drafts others save, an agent in its own session too: the one
+      # that leaves the live version and the one that comes back to it, with no query of its own.
       drafts =
         for {url, number} <- [{"two", 1}, {"three", 2}, {"one", 3}, {"four", 4}] do
           draft =
@@ -608,7 +604,12 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       {read, []} =
         MishkaAutomation.Test.Case.queries(fn ->
           Enum.map_reduce(drafts, {overlay, live}, fn draft, {overlay, was} ->
-            {:ok, next} = Document.overlay(heard.(draft, was, other), overlay, watching)
+            next =
+              case Document.overlay(heard.(draft, was, other), overlay, page) do
+                {:ok, next} -> next
+                :ignore -> overlay
+              end
+
             {restaged?(), {next, draft}}
           end)
         end)
