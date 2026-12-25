@@ -16,6 +16,12 @@
   step would have read of the steps before it, and only that step is asked.
 - What an agent reads with its tools is kept with an eval case, so each try and each model is told the same.
 - `mix automation.eval --suite my_plugin` runs a plugin's cases and ends with an error when a suite does not pass.
+- A run that went on over a check says one thing everywhere: "Finished with a warning", with the step it went on
+  over, and the step says "Went on, its checks still open" once a person let it. A for each with an empty list reads
+  "Skipped, the list was empty" on the workflow's page too, and its run says that nothing was done.
+- A run that went on because nobody answered in time says so, with the path it took, and never that nobody had to be
+  asked. The time a run waited for an answer or its time is told apart from the time it worked.
+- A tool's page and the builder name what a call of it needs, as Try it does: publishing a post takes its id.
 - A suite set to warn only no longer holds a publish or a skill when its examples could not check it: "without the
   check" is asked only where a failure stops it. Where too few examples can be compared it says how many to add,
   and a suite whose cases were all taken away says "No case".

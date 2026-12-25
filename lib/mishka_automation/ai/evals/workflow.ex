@@ -151,7 +151,9 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
     end
   end
 
-  defp workflow(suite) do
+  @doc "The workflow `suite` is of, with its live version, or the sentence of why it cannot be tried."
+  @spec workflow(struct()) :: {:ok, Workflow.t()} | {:error, String.t()}
+  def workflow(suite) do
     Workflow
     |> Ash.Query.filter(id == ^suite.workflow_id)
     |> Ash.Query.load(:live_version)

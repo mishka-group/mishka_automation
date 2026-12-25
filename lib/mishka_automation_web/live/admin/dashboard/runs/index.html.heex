@@ -22,9 +22,13 @@ SPDX-License-Identifier: Apache-2.0
     ]}
   >
     <:sub>
-      {gettext(
-        "Every run of every workflow on this site. Runs that failed in the last day, wait for a person or are running come first, then the newest; running ones move while you watch. Press a run to open its record."
-      )}
+      {(@current_user.site_id &&
+          gettext(
+            "Every run of every workflow on this site. Runs that failed in the last day, wait for a person or are running come first, then the newest; running ones move while you watch. Press a run to open its record."
+          )) ||
+        gettext(
+          "Every run of every workflow of every site, each with its site. Runs that failed in the last day, wait for a person or are running come first, then the newest; running ones move while you watch. Press a run to open its record."
+        )}
     </:sub>
     <:actions>
       <Components.action_button

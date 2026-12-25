@@ -384,31 +384,12 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   defp way(kept),
     do: {gettext("Open the tool"), kept |> elem(1) |> Map.fetch!(:name) |> Routes.tool_path()}
 
-  @doc """
-  What a tool takes: the names of its action's arguments and accepted fields, or what an outside
-  server's schema names.
-  """
+  @doc "What a tool takes, by name, as the form below asks for it: the needed ones first."
   @spec takes(MishkaAutomation.Hub.Tool.t()) :: String.t()
-  def takes(%{server_id: server_id} = tool) when is_binary(server_id) do
+  def takes(tool) do
     case ToolInputs.of(tool) do
       [] -> gettext("nothing")
       inputs -> Enum.map_join(inputs, ", ", & &1.name)
-    end
-  end
-
-  def takes(%{resource: resource, action: name}) do
-    case Ash.Resource.Info.action(resource, name) do
-      nil ->
-        "—"
-
-      action ->
-        names =
-          Enum.map(Map.get(action, :arguments, []), & &1.name) ++ Map.get(action, :accept, [])
-
-        case names do
-          [] -> gettext("nothing")
-          names -> Enum.map_join(names, ", ", &to_string/1)
-        end
     end
   end
 

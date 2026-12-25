@@ -33,13 +33,10 @@ defmodule MishkaAutomation.AI.Evals.Prompt do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  require Ash.Query
-
   alias MishkaAutomation.AI.Evals.Workflow, as: Whole
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Learning.Prompts
   alias MishkaAutomation.StepType.Helpers
-  alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.Definition
 
   @impl true
@@ -50,11 +47,11 @@ defmodule MishkaAutomation.AI.Evals.Prompt do
     }
 
   @impl true
-  def of(%{tests: tests, workflow_id: id, site_id: site_id}, asked)
+  def of(%{tests: tests, workflow_id: id} = suite, asked)
       when is_binary(tests) and is_binary(id) do
     step_id = String.replace_prefix(tests, id <> ":", "")
 
-    with {:ok, workflow} <- workflow(id, site_id),
+    with {:ok, workflow} <- Whole.workflow(suite),
          {draft, _tested} = Trial.tested(workflow, asked),
          %{} = step <- Enum.find(draft["steps"] || [], &(&1["id"] == step_id)) do
       {:ok, alone(fixed(step), draft)}
@@ -65,18 +62,6 @@ defmodule MishkaAutomation.AI.Evals.Prompt do
   end
 
   def of(_suite, _asked), do: {:error, said(gettext_noop("It is of no step."))}
-
-  defp workflow(id, site_id) do
-    Workflow
-    |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.load(:live_version)
-    |> Ash.read_one(tenant: site_id, authorize?: false)
-    |> case do
-      {:ok, %{state: :archived}} -> {:error, said(gettext_noop("Its workflow is archived."))}
-      {:ok, %{} = workflow} -> {:ok, workflow}
-      _gone -> {:error, said(gettext_noop("Its workflow is not here any more."))}
-    end
-  end
 
   defp alone(step, draft) do
     draft
