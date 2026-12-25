@@ -120,6 +120,22 @@ defmodule MishkaRunner.RealContainerTest do
     assert docker(["ps", "--all", "--quiet", "--filter", "label=mishka-runner"]) == ""
   end
 
+  test "a push makes its commits in the box and sends them from outside", context do
+    %{site: site, home: home, base: base, tmp_dir: tmp_dir} = context
+    address = "https://code.test/acme/shop"
+    env(%{"MISHKA_RUNNER_PUSHES_TO" => address})
+    {patch, tree} = patch(tmp_dir, base, [{%{"price.txt" => "right\n"}, "the fix"}])
+    order = StandInSite.push(site, patch, tree, base: base, repository: address)
+
+    StandInSite.ordered(site, order)
+    refute_received {"report", _failed, _conn}
+
+    pushed = ["-C", Path.join(tmp_dir, "shop"), "rev-parse", "auto/12-a1b2c3^{tree}"]
+    assert System.cmd("git", pushed) == {tree <> "\n", 0}
+    assert Path.wildcard(Path.join(home, "tasks/*")) == []
+    assert docker(["ps", "--all", "--quiet", "--filter", "label=mishka-runner"]) == ""
+  end
+
   test "a check reaches a host on the list, and no other", context do
     %{site: site, base: base, tmp_dir: tmp_dir, host: host} = context
 

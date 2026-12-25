@@ -21,10 +21,11 @@ defmodule MishkaRunner.Envelope do
   without `dollars`, the most it may cost.
 
   `test/fixtures/coding/envelope.json` at the root of this repository is one the site made. Work of the
-  kind `check` has a shape of its own, `MishkaRunner.Check.Work`.
+  kind `check` has a shape of its own, `MishkaRunner.Check.Work`, and so has that of the kind `push`,
+  `MishkaRunner.Push.Work`.
   """
 
-  alias MishkaRunner.{Check, Shape}
+  alias MishkaRunner.{Check, Push, Shape}
 
   # The token of the task goes there, so it is HTTPS, or this machine itself.
   @hub ~r{\A(https://[^\s@]+|http://(([a-z0-9-]+\.)*localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/[^\s@]*)?)\z}
@@ -97,6 +98,8 @@ defmodule MishkaRunner.Envelope do
           ends: pos_integer()
         }
 
+  @type work :: t() | Check.Work.t() | Push.Work.t()
+
   @type refusal :: :unsigned | :unreadable | :other_machine | :late | :used
 
   @doc """
@@ -104,7 +107,7 @@ defmodule MishkaRunner.Envelope do
   `now`. `used?` says whether a number was used before.
   """
   @spec open(map(), MishkaRunner.Pairing.t(), integer(), (String.t() -> boolean())) ::
-          {:ok, t() | Check.Work.t()} | {:error, refusal()}
+          {:ok, work()} | {:error, refusal()}
   def open(sealed, pairing, now, used?) do
     with {:ok, body} <- signed(sealed, pairing.public_key),
          {:ok, envelope} <- read(body),
@@ -127,7 +130,7 @@ defmodule MishkaRunner.Envelope do
   defp signed(_sealed, _public_key), do: {:error, :unsigned}
 
   @doc "The work a `body` holds. Its signature was checked before, or it comes from our own folder."
-  @spec read(String.t()) :: {:ok, t() | Check.Work.t()} | {:error, :unreadable}
+  @spec read(String.t()) :: {:ok, work()} | {:error, :unreadable}
   def read(body) do
     with {:ok, given} <- JSON.decode(body),
          {:ok, work} <- work(given) do
@@ -138,6 +141,7 @@ defmodule MishkaRunner.Envelope do
   end
 
   defp work(%{"kind" => "check"} = given), do: Check.Work.read(given)
+  defp work(%{"kind" => "push"} = given), do: Push.Work.read(given)
 
   defp work(given) do
     with {:ok, fields} <- Shape.read(given, @fields),

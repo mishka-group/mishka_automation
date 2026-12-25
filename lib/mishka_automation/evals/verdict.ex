@@ -172,14 +172,43 @@ defmodule MishkaAutomation.Evals.Verdict do
 
   @doc """
   The verdict that decided an example, out of all those of its tries as its row keeps them: the
-  first that failed, else the first with no result, else the first; nil when it has none.
+  first that failed, else the first with no result, else the first; nil when it has none. Only those
+  that count are asked (`counting/1`).
   """
   @spec deciding([map()] | nil) :: t() | nil
   def deciding(kept) do
     verdicts = Enum.map(kept || [], &load/1)
+    counting = counting(verdicts)
 
-    Enum.find(verdicts, &(&1.status == :fail)) ||
-      Enum.find(verdicts, &(&1.status == :no_result)) ||
-      Enum.find(verdicts, &(&1.status == :pass)) || List.first(verdicts)
+    Enum.find(counting, &(&1.status == :fail)) ||
+      Enum.find(counting, &(&1.status == :no_result)) ||
+      Enum.find(counting ++ verdicts, &(&1.status == :pass)) || List.first(verdicts)
   end
+
+  @doc """
+  The verdicts that say how an example did: those of the checks that `must` pass and of the rules a
+  judge reads, which count together, or all of them when none must. So a rule of code beside one that
+  must pass is only told, and an example whose one check says nothing of it is still judged by that
+  check. One that does not count (`counts?/1`) is never among them.
+
+      iex> alias MishkaAutomation.Evals.Verdict
+      iex> Verdict.counting([%{status: :pass, must: true}, %{status: :fail, must: false}])
+      [%{status: :pass, must: true}]
+      iex> Verdict.counting([%{status: :fail, must: false}])
+      [%{status: :fail, must: false}]
+  """
+  @spec counting([verdict]) :: [verdict] when verdict: map()
+  def counting(verdicts) do
+    said = Enum.filter(verdicts, &counts?/1)
+
+    if Enum.any?(said, &must?/1),
+      do: Enum.filter(said, &(must?(&1) or Map.get(&1, :source) == :judge)),
+      else: said
+  end
+
+  defp must?(verdict), do: Map.get(verdict, :must) == true
+
+  @doc "Whether a verdict may pass or fail an example: not that of a judge with no record yet."
+  @spec counts?(map()) :: boolean()
+  def counts?(verdict), do: Map.get(verdict, :counts, true) != false
 end

@@ -57,6 +57,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def passing(%{last_run: nil, cases_count: 0}),
     do: none(gettext("n/a"), gettext("no example yet"))
 
+  def passing(%{cases_count: 0}), do: none(gettext("n/a"), gettext("no example left"))
   def passing(%{last_run: nil}), do: none(gettext("not run"), gettext("run it once"))
 
   def passing(%{last_run: %{cases: cases, no_result: cases}}),
@@ -323,10 +324,14 @@ defmodule MishkaAutomationWeb.Evals.Words do
       |> Enum.group_by(& &1.try)
       |> Enum.map(fn {_try, verdicts} -> Runner.status(verdicts) end)
 
-    gettext("Unsteady ({$passing} of {$tries})",
-      passing: Enum.count(tries, &(&1 == :pass)),
-      tries: length(tries)
-    )
+    case Enum.count(tries, &(&1 == :pass)) do
+      # Kept while a rule that may fail still counted.
+      passing when passing in [0, length(tries)] ->
+        gettext("Unsteady")
+
+      passing ->
+        gettext("Unsteady ({$passing} of {$tries})", passing: passing, tries: length(tries))
+    end
   end
 
   defp unsteady(_result), do: gettext("Unsteady")

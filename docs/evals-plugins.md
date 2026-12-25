@@ -62,6 +62,10 @@ defmodule OutsideShop.Evals.InStock do
 - Give the check a new `version:` when the same outcome could now get another answer. Examples read
   by two versions, with other options or with another `must`, are never compared, so a stricter
   check does not read as worse work.
+- `must: true` beside a check in an example's `expect` says that it has to pass, and that a publish which
+  breaks it is stopped. Beside one that must pass, a check with `must: false` is only told: it never fails the
+  example. The rules a judge reads count together, so one of them may fail only while enough others hold. An
+  example where none must pass is judged by all of its checks, and stops nothing.
 - A check that raises, or answers something else, is named in the verdict and in the log, and the
   run goes on.
 

@@ -142,7 +142,10 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     render_async(view)
 
     assert has_element?(view, "[data-testid=publish-examples][data-said=stop]")
-    assert text(view, "publish-examples-line") =~ ~r/new version 6 of your examples.*1 got worse/
+
+    assert text(view, "publish-examples-line") =~
+             "The new version fails 1 of the 6 examples it was asked, and that one must pass."
+
     worse = text(view, "publish-examples-worse")
     assert worse =~ ~r/Post 3 must pass.*Before ?Mugs ?Now ?All the mugs/
     assert has_element?(view, "[data-testid=publish-examples-all][href*='run=#{run.id}']")
@@ -174,7 +177,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
 
     # The run's own page opens it, and the suite counts it as its own from now on.
     page = open(ctx.conn, Routes.eval_suite_path(suite.id, "runs") <> "&run=#{run.id}")
-    assert text(page, "eval-run-said") =~ "1 got worse"
+    assert text(page, "eval-run-said") =~ "The new version fails 1 of the 6 examples"
     refute has_element?(page, "[data-testid=eval-suite-out-of-date]")
 
     # Another prompt goes live with no check: what the suite says is of the one before.

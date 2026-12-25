@@ -1847,7 +1847,9 @@ defmodule MishkaAutomationWeb.ControlPageTest do
                  )
                  |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
-        assert chip == MishkaAutomationWeb.Pickers.person_label(user, %{}), inspect(user.email)
+        assert chip == MishkaAutomationWeb.Pickers.person_label(user, %{current_user: user}),
+               inspect(user.email)
+
         assert chip =~ " - #{user.email} - "
       end
 

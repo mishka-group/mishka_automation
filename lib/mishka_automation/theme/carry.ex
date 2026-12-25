@@ -101,7 +101,10 @@ defmodule MishkaAutomation.Theme.Carry do
   def row_name(part, row),
     do: name(part, Map.new(part.identity, &{Atom.to_string(&1), plain(Map.fetch!(row, &1))}))
 
-  @doc "`value` as JSON holds it: text keys, no struct, no signature, no empty entry of a map."
+  @doc """
+  `value` as JSON holds it: text keys, no struct, no signature. An empty entry of a map stays: an
+  attribute declared with `default: nil` is drawn when nobody gives it, one with no default is not.
+  """
   @spec plain(term()) :: term()
   def plain(%struct{} = time) when struct in [DateTime, NaiveDateTime, Date, Time],
     do: struct.to_iso8601(time)
@@ -112,6 +115,7 @@ defmodule MishkaAutomation.Theme.Carry do
         struct
         |> Info.public_attributes()
         |> Map.new(&{&1.name, Map.get(value, &1.name)})
+        |> Map.reject(fn {_name, value} -> is_nil(value) end)
         |> plain()
 
       false ->
@@ -121,7 +125,6 @@ defmodule MishkaAutomation.Theme.Carry do
 
   def plain(%{} = map) do
     for {key, value} <- map,
-        not is_nil(value),
         to_string(key) != "signature",
         into: %{},
         do: {to_string(key), plain(value)}

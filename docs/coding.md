@@ -171,6 +171,20 @@ An address with `http://` is for a model on the machine's own network; one out i
 **The copy of the repository** is fetched with the git login of the machine's user and written without that user's
 git settings, so no filter they name runs on it. A file of Git LFS stays the pointer it is in the repository.
 
+**A push** (`MishkaRunner.Push`) comes as an order once the checks passed and a person said yes. The machine's
+owner names the repositories it may go to in the runner's environment, each by its whole address:
+
+```sh
+MISHKA_RUNNER_PUSHES_TO="https://github.com/acme/shop https://github.com/acme/site"
+```
+
+There are no patterns, and without the variable the machine pushes nowhere. A server runner has no use for
+it: the site orders no push there, and without the variable it refuses one. The site cannot change it: a push
+to any other repository is refused, logged, and told to the site. The commits are made again from the patch, and
+their files must have the hash the checks passed on. The runner makes one new branch, `auto/…`, with the git
+login of the machine's user. It never pushes to the default branch, and never over a branch that holds
+something else. The login stays with git on the machine.
+
 **The room on the disk.** A task or a round of checks ends once its folder holds more than 10 GB. The config
 `:mishka_runner, :folder` changes it: `[bytes: 10_000_000_000, look: 10]`, looked at every ten seconds.
 

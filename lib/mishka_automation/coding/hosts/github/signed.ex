@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Repository, Token}
   alias MishkaAutomation.Coding.Repositories
+  alias MishkaAutomation.{Connection, Plugins}
   alias MishkaAutomation.Connection.{Calls, Skips}
 
   @final [:not_here, :unattended, :other_host, :in_the_clear]
@@ -27,39 +28,95 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
   def connections(context), do: Repositories.connections(context, ["github"])
 
   @doc """
-  The Setup's keys of `settings`, its Connection a choice of the site's GitHub connections. The one the
-  step holds (`context`'s `:held`) stays in the list when none of them has its name, and says so: a
-  connection of another kind, such as the HTTP step takes, does not count.
+  The Setup's keys of `settings`, its Connection the `choices/2` of the site: the last key, so what
+  `need/1` says stands right under it.
   """
   @spec setup_keys(module(), map()) :: [keyword()]
   def setup_keys(settings, context) do
     connection = [
       name: :connection,
       type: :select,
-      options: context |> connections() |> with_held(context[:held]["connection"]),
+      options: choices(context, context[:held]["connection"]),
       label: gettext("Connection"),
       required: true
     ]
 
-    rest =
-      settings
-      |> MishkaCmsCoreWeb.Forms.GuardedKeys.keys()
-      |> Enum.reject(&(&1[:name] == :connection))
-
-    [connection | rest]
+    settings
+    |> MishkaCmsCoreWeb.Forms.GuardedKeys.keys()
+    |> Enum.reject(&(&1[:name] == :connection))
+    |> Enum.concat([connection])
   end
 
-  defp with_held(offered, name) when is_binary(name) and name != "" do
-    gone =
-      gettext("{$name} (no connection of the kind \"{$kind}\" has this name here)",
-        name: name,
-        kind: Token.info().label
-      )
+  @doc """
+  What the Connection of a Setup offers: `connections/1`, with the one the step holds (`held`) when it
+  is none of them, so the box shows what is saved; `need/1` says what is wrong with it.
+  """
+  @spec choices(map(), String.t() | nil) :: [{String.t(), String.t()}]
+  def choices(context, held) when held in [nil, ""], do: connections(context)
+  def choices(context, held), do: Enum.uniq(connections(context) ++ [{held, held}])
 
-    Enum.uniq_by(offered ++ [{gone, name}], &elem(&1, 1))
+  @doc """
+  Why the Connection of a Setup has nothing to choose, or not what the step holds
+  (`c:MishkaAutomation.StepType.setup_need/1`): the connection that is there, such as one the HTTP step
+  takes, with its kind, and the only kind this step takes. One query.
+  """
+  @spec need(map()) :: {String.t(), String.t()} | nil
+  def need(%{site_id: site_id, actor: actor} = context) when is_binary(site_id) do
+    query = Ash.Query.select(Connection, [:name, :kind, :base_url])
+
+    with {:ok, all} <-
+           MishkaAutomation.list_sendable_connections(tenant: site_id, actor: actor, query: query),
+         {ours, others} = Enum.split_with(all, &(&1.kind == "github")),
+         sentence when is_binary(sentence) <- lacks(context[:held]["connection"], ours, others) do
+      takes =
+        gettext(
+          "This step takes only the kind \"{$kind}\": pick one, or add it in Settings, Connections.",
+          kind: Token.info().label
+        )
+
+      {"connection", sentence <> " " <> takes}
+    else
+      _nothing -> nil
+    end
   end
 
-  defp with_held(offered, _none), do: offered
+  def need(_no_site), do: nil
+
+  defp lacks(held, [], others) when held in [nil, ""],
+    do: other(Enum.find(others, &github?/1)) || gettext("This site has no connection to GitHub.")
+
+  defp lacks(held, _ours, _others) when held in [nil, ""], do: nil
+
+  defp lacks(held, ours, others) do
+    case named(ours, held) do
+      nil ->
+        other(named(others, held)) ||
+          gettext("This site has no connection \"{$name}\".", name: held)
+
+      _ours ->
+        nil
+    end
+  end
+
+  defp named(connections, name), do: Enum.find(connections, &(to_string(&1.name) == name))
+
+  defp other(nil), do: nil
+
+  defp other(%{name: name, kind: kind}) do
+    label =
+      case Plugins.fetch(:connection_kinds, kind) do
+        {:ok, module} -> module.info().label
+        :error -> kind
+      end
+
+    gettext(~s("{$name}" is a connection of the kind "{$kind}".),
+      name: to_string(name),
+      kind: label
+    )
+  end
+
+  defp github?(%{base_url: base}),
+    do: is_binary(base) and URI.parse(base).host in ["github.com", "api.github.com"]
 
   @doc "Why no step of the site asks GitHub now: the site switched its coding agents off."
   @spec cannot(map()) :: String.t() | nil

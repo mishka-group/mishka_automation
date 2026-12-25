@@ -84,7 +84,7 @@ defmodule MishkaAutomation.AI.LessonTrialRecordedTest do
 
     example!(suite, "A mug",
       input: %{"start" => %{"about" => "a blue ceramic mug that holds 300 ml"}},
-      expect: [{"rule.holds", %{path: "steps.write.output.text", texts: ["Fresh:"]}}]
+      expect: [{"rule.holds", %{path: "steps.write.output.text", texts: ["Fresh:"]}, must: true}]
     )
 
     given = %{

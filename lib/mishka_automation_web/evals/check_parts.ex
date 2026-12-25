@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Evals.CheckParts do
   require Ash.Query
 
   alias MishkaAutomation.EvalResult
-  alias MishkaAutomation.Evals.{Beside, Publish, Sentences}
+  alias MishkaAutomation.Evals.{Beside, Publish, Sentences, Verdict}
   alias MishkaAutomationWeb.Evals.Answers
   alias MishkaAutomationWeb.Routes
 
@@ -102,9 +102,9 @@ defmodule MishkaAutomationWeb.Evals.CheckParts do
   end
 
   defp said(result) do
-    case Enum.find(result.verdicts, &(&1["status"] in ["fail", "no_result"])) do
-      nil -> nil
-      verdict -> verdict["reason"]
+    case Verdict.deciding(result.verdicts) do
+      %{status: status, reason: reason} when status in [:fail, :no_result] -> reason
+      _passed -> nil
     end
   end
 
@@ -207,17 +207,18 @@ defmodule MishkaAutomationWeb.Evals.CheckParts do
   @spec counts(MishkaAutomation.EvalRun.t()) :: String.t()
   def counts(run) do
     kept = run.report["publish"] || %{}
-
-    [
-      gettext(
-        ".input {$count :number}\n.match $count\none {{We asked the new version 1 of your examples.}}\n* {{We asked the new version {$count} of your examples.}}",
-        count: kept["asked"] || run.cases
-      ),
-      Sentences.before_after(kept)
-    ]
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join(" ")
+    kept |> Sentences.asked(kept["asked"] || run.cases) |> Enum.join(" ")
   end
+
+  @doc "The title of a try that could not say: that its examples pass and are too few, or that it was not checked."
+  @spec unsure(map()) :: String.t()
+  def unsure(%{state: :tried, run: %{cases: cases, passing: cases}}) when cases > 0 do
+    if cases < Publish.least(),
+      do: gettext("Its examples pass, but they are too few to tell"),
+      else: gettext("Not checked")
+  end
+
+  def unsure(_look), do: gettext("Not checked")
 
   @doc "The page of the examples of `look`, at the run that tried them once it is over."
   @spec suite_path(Publish.t()) :: String.t()
