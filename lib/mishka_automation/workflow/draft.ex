@@ -1627,8 +1627,10 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     piped =
       draft.pipes
-      |> Enum.reject(&(&1.on == "error" and MapSet.member?(caught, &1.from)))
       |> Enum.with_index(1)
+      |> Enum.reject(fn {pipe, _n} ->
+        pipe.on == "error" and MapSet.member?(caught, pipe.from)
+      end)
 
     by_key = passed_through(made, draft, piped)
     names = Map.new(draft.groups, &{&1.key, &1.name})

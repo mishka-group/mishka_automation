@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Coding.Checks.Tests do
     settings: MishkaAutomation.Coding.Checks.Folder,
     proves?: true
 
-  alias MishkaAutomation.Coding.Checks.Found
+  alias MishkaAutomation.Coding.Checks.{Found, Skipped}
 
   @impl true
   def found(lines) do
@@ -32,4 +32,8 @@ defmodule MishkaAutomation.Coding.Checks.Tests do
       ~r/^\s+(?<file>\S+\.exs):(?<line>\d+)$/
     )
   end
+
+  @impl true
+  def skip?(file, line),
+    do: MishkaAutomation.Coding.Checks.Elixir.code?(file) and Skipped.elixir?(line)
 end

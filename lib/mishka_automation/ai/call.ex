@@ -1075,8 +1075,6 @@ defmodule MishkaAutomation.AI.Call do
 
   defp read_usage(used), do: used |> ReqLLM.Usage.normalize() |> usage()
 
-  defp usage(nil), do: usage(%{})
-
   defp usage(usage) do
     read = usage[:cache_read_tokens] || usage[:cached_tokens] || 0
     write = usage[:cache_write_tokens] || usage[:cache_creation_tokens] || 0

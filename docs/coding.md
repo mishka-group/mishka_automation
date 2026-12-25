@@ -365,6 +365,11 @@ printed 100 lines or more is not judged by that, since a line that was cut off c
 hears where the line stands. A person who agrees with the line marks it as known. What stood in the file before
 does not count. A check of your own names its lines with `skip?/2`.
 
+A test the change skips counts the same for "Tests": `@tag :skip`, `@moduletag` and `@describetag` with `skip`,
+and `it.skip`, `test.skip`, `describe.skip`, `xit`, `xtest` and `xdescribe`. The parser of the language reads the
+line, so a comment or a text about a skip is none. It reads one line of at most 300 bytes at a time: Node's
+`{ skip: true }` and `.only` are not found.
+
 ### A step of a workflow
 
 The step "Coding agent" (`agent.session`, `Coding.Step.Session`) gives such a task from any workflow: a text
