@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Stands in for socat in the box of the stand-in Docker: the door is there and answers as it does.
+echo "HTTP/1.1 403 Forbidden"

@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Test.StandInRunner, only: [runner!: 1]
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias MishkaAutomation.{CheckPack, Finding, Scope}
   alias MishkaAutomation.Evals.Packs
@@ -110,6 +111,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
     test "the packs of code say where they run, and that a site without a server runner needs one",
          ctx do
       line = &(pack(&1) <> " [data-testid=checks-pack-place]")
+      drawer = "[data-testid=checks-pack-drawer-place]"
 
       for conn <- [as(ctx.admin), ctx.master_conn] do
         view = page(conn, profile: "standard")
@@ -121,11 +123,29 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         end
 
         refute has_element?(view, line.("content"))
+        view |> element(pack("js") <> " button[phx-click=pack]") |> render_click()
+        assert has_element?(view, drawer <> " a[href='#{Routes.agents_path()}']", "Pair one")
       end
 
       runner!(ctx)
       view = page(as(ctx.admin), profile: "standard")
       assert has_element?(view, line.("js"), "on the server runner")
+      view |> element(pack("js") <> " button[phx-click=pack]") |> render_click()
+      assert has_element?(view, drawer, "on the server runner")
+    end
+
+    test "the drawer of a pack and of a check says how much is on, and on which profile", ctx do
+      view = page(as(ctx.admin), profile: "light")
+      shown = fn -> view |> render() |> unmarked() end
+
+      view |> element(pack("content") <> " button[phx-click=pack]") |> render_click()
+      assert shown.() =~ ~r/\d+ of \d+ checks on/
+      assert shown.() =~ "Profile: Light"
+
+      view |> element(pack("content") <> " [data-check='text.spelling']") |> render_click()
+      assert shown.() =~ "Off in Light"
+      view |> element("[data-testid=checks-packs-profile-standard]") |> render_click()
+      assert shown.() =~ "On in Standard"
     end
 
     test "an admin and a master switch one off with a reason, and on again", ctx do

@@ -11,16 +11,20 @@ defmodule MishkaRunner.Agents.CodexTest do
     prompt: "Fix the search",
     session: "ses_1",
     resume?: false,
-    dollars: nil,
-    hub: "https://site.test/mcp/dev",
-    token: "token-of-one-task",
+    model: "small",
+    wire: "openai_responses",
+    door: "http://127.0.0.1:41414",
+    hub?: true,
     work: "/work",
     config: "/config"
   }
 
   test "it takes nothing from the repository and asks nobody" do
     args = Codex.args(@task)
-    for flag <- ["--json", "--strict-config", "--ignore-rules"], do: assert(flag in args)
+
+    for flag <- ["--json", "--strict-config", "--ignore-rules", "--skip-git-repo-check"],
+        do: assert(flag in args)
+
     refute Enum.any?(args, &(&1 =~ ~r/bypass|trust|full-auto/))
     assert Codex.env(@task) == [{"CODEX_HOME", "/config"}]
 
@@ -30,23 +34,33 @@ defmodule MishkaRunner.Agents.CodexTest do
     for line <- [
           ~s(approval_policy = "never"),
           "project_doc_max_bytes = 0",
-          "[features]\nhooks = false",
+          "[features]\nhooks = false\napps = false\nremote_plugin = false",
           ~s([shell_environment_policy]\ninherit = "core")
         ],
         do: assert(settings =~ line)
   end
 
-  test "the prompt and the token are not on the command line" do
+  test "its model and the hub are at the door, and no key and no token is with it" do
     assert List.last(Codex.args(@task)) == "-"
-    line = Enum.join(Codex.args(@task), " ")
-    refute line =~ @task.prompt
-    refute line =~ @task.token
+    refute Enum.join(Codex.args(@task), " ") =~ @task.prompt
 
-    hub =
-      ~s(url = "https://site.test/mcp/dev"\nhttp_headers = { Authorization = "Bearer token-of-one-task" })
+    settings = Codex.files(@task)["config.toml"]
 
-    assert Codex.files(@task)["config.toml"] =~ hub
-    refute Codex.files(%{@task | token: nil})["config.toml"] =~ "mcp_servers"
+    for part <- [
+          ~s(model = "small"\nmodel_provider = "mishka"),
+          ~s(base_url = "http://127.0.0.1:41414/model/v1"\nwire_api = "responses"\nsupports_websockets = false),
+          ~s(remote_compaction = "unsupported"),
+          ~s([mcp_servers.mishka]\nurl = "http://127.0.0.1:41414/hub"\nrequired = true)
+        ],
+        do: assert(settings =~ part)
+
+    refute settings =~ ~r/key|bearer/i
+    refute Codex.files(%{@task | hub?: false})["config.toml"] =~ "mcp_servers"
+  end
+
+  test "a word after a dollar sign in the task loads no skill of the repository" do
+    assert Codex.prompt("Pay $5 with $deploy") =~ ~r/dollar sign.\n\nPay \$ 5 with \$ deploy$/
+    assert Codex.prompt("It costs 5 $.") == "It costs 5 $."
   end
 
   test "an old conversation goes on, with the flags before it" do
@@ -73,6 +87,9 @@ defmodule MishkaRunner.Agents.CodexTest do
     assert Codex.read(item.("item.completed", files)) ==
              [turn_started: "item_1", tool_call: "Edit: a.ex, b.ex"]
 
+    assert [_turn, tool_call: "Edit that failed: a.ex, b.ex"] =
+             Codex.read(item.("item.completed", Map.put(files, "status", "failed")))
+
     hub = %{"type" => "mcp_tool_call", "server" => "mishka", "tool" => "pages"}
 
     assert Codex.read(item.("item.started", hub)) == [
@@ -87,7 +104,8 @@ defmodule MishkaRunner.Agents.CodexTest do
     assert Codex.read(%{"type" => "turn.completed", "usage" => %{}}) == [run_completed: ""]
     failed = %{"type" => "turn.failed", "error" => %{"message" => "no"}}
     assert Codex.read(failed) == [run_failed: "no"]
-    assert Codex.read(%{"type" => "error", "message" => "no"}) == [run_failed: "no"]
+    # It tries many of these again.
+    assert Codex.read(%{"type" => "error", "message" => "no"}) == [output_text_final: "no"]
     assert Codex.read(%{"type" => "something.new"}) == []
   end
 end

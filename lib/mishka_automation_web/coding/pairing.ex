@@ -177,12 +177,17 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     }
 
     # With a key the lines after the first are other places for the same thing.
-    case Enum.reject(module.connect(setup), & &1[:note]) do
-      [%{text: text} = line | others] ->
-        login = if registration?, do: List.first(others)[:text]
-        %{command: text, where: line[:sub] || line.title, key?: not registration?, login: login}
+    case Enum.split_with(module.connect(setup), &(!&1[:note])) do
+      {[%{text: text} = line | others], notes} ->
+        %{
+          command: text,
+          where: line[:sub] || line.title,
+          key?: not registration?,
+          login: if(registration?, do: List.first(others)[:text]),
+          notes: Enum.map(notes, & &1.text)
+        }
 
-      [] ->
+      _no_line ->
         nil
     end
   end
@@ -463,7 +468,12 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     do: %{
       key: :tell,
       title: gettext("Start {$agent} in the same terminal and tell it", agent: new_code.agent),
-      note: gettext("It asks whether it may use the tool machines.pair: say yes."),
+      note:
+        Enum.join(
+          (new_code[:notes] || []) ++
+            [gettext("It asks whether it may use the tool machines.pair: say yes.")],
+          " "
+        ),
       id: "coding-tell",
       where: gettext("To the agent"),
       code: new_code.tell
@@ -485,11 +495,11 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       title: gettext("Give it the work"),
       note:
         gettext(
-          "It takes the tasks of its projects one after the other. Each one shows on the page Coding agents while it works."
+          "Name one task, by its title on the page Coding agents. A task that waits for any agent may be meant for somebody else's."
         ),
       id: "coding-work",
       where: gettext("To the agent"),
-      code: gettext("Do every task that is ready")
+      code: ~s(#{gettext("Do only this task:")} "#{gettext("paste its title here")}")
     }
 
   defp next(new_code),

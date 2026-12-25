@@ -1,4 +1,4 @@
-# 73. A changed prompt answers beside the live one
+# 75. A changed prompt answers beside the live one
 
 2026-12-25, for #339. A prompt's examples say how it does on what somebody thought of. What the runs meet next week
 is something else, and a person who publishes a prompt wants to know that too, before anybody gets its answer.

@@ -572,15 +572,26 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   end
 
   test "work from outside says why it waits, and then who gave it to which machine", ctx do
-    task = task!(ctx, outside: true)
+    task =
+      task!(ctx, outside: true, body: "Fix the feed.", source: "https://code.test/shop/pull/7")
+
     view = open(ctx.conn, task)
     assert says?(view, one("job-banner"), "waits for a machine with a strict sandbox")
     refute has_element?(view, one("job-vouched"))
 
     view |> element(one("job-give")) |> render_click()
 
-    assert view |> element("#job-form-window") |> render() |> unmarked() =~
-             "your yes for this one task"
+    window = view |> element("#job-form-window") |> render() |> unmarked()
+    assert window =~ "your yes for this one task"
+    assert window =~ "Name the machine"
+    refute window =~ "any machine with this agent"
+    assert view |> element(one("job-give-work")) |> render() =~ task.body
+    assert has_element?(view, one("job-give-source") <> "[href='#{task.source}']")
+
+    assert view |> element("#job-form-window form") |> render_submit() |> unmarked() =~
+             "name the machine that may take it"
+
+    assert %{agent: nil, vouched_at: nil} = now(task)
 
     {:ok, _given} = CodingTask.change(task, :give, %{machine_id: ctx.desk.id}, ctx.master)
     view = open(ctx.conn, task)

@@ -1019,7 +1019,7 @@ instructions, the prompt and the lesson, never an example, and the person sees w
 text more than a quarter longer than the instructions with the lesson under them is not offered (`longer`), and one that
 repeats eight words in a row of an example says which one, or that it is a held-back one.
 
-**A prompt in shadow (built, #339, ADR 0073).** "Run it in shadow" in a draft's drawer asks the draft's step
+**A prompt in shadow (built, #339, ADR 0075).** "Run it in shadow" in a draft's drawer asks the draft's step
 the same as each run of the live version did, once that run is over, and the live step's checks read both answers
 (`MishkaAutomation.Learning.Shadow`, `MishkaAutomation.PromptShadow`). It runs for as many runs as the person
 said, five a minute at most, is paid from what evals may spend in a month, and stops by itself when the draft's

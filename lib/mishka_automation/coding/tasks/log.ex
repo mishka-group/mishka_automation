@@ -61,11 +61,11 @@ defmodule MishkaAutomation.Coding.Tasks.Log do
   defp said(:given, changeset) do
     case Changeset.get_attribute(changeset, :vouched_machine_id) do
       nil ->
-        gettext("A person gave it to one agent, which takes it now")
+        gettext("A person gave it to one agent, and it waits for that agent")
 
       _machine ->
         gettext(
-          "A person gave this work from outside to one machine, which takes it now without a strict sandbox"
+          "A person gave this work from outside to one machine without a strict sandbox, and it waits for that machine"
         )
     end
   end

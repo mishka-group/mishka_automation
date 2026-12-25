@@ -237,7 +237,7 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
 
   defp stage_line(:reproduce), do: gettext("a failing test first")
   defp stage_line(:fix), do: gettext("on its own branch")
-  defp stage_line(:checks), do: gettext("format, compile, tests")
+  defp stage_line(:checks), do: gettext("every one must pass")
   defp stage_line(:evidence), do: gettext("before and after")
   defp stage_line(:review), do: gettext("another model")
   defp stage_line(:pull_request), do: gettext("a person says yes")

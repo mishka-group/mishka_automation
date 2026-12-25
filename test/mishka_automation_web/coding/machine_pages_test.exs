@@ -99,8 +99,12 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert view |> element("[data-testid=coding-key-note]", "Read only off") |> has_element?()
     assert has_element?(view, "#coding-key-command[data-copy^='export MISHKA_MCP_KEY=']")
     assert steps(view) == ~w(key terminal add tell see work)
-    assert copied(view, "coding-work") == ["Do every task that is ready"]
+    assert copied(view, "coding-work") == [~s(Do only this task: "paste its title here")]
+    refute has_element?(view, "[data-step=tell]", "--standalone")
     assert view |> element("[data-testid=coding-pull-command]") |> render() =~ "$MISHKA_MCP_KEY"
+
+    {view, _command} = command!(ctx, "Desk open", %{"agent" => "opencode"})
+    assert has_element?(view, "[data-step=tell]", "opencode --standalone")
 
     Settings.put(HubSettings.keys().registration, true, site_id: ctx.site.id)
     {view, opened} = command!(ctx, "Desk two")
@@ -149,11 +153,12 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   end
 
   # The page after a machine was made on it, and the command it shows.
-  defp command!(ctx, name) do
+  defp command!(ctx, name, more \\ %{}) do
     view = open(ctx.conn, Routes.agents_path())
     press(view, "agents-pair")
 
-    view |> form("#coding-pair-window form", %{"form" => %{"name" => name}}) |> render_submit()
+    values = Map.put(more, "name", name)
+    view |> form("#coding-pair-window form", %{"form" => values}) |> render_submit()
     _read = render_async(view)
     {view, view |> element("#coding-command") |> render()}
   end

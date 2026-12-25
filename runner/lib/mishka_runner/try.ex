@@ -9,7 +9,8 @@ defmodule MishkaRunner.Try do
 
   A line waits in `unsent` until the site took it. Its number goes up by one across the whole try, so
   a report that is sent twice adds nothing there. `tokens`, `spent` and `refused` are the sums of the
-  whole try, as the report names them (`test/fixtures/coding/report.json`).
+  whole try, as the report names them (`test/fixtures/coding/report.json`). `asked?` is whether the agent was
+  told to hand in after it ended without doing so, `handed_in?` whether it did.
   """
 
   alias MishkaRunner.{Envelope, Home}
@@ -28,6 +29,8 @@ defmodule MishkaRunner.Try do
                 spent: nil,
                 refused: [],
                 crashes: 0,
+                asked?: false,
+                handed_in?: false,
                 unsent: [],
                 ended: nil,
                 why: nil,
@@ -36,7 +39,7 @@ defmodule MishkaRunner.Try do
 
   @type t :: %__MODULE__{}
 
-  @kept ~w(body session until known? number turn cost tokens spent refused crashes unsent ended why finished)a
+  @kept ~w(body session until known? number turn cost tokens spent refused crashes asked? handed_in? unsent ended why finished)a
 
   @doc "A new try of the work in `body`, which must be over at the unix second `now` plus its minutes."
   @spec new(String.t(), Envelope.t(), integer()) :: t()
@@ -130,10 +133,10 @@ defmodule MishkaRunner.Try do
   @spec taken(t(), map()) :: t()
   def taken(try, %{"lines" => lines}), do: %{try | unsent: Enum.drop(try.unsent, length(lines))}
 
-  @doc "What is left to spend, or nil without a limit."
-  @spec left(t()) :: number() | nil
-  def left(%{envelope: %{dollars: nil}}), do: nil
-  def left(%{envelope: %{dollars: dollars}, cost: cost}), do: max(dollars - (cost || 0), 0)
+  @doc "The try with what its door counted (`MishkaRunner.Door.said/1`)."
+  @spec counted(t(), map()) :: t()
+  def counted(try, %{"tokens" => tokens, "spent" => spent, "refused" => refused}),
+    do: %{try | tokens: tokens, spent: spent, refused: refused}
 
   defp uuid do
     <<a::48, _::4, b::12, _::2, c::62>> = :crypto.strong_rand_bytes(16)

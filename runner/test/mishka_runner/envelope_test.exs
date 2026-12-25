@@ -48,8 +48,10 @@ defmodule MishkaRunner.EnvelopeTest do
     %{site: site, now: now} = context
     none = [repository: nil, base: nil, branch: nil]
 
+    bare = none ++ [model: nil, models: [], prices: []]
+
     assert {:ok, %Envelope{repository: nil, model: nil, models: [], prices: []}} =
-             open(site, StandInSite.work(site, none), now)
+             open(site, StandInSite.work(site, bare), now)
 
     for half <- [[repository: nil], [base: nil], [branch: nil], [repository: nil, base: nil]],
         do: assert(open(site, StandInSite.work(site, half), now) == {:error, :unreadable})

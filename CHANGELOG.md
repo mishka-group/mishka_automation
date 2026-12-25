@@ -9,6 +9,8 @@
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
+- Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
+  have a strict sandbox. The log no longer says that a machine takes a task before it did.
 - A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with
   it where its step has failures of its own: an agent that is refused, late or stopped at its cap takes the one
   path. A path for one of them alone still goes first. Paths drawn before keep what they say.

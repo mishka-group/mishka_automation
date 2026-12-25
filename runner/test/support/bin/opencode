@@ -7,7 +7,9 @@
 # `opencode run --format json`, and the first word of its prompt says what it does. What it was given
 # is written to `seen` in the task's folder, one line per start.
 
-seen="$OPENCODE_CONFIG_DIR/../seen"
+task="$OPENCODE_CONFIG_DIR/.."
+seen="$task/seen"
+. "$(dirname "$0")/door.sh"
 read -r word rest
 echo "start $* | $word $rest" >>"$seen"
 
@@ -18,6 +20,8 @@ stop() { line step_finish "\"part\":{\"messageID\":\"$1-$$\",\"type\":\"step-fin
 say() { line text "\"part\":{\"messageID\":\"$1-$$\",\"type\":\"text\",\"text\":\"$2\"}"; }
 
 finish() {
+  think /chat/completions
+  hand_in
   start last
   say last "All done."
   stop last stop 0.25
@@ -47,11 +51,5 @@ case $word in
   refused)
     line error '"error":{"type":"unknown","message":"The key is not valid."}'
     exit 1
-    ;;
-  dear)
-    stop one tool-calls 2.5
-    start two
-    sleep 1000 &
-    wait
     ;;
 esac
