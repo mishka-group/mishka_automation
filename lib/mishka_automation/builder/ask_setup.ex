@@ -24,7 +24,6 @@ defmodule MishkaAutomation.Builder.AskSetup do
   require Ash.Query
 
   alias MishkaAutomation.Builder.{AskSetup, ItemFields, Typed}
-  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   mishka_gervaz do
     form do
@@ -45,7 +44,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
         field :answered_by, :relation do
           resource MishkaCmsCore.Accounts.User
           readonly &AskSetup.looking?/1
-          display_field &WorkflowParts.person_name/1
+          display_field &MishkaAutomationWeb.Pickers.person_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read

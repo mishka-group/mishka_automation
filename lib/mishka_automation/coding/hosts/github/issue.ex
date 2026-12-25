@@ -112,6 +112,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Issue do
   def setup_keys(context), do: Signed.setup_keys(Settings, context)
 
   @impl StepType
+  @doc "The connection the site has instead, when none of them is of the kind it takes."
+  defdelegate setup_need(context), to: Signed, as: :need
+
+  @impl StepType
   @doc "Why it cannot run now: the site switched its coding agents off."
   def cannot(_settings, context), do: Signed.cannot(context)
 

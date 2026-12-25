@@ -28,7 +28,8 @@ defmodule MishkaRunner.Step do
           input: iodata()
         }
 
-  @type result :: %{code: non_neg_integer() | :time_is_up | :full, lines: [String.t()]}
+  @type code :: non_neg_integer() | :time_is_up | :full
+  @type result :: %{code: code(), lines: [String.t()]}
 
   @doc "Runs `line`. Answers its exit code and the last lines it printed: #{@most_lines}, and no more than the site takes."
   @spec run(String.t(), step()) :: result()

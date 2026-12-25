@@ -152,7 +152,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         filter :owner, :relation do
           source :owner_id
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.person_name/1
+          display_field &Pickers.person_label/2
           search_field :email
           mode :search
           load &Pickers.seen_people/2
@@ -897,7 +897,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :owner_id, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.person_name/1
+          display_field &Pickers.person_label/2
           search_field :email
           mode :search
           load_action :picker_read
@@ -928,7 +928,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :answered_by, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.person_name/1
+          display_field &Pickers.person_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
