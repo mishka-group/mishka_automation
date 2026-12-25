@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomation.Tools.{Arguments, Use}
-  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
+  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, RunsOn, Step, Trigger}
 
   @made "__"
   @tried "tries_from_workflow"
@@ -164,6 +164,12 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives: "validate(optional=[number, min_len=0, max_len=1000000])",
         doc:
           "The most its steps, and those of the groups inside it, may cost in one run, in US dollars; 0 lets nothing that costs run, empty is no limit (`MishkaAutomation.Spend.GroupCap`)."
+
+      field :runs_on, String.t(),
+        derives:
+          "sanitize(trim, downcase) validate(optional=[string, max_len=36, regex=^(server|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$])",
+        doc:
+          "Who does the work of its steps that do not say so themselves: `server`, the site's server runner, or the id of a machine; empty, what each step says (`MishkaAutomation.Workflow.RunsOn`)."
 
       sub_field :rules, struct(), authorized_fields: true do
         field :items, String.t(),
@@ -1225,7 +1231,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   @spec definition(map() | t(), String.t() | nil, keyword()) ::
           {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil, opts \\ []) do
-    draft = draft |> tried(opts[:step_retries]) |> moded(opts[:run_mode])
+    draft = draft |> RunsOn.put() |> tried(opts[:step_retries]) |> moded(opts[:run_mode])
 
     case {compile(draft, site_id), starts_errors(draft, site_id) ++ tool_errors(draft, site_id)} do
       {{:ok, attrs}, over} ->
@@ -1564,6 +1570,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   def of(definition) do
     data = Shapes.to_data(definition)
     filled = get_in(data, ["metadata", @tried]) || []
+    of_groups = get_in(data, ["metadata", RunsOn.mark()]) || []
 
     data
     |> Map.take([
@@ -1584,13 +1591,17 @@ defmodule MishkaAutomation.Workflow.Draft do
       for(
         step <- data["steps"] || [],
         not made?(step),
-        do: step |> untried(filled) |> Map.drop(["keep_rounds", "group_budgets"])
+        do:
+          step
+          |> untried(filled)
+          |> RunsOn.out(of_groups)
+          |> Map.drop(["keep_rounds", "group_budgets"])
       )
     )
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
-  defp untried_metadata(%{} = metadata), do: Map.delete(metadata, @tried)
+  defp untried_metadata(%{} = metadata), do: Map.drop(metadata, [@tried, RunsOn.mark()])
   defp untried_metadata(metadata), do: metadata
 
   defp untried(%{"id" => id, "retry" => %{} = retry} = step, filled) do

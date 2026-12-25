@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Builder.SetupForm do
   def builder_names,
     do:
       ~w(token actor script_writer? looked site_id workflow_id part_id opened reopens round starts
-      step_type form settings_module)a
+      step_type form settings_module group_runs_on)a
 
   @doc "The op that writes the setting `key` of the step `id`; nil takes it out."
   @spec put(String.t(), String.t(), term()) :: map()

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Coding.Machines.Named do
   @moduledoc """
   The machine a step names in its settings (#71, "Steps here"): an AI step whose `work` is `mine`, or a
   Coding agent step, by the `machine` of its settings, and an AI step whose `work` is `server`, which is the
-  site's server runner.
+  site's server runner. A step that says nothing itself has what its group says
+  (`MishkaAutomation.Workflow.RunsOn`).
 
   Naming a machine reaches no further than giving it one task does
   (`MishkaAutomation.Coding.Tasks.ForMachine`): it has to be paired, and the project of the workflow has to be
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.Coding.Machines.Named do
 
   alias MishkaAutomation.Coding.Tasks
   alias MishkaAutomation.{CodingMachine, CodingTask, Shapes}
-  alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Workflow.RunsOn
   alias MishkaAutomationWeb.Coding.MachineWords
 
   # `MishkaAutomation.Coding.Step.Session`
@@ -214,13 +215,15 @@ defmodule MishkaAutomation.Coding.Machines.Named do
     end
   end
 
-  @doc "The ids of the machines the steps of `draft` name, each once: not of a step moved to the API model."
+  @doc "The ids of the machines the steps and groups of `draft` name, each once: not of a step moved to the API model."
   @spec ids(map() | nil) :: [String.t()]
+  def ids(nil), do: []
+
   def ids(draft) do
-    for step <- steps_of(draft),
-        "" <> id <- [__MODULE__.of(step)],
-        uniq: true,
-        do: id
+    data = data(draft)
+    of_groups = RunsOn.choices(data) -- [RunsOn.server()]
+    of_steps = for step <- steps_of(data), "" <> id <- [__MODULE__.of(step)], do: id
+    Enum.uniq(of_steps ++ of_groups)
   end
 
   @doc """
@@ -231,7 +234,11 @@ defmodule MishkaAutomation.Coding.Machines.Named do
   def steps(_draft, nil, _project_id), do: []
 
   def steps(draft, site_id, project_id) do
-    case for(step <- steps_of(draft), named = __MODULE__.of(step), do: {step, named}) do
+    case for(
+           step <- draft |> data() |> steps_of(),
+           named = __MODULE__.of(step),
+           do: {step, named}
+         ) do
       [] ->
         []
 
@@ -253,13 +260,13 @@ defmodule MishkaAutomation.Coding.Machines.Named do
     end
   end
 
-  defp steps_of(draft) when is_map(draft) do
-    for step <- draft |> Draft.get(["steps"]) |> List.wrap(),
-        is_map(step),
-        do: Shapes.to_data(step)
-  end
+  # Each step with what its group says where it says nothing itself.
+  defp steps_of(data), do: data |> RunsOn.steps() |> Enum.filter(&is_map/1)
 
-  defp steps_of(_no_draft), do: []
+  defp data(nil), do: %{}
+
+  defp data(draft),
+    do: draft |> Map.take(["steps", "groups", :steps, :groups]) |> Shapes.to_data()
 
   defp stands(nil, :server, _wanted),
     do: {:gone, gettext("No server runner is paired. Pair one on the page Coding agents.")}

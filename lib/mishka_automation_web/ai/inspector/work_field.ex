@@ -17,20 +17,19 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
   alias MishkaAutomation.AI.Builder.PromptSetup
-  alias MishkaAutomationWeb.FormState
 
   @impl true
   def render(%{state: state} = assigns, _config) do
-    picked =
-      if PromptSetup.by_agent?(state), do: FormState.value(state, :work, "api"), else: "api"
+    group = if PromptSetup.holds?(state, :work), do: PromptSetup.of_group(state)
+    picked = if PromptSetup.holds?(state, :work), do: PromptSetup.said(state), else: "api"
 
     lacks = lacks(state, :server)
 
     open =
       cond do
         not PromptSetup.holds?(state, :work) -> ["api"]
-        lacks -> Enum.uniq(["api", "mine", picked])
-        true -> ["api", "mine", "server"]
+        lacks -> Enum.uniq(["group", "api", "mine", picked])
+        true -> ["group", "api", "mine", "server"]
       end
 
     assigns =
@@ -38,11 +37,14 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
         open: open,
         picked: picked,
         later: later(open, lacks),
-        ways: [
-          {"api", gettext("An API model")},
-          {"mine", gettext("My own agent")},
-          {"server", gettext("Server agent")}
-        ]
+        hint: hint(picked, group),
+        ways:
+          if(group, do: [{"group", gettext("As its group")}], else: []) ++
+            [
+              {"api", gettext("An API model")},
+              {"mine", gettext("My own agent")},
+              {"server", gettext("Server agent")}
+            ]
       )
 
     ~H"""
@@ -60,7 +62,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
         class="m-0 mt-1.5 text-[11.5px] font-medium text-(--pb-text-hint)"
         data-testid="ai-work-hint"
       >
-        {hint(@picked)}
+        {@hint}
       </p>
       <p
         :if={@later}
@@ -72,6 +74,22 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
     </div>
     """
   end
+
+  defp hint("group", {"server", group}),
+    do:
+      gettext(
+        "The server agent does this step, as its group \"{$group}\" says under Runs on. Another choice here is this step's own.",
+        group: group
+      )
+
+  defp hint("group", {_machine, group}),
+    do:
+      gettext(
+        "One machine does this step, as its group \"{$group}\" says under Runs on. Another choice here is this step's own.",
+        group: group
+      )
+
+  defp hint(picked, _group), do: hint(picked)
 
   defp hint("mine"),
     do: gettext("Your own agent on your own machine does this step. The site key is not used.")

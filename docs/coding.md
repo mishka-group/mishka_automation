@@ -497,6 +497,20 @@ may read. "Use the API model" and "Run it here again" write the draft of the wor
 only when the draft held nothing else and the person may publish it; else it waits in the draft and the page says why.
 A run that goes on keeps its version, and a finished one is never run again.
 
+### "Runs on" of a group
+
+A group may say who does the work of its steps (`runs_on`, `Workflow.RunsOn`): the site's server runner ("Server
+agent") or one machine. It counts for each step in it, and in the groups inside it, that says nothing itself:
+
+| Step | Takes the group's choice while |
+|---|---|
+| an AI step with "Who does the work" | nobody chose there ("As its group") |
+| a Coding agent step | it names neither an agent nor a machine; the server agent of a group does not count for it |
+
+A step's own choice wins over its group's, a group's over the one around it, and with none a model of the site answers.
+The choice is written into the steps as the workflow is published, so a version keeps it: a new choice in the draft
+moves no task that is made. The rules of the section above hold for a group's machine as for a step's.
+
 ### Who answers `tasks.ask`
 
 Whoever holds `automation:agents:write` and whoever made the task, by the one rule of Decisions. The card is

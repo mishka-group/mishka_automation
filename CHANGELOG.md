@@ -295,3 +295,5 @@
   so does the run, which goes on at once with what its author set instead of waiting for nobody.
 - "Steps here" on a machine's page lists the steps set to run on it. "Use the API model" and "Run it here again" change
   one with a press, with Undo; where the workflow's draft holds other changes, it waits there and says so.
+- "Runs on" of a group says who does the work of its steps that do not choose themselves: the server, the server agent,
+  or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins.

@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Draft, RunsOn}
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
@@ -541,7 +541,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
             "rules" => group["rules"] || %{},
             "note" => group["note"],
             "level" => group["level"],
-            "budget" => group["budget"]
+            "budget" => group["budget"],
+            "runs_on" => group["runs_on"]
           },
           fn {_key, value} -> is_nil(value) end
         )
@@ -1528,7 +1529,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "place" => parent && shifted(Helpers.field(container, :place), -(leads[parent] || 0)),
       "rules" => data["rules"] || %{},
       "level" => data["level"],
-      "budget" => data["budget"]
+      "budget" => data["budget"],
+      "runs_on" => data["runs_on"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
@@ -1636,6 +1638,27 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @spec remove_emptied?(map(), map(), map()) :: boolean()
   def remove_emptied?(container, document, _ctx),
     do: not MapSet.member?(Audit.start_groups(document), Helpers.field(container, :id))
+
+  @doc """
+  What the group `id` of `document`, or the nearest one around it, says under "Runs on", with that group's name
+  (`MishkaAutomation.Workflow.RunsOn.of/2`); nil for none, and for no group.
+  """
+  @spec runs_on(map(), String.t() | nil) :: {String.t(), String.t()} | nil
+  def runs_on(_document, nil), do: nil
+
+  def runs_on(document, id) do
+    groups =
+      for group <- Helpers.field(document, :containers) do
+        %{
+          "key" => Helpers.field(group, :id),
+          "parent" => Helpers.field(group, :parent),
+          "name" => Helpers.field(group, :label),
+          "runs_on" => stored(Helpers.field(group, :data))["runs_on"]
+        }
+      end
+
+    RunsOn.of(%{"groups" => groups}, id)
+  end
 
   @doc """
   What the group `id` of `document` holds at any depth: its steps, a start's trigger not counted,

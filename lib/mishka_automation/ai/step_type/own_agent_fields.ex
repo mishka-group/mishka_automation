@@ -27,10 +27,9 @@ defmodule MishkaAutomation.AI.StepType.OwnAgentFields do
 
   guardedstruct authorized_fields: true do
     field :work, String.t(),
-      default: "api",
-      derives: "sanitize(trim) validate(enum=String[api::mine::server])",
+      derives: "sanitize(trim) validate(optional=[enum=String[api::mine::server]])",
       doc:
-        "Who does the work: a model of the site, a person's own agent, or an agent on the server."
+        "Who does the work: a model of the site (api), a person's own agent (mine), or an agent on the server (server); without it what the step's group says under its runs_on, else a model of the site."
 
     field :reach, String.t(),
       default: "pull",
