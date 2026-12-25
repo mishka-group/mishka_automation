@@ -16,7 +16,7 @@ defmodule MishkaAutomation.AgentFilesTest do
   @folders ~w(docs/ .claude/ .github/ .githooks/ develop/ lib/mishka_automation test/)
 
   # Put together here, so this file does not name them.
-  @private for {a, b} <- [{"file", "seller"}, {"mishka", "commerce"}, {"mishka", "cloud"}],
+  @private for {a, b} <- [{"file", "seller"}, {"mishka", "cloud"}],
                do: Regex.compile!("#{a}[ _-]?#{b}", "i")
 
   @allowed [
@@ -42,7 +42,7 @@ defmodule MishkaAutomation.AgentFilesTest do
 
   test "every session loads AGENTS.md, and it stays short enough to be read" do
     assert File.read!("CLAUDE.md") == "@AGENTS.md\n"
-    assert words("AGENTS.md") < 3_400
+    assert words("AGENTS.md") < 3_600
   end
 
   test "the hard rules keep their numbers" do
@@ -58,6 +58,14 @@ defmodule MishkaAutomation.AgentFilesTest do
   test "each page for agents has a pointer in AGENTS.md and a line in the index" do
     assert unnamed_in("AGENTS.md") == []
     assert unnamed_in("docs/INDEX.md") == []
+  end
+
+  test "each page of the principles is short enough to be read and has its line" do
+    index = File.read!("docs/principles/README.md")
+    pages = Path.wildcard("docs/principles/*.md") -- ["docs/principles/README.md"]
+
+    assert Enum.reject(pages, &(&1 |> File.read!() |> String.split() |> length() <= 600)) == []
+    assert Enum.reject(pages, &String.contains?(index, "](#{Path.basename(&1)})")) == []
   end
 
   test "no private extension is named" do

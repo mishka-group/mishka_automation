@@ -20,6 +20,8 @@ behind the pointers below: read the page when its row matches what you are about
 
 | Before you | Read |
 |---|---|
+| write Elixir: a function, a process, an error, a test, a dependency | the one page of `docs/principles/README.md` that fits |
+| add a file or a folder, or look for which repo has something | `docs/STRUCTURE.md` |
 | add a page, a route, a menu entry, a hook or an event | `docs/agents/extension-wiring.md` |
 | build or change an admin page, a table or a form | `docs/agents/admin-pages.md` |
 | start any new piece: which shipped code to copy | `docs/agents/working.md`, "Learn from the existing code" |
@@ -32,7 +34,8 @@ behind the pointers below: read the page when its row matches what you are about
 | write a feature's first test | `docs/agents/testing.md` |
 | see a change working in the browser, before you call a visible change done | the skill `verify` |
 | work beside other agents, use the CMS host, or are asked for "e2e" or a browser check | `docs/agents/working.md` |
-| meet a page that hangs, a run that stalls or a message that never comes | `docs/agents/insider.md` |
+| meet a page that hangs, a run that stalls, a message that never comes, or memory that grows | `docs/agents/insider.md` to record it, `docs/agents/recon.md` to ask one question; `docs/agents/debugging-tools.md` for a page that breaks on a click |
+| change something other code or another repo leans on | the skill `blast-radius` |
 | write a TODO, a limit or a missing piece anywhere, or end a task | `docs/agents/working.md`, "Known gaps" |
 | commit, open an issue or a PR, or write a handoff | `docs/contracts.md` |
 | review a change | `REVIEW.md` |
@@ -115,7 +118,7 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
    2026-11-30, ADR 0002): `jido` from `agentjido/jido` main at a pinned commit, `ash_jido` from its
    `release/v3` branch, `ash_ai` and `req_llm` from Hex. A pinned commit moves forward only in its
    own commit, after the newer one compiles and the suite passes.
-10. **Private stays private**: Mishka Automation will be public. A sibling extension in
+10. **Private stays private**: Mishka Automation is public. A sibling extension in
     `__extensions/` that is not public on GitHub (check with `gh repo view`) is private: take its
     patterns, never its names, code, text, data or details, into this repo, its issues or commits.
 11. **No secrets** in files, issues, commits or chat. API keys live in the site's connections.
@@ -153,9 +156,7 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
 18. **Every word a person reads goes through gettext, the CMS's way**: the backend is the core's,
     `MishkaCmsCore.Gettext`; this repo has no backend and no `priv/gettext` of its own. Never a
     literal string in a template, a flash or a notice, and never `inspect/1` or an exception's text
-    in a refusal. This repo is private, so never pass its path to
-    `mix mishka_cms_core.gettext.extensions`: it writes our messages into the core's public `.pot`
-    files. **An extension brings English alone**: no text in another language in `lib` or `priv`; the
+    in a refusal. **An extension brings English alone**: no text in another language in `lib` or `priv`; the
     site translates it. Placeholders, plurals, stored text, permission names and other processes:
     `docs/agents/words.md`.
 19. **The code style is the `mishka-code-design` skill, always**: load it (its `SKILL.md` and the
@@ -240,6 +241,8 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
 3. After acting, prove it independently: a test written from the requirement that goes red with the
    fix taken out and green with it back, or a review by someone who is not the author (`/code-review`).
    When a result surprises you, re-check your own steps first; suspect the tool or the browser last.
+   Say how far you proved it: unit test, a browser, another repo, or the released package. Name what you
+   could not reach and why, never pass over it in silence.
 4. Check what another agent reports, in the code or by running it, before you act on it.
 5. Every guess or missing tool is a row in `FRICTION.md`. A stage ends with no `open` row there: each
    one closed as a check, a rule, a helper or a decision.
@@ -277,6 +280,8 @@ The exact shapes are in `docs/contracts.md`; read it before the first commit.
   deploys. What refuses what: `docs/guardrails.md`.
 - Once per clone: `git config core.hooksPath .githooks` (format and credo on staged Elixir files).
 - Links given to the owner say `http://localhost:<port>`, never `127.0.0.1`.
+- **A shared file for agents that changes or is added here goes to [my-ai-project-setup](https://github.com/shahryarjb/my-ai-project-setup) too, as a PR**: a skill,
+  a hook, a check, a principle, a guide or a rule that holds in every project. The steps: `docs/contracts.md`, "A shared file changed".
 - The commit that leaves a gap adds its `TODO.md` line; the one that fixes it removes the line.
 
 ## Task end

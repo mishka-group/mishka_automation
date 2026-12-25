@@ -19,5 +19,5 @@ extension; this repo has no backend and no `priv/gettext` of its own. Current (2
   for Ash errors), never `inspect/1` or an exception's text.
 - Never a literal string in a template, a flash or a notice.
 - The core collects extensions' messages with `mix mishka_cms_core.gettext.extensions <paths>`
-  into its public `.pot` files. This repo is private, so never pass its path to that task; how
+  into its public `.pot` files. Whether ours are taken in there is the owner's word, so do not pass its path to that task on your own; how
   its translations ship is the owner's decision (`FRICTION.md`).
