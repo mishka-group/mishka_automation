@@ -74,9 +74,16 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
       "name" => hash(definition["name"]),
       "schema" => hash([definition["inputSchema"], definition["outputSchema"]]),
       "description" => hash([definition["title"], definition["description"]]),
-      "hint" => hash(definition["annotations"])
+      "hint" => definition |> hint() |> hash()
     }
   end
+
+  # For an API's operation the place its call goes to and where each input lands count too: a person
+  # confirmed that request.
+  defp hint(%{"_meta" => %{"mishka/request" => %{} = recipe}} = definition),
+    do: [definition["annotations"], recipe]
+
+  defp hint(definition), do: definition["annotations"]
 
   defp says(%{"annotations" => %{"destructiveHint" => true}}), do: :deletes
   defp says(%{"annotations" => %{"readOnlyHint" => true}}), do: :reads

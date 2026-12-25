@@ -59,7 +59,9 @@ defmodule MishkaAutomation.Hub.Seen do
       :last_error,
       :checks,
       :tools_read_at,
-      :protocol_version
+      :protocol_version,
+      :spec_facts,
+      :offered
     ],
     MishkaAutomation.HubSignIn => [:last_used_at],
     MishkaAutomation.KnowledgeCapture => :all,
