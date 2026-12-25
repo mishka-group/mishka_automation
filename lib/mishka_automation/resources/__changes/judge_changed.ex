@@ -12,14 +12,13 @@ defmodule MishkaAutomation.Resources.Changes.JudgeChanged do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.AI.Judge
   alias MishkaAutomation.Evals
-  alias MishkaAutomation.Evals.Record
+  alias MishkaAutomation.Evals.{Judged, Record}
 
   @impl true
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_action(changeset, fn _changeset, row ->
-      if row.job == Judge.job(), do: Evals.ask(Record.subject(), row.site_id, "judge")
+      if row.job == Judged.job(), do: Evals.ask(Record.subject(), row.site_id, "judge")
       {:ok, row}
     end)
   end

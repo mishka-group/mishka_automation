@@ -28,7 +28,6 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Evals.Material
   alias MishkaAutomation.{EvalCandidate, EvalCase}
   alias MishkaAutomation.Evals.{Clean, Comparison, OfRun}
   alias MishkaAutomationWeb.Run.Words
@@ -153,7 +152,7 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
             "rule" => rule,
             "person" => to_string(candidate.state),
             "said" => said,
-            "writers" => Material.writers(read.data)
+            "writers" => OfRun.writers(read.data)
           },
           must: true
         }

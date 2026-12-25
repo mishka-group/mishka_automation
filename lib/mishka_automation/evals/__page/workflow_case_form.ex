@@ -527,7 +527,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
         "A new rule only warns: it counts once the judge agreed with enough answers your people marked."
       )
 
-  # TODO: a verifier decides once Automation has the checks that run something real (#336)
+  # TODO: a verifier decides once Automation has the checks that run something real (#25)
   @doc "Who decides: a rule, or a judge beside the rules; a verifier, pale, in a later step."
   @spec grader_options() :: [keyword()]
   def grader_options,

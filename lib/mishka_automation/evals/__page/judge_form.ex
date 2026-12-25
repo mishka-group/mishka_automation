@@ -173,8 +173,7 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm.Save do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.AI.Judge
-  alias MishkaAutomation.Evals.JudgeRules
+  alias MishkaAutomation.Evals.{Judged, JudgeRules}
   alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Settings.Providers
 
@@ -207,10 +206,14 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm.Save do
   # How hard it thinks is set with the other jobs, on the settings page, and stays.
   defp job(values, site_id) do
     effort =
-      site_id |> Providers.jobs([]) |> Enum.find_value(2, &(&1.id == Judge.job() && &1.effort))
+      site_id |> Providers.jobs([]) |> Enum.find_value(2, &(&1.id == Judged.job() && &1.effort))
 
     %{
-      Judge.job() => %{"model" => values.judge, "effort" => effort, "fallback" => values.fallback}
+      Judged.job() => %{
+        "model" => values.judge,
+        "effort" => effort,
+        "fallback" => values.fallback
+      }
     }
   end
 end

@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Evals.Judged do
   alias MishkaAutomation.{Evals, EvalSuite, Plugins}
 
   @check "judge.written"
+  @job "judge"
   @most 8
   @long 300
 
@@ -38,6 +39,10 @@ defmodule MishkaAutomation.Evals.Judged do
   @doc "The key of the check that reads a rule in a person's words."
   @spec check() :: String.t()
   def check, do: @check
+
+  @doc "The model job whose model reads such rules (`MishkaAutomation.ModelJob`)."
+  @spec job() :: String.t()
+  def job, do: @job
 
   @doc "Whether that check is installed."
   @spec installed?() :: boolean()

@@ -81,16 +81,6 @@ defmodule MishkaAutomation.AI.Evals.Material do
     )
   end
 
-  @doc "The ids of the models that answered the steps of `data`, each once."
-  @spec writers(map()) :: [String.t()]
-  def writers(%{"steps" => steps}) do
-    for {_id, %{"output" => %{"model" => model}}} <- steps,
-        id <- List.wrap(model),
-        is_binary(id),
-        uniq: true,
-        do: id
-  end
-
   defp held(start, read, answer) do
     {answer, left} = Enum.map_reduce(answer, @all, &within/2)
     {{"start", start}, left} = within({"start", start}, left)

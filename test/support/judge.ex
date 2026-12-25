@@ -8,7 +8,6 @@ defmodule MishkaAutomation.Test.Judge do
   judges" in which the site's judge read marked answers against one rule.
   """
 
-  alias MishkaAutomation.AI.Judge.Rule
   alias MishkaAutomation.{EvalResult, EvalRun, Evals}
   alias MishkaAutomation.Evals.{Judged, Record}
 
@@ -24,8 +23,7 @@ defmodule MishkaAutomation.Test.Judge do
   @spec record!(String.t(), String.t(), tuple(), tuple()) :: String.t()
   def record!(site_id, rule, {accepted, good}, {caught, bad}) do
     {:ok, suite} = Evals.suite(Record.subject(), site_id)
-    %{prepared: %{judge: {:ok, judge}}} = Judged.judge(site_id)
-    version = Rule.version(judge, rule)
+    %{version: version} = site_id |> Judged.judge() |> Judged.standing(rule)
 
     run =
       Ash.Seed.seed!(EvalRun, %{

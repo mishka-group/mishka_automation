@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     * `:wait`: every check that holds the step says that a person is asked about the same already
       (`held/3` of `MishkaAutomation.Evals.Grader`): the run waits at the step, with no card of its own.
 
-  A judge (`MishkaAutomation.AI.Evals.Written`) only writes down what it found until its record with the
+  A judge (`MishkaAutomation.Evals.Judged`) only writes down what it found until its record with the
   site's people says that its word counts, and what it costs is the run's.
 
   A line that names a pack is opened first (`MishkaAutomation.Evals.Packs.expand/2`, #337), and a pack
@@ -56,9 +56,8 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.AI.Evals.Material
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.Evals.{Findings, Grader, Grading, Packs, Runner, Trial, Verdict}
+  alias MishkaAutomation.Evals.{Findings, Grader, Grading, OfRun, Packs, Runner, Trial, Verdict}
   alias MishkaAutomation.{Plugins, StepCheck, StepType}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Tools.Handed
@@ -221,7 +220,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     prepared =
       checks
       |> Enum.map(&%{check: &1["check"]})
-      |> Grading.prepared(Map.put(context, :writers, Material.writers(data)))
+      |> Grading.prepared(Map.put(context, :writers, OfRun.writers(data)))
 
     checks
     |> Enum.map(&start(&1, data, context, prepared))

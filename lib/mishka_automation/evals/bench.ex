@@ -13,7 +13,6 @@ defmodule MishkaAutomation.Evals.Bench do
   judges", its suite, and what the judge prepares for a run.
   """
 
-  alias MishkaAutomation.AI.Judge
   alias MishkaAutomation.Evals.{Judged, JudgeRules, Record}
   alias MishkaAutomation.{EvalSuite, ModelJob}
 
@@ -50,7 +49,7 @@ defmodule MishkaAutomation.Evals.Bench do
       |> Map.new(&{&1.job, &1})
 
     rules = JudgeRules.of(site_id)
-    judge = jobs[Judge.job()]
+    judge = jobs[Judged.job()]
 
     %{
       writer: named(jobs[@writer] || jobs["default"]),
