@@ -1,4 +1,4 @@
-# 75. A judge warns until it agreed with people
+# 78. A judge warns until it agreed with people
 
 2026-12-25, for #333. "It says nothing the page does not say" is no pattern: only a model can read an answer
 against it. But a model that judges can be wrong as easily as the one that writes, and a judge that says yes to

@@ -106,6 +106,23 @@ defmodule MishkaAutomation.Evals.Judged do
     %{"check" => @check, "options" => options, "must" => must}
   end
 
+  @doc """
+  Whether `rule` only repeats the `problem` it is for: a judge would then ask of a good answer what was
+  wrong with the bad one.
+
+      iex> MishkaAutomation.Evals.Judged.same?("mentions  Flowers.", "Mentions flowers")
+      true
+      iex> MishkaAutomation.Evals.Judged.same?("It does not mention flowers", "Mentions flowers")
+      false
+      iex> MishkaAutomation.Evals.Judged.same?("It is kind", nil)
+      false
+  """
+  @spec same?(String.t(), String.t() | nil) :: boolean()
+  def same?(rule, problem), do: bare(rule) == bare(problem || "")
+
+  defp bare(text),
+    do: text |> String.downcase() |> String.split(~r/[\s\p{P}]+/u, trim: true)
+
   @doc "The judge of what `suite` tests, with its records, or nil when no judge is installed or its work cannot be read now."
   @spec bench(EvalSuite.t()) :: map() | nil
   def bench(suite) do

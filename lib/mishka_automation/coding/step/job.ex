@@ -321,6 +321,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
         :project_id,
         :state,
         :agent,
+        :runs_on,
         :machine_id,
         :outside,
         :vouched_machine_id,

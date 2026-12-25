@@ -38,6 +38,14 @@ defmodule MishkaAutomation.Evals.Proposals do
     end
   end
 
+  @doc "Whether `suite` has a kind of problem with no check yet. One read."
+  @spec any?(EvalSuite.t()) :: boolean()
+  def any?(suite) do
+    EvalCandidate
+    |> Ash.Query.filter(suite_id == ^suite.id and state == :not_good and not checked)
+    |> Ash.exists?(tenant: suite.site_id, authorize?: false)
+  end
+
   defp proposed(bad, good) do
     seen = OfRun.many(bad ++ good)
     fine = for candidate <- good, do: seen[candidate.id]

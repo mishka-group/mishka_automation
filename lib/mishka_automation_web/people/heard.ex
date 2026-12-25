@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.People.Heard do
   | a removal, a budget, a call's cost | its person's row |
   | an agent key or sign-in, a person put on an MCP | the row of whom it acts as or names |
   | a bot | the rows of its owner and of the owner before |
+  | a note of Knowledge | the row of whoever added it |
 
   Who may come to the list by it, by a role, a permission, a workflow that is theirs now or, for a
   master, their act on the site, slides in first when the list as it is narrowed holds them
@@ -35,6 +36,7 @@ defmodule MishkaAutomationWeb.People.Heard do
     Budget,
     HubClient,
     HubMcpPerson,
+    KnowledgeNote,
     Project,
     ProjectMember,
     Removal,
@@ -114,6 +116,7 @@ defmodule MishkaAutomationWeb.People.Heard do
   defp moves(%{resource: Bot, data: bot} = notification),
     do: [people: [bot.owner_id, before(notification, :owner_id)]]
 
+  defp moves(%{resource: KnowledgeNote, data: note}), do: [people: [note.added_by_id]]
   defp moves(_other), do: []
 
   defp master(actor), do: if(AdminSite.master?(actor), do: [come: [actor.id]], else: [])

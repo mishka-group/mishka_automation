@@ -141,6 +141,7 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
 
   describe "a rule in a person's words" do
     @rule "It says nothing the page does not say"
+    @failed "[data-check='judge.written'][data-state=fail]"
     @reads [
       %{"check" => "judge.written", "options" => %{"rule" => @rule}, "when_fails" => "ask"}
     ]
@@ -184,6 +185,10 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
       sent = JSON.encode!(body)
       for given <- [@rule, "Back on Monday.", "back on Friday"], do: assert(sent =~ given)
       refute sent =~ "stand-in"
+
+      view = read_page(ctx, run)
+      assert has_element?(view, @failed, words("Friday is not on the page."))
+      assert has_element?(view, "[data-testid=run-check-warns]", "it does not hold the step")
     end
 
     test "a proven judge has a person asked, who lets it go on", ctx do
@@ -192,8 +197,24 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
 
       assert %{decision: %{"review" => "checks"} = decision} = card!(ctx, run)
       assert unmarked(decision["body"]) =~ "Friday is not on the page."
-      _run = answer!(ctx, run, %{"answer" => "approved"})
-      assert %{purpose: :step} = card!(ctx, run)
+      assert BlogDesk.posts(ctx.site.id) == []
+
+      # The person reads on the run's page what the judge found, and lets it go on there.
+      view = read_page(ctx, run)
+      assert has_element?(view, @failed, words("Friday is not on the page."))
+      refute has_element?(view, "[data-testid=run-check-warns]")
+      view |> element("[data-testid=run-approve]") |> render_click()
+      render_async(view)
+      drain()
+      assert %{purpose: :step, decision: next} = card!(ctx, run)
+      refute next["review"] == "checks"
+    end
+
+    defp read_page(ctx, run) do
+      conn = log_in(build_conn_for_host(), ctx.admin)
+      {:ok, view, _html} = live(conn, Routes.run_path(run.id) <> "?step=write")
+      render_async(view)
+      view
     end
   end
 

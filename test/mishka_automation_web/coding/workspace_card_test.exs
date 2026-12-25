@@ -84,6 +84,8 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCardTest do
 
   test "the sandbox of a new run is switched, and the page says so", ctx do
     view = open(ctx.conn)
+    note = view |> element("[data-testid=agents-hosts-note]") |> render()
+    assert note =~ "can send the code it works on to every host in this list"
     assert has_element?(view, "[data-testid=agents-box-container][aria-pressed=true]")
     assert press(view, "agents-box-gvisor") =~ "Runs that are going keep their box"
     assert has_element?(view, "[data-testid=agents-box-gvisor][aria-pressed=true]")

@@ -238,13 +238,7 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
                   </span>
                 </span>
                 <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
-                  {gettext(
-                    "It accepted {$accepted} of {$good} good answers and caught {$caught} of {$bad} bad ones.",
-                    accepted: read.counts.accepted,
-                    good: read.counts.good,
-                    caught: read.counts.caught,
-                    bad: read.counts.bad
-                  )} {read.missing || enough(read.counts)}
+                  {said(read)}
                 </span>
                 <.apart
                   :for={one <- if(@reads?, do: Enum.take(read.disagreed, @apart), else: [])}
@@ -357,6 +351,28 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
       <span class="block"><b>{gettext("The judge:")}</b> {@one.judge}</span>
     </.link>
     """
+  end
+
+  # None read is not none marked: it says how many wait, and why.
+  defp said(%{unread: %{count: count, why: why}}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{It did not read the answer your people marked for it. {$why}}}\n* {{It read none of the {$count} answers your people marked for it. {$why}}}",
+        count: count,
+        why: why
+      )
+
+  defp said(read) do
+    counts =
+      gettext(
+        "It accepted {$accepted} of {$good} good answers and caught {$caught} of {$bad} bad ones.",
+        accepted: read.counts.accepted,
+        good: read.counts.good,
+        caught: read.counts.caught,
+        bad: read.counts.bad
+      )
+
+    counts <> " " <> (read.missing || enough(read.counts))
   end
 
   defp enough(counts),
