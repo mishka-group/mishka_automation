@@ -945,6 +945,37 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       end
     end
 
+    test "of a name inside a text, a number or a yes or no is a warning: they hold none", ctx do
+      session = %{
+        "id" => "session",
+        "group" => "collect",
+        "type" => "agent.session",
+        "name" => "Triage it",
+        "settings" => %{
+          "prompt" => "Read {{input.text}}",
+          "fields" => [%{"name" => "subject", "kind" => "text", "needed" => true, "help" => ""}]
+        }
+      }
+
+      assert [] =
+               no_value(
+                 ctx,
+                 reading(
+                   ~w(steps.session.output.answer steps.session.output.output.subject),
+                   session
+                 )
+               )
+
+      assert [%{node: "note", message: message}] =
+               no_value(ctx, reading(["steps.session.output.answer.subject"], session))
+
+      assert unmarked(message) =~ "Note reads steps.session.output.answer.subject"
+      assert unmarked(message) =~ "Triage it gives no answer.subject"
+
+      assert [%{message: message}] = no_value(ctx, reading(["steps.read.output.price.amount"]))
+      assert unmarked(message) =~ "Read it gives no price.amount"
+    end
+
     test "of a path in a pipe's condition is a warning on the pipe", ctx do
       pipe =
         Map.put(@plain, "condition", %{
