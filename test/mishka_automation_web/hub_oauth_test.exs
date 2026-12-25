@@ -233,6 +233,15 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     end
   end
 
+  test "the addresses that take a token, a code or a tool's arguments write no line of them" do
+    quiet =
+      for {:post, path, _controller, _action, opts} <- MishkaAutomationWeb.Routes.routes(:api),
+          opts[:log] == false,
+          do: path
+
+    assert Enum.all?(["/mcp/:group", "/oauth/token", "/oauth/revoke"], &(&1 in quiet))
+  end
+
   describe "calls a minute from one address" do
     setup do
       before = Application.get_env(:mishka_automation, Request)
@@ -270,6 +279,21 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
       assert [seconds] = get_resp_header(conn, "retry-after")
       assert String.to_integer(seconds) in 1..60
       refute token_from(stranger_address(), client).status == 429
+    end
+
+    test "a token taken back counts with the token address", ctx do
+      client = oauth_client!(ctx.site.id)
+      back = %{"token" => "nope", "client_id" => client_id(client)}
+      ip = stranger_address()
+
+      for _try <- 1..Request.a_minute(:token),
+          do: refute((ip |> from() |> post("/oauth/revoke", back)).status == 429)
+
+      assert %{"error" => "slow_down"} =
+               ip |> from() |> post("/oauth/revoke", back) |> json_response(429)
+
+      assert token_from(ip, client).status == 429
+      refute (stranger_address() |> from() |> post("/oauth/revoke", back)).status == 429
     end
 
     test "the consent page answers 429 past its asks, its answer too; another address still passes",
@@ -325,6 +349,17 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     assert get_resp_header(page, "content-security-policy") == [
              "default-src 'self'; form-action 'self' #{scheme}://#{host}:#{port}"
            ]
+  end
+
+  test "the consent page writes the agent's name on one line, at most 80 letters of it", ctx do
+    name = "Claude\u202E\u061C\nCode" <> String.duplicate("x", 150)
+    client = oauth_client!(ctx.site.id, %{client_name: name})
+    {params, _verifier} = authorize_params(client, ctx.site.id)
+
+    page =
+      build_conn_for_host() |> log_in(ctx.staff) |> consent_page(params) |> html_response(200)
+
+    assert unmarked(page) =~ "Allow Claude Code" <> String.duplicate("x", 69) <> " to act as you?"
   end
 
   test "denying sends the agent back with access_denied and no code", ctx do
@@ -620,6 +655,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
           @redirect <> "/../../evil",
           @redirect <> "?next=//evil.example",
           "http://127.0.0.1:33418@evil.example/callback",
+          "http://me@127.0.0.1:33418/callback",
           "javascript:alert(1)"
         ] do
       {params, _verifier} = authorize_params(client, ctx.site.id, %{"redirect_uri" => address})
@@ -628,6 +664,14 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
       assert page.status == 400, address
       assert get_resp_header(page, "location") == [], address
     end
+  end
+
+  test "a request that is not valid goes back to the agent only once a person signed in", ctx do
+    {params, _verifier} =
+      authorize_params(oauth_client!(ctx.site.id), ctx.site.id, %{"code_challenge" => ""})
+
+    [location] = build_conn_for_host() |> consent_page(params) |> get_resp_header("location")
+    assert String.starts_with?(location, "/auth")
   end
 
   test "nobody signed in goes to the site's own sign-in, which comes back only to this page",

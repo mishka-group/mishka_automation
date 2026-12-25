@@ -40,9 +40,9 @@ defmodule MishkaAutomation.Tools.Handed do
   @most_value 300
   @around 40
   @first ["title", "name", "label", "subject", "to", "slug", "id", "text", "body"]
-  @unseen ~r/[\p{Cc}\p{Zs}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]+/u
+  @unseen ~r/[\p{Cc}\p{Zs}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]+/u
   @line_end ~r/\r\n?|[\x{85}\x{2028}\x{2029}]/u
-  @unseen_in_line ~r/(?!\n)[\p{Cc}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]/u
+  @unseen_in_line ~r/(?!\n)[\p{Cc}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]/u
   @salt "mishka automation handed "
 
   @doc """

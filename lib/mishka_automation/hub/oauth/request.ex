@@ -26,10 +26,10 @@ defmodule MishkaAutomation.Hub.OAuth.Request do
 
   ## Calls a minute
 
-  The consent page (`GET` and `POST /oauth/authorize`) and the token address are counted per
-  caller's address and site (`left/3`, `MishkaCmsCore.Runtime.States.RateLimitState`, under
-  `"hub:oauth:<kind>:<site id>:<address>"`): #{30} a minute each, then `429` with the time to
-  wait. A developer sets each:
+  The consent page (`GET` and `POST /oauth/authorize`) and the token address, with revocations, are
+  counted per caller's address and site (`left/3`, `MishkaCmsCore.Runtime.States.RateLimitState`,
+  under `"hub:oauth:<kind>:<site id>:<address>"`): #{30} a minute each, then `429` with the time
+  to wait. A developer sets each:
 
       config :mishka_automation, MishkaAutomation.Hub.OAuth.Request,
         authorize_a_minute: 30,
