@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
     * `:tab`: the deck's tabs, Waiting, Answered and Expired, counted from the deck's counts; a
       plugin's tab is drawn in the deck in their place;
-    * `:panel`: a block under "Who may answer" on the chosen card (none of Automation's own);
+    * `:panel`: a block under "Who may answer" on the chosen card: "Ask the assistant to fix it" on the
+      card of a changed answer (`MishkaAutomationWeb.Decisions.AnswerFixPanel`);
     * `:card_action`: a button beside the answer buttons (none of Automation's own).
 
   Registered in `MishkaAutomation.Application`. The function components draw the design's deck
@@ -23,6 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Decisions.AnswerFixPanel
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -64,6 +66,18 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     ]
 
     {:reply, %{data | parts: parts ++ tabs}}
+  end
+
+  def call(%{page: @page, kind: :panel, parts: parts} = data) do
+    panel = %{
+      key: "answer_fix",
+      label: gettext_noop("Ask the assistant to fix it"),
+      order: 10,
+      permissions: @areas,
+      component: AnswerFixPanel
+    }
+
+    {:reply, %{data | parts: parts ++ [panel]}}
   end
 
   def call(data), do: {:reply, data}

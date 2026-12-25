@@ -44,12 +44,13 @@ defmodule MishkaAutomation.Builder.Trial do
   @type t :: %{String.t() => term()}
 
   @doc """
-  Tries the draft of `workflow` with `input` as `person`; `context` is the call's own, so the run says
-  that an agent started it. The error is `Ash`'s, or a sentence.
+  Tries the draft of `workflow` as `person`, started with an `input` and, for a fix of a changed answer,
+  the `stand_ins` of the run that asked (`MishkaAutomation.Builder.AnswerFix.replay/2`); `context` is the
+  call's own, so the run says that an agent started it. The error is `Ash`'s, or a sentence.
   """
   @spec run(Workflow.t(), map(), map(), map()) :: {:ok, t()} | {:error, term()}
-  def run(workflow, input, person, context) do
-    params = %{workflow_id: workflow.id, input: input, sandbox: true, draft: true}
+  def run(workflow, started, person, context) do
+    params = Map.merge(started, %{workflow_id: workflow.id, sandbox: true, draft: true})
 
     with :ok <- nothing_real(workflow.draft),
          {:ok, run} <-

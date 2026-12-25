@@ -22,6 +22,10 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   the tab sends it when the person who wrote it opens the page, and an answer follows it from then on,
   so a page loaded again sends nothing.
 
+  A fix of a changed answer (#358, `MishkaAutomation.Builder.AnswerFix`) waits here as that sentence does.
+  Its answer lists apart what it may not do by itself, with a press that says yes to it, and says that the
+  step's good answers are still the old ones.
+
   An answer that changed the draft has one Undo, which takes back all it made
   (`MishkaAutomationWeb.AI.Assistant.Open.take_back/2`). When something was changed after it, that goes too, so
   the tab says how much and asks first.
@@ -48,7 +52,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   `assistant-tab`, `assistant-head`, `assistant-loading`, `assistant-refused`, `assistant-missing`,
   `assistant-empty`, `assistant-earlier`, `assistant-message` (`data-role`, `data-state`),
-  `assistant-changed`, `assistant-tried`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
+  `assistant-changed`, `assistant-tried`, `assistant-apart`, `assistant-apart-yes`, `assistant-remember`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
   `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
   `assistant-slow`, `assistant-stop`, `assistant-about`, `assistant-held`, `assistant-box`,
   `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
@@ -58,11 +62,13 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Topics}
   alias MishkaAutomation.AI.Assistant
+  alias MishkaAutomation.Builder.AnswerFix
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomationWeb.AI.Assistant.{Open, Talk}
   alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Run.Page
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Messages
   alias Phoenix.Socket.Broadcast
 
@@ -360,8 +366,23 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   end
 
   # The chip under an answer says it as the person: the assistant tries, and tells what each step did.
-  def handle_event("try", _params, socket),
-    do: {:noreply, asked(socket, gettext("Try it in the sandbox."), nil)}
+  # A fix of a changed answer is tried with that answer again.
+  def handle_event("try", _params, %{assigns: %{messages: messages}} = socket) do
+    fix = messages |> List.last() |> AnswerFix.of()
+    {:noreply, asked(socket, gettext("Try it in the sandbox."), fix)}
+  end
+
+  # What a fix may not do by itself, said yes to: a message as any other.
+  def handle_event("apart", %{"id" => id}, %{assigns: %{messages: messages}} = socket) do
+    case Enum.find(messages, &(&1.id == id)) do
+      %{about: %{"apart" => [_one | _more] = apart} = about} ->
+        text = gettext("Yes, do this too: {$changes}", changes: Enum.join(apart, " "))
+        {:noreply, asked(socket, Localized.unmark(text), Map.take(about, ["step", "name"]))}
+
+      _none ->
+        {:noreply, socket}
+    end
+  end
 
   # The message an answer that did nothing was for, said again as it was.
   def handle_event("ask_again", %{"id" => id}, %{assigns: %{messages: messages}} = socket) do

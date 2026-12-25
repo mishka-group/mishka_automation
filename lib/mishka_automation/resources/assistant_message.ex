@@ -208,7 +208,8 @@ defmodule MishkaAutomation.AssistantMessage do
         :state,
         :note,
         :run_id,
-        :ask
+        :ask,
+        :about
       ]
 
       change set_attribute(:role, :assistant)
@@ -252,6 +253,19 @@ defmodule MishkaAutomation.AssistantMessage do
       accept [:trial]
     end
 
+    update :set_apart do
+      description "A fix of a changed answer was to do more than read it: what that was, kept in `about` as `apart` (`MishkaAutomation.Builder.AnswerFix`)."
+      require_atomic? false
+      argument :apart, {:array, :string}, allow_nil?: false
+
+      change fn changeset, _context ->
+        about = changeset.data.about || %{}
+        lines = List.wrap(Ash.Changeset.get_argument(changeset, :apart))
+        apart = Enum.uniq((about["apart"] || []) ++ lines)
+        Ash.Changeset.force_change_attribute(changeset, :about, Map.put(about, "apart", apart))
+      end
+    end
+
     update :finish do
       description "Its run ended: how, what the model wrote, what is still to do and what it cost."
       require_atomic? false
@@ -289,6 +303,7 @@ defmodule MishkaAutomation.AssistantMessage do
              :answer,
              :landed,
              :refused,
+             :set_apart,
              :finish,
              :end_answer,
              :drop_with_document
@@ -361,7 +376,7 @@ defmodule MishkaAutomation.AssistantMessage do
     attribute :about, :map do
       public? true
 
-      description "The step, or a page's element, the person had chosen when they asked: its id as `step` and its `name` then."
+      description "The step, or a page's element, the person had chosen when they asked: its id as `step` and its `name` then. A fix of a changed answer (`MishkaAutomation.Builder.AnswerFix`) names the run that asked as `fixes`, and on its answer what it may not do as `apart`."
     end
 
     attribute :note, :string do
