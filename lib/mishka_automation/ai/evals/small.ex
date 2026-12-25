@@ -238,6 +238,15 @@ defmodule MishkaAutomation.AI.Evals.Small do
     end)
   end
 
+  @doc "The jobs the examples of `suite` ask, for a subject's `jobs/1`. One read."
+  @spec jobs(struct()) :: [String.t()]
+  def jobs(suite) do
+    for input <- inputs(suite),
+        %{"settings" => %{"job" => job}} <- input["steps"] || [],
+        uniq: true,
+        do: job
+  end
+
   @doc "What names the small workflow of an example's `input`."
   @spec mark(map()) :: String.t()
   def mark(input),

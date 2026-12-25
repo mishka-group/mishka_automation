@@ -148,6 +148,29 @@ defmodule MishkaAutomation.Evals.OverviewTest do
     assert %{share: "n/a", tone: :mute} = MishkaAutomationWeb.Evals.Words.passing(row)
   end
 
+  test "a suite whose run could not run has no case once they are removed, and leads no list",
+       ctx do
+    suite = suite!(ctx.site, "probe.search")
+    played!(suite, [true])
+    ProbeEvals.play(fn _example -> {:stop, "The provider is down."} end)
+    assert %{state: :failed} = run!(suite)
+
+    row = fn ->
+      ctx.admin
+      |> rows()
+      |> Enum.find(&(&1.id == suite.id))
+      |> Ash.load!(:place, tenant: ctx.site.id, authorize?: false)
+    end
+
+    assert %{place: -1, could_not: "The provider is down."} = row.()
+
+    for kase <- examples(suite), do: :ok = Scope.destroy(kase, :remove, ctx.admin)
+
+    assert %{could_not: nil, cases_count: 0, place: place} = empty = row.()
+    assert place > -1
+    assert %{share: "n/a", tone: :mute} = MishkaAutomationWeb.Evals.Words.passing(empty)
+  end
+
   test "Evals alone sees no row and no number of Knowledge", ctx do
     _made = Provide.missing(ctx.site.id)
     person = create_user_with_permissions!([@evals], site_id: ctx.site.id)

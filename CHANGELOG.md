@@ -7,6 +7,13 @@
   agent, with what each may do. A client that is revoked or has ended says so, with when and why. The hub page shows
   how its own evals went, and "Long results" there sets how many tokens an answer may have and whether a long text
   keeps its end too.
+- A suite set to warn only no longer holds a publish or a skill when its examples could not check it: "without the
+  check" is asked only where a failure stops it. Where too few examples can be compared it says how many to add,
+  and a suite whose cases were all taken away says "No case".
+- A model that was tried is put to use with one press, "Use it where it passes" on Evals: each suite that stays at
+  its bar gets it, a workflow goes live with it when its draft holds nothing else, and what fell, was only looked at
+  or changed since keeps its model and says why. "Use it" is there for "Workflow steps" and "Agents and tools" too: it
+  gives the model the job their cases ask. A part that is somebody else's is asked of its owner in Decisions.
 - A server of the MCP hub: its Calls tab shows all, answered, asked or refused and failed calls with the count of
   each, and a call opens. "Change the limits" changes them without reading its tools again. A paused or removed
   server says so, with why, on every tab. A program on your own machine is a kind of server, "A local program behind

@@ -237,7 +237,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
           {gettext("Don't")}
         </.press>
         <.press
-          :if={@choice == %{} and @look.said == :not_checked and @look.state != :no_example}
+          :if={@choice == %{} and @look.state != :no_example and Publish.holds?(@look)}
           phx-click="unchecked"
           phx-target={@myself}
           data-testid="publish-examples-unchecked"
