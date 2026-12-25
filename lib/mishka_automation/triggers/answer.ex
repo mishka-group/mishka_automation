@@ -154,7 +154,7 @@ defmodule MishkaAutomation.Triggers.Answer do
 
     {outcome, decision, fallback} = decided(said, spec)
     told(event, site_id, spec, outcome, fallback, now() - began)
-    if fallback, do: missed(event, site_id, spec, outcome, said)
+    if fallback, do: missed(event, site_id, spec, outcome)
     Shape.put(decision, data)
   end
 
@@ -171,8 +171,8 @@ defmodule MishkaAutomation.Triggers.Answer do
       {:error, :max_children} ->
         :full
 
-      {:error, reason} ->
-        {:crashed, inspect(reason)}
+      {:error, _reason} ->
+        :crashed
     end
   end
 
@@ -193,7 +193,7 @@ defmodule MishkaAutomation.Triggers.Answer do
   defp await(ref, pid, deadline) do
     receive do
       {^ref, said} -> said
-      {:DOWN, ^ref, :process, _pid, reason} -> {:crashed, Exception.format_exit(reason)}
+      {:DOWN, ^ref, :process, _pid, _reason} -> :crashed
     after
       max(deadline - now(), 0) ->
         Process.demonitor(ref, [:flush])
@@ -249,17 +249,14 @@ defmodule MishkaAutomation.Triggers.Answer do
 
   defp read({:answered, :ok, _ended}, _spec, _data), do: :no_answer
   defp read({:answered, :timeout, _ended}, _spec, _data), do: :timeout
-  defp read({:answered, _outcome, %{error: sentence}}, _spec, _data), do: {:failed, sentence}
-  defp read({:skipped, sentence}, _spec, _data), do: {:not_started, sentence}
-  defp read({:refused, reason}, _spec, _data), do: {:not_started, inspect(reason)}
-  defp read(other, _spec, _data), do: {:not_started, inspect(other)}
+  defp read({:answered, _outcome, _ended}, _spec, _data), do: :failed
+  defp read(_not_started, _spec, _data), do: :not_started
 
   # Back in the action's process.
   defp decided(:not_there, _spec), do: {:not_there, :pass, nil}
   defp decided({:said, :pass}, _spec), do: {:passed, :pass, nil}
   defp decided({:said, {:refuse, _why, _field} = refuse}, _spec), do: {:refused, refuse, nil}
   defp decided({:said, change}, _spec), do: {:changed, change, nil}
-  defp decided({outcome, _why}, spec), do: decided(outcome, spec)
 
   defp decided(outcome, %{answer: :changeset, fallback: "refuse"} = spec),
     do: {outcome, {:refuse, spec.refusal, nil}, "refuse"}
@@ -278,15 +275,13 @@ defmodule MishkaAutomation.Triggers.Answer do
       })
 
   # A run that began is counted and kept by the memory runs themselves; one with no place is not.
-  defp missed(event, site_id, spec, outcome, said) do
+  # The log says the kind of the failure, never a step's words or values.
+  defp missed(event, site_id, spec, outcome) do
     if outcome == :full, do: Stats.refused(spec.workflow_id, site_id)
 
     Logger.warning(fn ->
       "automation: workflow #{spec.workflow_id} did not answer #{event} on site #{site_id} " <>
-        "(#{why(outcome, said)}), so its fallback did: #{spec.fallback}"
+        "(#{outcome}), so its fallback did: #{spec.fallback}"
     end)
   end
-
-  defp why(_outcome, {outcome, sentence}) when is_binary(sentence), do: "#{outcome}: #{sentence}"
-  defp why(outcome, _said), do: to_string(outcome)
 end
