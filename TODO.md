@@ -136,7 +136,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **The Tools, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line (the Models chip counts every `model_*` line, the AI steps' own). `run/log.ex` (#79)
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell, a decision card or a target a plugin adds; no channel plugin adds a chat yet, so the form offers none until one delivers on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 - [ ] **A page on another node that saw a change does not reach the saved receipt**, so "Seen by a page" stays "still waiting" when every open page is on another node: the core there finds no receipt and announces nothing. A job that ended on another node does reach it. Issue: [#350](https://github.com/mishka-group/mishka_automation/issues/350). `receipts/far_jobs.ex`
-- [ ] **The receipt of a blog post opens the posts list, and of a document's section nothing**: a list has no address for one record, so Blog and Document must answer `automation:receipt:links` (`receipts/links.ex`) for their own; the core's tables of media, stylesheets and JS hooks name a `route` that is no page. Issue: [#361](https://github.com/mishka-group/mishka_automation/issues/361).
+- [ ] **The receipt of a blog post opens the posts list until the releases:** Blog and Document answer `automation:receipt:links` for a post, a page and a note, and the core's tables name their pages, once their pull requests are merged and released. Issue: [#361](https://github.com/mishka-group/mishka_automation/issues/361).
 
 ## MCP hub
 
