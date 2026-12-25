@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.{AgentTurn, AssistantMessage, Run, StepRun}
+  alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Run, StepRun}
   alias MishkaAutomation.Builder.Subject
 
   @answered [:mishka_cms, :automation_assistant, :answered]
@@ -162,7 +162,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp how(%{"outcome" => "ok", "output" => %{"text" => text}}, run, message)
        when is_binary(text),
-       do: run |> answered(message, text) |> Map.put(:text, text)
+       do: run |> answered(message, text) |> Map.put(:text, named(text, message))
 
   defp how(%{"outcome" => "capped", "output" => %{"capped" => cap} = output}, _run, message),
     do: %{state: :stopped, text: output["text"], note: capped(cap), tried: tried(true, message)}
@@ -173,6 +173,28 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp how(_none, run, _message),
     do: %{state: :failed, note: failed(run) || said(gettext_noop("The model gave no answer."))}
+
+  # A model that names a person by the id a step's settings hold them by, whole or as its first part.
+  @person_id ~r/(?:user:)?([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/
+
+  defp named(text, %{person_id: asked_by}) do
+    ids = @person_id |> Regex.scan(text, capture: :all_but_first) |> List.flatten()
+    short = asked_by && binary_part(asked_by, 0, 8)
+    shortened? = is_binary(short) and String.contains?(text, short)
+
+    case People.by_id(if(shortened?, do: [asked_by | ids], else: ids), nil) do
+      people when people == %{} ->
+        text
+
+      people ->
+        text = Regex.replace(@person_id, text, &(get_in(people, [&2, :name]) || &1))
+        name = get_in(people, [asked_by, :name])
+
+        if shortened? and name,
+          do: String.replace(text, ["user:" <> short, short], name),
+          else: text
+    end
+  end
 
   # The step's own sentence: the run's begins with the name of the step, which nobody drew.
   defp failed(run) do

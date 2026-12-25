@@ -32,11 +32,13 @@ fi
 
 # A program that complains without an end must not fill the disk, so only the last of it is written. It
 # comes to tail through a pipe with no name: some open the file behind their input again, and for a program
-# that is over nobody would ever write to that.
+# that is over nobody would ever write to that. Some tails drop one piece for every piece they read,
+# whatever their sizes, so dd hands them equal ones: then what is kept is never more than about double.
 said="$folder/said-$$"
 rm -f "$folder/full"
 mkfifo -m 600 "$said"
-sh -c 'echo $$ >"$1/reader"; exec cat "$2"' sh "$folder" "$said" | tail -c 100000 >"$folder/errors" &
+sh -c 'echo $$ >"$1/reader"; exec cat "$2"' sh "$folder" "$said" |
+  dd ibs=8192 obs=4096 | tail -c 100000 >"$folder/errors" &
 last=$!
 
 if command -v setsid >/dev/null 2>&1; then

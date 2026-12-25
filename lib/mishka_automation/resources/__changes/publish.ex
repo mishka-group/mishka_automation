@@ -27,7 +27,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   it was published with (ADR 0017). A memory version is refused, each finding an error on
   `:draft`, when the site does not run memory workflows (`MishkaAutomation.Memory.on?/1`) or a
   step may not run in memory (`MishkaAutomation.Memory.Plan.findings/3`); a published one's plan
-  is kept at once (`MishkaAutomation.Memory.Plan.put/1`).
+  is kept at once (`MishkaAutomation.Memory.Plan.put/1`). One whose start answers a CMS event is
+  refused with what keeps it from answering, or when another live workflow answers the event already
+  (`MishkaAutomation.Triggers.Answering`).
 
   A draft that sends its models something else than the live version does waits for its examples
   (`MishkaAutomation.Evals.Publish`): one they stop, or one they did not check, is refused with a
@@ -69,6 +71,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
   alias MishkaAutomation.Tools.Stopped
+  alias MishkaAutomation.Triggers.Answering
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.{Called, Definition, PublishNotice}
@@ -143,6 +146,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
          :ok <- tools(stored, changeset, context),
          :ok <- called(stored, changeset),
          :ok <- memory(definition, stored, changeset),
+         :ok <- answering(definition, changeset),
          do: {:ok, definition, note}
   end
 
@@ -274,6 +278,32 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   end
 
   defp memory(_definition, _stored, _changeset), do: :ok
+
+  # A version whose start answers a CMS event is held to what the action that waits for it can bear
+  # (`MishkaAutomation.Triggers.Answering`), for the triggers added beside the builder's too.
+  defp answering(definition, changeset) do
+    %{id: id, state: state} = changeset.data
+    site_id = changeset.tenant || changeset.data.site_id
+    triggers = Answering.triggers(site_id, id)
+
+    extra =
+      for %{workflow_id: ^id, from_draft: false, settings: settings} <- triggers, do: settings
+
+    events = Answering.events(definition) ++ Enum.map(extra, & &1["event"])
+    twice = if(running(state) == :active, do: Answering.twice(events, triggers, id), else: [])
+
+    case Answering.refusals(Answering.findings(definition, site_id, extra)) ++ twice do
+      [] -> :ok
+      found -> {:error, refused(changeset, Enum.map(found, &finding(named(&1, definition))))}
+    end
+  end
+
+  defp named(%{step: id} = found, definition) do
+    %{name: name} = Enum.find(definition.steps, &(&1.id == id))
+    %{found | step: name || id}
+  end
+
+  defp named(found, _definition), do: found
 
   defp own_retries(%{"steps" => steps}) when is_list(steps),
     do:

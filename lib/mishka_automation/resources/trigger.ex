@@ -237,6 +237,7 @@ defmodule MishkaAutomation.Trigger do
 
       change relate_actor(:created_by, allow_nil?: true)
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     create :master_add do
@@ -253,6 +254,7 @@ defmodule MishkaAutomation.Trigger do
 
       change relate_actor(:created_by, allow_nil?: true)
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     update :edit do
@@ -263,6 +265,7 @@ defmodule MishkaAutomation.Trigger do
       validate {TenantContext, require_master: false}
       validate attribute_equals(:from_draft, false)
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     update :master_edit do
@@ -274,6 +277,7 @@ defmodule MishkaAutomation.Trigger do
       change TenantFromSite
       validate attribute_equals(:from_draft, false)
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     update :switch do
@@ -283,6 +287,7 @@ defmodule MishkaAutomation.Trigger do
       argument :on, :boolean, allow_nil?: false
       change set_attribute(:on, arg(:on))
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     update :master_switch do
@@ -294,6 +299,7 @@ defmodule MishkaAutomation.Trigger do
       argument :on, :boolean, allow_nil?: false
       change set_attribute(:on, arg(:on))
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     update :remove do
@@ -319,6 +325,7 @@ defmodule MishkaAutomation.Trigger do
       validate {TenantContext, require_master: false}
       change set_attribute(:removed_at, nil)
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     update :master_bring_back do
@@ -329,6 +336,7 @@ defmodule MishkaAutomation.Trigger do
       change TenantFromSite
       change set_attribute(:removed_at, nil)
       change Changes.BuildTrigger
+      change Changes.MayAnswer
     end
 
     update :new_secret do

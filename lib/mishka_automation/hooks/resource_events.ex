@@ -70,10 +70,7 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
         do: resource
   end
 
-  defp events(resource) do
-    actions = Ash.Resource.Info.actions(resource)
-    after_events(resource) ++ before_events(resource, actions)
-  end
+  defp events(resource), do: after_events(resource) ++ asks(resource)
 
   defp after_events(resource) do
     ways = ways(resource)
@@ -120,13 +117,28 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
   """
   @spec twins(module()) :: %{optional(String.t()) => [String.t(), ...]}
   def twins(resource) do
-    for {_kind, events} <- ways(resource),
+    for events <- [asks(resource) | Map.values(ways(resource))],
         event <- events,
-        master = String.replace(event, ":after_", ":after_master_"),
+        master = String.replace(event, ~r/:(after|before)_/, ":\\1_master_"),
         master in events,
         name <- [event, master],
         into: %{},
         do: {name, [event, master]}
+  end
+
+  @doc """
+  The `"<app>:<resource>:before_<action>"` events of `resource`: one for each create, update and
+  destroy action that runs the core's `PluginBeforeHook`, which hands the action's changeset and
+  reads the one that comes back, and `"<app>:<resource>:before_save"` for those that run it with
+  `event: :save`.
+  """
+  @spec asks(module()) :: [String.t()]
+  def asks(resource) do
+    for action <- Ash.Resource.Info.actions(resource),
+        action.type in @written,
+        %Ash.Resource.Change{change: {PluginBeforeHook, opts}} <- Map.get(action, :changes, []),
+        uniq: true,
+        do: named(resource, "before_#{opts[:event] || action.name}")
   end
 
   @doc """
@@ -139,14 +151,4 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
     [app, thing | _after] = String.split(PluginHook.event_name(resource, :x), ":")
     "#{app}:#{thing}:#{what}"
   end
-
-  defp before_events(resource, actions) do
-    for action <- actions,
-        action.type in @written,
-        Enum.any?(Map.get(action, :changes, []), &before_hook?/1),
-        do: named(resource, "before_#{action.name}")
-  end
-
-  defp before_hook?(%Ash.Resource.Change{change: {PluginBeforeHook, _opts}}), do: true
-  defp before_hook?(_change), do: false
 end

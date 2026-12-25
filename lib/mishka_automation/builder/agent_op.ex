@@ -296,7 +296,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
     with {:ok, node} <- step(document, op.step),
          :ok <- given(op.settings || op.setup, :settings),
          {:ok, settings} <- settings_ops(node, op.settings),
-         {:ok, guard} <- guard_ops(op.step, op.setup) do
+         {:ok, guard} <- guard_ops(op.step, op.setup && Shapes.to_data(op.setup)) do
       {:ok, settings ++ guard}
     end
   end
