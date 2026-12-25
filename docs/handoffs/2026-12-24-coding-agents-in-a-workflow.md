@@ -58,4 +58,5 @@ One `mix ash.codegen` and `mix ash.migrate`: columns on the waits and the coding
 ## Next
 
 - A step that works on a repository, and the pull request after it (#24, #40).
-- A runner that starts agents by itself (#24): "Send it to my machine" and "Server agent" are drawn pale until then.
+- A runner starts agents by itself since 2026-12-25 ([tasks for runners](2026-12-25-tasks-for-runners.md)): "Send it to
+  my machine" and "Server agent" can be picked once such a machine is ready.

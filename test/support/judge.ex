@@ -25,6 +25,24 @@ defmodule MishkaAutomation.Test.Judge do
     {:ok, suite} = Evals.suite(Record.subject(), site_id)
     %{version: version} = site_id |> Judged.judge() |> Judged.standing(rule)
 
+    verdicts =
+      for {person, right, of} <- [{"good", accepted, good}, {"not_good", caught, bad}],
+          n <- 1..of//1,
+          do: verdict(rule, version, person, n <= right)
+
+    kept!(suite, site_id, verdicts)
+    version
+  end
+
+  @doc "A run of the same suite in which the judge was asked about none of `count` answers for `rule`: `why`."
+  @spec unread!(String.t(), String.t(), pos_integer(), String.t()) :: :ok
+  def unread!(site_id, rule, count, why) do
+    {:ok, suite} = Evals.suite(Record.subject(), site_id)
+    verdict = %{verdict(rule, "none", "good", true) | "status" => "no_result", "reason" => why}
+    kept!(suite, site_id, List.duplicate(verdict, count))
+  end
+
+  defp kept!(suite, site_id, verdicts) do
     run =
       Ash.Seed.seed!(EvalRun, %{
         site_id: site_id,
@@ -35,11 +53,6 @@ defmodule MishkaAutomation.Test.Judge do
         bar: 95,
         finished_at: DateTime.utc_now()
       })
-
-    verdicts =
-      for {person, right, of} <- [{"good", accepted, good}, {"not_good", caught, bad}],
-          n <- 1..of//1,
-          do: verdict(rule, version, person, n <= right)
 
     Ash.Seed.seed!(EvalResult, %{
       site_id: site_id,
@@ -53,7 +66,7 @@ defmodule MishkaAutomation.Test.Judge do
       verdicts: verdicts
     })
 
-    version
+    :ok
   end
 
   defp verdict(rule, version, person, right?) do
