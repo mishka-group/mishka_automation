@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
-  alias MishkaAutomation.Test.Knowledge
+  alias MishkaAutomation.Test.{HubPageCase, Knowledge}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
   alias MishkaAutomationWeb.People.Page
   alias MishkaAutomationWeb.Routes
@@ -1000,6 +1000,36 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view |> element("[data-testid=person-tabs-made]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=person-made-row]", ctx.workflow.name)
+    end
+
+    test "the notes chip counts the notes they added, live, and opens Knowledge on them", ctx do
+      writer =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      path = @path <> "/" <> writer.id <> "?tab=made"
+      chip = "[data-testid=person-notes]"
+      shelf = Knowledge.memory!(ctx.site)
+      note! = fn -> Knowledge.note!(shelf, scope: :site, actor: writer) end
+
+      view = open(as(ctx.admin), path)
+      refute has_element?(view, chip)
+
+      HubPageCase.settled(view, note!)
+      assert view |> element(chip) |> render() |> unmarked() =~ "1 note"
+
+      note!.()
+      view = open(as(ctx.admin), path)
+      assert view |> element(chip) |> render() |> unmarked() =~ "2 notes"
+
+      assert {:error, {:live_redirect, %{to: to}}} = view |> element(chip) |> render_click()
+      assert to == Routes.knowledge_path(by: writer.id) <> "#notes"
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      refute has_element?(open(as(reader), path), chip)
     end
 
     test "Has to answer names a look's card by what its step's Guard asked for", ctx do
