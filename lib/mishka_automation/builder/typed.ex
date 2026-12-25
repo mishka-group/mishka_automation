@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Builder.Typed do
     PipeSetup,
     Rows,
     SetupForm,
+    SetupNeed,
     StepChecks,
     WorkflowInputs,
     WorkflowKnowledge
@@ -1027,16 +1028,21 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def setup_keys(_defaults), do: []
 
-  @doc "Whether the step type of a Setup form's `state` has a note for it (`setup_note/0`)."
+  @doc """
+  Whether a Setup form's `state` has a line under its fields: what the site lacks for one of them
+  (`MishkaAutomation.Builder.SetupNeed`), else the step type's own note (`setup_note/0`).
+  """
   @spec setup_note?(map()) :: boolean()
-  def setup_note?(%{defaults: %{step_type: type}}) when is_atom(type) and not is_nil(type),
-    do: function_exported?(type, :setup_note, 0)
+  def setup_note?(%{defaults: %{step_type: type}} = state)
+      when is_atom(type) and not is_nil(type),
+      do: is_binary(SetupNeed.said(state)) or function_exported?(type, :setup_note, 0)
 
   def setup_note?(_state), do: false
 
-  @doc "The step type's note for its Setup form."
+  @doc "The line of `setup_note?/1`."
   @spec setup_note(map()) :: String.t()
-  def setup_note(%{defaults: %{step_type: type}}), do: type.setup_note()
+  def setup_note(%{defaults: %{step_type: type}} = state),
+    do: SetupNeed.said(state) || type.setup_note()
 
   # guarded_struct keeps the choices of an optional field as the text they were written in.
   defp listed_choices(key) do

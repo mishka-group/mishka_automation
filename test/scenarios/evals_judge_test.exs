@@ -127,11 +127,27 @@ defmodule MishkaAutomation.Scenarios.EvalsJudgeTest do
   end
 
   test "an answer plain code failed already is not sent to the judge", ctx do
-    example(ctx, "The mugs", [{"rule.holds", %{path: @title, texts: ["teapot"]}}, judged()])
+    example(ctx, "The mugs", [
+      {"rule.holds", %{path: @title, texts: ["teapot"]}, must: true},
+      judged()
+    ])
+
     result = ctx |> tried!() |> assert_example("The mugs", state: :fail)
 
     assert %{"status" => "skipped", "reason" => "Not asked: a rule failed already."} =
              of_judge(result)
+  end
+
+  test "an optional rule that does not hold neither fails it nor keeps the judge from reading",
+       ctx do
+    record!(ctx.site.id, @rule, {16, 16}, {24, 25})
+    example(ctx, "The mugs", [{"rule.holds", %{path: @title, texts: ["teapot"]}}, judged()])
+
+    says!(ctx, "yes", "It is all on the page.")
+    ctx |> tried!() |> assert_example("The mugs", state: :pass)
+
+    says!(ctx, "no", "Friday is not on the page.")
+    ctx |> tried!() |> assert_example("The mugs", state: :fail)
   end
 
   test "a proven judge fails it, and once the rule's words change it is untested again", ctx do

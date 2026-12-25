@@ -23,8 +23,9 @@
     "task": "019b4c1e-0a51-7c55-9d1e-4f1f5e0a1c02",
     "attempt": 1,
     "work": {
-      "body": "{\"attempt\":1,\"kind\":\"push\",\"machine\":\"019b4c1e-0a51-7c55-9d1e-4f1f5e0a1c01\",\"task\":\"019b4c1e-0a51-7c55-9d1e-4f1f5e0a1c02\"}",
-      "signature": "5GUH58Xjt6n2ComkRO4ZFYgAwzrXNxs9LaTmEKICVc/n7HvVIyYUiyllk7eBpWHDebd7Ln11KzNUHXQ2H8f6BA=="
-    }
+      "body": "{\"attempt\":1,\"base\":\"4b825dc642cb6eb9a060e54bf8d69288fbee4904\",\"box\":\"container\",\"branch\":\"auto/341-feed-3f9a1c\",\"ends\":1798207200,\"kind\":\"push\",\"machine\":\"019b4c1e-0a51-7c55-9d1e-4f1f5e0a1c01\",\"minutes\":10,\"number\":\"5f0c1b2a3e4d5c6b7a8f9e0d1c2b3a4f\",\"patch\":{\"bytes\":812,\"sha256\":\"abababababababababababababababababababababababababababababababab\"},\"repository\":\"https://github.com/acme/shop.git\",\"round\":2,\"task\":\"019b4c1e-0a51-7c55-9d1e-4f1f5e0a1c02\",\"tree\":\"9d5f0c1b2a3e4d5c6b7a8f9e0d1c2b3a4f5e6d7c\"}",
+      "signature": "hnHG6Gb0lq2pCaNr9J9gBCJDPTJByZ6cCmiCf1YEAXD+VWsQcS1bUIPoXALEUlCMS85i4DSKlWx3n/jBqCgMDQ=="
+    },
+    "round": 2
   }
 ]

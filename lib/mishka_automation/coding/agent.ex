@@ -50,6 +50,14 @@ defmodule MishkaAutomation.Coding.Agent do
       derives: "validate(list, not_empty, each=[enum=Atom[pull::push]])",
       doc: "How work reaches it: `:pull`, and `:push` once the runner has an adapter for it."
 
+    field :maker, String.t(),
+      derives: "validate(optional=[string, not_empty, max_len=80])",
+      doc: "Who sells the models it asks, as the price list names them, when it has one maker."
+
+    field :least_version, String.t(),
+      derives: "validate(optional=[string, regex=^[0-9]+\\.[0-9]+\\.[0-9]+$])",
+      doc: "The oldest version of its program a runner starts, for `:push`."
+
     callback :connect, [setup :: Connect.setup()], [map()],
       doc: "The lines that add the hub to it, for one address and one way of signing in."
   end

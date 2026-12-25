@@ -20,7 +20,9 @@ defmodule MishkaRunner.Loop do
   folders of tasks that ended two weeks ago.
 
   An order of the site (`MishkaRunner.Order`) is carried out once, and its id is said at every
-  heartbeat while the site still sends it.
+  heartbeat while the site still sends it. A push (`MishkaRunner.Push`) takes its time beside the rest, and
+  its id is said when it is over. One that was cut off is made again, since a branch that is there already
+  with the same files is pushed.
 
   When the site says the key works no more, the pairing is removed and everything ends: the
   supervisor of `start/1` stops with `:shutdown`.
@@ -40,6 +42,7 @@ defmodule MishkaRunner.Loop do
     Home,
     Order,
     Pairing,
+    Push,
     Session,
     Site,
     Try,
@@ -60,6 +63,7 @@ defmodule MishkaRunner.Loop do
         {Registry, keys: :unique, name: MishkaRunner.Sessions},
         {Registry, keys: :unique, name: MishkaRunner.Checks},
         {DynamicSupervisor, name: MishkaRunner.Working},
+        {Task.Supervisor, name: MishkaRunner.Pushing},
         {__MODULE__, opts}
       ],
       strategy: :one_for_all,
@@ -95,7 +99,8 @@ defmodule MishkaRunner.Loop do
       timer: nil,
       again?: false,
       trouble: nil,
-      done: []
+      done: [],
+      pushing: %{}
     }
 
     {:ok, loop, {:continue, :begin}}
@@ -199,6 +204,14 @@ defmodule MishkaRunner.Loop do
     answered(answer, %{loop | polling: nil})
   end
 
+  def handle_info({ref, ended}, %{pushing: pushing} = loop) when is_map_key(pushing, ref) do
+    Process.demonitor(ref, [:flush])
+    {:noreply, over(ended, pushing[ref], %{loop | pushing: Map.delete(pushing, ref)})}
+  end
+
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, loop),
+    do: {:noreply, %{loop | pushing: Map.delete(loop.pushing, ref)}}
+
   def handle_info(_late, loop), do: {:noreply, loop}
 
   defp answered({:ok, answer}, loop) do
@@ -241,7 +254,11 @@ defmodule MishkaRunner.Loop do
   ## Work
 
   defp take(sealed, at_once, loop) do
-    case Envelope.open(sealed, loop.shared.pairing, now(), &is_map_key(loop.numbers, &1)) do
+    case open(sealed, loop) do
+      {:ok, %Push.Work{}} ->
+        Logger.warning("Work was refused: a push comes as an order.")
+        loop
+
       {:ok, envelope} ->
         new_loop = used(envelope, loop)
         place(envelope, sealed, at_once, new_loop)
@@ -252,6 +269,9 @@ defmodule MishkaRunner.Loop do
         loop
     end
   end
+
+  defp open(sealed, loop),
+    do: Envelope.open(sealed, loop.shared.pairing, now(), &is_map_key(loop.numbers, &1))
 
   defp used(envelope, loop) do
     numbers =
@@ -306,9 +326,8 @@ defmodule MishkaRunner.Loop do
 
   defp obeyed(given, loop) do
     with {:ok, order} <- Order.read(given),
-         false <- order.id in loop.done,
-         :ok <- order(order) do
-      if order.id, do: %{loop | done: loop.done ++ [order.id]}, else: loop
+         false <- order.id in loop.done do
+      carried_out(order, loop)
     else
       true ->
         loop
@@ -319,23 +338,62 @@ defmodule MishkaRunner.Loop do
     end
   end
 
+  defp carried_out(%{order: "push"} = order, loop), do: push(order, loop)
+
+  defp carried_out(order, loop) do
+    order(order)
+    done(order.id, loop)
+  end
+
+  defp done(nil, loop), do: loop
+  defp done(id, loop), do: %{loop | done: loop.done ++ [id]}
+
+  defp push(%{id: id, work: %{body: body, signature: signature}}, loop) do
+    case open(%{"body" => body, "signature" => signature}, loop) do
+      {:ok, %Push.Work{} = work} ->
+        if Enum.any?(loop.pushing, fn {_ref, {_id, one}} -> one.task == work.task end),
+          do: loop,
+          else: pushing(id, work, loop)
+
+      # It was over before this program started again.
+      {:error, :used} ->
+        done(id, loop)
+
+      refused ->
+        Logger.warning("A push was refused: #{refusal(refused)}.")
+        loop
+    end
+  end
+
+  defp refusal({:error, refusal}), do: refusal
+  defp refusal({:ok, _other_work}), do: "the order holds other work"
+
+  defp pushing(id, work, loop) do
+    %{ref: ref} =
+      Task.Supervisor.async_nolink(MishkaRunner.Pushing, Push, :run, [work, loop.shared])
+
+    %{loop | pushing: Map.put(loop.pushing, ref, {id, work})}
+  end
+
+  # Its number is used up only now: a push the site heard nothing of may be made again.
+  defp over(:again, _push, loop), do: loop
+
+  defp over(:done, {id, work}, loop) do
+    ask()
+    done(id, used(work, loop))
+  end
+
   # An order with a round is for the checks of that round. One for work that is over here is done.
   defp order(%{order: "stop", round: round} = order) when is_integer(round) do
     if in_work?(order, Check.all(), [:task, :attempt, :round]),
       do: Check.stop(order.task, order.why || @stopped)
-
-    :ok
   end
 
   defp order(%{order: "restart", task: nil}),
     do: Enum.each(Session.all(), &Session.restart(&1.task))
 
-  defp order(%{order: "push"}), do: :error
-
-  defp order(order) do
-    if in_work?(order, Session.all(), [:task, :attempt]), do: ordered(order)
-    :ok
-  end
+  defp order(order),
+    do: if(in_work?(order, Session.all(), [:task, :attempt]), do: ordered(order))
 
   defp ordered(%{order: "stop"} = order), do: Session.stop(order.task, order.why || @stopped)
   defp ordered(%{order: "restart"} = order), do: Session.restart(order.task)

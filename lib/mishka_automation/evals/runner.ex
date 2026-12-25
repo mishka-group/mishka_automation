@@ -884,7 +884,7 @@ defmodule MishkaAutomation.Evals.Runner do
     }
   end
 
-  # Plain code reads it first: a model is asked only of an outcome no rule failed.
+  # Plain code reads it first: a model is asked only of an outcome that failed no rule that counts.
   defp graded(item, try, outcome, job) do
     free =
       for check <- item.checks,
@@ -892,7 +892,10 @@ defmodule MishkaAutomation.Evals.Runner do
           into: %{},
           do: {check, verdict(check, item, try, outcome, job)}
 
-    failed? = Enum.any?(free, fn {_check, verdict} -> verdict.status == :fail end)
+    must? = Enum.any?(item.checks, & &1.must)
+
+    failed? =
+      Enum.any?(free, fn {check, said} -> said.status == :fail and (check.must or not must?) end)
 
     Enum.map(item.checks, fn
       check when is_map_key(free, check) -> free[check]
@@ -915,7 +918,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   # A try with nothing to read: the subject says why, in a verdict of its own.
   defp unasked(item, try, sentence, ms, job) do
-    check = %{key: job.suite.subject, version: "none", must: false}
+    check = %{key: job.suite.subject, version: "none", must: true}
 
     %{
       item: item,
@@ -931,7 +934,8 @@ defmodule MishkaAutomation.Evals.Runner do
 
   @doc """
   How a try did, from its checks: it fails when one fails, has no result when one could not be
-  judged or none read it, and passes otherwise.
+  judged or none read it, and passes otherwise. One that may fail counts only where none must pass
+  (`MishkaAutomation.Evals.Verdict.counting/1`).
 
   The rules a judge reads are counted together: they fail when fewer of them than `mark`, a share, are
   met, but for one that must pass. What a judge without a record says (`counts: false`) neither passes
@@ -939,12 +943,17 @@ defmodule MishkaAutomation.Evals.Runner do
   checks its subject adds to every example, say.
 
       iex> alias MishkaAutomation.Evals.Runner
-      iex> Runner.status([%{status: :pass}, %{status: :no_result}, %{status: :fail}])
+      iex> said = fn statuses, must -> Enum.map(statuses, &%{status: &1, must: must}) end
+      iex> Runner.status(said.([:pass, :no_result, :fail], true))
       :fail
-      iex> Runner.status([%{status: :pass}, %{status: :skipped}])
+      iex> Runner.status(said.([:pass, :skipped], true))
       :pass
-      iex> Runner.status([%{status: :skipped}])
+      iex> Runner.status(said.([:skipped], true))
       :no_result
+      iex> Runner.status(said.([:pass], true) ++ said.([:fail, :no_result], false))
+      :pass
+      iex> Runner.status(said.([:pass, :fail], false))
+      :fail
       iex> judged = &%{status: &1, source: :judge, must: false}
       iex> Runner.status([judged.(:fail) | List.duplicate(judged.(:pass), 4)], 0.8)
       :pass
@@ -956,20 +965,21 @@ defmodule MishkaAutomation.Evals.Runner do
   """
   @spec status([map()], float(), [map()]) :: :pass | :fail | :no_result
   def status(own, mark \\ 1.0, always \\ []) do
-    {judged, others} = own |> Enum.filter(&counts?/1) |> Enum.split_with(&judged?/1)
+    counting = Verdict.counting(own ++ always)
+    {judged, others} = own |> Enum.filter(&(&1 in counting)) |> Enum.split_with(&judged?/1)
     said = judged(judged, mark) ++ Enum.map(others, & &1.status)
-    statuses = said ++ Enum.map(always, & &1.status)
+    statuses = said ++ for(verdict <- always, verdict in counting, do: verdict.status)
 
     cond do
       :fail in statuses -> :fail
       :no_result in statuses -> :no_result
-      :pass not in said and not Enum.all?(own, &counts?/1) -> :no_result
-      :pass in statuses -> :pass
+      not (Enum.all?(own, &Verdict.counts?/1) or Enum.any?(own, &told?/1)) -> :no_result
+      :pass in statuses or Enum.any?(own, &told?/1) -> :pass
       true -> :no_result
     end
   end
 
-  defp counts?(verdict), do: Map.get(verdict, :counts, true) != false
+  defp told?(verdict), do: Verdict.counts?(verdict) and verdict.status in [:pass, :fail]
 
   defp judged?(verdict),
     do: Map.get(verdict, :source) == :judge and Map.get(verdict, :must) != true

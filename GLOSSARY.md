@@ -1323,7 +1323,8 @@ _Avoid_: skipped, error, passed
 
 **Eval case**, in code **Example**:
 One example of a suite, its `input` and the checks its outcome must pass (`EvalCase`, `expect`);
-added by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
+added by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped. A rule
+"The case may pass without it" is told beside the ones that must pass (`must`) and never fails the case.
 _Avoid_: test, sample question
 
 **Held-back example**:

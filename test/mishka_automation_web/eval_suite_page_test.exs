@@ -114,6 +114,15 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert has_element?(runs, "[data-testid=eval-run][data-passed=true]")
     runs |> element("[data-testid=eval-run]") |> render_click()
     assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass1 / 1"
+
+    # With its only case removed its last run says nothing of today.
+    view |> element("[data-testid=eval-case]") |> render_click()
+    view |> element("[data-testid=eval-case-remove]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+
+    {view, _html} = open(ctx.site_admin_conn)
+    assert text(view, "[data-testid=eval-suite-pill]") == "No case"
+    assert has_element?(view, "[data-testid=eval-suite-banner-empty]")
   end
 
   test "a run that runs says which case it is at, and Stop the run ends it, asking first", ctx do
