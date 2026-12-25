@@ -816,6 +816,29 @@ defmodule MishkaAutomation.CrossSiteTest do
         hello
       )
 
+    # A workflow whose step names that machine, which the read of "Steps here" finds.
+    step = %{
+      "id" => "code",
+      "type" => "agent.session",
+      "name" => "Code",
+      "group" => "main",
+      "settings" => %{"task" => "Tidy up.", "machine" => machine.id}
+    }
+
+    holding =
+      create_workflow!(
+        %{
+          project_id: project.id,
+          draft: %{
+            "meta" => %{"name" => "Holding"},
+            "triggers" => [%{"type" => "manual"}],
+            "groups" => [%{"key" => "main", "name" => "Main"}],
+            "steps" => [step]
+          }
+        },
+        opts
+      )
+
     # A task with no repository, handed in with a file.
     aside =
       [project_id: project.id, repository: nil]
@@ -905,6 +928,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       server: server,
       mcp: mcp,
       machine: machine,
+      holding: holding,
       task: task,
       rule: rule,
       site_memory: site_memory,
@@ -951,6 +975,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       api_key: world.api_key,
       sign_in: world.sign_in,
       key_hash: world.machine.key_hash,
+      machine: world.machine.id,
       user_id: world.admin.id,
       server_ids: [world.server.id],
       memory_id: world.site_memory.id,
@@ -1112,6 +1137,12 @@ defmodule MishkaAutomation.CrossSiteTest do
                tenant_resources(),
                &Enum.flat_map(reads(&1), fn action -> missing(&1, action, ctx.a) end)
              )
+
+    # The machine of site A is one a workflow there names, so another site is kept from a real row.
+    assert {:ok, [%{id: held}]} =
+             read(Workflow, :holding_machine, %{machine: ctx.a.machine.id}, ctx.a.opts)
+
+    assert held == ctx.a.holding.id
 
     for tenant <- [ctx.b.site.id, nil],
         resource <- tenant_resources(),

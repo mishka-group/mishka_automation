@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
   alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Coding.Machines.{EditForm, UnpairForm, Work}
+  alias MishkaAutomation.Coding.Machines.{EditForm, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
   alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
@@ -63,12 +63,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> assign(page_title: gettext("Machine"), current_user: user, at: Helpers.uuid(id))
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
       |> assign(part: nil, unpairing: nil, form_round: 0, dirty?: false, call: nil, tab: nil)
-      |> assign(work: nil, log: "all", kind: "all")
+      |> assign(work: nil, log: "all", kind: "all", steps_shown: Steps.per(), moved: nil)
+      |> assign(steps: %{rows: [], here: 0, more?: false})
       |> Pairing.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
       |> Toast.attach()
       |> load()
+      |> with_steps()
       |> Parts.look_again()
       |> Live.tables(&topics/1, &load/1, halt: false)
 
@@ -100,6 +102,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       tabs: PageParts.all(@page, :tab, context)
     )
   end
+
+  # Read with the page, after its own presses and once a minute, not at each call of its agent.
+  defp with_steps(%{assigns: %{machine: nil}} = socket), do: socket
+
+  defp with_steps(
+         %{assigns: %{machine: machine, current_user: user, steps_shown: shown}} = socket
+       ),
+       do: assign(socket, :steps, Steps.read(machine, user, shown))
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -252,6 +262,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     end
   end
 
+  defp press("machine_steps_more", _params, _machine, socket),
+    do: socket |> update(:steps_shown, &(&1 + Steps.per())) |> with_steps()
+
+  defp press("machine_step_model", %{"step" => id}, _machine, socket) do
+    with_step(socket, id, fn row ->
+      confirm = [
+        title: gettext("Run \"{$step}\" on the API model?", step: row.step),
+        body:
+          gettext(
+            "From the next run, this step of \"{$workflow}\" uses the model of the site and its cost goes to the budget of the workflow. It makes a new draft version of the workflow.",
+            workflow: row.workflow
+          ),
+        confirm_label: gettext("Use the API model")
+      ]
+
+      Ask.ask(socket, confirm, row, "machine_step_moved", %{"step" => id})
+    end)
+  end
+
+  defp press("machine_step_moved", %{"step" => id}, machine, socket),
+    do: with_step(socket, id, &moved(socket, machine, &1, :model))
+
+  defp press("machine_step_here", %{"step" => id}, machine, socket),
+    do: with_step(socket, id, &moved(socket, machine, &1, :here))
+
+  defp press("machine_step_undo", _params, machine, %{assigns: %{moved: {way, id}}} = socket) do
+    back = if way == :model, do: :here, else: :model
+    with_step(socket, id, &moved(socket, machine, &1, back, []))
+  end
+
   defp press("machine_discard", _params, _machine, %{assigns: %{dirty?: true}} = socket) do
     socket
     |> assign(:dirty?, false)
@@ -263,6 +303,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     do: Toast.push(socket, :info, gettext("There is nothing to discard."))
 
   defp press(event, params, _machine, socket), do: Pairing.press(event, params, socket) || socket
+
+  defp with_step(socket, id, fun) do
+    case Enum.find(socket.assigns.steps.rows, &(&1.id == id)) do
+      nil -> socket
+      row -> fun.(row)
+    end
+  end
+
+  # The workflow's own policies decide who may change its step.
+  defp moved(socket, machine, row, way, opts \\ [undo: "machine_step_undo"]) do
+    done =
+      case way do
+        :model -> Steps.use_model(machine, row, socket.assigns.current_user)
+        :here -> Steps.run_here(machine, row, socket.assigns.current_user)
+      end
+
+    new_socket = socket |> assign(:moved, {way, row.id}) |> with_steps()
+
+    case done do
+      {:live, _number} ->
+        Toast.push(new_socket, :ok, moved_text(way, row, machine), opts)
+
+      {:draft, why} ->
+        Toast.push(
+          new_socket,
+          :warn,
+          gettext("\"{$workflow}\" is changed in its draft, not in what runs. {$why}",
+            workflow: row.workflow,
+            why: why
+          ),
+          opts
+        )
+
+      {:error, why} ->
+        Toast.push(new_socket, :error, why)
+    end
+  end
+
+  defp moved_text(:model, row, _machine),
+    do: gettext("\"{$step}\" uses the API model from the next run.", step: row.step)
+
+  defp moved_text(:here, row, machine),
+    do: gettext(~s("{$step}" runs on "{$name}" again.), step: row.step, name: machine.name)
 
   # The resource's policies decide; the page only hides what the person may not press.
   defp did(socket, machine, action, params, text, opts \\ []) do
@@ -288,7 +371,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
 
   def handle_info(:coding_look_again, socket),
-    do: {:noreply, socket |> load() |> Parts.look_again()}
+    do: {:noreply, socket |> load() |> with_steps() |> Parts.look_again()}
 
   def handle_info({:toast_undo, event}, %{assigns: %{machine: %{} = machine}} = socket),
     do: {:noreply, press(event, %{}, machine, socket)}
@@ -374,13 +457,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         :tab_links,
         assigns.tabs
         |> RecordPage.tab_links(assigns.machine, path, tab)
-        |> Enum.map(&counted(&1, assigns.work))
+        |> Enum.map(&counted(&1, assigns))
       )
       |> assign(
         :part_context,
         Map.merge(
           assigns.context,
-          Map.take(assigns, [:may_write?, :form_round, :dirty?, :log, :kind, :work])
+          Map.take(assigns, [:may_write?, :form_round, :dirty?, :log, :kind, :work, :steps])
         )
       )
 
@@ -420,7 +503,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         </:actions>
 
         <.banner machine={@machine} may_write?={@may_write?} may_unpair?={@may_unpair?} />
-        <.stats machine={@machine} work={@work} />
+        <.stats machine={@machine} work={@work} steps={@steps} />
         <RecordPage.tabs
           tabs={@tab_links}
           tab={@tab && @tab.key}
@@ -447,6 +530,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         other={@unpairing}
         round={@form_round}
         machine={@machine}
+        steps={@steps}
         user={@current_user}
       />
       <Pairing.drawer new_code={@new_code} here={@machine.id} />
@@ -463,9 +547,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     """
   end
 
-  # The number of its tasks is read with the page, so the tab asks for nothing more.
-  defp counted(%{key: "tasks"} = link, %{all: count}), do: %{link | count: count}
-  defp counted(link, _work), do: link
+  # The numbers of its tasks and steps are read with the page, so the tabs ask for nothing more.
+  defp counted(%{key: "tasks"} = link, %{work: %{all: count}}), do: %{link | count: count}
+  defp counted(%{key: "steps"} = link, %{steps: %{here: count}}), do: %{link | count: count}
+  defp counted(link, _read), do: link
 
   attr(:machine, :map, required: true)
   attr(:may_write?, :boolean, required: true)
@@ -714,6 +799,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   attr(:machine, :map, required: true)
   attr(:work, :map, required: true)
+  attr(:steps, :map, required: true)
 
   defp stats(assigns) do
     ~H"""
@@ -728,8 +814,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       <Components.stat_tile
         :if={@machine.kind != :server}
         label={gettext("Steps set to run here")}
-        value="–"
-        note={gettext("comes with the steps an own agent does")}
+        value={steps_count(@steps)}
+        note={steps_note(@steps)}
         testid="machine-stat-steps"
       />
       <Components.stat_tile
@@ -762,6 +848,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     """
   end
 
+  defp steps_count(%{here: here, more?: true}), do: gettext("{$count :number}+", count: here)
+  defp steps_count(%{here: here}), do: here
+
+  defp steps_note(%{here: 0}), do: gettext("no workflow names it")
+
+  defp steps_note(%{rows: rows}) do
+    count =
+      rows |> Enum.reject(&(&1.state == :moved)) |> Enum.uniq_by(& &1.workflow_id) |> length()
+
+    ngettext("in {$count} workflow", "in {$count} workflows", count, count: count)
+  end
+
   defp seen_note(%{state: :waiting} = machine), do: MachineWords.code_ends(machine)
   defp seen_note(%{state: :not_paired}), do: gettext("waiting for its first call")
 
@@ -777,6 +875,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   attr(:other, :map, required: true)
   attr(:round, :integer, required: true)
   attr(:machine, :map, required: true)
+  attr(:steps, :map, required: true)
   attr(:user, :map, required: true)
 
   defp unpair_window(assigns) do
@@ -787,7 +886,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       id="machine-unpair-window"
       icon="plug"
       title={gettext("Unpair \"{$name}\"?", name: @machine.name)}
-      sub={gettext("It leaves the list. To use the machine again, pair it with a new code.")}
+      sub={unpair_sub(@steps)}
       request_close={Windows.ask_close("machine-unpair-window")}
       class="sm:w-[min(560px,calc(100vw-48px))]"
     >
@@ -829,6 +928,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </UIAdapter.window>
     """
   end
+
+  defp unpair_sub(%{here: 0}),
+    do: gettext("It leaves the list. To use the machine again, pair it with a new code.")
+
+  # A step waits for this machine alone: another one paired later, by any name, is another machine.
+  defp unpair_sub(%{here: here}),
+    do:
+      ngettext(
+        "It leaves the list. {$count} step is set to run here: it uses the API model from now on, or stops where you did not allow that.",
+        "It leaves the list. {$count} steps are set to run here: they use the API model from now on, or stop where you did not allow that.",
+        here,
+        count: here
+      )
 
   attr(:part, :string, required: true)
   attr(:round, :integer, required: true)

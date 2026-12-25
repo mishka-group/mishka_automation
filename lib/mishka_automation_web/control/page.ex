@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Evals.{Findings, Overview}
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{Receipt, RunEvent, Scope, StepRun, Wait, Workflow}
+  alias MishkaAutomation.{Receipt, RunEvent, Scope, StepCheck, StepRun, Wait, Workflow}
   alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
@@ -966,9 +966,10 @@ defmodule MishkaAutomationWeb.Control.Page do
   ## One run as a trace
 
   @doc """
-  One run as a trace for `user`: `{:ok, %{run:, lane:, waits:, calls:, spent:}}`, the run as One
+  One run as a trace for `user`: `{:ok, %{run:, lane:, waits:, calls:, lines:, checks:, spent:}}`, the run as One
   run's page reads it, its lane (`MishkaAutomationWeb.Run.Page.lane/1`), every wait it opened (a
-  card or a timer, open or ended), the calls of its connections the reader may see, and what it
+  card or a timer, open or ended), the calls of its connections the reader may see, the lines its log has
+  of a model, a tool or a coding agent, what its steps' checks said (the first 200 of each), and what it
   spent (`MishkaAutomation.Spend.Page.run/3`, nil for a reader who may not read usage); or
   `{:error, :not_found}`.
   """
@@ -992,6 +993,28 @@ defmodule MishkaAutomationWeb.Control.Page do
         |> Ash.read(opts)
         |> ok_list()
 
+      lines =
+        RunEvent
+        |> Ash.Query.filter(
+          run_id == ^run.id and
+            (string_starts_with(kind, "model_") or string_starts_with(kind, "tool_") or
+               string_starts_with(kind, "agent_"))
+        )
+        |> Ash.Query.select([:seq, :kind, :meta, :at])
+        |> Ash.Query.load(:step_id)
+        |> Ash.Query.sort(seq: :asc)
+        |> Ash.Query.limit(200)
+        |> Ash.read(opts)
+        |> ok_list()
+
+      checks =
+        StepCheck
+        |> Ash.Query.filter(run_id == ^run.id)
+        |> Ash.Query.sort(inserted_at: :asc, place: :asc)
+        |> Ash.Query.limit(200)
+        |> Ash.read(opts)
+        |> ok_list()
+
       run = with_workflow_numbers(run, opts)
 
       spent =
@@ -1000,7 +1023,16 @@ defmodule MishkaAutomationWeb.Control.Page do
           false -> nil
         end
 
-      {:ok, %{run: run, lane: RunPage.lane(run), waits: waits, calls: calls, spent: spent}}
+      {:ok,
+       %{
+         run: run,
+         lane: RunPage.lane(run),
+         waits: waits,
+         calls: calls,
+         lines: lines,
+         checks: checks,
+         spent: spent
+       }}
     end
   end
 

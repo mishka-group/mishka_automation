@@ -26,6 +26,8 @@ defmodule MishkaAutomation.Engine.Lines do
   | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
   | `step_late` | a step ended after its run was stopped, or its group ended without it | "{step}: ended after the run had stopped it. Nothing followed." |
   | `card_answered` | a step goes on after a card that is not a person's step's own (the level's gate, an agent's tools) | "{step}: {who} approved the card", "{step}: {who} rejected the card: {their words}", "{step}: nobody answered the card in time" |
+  | `tool_called`, `tool_slow`, `tool_refused`, `tool_failed` | a tool a step called has answered (`tool_called/3`), at once | "{tool} answered in {ms} ms through {server}", "{tool} failed: {why}" |
+  | `agent_session`, `agent_failed`, `agent_stopped` | the coding agent a step waits for is done (`MishkaAutomation.Run.SiteLines`) | "{agent} finished its session: 14 turns, $0.58" |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}", with what the person said: "Sent back to {step}: {note}" |
@@ -53,6 +55,7 @@ defmodule MishkaAutomation.Engine.Lines do
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{People, PipeKind, StepType}
+  alias MishkaAutomation.Run.SiteLines
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1]
 
@@ -175,6 +178,82 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp level(level) when level in @levels, do: level
   defp level(_level), do: "info"
+
+  @typedoc "How a step's tool call ended: how, after how many `ms`, `why` it did not go well, and the `key` that keeps its line once."
+  @type tool_call :: %{
+          required(:outcome) => :ok | :refused | :failed,
+          required(:ms) => non_neg_integer(),
+          required(:key) => String.t(),
+          optional(:why) => String.t() | nil
+        }
+
+  @doc """
+  The line of a call of `tool` (a `MishkaAutomation.Tools` entry or a tool of the hub) that a step has just
+  made, from its `context`: written as the call ends, so a running step's log grows with it. Its kind says
+  how it went: `tool_called`, `tool_slow` (`MishkaAutomation.Run.SiteLines.slow_ms/0` or longer),
+  `tool_refused` or `tool_failed`. What the tool was given and what it answered are never in it. One
+  insert; nothing for a call of no step run, as an item of a for each's chunk makes.
+  """
+  @spec tool_called(map(), map(), tool_call()) :: :ok
+  def tool_called(%{run_id: run_id, step_run_id: id} = context, tool, call)
+      when is_binary(run_id) and is_binary(id) do
+    run = %{id: run_id, site_id: context.site_id, trial_of_id: context[:trial]}
+    server = tool.source || gettext("this site")
+    kind = tool_kind(call)
+
+    meta = %{
+      "tool" => tool.name,
+      "server" => server,
+      "server_id" => tool.server_id,
+      "ms" => call.ms
+    }
+
+    write(
+      run,
+      kind,
+      tool_said(kind, tool.name, server, call),
+      %{id: id},
+      meta,
+      "tool:" <> call.key
+    )
+  end
+
+  def tool_called(_no_step_run, _tool, _call), do: :ok
+
+  defp tool_kind(%{outcome: :failed}), do: "tool_failed"
+  defp tool_kind(%{outcome: :refused}), do: "tool_refused"
+
+  defp tool_kind(%{ms: ms}),
+    do: if(ms >= SiteLines.slow_ms(), do: "tool_slow", else: "tool_called")
+
+  defp tool_said("tool_called", name, server, %{ms: ms}),
+    do:
+      plain("default", gettext_noop("{$tool} answered in {$ms} ms through {$server}"),
+        tool: name,
+        ms: to_string(ms),
+        server: server
+      )
+
+  defp tool_said("tool_slow", name, server, %{ms: ms}),
+    do:
+      plain("default", gettext_noop("{$tool} was slow: {$seconds} s through {$server}"),
+        tool: name,
+        seconds: SiteLines.seconds(ms),
+        server: server
+      )
+
+  defp tool_said("tool_refused", name, _server, call),
+    do:
+      plain("default", gettext_noop("{$tool} was refused: {$why}"),
+        tool: name,
+        why: said_why(call)
+      )
+
+  defp tool_said("tool_failed", name, _server, call),
+    do: plain("default", gettext_noop("{$tool} failed: {$why}"), tool: name, why: said_why(call))
+
+  defp said_why(%{why: why}) when is_binary(why) and why != "", do: received_text(why)
+  defp said_why(_call), do: gettext("it did not say why")
 
   @typedoc """
   How a person's step woke: `{:answered, outcome}` after a person's answer, `{:expired, then}`
@@ -365,7 +444,7 @@ defmodule MishkaAutomation.Engine.Lines do
         step: step_name(step)
       )
 
-    meta = Map.put(at(step_run), "until", wait.until)
+    meta = Map.merge(at(step_run), %{"until" => wait.until, "wait_id" => wait.id})
     write(run, "wait_opened", message, step_run, meta, "wait_opened:#{wait.id}")
   end
 
@@ -440,7 +519,11 @@ defmodule MishkaAutomation.Engine.Lines do
     meta =
       step_run
       |> at()
-      |> Map.merge(%{"wait_id" => wait.id, "answered_by" => wait.answered_by_id})
+      |> Map.merge(%{
+        "wait_id" => wait.id,
+        "answered_by" => wait.answered_by_id,
+        "person" => who
+      })
       |> Map.merge(unnamed(who, People.a_master()))
 
     write(run, "card_answered", message, step_run, meta, "card_answered:#{wait.id}")
@@ -625,6 +708,7 @@ defmodule MishkaAutomation.Engine.Lines do
       "wait_id" => wait.id,
       "step_id" => wait.step_id,
       "to_id" => person.id,
+      "person" => who,
       "rule" => rule,
       "until" => wait.until
     }
@@ -801,14 +885,14 @@ defmodule MishkaAutomation.Engine.Lines do
 
       {:error, error} ->
         kinds = Enum.map_join(lines, ", ", &elem(&1, 0))
-
-        Logger.warning(
-          "Automation could not write the #{kinds} lines of run #{run.id}: #{inspect(error)}"
-        )
-
-        :ok
+        not_written("#{kinds} lines of run #{run.id}", error)
     end
   end
+
+  @doc "Says in the server's log that `lines` could not be written: the journal tells, it never decides."
+  @spec not_written(String.t(), term()) :: :ok
+  def not_written(lines, error),
+    do: Logger.warning("Automation could not write the #{lines}: #{inspect(error)}")
 
   defp at(%{attempt: attempt, visit: visit}), do: %{"attempt" => attempt, "visit" => visit}
 

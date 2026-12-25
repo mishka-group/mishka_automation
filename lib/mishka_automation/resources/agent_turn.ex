@@ -128,6 +128,8 @@ defmodule MishkaAutomation.AgentTurn do
         :cache_write,
         :cost,
         :cost_from,
+        :provider,
+        :model_ms,
         :ran_ms
       ]
 
@@ -150,6 +152,8 @@ defmodule MishkaAutomation.AgentTurn do
         :cache_write,
         :cost,
         :cost_from,
+        :provider,
+        :model_ms,
         :ran_ms,
         :updated_at
       ]
@@ -300,6 +304,18 @@ defmodule MishkaAutomation.AgentTurn do
       constraints one_of: MishkaAutomation.Usage.cost_from()
 
       description "Where the cost came from, as its usage row says (`none`: no price is known for its model)."
+    end
+
+    attribute :provider, :string do
+      public? true
+      constraints max_length: 200
+      description "The slug of the provider whose model answered."
+    end
+
+    attribute :model_ms, :integer do
+      public? true
+      constraints min: 0
+      description "How long the model took to answer."
     end
 
     attribute :ran_ms, :integer,

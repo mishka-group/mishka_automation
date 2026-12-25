@@ -52,7 +52,9 @@ defmodule MishkaAutomation.Spend.Alert do
   @spec tell(:held | :near, map()) :: :ok
   def tell(moment, %{budget: budget, spent: spent, site_id: site_id}) do
     {type, title, severity} = Map.fetch!(@notices, moment)
-    budget = Ash.load!(budget, [:name, :workflow], tenant: site_id, authorize?: false)
+
+    budget =
+      Ash.load!(budget, [:name, :workflow], tenant: site_id, authorize?: false, lazy?: true)
 
     MishkaCmsCore.Notify.deliver(
       %{

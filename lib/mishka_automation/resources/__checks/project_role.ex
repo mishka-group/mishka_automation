@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   checked against the new row inside the action's transaction. Reading the table costs no query
   (the core's settings are in memory).
 
+  A line of the log with no run (`MishkaAutomation.RunEvent`) is read by the members of the project it is
+  about, itself or through its workflow.
+
   The workflow a bot runs as (`bot_id`) is no project's to share: no role reaches it, its runs or their
   records (`MishkaAutomation.Resources.Fragments.WorkflowBot`).
 
@@ -91,7 +94,19 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   @impl true
   def describe(opts), do: "actor's role in the project may do what #{opts[:role]} does"
 
+  # A line of the log may belong to no run: then to the workflow or the project it is about.
   @impl true
+  def filter(actor, %{resource: MishkaAutomation.RunEvent}, opts) do
+    roles = at_least(opts[:role], site(actor))
+    of_run = member([:run, :workflow], roles)
+
+    expr(
+      ^of_run or
+        exists(about_workflow, is_nil(bot_id) and exists(project.members, ^held(roles))) or
+        exists(about_project.members, ^held(roles))
+    )
+  end
+
   def filter(actor, %{resource: resource}, opts),
     do: member(opts[:through] || resource, at_least(opts[:role], site(actor)))
 

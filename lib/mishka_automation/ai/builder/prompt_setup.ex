@@ -47,6 +47,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     WorkField
   }
 
+  alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
   alias MishkaAutomationWeb.FormState
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Form.Web.Events.{Helpers, RelationHandler}
@@ -79,6 +80,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
             :question,
             :sources,
             :work,
+            :machine,
             :agent,
             :if_off,
             :hours,
@@ -159,14 +161,41 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           end
         end
 
-        field :agent, :select do
+        field :machine, :relation do
+          resource MishkaAutomation.CodingMachine
           readonly &AskSetup.looking?/1
-          visible &PromptSetup.by_agent?/1
-          options &SessionSetup.agents/1
+          visible &PromptSetup.mine?/1
+          display_field &Choices.machine_and_agent/2
+          search_field :name
+          mode :search
+          load_action :pick
+          load &Choices.step_machines/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Machine and agent") end
-            placeholder fn -> dgettext("mishka_gervaz", "Any machine and agent") end
+            placeholder fn -> dgettext("mishka_gervaz", "Any machine of its project") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No machine that takes work of this project matches")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Only a machine whose page lets this workflow's project send it work is offered. No other one takes the step then."
+              )
+            end
+          end
+        end
+
+        field :agent, :select do
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.any_machine?/1
+          options &SessionSetup.agents/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Agent") end
+            placeholder fn -> dgettext("mishka_gervaz", "Any agent") end
           end
         end
 
@@ -199,7 +228,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
         field :reach, ReachField do
           readonly &AskSetup.looking?/1
-          visible &PromptSetup.mine?/1
+          visible &(PromptSetup.mine?(&1) and PromptSetup.any_machine?(&1))
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How the step reaches your agent") end
@@ -617,6 +646,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     attribute :sources, :string, public?: true
     attribute :reach, :string, public?: true, default: "pull"
     attribute :work, :string, public?: true, default: "api"
+    attribute :machine, :string, public?: true
     attribute :agent, :string, public?: true
     attribute :if_off, :string, public?: true, default: "api"
     attribute :hours, :integer, public?: true, constraints: [min: 1, max: 72]
@@ -657,6 +687,11 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   @spec by_agent?(map()) :: boolean()
   def by_agent?(state),
     do: holds?(state, :work) and FormState.value(state, :work, "api") in ["mine", "server"]
+
+  @doc "Whether a coding agent does the step on any machine that may take it, as the form stands."
+  @spec any_machine?(map()) :: boolean()
+  def any_machine?(state),
+    do: by_agent?(state) and not (mine?(state) and Choices.machine?(state))
 
   @doc "Whether a person's own agent does the step, as the form stands."
   @spec mine?(map()) :: boolean()
@@ -799,6 +834,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     |> Map.put_new(:unsure, true)
     |> Map.put_new(:judge_sees_models, false)
     |> Map.merge(%{
+      machine: settings["machine"],
       work: settings["work"] || "api",
       if_off: settings["if_off"] || "api",
       model: Offers.named(settings),
@@ -864,7 +900,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   end
 
   @impl SetupForm
-  def picks, do: [:candidates, :answered_by]
+  def picks, do: [:candidates, :answered_by, :machine]
 
   @impl SetupForm
   def value_keys, do: ["prompt", "question"]
@@ -882,6 +918,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   end
 
   defp setting({key, value}, _defaults) when key in @texts, do: [{key, text(value)}]
+
+  defp setting({"machine", picked}, _defaults), do: [{"machine", Choices.picked(picked)}]
 
   defp setting({key, value}, _defaults) when key in @switches,
     do: [{key, value in [true, "true", "on"]}]

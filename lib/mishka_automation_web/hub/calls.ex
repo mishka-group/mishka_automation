@@ -45,8 +45,10 @@ defmodule MishkaAutomationWeb.Hub.Calls do
 
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Cells
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -334,7 +336,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
       {gettext("How it ended"), Cells.outcome_text(call)},
       reason_row(call),
       took_row(call),
-      {gettext("At"), at(call.inserted_at)},
+      {gettext("At"), at(call.inserted_at, call.site_id)},
       ran_row(call),
       {gettext("Call id"), call.id, "hub-call-id"}
     ]
@@ -363,10 +365,21 @@ defmodule MishkaAutomationWeb.Hub.Calls do
 
   defp took_row(_call), do: nil
 
-  defp ran_row(%{ran_at: %DateTime{} = ran_at}), do: {gettext("Ran at"), at(ran_at)}
+  defp ran_row(%{ran_at: %DateTime{} = ran_at} = call),
+    do: {gettext("Ran at"), at(ran_at, call.site_id)}
+
   defp ran_row(_call), do: nil
 
-  defp at(time), do: Calendar.strftime(time, "%-d %b %Y, %H:%M:%S UTC")
+  # In the time zone of the call's own site, named.
+  defp at(time, site_id) do
+    zone = RunList.zone(site_id)
+    local = Words.local(time, zone)
+
+    gettext("{$time} ({$zone})",
+      time: Calendar.strftime(local, "%-d %b %Y, %H:%M:%S"),
+      zone: zone
+    )
+  end
 
   defp key?(%{client: %HubClient{}}), do: true
   defp key?(_call), do: false

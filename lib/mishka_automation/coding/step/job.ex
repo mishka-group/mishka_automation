@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   alias MishkaAutomation.{Coding, CodingMachine, CodingTask, Connection, Run, Spend, Workflow}
   alias MishkaAutomation.Coding.{Checks, Clean, Repositories, Tasks}
   alias MishkaAutomation.Coding.Checks.Found
-  alias MishkaAutomation.Coding.Machines.Open
+  alias MishkaAutomation.Coding.Machines.{Named, Open}
   alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomationWeb.Coding.MachineWords
@@ -54,11 +54,15 @@ defmodule MishkaAutomation.Coding.Step.Job do
   later round, else a new one with `work` (`title`, `body`, `input`, `output_shape`, `agent`,
   `rounds`, and with a `repository` its `connection` by name and its `checks`).
 
+  `{:gone, sentence}` when `work` names a machine that takes no work of this step any more
+  (`MishkaAutomation.Coding.Machines.Named`); no task is made then.
+
     * `trusted`: whether any machine may have the task of a run somebody outside started;
     * `outside`: whether its words come from outside whoever started the run;
     * `part`: which of its tasks it is, for a step that makes a second one in the same round.
   """
-  @spec open(map(), map(), keyword()) :: {:ok, CodingTask.t()} | {:error, map()}
+  @spec open(map(), map(), keyword()) ::
+          {:ok, CodingTask.t()} | {:gone, String.t()} | {:error, map()}
   def open(work, %{site_id: site_id, visit: visit} = context, opts \\ []) do
     key = Enum.join([context.scope, context.step_id | List.wrap(opts[:part])], ":")
 
@@ -80,10 +84,12 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   defp make(key, work, context, opts) do
     with %{project_id: project_id, name: name} when is_binary(project_id) <- workflow(context),
+         outside = opts[:trusted] != true and (opts[:outside] == true or from_outside?(context)),
+         work = Map.merge(work, %{project_id: project_id, outside: outside}),
+         :ok <- Named.takes(work, context.site_id),
          {:ok, work} <- placed(work, context) do
       work
       |> Map.merge(%{
-        project_id: project_id,
         source: name,
         run_id: context.run_id,
         step_id: context.step_id,
@@ -91,14 +97,13 @@ defmodule MishkaAutomation.Coding.Step.Job do
         groups: GroupCap.keys(context[:group_budgets]),
         visit: context.visit,
         made_by_id: context[:actor] && context.actor.id,
-        level: context[:level] || 1,
-        outside: opts[:trusted] != true and (opts[:outside] == true or from_outside?(context))
+        level: context[:level] || 1
       })
       |> then(&Changeset.for_create(CodingTask, :for_step, &1, opts(context)))
       |> Ash.create()
       |> said()
     else
-      {:error, _why} = refused ->
+      {stopped, _why} = refused when stopped in [:error, :gone] ->
         refused
 
       _none ->
@@ -172,6 +177,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
         :checks,
         :check_options,
         :machine_id,
+        :only_machine_id,
         :budget
       ])
       |> Map.merge(%{visit: context.visit, hint: hint(context[:sent_back])})
@@ -266,7 +272,8 @@ defmodule MishkaAutomation.Coding.Step.Job do
   @doc """
   How the task stands for its step: over, with the step's outcome, or the wait outside the run the step
   asks for. It waits for a machine for `hours`, or as long as the machines that may take it say
-  (`MishkaAutomation.Coding.Machines.Open.ends/3`). While an agent works on it the step waits on, for
+  (`MishkaAutomation.Coding.Machines.Open.ends/3`), and for the one its step named only while that one may take
+  it (`MishkaAutomation.Coding.Machines.Named.gone/1`). While an agent works on it the step waits on, for
   three days at most.
   """
   @spec stand(CodingTask.t(), pos_integer() | nil) ::
@@ -286,9 +293,17 @@ defmodule MishkaAutomation.Coding.Step.Job do
         false -> Open.ends(task, hours, now)
       end
 
-    case DateTime.before?(now, ends) do
-      true -> {:waits, wait(task, ends)}
-      false -> late(task, hours)
+    cond do
+      why = Named.gone(task) -> late(task, hours, why)
+      DateTime.before?(now, ends) -> {:waits, wait(task, ends)}
+      true -> late(task, hours, not_in_time(task))
+    end
+  end
+
+  defp not_in_time(task) do
+    case works?(task) do
+      true -> gettext("Its agent did not end it in time.")
+      false -> task |> Open.paused() |> not_taken()
     end
   end
 
@@ -298,13 +313,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
     do: %{key: task.id, for: plain("default", gettext_noop("a coding agent"), []), until: until}
 
   # An agent may take the task, or end it, in the moment its time ends.
-  defp late(task, hours) do
-    why =
-      case works?(task) do
-        true -> gettext("Its agent did not end it in time.")
-        false -> task |> Open.paused() |> not_taken()
-      end
-
+  defp late(task, hours, why) do
     case Tasks.act(task, :drop, %{why: why}) do
       {:ok, late} -> {:over, %{late | machine: task.machine}, "late"}
       {:error, _changed} -> task.site_id |> made(task.step_key) |> stand(hours)
@@ -339,7 +348,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
         :vouched_machine_id,
         :given_back_by
       ])
-      |> Ash.Query.load(machine: [:name])
+      |> Ash.Query.load(machine: MachineWords.waits_loads())
       |> Ash.read!(tenant: site_id, authorize?: false)
 
     closed = tasks |> Enum.filter(&(&1.state == :ready)) |> Open.closed()
@@ -360,8 +369,10 @@ defmodule MishkaAutomation.Coding.Step.Job do
 
   defp who(%{state: :ready, machine: nil}), do: gettext("Any machine may take it.")
 
-  defp who(%{state: :ready, machine: %{name: name}}),
-    do: gettext("It waits for the machine {$name}.", name: to_string(name))
+  defp who(%{state: :ready, machine: %{name: name} = machine}),
+    do:
+      MachineWords.waits(machine) ||
+        gettext("It waits for the machine {$name}.", name: to_string(name))
 
   defp who(%{machine: %{name: name}}),
     do: gettext("The machine {$name} has it.", name: to_string(name))

@@ -17,10 +17,10 @@ defmodule MishkaAutomation.Run.LogFile do
   | `source` | `run`, `step`, `decision`, `system`, ... |
   | `kind` | what the line is (`run_started`, `step_failed`, ...) |
   | `workflow` | its workflow's name |
-  | `run` | its run's number in its site |
+  | `run` | its run's number in its site, empty for a line of no run |
   | `step` | its step's id, empty for a run's line |
   | `message` | the sentence the log shows, only when the export keeps the text |
-  | `by` | `engine` or `person` |
+  | `by` | `engine`, `person`, `agent` or `system` (`MishkaAutomation.Run.Log.by_of/1`) |
   | `took` | how long the step took, in milliseconds, when it says |
   | `trace` | the run's trace id as the page shows it (`tr-` and the end of its id) |
 
@@ -284,8 +284,8 @@ defmodule MishkaAutomation.Run.LogFile do
       "observedTimeUnixNano" => time,
       "severityNumber" => number,
       "severityText" => word,
-      "traceId" => trace,
-      "spanId" => span,
+      "traceId" => trace || "",
+      "spanId" => span || "",
       "attributes" => Enum.reject(attributes, &is_nil/1)
     }
   end
@@ -310,10 +310,10 @@ defmodule MishkaAutomation.Run.LogFile do
   defp span_id(%{step_run_id: step_run_id}) when is_binary(step_run_id),
     do: step_run_id |> hex() |> String.slice(-16, 16)
 
+  defp span_id(%{run_id: nil}), do: nil
   defp span_id(event), do: event.run_id |> hex() |> String.slice(-16, 16)
 
-  defp by(%{by_person: true}), do: "person"
-  defp by(_event), do: "engine"
+  defp by(event), do: event |> Log.by_of() |> to_string()
 
   defp took(%{"ms" => ms}) when is_integer(ms) and ms >= 0, do: ms
   defp took(_meta), do: nil

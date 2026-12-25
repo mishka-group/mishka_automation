@@ -527,6 +527,44 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
                "Rack is not ready. It has no key for claude-haiku-5-5."
     end
 
+    test "one machine is picked by name, of those its project may send work to, for both", ctx do
+      desk = ready_machine!(ctx, name: "Desk")
+      elsewhere = create_project!(%{name: "Elsewhere"}, ctx.opts)
+      ready_machine!(ctx, name: "Theirs", project_ids: [elsewhere.id])
+
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = open(conn, workflow)
+        type(view, %{"work" => "mine"})
+        picker = "[id^='search-select-step-setup-ask'][id$='-machine']"
+
+        view |> element(picker) |> render_hook("relation_focus", %{"filter" => "machine"})
+        render_async(view)
+        list = view |> element("#{picker} [data-role=gervaz-relation-list]") |> render()
+        assert unmarked(list) =~ "Desk · Claude Code"
+        refute list =~ "Theirs"
+
+        view
+        |> element(picker)
+        |> render_hook("relation_select", %{
+          "field" => "machine",
+          "id" => desk.id,
+          "label" => "Desk"
+        })
+
+        assert %{"work" => "mine", "machine" => id} = settings(view, workflow)
+        assert id == desk.id
+        # The named machine is the choice of the agent and of the way there too.
+        refute has_element?(view, "[data-testid=ai-reach]")
+
+        # Another change leaves it, also where the form opens again.
+        type(view, %{"hours" => "3"})
+        assert %{"machine" => ^id, "hours" => 3} = settings(view, workflow)
+        type(open(conn, workflow), %{"hours" => "4"})
+        assert %{"machine" => ^id} = settings(view, workflow)
+      end)
+    end
+
     test "a step that is asked turn by turn says which step an own agent has", ctx do
       view = open(ctx.conns.admin, workflow!(ctx, "ai.agent"))
       assert has_element?(view, "[data-testid=ai-work-mine] input[disabled]")

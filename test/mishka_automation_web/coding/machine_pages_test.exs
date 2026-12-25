@@ -399,13 +399,13 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert has_element?(view, "[data-testid=machine-pill]", "Waiting")
   end
 
-  test "its Activity is the hub's own log of its agent, and its steps say they are not built",
+  test "its Activity is the hub's own log of its agent, and its steps tab lists none yet",
        ctx do
     machine = paired!(ctx)
 
     for {tab, testid} <- [
           {"tasks", "machine-tasks"},
-          {"steps", "machine-later-steps"},
+          {"steps", "machine-steps"},
           {"activity", "machine-activity"}
         ],
         do:
