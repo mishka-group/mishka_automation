@@ -37,6 +37,8 @@
 - An example can be marked as wrong, with the reason, also one a plugin ships: it stays in the list, and the runs and
   the numbers leave it out until somebody says it is right or its plugin changes it. Not in "Safety", and never by an
   agent. A publish, or a version of a skill, that such an example stopped can be tried again.
+- The Models tab of a suite says why a model waits for "Safety": never tried, which example it failed, a run that could
+  not say, or a "Safety" that changed since the model passed it. It opens that run.
 - A search of the hub's tools puts one written for agents before an equally good one made from an Ash action, so
   "search the notes" finds the search of the notes first.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by

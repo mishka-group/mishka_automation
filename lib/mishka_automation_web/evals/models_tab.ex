@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   ## Test ids
 
   `eval-models`, `eval-models-search`, `eval-model` (`data-model`, `data-standing`), `eval-model-share`,
-  `eval-model-try`, `eval-model-use`, `eval-model-note`, `eval-models-more`, `eval-models-foot`,
+  `eval-model-try`, `eval-model-use`, `eval-model-held` (`data-said`), `eval-model-held-run`, `eval-model-note`, `eval-models-more`, `eval-models-foot`,
   `eval-models-none`, `eval-models-fallback`.
   """
 
@@ -196,8 +196,8 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
               phx-click="eval_try_model"
               phx-value-id={row.id}
               phx-disable-with={gettext("Starting…")}
-              disabled={is_binary(row.held || cannot_try(@record))}
-              title={row.held || cannot_try(@record)}
+              disabled={is_binary(row.held[:why] || cannot_try(@record))}
+              title={row.held[:why] || cannot_try(@record)}
               data-testid="eval-model-try"
             >
               {if(@trying == row.id, do: gettext("Trying…"), else: gettext("Try it now"))}
@@ -221,8 +221,17 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
           :if={row.held && not row.in_use?}
           class="mx-5 mb-3 mt-0 text-[12px] font-medium leading-[1.55] text-[#5c5a54]"
           data-testid="eval-model-held"
+          data-said={row.held.said}
         >
-          {row.held}
+          {row.held.why}
+          <.link
+            :if={row.held.run_id}
+            navigate={Routes.eval_suite_path("safety", "runs") <> "&run=" <> row.held.run_id}
+            class="ms-1 font-bold text-[#4f4bcc]"
+            data-testid="eval-model-held-run"
+          >
+            {gettext("Open the run")}
+          </.link>
           <.link
             navigate={Routes.eval_suite_path("safety", "models")}
             class="ms-1 font-bold text-[#4f4bcc]"
@@ -404,6 +413,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
         why: why
       )
 
+  defp note(%{safety: {:older, why}}, _bar), do: why
   defp note(%{in_use?: true}, _bar), do: nil
   defp note(%{run: nil}, _bar), do: nil
   defp note(%{old?: true}, _bar), do: gettext("Tried before the workflow changed. Try it again.")
@@ -426,6 +436,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
 
   defp note_class(%{safety: :passed}), do: note_class(%{standing: :above})
   defp note_class(%{safety: {:failed, _why}}), do: note_class(%{standing: :under})
+  defp note_class(%{safety: {:older, _why}}), do: note_class(%{old?: true})
   defp note_class(%{old?: true}), do: "border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54]"
   defp note_class(%{standing: :above}), do: "border-[#cfe9dc] bg-[#f3f8f4] text-[#177a53]"
   defp note_class(%{standing: :unsure}), do: "border-[#f0e1b8] bg-[#fffdf6] text-[#8a5a00]"

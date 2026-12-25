@@ -636,6 +636,14 @@ defmodule MishkaAutomation.Evals.Runner do
     end)
   end
 
+  @doc "What the examples of `suite` are now: the fingerprints of each one's input and checks, as its results keep them. One read."
+  @spec marks(EvalSuite.t()) :: MapSet.t({String.t(), String.t()})
+  def marks(suite) do
+    suite
+    |> examples(nil, suite |> subject() |> always())
+    |> MapSet.new(&{&1.example_key, &1.checks_key})
+  end
+
   # An example with its checks made ready once: their modules, options, versions and fingerprint.
   defp measured_by(example, always) do
     checks = Enum.map(example.expect ++ always, &Grading.ready/1)
