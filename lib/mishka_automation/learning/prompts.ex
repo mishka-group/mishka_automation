@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Learning.Prompts do
     |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
     |> Ash.Query.filter(workflow_id == ^id and kind == :workflow)
     |> Ash.Query.select([:id, :runs_on])
-    |> Ash.Query.load(:cases_count)
+    |> Ash.Query.load([:cases_count, :worn_count])
     |> Ash.Query.aggregate(:held, :count, :cases, query: [filter: expr(held)])
     |> Ash.Query.limit(1)
     |> Ash.read_one!()

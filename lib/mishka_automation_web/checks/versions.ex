@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   ## Test ids
 
-  `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot|set|suite>`, each
+  `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot|set|worn|suite>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
   drawer `checks-version-<drawer|lines|others|evals>`.
   """
@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Evals.Sealed
   alias MishkaAutomation.Learning.{PromptPick, Prompts}
   alias MishkaAutomation.{People, Topics}
   alias MishkaAutomationWeb.Checks.Section
@@ -328,6 +329,14 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         </dd>
       </div>
     </dl>
+    <Components.drawer_note
+      :if={worn = Sealed.worn(@suite.worn_count)}
+      tone={:warn}
+      class="mt-2"
+      testid="checks-versions-worn"
+    >
+      {worn}
+    </Components.drawer_note>
     <.link
       navigate={Routes.eval_suite_path(@suite.id)}
       class="mt-3 inline-block text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"

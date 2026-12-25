@@ -40,6 +40,8 @@ defmodule MishkaAutomation.Evals.Gate.MustPass do
 
   defp more(_none), do: []
 
-  defp rule([_one]), do: plain("default", gettext_noop("This example must pass."), [])
+  defp rule([%{"case_id" => id}]) when is_binary(id),
+    do: plain("default", gettext_noop("This example must pass."), [])
+
   defp rule(_more), do: plain("default", gettext_noop("These examples must pass."), [])
 end

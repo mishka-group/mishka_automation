@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Evals, only: [workflow_suite!: 3, example!: 3, tried!: 1]
+  import MishkaAutomation.Test.Evals,
+    only: [workflow_suite!: 3, example!: 3, examples: 1, tried!: 1]
+
   import MishkaAutomation.Test.UrlToDraft, only: [models!: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
@@ -217,6 +219,36 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
            |> LazyHTML.text()
            |> String.split()
            |> Enum.join(" ") =~ ~r/^Post 3 got worse.*Before.*Mugs.*Now.*All the mugs/
+  end
+
+  test "a held-back example that got worse is one count, in the window and on its run", ctx do
+    {workflow, suite} = workflow!(ctx)
+    MishkaAutomation.publish_workflow!(workflow, %{unchecked: true}, opts(ctx))
+    held = suite |> examples() |> Enum.find(&(&1.name == "Post 3"))
+    MishkaAutomation.hold_eval_case!(held, %{held: true}, opts(ctx))
+
+    workflow.id
+    |> MishkaAutomation.get_workflow!(opts(ctx))
+    |> MishkaAutomation.save_draft!(titles("Write freely"), opts(ctx))
+
+    answers!(ctx, 12)
+    suite |> Ash.Changeset.for_update(:ask, %{draft: true}, opts(ctx)) |> Ash.update!()
+    run = tried!(suite)
+
+    view = open(ctx.conn, Routes.builder_path(workflow.id))
+    render_click(view, "stage_publish", %{})
+
+    assert text(view, "publish-examples-worse") ==
+             "Held-back examples must pass 1 of them fails on every try."
+
+    page = open(ctx.conn, Routes.eval_suite_path(suite.id, "runs") <> "&run=#{run.id}")
+    render_async(page)
+    assert text(page, "eval-beside-counts") =~ ~r"6 / 6 ?5 / 6"
+
+    assert text(page, "eval-beside-held") ==
+             "Held back, so not shown one by one: 0 of 1 pass, 1 got worse."
+
+    refute text(page, "eval-beside") =~ "Post 3"
   end
 
   test "a workflow never published tries its examples in its drawer first, or goes live without",

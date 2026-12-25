@@ -237,6 +237,12 @@ defmodule MishkaAutomation.EvalCase do
       change TenantFromSite
     end
 
+    update :decided do
+      description "Counts a decision its held-back answer had a part in (`MishkaAutomation.Evals.Sealed`): the suite's run's own."
+      accept []
+      change atomic_update(:decisions, expr(decisions + 1))
+    end
+
     destroy :remove do
       description "Removes a case written by hand from a suite of the person's own site; it is kept for some days, and its past results keep its name."
       require_atomic? false
@@ -299,6 +305,7 @@ defmodule MishkaAutomation.EvalCase do
              :ship,
              :unship,
              :keep_reads,
+             :decided,
              :removed,
              :purged
            ]) do
@@ -397,6 +404,15 @@ defmodule MishkaAutomation.EvalCase do
       default false
 
       description "Held back: it runs and counts, and is never shown to a lesson or a prompt proposal."
+    end
+
+    attribute :decisions, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      constraints min: 0
+
+      description "How many drafts, models and skills it was asked about while it was held back (`MishkaAutomation.Evals.Sealed`)."
     end
 
     attribute :kept, :map do

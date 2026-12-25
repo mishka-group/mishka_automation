@@ -23,27 +23,15 @@ defmodule MishkaAutomationWeb.Evals.CheckParts do
 
   @doc """
   The examples of a tried `look` a person must see, those that must pass first, then those that got worse,
-  that are unsteady and that gave no result, each with its answer before and now and why. Two reads.
+  that are unsteady and that gave no result, each with its answer before and now and why. The held-back
+  ones are one line of the run's report, with their count (`MishkaAutomation.Evals.Sealed`). Two reads.
   """
   @spec worse(Publish.t()) :: [map()]
   def worse(%{state: :tried, run: %{state: :apart} = run, suite: suite, changed: changed}) do
-    must = for %{"case_id" => id} <- get_in(run.report, ["publish", "must"]) || [], do: id
+    report = run.report["publish"] || %{}
+    must = for %{"case_id" => id} when is_binary(id) <- report["must"] || [], do: id
     changed = Enum.map(changed, & &1.id)
-
-    results =
-      EvalResult
-      |> Ash.Query.filter(
-        run_id == ^run.id and
-          (change == :broke or case_id in ^must or state == :no_result or
-             (state == :unsteady and is_nil(reused_id)))
-      )
-      |> Ash.Query.sort(name: :asc)
-      |> Ash.Query.limit(50)
-      |> Ash.read!(tenant: run.site_id, authorize?: false)
-      |> Enum.sort_by(
-        &{&1.case_id not in must, &1.change != :broke, &1.state != :unsteady, &1.name}
-      )
-      |> Enum.take(@shown)
+    results = to_look_at(run, must)
 
     {_run, before} =
       Beside.answers(suite, run.asked_for["live"],
@@ -51,21 +39,67 @@ defmodule MishkaAutomationWeb.Evals.CheckParts do
         only: Enum.map(results, & &1.case_id)
       )
 
-    for result <- results do
-      %{
-        id: result.case_id,
-        name: result.name,
-        must?: result.case_id in must,
-        state: result.state,
-        broke?: result.change == :broke,
-        said: said(result),
-        now: Answers.line(result, changed),
-        before: Answers.line(before[result.case_id], changed)
-      }
-    end
+    open =
+      for result <- results do
+        %{
+          id: result.case_id,
+          name: result.name,
+          must?: result.case_id in must,
+          state: result.state,
+          broke?: result.change == :broke,
+          said: said(result),
+          now: Answers.line(result, changed),
+          before: Answers.line(before[result.case_id], changed)
+        }
+      end
+
+    open ++ sealed(report)
   end
 
   def worse(_look), do: []
+
+  defp to_look_at(run, must) do
+    EvalResult
+    |> Ash.Query.filter(
+      run_id == ^run.id and (is_nil(case.held) or not case.held) and
+        (change == :broke or case_id in ^must or state == :no_result or
+           (state == :unsteady and is_nil(reused_id)))
+    )
+    |> Ash.Query.sort(name: :asc)
+    |> Ash.Query.limit(50)
+    |> Ash.read!(tenant: run.site_id, authorize?: false)
+    |> Enum.sort_by(
+      &{&1.case_id not in must, &1.change != :broke, &1.state != :unsteady, &1.name}
+    )
+    |> Enum.take(@shown)
+  end
+
+  defp sealed(report) do
+    found =
+      Enum.find_value(["must", "worst", "unanswered"], fn part ->
+        one = Enum.find(report[part] || [], &(&1["case_id"] == nil))
+        one && {part, one}
+      end)
+
+    case found do
+      nil ->
+        []
+
+      {part, one} ->
+        [
+          %{
+            id: nil,
+            name: one["name"],
+            must?: part == "must",
+            state: if(part == "unanswered", do: :no_result, else: :fail),
+            broke?: part == "worst",
+            said: one["said"],
+            now: nil,
+            before: nil
+          }
+        ]
+    end
+  end
 
   defp said(result) do
     case Enum.find(result.verdicts, &(&1["status"] in ["fail", "no_result"])) do
