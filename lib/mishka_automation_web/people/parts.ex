@@ -456,7 +456,7 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  @doc "Bots act as accounts: the newest four with their owners, each a link to its page."
+  @doc "Bots act as accounts: the four that woke the most today with their owners, each a link to its page."
   attr(:bots, :map,
     required: true,
     doc: "`count` and `list`, of `MishkaAutomationWeb.People.Page.tiles/3`"
@@ -1121,7 +1121,7 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  @doc "Bots they answer for, each a link to its page."
+  @doc "Bots they answer for, the most wakes today first, each a link to its page."
   attr(:bots, :list, required: true)
 
   def bots_of(assigns) do
@@ -1156,6 +1156,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   )
 
   attr(:person, :map, required: true)
+  attr(:notes?, :boolean, default: false, doc: "the reader may open Knowledge")
 
   def made(assigns) do
     assigns = assign(assigns, :first, first(assigns.person))
@@ -1276,6 +1277,17 @@ defmodule MishkaAutomationWeb.People.Parts do
         >
           {gettext("Show more")}
         </button>
+        <.link
+          :if={@notes? and @person.notes > 0}
+          navigate={Routes.knowledge_path(by: @person.id) <> "#notes"}
+          class="mk-b2 inline-flex items-center gap-1.5 rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold whitespace-nowrap text-[#3a382f] no-underline pointer-coarse:min-h-11"
+          data-testid="person-notes"
+        >
+          <Components.glyph name="book" size={11} />
+          {gettext(".input {$count :number}\n.match $count\none {{1 note}}\n* {{{$count} notes}}",
+            count: @person.notes
+          )}
+        </.link>
       </div>
     </section>
     """

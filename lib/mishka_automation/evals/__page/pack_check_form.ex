@@ -122,6 +122,7 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "How it asks") end
+            description &PackCheckForm.asks_text/1
           end
         end
 
@@ -304,6 +305,17 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
     end
   end
 
+  @doc "What a judge's rule and its problem are, which are easily taken for each other; nil for the others."
+  @spec asks_text(map()) :: String.t() | nil
+  def asks_text(state) do
+    if FormState.value(state, :kind, "rule") == "judge",
+      do:
+        dgettext(
+          "mishka_gervaz",
+          "The rule says what a good answer does: \"It names no price\". The problem is what your people call it when an answer breaks the rule: \"It names a price\"."
+        )
+  end
+
   @doc "Whether the picked check reads one value; a judge reads all the step made."
   @spec reads?(map()) :: boolean()
   def reads?(state), do: FormState.value(state, :kind, "rule") != "judge"
@@ -325,10 +337,11 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
   """
 
   use Ash.Resource.ManualCreate
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.Evals.Packs
+  alias MishkaAutomation.Evals.{Judged, Packs}
   alias MishkaAutomation.Evals.Page.RuleRows
   alias MishkaAutomation.{Plugins, Scope}
 
@@ -344,8 +357,34 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
     end
   end
 
-  # A comparison with no value yet is refused at its own box, in its words.
+  # What a check still needs is refused at its own box, in its words.
   defp said(typed) do
+    if typed.(:check) == Judged.check(),
+      do: judged(typed.(:options) || %{}),
+      else: compared(typed)
+  end
+
+  defp judged(options) do
+    rule = String.trim(options["rule"] || "")
+
+    cond do
+      rule == "" ->
+        {:error, at_options(dgettext("errors", "Write the rule."))}
+
+      Judged.same?(rule, options["problem"]) ->
+        {:error,
+         at_options(
+           dgettext("errors", "This says what was wrong. Write what a good answer does.")
+         )}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp at_options(sentence), do: InvalidAttribute.exception(field: :options, message: sentence)
+
+  defp compared(typed) do
     row = %{"rule" => typed.(:check), "value" => typed.(:value)}
 
     with :error <- Plugins.fetch(:checks, row["rule"]),

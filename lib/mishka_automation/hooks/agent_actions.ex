@@ -773,6 +773,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :drop,
              :given,
              :tell_step,
+             :look_again,
              :ask,
              :answered,
              :let_go,

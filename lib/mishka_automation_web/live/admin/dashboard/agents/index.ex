@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
+  alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.{Factory, Floor}
   alias MishkaAutomation.Coding.Machines.PairForm
   alias MishkaAutomation.Coding.Tasks.TaskForm
@@ -69,6 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         floor: nil,
         rules: nil,
         factory: nil,
+        runner: nil,
         failed?: false,
         form_round: 0
       )
@@ -116,18 +118,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   defp task(%{assigns: %{current_user: user, q: q, number: number}}) do
     fn ->
       {{q, number}, MachinesCard.read(user, q, number), Floor.read(user),
-       WorkspaceCard.read(user), Factory.read(user)}
+       WorkspaceCard.read(user), Factory.read(user), Ready.kinds(user.site_id).runner}
     end
   end
 
   # Machines that were read for another search or page are not shown: the read after it is on its way.
   @impl true
-  def handle_async(:refresh, {:ok, {asked, page, floor, rules, factory}}, socket) do
+  def handle_async(:refresh, {:ok, {asked, page, floor, rules, factory, runner}}, socket) do
     machines = if(asked == asked(socket.assigns), do: page, else: socket.assigns.machines)
 
     new_socket =
       socket
-      |> assign(machines: machines, floor: floor, rules: rules, factory: factory, failed?: false)
+      |> assign(machines: machines, floor: floor, rules: rules, factory: factory)
+      |> assign(runner: runner, failed?: false)
       |> assign(:fresh, FloorCard.fresh(socket.assigns.floor, floor))
       |> Parts.look_again()
       |> Refresh.refreshed(&task/1)
@@ -320,7 +323,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         />
       </div>
 
-      <WaysCard.card :if={@on?} command={@command} />
+      <WaysCard.card :if={@on?} command={@command} runner={@runner} />
 
       <FloorCard.card
         :if={@on? and (@floor || !@failed?)}
