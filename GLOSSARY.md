@@ -742,6 +742,12 @@ limit, 0 lets nothing that costs run. It is a limit of the run, as a budget's "A
 and the budgets of the workflow, the project and the site still count everything the group spends.
 _Avoid_: group limit, stage budget
 
+**Runs on**:
+Who does the work of the steps of a group that do not say so themselves: the server (a model of the site),
+the server agent, or one machine. A step's own "Who does the work" wins over it, and the nearest group over
+the one around it.
+_Avoid_: group runner, target, executor
+
 **Drop after failures**:
 A workflow's level going down one by itself after its site's count of runs in a row ended failed
 at it (3 unless the Autonomy levels plugin says another); a cancelled run counts for neither side,

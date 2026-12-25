@@ -532,6 +532,25 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       assert has_element?(view, "[data-testid=evals-when-edit][disabled]")
     end
 
+    test "the locked switch of When evals run stays on whatever else is pressed and saved", ctx do
+      view = open(admin(ctx))
+      press(view, "evals-when-edit")
+      locked = "#evals-when-window input[type=checkbox][name='form[prompt]']"
+      assert has_element?(view, locked <> "[checked][disabled]")
+
+      for {field, value} <- [night: "false", tool: "false", plugin: "false", night: "true"] do
+        view |> form("#evals-when-window form", form: %{field => value}) |> render_change()
+        assert has_element?(view, locked <> "[checked][disabled]"), "off after #{field}"
+      end
+
+      view |> form("#evals-when-window form") |> render_submit()
+
+      assert %{on?: true, on_tool?: false, on_plugin?: false} = Night.of(ctx.site.id)
+      assert has_element?(view, "[data-testid=evals-when-prompt][data-how=always]")
+      press(view, "evals-when-edit")
+      assert has_element?(view, locked <> "[checked][disabled]")
+    end
+
     test "an extension's subject has its row and its share with no line of the page, and no place in New suite until it brings a form for its cases",
          ctx do
       :ok = plug_in(:eval_subjects, OutsideShop.Evals.Hooks.Subjects)

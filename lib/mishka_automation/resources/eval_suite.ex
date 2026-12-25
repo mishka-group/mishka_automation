@@ -341,7 +341,7 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     update :ask do
-      description "Asks a run of the suite of the person's own site now (Run it now), of its one example `case_id` (Run it again), of its workflow's draft before a publish (`draft`), or of its workflow on another model of the site (`model`, a model's id; `job` for the steps of one job alone), or of it with a version of a skill that is not live yet (`skill`, its name, and `skill_version`); it reads as them when it reads as nobody yet."
+      description "Asks a run of the suite of the person's own site now (Run it now), of its one example `case_id` (Run it again), of its workflow's draft before a publish (`draft`), or of its workflow on another model of the site (`model`, a model's id; `job` for the steps of one job alone, `case_id` for one example alone), or of it with a version of a skill that is not live yet (`skill`, its name, and `skill_version`); it reads as them when it reads as nobody yet."
       require_atomic? false
       accept []
       argument :case_id, :uuid

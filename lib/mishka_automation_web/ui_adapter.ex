@@ -520,7 +520,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
       "relative isolate flex w-full items-center gap-3 rounded-[12px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-start",
       if(@disabled, do: "cursor-not-allowed opacity-60", else: "cursor-pointer")
     ]}>
-      <input type="hidden" name={@name} value="false" />
+      <input type="hidden" name={@name} value="false" disabled={@disabled} />
       <input
         type="checkbox"
         id={@id}

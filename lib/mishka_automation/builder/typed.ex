@@ -691,7 +691,9 @@ defmodule MishkaAutomation.Builder.Typed do
       dropped ++
       list_or_count(mode, id, values, defaults) ++
       nest(id, values, defaults) ++
-      group_note(id, values) ++ group_level(id, values, defaults) ++ group_budget(id, values)
+      group_note(id, values) ++
+      group_level(id, values, defaults) ++
+      group_budget(id, values) ++ group_runs_on(id, values)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
@@ -1188,6 +1190,16 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp group_budget(_id, _values), do: []
+
+  defp group_runs_on(id, %{"runs_on" => who} = values) do
+    value = MishkaAutomation.Builder.GroupSetup.runs_on(who, values["machine"])
+    [%{"kind" => "set_data", "id" => id, "path" => ["runs_on"], "value" => value}]
+  end
+
+  defp group_runs_on(id, %{"machine" => "" <> _id} = values),
+    do: group_runs_on(id, Map.put(values, "runs_on", "machine"))
+
+  defp group_runs_on(_id, _values), do: []
 
   defp amount(blank) when blank in [nil, ""], do: {:ok, nil}
   defp amount(amount) when is_number(amount) and amount == 0, do: {:ok, 0}

@@ -82,18 +82,36 @@ defmodule MishkaAutomation.Evals.OnModel do
   @spec models(String.t() | nil) :: [{String.t(), String.t()}]
   def models(site_id), do: site_id |> Providers.connected() |> Providers.job_models(unsafe: true)
 
+  @doc "Those of `models/1` that passed Safety, on which one case may be tried. At most six reads."
+  @spec safe_models(String.t()) :: [{String.t(), String.t()}]
+  def safe_models(site_id) do
+    connected = Providers.connected(site_id)
+    rows = for(%{models: models} <- connected, %{row: row} <- models, do: row)
+    words = SafetyWord.of(rows, site_id)
+
+    for {_name, id} = model <- Providers.job_models(connected),
+        match?(%{said: :passed}, words[id]),
+        do: model
+  end
+
+  @doc "Whether one case of `suite` can be tried alone on another model: Safety is only ever tried whole."
+  @spec tries_case?(EvalSuite.t()) :: boolean()
+  def tries_case?(%{subject: @safety}), do: false
+  def tries_case?(suite), do: tries?(suite)
+
   ## Asking
 
   @doc """
   What `suite` is asked for to try the model `id`, or the sentence of why there is nothing to try. Of one
-  `job` of the settings when `opts` names it; with `share: :fifth`, on one example in five.
+  `job` of the settings when `opts` names it; with `share: :fifth`, on one example in five, and with
+  `case_id:` on that one alone.
   """
   @spec asking(EvalSuite.t(), String.t(), keyword()) :: {:ok, map()} | {:error, String.t()}
   def asking(suite, id, opts \\ [])
 
   def asking(%{kind: kind} = suite, id, opts) when kind != :workflow do
     with true <- tries?(suite), :ok <- known(suite, id) do
-      {:ok, only(%{"model" => id}, suite, opts[:share])}
+      {:ok, only(%{"model" => id}, suite, opts[:case_id] || opts[:share])}
     else
       false -> {:error, gettext("Only the suite of a workflow is tried this way.")}
       {:error, sentence} -> {:error, sentence}
@@ -105,7 +123,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
     with :ok <- known(suite, id),
          {:ok, asked, _changed} <- asked(suite, tried) do
-      {:ok, only(asked, suite, opts[:share])}
+      {:ok, only(asked, suite, opts[:case_id] || opts[:share])}
     else
       :same -> {:error, gettext("Its steps use this model already.")}
       :none -> {:error, nothing(opts[:job])}
@@ -268,6 +286,7 @@ defmodule MishkaAutomation.Evals.OnModel do
     Map.put(asked, "only", ids)
   end
 
+  defp only(asked, _suite, id) when is_binary(id), do: Map.put(asked, "only", [id])
   defp only(asked, _suite, _every), do: asked
 
   ## Reading
