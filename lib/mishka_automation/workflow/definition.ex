@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
     guardedstruct authorized_fields: true do
       field :level, integer(),
-        default: 2,
+        default: 1,
         derives: "validate(integer, min_len=1, max_len=4)",
         doc: "The autonomy level, 1 (asks every time) to 4 (runs alone)."
 

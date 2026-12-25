@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Test.Factory do
   import MishkaCmsCore.Test.Factory, only: [create_site!: 0, create_user_with_permissions!: 2]
 
   alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomation.Helpers.Value
 
   @doc """
   A project, made through `MishkaAutomation.Project`'s `:create`; its actor is its first publisher
@@ -48,12 +49,16 @@ defmodule MishkaAutomation.Test.Factory do
   A workflow, made through `MishkaAutomation.Workflow`'s `:create`; `project_id` is given
   (`MishkaAutomation.Dev.Generator.workflow/1`). With a `draft` and no `name`, it is named by its
   draft (`meta.name`), as the action names it.
+
+  One whose level nobody names is made at level 2, where a step inside the site runs alone: at level 1,
+  where the action starts one, every step waits for a person.
   """
   @spec create_workflow!(map() | keyword(), keyword()) :: Ash.Resource.Record.t()
   def create_workflow!(input \\ [], opts \\ []) do
     input
     |> call(opts)
     |> named_by_draft()
+    |> at_level_two()
     |> Generator.workflow()
     |> Generator.generate()
   end
@@ -62,6 +67,18 @@ defmodule MishkaAutomation.Test.Factory do
     case Keyword.has_key?(opts, :draft) and not Keyword.has_key?(opts, :name) do
       true -> Keyword.put(opts, :name, nil)
       false -> opts
+    end
+  end
+
+  defp at_level_two(opts) do
+    case opts[:draft] do
+      %{} = draft when map_size(draft) > 0 ->
+        draft = Value.string_keys(draft)
+        limits = Value.string_keys(draft["limits"] || %{})
+        Keyword.put(opts, :draft, Map.put(draft, "limits", Map.put_new(limits, "level", 2)))
+
+      _started_empty ->
+        Keyword.put_new(opts, :level, 2)
     end
   end
 

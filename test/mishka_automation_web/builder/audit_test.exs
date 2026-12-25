@@ -2122,7 +2122,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       |> Enum.map(&{&1.rule, &1[:node]})
     end
 
-    defp in_memory(draft), do: Map.put(draft, "limits", %{"run_mode" => "memory"})
+    defp in_memory(draft),
+      do: Map.put(draft, "limits", %{"run_mode" => "memory", "level" => 2})
 
     test "each part that may not run in memory is an error under Run mode, and the site's switch",
          ctx do

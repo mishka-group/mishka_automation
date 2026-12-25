@@ -65,7 +65,7 @@ defmodule MishkaAutomation.ProjectTest do
 
   defp workflow!(ctx, project) do
     MishkaAutomation.create_workflow!(
-      %{project_id: project.id, draft: @draft},
+      %{project_id: project.id, draft: Map.put(@draft, "limits", %{"level" => 2})},
       opts(ctx, ctx.manager)
     )
   end
