@@ -31,3 +31,5 @@ refuses it with a sentence on the form, or says a value (ADR 0080).
 - On several servers one may learn of a tap before it made the tap's module. mishka_installer 0.1.19 then runs no plugin of
   the event there, and an event that refuses on failure refuses. The next release leaves the tap out of the chain on that
   server until it has the module.
+- A server that starts removes the other servers' taps from the shared table. Every server hears that and the ones whose
+  sites listen register the tap again at once, with nobody saving a workflow (`Taps.heal/4`, tested in the scenario).

@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Scenarios.AnswerTheCallerTest do
   alias MishkaAutomation.Test.{AnswerDesk, BlogDesk, ProbeShop}
   alias MishkaAutomation.Triggers.{Answer, Taps}
   alias MishkaCmsCore.Settings
-  alias MishkaInstaller.Event.Hook
+  alias MishkaInstaller.Event.{Event, Hook}
 
   @before "blog:post:before_publish"
   @price "probe_shop:price:asked"
@@ -249,5 +249,21 @@ defmodule MishkaAutomation.Scenarios.AnswerTheCallerTest do
     :sys.get_state(Taps)
     assert Taps.answering(@before, ctx.site.id) == nil
     assert said(publish(ctx, "Win at the casino")) == :published
+  end
+
+  test "a tap that another starting server removed is put back by itself, with nobody saving",
+       ctx do
+    ctx = desk(ctx)
+    tap = Taps.tap_module(@before)
+    taps = watch_telemetry(Taps.tap_events())
+
+    {:ok, _} = Event.unregister(:name, tap, false)
+    :sys.get_state(Taps)
+
+    assert_received {[:mishka_cms, :automation_tap, :tapped], ^taps, _,
+                     %{event: @before, outcome: :ok}}
+
+    assert %{status: :started} = Event.get(:name, tap)
+    assert said(publish(ctx, "Win at the casino")) == [AnswerDesk.reason()]
   end
 end
