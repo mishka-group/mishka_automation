@@ -10,6 +10,11 @@ Find the placeholders in code with:
 grep -rn "# TODO" lib
 ```
 
+## The files for agents
+
+- [ ] The newest shared checks of my-ai-project-setup are not here yet: `recon` (dev and test) and `erlfmt` (dev) as dependencies with the check of
+  Erlang files in the commit hook, and its own Credo checks (`test/credo/`). They come in a change of their own.
+
 ## Live everywhere (owner, 2026-12-12)
 
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
