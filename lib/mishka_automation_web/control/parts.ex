@@ -1352,7 +1352,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   @doc """
   One line of the log, as `MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index` shapes it
-  (`id`, `seq`, `time`, `level`, `source`, `message`, `who`, `took`, `site`, `trace`, `run_id`,
+  (`id`, `seq`, `time`, `level`, `source`, `message`, `who`, `took`, `site`, `trace`, `run_id` (nil, and "no run" in its place, for a line outside every run),
   `attrs`, `links`, `json`). A press opens its details under it, in the browser; its trace id
   opens the run as a trace.
   """
@@ -1415,7 +1415,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
           </span>
         </button>
         <span class="box-border flex w-32 flex-none items-center justify-end pr-5 pl-3">
+          <span
+            :if={!@line.run_id}
+            class={["text-[10px] text-[#6f6d68]", Components.mono_font()]}
+            data-testid="control-line-no-run"
+          >
+            {gettext("no run")}
+          </span>
           <button
+            :if={@line.run_id}
             type="button"
             phx-click="trace"
             phx-value-run={@line.run_id}
@@ -1444,7 +1452,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
           <span class="font-bold text-[#3a382f]">{source_word(@line.source)}</span>
           <.line_site :if={@line.site} name={@line.site} />
           <span class="flex-auto"></span>
-          <span class={["text-[#4f4bcc]", Components.mono_font()]}>{@line.trace}</span>
+          <span class={[
+            if(@line.run_id, do: "text-[#4f4bcc]", else: "text-[#6f6d68]"),
+            Components.mono_font()
+          ]}>
+            {@line.trace || gettext("no run")}
+          </span>
         </span>
         <span class="mt-[3px] block text-xs leading-[1.4] font-semibold text-[#17161a]">
           {@line.message}
@@ -1478,6 +1491,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             {label}
           </Components.action_button>
           <Components.action_button
+            :if={@line.run_id}
             icon="route"
             icon_size={12}
             phx-click="trace"
