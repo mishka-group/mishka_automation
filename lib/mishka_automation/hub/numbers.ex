@@ -275,8 +275,8 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   @doc """
-  Today's calls (the UTC day) of `site_id` on the group `key` (nil for every group), by each of
-  `values` of `field`: by
+  Today's calls (the UTC day) of `site_id` on the group `key` (nil for every group; `{:client, id}`
+  for one client's), by each of `values` of `field`: by
   `:tool` (an MCP's Tools tab) or by `:user_id` (its People tab), every value in the answer, 0 with
   none. The rows written count: an open MCP's minute not written yet is not split by tool. One
   aggregate for every value at once; none with no scope or no value. A master in place of the
@@ -285,7 +285,13 @@ defmodule MishkaAutomation.Hub.Numbers do
       Hub.Numbers.calls_today(site.id, "content", :tool, ["blog:blog_post:read"])
       #=> {:ok, %{"blog:blog_post:read" => 3}}
   """
-  @spec calls_today(scope(), String.t() | nil, :tool | :user_id, [String.t()], DateTime.t()) ::
+  @spec calls_today(
+          scope(),
+          String.t() | {:client, String.t()} | nil,
+          :tool | :user_id,
+          [String.t()],
+          DateTime.t()
+        ) ::
           {:ok, %{String.t() => non_neg_integer()}} | {:error, term()}
   def calls_today(scope, key, field, values, now \\ DateTime.utc_now())
   def calls_today(nil, _key, _field, _values, _now), do: {:ok, %{}}
@@ -310,7 +316,34 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   defp on_group(query, nil), do: query
+  defp on_group(query, {:client, id}), do: Ash.Query.filter(query, client_id == ^id)
   defp on_group(query, key), do: Ash.Query.filter(query, group == ^key)
+
+  @doc """
+  The names of the tools the client `id` called today (the UTC day), by name, however the calls
+  ended. One query.
+  """
+  @spec tools_today(scope(), String.t(), DateTime.t()) ::
+          {:ok, [String.t()]} | {:error, term()}
+  def tools_today(scope, id, now \\ DateTime.utc_now())
+  def tools_today(nil, _id, _now), do: {:ok, []}
+
+  def tools_today(scope, id, now) do
+    today = today(now)
+
+    HubCall
+    |> scoped(scope)
+    |> Ash.Query.filter(inserted_at >= ^today)
+    |> on_group({:client, id})
+    |> Ash.Query.distinct(:tool)
+    |> Ash.Query.sort(:tool)
+    |> Ash.Query.select([:tool])
+    |> Ash.read(opts(scope))
+    |> case do
+      {:ok, calls} -> {:ok, Enum.map(calls, & &1.tool)}
+      {:error, error} -> {:error, error}
+    end
+  end
 
   @doc """
   What each person has on each MCP of `pairs` (`{key, user_id}`, the MCP by its key) on `site_id`:

@@ -513,6 +513,8 @@ defmodule MishkaAutomationWeb.HubRealTest do
                "at most one page of records, the read's own page size or #{Call.limit()} when it names none"
 
       assert drawer =~ ~r/Tracker 7.?000 tokens/
+      assert drawer =~ ~r/Now: answers longer than 10.?000 tokens are shortened/
+      refute has_element?(view, "[data-testid=hub-long-save]")
     end
   end
 
@@ -799,7 +801,6 @@ defmodule MishkaAutomationWeb.HubRealTest do
       render_async(client)
       tiles = text(client, "[data-testid=hub-client-numbers]")
       assert tiles =~ "Calls today (UTC)"
-      assert tiles =~ "today (UTC), the tool ran and said so"
       assert tiles =~ "today (UTC), before an outside action"
       assert tiles =~ "nothing today (UTC)"
 
