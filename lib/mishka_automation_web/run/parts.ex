@@ -339,10 +339,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box
         :if={@kind == :finished}
-        tone={if @ended_on, do: :warn, else: :ok}
-        icon={if @ended_on, do: "warn", else: "check"}
+        tone={if @run.warned, do: :warn, else: :ok}
+        icon={if @run.warned, do: "warn", else: "check"}
       >
-        <:title>{finished_title(@run, @ended_on)}</:title>
+        <:title>{finished_title(@run)}</:title>
         <.ended_on line={@ended_on} />
         <p
           class="m-0 mt-1 text-[12.5px] font-medium"
@@ -351,7 +351,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
         >
           {finished_text(@run)}
         </p>
-        <.made_list :if={@made != [] or @ended_on == nil} made={@made} />
+        <.made_list
+          :if={@made != [] or @ended_on == nil}
+          made={@made}
+          nothing={Page.nothing_done(@run)}
+        />
       </.panel_box>
 
       <.panel_box :if={@kind == :sandbox} tone={:blue} icon="shield">
@@ -478,11 +482,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   attr(:made, :list, required: true)
+  attr(:nothing, :string, default: nil, doc: "why the run did nothing (`Page.nothing_done/1`)")
 
   defp made_list(assigns) do
     ~H"""
     <ul class="m-0 mt-3 flex list-none flex-col gap-1.5 p-0" data-testid="run-made">
-      <li :if={@made == []} class="text-[12.5px] font-semibold">
+      <li :if={@made == [] and @nothing} class="text-[12.5px] font-semibold">{@nothing}</li>
+      <li :if={@made == [] and !@nothing} class="text-[12.5px] font-semibold">
         ✓ {gettext("The last step handed on its result")}
       </li>
       <li :for={line <- @made} class="text-[12.5px] font-semibold" data-testid="run-made-line">
@@ -497,26 +503,39 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  defp finished_title(%{finished_at: at}, line) when is_binary(line),
+  defp finished_title(%{warned: true, finished_at: at}),
     do: gettext("Finished with a warning {$ago}", ago: Page.ago(at))
 
-  defp finished_title(%{newer_count: count}, _line) when is_integer(count) and count > 0,
+  defp finished_title(%{newer_count: count}) when is_integer(count) and count > 0,
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{Finished well. {$count} newer run started since.}}\n* {{Finished well. {$count} newer runs started since.}}",
         count: count
       )
 
-  defp finished_title(%{finished_at: at}, _line),
+  defp finished_title(%{finished_at: at}),
     do: gettext("Finished well {$ago}", ago: Page.ago(at))
 
   defp finished_text(run) do
-    gettext("It took {$took} and {$cost}. {$asked}",
-      took: Page.took_all(run),
-      cost: Costs.cost_words(run),
-      asked: Page.asked_text(run)
-    )
+    [took_text(Page.waited_all(run), run), Page.asked_text(run)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
   end
+
+  defp took_text(nil, run),
+    do:
+      gettext("It took {$took} and {$cost}.",
+        took: Page.took_all(run),
+        cost: Costs.cost_words(run)
+      )
+
+  defp took_text(waited, run),
+    do:
+      gettext("It took {$took} of work and {$waited} of waiting, and {$cost}.",
+        took: Page.took_all(run),
+        waited: waited,
+        cost: Costs.cost_words(run)
+      )
 
   @doc """
   Why a held run waits, as its panel says it: the site's "Runs at once on this site", or its
@@ -1429,6 +1448,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       tone -> Design.tone(tone).fg
     end
   end
+
+  defp result(%{state: :succeeded, held: held, let_on?: true}, _stands) when is_binary(held),
+    do: gettext("Went on, its checks still open: {$found}", found: held)
 
   defp result(%{state: :succeeded, held: held}, _stands) when is_binary(held),
     do: gettext("Held by its checks: {$found}", found: held)

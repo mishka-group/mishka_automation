@@ -6,38 +6,43 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   @moduledoc """
   One outside server of the MCP hub's own tabs (#66, #183, design board Server), each a `:tab`
   part of `automation.hub.server` (`MishkaAutomation.Hooks.HubPage`) drawn with the server as
-  `record` and `%{actor:, site_id:, record:, sign_ins:}` as its context (`sign_ins`, how many
-  people signed in there, for a server where each person signs in):
+  `record` and `%{actor:, site_id:, record:, sign_ins:, signed_in?:, heads:, tools:}` as its context
+  (`sign_ins`, how many people signed in there, for a server where each person signs in; `heads`,
+  the keys of the head's buttons the reader has, so a tab draws a button only for who may press it;
+  `tools`, its hub tools, `MishkaAutomation.Hub.Servers.hub_tools/1`):
 
-    * `banner/1` and `tiles/1`, over the tabs: an amber banner while it answers slowly or its
-      last checks failed, a rose one while it does not answer, each with Try again now (the head's Check now); its four numbers of
-      the day (Tools, Calls today, Usual wait, Asked a person, `MishkaAutomation.Hub.Numbers.of/3`
-      with `server:`, one aggregate read, handed in the context's `numbers`);
-    * `overview/1`: its last error; what it is (kind, address, sign-in, tool names, group,
-      protocol, who added it); its calls of each hour; and its last health checks (when, answered,
-      slow or missed, how long, the failure's sentence; the server's own `checks`, so no read of
-      their own) with Check now;
-    * `tools/1`: each tool it listed, by its name on the hub, whether it only reads, with Confirm
-      for one the server says so of and nobody confirmed yet (ADR 0046), and what it may do on this
-      site (alone, ask first, never), each linked to its page in the Library, where the site
-      changes it;
+    * `banner/1` and `tiles/1`, over the tabs: what stands in its way now (grey when it is paused,
+      with why and Turn it on, or removed, with why; amber while it answers slowly or its last
+      checks failed, rose while it does not answer, each with Try again now, the head's Check now);
+      its tools by what an agent may do with them, and three numbers of the day (Calls today, Usual
+      wait, Asked a person, `MishkaAutomation.Hub.Numbers.of/3` with `server:`, one aggregate read,
+      handed in the context's `numbers`);
+    * `overview/1`: its last error; what it is (address, kind, sign-in, who is signed in, tool
+      names, group, protocol, who added it, a link to them for a reader who may open it); its calls
+      of each hour; and its last health checks (when, answered, slow or missed, how long, the
+      failure's sentence; the server's own `checks`, so no read of their own) with Check now;
+    * `tools/1`: its tools (`MishkaAutomationWeb.Hub.ServerTools`), with Refresh its tools;
     * `sign_ins/1`: for a server where each person signs in, whether the reader is signed in, how
       many people are, and each person's sign-in (`MishkaAutomation.HubSignIn`'s gervaz table, live)
       with End the sign-in, which asks first;
-    * `key/1`: for a server with one shared key, where the key starts and the header it goes in;
-      Rotate the key at the top gives it a new one;
-    * `calls/1`: its calls, the hub's call log kept to its tools, live;
-    * `safety/1`: its limits and its circuit breaker, in words.
+    * `key/1`: for a server with one shared key, where the key starts, the header it goes in and
+      who changed it last, with Rotate the key; and what a shared key means;
+    * `calls/1`: its calls, the hub's call log kept to its tools, live, with All, Answered, Asked a
+      person and Refused or failed (`MishkaAutomationWeb.Hub.CallsBlock`);
+    * `safety/1`: how the hub keeps it safe, and its limits with Change the limits.
+
+  `kept_safe/1` is drawn on an inside server's page too.
 
   ## Test ids
 
-  `hub-server-overview`, `hub-server-numbers`, `hub-server-bars`, `hub-server-banner` (with `data-tone`), `hub-server-try-again`,
-  `hub-server-number-<tools|calls|wait|asked>`, `hub-server-facts`, `hub-server-error`,
-  `hub-server-checks`, `hub-server-check` (with `data-outcome`), `hub-server-checks-empty`,
-  `hub-server-check-now`,
-  `hub-server-key`, `hub-server-tools`,
-  `hub-server-tool` (with `data-policy`), `hub-server-tool-confirm`, `hub-server-sign-ins`, `hub-server-calls`,
-  `hub-server-safety`.
+  `hub-server-overview`, `hub-server-numbers`, `hub-server-bars`, `hub-server-banner` (with
+  `data-tone`), `hub-server-try-again`, `hub-server-turn-on`,
+  `hub-server-number-<tools|calls|wait|asked>`, `hub-server-facts`, `hub-server-added-by`,
+  `hub-server-error`, `hub-server-checks`, `hub-server-check` (with `data-outcome`),
+  `hub-server-checks-empty`, `hub-server-check-now`, `hub-server-refresh-now`, `hub-server-key`,
+  `hub-server-key-rotate`, `hub-server-sign-ins`, `hub-server-calls`, `hub-server-safety`,
+  `hub-server-kept-safe`, `hub-server-limits`, `hub-server-limits-change`; the tools' own in
+  `MishkaAutomationWeb.Hub.ServerTools`.
   """
 
   use Phoenix.Component
@@ -45,33 +50,34 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Servers
-  alias MishkaAutomation.{HubCall, HubServer, HubSignIn}
-  alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Hub.{Sections, ServerCells}
+  alias MishkaAutomation.{HubServer, HubSignIn, People}
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, Sections, ServerCells, ServerTools}
+  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Runtime.Idna
   alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
   @doc """
-  The four numbers of the day over the tabs, as the design puts them: `numbers` is the
-  `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/3` for the server.
+  The four numbers of the day over the tabs, as the design puts them: its `tools` with a `note`
+  (`tools_note/2`), and `numbers`, the `Phoenix.LiveView.AsyncResult` of
+  `MishkaAutomation.Hub.Numbers.of/3` for the server, an outside or an inside one.
   """
-  attr(:record, :map, required: true)
+  attr(:tools, :integer, required: true)
+  attr(:note, :string, required: true)
   attr(:numbers, :any, default: nil)
 
   def tiles(assigns) do
     numbers = assigns.numbers
-
     assigns = assign(assigns, :numbers, (numbers && numbers.ok? && numbers.result) || nil)
 
     ~H"""
     <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-server-numbers">
       <Components.stat_tile
         label={gettext("Tools")}
-        value={length(@record.tools || [])}
-        note={gettext("what it offers the hub")}
+        value={@tools}
+        note={@note}
         testid="hub-server-number-tools"
       />
       <Components.stat_tile
@@ -96,6 +102,35 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     """
   end
 
+  @doc """
+  The note of an outside server's tools, `tools` its hub tools: "28 read, 11 act, 1 never", or
+  that it is paused or removed.
+  """
+  @spec tools_note(map(), [map()]) :: String.t()
+  def tools_note(%{removed_at: %DateTime{}}, _tools), do: gettext("none on the hub any more")
+  def tools_note(%{health: :paused}, _tools), do: gettext("off the hub while it is paused")
+  def tools_note(server, tools), do: standing_note(tools, server.site_id)
+
+  @doc """
+  `tools` by what an agent may do with them on `site_id`: "28 read, 11 act, 1 never", from the
+  settings in memory.
+  """
+  @spec standing_note([map()], String.t() | nil) :: String.t()
+  def standing_note(tools, site_id) do
+    choices = Facts.tool_choices(site_id)
+
+    {offered, never} =
+      Enum.split_with(tools, &(Facts.tool_standing(&1, choices) in [:alone, :ask]))
+
+    {reads, acts} = Enum.split_with(offered, &(&1.risk == :read))
+
+    gettext("{$reads} read, {$acts} act, {$never} never",
+      reads: length(reads),
+      acts: length(acts),
+      never: length(never)
+    )
+  end
+
   defp answered_note(%{calls: calls, answered: answered}) when calls > 0,
     do: gettext("{$percent}% answered", percent: div(answered * 100, calls))
 
@@ -104,12 +139,11 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   @doc "The Overview tab."
   def overview(assigns) do
     server = assigns.record
-    numbers = assigns.context[:numbers]
 
     assigns =
       assigns
-      |> assign(:facts, facts(server))
-      |> assign(:numbers, (numbers && numbers.ok? && numbers.result) || nil)
+      |> assign(:facts, facts(server, assigns.context))
+      |> assign(:heads, assigns.context[:heads] || [])
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid="hub-server-overview">
@@ -119,12 +153,6 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         testid="hub-server-error"
       >
         {@record.last_error}
-      </Components.drawer_note>
-      <Components.drawer_note :if={@record.removed_at} tone={:danger}>
-        {gettext("Removed {$when}: {$why}", when: day(@record.removed_at), why: @record.removed_why)}
-      </Components.drawer_note>
-      <Components.drawer_note :if={@record.health == :paused} testid="server-paused-note">
-        {gettext("Paused: {$why}", why: @record.paused_why || "—")}
       </Components.drawer_note>
       <div class="grid grid-cols-12 items-start gap-4">
         <Components.block
@@ -139,40 +167,134 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         >
           <Components.facts rows={@facts} mono={[gettext("Address"), gettext("Tool names")]} />
         </Components.block>
-        <Components.block
-          :if={@numbers}
-          title={gettext("Calls, last 24 hours")}
-          sub={gettext("Each bar is one hour.")}
-          span={5}
-          testid="hub-server-bars"
-        >
-          <Components.spark
-            bars={@numbers.bars}
-            from={Calendar.strftime(@numbers.first_hour, "%H:00")}
-            to={gettext("now")}
-          />
-        </Components.block>
-        <.checks server={@record} />
+        <.hours numbers={@context[:numbers]} sub={bars_text(@record)} />
+        <.checks server={@record} check?={"check" in @heads} />
       </div>
     </div>
     """
   end
 
+  attr(:numbers, :any, required: true, doc: "the `AsyncResult` of `Numbers.of/3`, or nil")
+  attr(:sub, :string, required: true)
+
+  @doc "A server's calls of each of the last 24 hours, once they are read."
+  def hours(assigns) do
+    numbers = assigns.numbers
+    assigns = assign(assigns, :read, (numbers && numbers.ok? && numbers.result) || nil)
+
+    ~H"""
+    <Components.block
+      :if={@read}
+      title={gettext("Calls, last 24 hours")}
+      sub={@sub}
+      span={5}
+      testid="hub-server-bars"
+    >
+      <Components.spark
+        bars={@read.bars}
+        from={Calendar.strftime(@read.first_hour, "%H:00")}
+        to={gettext("now")}
+      />
+    </Components.block>
+    """
+  end
+
+  defp bars_text(%{removed_at: %DateTime{}}), do: gettext("Removed: nothing is sent.")
+  defp bars_text(%{health: :paused}), do: gettext("Paused: nothing is sent.")
+
+  defp bars_text(%{health: :unreachable}),
+    do: gettext("It does not answer, so nothing is sent until it does.")
+
+  defp bars_text(_server), do: gettext("Each bar is one hour.")
+
   attr(:server, :map, required: true)
   attr(:numbers, :any, default: nil)
+  attr(:heads, :list, default: [], doc: "the keys of the head's buttons the reader has")
 
   @doc """
-  Amber while the server answers slowly or its last checks or calls failed (how many, and at which
-  one the hub stops calling it), rose while it does not answer; each with Try again now,
-  the head's Check now. Over the numbers, on every tab. Not answering, it also says how many
+  Grey while the server is paused, with why and Turn it on, or removed, with why. Amber while the
+  server answers slowly or its last checks or calls failed (how many, and at which one the hub
+  stops calling it), rose while it does not answer; each with Try again now, the head's Check now. Over the numbers, on every tab. Not answering, it also says how many
   steps of the site's workflows call its tools (`numbers`' `waiting`,
   `MishkaAutomation.Hub.Numbers.server_steps/2`), once read.
   """
+  def banner(%{server: %{removed_at: %DateTime{}}} = assigns) do
+    ~H"""
+    <.band
+      tone={:removed}
+      title={gettext("Removed from the hub")}
+      text={
+        gettext(
+          "Its tools are gone for every caller, and its key and sign-ins are deleted. Its calls stay in the log. To use it again, add the server on the hub."
+        )
+      }
+      why={
+        gettext("Removed {$when}: {$why}", when: day(@server.removed_at), why: @server.removed_why)
+      }
+    />
+    """
+  end
+
+  def banner(%{server: %{health: :paused}} = assigns) do
+    ~H"""
+    <.band
+      tone={:paused}
+      title={gettext("Paused")}
+      text={
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Its 1 tool is off the hub. A call to it is refused at once.}}\n* {{Its {$count} tools are off the hub. A call to one of them is refused at once.}}",
+          count: length(@server.tools || [])
+        )
+      }
+      why={gettext("Paused: {$why}", why: @server.paused_why || "—")}
+    >
+      <Components.action_button
+        :if={"resume" in @heads}
+        phx-click={JS.push("head_resume")}
+        class="h-10!"
+        data-testid="hub-server-turn-on"
+      >
+        {gettext("Turn it on")}
+      </Components.action_button>
+    </.band>
+    """
+  end
+
   def banner(%{server: %{health: health, failures: failures, removed_at: nil} = server} = assigns)
       when health in [:slow, :unreachable] or
              (health == :healthy and is_integer(failures) and failures > 0) do
     assigns = assign(assigns, tone: tone(server), waiting: waiting(assigns[:numbers]))
 
+    ~H"""
+    <.band tone={@tone} title={banner_title(@tone)} text={banner_text(@tone, @server)}>
+      <:more>
+        <span :if={@waiting} data-testid="hub-server-waiting" data-steps={@waiting.steps}>
+          {Sections.waiting_text(@waiting)}
+        </span>
+      </:more>
+      <Components.action_button
+        :if={"check" in @heads}
+        phx-click={JS.push("head_check")}
+        phx-disable-with={gettext("Checking…")}
+        class="h-10!"
+        data-testid="hub-server-try-again"
+      >
+        {gettext("Try again now")}
+      </Components.action_button>
+    </.band>
+    """
+  end
+
+  def banner(assigns), do: ~H""
+
+  attr(:tone, :atom, required: true)
+  attr(:title, :string, required: true)
+  attr(:text, :string, required: true)
+  attr(:why, :string, default: nil)
+  slot(:more)
+  slot(:inner_block)
+
+  defp band(assigns) do
     ~H"""
     <section
       class={[
@@ -191,28 +313,23 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {banner_title(@tone)}
+          {@title}
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
-          {banner_text(@tone, @server)}
-          <span :if={@waiting} data-testid="hub-server-waiting" data-steps={@waiting.steps}>
-            {Sections.waiting_text(@waiting)}
-          </span>
+          {@text} {render_slot(@more)}
+        </div>
+        <div
+          :if={@why}
+          class="mt-[3px] text-[12.5px] font-bold leading-[1.55] text-[#3a382f] [overflow-wrap:anywhere]"
+          data-testid="hub-server-banner-why"
+        >
+          {@why}
         </div>
       </div>
-      <Components.action_button
-        phx-click={JS.push("head_check")}
-        phx-disable-with={gettext("Checking…")}
-        class="h-10!"
-        data-testid="hub-server-try-again"
-      >
-        {gettext("Try again now")}
-      </Components.action_button>
+      {render_slot(@inner_block)}
     </section>
     """
   end
-
-  def banner(assigns), do: ~H""
 
   # Failures that have not opened the breaker yet stand before a slow answer, which is older.
   defp tone(%{health: :unreachable}), do: :unreachable
@@ -225,12 +342,16 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp waiting(_unread), do: nil
 
   defp banner_class(tone) when tone in [:slow, :failing], do: "border-[#f0e1b8] bg-[#fffdf6]"
+  defp banner_class(tone) when tone in [:paused, :removed], do: "border-[#e4e2dc] bg-[#f6f5f2]"
   defp banner_class(_unreachable), do: "border-[#f0d5dc] bg-[#fdf4f6]"
 
   defp banner_tile(tone) when tone in [:slow, :failing], do: "bg-[#fbf0e3] text-[#8a5a00]"
+  defp banner_tile(tone) when tone in [:paused, :removed], do: "bg-[#eceae4] text-[#5c5a54]"
   defp banner_tile(_unreachable), do: "bg-[#fbe3e8] text-[#a23a52]"
 
   defp banner_icon(:slow), do: "clock"
+  defp banner_icon(:paused), do: "pause"
+  defp banner_icon(:removed), do: "trash"
   defp banner_icon(_unreachable), do: "warn"
 
   defp banner_title(:slow), do: gettext("It answers slowly")
@@ -259,6 +380,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       )
 
   attr(:server, :map, required: true)
+  attr(:check?, :boolean, required: true)
 
   # The last health checks, newest first, from the server's own `checks`.
   defp checks(assigns) do
@@ -276,7 +398,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     >
       <:actions>
         <Components.action_button
-          :if={is_nil(@server.removed_at) and @server.health != :paused}
+          :if={@check?}
           phx-click={JS.push("head_check")}
           phx-disable-with={gettext("Checking…")}
           data-testid="hub-server-check-now"
@@ -341,115 +463,97 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp wait_text(%{usual_ms: ms}) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
   defp wait_text(_numbers), do: "—"
 
-  defp facts(server) do
+  defp facts(server, context) do
     [
-      {gettext("Kind"), kind(server.kind)},
       {gettext("Address"), Idna.display(server.url)},
+      {gettext("Kind"), ServerCells.kind_text(server.kind)},
       {gettext("How callers sign in"), ServerCells.auth_text(server.auth)},
-      {gettext("Key starts"), (server.key_hint && server.key_hint <> "…") || "—"},
+      {gettext("Signed in"), signed_in(server, context[:sign_ins] || 0)},
       {gettext("Tool names"), "outside:" <> server.prefix <> ":…"},
       {gettext("Tool group"), Facts.group_label(server.group)},
       {gettext("Protocol"), server.protocol_version || "—"},
       {gettext("Tools read"), day(server.tools_read_at)},
       {gettext("Last checked"), day(server.checked_at)},
+      {gettext("Added by"), added_by(server, context[:actor])},
       {gettext("Added"), day(server.inserted_at)}
     ]
   end
 
-  defp kind(key) do
-    case Servers.kind(key) do
-      %{label: label} -> Gettext.dgettext(MishkaCmsCore.Gettext, "default", label)
-      nil -> key
+  defp signed_in(%{auth: "key"}, _count), do: gettext("every caller, with one shared key")
+
+  defp signed_in(%{auth: auth}, count) do
+    case Servers.per_person?(auth) do
+      true ->
+        gettext(".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+          count: count
+        )
+
+      false ->
+        gettext("nobody has to")
     end
   end
 
-  @doc "The Tools tab."
-  def tools(assigns) do
-    server = assigns.record
-    policies = StandIns.tool_policies(server.site_id)
-    off = StandIns.tools_off(server.site_id)
-
-    rows =
-      for tool <- Servers.hub_tools(server) do
-        policy =
-          case MapSet.member?(off, tool.name) do
-            true -> :never
-            false -> Map.get(policies, tool.name, tool.default)
-          end
-
-        %{tool: tool, policy: policy}
-      end
-
-    assigns = assign(assigns, :rows, rows)
-
-    ~H"""
-    <section class={[card(), "overflow-hidden"]} data-testid="hub-server-tools">
-      <div class="px-5 pt-[18px] pb-3">
-        <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Its tools")}
-        </h2>
-        <p class="m-0 text-xs font-medium text-[#6f6d68]">
-          {gettext(
-            "What each may do on this site. Press one to change it in the Library: Alone runs it, Ask first waits for a person, Never hides it."
-          )}
-        </p>
-      </div>
-      <div
-        :if={@rows == []}
-        class="mx-5 mb-4 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-6 text-center text-xs font-medium text-[#6f6d68]"
-      >
-        {gettext("No tool read yet. Refresh its tools to read them now.")}
-      </div>
-      <div
-        :for={row <- @rows}
-        class="mk-row relative grid grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)_170px_110px] items-center gap-3 border-t border-[#f0efea] px-5 py-3 text-inherit no-underline max-[980px]:grid-cols-2"
-        data-testid="hub-server-tool"
-        data-policy={row.policy}
-      >
-        <.link
-          navigate={Routes.tool_path(row.tool.name, "policy", @record.site_id)}
-          class={[
-            Components.mono_font(),
-            "min-w-0 truncate text-[12px] font-bold text-[#17161a] no-underline after:absolute after:inset-0"
-          ]}
-        >
-          {row.tool.name}
-        </.link>
-        <span class="min-w-0 truncate text-xs font-medium text-[#6f6d68]">
-          {row.tool.summary || "—"}
-        </span>
-        <span class="text-[11.5px] font-semibold text-[#5c5a54]">
-          {reads_text(row.tool)}
-          <button
-            :if={row.tool.claim.says == :reads and !row.tool.claim.confirmed?}
-            type="button"
-            phx-click="confirm_reads"
-            phx-value-tool={row.tool.name}
-            aria-label={gettext("Confirm that {$name} only reads", name: row.tool.name)}
-            class="relative z-[1] ml-1 cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#4f4bcc] max-[980px]:py-3"
-            data-testid="hub-server-tool-confirm"
-          >
-            {gettext("Confirm")}
-          </button>
-        </span>
-        <span class={[
-          "rounded-[7px] px-2 py-0.5 text-center text-[11px] font-bold",
-          policy_class(row.policy)
-        ]}>
-          {ServerCells.policy_text(row.policy)}
-        </span>
-      </div>
-    </section>
-    """
+  defp added_by(server, viewer) do
+    Cells.person_link(%{
+      __changed__: nil,
+      id: server.added_by_id,
+      name: added_name(server) || "—",
+      viewer: viewer,
+      testid: "hub-server-added-by"
+    })
   end
 
-  defp reads_text(%{risk: :read}), do: gettext("Only reads")
-  defp reads_text(%{claim: %{says: :reads}}), do: gettext("Says it only reads")
-  defp reads_text(_tool), do: gettext("May change things")
+  @doc "Who added the server, as its reader may see them, or nil when the account is gone."
+  @spec added_name(map()) :: String.t() | nil
+  def added_name(%{added_by_id: nil}), do: nil
+  def added_name(server), do: name_of(server, :added_by, :added_by_text)
 
-  defp policy_class(:alone), do: "bg-[#edf7f1] text-[#177a53]"
-  defp policy_class(:never), do: "bg-[#fbeef1] text-[#a23a52]"
-  defp policy_class(_ask), do: "bg-[#fdf5e6] text-[#9a6412]"
+  # A site reads the name as its reader may see it (`PersonText`), All sites the account itself.
+  defp name_of(server, person, text) do
+    case {Map.get(server, text), Map.get(server, person)} do
+      {name, _account} when is_binary(name) and name != "" -> name
+      {_none, %{email: email} = account} when not is_nil(email) -> People.display(account)
+      _unread -> nil
+    end
+  end
+
+  @doc "The Tools tab: `MishkaAutomationWeb.Hub.ServerTools` on what the server listed."
+  def tools(assigns) do
+    server = assigns.record
+
+    assigns =
+      assigns
+      |> assign(:heads, assigns.context[:heads] || [])
+      |> assign(:gone?, match?(%DateTime{}, server.removed_at))
+
+    ~H"""
+    <.live_component
+      module={ServerTools}
+      id="hub-server-tools"
+      actor={@context.actor}
+      site_id={@record.site_id}
+      tools={@context.tools}
+      confirm?={!@gone?}
+      off?={@record.health == :paused}
+      empty={
+        (@gone? && gettext("The server was removed, so the hub lists none of its tools.")) ||
+          gettext("No tool read yet. Refresh its tools to read them now.")
+      }
+    >
+      <:actions>
+        <Components.action_button
+          :if={"refresh" in @heads}
+          icon="refresh"
+          phx-click={JS.push("head_refresh")}
+          phx-disable-with={gettext("Reading its tools…")}
+          data-testid="hub-server-refresh-now"
+        >
+          {gettext("Refresh its tools")}
+        </Components.action_button>
+      </:actions>
+    </.live_component>
+    """
+  end
 
   @doc "The Sign-ins tab."
   def sign_ins(assigns) do
@@ -485,52 +589,126 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   @doc "The Key tab of a server that signs every call in with one shared key."
   def key(assigns) do
-    ~H"""
-    <section class={[card(), "flex flex-col gap-4 p-5"]} data-testid="hub-server-key">
-      <Components.drawer_section title={gettext("One key for every call")}>
-        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-          {gettext(
-            "Every call to this server signs in with the same key, sealed on the hub. Rotate the key at the top gives it a new one; the old key stops when it is saved."
-          )}
-        </p>
-      </Components.drawer_section>
-      <Components.drawer_rows rows={[
-        {gettext("Key starts"), (@record.key_hint && @record.key_hint <> "…") || "—"},
-        {gettext("Sent in"), @record.key_header || "Authorization"}
-      ]} />
-    </section>
-    """
-  end
-
-  @doc "The Calls tab: the call log kept to this server's tools."
-  def calls(assigns) do
-    assigns = assign(assigns, :resource, HubCall)
+    assigns =
+      assigns
+      |> assign(:rotate?, "rotate_key" in (assigns.context[:heads] || []))
+      |> assign(:rows, key_rows(assigns.record))
 
     ~H"""
-    <Components.dark_block
-      tag="section"
-      class="rounded-2xl px-5 py-[18px] text-white"
-      data-testid="hub-server-calls"
-    >
-      <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls, as they happen")}</h2>
-      <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
-        {gettext(
-          "Every call to one of its tools, by an agent or a workflow. Kept {$days} days.",
-          days: HubCall.keep_days()
-        )}
-      </p>
-      <div class="mt-3">
-        <.live_component
-          module={MishkaGervaz.Table.Web.Live}
-          id="hub-server-calls-table"
-          resource={@resource}
-          current_user={@context.actor}
-          fixed_filters={%{tool: "outside:" <> @record.prefix <> ":"}}
+    <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-server-key">
+      <Components.block
+        title={gettext("The key")}
+        sub={gettext("One key for every call. It is sealed on this site.")}
+        span={7}
+      >
+        <:actions>
+          <Components.action_button
+            :if={@rotate?}
+            icon="refresh"
+            phx-click={JS.push("head_rotate_key")}
+            data-testid="hub-server-key-rotate"
+          >
+            {gettext("Rotate the key")}
+          </Components.action_button>
+        </:actions>
+        <Components.facts rows={@rows} mono={[gettext("Key starts"), gettext("Sent in")]} />
+      </Components.block>
+      <Components.block
+        title={gettext("What a shared key means")}
+        sub={gettext("Know this before you give its tools to an agent.")}
+        span={5}
+      >
+        <Components.drawer_list
+          items={[
+            %{
+              title: gettext("The service cannot tell callers apart"),
+              note: gettext("The hub can: every call is logged with its caller"),
+              tone: :warn
+            },
+            %{
+              title: gettext("The key never reaches a model or an agent"),
+              note: gettext("The hub adds it to the call after the checks"),
+              tone: :ok
+            },
+            %{
+              title: gettext("Rotating it takes one save"),
+              note: gettext("No workflow and no key of the hub has to change"),
+              tone: :ok
+            }
+          ]}
+          roomy
         />
-      </div>
-    </Components.dark_block>
+      </Components.block>
+    </div>
     """
   end
+
+  defp key_rows(server) do
+    [
+      {gettext("Kind"), ServerCells.auth_text(server.auth)},
+      {gettext("Stored"), gettext("sealed, nobody can read it again")},
+      {gettext("Key starts"), (server.key_hint && server.key_hint <> "…") || "—"},
+      {gettext("Sent in"), server.key_header || "Authorization"},
+      {gettext("Last changed"), key_changed(server)},
+      {gettext("Used by"), gettext("every caller that may use a tool of this server")}
+    ]
+  end
+
+  defp key_changed(%{key_changed_at: %DateTime{} = at} = server) do
+    case name_of(server, :key_changed_by, :key_changed_by_text) do
+      nil -> day(at)
+      who -> gettext("{$when} by {$who}", when: day(at), who: who)
+    end
+  end
+
+  defp key_changed(_server), do: gettext("not since the server was added")
+
+  @doc """
+  Asks the open `tab` of a server's page for its own reads again, on the page's process: the counts
+  over its calls, or its tools' calls of the day. Nothing for any other tab.
+  """
+  @spec reread(map() | nil) :: :ok
+  def reread(%{key: "calls"}),
+    do: Phoenix.LiveView.send_update(CallsBlock, id: "hub-server-calls", reread: true)
+
+  def reread(%{key: "tools"}),
+    do: Phoenix.LiveView.send_update(ServerTools, id: "hub-server-tools", reread: true)
+
+  def reread(_other), do: :ok
+
+  @doc "The Calls tab: the call log kept to this server's tools, with its filter."
+  def calls(assigns) do
+    assigns =
+      assigns
+      |> assign(:keep, kept_calls(assigns.record, assigns.context.actor))
+      |> assign(:sub, calls_text(assigns.record))
+
+    ~H"""
+    <.live_component
+      module={CallsBlock}
+      id="hub-server-calls"
+      actor={@context.actor}
+      keep={@keep}
+      sub={@sub}
+    />
+    """
+  end
+
+  # Another site's server may have the same prefix, so a master on All sites is held to this one's.
+  defp kept_calls(server, %{site_id: nil}),
+    do: %{tool: "outside:" <> server.prefix <> ":", of_site: server.site_id}
+
+  defp kept_calls(server, _site), do: %{tool: "outside:" <> server.prefix <> ":"}
+
+  defp calls_text(%{removed_at: %DateTime{}}),
+    do: gettext("It is removed, so nothing new comes in.")
+
+  defp calls_text(%{health: :paused}), do: gettext("It is paused, so nothing is sent to it.")
+
+  defp calls_text(%{health: :unreachable}),
+    do: gettext("It does not answer, so nothing is sent to it.")
+
+  defp calls_text(_server), do: nil
 
   # What the server's kind never takes past, as rows; a limit its kind does not set is left out.
   defp limit_rows(limits) do
@@ -547,54 +725,113 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     |> Enum.reject(&is_nil/1)
   end
 
-  @doc "The Limits and safety tab."
+  @doc "The Safety tab."
   def safety(assigns) do
-    assigns = assign(assigns, :kind_limits, limit_rows(Servers.limits(assigns.record)))
+    server = assigns.record
+
+    assigns =
+      assigns
+      |> assign(:edit?, "edit" in (assigns.context[:heads] || []))
+      |> assign(:rows, [
+        {gettext("Calls a minute, for one caller"), to_string(server.calls_a_minute)},
+        {gettext("Give up after"), seconds(server.give_up_after)},
+        {gettext("Stop calling it after"),
+         gettext(
+           ".input {$count :number}\n.match $count\none {{1 failure}}\n* {{{$count} failures in a row}}",
+           count: server.stop_after
+         )},
+        {gettext("Then try again after"), seconds(server.try_again_after)},
+        {gettext("Shorten an answer longer than"),
+         gettext("{$count :number} tokens", count: server.shorten_after)}
+        | limit_rows(Servers.limits(server))
+      ])
 
     ~H"""
-    <section class={[card(), "flex flex-col gap-4 p-5"]} data-testid="hub-server-safety">
-      <Components.drawer_section title={gettext("Limits")}>
-        <Components.drawer_rows rows={[
-          {gettext("Calls a minute, for one caller"), to_string(@record.calls_a_minute)},
-          {gettext("Give up after"), gettext("{$count} seconds", count: @record.give_up_after)},
-          {gettext("Shorten an answer longer than"),
-           gettext("{$count} tokens", count: @record.shorten_after)}
-          | @kind_limits
-        ]} />
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("The circuit breaker")}>
-        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-          {gettext(
-            "After {$stop} failures in a row the hub stops calling it and says it is unreachable. It tries again after {$wait} seconds; the first answer turns it back on.",
-            stop: @record.stop_after,
-            wait: @record.try_again_after
-          )}
-        </p>
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("What the hub never does")}>
-        <Components.drawer_list items={[
-          %{
-            title: gettext("Never calls inside your network"),
-            note: gettext("Every address the name points to is checked as each call connects."),
-            tone: :ok
-          },
-          %{
-            title: gettext("Never shows its key or a person's sign-in"),
-            note: gettext("Both are sealed on this site; no log, page or call row holds them."),
-            tone: :ok
-          },
-          %{
-            title: gettext("Never takes its answers as orders"),
-            note:
-              gettext(
-                "An agent gets what the server said as data from outside, never as the hub's own words."
-              ),
-            tone: :ok
-          }
-        ]} />
-      </Components.drawer_section>
-    </section>
+    <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-server-safety">
+      <.kept_safe signs_in={Servers.per_person?(@record.auth)} />
+      <Components.block
+        title={gettext("Its limits")}
+        sub={gettext("The same for every caller.")}
+        span={5}
+        testid="hub-server-limits"
+      >
+        <:actions>
+          <Components.action_button
+            :if={@edit?}
+            icon="sliders"
+            phx-click="hub_limits"
+            data-testid="hub-server-limits-change"
+          >
+            {gettext("Change the limits")}
+          </Components.action_button>
+        </:actions>
+        <Components.facts rows={@rows} />
+      </Components.block>
+    </div>
     """
+  end
+
+  defp seconds(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 second}}\n* {{{$count} seconds}}",
+        count: count
+      )
+
+  @doc """
+  "How it is kept safe": what the hub does in each case, for an outside server (`signs_in` says
+  each person signs in there) or, with `inside`, for a part of the site.
+  """
+  attr(:signs_in, :boolean, default: false)
+  attr(:inside, :boolean, default: false)
+  attr(:span, :integer, default: 7)
+
+  def kept_safe(assigns) do
+    assigns = assign(assigns, :rows, safe_rows(assigns))
+
+    ~H"""
+    <Components.block
+      title={gettext("How it is kept safe")}
+      sub={gettext("The hub decides, the server only answers.")}
+      span={@span}
+      testid="hub-server-kept-safe"
+    >
+      <div class="flex flex-col pb-2">
+        <div
+          :for={{what, does, tone} <- @rows}
+          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-[#f0efea] px-5 py-2.5"
+        >
+          <span class="min-w-0 flex-[1_1_220px] text-[12.5px] font-bold text-[#17161a]">{what}</span>
+          <Frame.pill tone={tone} label={does} />
+        </div>
+      </div>
+    </Components.block>
+    """
+  end
+
+  defp safe_rows(%{inside: true}),
+    do: [
+      {gettext("A tool that is not on the list"), gettext("Cannot be called"), :bad},
+      {gettext("A person without its permission"), gettext("Does not see the tool"), :bad},
+      {gettext("A caller over its calls a minute"), gettext("Refused, told when to retry"),
+       :warn},
+      {gettext("An answer that is too long"), gettext("Is cut, and says so"), :mute},
+      {gettext("A tool the site turned off"), gettext("Leaves the hub at once"), :warn}
+    ]
+
+  defp safe_rows(%{signs_in: signs_in}) do
+    [
+      {gettext("A tool that is not on the list"), gettext("Cannot be called"), :bad},
+      signs_in &&
+        {gettext("A person without a sign-in"), gettext("Sees none of its tools"), :bad},
+      {gettext("An address inside your network"), gettext("Is never called"), :bad},
+      {gettext("A caller over its rate limit"), gettext("Refused, told when to retry"), :warn},
+      {gettext("A long answer"), gettext("Is shortened for the model"), :mute},
+      {gettext("It stops answering"), gettext("Marked slow, then off by itself"), :warn},
+      {gettext("Its key and a person's sign-in"), gettext("Sealed, never in a log"), :ok},
+      {gettext("An answer that tries to give orders"),
+       gettext("Passed as data, never as instructions"), :ok}
+    ]
+    |> Enum.filter(& &1)
   end
 
   defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y, %H:%M UTC")

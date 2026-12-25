@@ -470,7 +470,7 @@ defmodule MishkaAutomation.Builder.StepSearch do
       words: tool.summary,
       changes: Tools.effect(tool),
       needs: needs,
-      takes: Enum.map(tool.takes, & &1.name) -- needs
+      takes: Enum.map(Tools.inputs(tool), & &1.name) -- needs
     }
     |> Map.merge(records(tool))
   end

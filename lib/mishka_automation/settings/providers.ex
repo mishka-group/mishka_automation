@@ -1027,38 +1027,48 @@ defmodule MishkaAutomation.Settings.Providers do
 
   @doc """
   Has the job `job` use the model `model_key` (a model's row id) of `site_id` with `effort` (1 to
-  4), as `actor` ("Use it for a job"): its fallback stays as it is. The judge and the writer never
+  4, or nil for the one it has), as `actor` ("Use it for a job"): its fallback stays as it is. The judge and the writer never
   share a model: "Judge" on the writer's model, or "Writing" on the judge's, is refused with the
   reason, and nothing is saved.
   """
   @spec use_for_job(map(), String.t() | nil, String.t(), String.t(), term()) ::
           {:ok, non_neg_integer()} | {:error, term()}
-  def use_for_job(actor, site_id, job, model_key, effort) do
+  def use_for_job(actor, site_id, job, model_key, effort),
+    do: use_for_jobs(actor, site_id, [job], model_key, effort)
+
+  @doc "`use_for_job/5` for several `names` at once: all of them take the model, or none does."
+  @spec use_for_jobs(map(), String.t() | nil, [String.t()], String.t(), String.t() | nil) ::
+          {:ok, non_neg_integer()} | {:error, term()}
+  def use_for_jobs(actor, site_id, names, model_key, effort) do
     jobs = site_id |> list() |> then(&jobs(site_id, &1)) |> Map.new(&{&1.id, &1})
 
-    case {job, jobs} do
-      {"judge", %{"writing" => %{model: ^model_key}}} ->
-        {:error, gettext("The job Writing uses this model. The judge must use another one.")}
+    case Enum.find_value(names, &refused_job(&1, jobs, model_key)) do
+      nil ->
+        typed = Map.new(names, &{&1, job_on(jobs[&1], model_key, effort)})
 
-      {"writing", %{"judge" => %{model: ^model_key}}} ->
-        {:error, gettext("The judge uses this model. The writer must use another one.")}
+        with {:error, %{job: _job, sentence: sentence}} <- save_jobs(actor, site_id, typed),
+             do: {:error, sentence}
 
-      {job, %{} = jobs} when is_map_key(jobs, job) ->
-        save_jobs(actor, site_id, %{
-          job => %{
-            "model" => model_key,
-            "effort" => to_string(effort),
-            "fallback" => kept_fallback(jobs[job].fallback, model_key)
-          }
-        })
-        |> case do
-          {:error, %{job: ^job, sentence: sentence}} -> {:error, sentence}
-          answer -> answer
-        end
-
-      _unknown ->
-        {:error, gettext("Choose a job that is installed.")}
+      sentence ->
+        {:error, sentence}
     end
+  end
+
+  defp refused_job("judge", %{"writing" => %{model: model_key}}, model_key),
+    do: gettext("The job Writing uses this model. The judge must use another one.")
+
+  defp refused_job("writing", %{"judge" => %{model: model_key}}, model_key),
+    do: gettext("The judge uses this model. The writer must use another one.")
+
+  defp refused_job(job, jobs, _model_key) when is_map_key(jobs, job), do: nil
+  defp refused_job(_job, _jobs, _model_key), do: gettext("Choose a job that is installed.")
+
+  defp job_on(job, model_key, effort) do
+    %{
+      "model" => model_key,
+      "effort" => to_string(effort || job.effort),
+      "fallback" => kept_fallback(job.fallback, model_key)
+    }
   end
 
   # A job never falls back to its own model: one that fell back to the model it now uses stops.

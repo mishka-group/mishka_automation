@@ -132,11 +132,20 @@ defmodule MishkaAutomation.Evals.PublishTest do
 
       few = ran(%{"compared" => 2}, %{cases: 2, passing: 2})
 
-      assert {:not_checked, "All 2 of its examples pass, but it takes 6 " <> _rest} =
+      assert {:not_checked, "All 2 of its examples pass, but it takes 6 " <> rest} =
                Gate.Checked.decide(few)
 
-      assert {:not_checked, "Its one example passes" <> _rest} =
+      assert rest =~ "Add 4 more examples."
+
+      assert {:not_checked, "Its one example passes" <> rest} =
                Gate.Checked.decide(%{few | cases: 1, passing: 1})
+
+      assert rest =~ "Add 5 more examples."
+
+      assert {:not_checked, "Only 1 could be compared" <> rest} =
+               Gate.Checked.decide(ran(%{"compared" => 1}, %{cases: 5, passing: 4}))
+
+      assert rest =~ "Add one more example."
 
       assert said(Gate.Checked, ran(%{"compared" => 6})) == :open
       assert said(Gate.Checked, ran(%{"compared" => 0}, %{against_id: nil})) == :open
@@ -189,10 +198,30 @@ defmodule MishkaAutomation.Evals.PublishTest do
     end
 
     test "what was not checked asks first, and any publisher may say so" do
-      look = %{state: :to_try, said: :not_checked, why: []}
+      look = %{state: :to_try, said: :not_checked, why: [], suite: %{stops: :publish}}
       assert Publish.refusal(look, %{}, @editor) =~ "without the check"
       refute Publish.refusal(look, %{unchecked: true}, @editor)
       assert Publish.refusal(%{look | state: :running}, %{}, @editor) =~ "being tried"
+    end
+
+    test "a suite that only warns holds nothing, whatever it could not check" do
+      look = %{state: :to_try, said: :not_checked, why: ["Too few."], suite: %{stops: :nothing}}
+
+      for state <- [:to_try, :waits, :running, :tried],
+          do: refute(Publish.refusal(%{look | state: state}, %{}, @editor))
+    end
+
+    test "too few examples are not worth another try, and the refusal doesn't ask for one" do
+      run = %{against_id: "before", cases: 1, inserted_at: DateTime.utc_now()}
+      suite = %{stops: :publish, cases_count: 1, cases_changed_at: nil}
+      look = %{state: :tried, said: :not_checked, why: ["Add 5."], suite: suite, run: run}
+
+      refute Publish.again?(look)
+      refute Publish.refusal(look, %{}, @editor) =~ "Try them again"
+
+      enough = put_in(look.suite.cases_count, 6)
+      assert Publish.again?(enough)
+      assert Publish.refusal(enough, %{}, @editor) =~ "Try them again"
     end
 
     test "what is stopped takes a reason, of the site's owner or a master" do

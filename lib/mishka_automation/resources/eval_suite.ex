@@ -817,24 +817,35 @@ defmodule MishkaAutomation.EvalSuite do
               :integer,
               expr(
                 cond do
-                  newest_run.state == :failed -> -1
-                  last_run.under_bar or last_run.worse > 0 -> -1
-                  kind == :made -> 0
-                  kind == :workflow -> 100
-                  true -> fragment("array_position(?::text[], ?::text)", ^@order, part)
+                  exists(cases, true) and
+                      (newest_run.state == :failed or last_run.under_bar or last_run.worse > 0) ->
+                    -1
+
+                  kind == :made ->
+                    0
+
+                  kind == :workflow ->
+                    100
+
+                  true ->
+                    fragment("array_position(?::text[], ?::text)", ^@order, part)
                 end
               ) do
       public? true
 
-      description "Where it stands on the Evals page: one whose newest run could not run, is under its bar or got worse, one a person made, a part's, then a workflow's."
+      description "Where it stands on the Evals page: one with examples whose newest run could not run, is under its bar or got worse, one a person made, a part's, then a workflow's."
     end
 
     calculate :could_not,
               :string,
-              expr(if newest_run.state == :failed, do: newest_run.failure, else: nil) do
+              expr(
+                if newest_run.state == :failed and exists(cases, true),
+                  do: newest_run.failure,
+                  else: nil
+              ) do
       public? true
 
-      description "Why its newest run could not run, nil when it ran: what it said before is not checked now."
+      description "Why its newest run could not run, nil when it ran or has no example: what it said before is not checked now."
     end
 
     calculate :unready, :map, MishkaAutomation.Resources.Calculations.EvalUnready do

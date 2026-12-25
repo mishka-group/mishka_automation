@@ -101,6 +101,8 @@ defmodule MishkaAutomationWeb.Routes do
        :show},
       {:live, "/automation/hub/servers/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server,
        :show},
+      {:live, "/automation/hub/site-servers/:key",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Hub.SiteServer, :show},
       {:live, "/automation/hub/mcps/:key", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp,
        :show},
       {:get, "/automation/hub/servers/:id/sign_in", MishkaAutomationWeb.Hub.SignInController,
@@ -487,6 +489,16 @@ defmodule MishkaAutomationWeb.Routes do
   @spec hub_server_path(String.t(), String.t() | nil) :: String.t()
   def hub_server_path(server_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/hub/servers/#{URI.encode(server_id)}", tab)
+
+  @doc """
+  The address of one inside server of the MCP hub (#66), by its key
+  (`t:MishkaAutomation.Hub.Page.Facts.server/0`), on its tab `tab` when one is given.
+  """
+  @spec hub_site_server_path(String.t() | :other, String.t() | nil) :: String.t()
+  def hub_site_server_path(key, tab \\ nil) do
+    encoded = key |> to_string() |> URI.encode(&URI.char_unreserved?/1)
+    with_tab("/admin/dashboard/automation/hub/site-servers/#{encoded}", tab)
+  end
 
   @doc "Where a person starts signing in at the outside server `server_id` with their own account."
   @spec hub_server_sign_in_path(String.t()) :: String.t()

@@ -102,7 +102,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
   end
 
   describe "one outside server's page" do
-    test "Limits and safety names its kind's largest answer and most tools", ctx do
+    test "Safety names its kind's largest answer and most tools", ctx do
       server = server!(ctx)
       limits = Servers.limits(server)
       assert is_integer(limits.max_bytes) and is_integer(limits.max_tools)

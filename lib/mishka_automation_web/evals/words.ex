@@ -49,15 +49,16 @@ defmodule MishkaAutomationWeb.Evals.Words do
   """
   @spec passing(map()) :: %{share: String.t(), line: String.t(), tone: :ok | :warn | :mute}
   def passing(%{unready: %{gone?: true}}), do: none(gettext("n/a"), gettext("not installed"))
-  def passing(%{unready: %{why: why}}), do: none(gettext("Not checked"), why)
-
-  def passing(%{could_not: why}) when is_binary(why),
-    do: none(gettext("Not checked"), gettext("could not run"))
 
   def passing(%{last_run: nil, cases_count: 0}),
     do: none(gettext("n/a"), gettext("no example yet"))
 
   def passing(%{cases_count: 0}), do: none(gettext("n/a"), gettext("no example left"))
+  def passing(%{unready: %{why: why}}), do: none(gettext("Not checked"), why)
+
+  def passing(%{could_not: why}) when is_binary(why),
+    do: none(gettext("Not checked"), gettext("could not run"))
+
   def passing(%{last_run: nil}), do: none(gettext("not run"), gettext("run it once"))
 
   def passing(%{last_run: %{cases: cases, no_result: cases}}),

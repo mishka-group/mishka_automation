@@ -78,7 +78,13 @@ defmodule MishkaAutomationWeb.Bots.Parts do
             {gettext("All bots")}
           </h2>
           <p class="mt-[3px] mb-0 text-xs font-medium text-[#6f6d68]">
-            {gettext("Every bot of this site with its state and what it holds. Press one to open it.")}
+            {(@user.site_id &&
+                gettext(
+                  "Every bot of this site with its state and what it holds. Press one to open it."
+                )) ||
+              gettext(
+                "Every bot of every site with its state and what it holds. Press one to open it."
+              )}
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2 max-[640px]:w-full">

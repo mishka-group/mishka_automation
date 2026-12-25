@@ -7,4 +7,6 @@ Before exploring, read:
 If a file doesn't exist, go on silently. The domain-modeling skill creates them when a term or
 decision is actually settled.
 
+A new ADR copies `docs/adr/adr-template.md` with every heading filled.
+
 Layout: single-context (one root `GLOSSARY.md` + `docs/adr/`).
