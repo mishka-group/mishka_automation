@@ -676,7 +676,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             placeholder fn -> dgettext("mishka_gervaz", "Answer late parcel questions") end
 
             description fn ->
-              dgettext("mishka_gervaz", "Shown in lists, on cards and in the activity log.")
+              dgettext(
+                "mishka_gervaz",
+                "Shown in lists, on cards and in the activity log. At most 60 characters."
+              )
             end
           end
         end

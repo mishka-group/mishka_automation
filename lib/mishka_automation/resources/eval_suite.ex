@@ -282,7 +282,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :make do
       description "Makes a suite of one's own on the person's own site (New suite): what it proves, its bar and when it runs, empty or with the examples of another suite of the same subject. It warns only, and runs as them."
-      accept [:subject, :name, :proves, :bar, :runs_on, :cap]
+      accept [:subject, :tests, :name, :proves, :bar, :runs_on, :cap]
       argument :copy_of, :uuid
       validate {TenantContext, require_master: false}
       change Evals.Made
@@ -290,7 +290,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :master_make do
       description "Makes a suite of one's own on the site a master names."
-      accept [:site_id, :subject, :name, :proves, :bar, :runs_on, :cap]
+      accept [:site_id, :subject, :tests, :name, :proves, :bar, :runs_on, :cap]
       argument :copy_of, :uuid
       validate present(:site_id)
       validate {TenantContext, require_master: true}
@@ -513,10 +513,11 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     action :settings_changed do
-      description "Asks a run of every suite whose last run read with other settings, as a node starts: its schedule's own."
+      description "Asks a run of every suite whose last run read with other settings, or was made of another version of a package, as a node starts: its schedule's own."
 
       run fn _input, _context ->
-        Evals.ask_settings()
+        :ok = Evals.ask_settings()
+        Evals.AfterChange.updated()
       end
     end
   end
@@ -581,6 +582,13 @@ defmodule MishkaAutomation.EvalSuite do
       public? true
       constraints min_length: 1, max_length: 120
       description "What it tests: the key of a `MishkaAutomation.Evals.Subject`."
+    end
+
+    attribute :tests, :string do
+      public? true
+      constraints min_length: 1, max_length: 400
+
+      description "What of its subject one a person made is of, as the subject names it (`c:MishkaAutomation.Evals.Subject.things/2`): a tool, a prompt."
     end
 
     attribute :part, :atom do
@@ -721,7 +729,8 @@ defmodule MishkaAutomation.EvalSuite do
 
     belongs_to :workflow, MishkaAutomation.Workflow do
       public? true
-      description "The workflow whose AI steps it tests, for one of kind `:workflow`."
+
+      description "The workflow whose AI steps it tests, for one of kind `:workflow`, or whose prompt one a person made is of."
     end
 
     belongs_to :full_run, MishkaAutomation.EvalFullRun do
@@ -801,7 +810,7 @@ defmodule MishkaAutomation.EvalSuite do
   calculations do
     calculate :shown_name,
               :string,
-              expr(if is_nil(workflow_id), do: name, else: workflow.name) do
+              expr(if kind == :workflow, do: workflow.name, else: name) do
       public? true
       description "Its name, or its workflow's as it is now."
     end

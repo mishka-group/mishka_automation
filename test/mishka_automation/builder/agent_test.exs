@@ -576,6 +576,16 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert step(ctx.workflow, "wait")["name"] == "Wait"
     end
 
+    test "a call whose op is none, no word or left out is told the ops by name", ctx do
+      for op <- [%{"op" => "fly"}, %{"op" => %{"name" => "add_step"}}, %{"step" => "wait"}] do
+        said = ctx |> apply!([op]) |> refusal() |> MishkaCmsCore.Localized.unmark()
+
+        assert said =~ "ops.0.op"
+        assert said =~ "op is one of add_group, add_pipe, add_step"
+        assert said =~ "set_up_step"
+      end
+    end
+
     test "a step type that does not exist is unknown, and the nearest one is named", ctx do
       add = &%{"op" => "add_step", "group" => "main", "type" => &1, "name" => "Rest"}
 

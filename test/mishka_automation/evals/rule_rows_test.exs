@@ -43,7 +43,11 @@ defmodule MishkaAutomation.Evals.Page.RuleRowsTest do
       {row("shape", "steps.write"), check("rule.shape", %{"step" => "write"})},
       {row("acts", "steps.post"), check("rule.called", %{"step" => "post", "called" => true})},
       {row("acts_not", "steps.post"),
-       check("rule.called", %{"step" => "post", "called" => false})}
+       check("rule.called", %{"step" => "post", "called" => false})},
+      {row("uses", "steps.write", "media.list"),
+       check("rule.used", %{"step" => "write", "tool" => "media.list", "used" => true})},
+      {row("uses_not", "steps.write", "media.list"),
+       check("rule.used", %{"step" => "write", "tool" => "media.list", "used" => false})}
     ]
 
     {rows, checks} = Enum.unzip(pairs)

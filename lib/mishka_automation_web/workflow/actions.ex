@@ -427,30 +427,50 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   @doc """
   What a person reads before "Run now" starts a workflow with steps that ask a model: which ones,
-  and that a run for real pays for their calls; nil when it has none.
+  and that a run for real pays for their calls. A step a coding agent does
+  (`MishkaAutomation.AI.StepType.OwnAgentFields`) is said apart, and only when a model of the site
+  answers for an agent that does not come. nil when no step may ask one.
   """
   @spec models_note(Workflow.t()) :: String.t() | nil
   def models_note(workflow) do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
 
-    names =
+    asks =
       for %{"type" => type} = step <- (definition || %{})["steps"] || [],
           {:ok, module} <- [Plugins.fetch(:step_types, type)],
           Plugins.values(module).kind == :ai,
-          do: step["name"] || step["id"]
+          do: {asks(step["settings"]), step["name"] || step["id"]}
 
-    case names do
-      [] ->
-        nil
-
-      names ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{This step calls a model, and a run outside the sandbox pays for it: {$names}.}}\n* {{These steps call a model, and a run outside the sandbox pays for each call: {$names}.}}",
-          count: length(names),
-          names: Enum.join(names, ", ")
-        )
-    end
+    asks |> Enum.group_by(&elem(&1, 0), &elem(&1, 1)) |> asked_note()
   end
+
+  defp asked_note(%{always: names, instead: later}),
+    do: calls_note(names) <> " " <> instead_note(later)
+
+  defp asked_note(%{always: names}), do: calls_note(names)
+  defp asked_note(%{instead: later}), do: instead_note(later)
+  defp asked_note(_never), do: nil
+
+  # Whether a step asks a model always, only when no agent takes its work, or never.
+  defp asks(%{"work" => work, "if_off" => "stop"}) when work in ["mine", "server"], do: :never
+  defp asks(%{"work" => work}) when work in ["mine", "server"], do: :instead
+  defp asks(_settings), do: :always
+
+  defp calls_note(names),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{This step calls a model, and a run outside the sandbox pays for it: {$names}.}}\n* {{These steps call a model, and a run outside the sandbox pays for each call: {$names}.}}",
+        count: length(names),
+        names: Enum.join(names, ", ")
+      )
+
+  defp instead_note(names),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{A coding agent does this step. Only when none takes it in time does a model of the site answer, and a run outside the sandbox pays for it: {$names}.}}\n* {{A coding agent does these steps. Only when none takes one in time does a model of the site answer, and a run outside the sandbox pays for it: {$names}.}}",
+        count: length(names),
+        names: Enum.join(names, ", ")
+      )
 
   @doc """
   Why the page's person may not start `workflow` for real, said before the press

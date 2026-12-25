@@ -154,7 +154,11 @@ defmodule MishkaAutomation.Learning.Share do
     end
   end
 
-  defp starts(definition), do: Map.take(definition, ["triggers", "inputs"])
+  # Where a run begins is a trigger's `entry`. The group it is in is not compared: a main start names it
+  # or not (`MishkaAutomation.Workflow.Trigger`).
+  defp starts(definition),
+    do: {definition["inputs"], Enum.map(definition["triggers"], &Map.delete(&1, "group"))}
+
   defp run_mode(definition), do: get_in(definition, ["limits", "run_mode"])
 
   defp asks_as_before(live, draft, site_id) do

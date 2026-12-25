@@ -11,9 +11,10 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
 
   What it may test are the installed subjects a person writes examples for
   (`MishkaAutomation.Evals.Subject`, `case_form`) and may change, one card each, so an extension's
-  subject is offered with no line here. What the page cannot do yet is shown and cannot be picked,
-  each with what it waits for: a suite of a workflow's own, of a bot, of a tool or a prompt,
-  examples from past runs (a workflow's own suite reads them, #331) and who is told.
+  subject is offered with no line here. One whose suites are of one thing asks which
+  (`c:MishkaAutomation.Evals.Subject.things/2`): a tool or a skill, a prompt. What the page cannot do yet is
+  shown and cannot be picked, each with what it waits for: a suite of a bot, and who is told. A workflow has
+  its own.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -73,7 +74,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
 
       groups do
         group :proves do
-          fields [:site_id, :name, :proves, :subject]
+          fields [:site_id, :name, :proves, :subject, :tests]
         end
 
         group :cases do
@@ -137,6 +138,20 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Which part does it test?") end
+          end
+        end
+
+        field :tests, :select do
+          required true
+          mode :search
+          page_size 15
+          options &SuiteForm.thing_options/1
+          visible &SuiteForm.things?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Which one?") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nothing on this site has this name.") end
           end
         end
 
@@ -267,7 +282,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
 
     create :save do
       description "Makes the suite the form says through `EvalSuite :make`, as the person."
-      accept [:site_id, :name, :proves, :subject, :from, :copy_of, :bar, :runs_on, :cap]
+      accept [:site_id, :name, :proves, :subject, :tests, :from, :copy_of, :bar, :runs_on, :cap]
       manual __MODULE__.Save
     end
   end
@@ -287,6 +302,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
       constraints: [max_length: 160]
 
     attribute :subject, :string, public?: true, allow_nil?: false
+    attribute :tests, :string, public?: true, constraints: [max_length: 400]
     attribute :from, :atom, public?: true, default: :empty, constraints: [one_of: [:empty, :copy]]
     attribute :copy_of, :uuid, public?: true
     attribute :private, :boolean, public?: true, default: false
@@ -341,22 +357,51 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
           label: dgettext("mishka_gervaz", "A bot"),
           description: dgettext("mishka_gervaz", "Comes with the bots."),
           disabled: true
-        ],
-        [
-          value: "tool",
-          label: dgettext("mishka_gervaz", "A tool or a skill"),
-          description:
-            dgettext("mishka_gervaz", "The suite Agents and tools tries them for now."),
-          disabled: true
-        ],
-        [
-          value: "prompt",
-          label: dgettext("mishka_gervaz", "A prompt"),
-          description: dgettext("mishka_gervaz", "Comes with the cases of one AI step."),
-          disabled: true
         ]
       ]
   end
+
+  @doc "Whether a suite of the picked subject is of one of its things."
+  @spec things?(map()) :: boolean()
+  def things?(state), do: with_things(FormState.value(state, :subject, nil)) != nil
+
+  defp with_things(key) do
+    with true <- is_binary(key),
+         {:ok, module} <- Plugins.fetch(:eval_subjects, key),
+         true <- function_exported?(module, :things, 2),
+         do: module,
+         else: (_none -> nil)
+  end
+
+  @doc "The things of the picked subject on the form's site, those the page read as it opened the form first."
+  @spec thing_options(map()) :: [{String.t(), String.t()}]
+  def thing_options(state) do
+    subject = FormState.value(state, :subject, nil)
+
+    case (Map.get(state, :defaults) || %{})[:things] do
+      %{^subject => things} ->
+        things
+
+      _another_site ->
+        read_things(with_things(subject), Pickers.site_id(state), state.current_user)
+    end
+  end
+
+  @doc "The things of every subject `actor` may make a suite of on their own site, for the form's `defaults`."
+  @spec things(map()) :: %{optional(String.t()) => [{String.t(), String.t()}]}
+  def things(%{site_id: nil}), do: %{}
+
+  def things(%{site_id: site_id} = actor) do
+    for module <- subjects(actor),
+        function_exported?(module, :things, 2),
+        into: %{},
+        do: {Plugins.key(module), read_things(module, site_id, actor)}
+  end
+
+  defp read_things(module, site_id, actor) when module != nil and is_binary(site_id),
+    do: for(thing <- module.things(site_id, actor), do: {thing.label, thing.value})
+
+  defp read_things(_module, _no_site, _actor), do: []
 
   @doc "Where the first examples come from."
   @spec from_options() :: [keyword()]
@@ -371,13 +416,6 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
         value: "copy",
         label: dgettext("mishka_gervaz", "Copy another suite"),
         description: dgettext("mishka_gervaz", "Its cases come along and you change them.")
-      ],
-      [
-        value: "runs",
-        label: dgettext("mishka_gervaz", "Start with 50 cases from past runs"),
-        description:
-          dgettext("mishka_gervaz", "On a workflow's own suite: \"Read your runs\" is there."),
-        disabled: true
       ]
     ]
   end
@@ -409,7 +447,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
 
     query
     |> Ash.Query.filter(
-      site_id == ^Pickers.site_id(state) and is_nil(workflow_id) and subject == ^subject and
+      site_id == ^Pickers.site_id(state) and kind != :workflow and subject == ^subject and
         subject in ^may and exists(cases, true)
     )
     |> Ash.Query.load(:cases_count)
@@ -459,7 +497,10 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm.Save do
     site_id = Changeset.get_attribute(changeset, :site_id) || actor.site_id
 
     input =
-      Map.new(~w(name proves subject bar runs_on)a, &{&1, Changeset.get_attribute(changeset, &1)})
+      Map.new(
+        ~w(name proves subject tests bar runs_on)a,
+        &{&1, Changeset.get_attribute(changeset, &1)}
+      )
 
     copy_of = if(Changeset.get_attribute(changeset, :from) == :copy, do: copied(changeset))
 

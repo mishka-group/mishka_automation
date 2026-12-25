@@ -6,7 +6,7 @@ defmodule MishkaAutomation.PipeColour do
   @moduledoc """
   A colour a person may give a pipe of the Builder: one dot of the line menu's colour row and one
   choice of the Pipe tab's Colour field. A pipe's colour is the person's and its meaning is its
-  kind's (`MishkaAutomation.PipeKind`, ADR 0032): a red condition line is never a failure path.
+  kind's (`MishkaAutomation.PipeKind`, ADR 0081): a red condition line is never a failure path.
 
   The core's are Grey (`plain`), Green (`ok`), Red (`no`), Blue, Purple, Teal and Pink, and Amber
   (`loop`), which stays the loop's and is never offered (`pickable: false`): the canvas routes a

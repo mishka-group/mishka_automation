@@ -221,7 +221,7 @@ What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, fail
 script_loop (a loop that goes round while a Lua expression says true), meet,
 or one an extension adds); its tone is the line's default colour and its outcomes say which way
 out of a group it takes. A pipe's kind changes in its **line menu** ("Pipe kind", each in its
-tone's colour) or in the Pipe tab. Its meaning is its kind's, never its colour (ADR 0032).
+tone's colour) or in the Pipe tab. Its meaning is its kind's, never its colour (ADR 0081).
 _Avoid_: edge type, link type, line type, connector
 
 **Path**:
@@ -1304,7 +1304,7 @@ The examples that measure one thing a site relies on (`EvalSuite`, its `subject`
 "Knowledge search", one per site (#242, #328). It passes when its bar (a share of examples)
 passes, and says what a failure stops (a new space, a model going live). Its `kind` says where it
 comes from: a part's own, a workflow's (one for each workflow with an AI step) or one a person made
-with "New suite" (#329).
+with "New suite" (#329). One a person made may be about one thing (`tests`): a tool, a skill or a step's prompt.
 _Avoid_: test suite, benchmark
 
 **Reference**:

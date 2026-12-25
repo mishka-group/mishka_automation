@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
 
   @evals "admin:dashboard:automation:evals"
   @writes [@evals <> ":write"]
@@ -325,7 +326,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       |> form("#evals-new-window form")
       |> render_change(%{"form" => %{"subject" => "probe.search", "from" => "copy"}})
 
-      for pale <- ~w(workflow bot tool prompt runs),
+      for pale <- ~w(workflow bot),
           do: assert(has_element?(view, "#evals-new-window input[value=#{pale}][disabled]"))
 
       view
@@ -349,6 +350,46 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       assert made.cases_count == 2
       assert "Refunds" in names(settled(view))
       assert "Refunds" in names(open(admin))
+    end
+
+    test "New suite asks which tool it is about, for a site admin and for a master on All sites",
+         ctx do
+      :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      window = "#evals-new-window form"
+
+      for {person, name} <- [{admin(ctx), "By an admin"}, {all_sites(), "By a master"}] do
+        view = open(person)
+        press(view, "evals-new")
+        if name == "By a master", do: pick(view, "site_id", ctx.site.name)
+        refute text(view, window) =~ "Which one?"
+
+        values = %{"name" => name, "proves" => "It looks.", "subject" => "automation.tool"}
+        view |> form(window, %{"form" => values}) |> render_change()
+        assert text(view, window) =~ "Which one?"
+
+        view |> form(window, %{"form" => values}) |> render_submit()
+        assert made(ctx, name) == nil
+
+        pick(view, "tests", "workflows.list")
+        view |> form(window, %{"form" => values}) |> render_submit()
+        assert %{kind: :made, tests: "workflows.list", workflow_id: nil} = made(ctx, name)
+      end
+    end
+
+    # Types in a field that is searched and presses the option that reads `label`.
+    defp pick(view, field, label) do
+      list = "#evals-new-window [id^=search-select-][id$=-#{field}]"
+      search = %{"filter" => field, "value" => label}
+      view |> element(list) |> render_hook("relation_search", search)
+      view |> element(list <> " [role=option]", label) |> render_click()
+    end
+
+    defp all_sites, do: create_user_with_permissions!(["admin:dashboard:*"])
+
+    defp made(ctx, name) do
+      EvalSuite
+      |> Ash.Query.filter(name == ^name)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
     end
 
     test "a suite runs from its row and its end is said, with a link to its runs", ctx do
@@ -470,10 +511,22 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
       view
       |> form("#evals-when-window form")
-      |> render_submit(%{"form" => %{"night" => "true", "hour" => "4", "tell" => "both"}})
+      |> render_submit(%{
+        "form" => %{"night" => "true", "hour" => "4", "tell" => "both", "tool" => "false"}
+      })
 
-      assert Night.of(ctx.site.id) == %{on?: true, hour: 4, cap: Decimal.new(3), tell: :both}
+      assert Night.of(ctx.site.id) == %{
+               on?: true,
+               hour: 4,
+               cap: Decimal.new(3),
+               tell: :both,
+               on_tool?: false,
+               on_plugin?: true
+             }
+
       assert text(view, "[data-testid=evals-when-night]") =~ "04:00"
+      assert has_element?(view, "[data-testid=evals-when-tool][data-how=off]")
+      assert has_element?(view, "[data-testid=evals-when-plugin][data-how=on]")
 
       view = open(person(ctx, @writes))
       assert has_element?(view, "[data-testid=evals-when-edit][disabled]")
