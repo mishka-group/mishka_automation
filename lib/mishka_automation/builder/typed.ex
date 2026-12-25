@@ -191,7 +191,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp made(params, document, %{defaults: %{token: token, part_id: part_id} = defaults} = state) do
     values = params |> Map.get("form", params) |> with_picks(state)
-    ops = ops(state.static.resource, part_id, values, defaults)
+    ops = state.static.resource |> ops(part_id, values, defaults) |> needed(document)
 
     if ops != [] do
       {label, field} = said_as(params, ops, document, state)
@@ -207,6 +207,27 @@ defmodule MishkaAutomation.Builder.Typed do
     end
 
     with_limits(params, values, state)
+  end
+
+  # Without the ops that take out what the part does not hold: a nested path would leave an empty map
+  # behind. One the same change writes first is taken out all the same.
+  defp needed(ops, document) do
+    written = for %{"path" => path, "value" => value} <- ops, value != nil, do: path
+
+    Enum.reject(ops, fn
+      %{"id" => id, "path" => path, "value" => nil} ->
+        path not in written and is_nil(held_at(document, id, path))
+
+      _writes ->
+        false
+    end)
+  end
+
+  defp held_at(document, id, path) do
+    case Graph.get(document, id) do
+      %{data: data} -> data |> Shapes.to_data() |> at(path)
+      nil -> nil
+    end
   end
 
   # A limit the typed settings break is said under its own field while it is typed. What is still
@@ -623,8 +644,8 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
-    put(id, ["timeout_seconds"], number(values["timeout_seconds"])) ++
-      put(id, ["retry", "max_attempts"], number(values["attempts"])) ++
+    typed(id, ["timeout_seconds"], values["timeout_seconds"], &number/1) ++
+      typed(id, ["retry", "max_attempts"], values["attempts"], &number/1) ++
       fallback(id, values) ++ review(id, values)
   end
 
@@ -665,25 +686,23 @@ defmodule MishkaAutomation.Builder.Typed do
     unused = Map.get(@unused_rules, mode, [])
 
     rules =
-      for key <- ~w(items on_failure join),
-          key not in unused,
-          value = blank(values[key]),
-          do: {[key], value}
+      Enum.flat_map(~w(items on_failure join) -- unused, fn key ->
+        typed(id, ["rules", key], values[key], &blank/1)
+      end)
 
     numbers =
-      for key <- ~w(times count max_parallel max_items time_limit_seconds),
-          key not in unused,
-          value = number(values[key]),
-          do: {[key], value}
+      Enum.flat_map(~w(times count max_parallel max_items time_limit_seconds) -- unused, fn key ->
+        typed(id, ["rules", key], values[key], &number/1)
+      end)
 
     dropped =
       for key <- unused,
           do: %{"kind" => "set_data", "id" => id, "path" => ["rules", key], "value" => nil}
 
     expression =
-      case {"join" in unused, blank(values["join"]), blank(values["join_expression"])} do
-        {false, "script", expression} when is_binary(expression) ->
-          [{["join_options", "expression"], expression}]
+      case {"join" in unused, blank(values["join"])} do
+        {false, "script"} ->
+          typed(id, ["rules", "join_options", "expression"], values["join_expression"], &blank/1)
 
         _none ->
           []
@@ -692,16 +711,14 @@ defmodule MishkaAutomation.Builder.Typed do
     language = join_language(id, values, unused)
 
     retry =
-      [
-        {["retry", "times"], number(values["retry_times"])},
-        {["retry", "then"], blank(values["retry_then"])}
-      ]
-      |> Enum.reject(fn {_path, value} -> is_nil(value) end)
+      typed(id, ["rules", "retry", "times"], values["retry_times"], &number/1) ++
+        typed(id, ["rules", "retry", "then"], values["retry_then"], &blank/1)
 
     put(id, ["mode"], mode) ++
-      Enum.flat_map(rules ++ numbers ++ expression ++ retry, fn {path, value} ->
-        put(id, ["rules" | path], value)
-      end) ++
+      rules ++
+      numbers ++
+      expression ++
+      retry ++
       language ++
       dropped ++
       list_or_count(mode, id, values, defaults) ++
@@ -1292,6 +1309,13 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp join_language(_id, _values, _unused), do: []
+
+  # What was typed in one field: emptied, it is taken out of the draft; what `cast` cannot read, or a
+  # field that was not sent, changes nothing.
+  defp typed(id, path, "", _cast),
+    do: [%{"kind" => "set_data", "id" => id, "path" => path, "value" => nil}]
+
+  defp typed(id, path, value, cast), do: put(id, path, cast.(value))
 
   defp put(_id, _path, nil), do: []
 

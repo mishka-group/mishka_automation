@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}", with what the person said: "Sent back to {step}: {note}" |
+  | `server_stopped` | a job was cut by a restart, or the one before it was lost with its server (`MishkaAutomation.Engine.Restart`) | "The server stopped while "{step}" worked. The run goes on from there." |
   | `run_restarted` | "Run again from this step" begins a new run there | "Started again from {step}" |
   | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "Run finished with a warning" (the run's `warned`), "{error}. The run stopped." |
   | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
@@ -664,6 +665,26 @@ defmodule MishkaAutomation.Engine.Lines do
   def run_restarted(run, step) do
     message = plain("default", gettext_noop("Started again from {$step}"), step: step_name(step))
     write(run, "run_restarted", message, nil, %{"step_id" => step["id"]}, "run_restarted")
+  end
+
+  @doc "The server stopped while `step` worked (nil between two steps), and the run goes on; once for each `key`."
+  @spec server_stopped(map(), map() | nil, map() | nil, String.t()) :: :ok
+  def server_stopped(run, nil, step_run, key) do
+    message =
+      plain("default", gettext_noop("The server stopped. The run goes on from there."), [])
+
+    write(run, "server_stopped", message, step_run, %{}, key)
+  end
+
+  def server_stopped(run, step, step_run, key) do
+    message =
+      plain(
+        "default",
+        gettext_noop("The server stopped while \"{$step}\" worked. The run goes on from there."),
+        step: step_name(step)
+      )
+
+    write(run, "server_stopped", message, step_run, %{"step_id" => step["id"]}, key)
   end
 
   @doc "The run ended: well (`nil`; `warned?`, with a warning), or with a sentence."

@@ -104,6 +104,27 @@ defmodule MishkaAutomation.Workflow.RunsOnTest do
       assert RunsOn.of(draft, "deep") == {@machine, "Main"}
     end
 
+    test "in a group put back on the server inside another, is a model of the site again" do
+      inner = [group("back", "api", "main"), group("deep", nil, "back")]
+
+      session = %{
+        "type" => "agent.session",
+        "group" => "deep",
+        "settings" => %{"task" => "Fix it"}
+      }
+
+      ask = for key <- ~w(back deep), do: step(key, %{}, %{"group" => key})
+
+      for around <- ["server", @machine] do
+        draft = draft(around, [step("work", %{}, session) | ask], inner)
+        assert who(draft) == %{"back" => nil, "deep" => nil, "work" => nil}
+        assert RunsOn.of(draft, "deep") == {"api", "Back"}
+        assert Named.ids(draft) == [around] -- ["server"]
+        assert %{"groups" => [_main, back, _deep]} = draft |> built!() |> Draft.of()
+        assert back["runs_on"] == "api"
+      end
+    end
+
     test "a Coding agent step takes the machine of its group, unless it names an agent or a machine" do
       session = %{"type" => "agent.session"}
 
@@ -165,6 +186,7 @@ defmodule MishkaAutomation.Workflow.RunsOnTest do
       end
 
       assert kept.("server") == "server"
+      assert kept.("api") == "api"
       assert kept.(@machine) == nil
     end
   end

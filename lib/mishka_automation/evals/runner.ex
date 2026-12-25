@@ -33,7 +33,8 @@ defmodule MishkaAutomation.Evals.Runner do
   ## It goes on
 
   A job works at most one slice (`MishkaAutomation.Engine.Limits`), then asks for its next turn, so a
-  suite of hours never meets Oban's rescue. A job that died, or a node that went away, leaves the
+  suite of hours never meets Oban's rescue. A server that stops cuts the job in time
+  (`MishkaAutomation.Engine.Restart`) and the next one goes on at once. A job that died, or a node that went away, leaves the
   run `:running`: the next job prepares again and runs only the examples with no result. When what
   is tested is another version by then, the run ends as stopped and a new one begins for the same
   reason, so no run mixes two versions.
@@ -90,7 +91,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   require Ash.Query
 
-  alias MishkaAutomation.Engine.Limits
+  alias MishkaAutomation.Engine.{Limits, Restart}
   alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Evals, EvalSuite, Events, Plugins}
 
   alias MishkaAutomation.Evals.{
@@ -135,13 +136,17 @@ defmodule MishkaAutomation.Evals.Runner do
   @impl true
   def change(changeset, _opts, _context) do
     Ash.Changeset.before_action(changeset, fn %{data: suite} = changeset ->
-      case run(suite) do
-        :nothing -> changeset
-        :later -> snoozed(changeset, 1)
-        :ended -> again(changeset, suite)
-      end
+      changeset.context |> Restart.run(&told/1, fn -> run(suite) end) |> went(changeset)
     end)
   end
+
+  # A run says itself how far it is, and the next job tries only the examples with no result.
+  defp told(_server_stopped), do: :ok
+
+  defp went({:ok, :nothing}, changeset), do: changeset
+  defp went({:ok, :later}, changeset), do: snoozed(changeset, 1)
+  defp went({:ok, :ended}, changeset), do: again(changeset, changeset.data)
+  defp went({:error, snooze}, changeset), do: Ash.Changeset.add_error(changeset, snooze)
 
   # Asked again while it ran: this job takes that run too, once the changes had time to settle.
   defp again(changeset, suite) do

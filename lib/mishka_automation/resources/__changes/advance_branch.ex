@@ -7,10 +7,13 @@ defmodule MishkaAutomation.Resources.Changes.AdvanceBranch do
   The body of a branch's `:advance` job: `MishkaAutomation.Engine.Branches.advance/2` walks its
   cursor. Every move it makes (start, progress, park, finish) is its own guarded action, so this
   one writes nothing itself. A job whose site already runs its "steps at once" walks nothing and
-  snoozes (`MishkaAutomation.Engine.Limits.steps_room/1`).
+  snoozes (`MishkaAutomation.Engine.Limits.steps_room/1`), and so does one whose server stops
+  (`MishkaAutomation.Engine.Restart`).
   """
 
   use Ash.Resource.Change
+
+  alias MishkaAutomation.Engine.{Advance, Branches, Limits, Restart}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -18,14 +21,22 @@ defmodule MishkaAutomation.Resources.Changes.AdvanceBranch do
       branch = changeset.data
       job = %{site_id: branch.site_id, run_id: branch.run_id, branch_id: branch.id}
 
-      case MishkaAutomation.Engine.Limits.steps_room(job) do
-        :ok ->
-          _answer = MishkaAutomation.Engine.Branches.advance(branch, context.actor)
-          changeset
-
-        {:error, snooze} ->
-          Ash.Changeset.add_error(changeset, snooze)
+      with :ok <- Limits.steps_room(job),
+           {:ok, _answer} <- advance(changeset, context.actor) do
+        changeset
+      else
+        {:error, snooze} -> Ash.Changeset.add_error(changeset, snooze)
       end
     end)
+  end
+
+  defp advance(%{data: branch} = changeset, actor) do
+    opts = [actor: actor, tenant: branch.site_id, context: %{private: %{ash_oban?: true}}]
+
+    Restart.run(
+      changeset.context,
+      &Advance.server_stopped(branch.run_id, branch.id, &1, opts),
+      fn -> Branches.advance(branch, actor) end
+    )
   end
 end
