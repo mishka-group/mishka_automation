@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
         )
 
       {:error, code, why} ->
-        back(conn, site_id, params, code, why)
+        with {:ok, _user} <- signed_in(conn), do: back(conn, site_id, params, code, why)
     end
   end
 

@@ -631,6 +631,14 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     end
   end
 
+  test "a request that is not valid goes back to the agent only once a person signed in", ctx do
+    {params, _verifier} =
+      authorize_params(oauth_client!(ctx.site.id), ctx.site.id, %{"code_challenge" => ""})
+
+    [location] = build_conn_for_host() |> consent_page(params) |> get_resp_header("location")
+    assert String.starts_with?(location, "/auth")
+  end
+
   test "nobody signed in goes to the site's own sign-in, which comes back only to this page",
        ctx do
     {params, _verifier} =
