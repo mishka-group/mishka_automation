@@ -202,12 +202,15 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
         )}
         <span :if={@kase.origin == :plugin and @kase.source}>
           {gettext("{$plugin} ships it: tell its author. When they change it, it counts again.",
-            plugin: shipper(@kase.source)
+            plugin: Words.source(@kase.source)
           )}
         </span>
       </Components.drawer_note>
       <Components.drawer_note :if={@kase.origin == :plugin and is_nil(@kase.wrong_at)} tone={:info}>
-        {gettext("A plugin ships this case. It can be held back, never changed or removed here.")}
+        {gettext(
+          "It comes from \"{$source}\". It can be held back, never changed or removed here.",
+          source: Words.origin(@kase)
+        )}
       </Components.drawer_note>
 
       <div :if={@may?} class="flex flex-wrap gap-2">
@@ -429,13 +432,6 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       end
 
     Evals.checks(kase.expect ++ always)
-  end
-
-  defp shipper(key) do
-    case Plugins.fetch(:eval_sources, key) do
-      {:ok, source} -> Plugins.values(source).label
-      :error -> key
-    end
   end
 
   # When the oldest of its kept answers was read; nil when it keeps none.

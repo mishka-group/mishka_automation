@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Scenarios.EvalsJudgeTest do
   alias MishkaAutomation.{EvalCandidate, Evals, EvalSuite, Scope, Usage}
   alias MishkaAutomation.Evals.{Candidates, Judged, JudgeRules, Record}
   alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
+  alias MishkaAutomationWeb.Evals.Words
 
   @rule "It says nothing the page does not say"
   @title "steps.write.output.title"
@@ -228,6 +229,13 @@ defmodule MishkaAutomation.Scenarios.EvalsJudgeTest do
     for _asked <- 1..2, do: says!(ctx, "yes", "It is all there.")
     run = run!(marks)
     assert {run.cases, run.passing} == {2, 1}
+
+    # Each is named by its run and the rule, and says how the answer begins and whose it is.
+    for kase <- examples(marks) do
+      assert unmarked(kase.name) =~ ~r/^#[\d,]+ · #{@rule}$/u
+      assert kase.input["of"] =~ ~r/blue mug|ships on Friday/
+      assert Words.origin(kase) == "Answers your people marked"
+    end
 
     assert %{counts: %{good: 1, accepted: 1, bad: 1, caught: 0}, proven?: false, missing: missing} =
              ctx.suite |> Judged.bench() |> Judged.standing(@rule)

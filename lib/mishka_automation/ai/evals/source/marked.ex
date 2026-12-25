@@ -28,12 +28,15 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
 
   require Ash.Query
 
+  alias MishkaAutomation.AI.Evals.Material
   alias MishkaAutomation.{EvalCandidate, EvalCase}
+  alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Evals.{Clean, Comparison, OfRun}
   alias MishkaAutomationWeb.Run.Words
 
   @key "judge.marked"
   @most 100
+  @name 110
 
   @impl true
   def offer(suite) do
@@ -136,10 +139,10 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
     said = read.said || clean(candidate.reason, read) || candidate.problem
 
     %{
-      name: String.slice("#{number} · #{rule}", 0, 110) <> " " <> String.slice(key, 0, 6),
+      name: name("#{number} · #{rule}", key),
       input: %{
         "key" => key,
-        "of" => "#{number} · #{rule}",
+        "of" => answer(read) || "#{number} · #{rule}",
         "suite" => suite_id,
         "rule" => rule,
         "start" => read.input["start"],
@@ -161,6 +164,22 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
   end
 
   defp made(_mark, _unread, _key), do: nil
+
+  # Two long rules may begin alike, so a name that is cut says which example it is.
+  defp name(name, key) do
+    case String.length(name) > @name do
+      true -> String.slice(name, 0, @name) <> "… " <> String.slice(key, 0, 6)
+      false -> name
+    end
+  end
+
+  # How the answer the judge reads begins, for the list of examples.
+  defp answer(read) do
+    case Material.of(read.data, read.input["start"]).answer do
+      [{_step, text} | _more] -> Read.short(text)
+      [] -> nil
+    end
+  end
 
   # What the person wrote as they marked it, without private details; nothing when it cannot be cleaned.
   defp clean(nil, _read), do: nil

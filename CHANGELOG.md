@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A rule for a judge is never filled in with what was wrong: the window says what you called wrong and asks what a good
+  answer does, and a rule that only repeats the problem is refused. A problem left without a check is offered again in
+  "Read your runs". A run says beside a judge's answer when it only warns, and "Rules for a judge" says how many
+  marked answers the judge could not read, and why.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
   workflow whose step runs an archived, never published or missing one is not published. The question before a

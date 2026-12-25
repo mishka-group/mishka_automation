@@ -143,6 +143,44 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
     refute check_window(view) =~ "after this"
   end
 
+  test "a problem left without a check is offered again, and its rule is the person's own", ctx do
+    ran!(ctx, "Red mugs", "not_now")
+
+    view = open(ctx.conn, ctx.path)
+    press(view, "eval-suite-read")
+    said_wrong!(view, %{"kind" => "__new", "problem" => "It mentions flowers"})
+
+    # The page is left before "Done for now", and no run waits any more.
+    view = open(ctx.conn, ctx.path)
+    press(view, "eval-suite-read")
+    press(view, "eval-read-check")
+    assert check_window(view) =~ "You called this wrong: \"It mentions flowers\"."
+    window = "#eval-check-window form"
+    typed = view |> element(window) |> render() |> LazyHTML.from_fragment()
+    assert typed |> LazyHTML.query("textarea") |> LazyHTML.text() |> String.trim() == ""
+
+    take = fn rule ->
+      view |> element(window) |> render_submit(%{"form" => %{"pick" => "words", "words" => rule}})
+    end
+
+    take.("it mentions flowers.")
+    assert check_window(view) =~ "Write what a good answer does."
+    assert [[]] = Enum.map(examples(ctx.suite), &judged/1)
+
+    take.("It names no flower")
+    refute has_element?(view, window)
+
+    assert [[%{"rule" => "It names no flower", "problem" => "It mentions flowers"}]] =
+             Enum.map(examples(ctx.suite), &judged/1)
+
+    view = open(ctx.conn, ctx.path)
+    press(view, "eval-suite-read")
+    refute has_element?(view, "[data-testid=eval-read-check]")
+  end
+
+  defp judged(kase),
+    do: for(%{"check" => "judge.written", "options" => options} <- kase.expect, do: options)
+
   defp check_window(view) do
     view
     |> element("#eval-check-window")

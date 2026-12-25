@@ -81,7 +81,7 @@ end
 ### A check that asks a model
 
 `kind: :judge` and `cost: :model` say that a check asks a model. It is read last, and only of an answer
-no rule failed. Automation's own is `judge.written` (#333, ADR 0075), a rule in a person's words. Four
+no rule failed. Automation's own is `judge.written` (#333, ADR 0078), a rule in a person's words. Four
 optional callbacks serve such a check:
 
 - `prepare(context)` makes ready once for a run what every reading needs, and is handed back as

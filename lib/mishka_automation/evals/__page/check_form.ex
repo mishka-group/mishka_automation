@@ -57,6 +57,8 @@ defmodule MishkaAutomation.Evals.Page.CheckForm do
             placeholder fn ->
               dgettext("mishka_gervaz", "It says nothing the page does not say")
             end
+
+            description &CheckForm.words_text/1
           end
         end
       end
@@ -94,10 +96,19 @@ defmodule MishkaAutomation.Evals.Page.CheckForm do
       problem: proposal.problem,
       offered: proposal.checks,
       names: Map.get(proposal, :names, %{}),
-      pick: if(proposal.checks == [], do: @words, else: "0"),
-      words: proposal.problem
+      pick: if(proposal.checks == [], do: @words, else: "0")
     }
   end
+
+  @doc "What the person called wrong, beside the box for its opposite: no rule is guessed from it."
+  @spec words_text(map()) :: String.t()
+  def words_text(state),
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "You called this wrong: \"{$problem}\". Write what a good answer does instead.",
+        problem: state.defaults[:problem] || ""
+      )
 
   @doc "The rules the runs show, a rule in one's own words, and none."
   @spec picks(map()) :: [keyword()]
@@ -186,15 +197,17 @@ defmodule MishkaAutomation.Evals.Page.CheckForm.Save do
   defp check(%{pick: "none"}, _suite), do: {:ok, nil}
 
   defp check(%{pick: "words", words: words, problem: problem}, _suite) do
-    case String.trim(words || "") do
-      "" ->
-        {:error,
-         InvalidAttribute.exception(
-           field: :words,
-           message: dgettext("errors", "Write the rule.")
-         )}
+    rule = String.trim(words || "")
 
-      rule ->
+    cond do
+      rule == "" ->
+        {:error, at_words(dgettext("errors", "Write the rule."))}
+
+      Judged.same?(rule, problem) ->
+        {:error,
+         at_words(dgettext("errors", "This says what was wrong. Write what a good answer does."))}
+
+      true ->
         {:ok, Judged.rule(rule, problem)}
     end
   end
@@ -213,6 +226,8 @@ defmodule MishkaAutomation.Evals.Page.CheckForm.Save do
          )}
     end
   end
+
+  defp at_words(sentence), do: InvalidAttribute.exception(field: :words, message: sentence)
 
   defp take(suite, problem, check, actor) do
     {action, tenant} =

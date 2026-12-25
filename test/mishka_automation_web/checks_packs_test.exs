@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
   alias MishkaAutomation.{CheckPack, Finding, Scope}
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Evals.Page.PackCheckForm
+  alias MishkaAutomationWeb.Checks.Words, as: ChecksWords
   alias MishkaAutomationWeb.Control.Map, as: ControlMap
   alias MishkaAutomationWeb.Control.Page
   alias MishkaAutomationWeb.Routes
@@ -241,6 +242,49 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       refute has_element?(view, form <> " [name='form[path]']")
       refute has_element?(view, form <> " select[name='form[when_fails]'] option[value=hold]")
       assert has_element?(view, form <> " select[name='form[when_fails]'] option[value=ask]")
+      assert has_element?(view, form, "The rule says what a good answer does")
+    end
+
+    test "a judge's rule that is empty or repeats its problem is refused, and its drawer says it only warns",
+         ctx do
+      {:ok, row} = Packs.row("content", ctx.admin)
+
+      save = fn options ->
+        PackCheckForm
+        |> Ash.Changeset.for_create(
+          :save,
+          %{
+            pack: "content",
+            name: "No price",
+            kind: :judge,
+            check: "judge.written",
+            options: options,
+            when_fails: "ask"
+          },
+          actor: ctx.admin
+        )
+        |> Ash.create()
+      end
+
+      for {options, says} <- [
+            {%{}, "Write the rule."},
+            {%{"rule" => "It names a price.", "problem" => "it names a price"},
+             "This says what was wrong."}
+          ] do
+        assert {:error, %{errors: [%{field: :options, message: message}]}} = save.(options)
+        assert message =~ says
+      end
+
+      check = %{
+        "check" => "judge.written",
+        "name" => "No price",
+        "options" => %{"rule" => "It names no price"},
+        "when_fails" => "ask"
+      }
+
+      {:ok, _pack} = Scope.update(row, :add_check, %{check: check}, ctx.admin)
+      assert ChecksWords.when_fails(:judge, "ask") =~ "It only warns."
+      assert ChecksWords.when_fails(:rule, "ask") == "A person is asked"
     end
 
     test "on All sites it asks for a site, and nothing is changed", ctx do
