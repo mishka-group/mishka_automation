@@ -158,6 +158,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         count: unlisted
       )
 
+  defp sees_note(%{hub_tools: all, listed: listed, own: own}) when is_integer(listed),
+    do:
+      gettext("of {$count} on the hub. Its list has {$listed}, with the hub's own {$own}",
+        count: all,
+        listed: listed,
+        own: own
+      )
+
   defp sees_note(%{hub_tools: all}), do: gettext("of {$count} on the hub", count: all)
   defp sees_note(_unread), do: gettext("on its next call, for its person")
 
@@ -446,7 +454,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       >
         <Components.drawer_list items={key_rules()} roomy />
       </Components.block>
-      <.may client={@record} />
+      <.may client={@record} numbers={@context[:numbers]} />
     </div>
     """
   end
@@ -530,7 +538,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       >
         <Components.drawer_list items={@means} roomy />
       </Components.block>
-      <.may client={@record} />
+      <.may client={@record} numbers={@context[:numbers]} />
     </div>
     """
   end
@@ -595,11 +603,17 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     ]
 
   attr(:client, :map, required: true)
+  attr(:numbers, :any, default: nil)
 
   defp may(assigns) do
+    numbers = assigns.numbers
+
+    assigns =
+      assign(assigns, :numbers, (numbers && numbers.ok? && numbers.result) || nil)
+
     ~H"""
     <Components.block title={gettext("What it may do")} testid="hub-client-may">
-      <Components.drawer_list items={access(@client)} roomy />
+      <Components.drawer_list items={access(@client, @numbers)} roomy />
       <p
         :if={@client.scope_why}
         class="m-0 px-5 pb-4 text-[12.5px] font-medium text-[#6f6d68]"
@@ -611,21 +625,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     """
   end
 
-  defp access(client) do
+  defp access(client, numbers) do
     [
       %{
         title: gettext("Acts as {$who}", who: Cells.who(client)),
         note: gettext("It can never do more than this person may."),
         tone: :info
       },
-      %{
-        title: (client.read_only && gettext("Read only")) || gettext("May change things"),
-        note:
-          (client.read_only &&
-             gettext("Tools that change something are not in its list.")) ||
-            gettext("Each change still passes this site's choices: some ask a person first."),
-        tone: (client.read_only && :ok) || :warn
-      },
+      changes(client, Cells.only_reads?(client) or reads?(numbers)),
       %{
         title: gettext("Only the tool group {$group}", group: Facts.group_label(client.group)),
         note: gettext("At most {$count} calls a minute.", count: client.calls_a_minute),
@@ -633,4 +640,32 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       }
     ]
   end
+
+  # None of the tools it sees changes anything, as counted for this very client.
+  defp reads?(%{reads?: reads?, sees: sees}) when is_integer(sees), do: reads?
+  defp reads?(_unread), do: false
+
+  defp changes(%{read_only: true}, _reads?),
+    do: %{
+      title: gettext("Read only"),
+      note: gettext("Tools that change something are not in its list."),
+      tone: :ok
+    }
+
+  defp changes(_client, true),
+    do: %{
+      title: gettext("Only reads"),
+      note:
+        gettext(
+          "Its own Read only is off, but no tool it may use changes anything. Another MCP may hold some."
+        ),
+      tone: :ok
+    }
+
+  defp changes(_client, false),
+    do: %{
+      title: gettext("May change things"),
+      note: gettext("Each change still passes this site's choices: some ask a person first."),
+      tone: :warn
+    }
 end

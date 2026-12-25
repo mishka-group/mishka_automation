@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Rules, Servers}
   alias MishkaAutomation.Hub.Page.Agent
-  alias MishkaAutomation.Hub.Protocol.Full
+  alias MishkaAutomation.Hub.Protocol.{AshAi, Full}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.{HubCallRows, HubClientRows}
@@ -213,14 +213,20 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   @doc """
   The tools of `tools_seen/1` as One client's page counts them: how many it `sees`, how many of
-  those ask a person first (`asks`), and how many the full list its agent gets leaves out
-  (`unlisted`: a name no client takes, `MishkaAutomation.Hub.Protocol.Full.listable/1`), 0 for a
-  client that searches. Its cost is `tools_seen/1`'s, and one read of a made MCP's row.
+  those ask a person first (`asks`), and whether none of them changes anything (`reads?`). Of the
+  list its agent gets, counted as `tools/list` answers it
+  (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`): how many it leaves out (`unlisted`: a name no
+  client takes, `MishkaAutomation.Hub.Protocol.Full.listable/1`), and how many it holds (`listed`),
+  the hub's `own` among them; 0 and nil for a client that searches, and nil for a machine's agents,
+  each with the list of its one task. Its cost is `tools_seen/1`'s.
   """
   @spec tools_held(HubClient.t()) :: %{
           sees: non_neg_integer() | nil,
           asks: non_neg_integer(),
-          unlisted: non_neg_integer()
+          reads?: boolean(),
+          unlisted: non_neg_integer(),
+          listed: non_neg_integer() | nil,
+          own: non_neg_integer()
         }
   def tools_held(%HubClient{group: key} = client) do
     case MishkaAutomation.Hub.Auth.caller_of(client) do
@@ -229,25 +235,32 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         outside = Enum.filter(tools, & &1.server_id)
         verdicts = Catalog.verdicts(caller, key, Enum.map(tools, & &1.name), outside)
 
-        %{
+        caller
+        |> listed(client, tools)
+        |> Map.merge(%{
           sees: length(tools),
           asks: Enum.count(verdicts, &match?({_name, {:ok, _tool, %{cap: :ask}}}, &1)),
-          unlisted: unlisted(Catalog.group(client.site_id, key), tools, client.site_id)
-        }
+          reads?: Enum.all?(tools, &(&1.risk == :read))
+        })
 
       {:error, _cannot} ->
-        %{sees: nil, asks: 0, unlisted: 0}
+        %{sees: nil, asks: 0, reads?: client.read_only, unlisted: 0, listed: nil, own: 0}
     end
   end
 
-  defp unlisted(%Group{} = group, tools, site_id) do
+  # The caller's group is the one the door lists by: the client's own way to send tools is in it.
+  defp listed(%{tool_group: group, site_id: site_id} = caller, client, tools) do
     case Full.as_listed(group, tools, site_id) do
-      %Group{mode: :full} -> length(tools) - length(Full.listable(tools))
-      _searched -> 0
+      %Group{mode: :full} ->
+        sent = length(Full.listable(tools))
+        own = length(AshAi.own_tools(caller))
+        whole = if client.kind != :runner, do: sent + own
+        %{unlisted: length(tools) - sent, listed: whole, own: own}
+
+      _searched ->
+        %{unlisted: 0, listed: nil, own: 0}
     end
   end
-
-  defp unlisted(nil, _tools, _site_id), do: 0
 
   @doc """
   The tools `client` called today (the UTC day), by name, as the hub has them now: one the site

@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Hub.KeyWindow
+
   mishka_gervaz do
     form do
       identity do
@@ -43,7 +45,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
           mode :search
           page_size 20
           required true
-          options &MishkaAutomationWeb.Hub.KeyWindow.group_options/1
+          options &KeyWindow.group_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "MCP") end
@@ -63,12 +65,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Read only") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Tools that change something are not in its list. Turn it off to let the agent change what you may change."
-              )
-            end
+            description &KeyWindow.scope_read_only_text/1
           end
         end
 
@@ -81,7 +78,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
         end
 
         field :list_mode, :choice_cards do
-          options &MishkaAutomationWeb.Hub.KeyWindow.list_mode_options/0
+          options &KeyWindow.list_mode_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How tools are sent") end

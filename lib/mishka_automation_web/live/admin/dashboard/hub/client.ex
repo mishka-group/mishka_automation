@@ -505,7 +505,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           <Components.chip testid="hub-client-group">
             {Facts.group_label(@client.group)}
           </Components.chip>
-          <Components.chip :if={@client.read_only and @client.group != "read"}>
+          <Components.chip :if={Cells.only_reads?(@client) and @client.group != "read"}>
             {gettext("read only")}
           </Components.chip>
           <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
@@ -630,6 +630,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(:resource, ScopeForm)
       |> assign(:defaults, %{
         client_id: client.id,
+        site_id: client.site_id,
         group: client.group,
         read_only: client.read_only,
         calls_a_minute: client.calls_a_minute,

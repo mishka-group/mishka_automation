@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
-  alias MishkaAutomation.Hub.{Auth, Caller, Catalog}
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp}
@@ -367,6 +367,26 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
         HubWrites.only_staff()
 
       false ->
+        scope_read_only_text(state)
+    end
+  end
+
+  @doc """
+  What "Change what it may call" says under Read only, and the key form for staff: what turning it
+  off does or, once it is off on an MCP that holds only tools that read, that the MCP is what
+  keeps it to reading. A read of the MCP's row only then, and only for one this site made.
+  """
+  @spec scope_read_only_text(map()) :: String.t()
+  def scope_read_only_text(state) do
+    with "false" <- FormState.value(state, :read_only, "true"),
+         %Group{} = group <-
+           Catalog.group(Pickers.site_id(state), FormState.value(state, :group, "")),
+         true <- Group.only_reads?(group) do
+      gettext(
+        "It still only reads: every tool of this MCP does. Pick another MCP to let the agent change what you may change."
+      )
+    else
+      _reads_or_may_change ->
         gettext(
           "Tools that change something are not in its list. Turn it off to let the agent change what you may change."
         )

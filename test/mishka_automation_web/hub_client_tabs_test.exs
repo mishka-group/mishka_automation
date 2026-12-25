@@ -10,7 +10,11 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.Test.Hub, only: [call_hub: 4, hub_answer: 1]
+
   alias MishkaAutomation.Hub.AnswerSize
+  alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Protocol.{AshAi, Full}
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SettingsState
@@ -126,6 +130,53 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
 
       assert count(view, @called) == 2
     end
+  end
+
+  describe "a key whose MCP only reads" do
+    test "is said to read only, whatever its own switch says", ctx do
+      key = hub_key!(ctx, name: "open", group: "read", read_only: false, actor: ctx.master)
+      refute key.read_only
+
+      view = open_tab(ctx.site_admin_conn, key, "key")
+      assert has_element?(view, "[data-testid=hub-client-may]", "Only reads")
+      refute has_element?(view, "[data-testid=automation-hub-client-page]", "may change things")
+
+      free = hub_key!(ctx, name: "free", group: "all", read_only: false, actor: ctx.master)
+      view = open_tab(ctx.site_admin_conn, free, "key")
+      assert has_element?(view, "[data-testid=hub-client-may]", "May change things")
+    end
+
+    test "both windows say that turning Read only off changes nothing there", ctx do
+      {:ok, hub, _html} = open_hub(ctx.master_conn)
+      hub |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      client = open_tab(ctx.master_conn, ctx.key, "tools")
+      client |> element("[data-testid=hub-client-groups-change]") |> render_click()
+
+      for {view, window} <- [{hub, "#hub-key-window"}, {client, "#hub-scope-window"}] do
+        form = fn values -> form(view, window <> " form", %{"form" => values}) end
+
+        form.(%{"read_only" => "false"}) |> render_change()
+        assert has_element?(view, window, "every tool of this MCP does")
+
+        form.(%{"read_only" => "true"}) |> render_change()
+        refute has_element?(view, window, "every tool of this MCP does")
+      end
+    end
+  end
+
+  test "Tools it sees counts the list as the door answers it", ctx do
+    {:ok, _saved} =
+      MishkaCmsCore.Settings.put(Full.budget_key(), 0, site_id: ctx.site.id)
+
+    {200, %{"tools" => tools}} =
+      build_conn_for_host()
+      |> call_hub(ctx.key.__metadata__.token, ctx.key.group, "tools/list")
+      |> hub_answer()
+
+    held = Facts.tools_held(ctx.key)
+    assert held.listed == length(tools)
+    assert held.listed == held.sees - held.unlisted + held.own
+    assert held.own == length(AshAi.own_tools(%{site_id: ctx.site.id}))
   end
 
   describe "the Key tab" do
