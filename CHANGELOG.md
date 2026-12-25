@@ -10,7 +10,6 @@
   its bar gets it, a workflow goes live with it when its draft holds nothing else, and what fell, was only looked at
   or changed since keeps its model and says why. "Use it" is there for "Workflow steps" and "Agents and tools" too: it
   gives the model the job their cases ask. A part that is somebody else's is asked of its owner in Decisions.
-||||||| 842397c11
 - A decision card about a coding job opens that job, whether an agent asks or a step after its work does.
 - "Give access" asks the site's owner and the masters for the person's budget a month too: 10 US dollars unless they
   say otherwise, and 0 for somebody who may not start a run that costs. Its Undo takes the budget back with the role.
