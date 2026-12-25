@@ -175,7 +175,7 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
         %{state: :failed, evidence: evidence(known.results)}
 
       "no_result" in states ->
-        %{state: :no_result, why: gettext("Some checks could not say anything.")}
+        %{state: :no_result, why: unsaid(submit.wanted, known.results)}
 
       is_nil(told.tree) or told.commits != length(submit.subjects) ->
         %{
@@ -185,6 +185,18 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
 
       true ->
         %{state: :passed, evidence: evidence(known.results)}
+    end
+  end
+
+  # Which checks said nothing, and what the first of them lacked.
+  defp unsaid(wanted, results) do
+    said = for %{"at" => "head"} = one <- results, into: %{}, do: {one["key"], one}
+    silent = Enum.reject(wanted, &(said[&1]["state"] == "passed"))
+    names = Enum.map_join(silent, ", ", &label/1)
+
+    case Enum.find_value(silent, &said[&1]["why"]) do
+      nil -> gettext("{$names} said nothing.", names: names)
+      why -> gettext("{$names} said nothing. {$why}", names: names, why: why)
     end
   end
 

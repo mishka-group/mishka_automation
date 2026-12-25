@@ -135,7 +135,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "The site's server runner runs them on what the agent hands in. None ticked, and no pack among its Checks: the usual ones for Elixir."
+                "The site's server runner runs them on what the agent hands in. None ticked, and no pack among its Checks: Format, Compile and Tests. Tick a tool such as Credo only when the repository has it."
               )
             end
           end
