@@ -242,6 +242,9 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       refute has_element?(view, form <> " [name='form[path]']")
       refute has_element?(view, form <> " select[name='form[when_fails]'] option[value=hold]")
       assert has_element?(view, form <> " select[name='form[when_fails]'] option[value=ask]")
+
+      typed = %{"form" => %{"kind" => "judge", "check" => "judge.written"}}
+      view |> element(form) |> render_change(typed)
       assert has_element?(view, form, "The rule says what a good answer does")
     end
 

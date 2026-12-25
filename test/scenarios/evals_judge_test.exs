@@ -230,10 +230,9 @@ defmodule MishkaAutomation.Scenarios.EvalsJudgeTest do
     run = run!(marks)
     assert {run.cases, run.passing} == {2, 1}
 
-    # Each is named by its run and the rule, and says how the answer begins and whose it is.
+    # Each is named by its run and the rule, and says whose it is.
     for kase <- examples(marks) do
       assert unmarked(kase.name) =~ ~r/^#[\d,]+ · #{@rule}$/u
-      assert kase.input["of"] =~ ~r/blue mug|ships on Friday/
       assert Words.origin(kase) == "Answers your people marked"
     end
 

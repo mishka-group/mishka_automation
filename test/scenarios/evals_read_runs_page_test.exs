@@ -154,7 +154,8 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
     view = open(ctx.conn, ctx.path)
     press(view, "eval-suite-read")
     press(view, "eval-read-check")
-    assert check_window(view) =~ "You called this wrong: \"It mentions flowers\"."
+    wrong = "You called this wrong: \"It mentions flowers\"."
+    assert view |> check_window() |> unmarked() =~ wrong
     window = "#eval-check-window form"
     typed = view |> element(window) |> render() |> LazyHTML.from_fragment()
     assert typed |> LazyHTML.query("textarea") |> LazyHTML.text() |> String.trim() == ""
