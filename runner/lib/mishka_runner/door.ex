@@ -247,6 +247,11 @@ defmodule MishkaRunner.Door do
     {:noreply, closed(%{state | waiting: waiting}, ref, %{})}
   end
 
+  # Who hears that the door is gone finds nobody at its address: the VM closes a socket only after the
+  # process it belongs to has ended.
+  @impl true
+  def terminate(_why, state), do: :gen_tcp.close(state.socket)
+
   # It is in the file before the box hears of the answer's end.
   defp closed(state, ref, used),
     do: %{state | sums: Sums.close(state.sums, ref, used)} |> kept() |> admitted()

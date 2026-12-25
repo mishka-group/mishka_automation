@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
   `:hub_log` reads one site's calls, `:master_hub_log` every site's (a master on All sites), the
   newest first, a page at a time. The hidden filters `client` (`client_id`), `tool` and `outcome`
   keep one client's, one tool's or one outcome's calls, and `since` those from a time on; One client
-  fixes `client` (`fixed_filters`), a tool's page `tool`, a machine's page `client` and `since`. Each row loads its client's name and whom it acted as:
+  fixes `client` (`fixed_filters`), a tool's page `tool`, a machine's page `client` and `since`, and
+  a server's page `tools` (an inside server's, by name) or `tool` with `of_site` (an outside
+  server's, whose prefix another site's server may have too). Each row loads its client's name and whom it acted as:
   in one site as the reader may see them (`user_text`), on All sites the account itself.
 
   The policies are the resource's: a person reads the calls of their own keys, the hub's manage
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
   require Ash.Query
 
   alias MishkaAutomation.Resources.Calculations.PersonText
+  alias MishkaAutomation.Resources.Preparations.HubCallRows
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   actions do
@@ -48,7 +51,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
                  default_limit: 20,
                  required?: false
 
-      prepare MishkaAutomation.Resources.Preparations.HubCallRows
+      prepare HubCallRows
     end
 
     read :master_hub_log do
@@ -65,7 +68,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
                  default_limit: 20,
                  required?: false
 
-      prepare MishkaAutomation.Resources.Preparations.HubCallRows
+      prepare HubCallRows
     end
 
     read :master_numbers do
@@ -181,6 +184,16 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
           apply fn query, value, _assigns ->
             Ash.Query.set_argument(query, :outcome, value)
           end
+        end
+
+        filter :tools, :text do
+          visible false
+          apply fn query, value, _assigns -> HubCallRows.on_tools(query, value) end
+        end
+
+        filter :of_site, :text do
+          visible false
+          apply fn query, value, _assigns -> HubCallRows.of_site(query, value) end
         end
       end
 

@@ -7,7 +7,10 @@ defmodule MishkaAutomation.Hooks.HubServerKinds do
   Automation's own kinds of outside server and ways to sign in there, on `"hub:server_kinds"` like
   any extension's (`MishkaAutomation.Hub.ServerKind`, `MishkaAutomation.Hub.ServerAuth`):
 
-    * the kind `mcp`: an MCP server over Streamable HTTP (`MishkaAutomation.Hub.Servers.Mcp`);
+    * the kinds `mcp`, an MCP server over Streamable HTTP (`MishkaAutomation.Hub.Servers.Mcp`), and
+      `bridge`, a local program that speaks MCP over its own input and output, reached the same way
+      through a bridge that gives it an https address (`docs/mcp-hub.md`, "A local program behind a
+      bridge");
     * the sign-ins `oauth` (each person signs in with their own account,
       `MishkaAutomation.Hub.Servers.OAuthSignIn`), `key` (one shared key, sealed,
       `MishkaAutomation.Hub.Servers.KeySignIn`) and `none` (for a public server that only gives
@@ -35,6 +38,15 @@ defmodule MishkaAutomation.Hooks.HubServerKinds do
         key: "mcp",
         label: gettext_noop("An MCP server"),
         summary: gettext_noop("A server on the internet that speaks MCP."),
+        module: Mcp
+      },
+      %{
+        key: "bridge",
+        label: gettext_noop("A local program behind a bridge"),
+        summary:
+          gettext_noop(
+            "A program on one of your machines. Start a bridge in front of it that speaks MCP over https, then give the bridge's address."
+          ),
         module: Mcp
       }
     ]
