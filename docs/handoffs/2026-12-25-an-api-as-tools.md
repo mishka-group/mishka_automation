@@ -26,6 +26,8 @@ The server kind `openapi`: a service with an OpenAPI description joins the hub, 
 - An unchanged description is not read again: `spec_facts` keeps the text's hash, its `ETag` and a hash of the
   setup. The setup covers the reader's own number (`@reader`), so raise that number when the reader starts to
   answer other tools for the same text.
+- An input's schema with `x-not-listed` (`Servers.not_listed/0`) stands for a longer one: the key is the hash of the
+  whole. The words "Its fields are not listed here" are put in when the hub hands the tool out, in the reader's language.
 - `picked` is nil until a person picks. After that a new operation of a short description waits to be picked too.
 - A reason an operation is left out for is stored as a key and said in the reader's language when it is drawn.
 - `MishkaAutomation.StepType.Net` takes `raw: true` for a body nobody read JSON out of.

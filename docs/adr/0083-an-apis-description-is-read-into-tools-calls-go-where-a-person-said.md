@@ -27,13 +27,20 @@ It says where to send a call and which sign-in to use, and the hub holds the sit
    confirms, so an operation that moves asks again.
 6. **The description is read as maps with text keys**, by our own small reader. Nothing in it becomes an
    atom, a struct or a module. References are followed inside the document only, and a schema's become
-   `$defs`. The size of the text, the operations, the inputs and the parts of a schema are capped.
+   `$defs`. The size of the text, the operations, the inputs and the parts of a schema are capped. A
+   text is read one at a time on a node, in a process of its own that ends at 300 MB: a real one of
+   9 MB takes 75, and one made of tiny values alone takes fifty times its size.
 7. **What cannot be a tool is left out with a reason** a person reads on the server's page: a file, a
    cookie, another address, a sign-in the hub has none for, an operation the service gave up.
 8. **At most 50 operations become tools by themselves.** More of them would fill an agent's list with
    what nobody asked for, so a person picks, at most 200. The picks are names. One the description no
    longer lists stays picked and is no tool, so a file that is broken for an hour loses nobody's picks.
    No agent may pick: which operations of an outside service exist on the site is a person's choice.
+
+9. **An input too big for a tool's schema is shortened, when a call can do without it.** Its kind and
+   words stay, with a hash of all it takes under `x-not-listed`, so a confirmation and a card end when
+   a part that is not shown changes. What is sent there is held to the kind. An operation that needs
+   such an input is no tool: nobody could tell what they agree to.
 
 ## What was looked at
 

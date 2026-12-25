@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
   A description is input from outside. It is walked as maps with string keys: nothing in it
   becomes an atom, a module or a function, and nothing it names is fetched.
 
-    * **What is read.** OpenAPI 3.0, 3.1 and 3.2 as JSON (at most 8 MiB, the request's bound) or
+    * **What is read.** OpenAPI 3.0, 3.1 and 3.2 as JSON (at most 16 MiB, the request's bound) or
       YAML (at most 2 MiB; `YamlElixir` stops at one value a byte or a million, so anchors cannot
       make a small text a huge one). At most 2000 operations.
     * **One operation is one tool**, in the shape an MCP server lists one. Its name is the

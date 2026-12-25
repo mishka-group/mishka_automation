@@ -187,7 +187,7 @@ a server, pick "An API as tools" and give two addresses:
 
 - **Address**: the service's own, such as `https://api.example.com/v2`. Every call goes there, whatever
   its file says.
-- **Address of the OpenAPI file**: where the description is, up to 8 MiB (2 MiB as YAML).
+- **Address of the OpenAPI file**: where the description is, up to 16 MiB (2 MiB as YAML).
 
 The sign-in is one shared key in a header (for a bearer token leave the header `Authorization`), or none.
 The key goes to the service's address only.
@@ -196,6 +196,8 @@ The hub reads the file after the save, on "Refresh its tools" and each hour. Eac
 named `outside:<prefix>:<operation>`:
 
 - its inputs are the operation's parameters and the fields of its body, in one flat list;
+- an input it can do without whose fields are too many to list is shortened: its kind and what the service says
+  of it stay, with "Its fields are not listed here". A change of a field that is not shown asks again too;
 - a GET is a change until a person confirms that it only reads, a DELETE is a permanent change, any other
   is a change;
 - an answer is data: its text, and its JSON as structured data. A 4xx is an answer that says it failed. A

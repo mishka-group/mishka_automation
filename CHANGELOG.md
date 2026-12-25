@@ -8,6 +8,9 @@
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
 - "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
   tick them and make them tools, up to 200.
+- An operation of an API whose filter or other optional input is too big to list is a tool too. The tool's page and an
+  agent read that its fields are not listed, and a change of one of them asks again. OpenAPI files in JSON may have
+  16 MiB, and one that would fill the server's memory is stopped with a sentence.
 - A run that waits for another workflow's run goes on also when the server went down at the moment that run ended,
   and a run left waiting that way before goes on within a minute. A run that ended always has its last line in the
   journal. An answer given in the instant a run starts to wait brings it on at once, not up to five minutes later.

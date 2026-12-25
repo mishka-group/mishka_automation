@@ -530,8 +530,21 @@ defmodule MishkaAutomation.Hub.Servers do
   @by_name ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]
   @values ["default", "const", "enum", "examples"]
 
+  @not_listed "x-not-listed"
+
+  @doc """
+  The key a server kind puts in an input's schema when the input's fields are too many to list: a
+  hash of all of them. It stays in what a person confirms and a card holds to, so a change of a
+  field that is not shown asks again; an agent and the tool's page read that they are left out.
+  """
+  @spec not_listed() :: String.t()
+  def not_listed, do: @not_listed
+
   defp led(%{} = schema, server) do
-    said = Enum.find([schema["description"], schema["title"]], &is_binary/1)
+    said =
+      [schema["description"], schema["title"]]
+      |> Enum.find(&is_binary/1)
+      |> words(schema, server)
 
     inner =
       for {name, held} <- Map.drop(schema, ["title", "description", "$comment"]), into: %{} do
@@ -542,11 +555,20 @@ defmodule MishkaAutomation.Hub.Servers do
         end
       end
 
-    if said, do: Map.put(inner, "description", in_its_words(server, said)), else: inner
+    if said, do: Map.put(inner, "description", said), else: inner
   end
 
   defp led(schemas, server) when is_list(schemas), do: Enum.map(schemas, &led(&1, server))
   defp led(value, _server), do: value
+
+  defp words(nil, %{@not_listed => _hash}, _server),
+    do: gettext("Its fields are not listed here.")
+
+  defp words(said, %{@not_listed => _hash}, server),
+    do: gettext("Its fields are not listed here.") <> " " <> in_its_words(server, said)
+
+  defp words(nil, _schema, _server), do: nil
+  defp words(said, _schema, server), do: in_its_words(server, said)
 
   defp led_named({name, schema}, server), do: {name, led(schema, server)}
 

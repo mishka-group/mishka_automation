@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
   import ExUnit.CaptureLog
 
   alias MishkaAutomation.Hub.{Call, Catalog, Servers}
+  alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.{HubCall, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Test.{Engine, HubLua, OutsideApi, OutsideServer}
   alias MishkaCmsCore.Install.Extensions
@@ -59,6 +60,34 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
   end
 
   defp messages(%{errors: errors}), do: Enum.map_join(errors, " ", &Exception.message/1)
+
+  # The service lists one search, with a filter of `fields` fields.
+  defp search!(ctx, fields) do
+    filter = %{
+      "name" => "filter",
+      "in" => "query",
+      "style" => "deepObject",
+      "schema" => %{
+        "type" => "object",
+        "properties" =>
+          Map.new(1..fields, &{"f#{&1}", %{"type" => "string", "title" => "Field #{&1}"}})
+      }
+    }
+
+    search = %{"operationId" => "findOrders", "parameters" => [filter]}
+
+    OutsideApi.set!(
+      ctx.api,
+      :description,
+      OutsideApi.description(%{"/orders" => %{"get" => search}})
+    )
+
+    act!(ctx.server, :refresh, ctx)
+    :ok
+  end
+
+  defp tool!(ctx, name),
+    do: ctx.site.id |> Servers.site_tools() |> Enum.find(&(&1.name == name))
 
   describe "adding a service" do
     test "reads its description into tools of the site, in the service's own words", ctx do
@@ -230,13 +259,24 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       for {described, said} <- [
             {{200, "<html>"}, "There is no OpenAPI description at this address"},
             {{404, "gone"}, "The address of the OpenAPI file answered HTTP 404."},
-            {{200, String.duplicate("a", 8 * 1024 * 1024 + 1)}, "larger than"}
+            {{200, String.duplicate("a", 16 * 1024 * 1024 + 1)}, "larger than"}
           ] do
         OutsideApi.set!(ctx.api, :described, fn _request -> described end)
         read = act!(server, :refresh, ctx)
         assert read.last_error =~ said
         assert read.tools == server.tools
       end
+    end
+
+    test "one that would fill the memory is stopped, and the tools stay", ctx do
+      server = added!(ctx)
+      many = String.duplicate(~s({"a":1},), 1_300_000)
+      text = ~s({"openapi":"3.1.0","paths":{},"x":[) <> many <> "1]}"
+      OutsideApi.set!(ctx.api, :described, fn _request -> {200, [], text} end)
+
+      assert %{last_error: error, tools: tools} = act!(server, :refresh, ctx)
+      assert error =~ "too much memory or time to read"
+      assert tools == server.tools
     end
 
     test "with more than 50 operations gives no tool; one that grew keeps what it gave", ctx do
@@ -329,6 +369,27 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       act!(ctx.server, :refresh, ctx)
       assert {:asked, _card} = Call.run(caller(ctx), name, %{})
       assert Enum.all?(heard(), &(&1.host == "docs.shop.example"))
+    end
+
+    test "a shortened input says so, is held to its kind, and a hidden change asks again", ctx do
+      name = "outside:shop:findorders"
+      :ok = search!(ctx, 3_000)
+      :ok = OutsideServer.confirm!(name, ctx.admin, ctx.site.id)
+      heard()
+
+      assert [%{name: "filter", schema: filter}] = ToolInputs.of(tool!(ctx, name))
+      assert ToolInputs.said(filter) =~ "Its fields are not listed here."
+
+      assert {:ok, _answer} = Call.run(caller(ctx), name, %{"filter" => %{"f1" => "a"}})
+      assert [%{query: "filter%5Bf1%5D=a"}] = heard()
+      refused = Call.run(caller(ctx), name, %{"filter" => "a"})
+      assert unmarked(inspect(refused)) =~ "filter must be an object"
+      assert heard() == []
+
+      :ok = search!(ctx, 3_001)
+      heard()
+      assert {:asked, _card} = Call.run(caller(ctx), name, %{"filter" => %{"f1" => "a"}})
+      assert heard() == []
     end
 
     test "a removal is a permanent change", ctx do
