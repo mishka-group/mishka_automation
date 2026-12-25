@@ -27,6 +27,8 @@ defmodule MishkaAutomationWeb.Checks.FormWindow do
   attr(:submit, :string, required: true)
   attr(:save, :string, required: true, doc: "the button's test id")
 
+  slot(:inner_block, doc: "what stands above the form")
+
   @doc "The window, see the moduledoc."
   def window(assigns) do
     ~H"""
@@ -38,6 +40,7 @@ defmodule MishkaAutomationWeb.Checks.FormWindow do
       request_close={Windows.ask_close(@id)}
       class={@width}
     >
+      {render_slot(@inner_block)}
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form}

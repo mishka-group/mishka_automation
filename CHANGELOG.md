@@ -9,6 +9,10 @@
   it is tried once on the workflow's examples, which costs a run of their suite, and the row says what it
   found; a suite set to run only by hand is left alone. An active lesson tells how many answers were approved
   the first time before and since; one that stopped helping is retired and can come back.
+- Checks and learning shows the versions of a step's prompt: what each changed, how many of its workflow's
+  examples passed beside the live version, and how far it came. "Make it part of the prompt" writes an active
+  lesson into the instructions of the step it came from, in the draft alone; its examples decide next, and a
+  person publishes it.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its
   notes turns that off.
 - Evals has "Safety" and "Agents and tools" on every site from the start, with their examples: a page that says to

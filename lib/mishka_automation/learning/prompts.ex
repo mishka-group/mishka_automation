@@ -299,7 +299,7 @@ defmodule MishkaAutomation.Learning.Prompts do
 
     Enum.map(prompts, fn prompt ->
       %{ids: ids} = prompt
-      prompt |> Map.delete(:ids) |> Map.put(:runs, ids |> Enum.map(&runs[&1]) |> Enum.sum())
+      prompt |> Map.delete(:ids) |> Map.put(:runs, Enum.sum_by(ids, &runs[&1]))
     end)
   end
 

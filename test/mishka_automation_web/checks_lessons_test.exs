@@ -240,6 +240,53 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert %{state: :open} = share_request(ctx.lesson)
   end
 
+  test "made part of the prompt, only the draft of its step says it and Prompt versions shows it",
+       ctx do
+    view = ctx.admin |> as() |> open()
+    approve(view, "workflow")
+
+    view = ctx.admin |> as() |> open("active")
+    press(view, "lessons-open")
+    assert has_element?(view, "[data-testid=checks-lessons-prompt-says]", "Write the post")
+    press(view, "checks-lessons-prompt")
+    assert has_element?(view, "[data-testid=checks-lessons-prompt-adds] [data-mark=ins]", @text)
+
+    window = element(view, "#checks-lesson-prompt form")
+    assert render(window) =~ @text
+    render_submit(window, %{"form" => %{"instructions" => "Write for buyers.\n" <> @text}})
+    settled(view)
+
+    draft =
+      MishkaAutomation.get_workflow!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id).draft
+
+    assert [%{"settings" => %{"instructions" => "Write for buyers.\n" <> @text}}] = draft["steps"]
+    assert view |> render() |> unmarked() =~ "has it. Its examples say next"
+
+    view = ctx.admin |> as() |> open("active")
+    card = "[data-testid=checks-version][data-number='2'][data-state=draft]"
+    assert view |> element(card) |> render() |> unmarked() =~ "Adds: Write for buyers."
+
+    press(view, "lessons-open")
+    assert has_element?(view, "[data-testid=checks-lessons-prompt-says]", "says it already")
+    refute has_element?(view, "[data-testid=checks-lessons-prompt]")
+  end
+
+  test "somebody who may not change the workflow is not offered its prompt", ctx do
+    view = ctx.admin |> as() |> open()
+    approve(view, "site")
+
+    view =
+      ~w(admin:dashboard:automation:checks admin:dashboard:automation:knowledge)
+      |> create_user_with_permissions!(site_id: ctx.site.id)
+      |> as()
+      |> open("active")
+
+    press(view, "lessons-open")
+    assert has_element?(view, "[data-testid=checks-lessons-effect]")
+    refute has_element?(view, "[data-testid=checks-lessons-prompt]")
+    refute has_element?(view, "[data-testid=checks-lessons-prompt-says]")
+  end
+
   test "retired with a reason it needs, it says who and why, and comes back", ctx do
     view = ctx.admin |> as() |> open()
     approve(view, "workflow")
@@ -369,6 +416,35 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, _page}
     settled(second)
     assert has_element?(second, "[data-testid=lessons-empty]")
+  end
+
+  test "an open drawer follows its lesson when somebody else answers it", ctx do
+    view = ctx.admin |> as() |> open()
+    approve(view, "project")
+
+    view = ctx.admin |> as() |> open("active")
+    press(view, "lessons-open")
+    assert has_element?(view, "[data-testid=checks-lessons-effect]")
+    heard = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+
+    # Held while it happens, so that letting it go is one move of everything, read at once.
+    follows = fn change ->
+      render_click(view, "live_hold", %{})
+      {:ok, _done} = change.()
+      render_click(view, "live_release", %{})
+      assert_receive {[:mishka_cms, :live_page, :settled], ^heard, _counts, _page}
+      settled(view)
+    end
+
+    approved = approved(ctx, ctx.lesson)
+    follows.(fn -> Learning.Lessons.undo(approved.id, ctx.admin) end)
+    refute has_element?(view, "[data-testid=checks-lessons-effect]")
+    refute has_element?(view, "[data-testid=checks-lessons-retire]")
+    assert has_element?(view, "[data-testid=checks-lessons-drawer]", "How far it can reach")
+
+    open = share_request(ctx.lesson)
+    follows.(fn -> Learning.Lessons.dismiss(open.id, "In the house style.", ctx.admin) end)
+    refute has_element?(view, "[data-testid=checks-lessons-drawer]")
   end
 
   describe "who" do

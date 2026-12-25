@@ -1007,6 +1007,13 @@ records) is held back at the index instead: its row under "What waits" has "Inde
 note. A private text a person writes by hand into their own notebook is found by them alone, with
 no question.
 
+**A lesson in the prompt (built, #339).** "Make it part of the prompt" on an active lesson
+(`MishkaAutomation.Learning.Rewrite`) puts it as the last line of the instructions of the step it came from, in
+the draft of its workflow: a person may say it in their own words first. The instructions are sent as written,
+so nothing in a lesson is read as a placeholder. Checks and learning lists the versions of each prompt
+(`MishkaAutomation.Learning.Prompts`): a prompt version is a version of the workflow in which that step asks its
+model something else. The lesson stays active until a person retires it.
+
 **A lesson from a rejection (built, #315).** "Keep this as a lesson" on a decision card, for a
 rejection and for a draft sent back, keeps the reviewer's reason as a note of the kind Lesson
 (`MishkaAutomation.Knowledge.Lesson`): the reason word for word, "Reviewer said: …" as its title,
