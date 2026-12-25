@@ -525,6 +525,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :hand_over,
              :drop_level,
              :drop_for_failures,
+             :drop_for_checks,
              :skip_runs,
              :stop_skipping,
              :start_waiting,
@@ -538,6 +539,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :reads_again
            ], @engine},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
+          {Workflow, [:drop_after_checks], "run by the :check_held signal, not by a person"},
           {Workflow, [:read_step_types], "the hand-written workflows.step_types"},
           {Workflow, [:create_ask],
            "the hidden draft of a question asked in code (`MishkaAutomation.ask/1`), made by the system"},

@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
   def run(_input, _opts, _context), do: :ok
 
   defp locked(id, site_id, failed) do
-    with {:ok, %{level: level} = workflow} when level > 1 <- workflow(id, site_id),
+    with {:ok, %{level: level} = workflow} when level > 1 <- to_drop(id, site_id),
          true <- all_failed?(id, site_id, failed, workflow.level_since),
          {:ok, _dropped} <- drop(workflow, failed) do
       :telemetry.execute(@dropped, %{count: 1}, %{
@@ -73,7 +73,9 @@ defmodule MishkaAutomation.Resources.Actions.DropAfterFailures do
     end
   end
 
-  defp workflow(id, site_id) do
+  @doc "The workflow `id` of `site_id`, locked, with when its level last changed: what a drop reads first."
+  @spec to_drop(String.t(), String.t()) :: {:ok, Workflow.t() | nil} | {:error, term()}
+  def to_drop(id, site_id) do
     Workflow
     |> Ash.Query.for_read(:engine_read, %{}, authorize?: false, tenant: site_id)
     |> Ash.Query.filter(id == ^id)

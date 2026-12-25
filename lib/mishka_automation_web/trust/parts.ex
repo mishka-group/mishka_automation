@@ -381,6 +381,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       {rule.spread_days, gettext("days or more"), :plain},
       {0, gettext("failed in {$days} days", days: rule.days), :plain},
       {rule.drop_after, gettext("failed in a row drop a level"), :bad},
+      {rule.drop_checks, gettext("held by a check in a row drop a level"), :bad},
       {rule.request_days, gettext("days, then a request closes"), :plain}
     ]
   end
@@ -600,11 +601,13 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   (`MishkaAutomationWeb.Trust.Rules.kinds/0`) with this month's calls under it as a bar (asked a
   person first, refused, the rest), and the risk classes the plugins bring, which always need a
   person (`MishkaAutomationWeb.Trust.Rules.risks/0`). `month` is the `AsyncResult` of this
-  month's numbers (`MishkaAutomationWeb.Trust.Rules.month/2`). A row opens its drawer.
+  month's numbers (`MishkaAutomationWeb.Trust.Rules.month/2`). A row opens its drawer. The last row says what
+  a failed check does at every level, with the site's `rule` (`MishkaAutomation.Workflow.Trust.rule/1`).
   """
   attr(:kinds, :list, required: true)
   attr(:risks, :list, required: true)
   attr(:month, AsyncResult, required: true)
+  attr(:rule, :map, required: true)
 
   def matrix(assigns) do
     ~H"""
@@ -663,6 +666,39 @@ defmodule MishkaAutomationWeb.Trust.Parts do
               {cell_word(cell)}
             </span>
           </button>
+          <div
+            class="grid grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))] items-stretch gap-1.5 px-1.5 py-1 max-[640px]:grid-cols-4"
+            data-testid="trust-after-check"
+          >
+            <span class="flex min-w-0 items-center gap-2 max-[640px]:col-span-4 max-[640px]:pt-1.5">
+              <span class={[
+                "flex h-6 w-6 flex-none items-center justify-center rounded-[7px]",
+                tile(:bad)
+              ]}>
+                <Components.glyph name="shield" size={12} />
+              </span>
+              <span class="min-w-0">
+                <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+                  {gettext("After a failed check")}
+                </span>
+                <span class="block text-[10.5px] font-medium text-[#8a877f]">
+                  {gettext(
+                    ".input {$n :number}\n.match $n\none {{it drops a level at once}}\n* {{after {$n} runs in a row it drops a level}}",
+                    n: @rule.drop_checks
+                  )}
+                </span>
+              </span>
+            </span>
+            <span
+              :for={_level <- 1..4}
+              class={[
+                "flex min-h-9 items-center justify-center rounded-[9px] px-1 text-center text-[10.5px] leading-[1.25] font-bold",
+                cell_class(:wait)
+              ]}
+            >
+              {cell_word(:wait)}
+            </span>
+          </div>
         </div>
       </div>
 
