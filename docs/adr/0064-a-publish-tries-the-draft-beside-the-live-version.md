@@ -22,7 +22,9 @@ wrong. The examples know, but only when both versions answered the same ones, an
    cap, fewer than six pairs. *Warn*: it looks worse, or an example is unsteady. *Open*. "Not checked" is
    grey everywhere, never green.
 4. **Nothing starts by itself.** The publish window says which step changed and what trying it costs; a
-   person presses. A publish that was not checked asks once more ("Publish without the check").
+   person presses. A publish that was not checked asks once more ("Publish without the check"), unless
+   the suite's "A failure stops" is "Nothing, it warns": such a suite holds no publish, it only says so.
+   Where there are too few examples to compare, the sentence says how many to add and no new try is offered.
 5. **A stop is a person's to lift.** A master or the site's owner publishes it anyway with a reason. The
    version keeps what the examples said and that reason, and its row in Versions names both.
 6. **The draft's run is nobody's result until the draft is live.** It stands apart from the suite's last

@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   import MishkaAutomation.Evals.Why
 
   alias MishkaAutomation.Evals
-  alias MishkaAutomation.Evals.{OnModel, Safety, Sentences}
+  alias MishkaAutomation.Evals.{OnModel, Safety, Sentences, UseModel}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.Words
@@ -39,14 +39,20 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
 
   @impl true
   def mount(socket),
-    do: {:ok, assign(socket, rows: nil, fallback: nil, q: nil, shown: @page, failed?: false)}
+    do:
+      {:ok,
+       assign(socket, rows: nil, fallback: nil, asked: %{}, q: nil, shown: @page, failed?: false)}
 
   @impl true
   def update(assigns, socket), do: {:ok, socket |> assign(assigns) |> read()}
 
   defp read(%{assigns: %{record: suite, context: %{actor: actor}}} = socket) do
     MishkaGervaz.Messages.start_async(socket, :rows, fn ->
-      %{rows: OnModel.table(suite, actor), fallback: OnModel.fallen_back(suite, actor)}
+      %{
+        rows: OnModel.table(suite, actor),
+        fallback: OnModel.fallen_back(suite, actor),
+        asked: UseModel.waiting(suite)
+      }
     end)
   end
 
@@ -74,7 +80,8 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
         long?: length(assigns.rows || []) > @page,
         trying: trying(assigns.record),
         grid: @grid,
-        may?: assigns.context.may_manage?
+        may?: assigns.context.may_manage?,
+        takes?: UseModel.takes?(assigns.record)
       )
 
     ~H"""
@@ -203,20 +210,31 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
               {if(@trying == row.id, do: gettext("Trying…"), else: gettext("Try it now"))}
             </Components.action_button>
             <Components.action_button
-              :if={@may? and not row.in_use? and is_binary(@record.workflow_id)}
+              :if={@may? and not row.in_use? and @takes?}
               class="h-8!"
               phx-click="eval_use_model"
               phx-value-id={row.id}
-              disabled={row.standing == :under}
-              title={
-                row.standing == :under && gettext("It is under the bar, so it cannot be used here.")
-              }
+              disabled={is_binary(cannot_use(row, @record, @asked))}
+              title={cannot_use(row, @record, @asked)}
               data-testid="eval-model-use"
             >
               {gettext("Use it")}
             </Components.action_button>
           </span>
         </div>
+        <p
+          :if={@asked[row.id] && not row.in_use?}
+          class="mx-5 mb-3 mt-0 rounded-[11px] border border-[#dcdaf7] bg-[#faf9ff] px-3 py-[9px] text-[12px] font-semibold leading-[1.55] text-[#4f4bcc]"
+          data-testid="eval-model-asked"
+        >
+          {gettext("It waits for its owner's yes. Nothing changes before.")}
+          <.link
+            navigate={Routes.decisions_path(@asked[row.id])}
+            class="ms-1 font-bold text-[#4f4bcc]"
+          >
+            {gettext("Open the card")}
+          </.link>
+        </p>
         <p
           :if={row.held && not row.in_use?}
           class="mx-5 mb-3 mt-0 text-[12px] font-medium leading-[1.55] text-[#5c5a54]"
@@ -373,6 +391,17 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   defp cannot_try(%{cases_count: 0}), do: gettext("It has no case to run")
   defp cannot_try(%{asked_at: %DateTime{}}), do: gettext("It waits its turn")
   defp cannot_try(_ready), do: nil
+
+  defp cannot_use(%{standing: :under}, _suite, _asked),
+    do: gettext("It is under the bar, so it cannot be used here.")
+
+  defp cannot_use(%{id: id}, _suite, asked) when is_map_key(asked, id),
+    do: gettext("It waits for its owner's yes")
+
+  defp cannot_use(%{standing: :none}, %{workflow_id: nil}, _asked),
+    do: gettext("Try it on these cases first")
+
+  defp cannot_use(_row, _suite, _asked), do: nil
 
   # The Passing column says it already when nothing was tried before.
   defp tried(%{id: id, standing: :none}, id), do: ""

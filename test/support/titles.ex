@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Test.Titles do
   import MishkaAutomation.Test.{Evals, Factory}
 
   alias MishkaAutomation.Evals.OnModel
-  alias MishkaAutomation.Test.{AI, UrlToDraft}
+  alias MishkaAutomation.Test.{AI, Engine, UrlToDraft}
 
   @doc "`ctx` (`:site`, `:admin`) with a stand-in, a project, and `small`, the model of the job `default`, and `large` by id."
   @spec ready!(map()) :: map()
@@ -46,6 +46,20 @@ defmodule MishkaAutomation.Test.Titles do
     end
 
     {workflow, suite}
+  end
+
+  @doc "Runs `workflow` once in the sandbox, as the builder asks before its first publish there."
+  @spec sandboxed!(map(), struct()) :: :ok
+  def sandboxed!(ctx, workflow) do
+    answers!(ctx, 1)
+
+    start_run!(
+      %{workflow_id: workflow.id, input: %{"about" => "a mug"}, sandbox: true},
+      opts(ctx)
+    )
+
+    Engine.drain()
+    :ok
   end
 
   @doc "The draft of such a workflow."
