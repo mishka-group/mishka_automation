@@ -148,18 +148,19 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
 
   @doc """
   Whether `event`, one of `asks/1`, is not asked when a master does the same: the action it is named
-  for has a `master_` twin that runs no `PluginBeforeHook`. A person who picks the event is told so.
+  for has a `master_` twin that does not fire it. A person who picks the event is told so. An action
+  beside a `tenant_` one is no site admin's (`:create` of an account, whose `:master_create` twins
+  `:tenant_create`), so it has no such twin.
   """
   @spec master_unasked?(module(), String.t()) :: boolean()
   def master_unasked?(resource, event) do
-    actions = Ash.Resource.Info.actions(resource)
+    actions = Map.new(Ash.Resource.Info.actions(resource), &{to_string(&1.name), &1})
 
-    Enum.any?(actions, fn action ->
-      named(resource, "before_#{action.name}") == event and
-        Enum.any?(
-          actions,
-          &(to_string(&1.name) == "master_#{action.name}" and asked(resource, &1) == [])
-        )
+    Enum.any?(actions, fn {name, _action} ->
+      twin = actions["master_" <> name]
+
+      named(resource, "before_" <> name) == event and twin != nil and
+        not is_map_key(actions, "tenant_" <> name) and event not in asked(resource, twin)
     end)
   end
 

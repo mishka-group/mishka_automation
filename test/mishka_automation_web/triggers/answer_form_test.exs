@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Triggers.AnswerFormTest do
 
     view
     |> form()
-    |> render_change(%{"form" => %{"kind" => "event", "event" => "cms_core:user:before_save"}})
+    |> render_change(%{"form" => %{"kind" => "event", "event" => "cms_core:user:before_create"}})
 
     assert shows?(view, "The action waits for this workflow")
     refute shows?(view, "Only a site admin's own is asked about")
