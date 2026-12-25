@@ -63,6 +63,15 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
   defp writes?(%{query: query, params: params}, state),
     do: query =~ ~s(UPDATE "mishka_automation_runs") and state in params
 
+  # The first commit after a wait was opened, in the process that opened it.
+  defp opened_wait?(%{query: ~s(INSERT INTO "mishka_automation_waits") <> _rest}) do
+    Process.put(:opened_wait, true)
+    false
+  end
+
+  defp opened_wait?(%{query: "commit"}), do: Process.get(:opened_wait, false)
+  defp opened_wait?(_query), do: false
+
   # The first job of `worker` that parks a run ends its work, and Oban does not know it yet.
   defp holds_done!(worker) do
     test = self()
@@ -112,17 +121,21 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
 
     parent = workflow!(ctx, "Parent", [child_step("sub", child)])
 
-    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "automation:run_event:#{ctx.site.id}:created")
-
-    stand_after!(&writes?(&1, "waiting"))
-
+    # The parent has started its child and not parked yet, while the child ends and tells it.
+    holds!(1, &opened_wait?/1)
+    told = :telemetry_test.attach_event_handlers(self(), [[:oban, :job, :stop]])
     %{id: id} = start!(ctx, parent)
-    assert_hears({:stands, _parks})
+    assert {:holds, job} = assert_hears({:holds, _job})
 
     assert_hears(
-      %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "run_finished", run_id: child}}}
-      when child != id
+      {[:oban, :job, :stop], ref, _took, %{job: %{args: %{"listener" => "child_ended"}}}}
+      when ref == told
     )
+
+    :telemetry.detach(told)
+    stand_after!(&writes?(&1, "waiting"))
+    send(job, :go)
+    assert_hears({:stands, _parks})
 
     kill_server!()
     start_server!()
@@ -153,10 +166,16 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
     group = [%{"key" => "main", "name" => "Main", "mode" => "together"}]
     parent = workflow!(ctx, "Parent", for(id <- ~w(one two), do: child_step(id, child)), group)
 
-    ends_together!(2)
+    # both wrote their end and hold their rows
+    holds!(2, &writes?(&1, "succeeded"))
     %{id: id} = start!(ctx, parent)
 
-    ending = for _child <- 1..2, do: ({:ends, job} = assert_hears({:ends, _job})) && job
+    ending =
+      for _child <- 1..2 do
+        assert {:holds, job} = assert_hears({:holds, _job})
+        job
+      end
+
     Enum.each(ending, &send(&1, :go))
     finishes!(id)
 
@@ -170,8 +189,9 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
              )
   end
 
-  # The first `many` runs whose end is written stand there, their rows locked, until each is told to go.
-  defp ends_together!(many) do
+  # The first `many` processes that send a query `says` says yes to stand there, with their locks, until
+  # each is told to go.
+  defp holds!(many, says) do
     test = self()
     name = "wake-race-#{System.unique_integer([:positive])}"
     count = :atomics.new(1, [])
@@ -180,8 +200,8 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
       name,
       Repo.config()[:telemetry_prefix] ++ [:query],
       fn _event, _took, query, _config ->
-        if writes?(query, "succeeded") and :atomics.add_get(count, 1, 1) <= many do
-          send(test, {:ends, self()})
+        if says.(query) and :atomics.add_get(count, 1, 1) <= many do
+          send(test, {:holds, self()})
           receive(do: (:go -> :ok))
         end
       end,

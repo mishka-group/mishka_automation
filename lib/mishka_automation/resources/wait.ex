@@ -526,6 +526,7 @@ defmodule MishkaAutomation.Wait do
         :engine_read,
         :open,
         :expire,
+        :child_ended,
         :release,
         :release_held,
         :needs_met,
