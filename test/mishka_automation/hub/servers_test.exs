@@ -769,7 +769,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
   describe "the plugin point" do
     test "the hub's own kinds and sign-ins are on hub:server_kinds" do
-      assert ["mcp"] = Enum.map(Servers.kinds(), & &1.key)
+      assert ["mcp", "bridge"] = Enum.map(Servers.kinds(), & &1.key)
       assert ~w(oauth key none) = Enum.map(Servers.auths(), & &1.key)
       assert Servers.per_person?("oauth")
       refute Servers.per_person?("key")
