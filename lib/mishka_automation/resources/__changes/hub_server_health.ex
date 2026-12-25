@@ -113,10 +113,11 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
     server = changeset.data
 
     case Servers.read(server, actor) do
-      {:ok, %{tools: tools, protocol_version: version, ms: ms}} ->
+      {:ok, %{tools: tools, protocol_version: version, ms: ms} = read} ->
         changeset
         |> answer(ms)
         |> kept(ms, nil)
+        |> shaped(Map.take(read, [:spec_facts, :offered]))
         |> Changeset.force_change_attributes(
           tools: tools,
           tools_read_at: DateTime.utc_now(),
@@ -151,11 +152,16 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
       error: error
     }
 
-    checks = Enum.take([line | server.checks || []], HubServer.kept_checks())
+    shaped(changeset, %{
+      checks: Enum.take([line | server.checks || []], HubServer.kept_checks())
+    })
+  end
 
-    case HubServer.__guarded_change__(%{checks: checks}) do
-      {:ok, %{checks: checks}} ->
-        Changeset.force_change_attribute(changeset, :checks, checks)
+  # What a read or a check keeps on the row, through the server's own shapes.
+  defp shaped(changeset, held) do
+    case HubServer.__guarded_change__(held) do
+      {:ok, built} ->
+        Changeset.force_change_attributes(changeset, Map.take(built, Map.keys(held)))
 
       {:error, _errors} ->
         Changeset.add_error(changeset,

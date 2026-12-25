@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Resources.Validations.HubServerSetup do
   Holds an outside server's setup (`MishkaAutomation.HubServer`) to what the hub can use: an
   address `MishkaAutomation.Hub.Servers.address_problem/1` finds nothing wrong with, a kind and a
   sign-in a plugin of `"hub:server_kinds"` declares, and a shared key for a server that signs in
-  with one (given now, or sealed before for the same address and header).
+  with one (given now, or sealed before for the same address and header). An API
+  (`MishkaAutomation.Hub.Servers.OpenApi`) needs the address of its description too, held to the
+  same rules, and has no sign-in of each person.
   """
 
   use Ash.Resource.Validation
@@ -18,19 +20,45 @@ defmodule MishkaAutomation.Resources.Validations.HubServerSetup do
 
   @impl true
   def validate(changeset, _opts, _context) do
-    with :ok <- address(Changeset.get_attribute(changeset, :url)),
-         :ok <- kind(Changeset.get_attribute(changeset, :kind)),
-         :ok <- auth(Changeset.get_attribute(changeset, :auth)) do
+    kind = Changeset.get_attribute(changeset, :kind)
+    auth = Changeset.get_attribute(changeset, :auth)
+
+    with :ok <- address(:url, Changeset.get_attribute(changeset, :url)),
+         :ok <- kind(kind),
+         :ok <- described(kind, Changeset.get_attribute(changeset, :spec)),
+         :ok <- auth(auth),
+         :ok <- signs_in(kind, auth) do
       key(changeset)
     end
   end
 
-  defp address(url) do
+  defp address(field, url) do
     case Servers.address_problem(url) do
       nil -> :ok
-      sentence -> {:error, field: :url, message: sentence}
+      sentence -> {:error, field: field, message: sentence}
     end
   end
+
+  defp described("openapi", nil),
+    do: {:error, field: :spec, message: gettext("Give the address of its OpenAPI file.")}
+
+  defp described(_kind, nil), do: :ok
+  defp described(_kind, spec), do: address(:spec, spec)
+
+  defp signs_in("openapi", auth) do
+    case Servers.per_person?(auth) do
+      true ->
+        {:error,
+         field: :auth,
+         message:
+           gettext("Not yet for an API. Pick one shared key, or no sign-in for public data.")}
+
+      false ->
+        :ok
+    end
+  end
+
+  defp signs_in(_kind, _auth), do: :ok
 
   defp kind(key) do
     case Servers.kind(key) do

@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
+  operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
+  key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
 - A run that waits for another workflow's run goes on also when the server went down at the moment that run ended,
   and a run left waiting that way before goes on within a minute. A run that ended always has its last line in the
   journal. An answer given in the instant a run starts to wait brings it on at once, not up to five minutes later.

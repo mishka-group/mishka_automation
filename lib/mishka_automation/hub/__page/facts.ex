@@ -874,15 +874,25 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         ]
   end
 
-  @doc "The ways to sign in at an outside server as the server form's choice cards."
-  @spec auth_options() :: [keyword()]
-  def auth_options do
-    for auth <- Servers.auths(),
-        do: [
-          label: translated(auth.label),
-          value: auth.key,
-          description: translated(auth.summary)
-        ]
+  @doc """
+  The ways to sign in at an outside server as the server form's choice cards. For an API
+  (`api_kind?/1`) the sign-in of each person is drawn pale, with why.
+  """
+  @spec auth_options(map()) :: [keyword()]
+  def auth_options(state) do
+    api? = api_kind?(state)
+
+    for auth <- Servers.auths() do
+      not_yet? = api? and Servers.per_person?(auth.key)
+
+      [
+        label: translated(auth.label),
+        value: auth.key,
+        description:
+          if(not_yet?, do: gettext("Not yet for an API."), else: translated(auth.summary)),
+        disabled: not_yet?
+      ]
+    end
   end
 
   @doc "What a server's tools may do at first, as the server form's choice cards."
@@ -913,6 +923,10 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @doc "Whether the server form's sign-in is a shared key."
   @spec key_sign_in?(map()) :: boolean()
   def key_sign_in?(state), do: MishkaAutomationWeb.FormState.value(state, :auth, "oauth") == "key"
+
+  @doc "Whether the server form's kind is an API, which has the address of its description too."
+  @spec api_kind?(map()) :: boolean()
+  def api_kind?(state), do: MishkaAutomationWeb.FormState.value(state, :kind, "mcp") == "openapi"
 
   defp translated(nil), do: nil
   defp translated(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)

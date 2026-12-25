@@ -16,8 +16,8 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
       among it, `:name`, `:schema`, `:description`, `:hint`), so the confirmation no longer holds;
       `[]` when nobody confirmed it or it still holds;
     * `by_id` and `at`: who confirmed it and when, kept when it no longer holds;
-    * `server`: the mark of the server, its address among it, which a yes to a call of the tool
-      holds to as well (`MishkaAutomation.Hub.Call`).
+    * `place`: the mark of where a call of the tool goes, the server's address among it, which a
+      yes to a call holds to as well (`MishkaAutomation.Hub.Call`).
 
   A confirmation is kept for the site with a mark of the tool as the person saw it (`mark/2`), a
   hash of each part, and holds only while every part is the same and the server still says that
@@ -30,14 +30,14 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
   @parts [:server, :name, :schema, :description, :hint]
 
   @enforce_keys [:says]
-  defstruct [:says, :by_id, :at, :server, confirmed?: false, changed: []]
+  defstruct [:says, :by_id, :at, :place, confirmed?: false, changed: []]
 
   @typedoc "One tool's claim, see the moduledoc."
   @type t :: %__MODULE__{
           says: :reads | :deletes | :nothing,
           by_id: String.t() | nil,
           at: String.t() | nil,
-          server: String.t() | nil,
+          place: String.t() | nil,
           confirmed?: boolean(),
           changed: [:server | :name | :schema | :description | :hint]
         }
@@ -55,12 +55,12 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
       changed: changed,
       by_id: confirmation["by"],
       at: confirmation["at"],
-      server: now["server"]
+      place: place(server, definition)
     }
   end
 
   def of(server, definition, _none),
-    do: %__MODULE__{says: says(definition), server: server_mark(server)}
+    do: %__MODULE__{says: says(definition), place: place(server, definition)}
 
   @doc "The risk of a tool with `claim`: a read only once confirmed; one that says it deletes is permanent."
   @spec risk(t()) :: :read | :outside | :permanent
@@ -75,15 +75,30 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
   @spec mark(map(), map()) :: %{String.t() => String.t()}
   def mark(server, definition) do
     %{
-      "server" => server_mark(server),
+      "server" => hash([server.id, server.kind, server.url]),
       "name" => hash(definition["name"]),
       "schema" => hash([definition["inputSchema"], definition["outputSchema"]]),
       "description" => hash([definition["title"], definition["description"]]),
-      "hint" => hash(definition["annotations"])
+      "hint" => definition |> hint() |> hash()
     }
   end
 
-  defp server_mark(server), do: hash([server.id, server.kind, server.url])
+  # Where a call of the tool goes: the server at its address, and for an API's operation the
+  # request it makes there.
+  defp place(server, definition),
+    do: hash([server.id, server.kind, server.url, recipe(definition)])
+
+  # For an API's operation the place its call goes to and where each input lands count too: a person
+  # confirmed that request.
+  defp hint(definition) do
+    case recipe(definition) do
+      nil -> definition["annotations"]
+      recipe -> [definition["annotations"], recipe]
+    end
+  end
+
+  defp recipe(%{"_meta" => %{"mishka/request" => %{} = recipe}}), do: recipe
+  defp recipe(_definition), do: nil
 
   defp says(%{"annotations" => %{"destructiveHint" => true}}), do: :deletes
   defp says(%{"annotations" => %{"readOnlyHint" => true}}), do: :reads

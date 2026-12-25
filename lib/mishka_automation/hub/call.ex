@@ -1011,7 +1011,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp seen(_tool, _args, nil), do: nil
 
   defp described(%Tool{claim: claim} = tool),
-    do: Handed.seal([claim.server, tool.summary, tool.input_schema])
+    do: Handed.seal([claim.place, tool.summary, tool.input_schema])
 
   defp sent(tool, args) do
     case Tool.args(tool, args) do
