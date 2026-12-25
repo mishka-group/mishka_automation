@@ -289,10 +289,10 @@ defmodule MishkaAutomation.AI.SecondBrainRecordedTest do
         run = Evals.try!(suite, ctx.admin)
         Evals.assert_example(run, unquote(file), state: :pass)
 
-        assert [%{kind: :eval, tokens_in: tokens}] =
+        assert [%{kind: :eval, tokens_in: fresh, cache_read: cached}] =
                  Ash.read!(MishkaAutomation.Usage, tenant: ctx.site.id, authorize?: false)
 
-        assert tokens > 500
+        assert fresh + cached > 500
 
         assert Ash.read!(MishkaAutomation.KnowledgeNote, tenant: ctx.site.id, authorize?: false) ==
                  []
