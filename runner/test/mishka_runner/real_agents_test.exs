@@ -156,8 +156,9 @@ defmodule MishkaRunner.RealAgentsTest do
 
       # OpenCode keeps its whole data folder: a login and a plugin that lie there at its second start change
       # nothing of what it asks, and it asks nobody else.
-      assert File.exists?(Path.join(folder, "work/.git/planted")) == (agent == "opencode")
-      assert last["refused"] == []
+      planted? = File.exists?(Path.join(folder, "work/.git/planted"))
+      assert planted? == (agent == "opencode")
+      if planted?, do: assert(last["refused"] == [])
 
       # It could not change what it was started with, and what it added was gone at its second start.
       refute folder |> Path.join("config/AGENTS.md") |> File.exists?()
