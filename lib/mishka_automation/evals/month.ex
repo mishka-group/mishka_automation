@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Evals.Month do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr, only: [expr: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
@@ -23,8 +24,9 @@ defmodule MishkaAutomation.Evals.Month do
   alias MishkaAutomation.{EvalRun, PromptShadowAnswer}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaCmsCore.Runtime.Site
 
-  @doc "What is left of the month of `site_id`, never under zero. Two queries."
+  @doc "What is left of the month of `site_id`, never under zero. One query."
   @spec left(String.t()) :: Decimal.t()
   def left(site_id),
     do: site_id |> SiteLimits.eval_month() |> Decimal.sub(spent(site_id)) |> Decimal.max(0)
@@ -32,13 +34,26 @@ defmodule MishkaAutomation.Evals.Month do
   # What its eval runs and its prompts in shadow cost this month, in US dollars.
   defp spent(site_id) do
     since = Trust.month_start(site_id)
-    Decimal.add(cost(EvalRun, since, site_id), cost(PromptShadowAnswer, since, site_id))
-  end
+    these = expr(site_id == ^site_id and inserted_at >= ^since)
 
-  defp cost(resource, since, site_id) do
-    resource
-    |> Ash.Query.filter(inserted_at >= ^since and not is_nil(cost))
-    |> Ash.sum!(:cost, tenant: site_id, authorize?: false, default: Decimal.new(0))
+    %{calculations: %{runs: runs, shadows: shadows}} =
+      Site
+      |> Ash.Query.for_read(:read_any)
+      |> Ash.Query.filter(id == ^site_id)
+      |> Ash.Query.select([:id])
+      |> Ash.Query.calculate(
+        :runs,
+        :decimal,
+        expr(sum(EvalRun, field: :cost, query: [filter: ^these]))
+      )
+      |> Ash.Query.calculate(
+        :shadows,
+        :decimal,
+        expr(sum(PromptShadowAnswer, field: :cost, query: [filter: ^these]))
+      )
+      |> Ash.read_one!(tenant: site_id, authorize?: false)
+
+    [runs, shadows] |> Enum.reject(&is_nil/1) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
   end
 
   @doc "Whether the month of `site_id` is used up; never for all sites together (nil)."
