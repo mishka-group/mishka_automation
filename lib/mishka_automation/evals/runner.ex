@@ -94,6 +94,7 @@ defmodule MishkaAutomation.Evals.Runner do
   alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Evals, EvalSuite, Events, Plugins}
 
   alias MishkaAutomation.Evals.{
+    AfterChange,
     Beside,
     Comparison,
     Example,
@@ -120,6 +121,8 @@ defmodule MishkaAutomation.Evals.Runner do
   @batch 20
   @every 2_000
   @failure 500
+  # Asked since what an answer rests on changed, so no answer of before is taken.
+  @anew ~w(case tool plugin)
 
   defguardp goes_on(run)
             when run.why in ["night", "model"] and run.state in [:done, :apart] and
@@ -401,6 +404,11 @@ defmodule MishkaAutomation.Evals.Runner do
   defp only(query, %{"only" => ids}), do: Ash.Query.filter(query, id in ^ids)
   defp only(query, _every), do: query
 
+  defp about(about, month, suite) do
+    suite = Ash.load!(suite, [:workflow], tenant: suite.site_id, authorize?: false, lazy?: true)
+    about |> Map.merge(month) |> Map.put("packages", AfterChange.packages(suite))
+  end
+
   # The run and the ask it takes, in one transaction: a job that dies in between leaves the ask.
   defp begin(suite, ask, prepared, count) do
     subject = subject(suite)
@@ -418,7 +426,7 @@ defmodule MishkaAutomation.Evals.Runner do
               reader_id: prepared[:reader_id],
               version: prepared[:version],
               model: prepared[:model],
-              about: Map.merge(prepared[:about] || %{}, month),
+              about: about(prepared[:about] || %{}, month, suite),
               asked_for: ask.for,
               against_id: beside(suite, ask),
               tries: tries(suite, subject),
@@ -530,14 +538,18 @@ defmodule MishkaAutomation.Evals.Runner do
       state: prepared.state,
       before: before,
       repeats?:
-        run.why != "case" and not is_aside(run.why) and values.repeatable and against != nil and
+        run.why not in @anew and not is_aside(run.why) and values.repeatable and against != nil and
           against.version == run.version,
       changed: changed(run),
       mark: JudgeRules.of(suite.site_id).mark,
       started: started
     }
 
-    items = examples(suite, run.asked_for, subject, Evals.writers(subject, prepared.state))
+    items =
+      suite
+      |> examples(run.asked_for, subject, Evals.writers(subject, prepared.state))
+      |> read_again(run)
+
     job = Map.put(job, :still?, still?(run, against, items, before))
 
     {kept, fresh} =
@@ -555,6 +567,12 @@ defmodule MishkaAutomation.Evals.Runner do
 
     fresh |> affordable(job) |> Enum.reduce_while(progress, &gathered/2) |> over(job)
   end
+
+  # After a tool or a plugin changed, what was read before is read again.
+  defp read_again(items, %{why: why}) when why in ["tool", "plugin"],
+    do: Enum.map(items, &put_in(&1.example.kept, %{}))
+
+  defp read_again(items, _run), do: items
 
   # Whether a night has nothing to ask, as every answer of the last done run still stands.
   defp still?(

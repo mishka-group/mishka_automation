@@ -6,6 +6,12 @@
 - A server of the MCP hub says a call's time in the site's time zone, with the day of an earlier one, and its
   badge says how many answers failed in a row, as the band under it does. On a phone the filter over its calls
   scrolls to its last choice.
+- An eval suite runs by itself after a tool changes (its rule, its group, its description at its server) when its
+  cases use that tool, and after a plugin changed its version when it tests or ships a part of it.
+- "New suite" makes a suite of one tool or skill, or of the prompt of one workflow step. A prompt's cases say what the
+  step would have read of the steps before it, and only that step is asked.
+- What an agent reads with its tools is kept with an eval case, so each try and each model is told the same.
+- `mix automation.eval --suite my_plugin` runs a plugin's cases and ends with an error when a suite does not pass.
 - A client of the MCP hub: which MCP of the hub it gets, what it called today, and a Key tab, or a Sign-in tab for an
   agent, with what each may do. A client that is revoked or has ended says so, with when and why. The hub page shows
   how its own evals went, and "Long results" there sets how many tokens an answer may have and whether a long text

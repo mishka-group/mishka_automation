@@ -64,6 +64,20 @@ defmodule MishkaAutomation.Evals do
     end)
   end
 
+  @doc """
+  The draft each example of `suite` runs (`c:MishkaAutomation.Evals.Subject.of/2`), nil when its examples
+  bring their own, or its subject is not installed.
+  """
+  @spec of(EvalSuite.t(), map()) :: {:ok, map()} | {:error, String.t()} | nil
+  def of(suite, asked \\ %{}) do
+    with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
+         true <- function_exported?(subject, :of, 2) do
+      subject.of(suite, asked)
+    else
+      _own -> nil
+    end
+  end
+
   @doc "What the examples of `subject` are called in a sentence: \"questions\"."
   @spec work(String.t()) :: String.t()
   def work(subject) do
@@ -96,6 +110,8 @@ defmodule MishkaAutomation.Evals do
   defp why("changes"), do: gettext("What it tests changed")
   defp why("settings"), do: gettext("The settings changed")
   defp why("night"), do: gettext("Each night")
+  defp why("tool"), do: gettext("A tool or its policy changed")
+  defp why("plugin"), do: gettext("A plugin was updated")
   defp why("model"), do: gettext("On another model")
   defp why(_other), do: gettext("By the system")
 
@@ -203,6 +219,21 @@ defmodule MishkaAutomation.Evals do
       EvalSuite
       |> Ash.Query.filter(id == ^suite.id and is_nil(asked_at))
       |> asked(suite.site_id, :asked, %{why: why, for: for})
+
+  @doc """
+  Asks each of `suites`, of any site, one run for `why`, `debounce_seconds` later; one already asked keeps its
+  reason. One update a site, and nothing for none.
+  """
+  @spec ask_all([EvalSuite.t()], String.t()) :: :ok
+  def ask_all(suites, why) do
+    for {site_id, suites} <- Enum.group_by(suites, & &1.site_id, & &1.id) do
+      EvalSuite
+      |> Ash.Query.filter(id in ^suites)
+      |> asked(site_id, :asked, %{why: why})
+    end
+
+    :ok
+  end
 
   defp asked(query, site_id, action, input) do
     %Ash.BulkResult{records: records} =

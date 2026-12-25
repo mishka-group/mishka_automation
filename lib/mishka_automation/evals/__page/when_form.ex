@@ -8,8 +8,8 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
   whether the suites run each night and at which hour of the site's time zone
   (`MishkaAutomation.Evals.Night`), saved as one of Automation's settings, so it takes the settings
   area. What a run costs at most and who hears of a night that fell are kept beside them. A changed
-  prompt or skill is always tried and cannot be switched off; the changes that start no run yet are shown
-  with what they wait for.
+  prompt or skill is always tried and cannot be switched off; the runs after a tool or a plugin changed
+  (`MishkaAutomation.Evals.AfterChange`) can.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
         end
 
         field :tool, :toggle do
-          readonly true
+          default true
 
           ui do
             label fn -> dgettext("mishka_gervaz", "When a tool or its policy changes") end
@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
             note fn ->
               dgettext(
                 "mishka_gervaz",
-                "Until then the suite Agents and tools runs in the night."
+                "The suites whose work may call it, such as MCP hub and your workflows'. One set to run only by hand waits for you."
               )
             end
           end
@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
         end
 
         field :plugin, :toggle do
-          readonly true
+          default true
 
           ui do
             label fn -> dgettext("mishka_gervaz", "When a plugin is updated") end
@@ -109,7 +109,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
             note fn ->
               dgettext(
                 "mishka_gervaz",
-                "Comes with the cases plugins ship for a release. Until then they run in the night."
+                "The suites with its cases, steps or tools, once the CMS starts with the new version."
               )
             end
           end
@@ -166,7 +166,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
     create :save do
       description "Keeps the site's night of the evals, as the person."
-      accept [:night, :hour, :cap, :tell]
+      accept [:night, :hour, :cap, :tell, :tool, :plugin]
       manual __MODULE__.Save
     end
   end
@@ -174,7 +174,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
   attributes do
     uuid_primary_key :id
     attribute :prompt, :boolean, public?: true
-    attribute :tool, :boolean, public?: true
+    attribute :tool, :boolean, public?: true, allow_nil?: false, default: true
     attribute :night, :boolean, public?: true, allow_nil?: false, default: true
 
     attribute :hour, :integer,
@@ -183,7 +183,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
       default: 2,
       constraints: [min: 0, max: 23]
 
-    attribute :plugin, :boolean, public?: true
+    attribute :plugin, :boolean, public?: true, allow_nil?: false, default: true
 
     attribute :tell, :atom,
       public?: true,
@@ -243,17 +243,25 @@ defmodule MishkaAutomation.Evals.Page.WhenForm.Save do
   alias Ash.Changeset
   alias MishkaAutomation.Evals.Night
 
+  @fields ~w(night hour cap tell tool plugin)a
+
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
-    night = Changeset.get_attribute(changeset, :night)
-    hour = Changeset.get_attribute(changeset, :hour)
+    kept = Map.new(@fields, &{&1, Changeset.get_attribute(changeset, &1)})
+    cap = kept.cap || Night.of(actor.site_id).cap
 
-    cap = Changeset.get_attribute(changeset, :cap) || Night.of(actor.site_id).cap
-    tell = Changeset.get_attribute(changeset, :tell)
-    kept = %{id: Ash.UUID.generate(), night: night, hour: hour, cap: cap, tell: tell}
+    night = %{
+      on?: kept.night,
+      hour: kept.hour,
+      cap: cap,
+      tell: kept.tell,
+      on_tool?: kept.tool,
+      on_plugin?: kept.plugin
+    }
 
-    with {:ok, _kept} <-
-           Night.put(actor, actor.site_id, %{on?: night, hour: hour, cap: cap, tell: tell}),
-         do: {:ok, struct(changeset.resource, kept)}
+    with {:ok, _kept} <- Night.put(actor, actor.site_id, night) do
+      kept = Map.merge(kept, %{id: Ash.UUID.generate(), cap: cap})
+      {:ok, struct(changeset.resource, kept)}
+    end
   end
 end

@@ -32,20 +32,55 @@ defmodule MishkaAutomation.Evals.Calls do
   its definition. One query, and none when no step names a tool; one more for each tool of an outside server.
   """
   @spec of(struct(), [map()]) :: %{optional(String.t()) => [map()]}
-  def of(run, written) do
+  def of(run, written), do: run |> with_reads(written) |> elem(0)
+
+  @typedoc "What a step's tools read: each tool, what it was asked and all it answered."
+  @type reads :: %{optional(String.t()) => [{String.t(), map(), String.t()}]}
+
+  @doc "`of/2`, and beside it the whole answer of each call that read (`t:reads/0`). The same one query."
+  @spec with_reads(struct(), [map()]) :: {%{optional(String.t()) => [map()]}, reads()}
+  def with_reads(run, written) do
     asks =
       for %{"id" => id, "settings" => %{"tools" => [_tool | _more]} = settings} <- written,
           into: %{},
           do: {id, settings["ask_before"] || []}
 
-    if asks == %{}, do: %{}, else: run |> turns() |> read(run, asks)
+    if asks == %{} do
+      {%{}, %{}}
+    else
+      turns = turns(run)
+      calls = read(turns, run, asks)
+      {calls, told(turns, calls)}
+    end
+  end
+
+  # The turn's messages hold an answer whole; the call beside them only its first words.
+  defp told(turns, calls) do
+    reading =
+      for {_id, made} <- calls, %{"came" => "read", "tool" => tool} <- made, uniq: true, do: tool
+
+    read =
+      for %{step_id: id, calls: calls, parts: parts} <- turns,
+          texts =
+            for(
+              %{"type" => "tool_result"} = part <- parts,
+              into: %{},
+              do: {part["id"], part["content"]}
+            ),
+          %{"state" => "ran", "tool" => tool} = call <- calls,
+          tool in reading,
+          text = texts[call["id"]],
+          is_binary(text),
+          do: {id, {tool, call["arguments"] || %{}, text}}
+
+    Enum.group_by(read, &elem(&1, 0), &elem(&1, 1))
   end
 
   defp turns(run) do
     AgentTurn
     |> Ash.Query.filter(run_id == ^run.id)
     |> Ash.Query.sort(visit: :asc, turn: :asc)
-    |> Ash.Query.select([:step_id, :calls])
+    |> Ash.Query.select([:step_id, :calls, :parts])
     |> Ash.read!(tenant: run.site_id, authorize?: false)
   end
 
