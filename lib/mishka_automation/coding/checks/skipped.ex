@@ -10,8 +10,7 @@ defmodule MishkaAutomation.Coding.Checks.Skipped do
   A patch holds lines, not whole files, and the line that skips a test often opens what a later line closes.
   So a line that does not parse by itself is tried again with each end that such a line may have.
 
-  The line is an agent's text. It never makes an atom, and one longer than 300 bytes is not read:
-  the JavaScript parser goes down one call for each open bracket, and some thousand of them would stop the node.
+  The line never makes an atom, and a line longer than 300 bytes is not read as code.
   """
 
   alias IgniterJs.Helpers

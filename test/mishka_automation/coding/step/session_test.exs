@@ -227,6 +227,83 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
     end
   end
 
+  describe "with a machine that is off" do
+    defp machine!(ctx, changes) do
+      ctx.machine
+      |> Ash.reload!(tenant: ctx.site.id, authorize?: false)
+      |> Ash.Changeset.for_update(:edit, changes, opts(ctx))
+      |> Ash.update!()
+    end
+
+    test "outside its hours the step waits until it opens, says so, and goes on then", ctx do
+      hour!(ctx, 22)
+      machine!(ctx, %{hours: :day, wait_hours: 2})
+      run = start!(ctx, [ask()])
+      [wait] = open_waits(ctx)
+      # From 22 to 8 and two hours more, whatever the minute.
+      assert DateTime.diff(wait.until, DateTime.utc_now(), :minute) in (10 * 60)..(12 * 60)
+
+      assert %{why: why, ready: []} = call!(ctx.agent, "tasks.list")
+      assert why =~ "no task at this hour"
+
+      %{text: said} =
+        [wait.outside_key] |> Session.outside_told(ctx.site.id) |> Map.values() |> hd()
+
+      assert unmarked(said) =~ "the machine #{ctx.machine.name} works again"
+      assert unmarked(said) =~ "08:00"
+
+      hour!(ctx, 9)
+      %{task_id: id} = take!(ctx.agent)
+      hand_in!(ctx.agent, id, %{"output" => %{}, "answer" => "Rome"})
+      drain()
+      assert reload(ctx, run).state == :succeeded
+    end
+
+    test "that fell silent in the middle of its work the step waits from its last call", ctx do
+      machine!(ctx, %{wait_hours: 2})
+      start!(ctx, [ask()])
+      %{task_id: id} = take!(ctx.agent)
+      ago = &DateTime.add(DateTime.utc_now(), -&1, :minute)
+      [task] = tasks(ctx)
+
+      task
+      |> Ash.Seed.update!(%{asked_at: ago.(300), last_call_at: ago.(40)})
+      |> Ash.Changeset.for_update(:quiet, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+
+      drain()
+      assert [%{id: ^id, state: :ready}] = tasks(ctx)
+      assert [wait] = open_waits(ctx)
+      assert DateTime.diff(wait.until, DateTime.utc_now(), :minute) in 78..80
+    end
+
+    test "a change of its limits counts for the steps that wait already", ctx do
+      run = start!(ctx, [ask()])
+      machine!(ctx, %{wait_hours: 5})
+      drain()
+      [wait] = open_waits(ctx)
+      assert DateTime.diff(wait.until, DateTime.utc_now(), :minute) in 298..300
+
+      machine = machine!(ctx, %{wait_hours: 0})
+      drain()
+      assert reload(ctx, run).state == :waiting
+
+      machine |> Ash.Changeset.for_update(:pause, %{}, opts(ctx)) |> Ash.update!()
+      drain()
+      assert reload(ctx, run).data["steps"]["ask"]["outcome"] == "late"
+    end
+
+    test "and hours of its own, the step ends after those", ctx do
+      hour!(ctx, 22)
+      machine!(ctx, %{hours: :day, wait_hours: 72})
+      run = start!(ctx, [ask(%{"hours" => 1})])
+      [wait] = open_waits(ctx)
+      assert DateTime.diff(wait.until, DateTime.utc_now(), :minute) in 58..60
+      time_is_up!(ctx, 2)
+      assert reload(ctx, run).data["steps"]["ask"]["outcome"] == "late"
+    end
+  end
+
   describe "when its time is up" do
     test "nobody took it: the step goes its way for that, and nobody may take it any more", ctx do
       run = start!(ctx, [ask(%{"hours" => 1})])

@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- "When it is off, a step waits" and "Then" of a coding machine count: a step waits that long for it, from when the
+  machine opens again when it is outside its hours, and the site's model takes over only when the machine allows it.
+  The page of the run says when it works again.
 - A decision card about a coding job opens that job, whether an agent asks or a step after its work does.
 - "Give access" asks the site's owner and the masters for the person's budget a month too: 10 US dollars unless they
   say otherwise, and 0 for somebody who may not start a run that costs. Its Undo takes the budget back with the role.

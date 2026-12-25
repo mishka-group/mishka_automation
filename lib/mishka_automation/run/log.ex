@@ -112,6 +112,13 @@ defmodule MishkaAutomation.Run.Log do
     end
   end
 
+  @doc "The shortest window that reaches back to `at`, nil when none does."
+  @spec reaching(DateTime.t()) :: String.t() | nil
+  def reaching(at) do
+    age = DateTime.diff(DateTime.utc_now(), at)
+    Enum.find_value(@windows, fn {word, seconds} -> if age < seconds, do: word end)
+  end
+
   @doc "The window after `word`, or nil for the longest."
   @spec older(String.t()) :: String.t() | nil
   def older(word) do

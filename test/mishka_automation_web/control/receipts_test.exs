@@ -61,9 +61,9 @@ defmodule MishkaAutomationWeb.Control.ReceiptsTest do
     end
   end
 
-  test "a filter of a run reads no receipt and runs no query", ctx do
+  test "a filter only runs have reads no receipt and runs no query", ctx do
     seed!(ctx.site, 2)
-    args = %{run_id: Ecto.UUID.generate()}
+    args = %{workflow_id: Ecto.UUID.generate()}
 
     assert {{[], false, nil}, 0} = read_count(fn -> Receipts.page(ctx.reader, args, nil, 40) end)
     assert {%{receipt: 0}, 0} = read_count(fn -> Receipts.counts(ctx.reader, args) end)

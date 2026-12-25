@@ -702,6 +702,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:total, :integer, required: true)
   attr(:picked, :boolean, default: false)
   attr(:builder, :string, default: nil, doc: "the builder's address on this step")
+  attr(:run, :map, required: true)
+  attr(:items_receipts, :map, default: %{}, doc: "how its items' receipts ended, by status")
 
   def record_head(assigns) do
     assigns = assign(assigns, :kind, Map.get(assigns.step, :kind, :auto))
@@ -724,6 +726,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           <MishkaAutomationWeb.StepType.Parts.type_link key={@step.type} testid="run-record-type" />
         </div>
         <ReceiptLine.line receipt={@step[:receipt]} class="mt-1.5" />
+        <ReceiptLine.items counts={@items_receipts} run={@run} class="mt-1.5" />
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <Stepper.pill state={@step.state} pill={@step[:pill]} testid="run-record-state" />
