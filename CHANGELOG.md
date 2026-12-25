@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A suite set to warn only no longer holds a publish or a skill when its examples could not check it: "without the
+  check" is asked only where a failure stops it. Where too few examples can be compared it says how many to add,
+  and a suite with no case left says "No case" whatever its last run was.
+- A model that was tried is put to use with one press, "Use it where it passes" on Evals: each suite that stays at
+  its bar gets it, a workflow goes live with it when its draft holds nothing else, and what fell, was only looked at
+  or changed since keeps its model and says why. "Use it" is there for "Workflow steps" and "Agents and tools" too: it
+  gives the model the job their cases ask. A part that is somebody else's is asked of its owner in Decisions.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
   workflow whose step runs an archived, never published or missing one is not published. The question before a

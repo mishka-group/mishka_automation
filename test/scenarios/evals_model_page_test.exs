@@ -17,8 +17,8 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
   import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{EvalRun, Model, Scope}
-  alias MishkaAutomation.Evals.{Provide, Safety}
+  alias MishkaAutomation.{EvalFullRun, EvalRun, Model, Scope, Wait}
+  alias MishkaAutomation.Evals.{Provide, Safety, UseModel}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -125,6 +125,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
   end
 
   test "the Models tab tries a model, says its share, and puts it in the draft", ctx do
+    sandboxed!(ctx, ctx.workflow)
     view = open(ctx.conn, ctx.models)
     large = model("stand-in-large")
     assert text(view, large) =~ "not tried"
@@ -141,17 +142,101 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     refute has_element?(view, model("stand-in-small") <> " " <> id("eval-model-use"))
 
     press(view, large <> " " <> id("eval-model-use"))
-    assert text(view, "#admin-question") =~ "11 of 12 cases pass on it."
-    render_submit(view, "question_confirm", %{})
+    said = text(view, "#admin-question")
+    assert said =~ "11 of 12 cases pass on it."
+    assert said =~ "It goes on the steps of the workflow. It is live at once when it passed"
+    view |> form("#admin-question-dialog") |> render_submit()
+
     assert render(view) =~ "The draft uses"
+    assert text(view, large) =~ "11 of 12"
+
+    # One that must pass fell, so what is live stays and the draft waits with the reason.
+    assert live_models(ctx, ctx.workflow) == [nil]
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
 
     assert [%{"settings" => %{"model_id" => id}}] =
-             MishkaAutomation.get_workflow!(ctx.workflow.id,
-               actor: ctx.admin,
-               tenant: ctx.site.id
-             ).draft["steps"]
+             MishkaAutomation.get_workflow!(ctx.workflow.id, opts).draft["steps"]
 
     assert id == ctx.large
+  end
+
+  # The models the steps of the live version of `workflow` name.
+  defp live_models(ctx, workflow) do
+    opts = [actor: ctx.admin, tenant: ctx.site.id, load: [:live_version]]
+    %{live_version: %{definition: definition}} = MishkaAutomation.get_workflow!(workflow.id, opts)
+    for %{"settings" => settings} <- definition["steps"], do: settings["model_id"]
+  end
+
+  test "one press switches what is the person's, asks the owner of the rest, and leaves what fell",
+       ctx do
+    presser = publisher!(ctx)
+    {theirs, plates} = titles!(ctx, "Plates", 6)
+    {fell, cups} = titles!(ctx, "Cups", 6, %{"prompt" => "Name a cup, {{input.about}}"})
+    {mine, bowls} = titles!(%{ctx | admin: presser}, "Bowls", 6)
+    for workflow <- [theirs, mine], do: sandboxed!(ctx, workflow)
+    ids = [plates.id, cups.id, bowls.id]
+    input = %{suite_ids: ids, model: ctx.large, share: :all, cap: 2}
+    {:ok, _full} = Scope.create(EvalFullRun, :try_model, input, presser, ctx.site.id)
+
+    # The titles of the cups are too long on the large model.
+    answers!(ctx, 36, &(&1 =~ "Name a cup" and large?(&1, 1..6)))
+
+    for suite <- [plates, cups, bowls] do
+      Oban.drain_queue(queue: :automation, with_safety: false)
+      tried!(suite)
+    end
+
+    Oban.drain_queue(queue: :automation, with_safety: false)
+
+    conn = log_in(build_conn_for_host(), presser)
+    view = open(conn, Routes.evals_path())
+    assert text(view, id("evals-trial-ended")) =~ "On stand-in-large: 2 of 3 suites"
+
+    press(view, id("evals-trial-use"))
+    said = text(view, "#admin-question")
+    assert said =~ "Use stand-in-large where it passes?"
+    assert said =~ ~s(stand-in-large goes on the steps of "Bowls")
+    assert said =~ ~s(The owner of "Plates" is asked in Decisions.)
+    assert said =~ ~s("Cups" keeps its model: This model is under the bar)
+
+    view |> form("#admin-question-dialog") |> render_submit()
+    settled(view)
+    refute has_element?(view, id("evals-trial-ended"))
+    assert live_models(ctx, mine) == [ctx.large]
+    assert live_models(ctx, theirs) == [nil]
+    assert live_models(ctx, fell) == [nil]
+
+    # Its page says it waits, and the owner's yes does it.
+    view = open(conn, Routes.eval_suite_path(plates.id, "models"))
+    assert text(view, model("stand-in-large")) =~ "It waits for its owner's yes."
+    assert has_element?(view, model("stand-in-large") <> " #{id("eval-model-use")}[disabled]")
+
+    [card] = plates |> UseModel.waiting() |> Map.values()
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    Wait
+    |> Ash.get!(card, action: :engine_read, tenant: ctx.site.id, authorize?: false)
+    |> MishkaAutomation.answer_wait!(%{"answer" => "approved"}, opts)
+
+    assert live_models(ctx, theirs) == [ctx.large]
+  end
+
+  # Who publishes their own workflows and runs evals, and holds nothing else.
+  defp publisher!(ctx) do
+    permissions = [
+      "admin:dashboard:automation:evals:write",
+      "admin:dashboard:automation:workflow"
+    ]
+
+    user = create_user_with_permissions!(permissions, site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: user.id, role: :publisher},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    user
   end
 
   test "the models its jobs fall back to are said under the rows", ctx do
@@ -215,6 +300,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     assert ended =~ "On stand-in-large: 0 of 1 suites stay at their bar"
     assert ended =~ "Under their bar: Titles 25%"
     assert ended =~ "Nothing was changed."
+    assert has_element?(view, id("evals-trial-use") <> "[disabled]")
     assert has_element?(view, id("evals-matrix-cell") <> "[data-in-use]", "100%")
     assert has_element?(view, id("evals-matrix-cell") <> "[data-standing=under]", "25%")
 

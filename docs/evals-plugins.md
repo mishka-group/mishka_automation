@@ -291,6 +291,10 @@ With `by_hand: true` its suite asks a model only when a person presses it or tri
 does: the night, "Run every suite" and a change leave it out, and nobody can set it otherwise.
 In your tests, `MishkaAutomation.Test.AI.provider!/2` marks its models as passed; `safe: false` leaves them untried.
 
+"Use it" on its Models tab, and "Use it where it passes" on Evals, need one more: `jobs/1` names the jobs of the site
+its examples ask, and they get the model that passed. A subject without it, as "Safety" and Knowledge's search, is
+tried and never switched from there. `MishkaAutomation.Evals.UseModel` says who may, and asks the others' owners.
+
 ## Examples from runs
 
 A person reads a run and says what it was before it is an example (#331). Two optional callbacks and

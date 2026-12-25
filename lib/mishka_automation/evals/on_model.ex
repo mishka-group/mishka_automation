@@ -17,8 +17,7 @@ defmodule MishkaAutomation.Evals.OnModel do
     * `standing/2` reads one of them against the suite's bar. A model that is under it for sure
       (`:under`) cannot be used; one under it that so few examples cannot prove (`:unsure`), and one not
       tried, asks first.
-    * `take/3` writes the model into the workflow's draft, the very draft the trial ran, so its publish
-      finds these answers and asks nothing again.
+    * `MishkaAutomation.Evals.UseModel` puts one to use.
 
   Only a suite whose subject says how is tried on another model: a workflow's with
   `c:MishkaAutomation.Evals.Subject.with_tried/3`, one with no workflow with its `tries_models`. A search asks none.
@@ -31,7 +30,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalRun, Evals, EvalSuite, Plugins, Scope, Workflow}
+  alias MishkaAutomation.{EvalRun, Evals, EvalSuite, Plugins, Workflow}
   alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Safety, SafetyWord, Trial}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.{Definition, Draft}
@@ -162,6 +161,13 @@ defmodule MishkaAutomation.Evals.OnModel do
     known(site_id, id, tried)
   end
 
+  @doc """
+  Whether the model `id` of `site_id` may be put to use: on, of a provider that is on and has its key, past
+  its first check, and not failed by Safety. Two reads, and up to two more to say why not.
+  """
+  @spec usable(String.t(), String.t()) :: :ok | {:error, String.t()}
+  def usable(site_id, id), do: known(site_id, id, &Safety.failed/1)
+
   defp known(site_id, id, held) do
     found =
       for provider <- Providers.connected(site_id),
@@ -169,9 +175,28 @@ defmodule MishkaAutomation.Evals.OnModel do
           do: model
 
     case {found, held} do
-      {[], _held} -> {:error, gettext("This model is off, or did not pass its first check.")}
+      {[], _held} -> {:error, unusable(site_id, id)}
       {_found, nil} -> :ok
       {[%{row: row}], held} -> if(sentence = held.(row), do: {:error, sentence}, else: :ok)
+    end
+  end
+
+  # A provider that lost its key is no connected one, so its models are looked for once more.
+  defp unusable(site_id, id) do
+    found =
+      Enum.find_value(Providers.list(site_id), fn provider ->
+        if(Enum.any?(provider.models, &(&1.key == id)), do: provider)
+      end)
+
+    case found do
+      %{on?: false, needs: :address, name: name} ->
+        gettext("{$provider} has no address now.", provider: name)
+
+      %{on?: false, name: name} ->
+        gettext("{$provider} has no key now.", provider: name)
+
+      _off_or_gone ->
+        gettext("This model is off, or did not pass its first check.")
     end
   end
 
@@ -223,7 +248,9 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp definition(draft, workflow),
     do: Draft.definition(draft, workflow.site_id, step_retries: workflow.step_retries)
 
-  defp put(draft, suite, tried), do: subject(suite).with_tried(draft, tried, suite.site_id)
+  @doc "`draft`, of a workflow with the suite `suite`, with what `tried` tries. One read a job."
+  @spec put(map(), EvalSuite.t(), map()) :: map()
+  def put(draft, suite, tried), do: subject(suite).with_tried(draft, tried, suite.site_id)
 
   # The first look: one example in five, spread over all of them, never fewer than one.
   defp only(asked, %{subject: @safety}, _whole), do: asked
@@ -315,8 +342,9 @@ defmodule MishkaAutomation.Evals.OnModel do
     }
   end
 
-  # Where every case must pass, one that does not is proof enough.
-  defp stands(run, suite) do
+  @doc "Where `run` stands at the bar of its `suite`; where every case must pass, one that does not is proof enough."
+  @spec stands(map() | nil, EvalSuite.t()) :: standing()
+  def stands(run, suite) do
     case {standing(run, Evals.bar(suite)), Evals.every_case?(suite.subject)} do
       {:unsure, true} -> :under
       {standing, _every?} -> standing
@@ -486,39 +514,5 @@ defmodule MishkaAutomation.Evals.OnModel do
     end)
     |> Enum.take(most)
     |> Enum.map(fn {id, _cells} -> %{id: id, name: by_name[id]} end)
-  end
-
-  ## Using one
-
-  @doc """
-  Writes the model `id` into the draft of `suite`'s workflow, as `actor` may: each of its steps with one
-  model answers on it, with the effort it has now. Refused for a model that is under the bar for sure.
-  """
-  @spec take(EvalSuite.t(), String.t(), map()) :: {:ok, Workflow.t()} | {:error, String.t()}
-  def take(suite, id, actor) do
-    with :ok <- known(suite.site_id, id, &Safety.failed/1),
-         %{} = workflow <- workflow(suite),
-         %{standing: standing} when standing != :under <- tried(suite, id, actor),
-         draft = put(workflow.draft, suite, %{"model" => id}),
-         {:ok, workflow} <- Scope.update(workflow, :save_draft, %{draft: draft}, actor) do
-      {:ok, workflow}
-    else
-      {:error, sentence} when is_binary(sentence) ->
-        {:error, sentence}
-
-      {:error, error} ->
-        {:error, MishkaAutomation.Workflow.States.message(error)}
-
-      %{standing: :under} ->
-        {:error, gettext("This model is under the bar of its suite, so it cannot be used here.")}
-
-      nil ->
-        {:error, gettext("Only the suite of a workflow is tried on another model.")}
-    end
-  end
-
-  defp tried(suite, id, actor) do
-    run = [suite.id] |> trials(actor, suite.site_id) |> Map.get({suite.id, id})
-    %{standing: stands(run, suite)}
   end
 end
