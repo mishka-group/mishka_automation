@@ -25,12 +25,17 @@ defmodule MishkaRunner.Door.Sums do
 
   defstruct prices: %{}, dollars: nil, tokens: %{}, refused: %{}, open: %{}
 
-  @typedoc "Tokens of one call. `in` are those the model read anew, beside the two kinds of cached ones."
+  @typedoc """
+  Tokens of one call. `in` are those the model read anew, beside the two kinds of cached ones. Of the
+  `cache_write` ones `cache_write_hour` are kept for an hour: the site counts them at their own price, and the
+  one it signed for all of them is high enough for the limit.
+  """
   @type used :: %{
           in: non_neg_integer(),
           out: non_neg_integer(),
           cache_read: non_neg_integer(),
-          cache_write: non_neg_integer()
+          cache_write: non_neg_integer(),
+          cache_write_hour: non_neg_integer()
         }
 
   @type t :: %__MODULE__{
@@ -41,7 +46,7 @@ defmodule MishkaRunner.Door.Sums do
           open: %{term() => {String.t(), used()}}
         }
 
-  @none %{in: 0, out: 0, cache_read: 0, cache_write: 0}
+  @none %{in: 0, out: 0, cache_read: 0, cache_write: 0, cache_write_hour: 0}
   @kinds Map.keys(@none)
 
   @doc "No call yet, at `prices`, for `dollars` at most."
