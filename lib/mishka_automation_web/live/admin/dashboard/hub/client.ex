@@ -533,7 +533,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
-        <ClientTabs.banner client={@client} />
+        <ClientTabs.banner client={@client} numbers={@numbers} />
         <ClientTabs.tiles record={@client} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part

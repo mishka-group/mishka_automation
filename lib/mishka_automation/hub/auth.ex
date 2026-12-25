@@ -447,6 +447,18 @@ defmodule MishkaAutomation.Hub.Auth do
     end
   end
 
+  @doc """
+  Whether a live `client` signs in no more only because of its maker: they are gone, or may no
+  longer make a key for its person. For the page that says why it stopped; the door never says it.
+  """
+  @spec maker_lost?(HubClient.t()) :: boolean()
+  def maker_lost?(%HubClient{} = client) do
+    case person(client) do
+      {:ok, user} -> live?(client, user) and not maker_allows?(client, user)
+      {:error, _error} -> false
+    end
+  end
+
   defp live?(client, user) do
     is_nil(client.revoked_at) and DateTime.after?(client.ends_at, DateTime.utc_now()) and
       person_of?(user, client.site_id)

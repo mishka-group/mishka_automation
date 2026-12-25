@@ -218,7 +218,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`): how many it leaves out (`unlisted`: a name no
   client takes, `MishkaAutomation.Hub.Protocol.Full.listable/1`), and how many it holds (`listed`),
   the hub's `own` among them; 0 and nil for a client that searches, and nil for a machine's agents,
-  each with the list of its one task. Its cost is `tools_seen/1`'s.
+  each with the list of its one task. `maker_lost?` says that a client which cannot connect
+  stopped because of its maker (`MishkaAutomation.Hub.Auth.maker_lost?/1`). Its cost is
+  `tools_seen/1`'s, and those two reads again for a client that cannot connect.
   """
   @spec tools_held(HubClient.t()) :: %{
           sees: non_neg_integer() | nil,
@@ -226,7 +228,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           reads?: boolean(),
           unlisted: non_neg_integer(),
           listed: non_neg_integer() | nil,
-          own: non_neg_integer()
+          own: non_neg_integer(),
+          maker_lost?: boolean()
         }
   def tools_held(%HubClient{group: key} = client) do
     case MishkaAutomation.Hub.Auth.caller_of(client) do
@@ -240,11 +243,20 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         |> Map.merge(%{
           sees: length(tools),
           asks: Enum.count(verdicts, &match?({_name, {:ok, _tool, %{cap: :ask}}}, &1)),
-          reads?: Enum.all?(tools, &(&1.risk == :read))
+          reads?: Enum.all?(tools, &(&1.risk == :read)),
+          maker_lost?: false
         })
 
       {:error, _cannot} ->
-        %{sees: nil, asks: 0, reads?: client.read_only, unlisted: 0, listed: nil, own: 0}
+        %{
+          sees: nil,
+          asks: 0,
+          reads?: client.read_only,
+          unlisted: 0,
+          listed: nil,
+          own: 0,
+          maker_lost?: MishkaAutomation.Hub.Auth.maker_lost?(client)
+        }
     end
   end
 
