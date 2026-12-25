@@ -37,8 +37,9 @@ defmodule MishkaAutomation.StepType.Subflow do
   `:cancel`, and so on down the chain (`MishkaAutomation.Resources.Actions.StopChildren`).
 
   A child that ends before this run's job has parked it finds no parked waiter to wake; the run
-  then answers the wait itself as it parks (`MishkaAutomation.Engine.Subflow.wake_ended/3`), and
-  the wait is answered once whichever comes first.
+  then has the wait answered as it parks (`MishkaAutomation.Engine.Subflow.wake_ended/3`), and
+  the wait is answered once whichever comes first. Each minute the trigger of
+  `MishkaAutomation.Wait :child_ended` looks for a waiter that was left behind all the same.
 
   ## A chain of workflows
 
