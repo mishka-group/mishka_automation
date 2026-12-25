@@ -68,40 +68,50 @@ defmodule MishkaAutomation.Engine.Subflow do
 
   @doc """
   Answers the open `:subflow` waits of the run `run_id` (or of its branch `branch_id`) whose child
-  has already ended, right after that waiter parked. A child that ends while its parent's job
+  has already ended, in the transaction that parks that waiter. A child that ends while its parent's job
   still walks finds no parked waiter (`MishkaAutomation.Wait :open_of_child` takes only a parked
   one), so its `:run_ended` answers nothing; the waiter answers it here instead. Either way the
   wait is answered once: `:child_ended` updates only an open wait, so the second of two answers at
   once finds it answered and wakes nothing. One read, by the run's index, only when the waiter
-  parks. Answers `:woke` when it woke the waiter: the waiter's own job still runs then, so the
-  wake queued no job of its own (one job per record), and the caller queues its successor.
+  parks, and one of the child for a waiter that has one. The child's row is held until the waiter
+  has parked, so a child about to end either ended before and is seen here, or ends after and finds its
+  waiter parked.
   """
-  @spec wake_ended(String.t(), String.t(), String.t() | nil) :: :woke | :parked
+  @spec wake_ended(String.t(), String.t(), String.t() | nil) :: :ok
   def wake_ended(site_id, run_id, branch_id) do
     MishkaAutomation.Wait
     |> Ash.Query.filter(
-      run_id == ^run_id and kind == :subflow and state == :open and
-        child_run.state in [:succeeded, :failed, :cancelled]
+      run_id == ^run_id and kind == :subflow and state == :open and not is_nil(child_run_id)
     )
     |> of_branch(branch_id)
     |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.map(fn wait ->
+    |> Enum.filter(&child_ended?/1)
+    |> Enum.each(fn wait ->
       wait
       |> Ash.Changeset.for_update(:child_ended, %{}, tenant: site_id, authorize?: false)
       |> Ash.update()
       |> answered(wait)
     end)
-    |> Enum.member?(:woke)
-    |> if(do: :woke, else: :parked)
+  end
+
+  defp child_ended?(%{child_run_id: id, site_id: site_id}) do
+    MishkaAutomation.Run
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.lock("FOR SHARE")
+    |> Ash.read_one!(action: :engine_read, tenant: site_id, authorize?: false)
+    |> case do
+      %{state: state} -> state in [:succeeded, :failed, :cancelled]
+      nil -> false
+    end
   end
 
   # The child's own `:run_ended` may answer it in the same instant; the later answer finds the
   # wait answered (a stale record) and wakes nothing, which is how it should end.
-  defp answered({:ok, _wait}, _was), do: :woke
+  defp answered({:ok, _wait}, _was), do: :ok
 
   defp answered({:error, %Ash.Error.Invalid{errors: errors}} = error, wait) do
     case Enum.all?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
-      true -> :answered_elsewhere
+      true -> :ok
       false -> unanswered(error, wait)
     end
   end
@@ -113,8 +123,6 @@ defmodule MishkaAutomation.Engine.Subflow do
       "Automation could not answer the wait #{wait.id} of the run #{wait.run_id} for its ended child: " <>
         Exception.message(error)
     )
-
-    :unanswered
   end
 
   defp of_branch(query, nil), do: Ash.Query.filter(query, is_nil(branch_id))

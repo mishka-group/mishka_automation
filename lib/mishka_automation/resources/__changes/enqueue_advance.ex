@@ -10,14 +10,18 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
   the person's start (their actor) is queued or running. Two jobs of one run would both run its
   first step. A held run (`MishkaAutomation.Run`'s "Held runs") is queued only once it is
   released; a `skipped` one (ADR 0020) never.
+
+  With `successor: true` a job that still runs does not count, only one not yet started. A wake
+  asks for it: its run waits, so the job that parked it walks no more, but Oban may not have
+  written down yet that it is done, and an answer that comes in that moment would queue nothing.
   """
 
   use Ash.Resource.Change
 
   @impl true
-  def change(changeset, _opts, context) do
+  def change(changeset, opts, context) do
     Ash.Changeset.after_action(changeset, fn _changeset, run ->
-      if run.state not in [:held, :skipped], do: enqueue(run, context.actor)
+      if run.state not in [:held, :skipped], do: enqueue(run, context.actor, opts)
       {:ok, run}
     end)
   end

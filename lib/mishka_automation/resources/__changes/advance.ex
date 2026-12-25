@@ -5,15 +5,18 @@
 defmodule MishkaAutomation.Resources.Changes.Advance do
   @moduledoc """
   The body of a run's `:advance` job: `MishkaAutomation.Engine.Advance.run/2` moves the run as far
-  as it can go, then this action writes where it stopped. When the run opened a group, its ready
-  branches' jobs are queued after that write, so a branch that ends at once finds its run waiting;
-  a job that yielded (`MishkaAutomation.Engine.Limits`) queues its successor the same way. A run
+  as it can go, before any transaction, then this action writes where it stopped. That write and
+  all that follows from it are one transaction, so a server killed at any moment leaves either the
+  whole end or a job that writes it again. When the run opened a group, its ready branches' jobs are
+  queued with it, so a branch that ends at once finds its run waiting; a job that yielded
+  (`MishkaAutomation.Engine.Limits`) queues its successor the same way. A run
   that ended here, or now waits, emits `:run_ended` (`MishkaAutomation.Engine.Signals`): a waiting
   run holds no place in its site's "Runs at once", so a held run of the site may start.
 
   That write lets a run alone that ended while the job worked (a person stopped it): the job is then
-  cancelled quietly, and nothing after it happens. The journal's last line is written once the run
-  has ended, so it never says an end that lost.
+  cancelled quietly, and nothing after it happens. The journal's last line is written with the
+  run's end, so it never says an end that lost, no run ends without it, and both are told after the
+  commit.
 
   A job whose site already runs its "steps at once" walks nothing and snoozes
   (`MishkaAutomation.Engine.Limits.steps_room/1`); a sandbox run is never held back.
@@ -26,7 +29,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   @impl true
   def change(changeset, _opts, context) do
     changeset
-    |> Ash.Changeset.before_action(fn changeset ->
+    |> Ash.Changeset.before_transaction(fn changeset ->
       case room(changeset.data) do
         :ok -> advance(changeset, context)
         {:error, snooze} -> Ash.Changeset.add_error(changeset, snooze)
@@ -45,7 +48,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
           )
 
       :ok = told(run)
-      with {:ok, run} <- ended(changeset, run), do: parked(run, context.actor)
+      with {:ok, run} <- ended(changeset, run), do: parked(run)
     end)
   end
 
@@ -86,20 +89,12 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   defp ended(_changeset, run), do: {:ok, run}
 
   # A child run of a "Run another workflow" step may have ended while this job still walked; its
-  # end found no parked run to wake, so the run wakes itself now that it is parked
+  # end found no parked run to wake, so the run wakes itself as it parks
   # (`MishkaAutomation.Engine.Subflow.wake_ended/3`).
-  # The wake queued no job while this one still runs, so the next one is queued as its successor.
-  defp parked(%{state: :waiting} = run, actor) do
-    case MishkaAutomation.Engine.Subflow.wake_ended(run.site_id, run.id, nil) do
-      :woke ->
-        MishkaAutomation.Resources.Changes.EnqueueAdvance.enqueue(run, actor, successor: true)
-
-      :parked ->
-        :ok
-    end
-
+  defp parked(%{state: :waiting} = run) do
+    :ok = MishkaAutomation.Engine.Subflow.wake_ended(run.site_id, run.id, nil)
     {:ok, run}
   end
 
-  defp parked(run, _actor), do: {:ok, run}
+  defp parked(run), do: {:ok, run}
 end
