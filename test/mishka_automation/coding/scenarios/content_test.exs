@@ -183,7 +183,8 @@ defmodule MishkaAutomation.Coding.Scenarios.ContentTest do
     # The first answer has its price as a word, so it goes back.
     %{task_id: id} = task = take!(ctx.agent)
     wrong = put_in(clean.(task), ["output", "price"], "cheap")
-    assert %{result: "wrong", wrong: ["price" <> _why]} = hand_in!(ctx.agent, id, wrong)
+    wrong = Map.merge(%{"task_id" => id, "summary" => "Done"}, wrong)
+    assert refused(ctx.agent, "tasks.submit", wrong) =~ "price: "
     assert %{result: "done"} = hand_in!(ctx.agent, id, clean.(task))
     drain()
 

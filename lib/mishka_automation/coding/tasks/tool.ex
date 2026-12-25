@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
   @impl true
   def run(%{action: %{name: name}, arguments: arguments} = input, _opts, context) do
     with :ok <- writes(input.context),
+         :ok <- own(input.context, arguments),
          {:ok, machine} <- Tasks.machine(context.tenant, client_id(input.context)),
          {:ok, answer} <- answer(name, machine, arguments, context.actor) do
       {:ok, answer}
@@ -64,6 +65,15 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
        )}
 
   defp writes(_context), do: :ok
+
+  # The agent of a runner was started for one task.
+  defp own(%{shared: %{hub: %{coding_task: id}}}, arguments) when is_binary(id) do
+    if Map.get(arguments, :task_id) == id,
+      do: :ok,
+      else: {:error, gettext("You were started for one task: {$task}.", task: id)}
+  end
+
+  defp own(_context, _arguments), do: :ok
 
   defp client_id(%{shared: %{hub: %{client_id: id}}}), do: id
   defp client_id(_context), do: nil
@@ -114,8 +124,8 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
      task
      |> brief()
      |> Map.merge(%{
-       body: task.body,
-       input: task.input,
+       body: task.body && clean(task.body),
+       input: Clean.data(task.input),
        output_shape: task.output_shape,
        base: task.base,
        clone: clone,
@@ -124,6 +134,7 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
        checks: task.checks,
        problem: problem,
        fix_rounds_left: max(task.rounds - task.fix_round, 0),
+       last_checks: last_checks(task),
        how: if(task.repository, do: @how, else: @how_with_no_repository)
      })}
   end
@@ -148,14 +159,37 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
             %{result: "released", next: "Do nothing more on it. Call tasks.list for another."}}
   end
 
-  defp on(:submit_work, %{state: :opening} = task, _arguments), do: {:ok, Opening.pushed(task)}
+  defp on(:submit_work, %{state: :opening} = task, _arguments),
+    do: task |> Opening.pushed() |> taken()
 
   defp on(:submit_work, task, arguments) do
     case Checks.heard(task, @wait_ms) do
-      nil -> hand_in(task, arguments)
+      nil -> with {:ok, answer} <- hand_in(task, arguments), do: taken(answer)
       answer -> {:ok, answer}
     end
   end
+
+  # Its agent may be another one than the one that handed in, or one that starts anew.
+  defp last_checks(%{fix_round: 0}), do: nil
+  defp last_checks(%{repository: nil}), do: nil
+
+  defp last_checks(task) do
+    with %{state: :failed} = submit <- Checks.last(task),
+         do: Checks.Outcome.for_agent(submit, %{task | state: :writing})
+  end
+
+  # What was not taken is an error of the call, so nobody reads it as handed in: a runner least of all, which
+  # sees only that the call was answered.
+  defp taken(%{result: result} = answer)
+       when result in ["wrong", "failed", "no_result", "not_pushed"] do
+    why = List.wrap(answer[:wrong] || answer[:why])
+
+    left = answer[:round] && "Round #{answer.round} of #{answer.of}."
+
+    {:error, Enum.join(Enum.filter(why ++ [left, answer[:command], answer.next], & &1), " ")}
+  end
+
+  defp taken(answer), do: {:ok, answer}
 
   # Its code host says which commit it starts from, the first time it is asked. The problem is what a
   # person has to change before the work can pass.

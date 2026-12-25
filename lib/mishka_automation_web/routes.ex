@@ -166,6 +166,8 @@ defmodule MishkaAutomationWeb.Routes do
       {:post, "/oauth/register", @oauth, :register, private: %{accepts: :any}},
       {:post, "/automation/runner/pair", @runner, :pair, private: %{accepts: :any}, log: false},
       {:post, "/automation/runner/poll", @runner, :poll, private: %{accepts: :any}, log: false},
+      {:post, "/automation/runner/report", @runner, :report,
+       private: %{accepts: :any}, log: false},
       {:post, "/automation/runner/patch", @runner, :patch, private: %{accepts: :any}, log: false},
       {:post, "/automation/runner/checked", @runner, :checked,
        private: %{accepts: :any}, log: false},
