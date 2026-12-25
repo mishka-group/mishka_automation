@@ -112,7 +112,7 @@ defmodule MishkaAutomation.AI.Assistant do
   """
 
   @prompt """
-  The workflow's id is {{input.workflow}}. The person who asks is {{input.person}}: written so where a step names who answers or who is told.
+  The workflow's id is {{input.workflow}}. The person who asks is {{input.person}}: written so where a step names who answers, who is told or who gets an email.
   The workflow's name is on the next line.
   <<<name
   {{input.name}}

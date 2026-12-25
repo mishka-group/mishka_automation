@@ -46,6 +46,9 @@
 - **#353, an email to people.** A step's one `to` takes `user:<id>`, `role:<name>` and `starter` beside
   an address (`StepType.SendEmail.Recipients`), one effect for each. A `made` line holds a mark of its
   address (`of`), so two answers at once write their own lines, and a master is "a master" in it.
+  Two wishes of the assistant hold it (`Test.AssistantWishes`, `deepseek-v4.1-flash`, 4 calls each, under one
+  cent together): `news_by_mail` wrote `starter`, the workflow's owner on a schedule, who need not be the one who
+  asked. Its words and the step's say it exactly since, and the fresh `form_copy` names the person.
 - **#32, #62, #176.** The bots a person owns are counted on People; whoever an agent key acts as is a
   person of the site (`People.Roster`), so an admin finds a buyer and their key.
 - **#31.** "Who may use it" counts the live agent keys and the bots (`Settings.Roles`), live through the

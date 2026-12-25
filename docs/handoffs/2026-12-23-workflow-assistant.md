@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 - `builder/step_search.ex` (`workflows.step_types`), `builder/agent_op.ex` (`workflows.apply`): what the
   assistant and every outside agent build with. The words a model reads are there and in the plugins
   (`reads/1`, `lists/1`, `asked_by/0`, `hands_on/0`), never in the prompt.
-- `test/support/assistant_wishes.ex`: 26 wishes, each with what a good draft holds and what a run of it
+- `test/support/assistant_wishes.ex`: 28 wishes, each with what a good draft holds and what a run of it
   does. `ai/assistant_recorded_test.exs` replays each answer, publishes its draft and runs it. They are
   the first examples of the assistant's suite when #329 is there.
 - Needs mishka_cms_builder 0.0.6-alpha.1 (on Hex, required in `mix.exs`, still optional): a site without
