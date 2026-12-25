@@ -288,6 +288,87 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:ok, _definition} = Definition.builder(attrs)
     end
 
+    test "a pipe for every way it may not go well is an edge for each failure no other pipe follows" do
+      any = %{"from" => "check", "to" => "fix", "on" => "any_failure"}
+      groups = [group("check"), group("ship"), group("fix"), group("tell")]
+
+      steps = [
+        ask("ask", "check"),
+        http("send", "ship"),
+        http("mend", "fix"),
+        http("say", "tell")
+      ]
+
+      on = %{"from" => "check", "to" => "ship"}
+
+      attrs = groups |> draft(steps, [on, any]) |> compiled()
+
+      assert Enum.sort(paths(attrs)) ==
+               [
+                 {"ask", "mend", "error"},
+                 {"ask", "mend", "rejected"},
+                 {"ask", "send", "approved"}
+               ]
+
+      assert Enum.map(attrs["pipes"], & &1["on"]) == [nil, "any_failure"]
+
+      own = %{"from" => "check", "to" => "tell", "on" => "rejected"}
+      attrs = groups |> draft(steps, [on, any, own]) |> compiled()
+
+      assert {"ask", "say", "rejected"} in paths(attrs)
+      assert {"ask", "mend", "error"} in paths(attrs)
+      refute {"ask", "mend", "rejected"} in paths(attrs)
+    end
+
+    test "a together group fails as one: the pipe for every failure follows its error" do
+      any = %{"from" => "both", "to" => "fix", "on" => "any_failure"}
+      steps = [http("a", "both"), http("b", "both"), http("mend", "fix")]
+      attrs = [group("both", "together"), group("fix")] |> draft(steps, [any]) |> compiled()
+
+      assert [{_join, "mend", "error"}] = Enum.filter(paths(attrs), &(elem(&1, 1) == "mend"))
+    end
+
+    test "a group that tries again keeps its error: only its last fallback takes the pipe" do
+      any = %{"from" => "check", "to" => "fix", "on" => "any_failure"}
+      rules = %{"retry" => %{"times" => 1, "then" => "pipe"}}
+      steps = [ask("ask", "check"), http("mend", "fix")]
+
+      attrs =
+        [group("check", "in_order", rules), group("fix")] |> draft(steps, [any]) |> compiled()
+
+      edges = attrs["edges"]
+
+      assert {"ask", "mend", "rejected"} in paths(attrs)
+
+      assert [%{"to" => caught}] =
+               Enum.filter(edges, &(&1["from"] == "ask" and &1["on"] == "error"))
+
+      assert caught != "mend"
+      assert Enum.any?(edges, &(&1["from"] == caught and &1["exhausted_to"] == "mend"))
+    end
+
+    test "a pipe for every failure carries no condition and no rounds" do
+      steps = [ask("ask", "check"), http("mend", "fix")]
+
+      for extra <- [
+            %{"max_visits" => 2},
+            %{
+              "condition" => %{
+                "value" => "steps.ask.output.answer",
+                "is" => "eq",
+                "compared_with" => "approved"
+              }
+            }
+          ] do
+        pipe = Map.merge(%{"from" => "check", "to" => "fix", "on" => "any_failure"}, extra)
+
+        assert {:error, errors} =
+                 Draft.compile(draft([group("check"), group("fix")], steps, [pipe]))
+
+        assert Enum.any?(errors, &(unmarked(&1.message) =~ "Name one outcome instead"))
+      end
+    end
+
     test "a pipe to its own group needs a cap, and pipes join filled groups" do
       groups = [group("write"), group("empty")]
       steps = [http("draft", "write")]

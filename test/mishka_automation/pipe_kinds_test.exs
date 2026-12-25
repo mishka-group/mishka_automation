@@ -201,8 +201,20 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert PipeKind.Success.badge(%{"on" => "ok"}, %{}) == "If it works"
     end
 
-    test "failure follows the step type's own failure first, else error" do
-      assert {:ok, %{on: "rejected"}} = PipeKind.Failure.apply(%{}, %{}, @approval)
+    test "failure follows every failure of a step type that has its own, else error" do
+      assert {:ok, %{on: "any_failure"}} = PipeKind.Failure.apply(%{}, %{}, @approval)
+
+      assert PipeKind.outcomes(PipeKind.Failure, @approval) == [
+               "any_failure",
+               "rejected",
+               "error"
+             ]
+
+      assert PipeKind.Failure.badge(%{"on" => "any_failure"}, @approval) ==
+               "If it does not go well"
+
+      assert {:ok, %{on: "rejected"}} =
+               PipeKind.Failure.apply(%{"on" => "rejected"}, %{}, @approval)
 
       assert {:ok, %{on: "error"}} =
                PipeKind.Failure.apply(%{}, %{}, %{outcomes: ["ok", "error"], failures: ["error"]})
@@ -396,7 +408,7 @@ defmodule MishkaAutomation.PipeKindsTest do
       edge = Graph.get(failed, "go")
 
       assert {edge.on, edge.tone, edge.label, edge.data["kind"]} ==
-               {"rejected", :no, "If rejected or expired", "failure"}
+               {"any_failure", :no, "If it does not go well", "failure"}
 
       edge = failed |> applied(Document.convert(failed, "go", "success", %{})) |> Graph.get("go")
       assert {edge.on, edge.tone, edge.label} == {"approved", :ok, "If approved"}

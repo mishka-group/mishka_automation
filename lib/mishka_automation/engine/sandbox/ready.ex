@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
 
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.Sandbox
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{PipeKind, Plugins}
 
   @typedoc "One line: the step it is about (nil for the whole workflow), how strong, its words."
   @type line :: %{
@@ -220,7 +220,8 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
 
   defp error_path?(pipe, step) do
     pipe["from"] in [step["id"], step["group"]] and
-      (pipe["on"] == "error" or (pipe["kind"] == "failure" and pipe["on"] in [nil, ""]))
+      (pipe["on"] in ["error", PipeKind.any_failure()] or
+         (pipe["kind"] == "failure" and pipe["on"] in [nil, ""]))
   end
 
   defp answered(step, choice),
