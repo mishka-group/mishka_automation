@@ -11,8 +11,9 @@ defmodule MishkaRunner.Door.Wires.Anthropic do
 
   @own ~r/\A(custom|(bash|text_editor|computer|memory)_\d+|tool_search_tool_\w+)\z/
 
-  # A faster or an earlier answer has another price, and a fallback is another model.
-  @dearer ~w(service_tier speed fallbacks)
+  # A faster or an earlier answer, or one from a chosen part of the world, has another price, and a fallback
+  # is another model.
+  @dearer ~w(service_tier speed inference_geo fallbacks)
 
   @counts [
     in: "input_tokens",

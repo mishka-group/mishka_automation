@@ -6,10 +6,12 @@ defmodule MishkaRunner.DoorTest do
   use ExUnit.Case, async: true
 
   import ExUnit.CaptureLog
+  import MishkaRunner.Test.TlsHello
 
   alias MishkaRunner.Door
 
   @open "HTTP/1.1 200 Connection established\r\n\r\n"
+  @not_you <<21, 3, 3, 2::16, 2, 112>>
 
   setup do
     # The path of a socket is short, and a test's own folder is not.
@@ -55,9 +57,17 @@ defmodule MishkaRunner.DoorTest do
     assert {:ok, @open} = :gen_tcp.recv(box, byte_size(@open))
 
     big = :binary.copy("package ", 100_000)
-    :ok = :gen_tcp.send(box, "give me")
+    # A hello in two parts, the host's wish for another one, and then what only the two can read.
+    <<half::binary-size(20), other::binary>> = one = hello("HEX.test", pieces: 2)
+    :ok = :gen_tcp.send(box, half)
+    :ok = :gen_tcp.send(box, other)
+    assert {:ok, ^one} = :gen_tcp.recv(host, byte_size(one))
+    :ok = :gen_tcp.send(host, "again")
+    assert {:ok, "again"} = :gen_tcp.recv(box, 5)
+    rest = change() <> hello("hex.test") <> record(23, "give me")
+    :ok = :gen_tcp.send(box, rest)
     :ok = :gen_tcp.shutdown(box, :write)
-    assert rest(host) == "give me"
+    assert rest(host) == rest
     sending = Task.async(fn -> :gen_tcp.send(host, big) && :gen_tcp.close(host) end)
     assert rest(box) == big
     Task.await(sending)
@@ -70,6 +80,69 @@ defmodule MishkaRunner.DoorTest do
     {:ok, host} = :gen_tcp.accept(context.host)
     assert rest(host) == ""
     assert rest(box) == @open
+  end
+
+  test "a tunnel is for the name it was asked for, and the host hears nothing before", context do
+    door = door(context)
+
+    for said <- [
+          hello("other.test"),
+          hello(nil),
+          hello("hex.test", more: [{0xFE0D, "hidden"}]),
+          change() <> hello("hex.test"),
+          "SSH-2.0-any\r\n"
+        ] do
+      log =
+        capture_log(fn ->
+          box = ask(context, "CONNECT hex.test:443")
+          {:ok, host} = :gen_tcp.accept(context.host)
+          :ok = :gen_tcp.send(box, said)
+          assert rest(box) == @open <> @not_you
+          assert rest(host) == ""
+        end)
+
+      assert log =~ "A tunnel to hex.test was closed"
+    end
+
+    assert Door.refused(door) == [%{"host" => "other.test", "times" => 1}]
+  end
+
+  test "a second hello for another name closes it too", context do
+    door = door(context)
+    first = hello("hex.test")
+
+    log =
+      capture_log(fn ->
+        box = ask(context, "CONNECT hex.test:443")
+        {:ok, host} = :gen_tcp.accept(context.host)
+        :ok = :gen_tcp.send(box, first <> change() <> hello("other.test"))
+        assert rest(box) == @open <> @not_you
+        assert rest(host) == first <> change()
+      end)
+
+    assert log =~ "was closed"
+    assert Door.refused(door) == [%{"host" => "other.test", "times" => 1}]
+  end
+
+  test "the questions that are read at once have an end together", context do
+    door = door(context)
+    test = self()
+
+    holder =
+      spawn(fn ->
+        send(test, {:held, Door.hold(door, 100_000_000)})
+        Process.sleep(:infinity)
+      end)
+
+    assert_receive {:held, :ok}
+    assert Door.hold(door, 30_000_000) == :full
+    assert Door.hold(door, 20_000_000) == :ok
+
+    ref = Process.monitor(holder)
+    Process.exit(holder, :kill)
+    assert_receive {:DOWN, ^ref, :process, _pid, _why}
+    # The door has the same message by now, since it asked for it first.
+    assert Door.hold(door, 100_000_000) == :ok
   end
 
   test "nothing else is reached, and the names are counted", context do
@@ -113,6 +186,12 @@ defmodule MishkaRunner.DoorTest do
       end)
 
     assert log =~ "nothing_found"
+  end
+
+  test "an address of this machine is near, and one out in the world is not" do
+    assert {:ok, [{{127, 0, 0, 1}, 443}]} = Door.near("127.0.0.1")
+    assert Door.near("8.8.8.8") == {:error, :nothing_found}
+    assert {:ok, [{{8, 8, 8, 8}, 443}]} = Door.find("8.8.8.8")
   end
 
   test "what is no address out in the world" do

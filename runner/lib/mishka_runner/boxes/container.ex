@@ -22,8 +22,8 @@ defmodule MishkaRunner.Boxes.Container do
   as root, the box is not ready.
 
   The limits are the config `:mishka_runner, :container`: `memory` (`"4g"`), `cpus` (`"2"`),
-  `processes` (`512`), `file_bytes` (2 GB) and `tmp` (`"1g"`). The folder of the work has no limit
-  as a whole.
+  `processes` (`512`), `file_bytes` (2 GB) and `tmp` (`"1g"`). `MishkaRunner.Program` keeps the
+  folder of the work to a size as a whole.
 
   ## The way out
 

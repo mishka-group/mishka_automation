@@ -37,7 +37,9 @@ defmodule MishkaRunner.Test.OpenBox do
   def inside(folders), do: folders
 
   @impl true
-  def wrap(command, _place), do: command
+  def wrap({program, args}, place),
+    do:
+      {"sh", ["-c", ~s(cd "$1" && shift && exec "$@"), "sh", place.folders.work, program | args]}
 
   @impl true
   def clear(_owner, _work), do: :ok

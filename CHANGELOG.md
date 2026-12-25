@@ -13,8 +13,11 @@
   model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
   it about the answers your people marked. "Rules for a judge" on Checks and learning says how many good ones it
   accepted, how many bad ones it caught, where it said something else than a person, and what it still needs. Until
-  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing. A step of a live run can have such a rule too, from the
-  builder or as "A judge" in New check: it asks a person or writes down what it found, and its cost is the run's.
+  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing. A step of a live run can have
+  such a rule too, from the builder or as "A judge" in New check: it asks a person or writes down what it found, and
+  its cost is the run's.
+- An agent on your own machine starts only with a limit in dollars and a key for the site's tools. It reaches the
+  hosts of its list by their own names, and its work ends once its folder holds more than 10 GB (`docs/coding.md`).
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
   have a strict sandbox. The log no longer says that a machine takes a task before it did.
 - A step that runs another workflow says "Waits for the workflow it runs to end", and one that waits for an answer

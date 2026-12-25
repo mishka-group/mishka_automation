@@ -15,11 +15,12 @@ defmodule MishkaRunner.Session do
   | the agent's program dies in the middle | the same conversation goes on, at most three times; one that never began starts anew |
   | `stop/2` | the program and all it started get TERM, then KILL; the try ends as `stopped` |
   | `restart/1` | the program ends and the same conversation goes on |
-  | the minutes or the dollars are used up | the try ends as `limit` |
+  | the minutes, the dollars or the room on the disk are used up | the try ends as `limit` |
   | the site does not answer | the lines are kept and sent again, each time after a longer wait |
 
   The agent gets no key and no token. Its model and the site's tools are behind the door of the try
-  (`MishkaRunner.Door`), which counts what the model costs and keeps the limit in dollars.
+  (`MishkaRunner.Door`), which counts what the model costs and keeps the limit in dollars. Without such a
+  limit, or without a token to hand in with, no agent starts.
 
   Folders of a task: `work` (the copy, which stays until it is swept), `config` (the agent's own
   settings and conversations, of which a later start keeps the conversations), `door` with its socket, what
@@ -164,6 +165,9 @@ defmodule MishkaRunner.Session do
       box.reach() == :nothing ->
         over(session, "failed", no_way_out())
 
+      session.token == nil ->
+        over(session, "failed", no_token())
+
       why = too_old(session) ->
         over(session, "failed", why)
 
@@ -197,8 +201,16 @@ defmodule MishkaRunner.Session do
   defp no_price(%{try: %{envelope: envelope}} = session) do
     priced = for price <- envelope.prices || [], do: price.model
 
-    if envelope.dollars && model(session) not in priced,
-      do: "No price is known for #{model(session)}, so its limit in dollars could not be kept."
+    cond do
+      envelope.dollars == nil ->
+        "The site named no limit in dollars, and this machine starts no agent without one."
+
+      model(session) not in priced ->
+        "No price is known for #{model(session)}, so its limit in dollars could not be kept."
+
+      true ->
+        nil
+    end
   end
 
   # The hub is on nobody's list: it is signed, and has an address of its own at the door.
@@ -212,7 +224,7 @@ defmodule MishkaRunner.Session do
         find: shared.find,
         http: shared.http,
         model: Setting.door(session.setting, models),
-        hub: token && %{address: envelope.hub, token: fn -> token end},
+        hub: %{address: envelope.hub, token: fn -> token end},
         prices: envelope.prices || [],
         dollars: envelope.dollars,
         keep: Path.join(session.folder, "sums-#{envelope.attempt}"),
@@ -240,9 +252,11 @@ defmodule MishkaRunner.Session do
   defp missing(what), do: "This machine does not have the #{what} the task asks for."
   defp no_way_out, do: "An agent cannot reach its model from the box of this machine."
   defp no_door, do: "The way out of the box could not be made on this machine."
+  defp no_token, do: "The site gave no key for its tools, so nothing could be handed in."
   defp no_hand_in, do: "It ended without handing in."
   defp too_dear, do: "It reached the most it may cost."
   defp time_is_up, do: "Its minutes were used up."
+  defp too_much, do: "It wrote more than this machine keeps for one task."
 
   defp work(%{folder: folder}), do: Path.join(folder, "work")
   defp config(%{folder: folder}), do: Path.join(folder, "config")
@@ -285,7 +299,7 @@ defmodule MishkaRunner.Session do
 
   def handle_info({port, {:exit_status, code}}, %{port: port} = session) do
     session.box.clear(session.shared.owner, try_name(session))
-    {:noreply, exited(%{session | port: nil, part: "", code: code})}
+    {:noreply, session |> full() |> Map.merge(%{port: nil, part: "", code: code}) |> exited()}
   end
 
   # What an old port or a task that was let go still sends.
@@ -294,6 +308,15 @@ defmodule MishkaRunner.Session do
   # A line that never ends is not kept: it is no event, and memory has an end.
   defp joined(before, part) when byte_size(before) + byte_size(part) > @longest_line, do: ""
   defp joined(before, part), do: before <> part
+
+  defp full(%{halt: {_ending, _why}} = session), do: session
+
+  defp full(session),
+    do:
+      if(Program.full?(session.folder),
+        do: %{session | halt: {"limit", too_much()}},
+        else: session
+      )
 
   ## The agent's program
 
@@ -311,7 +334,7 @@ defmodule MishkaRunner.Session do
       model: session.agent.asks(model(session)),
       wire: session.setting.wire.key(),
       door: Door.address(),
-      hub?: session.token != nil,
+      hub?: true,
       work: inside.work,
       config: inside.config
     }
@@ -347,7 +370,6 @@ defmodule MishkaRunner.Session do
       })
       |> Program.open(%{
         folder: session.folder,
-        at: work(session),
         grace: session.shared.grace,
         input: agent.prompt(task.prompt),
         keeps: [],
@@ -440,8 +462,6 @@ defmodule MishkaRunner.Session do
   defp halted(%{halt: :again} = session), do: launch(%{session | halt: nil})
   defp halted(%{halt: {ended, why}} = session), do: over(session, ended, why)
 
-  # Without the site's tools nobody can hand in.
-  defp handed_in?(%{token: nil}), do: true
   defp handed_in?(session), do: session.try.handed_in? or Door.handed_in?(session.door)
 
   defp hand_in(%{try: %{asked?: true}} = session), do: over(session, "failed", no_hand_in())
@@ -471,7 +491,7 @@ defmodule MishkaRunner.Session do
     session = session |> committed() |> counted()
     session = session |> put_try(%{session.try | ended: ended, why: why}) |> keep()
     listed(session.try.envelope.task, session.try)
-    for name <- ["token", "input", "errors"], do: File.rm(Path.join(session.folder, name))
+    for name <- ["token", "input", "errors", "full"], do: File.rm(Path.join(session.folder, name))
     flush(session)
   end
 
