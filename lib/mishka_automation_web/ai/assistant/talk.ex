@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.AnswerFix
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Spend.Words
@@ -229,6 +230,13 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       <.changed :if={@message.changed != []} {assigns} />
       <.trial :if={is_map(@message.trial)} trial={@message.trial} target={@target} />
       <.tried :if={@message.note || @message.tried != []} message={@message} />
+      <.apart
+        :if={set_apart(@message) != []}
+        lines={set_apart(@message)}
+        yes?={@newest? and @may_ask?}
+        id={@message.id}
+        target={@target}
+      />
       <.next :if={@message.state != :working} {assigns} />
 
       <div :if={@answer != []} class="mt-2.5">{render_slot(@answer)}</div>
@@ -574,6 +582,41 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     """
   end
 
+  ## What a fix of a changed answer may not do by itself
+
+  defp set_apart(%{about: %{"apart" => lines}}) when is_list(lines), do: lines
+  defp set_apart(_message), do: []
+
+  attr(:lines, :list, required: true)
+  attr(:yes?, :boolean, required: true, doc: "whether this page can say yes to it now")
+  attr(:id, :string, required: true)
+  attr(:target, :any, required: true)
+
+  defp apart(assigns) do
+    ~H"""
+    <section
+      class="mt-2.5 rounded-[10px] border border-(--pb-warning-line) px-[11px] py-[9px]"
+      data-testid="assistant-apart"
+    >
+      <h4 class="m-0 text-[10.5px] font-bold text-(--pb-warning)">
+        {gettext("Not done: it goes further than reading the new answer")}
+      </h4>
+      <p :for={line <- @lines} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">{line}</p>
+      <button
+        :if={@yes?}
+        type="button"
+        phx-click="apart"
+        phx-value-id={@id}
+        phx-target={@target}
+        data-testid="assistant-apart-yes"
+        class={["mt-2", quiet(), "phx-click-loading:opacity-60"]}
+      >
+        {gettext("Yes, do this too")}
+      </button>
+    </section>
+    """
+  end
+
   ## What the person does next
 
   # The lines are the Audit's when the answer ended, so only the newest answer shows them; the Audit
@@ -591,14 +634,16 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         try?:
           not assigns.page? and first == [] and assigns.undo != :undone and
             (tries != [] or assigns.message.changed != []),
-        again?: assigns.may_ask? and is_nil(assigns.budget) and nothing_done?(assigns.message)
+        again?: assigns.may_ask? and is_nil(assigns.budget) and nothing_done?(assigns.message),
+        old_answers: old_answers(assigns),
+        said: if(assigns.undo != :undone, do: said_next(assigns.message, assigns.page?))
       )
 
     ~H"""
     <section
       :if={
         @newest? and
-          (said_next(@message, @page?) || @first != [] || @later != [] || @budget || @again?)
+          (@said || @first != [] || @later != [] || @budget || @again?)
       }
       class="mt-2.5"
       data-testid="assistant-next"
@@ -606,9 +651,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
         {gettext("What you do next")}
       </h4>
-      <p :if={said_next(@message, @page?)} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">
-        {said_next(@message, @page?)}
-      </p>
+      <p :if={@said} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">{@said}</p>
       <div :if={@first != []} class="mt-1.5" data-testid="assistant-to-do" data-holds="true">
         <p class="text-[12px] font-bold text-(--pb-warning)">
           {gettext("Set this up before you publish")}
@@ -619,7 +662,28 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         <p class="text-[12px] font-bold text-(--pb-text-3)">{gettext("Worth a look")}</p>
         <.lines lines={@later} target={@target} />
       </div>
+      <p
+        :if={@old_answers}
+        data-testid="assistant-remember"
+        class="mt-1 text-[12px] font-medium text-(--pb-text-2)"
+      >
+        {gettext(
+          "\"{$step}\" still remembers the old answer as the good one, so runs stop there until you remember the new one too: choose the step, open its Checks and look at the newest answer.",
+          step: @old_answers["name"]
+        )}
+      </p>
       <div class="mt-1.5 flex flex-wrap gap-2 empty:hidden">
+        <button
+          :if={@old_answers}
+          type="button"
+          phx-click="show"
+          phx-value-part="step"
+          phx-value-id={@old_answers["step"]}
+          phx-target={@target}
+          class={quiet()}
+        >
+          {gettext("Show the step")}
+        </button>
         <button
           :if={@try? and @may_undo?}
           type="button"
@@ -661,6 +725,11 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     </section>
     """
   end
+
+  # The step whose remembered good answers are still the old ones, after a fix that changed the draft.
+  defp old_answers(%{undo: :undone}), do: nil
+  defp old_answers(%{message: %{changed: []}}), do: nil
+  defp old_answers(%{message: message}), do: AnswerFix.of(message)
 
   # It ended before it was done, or each change it sent was refused: the same words may do it now.
   defp nothing_done?(%{changed: [], state: state}) when state in [:stopped, :failed], do: true

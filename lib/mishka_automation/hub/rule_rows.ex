@@ -218,7 +218,8 @@ defmodule MishkaAutomation.Hub.RuleRows do
   # An MCP's or a key's Read only is a rule with no line of its own: it says what it keeps.
   defp line(%{line: nil, cap: :read_only, tool: "*", id: nil, source: source})
        when source in [:mcp, :key],
-       do: gettext("Only the tools that read. Change it with Edit or Change its access.")
+       do:
+         gettext("Only the tools that read. Change it with Edit or \"Change what it may call\".")
 
   defp line(%{line: line}) when is_binary(line), do: Gettext.gettext(MishkaCmsCore.Gettext, line)
   defp line(_rule), do: nil

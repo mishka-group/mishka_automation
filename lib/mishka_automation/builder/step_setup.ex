@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Builder.StepSetup do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Triggers.TriggerForm
 
   mishka_gervaz do
     form do
@@ -44,11 +45,18 @@ defmodule MishkaAutomation.Builder.StepSetup do
       end
 
       layout do
+        notice :answers do
+          position :before_submit
+          type :info
+          content &TriggerForm.answers_note/1
+          show_when &TriggerForm.answers?/1
+        end
+
         notice :event_fields do
           position :before_submit
           type :neutral
-          content &MishkaAutomation.Triggers.TriggerForm.event_fields/1
-          show_when &MishkaAutomation.Triggers.TriggerForm.event_fields?/1
+          content &TriggerForm.event_fields/1
+          show_when &TriggerForm.event_fields?/1
         end
 
         notice :step_note do

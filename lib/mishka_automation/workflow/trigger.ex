@@ -350,15 +350,31 @@ defmodule MishkaAutomation.Workflow.Trigger do
     choices read in words (`own_changes_options/0`).
 
     With `gather` it starts one run over many events (`MishkaAutomation.Triggers.Gather`).
+
+    ## An event that waits for an answer
+
+    An event that asks before something happens (`MishkaAutomation.Triggers.Events.answering?/1`, such
+    as `cms_core:page:before_create`) is answered, never heard in the background: `delivery` is
+    `"answer"` for it and empty for any other, as `check/1` writes it from the event itself, so no
+    trigger can say what its event cannot do. Its other settings (`MishkaAutomation.Triggers.Answer`):
+
+      * `timeout_ms`, how long the action waits, 800 when empty, never above the site's
+        `memory.answer_max_ms`;
+      * `fallback`, what happens when no answer came in time: `"pass"` (the default) leaves everything
+        as it came, `"refuse"` stops the action with the sentence in `refusal`. Only an event that
+        hands a changeset can be refused.
+
+    One that answers gathers nothing.
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
+    alias MishkaAutomation.Settings.Defaults
     alias MishkaAutomation.Triggers.Events
     alias MishkaAutomation.Workflow.Trigger
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
-    guardedstruct authorized_fields: true do
+    guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
       field :event, String.t(),
         enforce: true,
         derives:
@@ -386,7 +402,82 @@ defmodule MishkaAutomation.Workflow.Trigger do
       field :gather_seconds, integer(),
         derives: "validate(optional=[integer, min_len=1, max_len=300])",
         doc: "How long the first of them waits for others, 10 seconds when empty."
+
+      field :delivery, String.t(),
+        derives: "sanitize(trim, downcase) validate(optional=[enum=String[answer]])",
+        doc: "`answer` for an event that waits for one, written from the event itself."
+
+      field :timeout_ms, integer(),
+        derives: "validate(optional=[integer, min_len=50, max_len=5000])",
+        doc: "How long the action waits for the answer, in milliseconds; 800 when empty."
+
+      field :fallback, String.t(),
+        derives: "sanitize(trim, downcase) validate(optional=[enum=String[pass::refuse]])",
+        doc: "What happens when no answer came in time: `pass` (when empty) or `refuse`."
+
+      field :refusal, String.t(),
+        derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])",
+        doc: "The sentence on the form when the fallback refuses."
     end
+
+    @answer_settings [:timeout_ms, :fallback, :refusal]
+
+    @doc false
+    def check(%{event: event} = attrs) do
+      case Events.fetch(event) do
+        {:ok, %{answer: nil}} -> {:ok, Map.drop(attrs, [:delivery | @answer_settings])}
+        {:ok, %{answer: answer}} -> answers(attrs, answer)
+        :error -> {:ok, attrs}
+      end
+    end
+
+    defp answers(%{gather: true}, _answer),
+      do:
+        refused(
+          :gather,
+          gettext("This event waits for its answer, so it cannot be gathered with others.")
+        )
+
+    defp answers(%{fallback: "refuse"}, answer) when answer != :changeset,
+      do:
+        refused(
+          :fallback,
+          gettext(
+            "This event asks for a value, so there is nothing to refuse: leave it as it came."
+          )
+        )
+
+    defp answers(%{fallback: "refuse"} = attrs, :changeset) do
+      case Map.get(attrs, :refusal) do
+        "" <> sentence when sentence != "" -> {:ok, Map.put(attrs, :delivery, "answer")}
+        _none -> refused(:refusal, gettext("Write what the person reads when it is refused."))
+      end
+    end
+
+    defp answers(attrs, _answer),
+      do:
+        {:ok,
+         attrs
+         |> Map.delete(:refusal)
+         |> Map.put(:delivery, "answer")
+         |> Map.update(:fallback, "pass", &(&1 || "pass"))}
+
+    defp refused(field, message),
+      do: {:error, [%{field: field, action: :main_validator, message: message}]}
+
+    @doc """
+    What happens when no answer came in time, as `{words, stored value}`: `pass` first, the default.
+    `refuse` only for an event that hands a changeset (`t:MishkaAutomation.Triggers.Events.entry/0`).
+    """
+    @spec fallback_options(term()) :: [{String.t(), String.t()}]
+    def fallback_options(:changeset),
+      do: [
+        {dgettext("mishka_gervaz", "Let it pass (recommended)"), "pass"},
+        {dgettext("mishka_gervaz", "Refuse it, with this sentence"), "refuse"}
+      ]
+
+    def fallback_options(_value),
+      do: [{dgettext("mishka_gervaz", "Leave the value as it came"), "pass"}]
 
     @doc "What a run's own change does, as `{words, stored value}`; `skip` first, the default."
     @spec own_changes_options() :: [{String.t(), String.t()}]
@@ -420,8 +511,9 @@ defmodule MishkaAutomation.Workflow.Trigger do
     @spec setup_keys(map()) :: [keyword()]
     def setup_keys(defaults) do
       kept = defaults |> Map.get(:settings) |> kept_event()
+      answer = Events.answer(kept)
 
-      for key <- GuardedKeys.keys(__MODULE__) do
+      for key <- GuardedKeys.keys(__MODULE__), asked?(key[:name], answer, defaults[:settings]) do
         case key[:name] do
           :event ->
             Keyword.merge(key,
@@ -444,11 +536,46 @@ defmodule MishkaAutomation.Workflow.Trigger do
               label: gettext("A change its own run makes")
             )
 
+          name when name in @answer_settings ->
+            Keyword.merge(key, answer_words(name, answer, defaults[:site_id]))
+
           name ->
             Keyword.merge(key, Trigger.gather_words(name))
         end
       end
     end
+
+    # An event that waits for an answer has its own three settings and none of a background start's.
+    defp asked?(name, nil, _settings), do: name not in [:delivery | @answer_settings]
+    defp asked?(:refusal, _answer, settings), do: refuses?(settings)
+
+    defp asked?(name, _answer, _settings),
+      do: name in [:event, :only_when, :timeout_ms, :fallback]
+
+    defp refuses?(settings),
+      do: match?(%{"fallback" => "refuse"}, MishkaAutomation.Shapes.to_data(settings))
+
+    @doc """
+    The words of the Setup's fields of a start that answers (`MishkaAutomation.Triggers.Answer`), for
+    an event answered the way `answer` says, on `site_id`.
+    """
+    @spec answer_words(atom(), term(), String.t() | nil) :: keyword()
+    def answer_words(:timeout_ms, _answer, site_id),
+      do: [
+        label: gettext("Wait at most (ms)"),
+        placeholder: to_string(Defaults.answer_ms(nil, site_id)),
+        max: Defaults.answer_max_ms(site_id)
+      ]
+
+    def answer_words(:fallback, answer, _site_id),
+      do: [
+        type: :select,
+        options: fallback_options(answer),
+        label: gettext("When no answer came in time")
+      ]
+
+    def answer_words(:refusal, _answer, _site_id),
+      do: [label: gettext("What the person reads"), span: 2]
 
     defp kept_event(settings) do
       case MishkaAutomation.Shapes.to_data(settings) do

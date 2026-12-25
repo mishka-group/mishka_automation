@@ -224,6 +224,7 @@ defmodule MishkaAutomation.Engine.Chunks do
           step_id: id,
           visit: 1,
           key: key,
+          group_budgets: step["group_budgets"],
           sandbox: state.run.sandbox || nil,
           trial: MishkaAutomation.Engine.Trial.of(state.run),
           stand_in: MishkaAutomation.Engine.Walk.stand_in(state.run, step)

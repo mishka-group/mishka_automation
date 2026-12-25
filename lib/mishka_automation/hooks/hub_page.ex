@@ -46,8 +46,9 @@ defmodule MishkaAutomation.Hooks.HubPage do
 
     * `:tab`: `overview` (10), `tools` (15, "What it may call", `MishkaAutomationWeb.Hub.ClientTools`),
       `rules` (17, its rules for agents, `MishkaAutomationWeb.Hub.RowRules`, #193), `calls` (20)
-      and `key` (30), each given the client as `record`
-      and `%{actor:, site_id:, record:}` as its context;
+      and `key` (30, "Key", an access key) or `sign_in` (30, "Sign-in", an agent), each given the
+      client as `record` and `%{actor:, site_id:, record:, numbers:, origin:, heads:}` as its
+      context (`heads`, the keys of the head's buttons the reader has);
     * `:header_action`: `change_scope` (10, the hub's manage area), `rotate` (20, a live key),
       `rotate_now` (21, a live key on a site whose rotate keeps the old key a while: rotate and
       stop the old one at once),
@@ -266,7 +267,20 @@ defmodule MishkaAutomation.Hooks.HubPage do
         render: {MishkaAutomationWeb.Hub.RowRules, :key}
       },
       %{key: "calls", label: gettext_noop("Calls"), order: 20, render: {ClientTabs, :calls}},
-      %{key: "key", label: gettext_noop("Key and access"), order: 30, render: {ClientTabs, :key}}
+      %{
+        key: "key",
+        label: gettext_noop("Key"),
+        order: 30,
+        shown?: {__MODULE__, :key?},
+        render: {ClientTabs, :key}
+      },
+      %{
+        key: "sign_in",
+        label: gettext_noop("Sign-in"),
+        order: 30,
+        shown?: {__MODULE__, :signs_in?},
+        render: {ClientTabs, :sign_in}
+      }
     ]
   end
 
@@ -283,7 +297,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
     [
       %{
         key: "change_scope",
-        label: gettext_noop("Change its access"),
+        label: gettext_noop("Change what it may call"),
         order: 10,
         icon: "sliders",
         permissions: @manage,
@@ -541,6 +555,16 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @spec live?(map()) :: boolean()
   def live?(%{record: %{revoked_at: nil}}), do: true
   def live?(_context), do: false
+
+  @doc "Whether the page's client is an access key, revoked or not."
+  @spec key?(map()) :: boolean()
+  def key?(%{record: %{kind: :key}}), do: true
+  def key?(_context), do: false
+
+  @doc "Whether the page's client has no key: an agent that signed in, or the agents of a machine."
+  @spec signs_in?(map()) :: boolean()
+  def signs_in?(%{record: %{kind: kind}}), do: kind != :key
+  def signs_in?(_context), do: false
 
   @doc "Whether the page's client is a key that is not revoked: it can be rotated."
   @spec live_key?(map()) :: boolean()

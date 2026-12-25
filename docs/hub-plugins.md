@@ -481,7 +481,9 @@ a permanent change.
 The hub (`automation.hub`), one client (`automation.hub.client`), one outside server
 (`automation.hub.server`), one inside server (`automation.hub.site_server`), one MCP (`automation.hub.mcp`, given the MCP as `record`) and one tool
 (`automation.tool`) are pages of parts on
-`"dashboard:page_parts"`: a `:panel` section, a `:tab` or a `:header_action`. A plugin on
+`"dashboard:page_parts"`: a `:panel` section, a `:tab` or a `:header_action`. A client's own tabs are
+`overview`, `tools`, `calls` and one of `key` (an access key) or `sign_in` (an agent, or a machine's
+agents). A plugin on
 `"hub:sections"` hides or moves the hub's own sections.
 
 ```elixir

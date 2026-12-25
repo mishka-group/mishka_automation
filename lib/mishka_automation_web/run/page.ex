@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Knowledge.StepNotes
-  alias MishkaAutomation.Spend.{Gate, ProviderCap}
+  alias MishkaAutomation.Spend.{Gate, GroupCap, ProviderCap}
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Run.StepWords
@@ -1207,10 +1207,18 @@ defmodule MishkaAutomationWeb.Run.Page do
   by before its model was called (`MishkaAutomation.Spend.Gate.refusal?/1`), as `person` may read
   it: its `title`, `goes_on` (when the run goes on) and its `path`, where it is set. nil for any
   other run, and for someone who may not read budgets or providers: the panel then says it in
-  general words. One query for a budget, two for a provider's cap, none for any other run.
+  general words. One query for a budget, two for a provider's cap, none for the budget of a group of
+  the workflow (its `group` is the group's key and its `path` the group in the builder) or for any
+  other run.
   """
   @spec held_by(Run.t(), map()) ::
-          %{title: String.t(), goes_on: String.t(), path: String.t()} | nil
+          %{
+            required(:title) => String.t(),
+            required(:goes_on) => String.t(),
+            required(:path) => String.t(),
+            optional(:group) => String.t()
+          }
+          | nil
   def held_by(%{shown_state: :budget, waits: waits} = run, person) when is_list(waits) do
     id = Enum.find_value(waits, &(&1.purpose == :budget && &1.held_by_id))
     opts = reads(run, person)
@@ -1220,8 +1228,11 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   def held_by(%{shown_state: :fail, error: error, step_runs: step_runs} = run, person)
       when is_binary(error) and is_list(step_runs) do
-    case Enum.find(step_runs, &(Gate.refusal?(&1.error) and String.contains?(error, &1.error))) do
-      %{error: refusal} -> cap_of(run, refusal, reads(run, person))
+    refused =
+      Enum.find(step_runs, &(Gate.refusal?(&1.error) and String.contains?(error, &1.error)))
+
+    case refused || refused_tries(run) do
+      %{error: refusal} = held -> group_of(run, held) || cap_of(run, refusal, reads(run, person))
       nil -> nil
     end
   end
@@ -1240,6 +1251,40 @@ defmodule MishkaAutomationWeb.Run.Page do
   def stopped_by(_run, _reader), do: nil
 
   defp reads(%{site_id: site_id}, person), do: [actor: person, tenant: site_id]
+
+  # A group with tries of its own ends its run by a made step that names only the group
+  # (`MishkaAutomation.StepType.Caught`): what failed its last try is the step that failed in it
+  # before, when that was a refusal.
+  defp refused_tries(run) do
+    group = Map.new(steps(run), &{&1["id"], &1["group"]})
+
+    with [%{type: "caught", step_id: made} | before] <- run |> step_runs() |> Enum.reverse(),
+         %{error: refusal} = failed when is_binary(refusal) <-
+           Enum.find(before, &(&1.state == :failed and group[&1.step_id] == group[made])),
+         true <- Gate.refusal?(refusal) do
+      failed
+    else
+      _another_end -> nil
+    end
+  end
+
+  # The group whose budget the refusal names, one of those the stopped step carries.
+  defp group_of(run, %{error: refusal, step_id: step_id}) do
+    budgets = Enum.find_value(steps(run), [], &(&1["id"] == step_id && &1["group_budgets"])) || []
+
+    case Enum.find(budgets, &String.contains?(refusal, GroupCap.named(&1["name"]))) do
+      %{"group" => key, "name" => name} ->
+        %{
+          title: gettext("Stopped by {$budget}", budget: GroupCap.named(name)),
+          goes_on: gettext("The run ended here. A new run starts with the whole budget again."),
+          path: MishkaAutomationWeb.Routes.builder_path(run.workflow_id, group: key),
+          group: key
+        }
+
+      nil ->
+        nil
+    end
+  end
 
   defp cap_of(run, refusal, opts) do
     counts = [run.workflow_id, run.workflow.project_id, run.started_by_id]

@@ -9,8 +9,8 @@ defmodule MishkaAutomation.SpendHold do
   (`MishkaAutomation.UsageDay`) only once it answered, and until then its hold counts instead.
 
   `amount` is the call's worst case in US dollars; `workflow_id`, `project_id`, `team_id` and
-  `person_id` say what it counts against, the same columns a day line has, `run_id` its run and
-  `provider_id` its provider. `until` is the longest the call may take: past it the hold
+  `person_id` say what it counts against, the same columns a day line has, `run_id` its run, `groups`
+  the groups of the run with a budget of their own and `provider_id` its provider. `until` is the longest the call may take: past it the hold
   counts for nothing, so a call whose node was killed holds its part only that long.
 
   Written by the budget gate alone (`MishkaAutomation.Spend.InFlight`): `:hold` in the
@@ -79,6 +79,7 @@ defmodule MishkaAutomation.SpendHold do
         :team_id,
         :person_id,
         :run_id,
+        :groups,
         :provider_id
       ]
 
@@ -129,6 +130,13 @@ defmodule MishkaAutomation.SpendHold do
     attribute :team_id, :uuid
     attribute :person_id, :uuid
     attribute :run_id, :uuid
+
+    attribute :groups, {:array, :string} do
+      allow_nil? false
+      default []
+      description "The groups of its run with a budget of their own it counts against."
+    end
+
     attribute :provider_id, :uuid
     create_timestamp :inserted_at
   end
