@@ -166,6 +166,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     "hub.clients" => "hub",
     "hub.client" => "hub",
     "hub.server" => "hub",
+    "hub.site_server" => "hub",
     "hub.mcp" => "hub",
     "knowledge.note" => "knowledge",
     "eval_suite" => "evals",

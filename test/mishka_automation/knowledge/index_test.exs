@@ -53,9 +53,9 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
   defp watch_index, do: watch_telemetry([Index.span_event() ++ [:stop]])
 
-  defp indexed(ref) do
+  defp indexed(ref, site_id) do
     assert_received {[:mishka_cms, :automation_knowledge, :index, :stop], ^ref, measurements,
-                     metadata}
+                     %{site_id: ^site_id} = metadata}
 
     Map.merge(measurements, metadata)
   end
@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
     assert %{success: 1, failure: 0} = index!(ctx.site)
 
     assert %{outcome: :indexed, written: 3, kept: 0, dropped: 0, site_id: site_id, source: "note"} =
-             indexed(ref)
+             indexed(ref, ctx.site.id)
 
     assert site_id == ctx.site.id
 
@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
     ref = watch_index()
     index!(ctx.site)
-    assert %{outcome: :indexed, written: 1, kept: 2, dropped: 1} = indexed(ref)
+    assert %{outcome: :indexed, written: 1, kept: 2, dropped: 1} = indexed(ref, ctx.site.id)
 
     after_edit = pieces(note)
 
@@ -147,7 +147,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
     ref = watch_index()
     assert %{success: 1} = index!(ctx.site)
-    assert %{outcome: :indexed, written: 0, kept: 3, dropped: 0} = indexed(ref)
+    assert %{outcome: :indexed, written: 0, kept: 3, dropped: 0} = indexed(ref, ctx.site.id)
     assert Enum.map(pieces(note), & &1.id) == ids
 
     assert %{success: 0, failure: 0} = index!(ctx.site), "a fresh item has no job"
@@ -203,7 +203,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
       ref = watch_index()
       assert {:ok, %{state: :gone, pieces_count: 0}} = run_read(read)
-      assert %{outcome: :gone, written: 0} = indexed(ref)
+      assert %{outcome: :gone, written: 0} = indexed(ref, ctx.site.id)
       assert pieces(archived) == []
 
       assert {:ok, %{state: :gone}} = run_read(read)

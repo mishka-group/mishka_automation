@@ -805,7 +805,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           </h2>
           <p class="m-0 text-xs font-medium text-[#6f6d68]">
             {gettext(
-              "The CMS itself and every extension with tools. Each tool runs as the person who calls it, on this site. Press a name to see its tools."
+              "The CMS itself and every extension with tools. Each tool runs as the person who calls it, on this site. Press a name to open its page."
             )}
           </p>
         </div>
@@ -842,8 +842,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         :for={server <- @rows}
         testid="hub-server-row"
         server={server.name}
-        navigate={Routes.library_path(source: server.name)}
-        see_tools?
+        navigate={Routes.hub_site_server_path(server.key)}
+        see_tools={Routes.library_path(source: server.name)}
         name={server.name}
         address={to_string(server.app)}
         kind={gettext("Inside")}

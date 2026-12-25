@@ -750,6 +750,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
     """
   end
 
+  # The page of the server a tool comes from, outside or inside.
+  defp server_path(%{server_id: id}) when is_binary(id), do: Routes.hub_server_path(id)
+  defp server_path(tool), do: Routes.hub_site_server_path(tool.source || :other)
+
   # Each source of the tools listed, with how many of its tools are offered and how many listed.
   defp sources(tools, offered) do
     offered = offered |> Tools.sources() |> Map.new()
@@ -818,14 +822,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
       </span>
       <span class={["min-w-0 max-[980px]:inline-flex max-[980px]:gap-2", @from_hidden]}>
         <.link
-          :if={@tool.server_id}
-          navigate={Routes.hub_server_path(@tool.server_id)}
+          navigate={server_path(@tool)}
           class={[chip(), "max-w-full truncate no-underline hover:text-[#17161a]"]}
           data-testid="library-tool-from"
         >
           {@tool.source}
         </.link>
-        <span :if={!@tool.server_id} class={[chip(), "max-w-full truncate"]}>{@tool.source}</span>
         <span class={[
           "hidden items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold max-[980px]:inline-flex",
           @risk_class

@@ -11,6 +11,9 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
   word reads nothing) when given, and what a
   line draws: its client's name and whom it acted as, in one site as the reader may see them
   (`user_text`), on All sites the account itself and the client by `HubClient :master_of_calls`.
+
+  `ended/2`, `on_tools/2` and `of_site/2` keep the same rows for the table's own filters and for the
+  counts beside them (`MishkaAutomation.Hub.Page.Facts.call_counts/3`).
   """
 
   use Ash.Resource.Preparation
@@ -24,7 +27,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
     query
     |> client(Ash.Query.get_argument(query, :client_id))
     |> tool(Ash.Query.get_argument(query, :tool))
-    |> outcome(Ash.Query.get_argument(query, :outcome))
+    |> ended(Ash.Query.get_argument(query, :outcome))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.load(
       [client: client_fields(query.tenant, context.actor)] ++ who(query.tenant, context.actor)
@@ -44,15 +47,25 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
     end
   end
 
-  defp outcome(query, nil), do: query
-  defp outcome(query, "not_done"), do: Ash.Query.filter(query, outcome in [:refused, :failed])
+  @doc "The calls of `query` that ended as `word`: an outcome, or `not_done` for a refused or failed one."
+  @spec ended(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
+  def ended(query, nil), do: query
+  def ended(query, "not_done"), do: Ash.Query.filter(query, outcome in [:refused, :failed])
 
-  defp outcome(query, word) do
+  def ended(query, word) do
     case Enum.find(HubCall.outcomes(), &(Atom.to_string(&1) == word)) do
       nil -> Ash.Query.filter(query, false)
       outcome -> Ash.Query.filter(query, outcome == ^outcome)
     end
   end
+
+  @doc "The calls of `query` to one of the tools `names`."
+  @spec on_tools(Ash.Query.t(), [String.t()]) :: Ash.Query.t()
+  def on_tools(query, names) when is_list(names), do: Ash.Query.filter(query, tool in ^names)
+
+  @doc "The calls of `query` on the site `id`: a page of one site's record, read by a master on All sites."
+  @spec of_site(Ash.Query.t(), String.t()) :: Ash.Query.t()
+  def of_site(query, id), do: Ash.Query.filter(query, site_id == ^id)
 
   # On All sites (no tenant) a client of any site is read by the master's own read, as its call is.
   defp client_fields(nil, actor),
