@@ -146,6 +146,7 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
         "runs" => "40",
         "clean" => "50",
         "drop" => "2",
+        "drop_checks" => "3",
         "spread_days" => "5",
         "window_days" => "7",
         "request_days" => "14",

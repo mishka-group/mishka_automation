@@ -1224,7 +1224,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             count: @trust.dropped
           )}
         </.link>
-        {gettext("by itself today, when its raise ended or its runs failed in a row.")}
+        {dropped_why(@trust)}
       </div>
     </section>
     """
@@ -1235,6 +1235,19 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   defp ladder_height(level), do: 34 + level * 28
 
   defp ladder_bar(level), do: Design.level(level).dot
+
+  defp dropped_why(%{dropped: all, by_checks: all}) when all > 0,
+    do: gettext("by itself today after failed checks.")
+
+  defp dropped_why(%{by_checks: some}) when some > 0,
+    do:
+      gettext(
+        "by itself today: {$n} after failed checks, the others when a raise ended or runs failed in a row.",
+        n: some
+      )
+
+  defp dropped_why(_trust),
+    do: gettext("by itself today, when its raise ended or its runs failed in a row.")
 
   defp ladder_text(1), do: "text-[#5c4413]"
   defp ladder_text(_high), do: "text-white"

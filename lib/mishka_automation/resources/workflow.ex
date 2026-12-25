@@ -790,6 +790,13 @@ defmodule MishkaAutomation.Workflow do
     end
 
     bypass [
+      action(:drop_after_checks),
+      signal_in(MishkaAutomation.Engine.Signals, :check_held)
+    ] do
+      authorize_if always()
+    end
+
+    bypass [
       action(:drop_after_failures),
       signal_in(MishkaAutomation.Engine.Signals, :run_ended)
     ] do

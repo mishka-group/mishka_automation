@@ -27,6 +27,10 @@ defmodule MishkaAutomation.Engine.Signals do
       (`MishkaAutomation.Run :release_held`), after commit (`AshOban.Signals`), under the site's
       start lock. Its workflow drops one level when its last runs failed in a row as often as its
       site says (`MishkaAutomation.Workflow :drop_after_failures`), after commit too.
+    * `:check_held`: a check held a live step, which now waits for a person (`MishkaAutomation.Engine.StepChecks`;
+      emitted by the wait that asks, `MishkaAutomation.Wait :open`). Its workflow drops one level when that went
+      on for as many runs in a row as its site says (`MishkaAutomation.Workflow :drop_after_checks`), after
+      commit.
     * `:inner_gate_closed`: a gate a branch opened (a group inside a group) closed.
       `MishkaAutomation.Branch :wake` listens on `:waiting_one`, inline: a parent the gate above
       already skipped matches no row, and the inner gate still closes truthfully.
@@ -82,6 +86,11 @@ defmodule MishkaAutomation.Engine.Signals do
     signal :run_ended do
       description "A run finished, failed, was cancelled or now waits; a held run of its site may start."
       argument :run_id, :uuid, allow_nil?: false
+      argument :workflow_id, :uuid, allow_nil?: false
+    end
+
+    signal :check_held do
+      description "A check held a live step; a person is asked whether the run goes on."
       argument :workflow_id, :uuid, allow_nil?: false
     end
 
