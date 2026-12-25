@@ -17,7 +17,8 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{CodingTask, Usage, Wait}
+  alias MishkaAutomation.Coding.Tasks
+  alias MishkaAutomation.{CodingMachine, CodingTask, Usage, Wait}
 
   setup :set_req_test_to_shared
   setup do: site!()
@@ -68,6 +69,37 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
     drain()
   end
 
+  test "each choice makes a task for its kind of machine, and no other takes it", ctx do
+    for {settings, kind} <- [
+          {%{"work" => "server"}, :server},
+          {%{"reach" => "push"}, :runner},
+          {%{}, :mcp}
+        ] do
+      run = run!(ctx, "ai.generate", Map.put(settings, "prompt", "Greet Ana."))
+
+      assert %{runs_on: ^kind} =
+               task =
+               CodingTask
+               |> Ash.Query.filter(run_id == ^run.id)
+               |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+      fit =
+        for of <- [:mcp, :runner, :server],
+            machine = %CodingMachine{
+              kind: of,
+              agent: "claude_code",
+              boxes: ["gvisor"],
+              project_ids: [task.project_id]
+            },
+            Tasks.fits(machine, task) == :ok,
+            do: of
+
+      assert fit == [kind]
+    end
+
+    assert %{ready: [%{title: "Greet Ana."}]} = call!(ctx.agent, "tasks.list")
+  end
+
   test "Generate goes on with the agent's words, and the site pays nothing", ctx do
     settings = %{"prompt" => "Greet {{input.name}}.", "instructions" => "Be short."}
     run = run!(ctx, "ai.generate", settings, %{"name" => "Ana"})
@@ -80,7 +112,7 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
     assert run.state == :succeeded
     assert %{"text" => "Hi Ana", "model" => "Claude Code"} = output(run, "ask")
 
-    assert ["Own agent", "Cost on the site key"] =
+    assert ["Coding agent", "Cost on the site key"] =
              output(run, "ask")["card"]["proof"] |> Enum.map(& &1["text"])
 
     admin = ctx.admin.id
@@ -122,6 +154,24 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
       assert run.state == :succeeded
       assert %{"text" => "Hi from the model"} = output(run, "ask")
       assert %{ready: []} = call!(ctx.agent, "tasks.list")
+    end
+
+    for {word, state} <- [api: :succeeded, stop: :failed] do
+      @tag :capture_log
+      test "a machine that is off, makes nobody wait and says \"#{word}\" has its word at once",
+           ctx do
+        answers!(ctx, "Hi from the model")
+
+        ctx.machine
+        |> Ash.reload!(tenant: ctx.site.id, authorize?: false)
+        |> Ash.Changeset.for_update(:edit, %{wait_hours: 0, when_off: unquote(word)}, opts(ctx))
+        |> Ash.update!()
+        |> Ash.Changeset.for_update(:pause, %{}, opts(ctx))
+        |> Ash.update!()
+
+        run = run!(ctx, "ai.generate", %{"prompt" => "Greet."})
+        assert reload(ctx, run).state == unquote(state)
+      end
     end
 
     @tag :capture_log

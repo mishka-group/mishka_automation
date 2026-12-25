@@ -35,6 +35,35 @@ defmodule MishkaAutomation.Test.StandInRunner do
     machine
   end
 
+  @doc """
+  A machine of the test's `:site` whose runner starts agents: paired, with a sandbox that has a way out and an
+  agent with a model and its key. `opts` as for `MishkaAutomation.Dev.Generator.coding_machine/1`.
+  """
+  @spec ready_machine!(map(), keyword()) :: struct()
+  def ready_machine!(ctx, opts \\ []) do
+    [kind: :runner, project_ids: [ctx.project.id], actor: ctx.admin, tenant: ctx.site.id]
+    |> Keyword.merge(opts)
+    |> coding_machine()
+    |> generate()
+    |> Ash.Seed.update!(%{
+      key_hash: Machines.Code.key_hash(Machines.Code.key()),
+      paired_at: DateTime.utc_now(),
+      last_seen_at: DateTime.utc_now(),
+      version: "0.1.0",
+      agents: ["claude_code"],
+      boxes: ["container"],
+      reach: [%{"box" => "container", "to" => "listed"}],
+      programs: [
+        %{
+          "agent" => "claude_code",
+          "version" => "2.1.352",
+          "model" => "claude-haiku-5-5",
+          "key" => true
+        }
+      ]
+    })
+  end
+
   @doc "Sends the commits of `dir` with the command `answer` of `tasks.submit` holds, as its agent does."
   @spec send_in!(map(), map(), Path.t()) :: struct()
   def send_in!(ctx, %{result: "send", command: command}, dir) do

@@ -16,7 +16,8 @@ defmodule MishkaAutomation.People.Tiles do
   (`MishkaAutomation.People.Roster.waited_expr/1`). Then the soonest cards to end (`@shown`, one
   query), who each of them waits for by the one rule of `MishkaAutomation.Decisions.Audience`
   (one query: the people found person first, each with the shown cards that wait for them), who
-  asked a level card among them (one, only when one is shown) and the newest bots with their numbers
+  asked a level card among them (one, only when one is shown) and the four bots that woke the most
+  today with their numbers
   (`MishkaAutomation.Bot`).
   A plugin adds its own numbers on `MishkaAutomation.Events.people_tiles/0`.
 
@@ -47,6 +48,7 @@ defmodule MishkaAutomation.People.Tiles do
   import Ash.Expr
 
   alias MishkaAutomation.{Bot, Events, ProjectMember, Topics, Wait}
+  alias MishkaAutomation.Bots.Page, as: BotsPage
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Settings.Store
@@ -303,7 +305,7 @@ defmodule MishkaAutomation.People.Tiles do
     end
   end
 
-  # The newest bots, with who answers for each, and how many there are.
+  # The bots that woke the most today, with who answers for each, and how many there are.
   defp bots(site_id) do
     of_site =
       Bot
@@ -312,7 +314,7 @@ defmodule MishkaAutomation.People.Tiles do
 
     list =
       of_site
-      |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+      |> BotsPage.by_wakes(site_id)
       |> Ash.Query.limit(@bots)
       |> Ash.Query.load([:state, :numbers, :owner_name])
       |> Ash.read!(authorize?: false)

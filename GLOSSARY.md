@@ -1389,7 +1389,7 @@ text of a language nobody reads is skipped, never passed.
 
 **Judged rule**:
 A rule in a person's words, such as "It says nothing the page does not say", that a judge reads an
-answer against (#333, ADR 0075, the check `judge.written`): yes, no or cannot tell, with a sentence and
+answer against (#333, ADR 0078, the check `judge.written`): yes, no or cannot tell, with a sentence and
 the words it points at. The judge is another model than the writer and is never told who wrote it.
 _Avoid_: AI check, LLM rubric
 

@@ -29,8 +29,8 @@ A Coding agent step on a repository takes packs of checks that run on the site's
 - The JS checks need Node in the image of the server runner and `registry.npmjs.org` on the site's list of hosts.
 - Only the tests of Elixir prove that a failing test came first.
 - A task made by hand has no field for the folder and the limit, and leaves no findings.
-- A test the change skips (`@tag :skip`, `it.skip`) is found by `coding/checks/skipped.ex`. It reads no line over
-  300 bytes: some thousand open brackets on one line stop the node inside the JavaScript parser.
+- A test the change skips (`@tag :skip`, `it.skip`) is found by `coding/checks/skipped.ex`. A line
+  longer than 300 bytes is not read as code.
 - The card of a pack of code on Checks and learning says where it runs, and links to Coding agents. No page of it
   was seen in a browser yet. The attribute `check_options` of a coding task needs a codegen on the
   host.

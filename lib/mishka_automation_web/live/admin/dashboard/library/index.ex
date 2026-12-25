@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&library_topics/1)
+      |> MishkaAutomationWeb.Live.follow(&library_topics/1)
 
     # A plugin of "hub:rules" started or stopped changes the caps too (the installer's own
     # broadcast, `MishkaAutomation.Hub.Rules.changed?/1`).

@@ -139,6 +139,8 @@
           total={Enum.count(@lane, & &1.number)}
           picked={@picked}
           builder={@may.edit && builder(@run, @step)}
+          run={@run}
+          items_receipts={@items_receipts}
         />
         <StepVerdicts.verdicts read={@verdicts} />
         <StepVerdicts.good_answer

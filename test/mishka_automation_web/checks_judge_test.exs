@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
   # A page test serves `localhost`, which the node caches.
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Judge, only: [record!: 4]
+  import MishkaAutomation.Test.Judge, only: [record!: 4, unread!: 4]
 
   alias MishkaAutomation.Evals.{Bench, JudgeRules}
   alias MishkaAutomation.ModelJob
@@ -169,6 +169,23 @@ defmodule MishkaAutomationWeb.ChecksJudgeTest do
     # A higher line asks for more, and the page says how much, with no reload.
     view |> change() |> save(1, %{"stops_from" => "90"})
     assert record.(view, "warns", words("With 1 miss it needs"))
+  end
+
+  test "answers the judge may not read are said with their number and why, not as none", ctx do
+    AI.provider!(AI.stand_in!(),
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      models: ["careful-too"],
+      job: "judge",
+      fallback: false
+    )
+
+    unread!(ctx.site.id, "It is kind", 3, "It would grade its own work.")
+    view = page(as(ctx.admin))
+    read = "[data-testid=checks-judge-read][data-state=warns]"
+    said = "It read none of the 3 answers your people marked for it. It would grade its own work."
+    assert has_element?(view, read, words(said))
+    refute has_element?(view, read, "It accepted")
   end
 
   test "a site's judge is its own", ctx do

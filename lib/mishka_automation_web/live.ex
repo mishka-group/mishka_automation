@@ -7,6 +7,15 @@ defmodule MishkaAutomationWeb.Live do
   How every Automation page stays live the same way (#76), on top of the core's
   `MishkaCmsCoreWeb.Live.Admin.LivePage`.
 
+  ## At most once a second
+
+  A page follows its topics with `follow/2` or `tables/4`, never with the core's
+  `LivePage.follow/3` itself: they tell the core how far apart to keep the page's reads
+  (`every/0`, one second). The first change is read at once, and whatever changes within the second
+  after a read waits for its end and is one read, so a counter moves at most once a second however
+  many events arrive. Only a page that reads through `MishkaAutomationWeb.Live.Refresh` (two
+  seconds) follows on its own.
+
   ## The Live button
 
   `switch/1` is the button `MishkaAutomationWeb.Components.page_head/1` draws on every page: the
@@ -72,13 +81,27 @@ defmodule MishkaAutomationWeb.Live do
   @pubsub MishkaCmsCore.PubSub
   @newer_event [:mishka_cms, :automation_live, :newer_row]
   @newer_tables {__MODULE__, :newer_tables}
+  @every 1_000
+
+  @doc """
+  The fewest milliseconds between two reads of a page's counts: a second, or `every:` of this
+  module's config, which the tests set to 0.
+  """
+  @spec every() :: non_neg_integer()
+  def every, do: Application.get_env(:mishka_automation, __MODULE__, [])[:every] || @every
+
+  @doc "Follows `topics` as the core's `LivePage.follow/3` does, the page's reads `every/0` apart."
+  @spec follow(Phoenix.LiveView.Socket.t(), (String.t() -> [String.t()])) ::
+          Phoenix.LiveView.Socket.t()
+  def follow(socket, topics) when is_function(topics, 1),
+    do: LivePage.follow(socket, topics, every: every())
 
   @doc "The telemetry event of a row kept out of a table past its first page."
   @spec newer_event() :: [atom()]
   def newer_event, do: @newer_event
 
   @doc """
-  Follows `topics` (`LivePage.follow/3`), hands the page's gervaz tables their broadcasts
+  Follows `topics` (`follow/2`), hands the page's gervaz tables their broadcasts
   (`MishkaGervaz.Table.Realtime.attach/1`) and holds them with the rest while the page is held:
   `refresh` is the page's own read of its counts, run once the held changes are applied.
 
@@ -96,7 +119,7 @@ defmodule MishkaAutomationWeb.Live do
     socket
     |> attach_hook(:automation_live_hold, :handle_info, &hold_row(&1, &2, refresh))
     |> MishkaGervaz.Table.Realtime.attach(halt: Keyword.get(opts, :halt, true))
-    |> LivePage.follow(topics)
+    |> follow(topics)
   end
 
   @doc "No topics: for a page whose Live button holds only what its own tables follow."

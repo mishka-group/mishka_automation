@@ -38,11 +38,20 @@ defmodule MishkaAutomationWeb.Checks.Words do
   def cost(:model), do: gettext("a model")
   def cost(_free), do: gettext("free")
 
-  @doc "What a failed check does."
-  @spec when_fails(String.t()) :: String.t()
-  def when_fails("ask"), do: gettext("A person is asked")
-  def when_fails("note"), do: gettext("It is only written down")
-  def when_fails(_hold), do: gettext("The step does not go on")
+  @doc "What a failed check of `kind` does; a judge's word counts once it agreed with the site's people."
+  @spec when_fails(atom(), String.t()) :: String.t()
+  def when_fails(_kind, "note"), do: gettext("It is only written down")
+
+  def when_fails(:judge, _counts),
+    do: gettext("It only warns. Once the judge agreed with your people, a person is asked")
+
+  def when_fails(_kind, "ask"), do: gettext("A person is asked")
+  def when_fails(_kind, _hold), do: gettext("The step does not go on")
+
+  @doc "What no answer of a check of `kind` does."
+  @spec no_answer(atom()) :: String.t()
+  def no_answer(:judge), do: gettext("Unknown, and the same as when it fails")
+  def no_answer(_kind), do: gettext("Unknown, and the step waits")
 
   @doc "What a profile is for."
   @spec profile_text(atom()) :: String.t()

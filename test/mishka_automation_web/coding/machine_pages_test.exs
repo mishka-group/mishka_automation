@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   import MishkaAutomation.Dev.Generator, only: [generate: 1, coding_machine: 1]
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+  import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
 
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.{CodingMachine, HubCall, HubClient, Plugins}
@@ -62,6 +63,31 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     do: view |> form("[data-role=admin-question] form", %{"reason" => reason}) |> render_submit()
 
   defp reads(ctx), do: Ash.read!(CodingMachine, tenant: ctx.site.id, authorize?: false)
+
+  test "a machine with a runner says what it lacks, and a person has it start its agents again",
+       ctx do
+    machine = ready_machine!(ctx, name: "Rack")
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    refute has_element?(view, "[data-testid=machine-banner]")
+
+    assert view |> element("[data-testid=machine-stat-cost]") |> render() =~
+             "the key on this machine pays"
+
+    press(view, "machine-restart")
+    answer(view)
+    assert [%{restart_at: %DateTime{}}] = reads(ctx)
+    assert has_element?(view, "[data-testid=machine-restart][disabled]")
+
+    Ash.Seed.update!(machine, %{version: "0.0.1"})
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    banner = view |> element("[data-testid=machine-banner]") |> render()
+    assert banner =~ "It gets no tasks yet"
+    assert banner =~ "Its runner is older than this site needs."
+
+    desk = paired!(ctx)
+    view = open(ctx.conn, Routes.machine_path(desk.id))
+    refute has_element?(view, "[data-testid=machine-restart]")
+  end
 
   test "a machine is paired from the page, and its code is gone with the drawer", ctx do
     view = open(ctx.conn, Routes.agents_path())
