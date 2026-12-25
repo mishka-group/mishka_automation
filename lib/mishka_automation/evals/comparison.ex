@@ -72,11 +72,19 @@ defmodule MishkaAutomation.Evals.Comparison do
 
   @doc """
   The fingerprint of how an example is judged, from its checks: each one's `key`, `version`, the
-  `given` options and whether it `must` pass, in any order.
+  `given` options and whether it `must` pass, in any order. One that may fail beside one that must pass
+  did count once, so it has another fingerprint than then: a result of that time is left out of a
+  comparison as one that was checked in another way.
   """
   @spec checks_key([map()]) :: String.t()
-  def checks_key(checks),
-    do: checks |> Enum.map(&{&1.key, &1.version, &1.given, &1.must}) |> Enum.sort() |> key()
+  def checks_key(checks) do
+    may = if Enum.any?(checks, & &1.must), do: :told, else: false
+
+    checks
+    |> Enum.map(&{&1.key, &1.version, &1.given, &1.must || may})
+    |> Enum.sort()
+    |> key()
+  end
 
   @doc "A short fingerprint of any term."
   @spec key(term()) :: String.t()

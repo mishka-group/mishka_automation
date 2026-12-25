@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Coding.Settings do
   @moduledoc """
-  The three settings of the plugin Coding agents, declared on `"automation:plugin:settings"` as any
+  The four settings of the plugin Coding agents, declared on `"automation:plugin:settings"` as any
   plugin declares its own (`MishkaAutomation.Settings.PluginSettings`) and drawn on its page.
   `MishkaAutomation.Coding.settings/1` reads them. The boxes to choose from are the installed ones
   (`MishkaAutomation.Coding.Box`).
@@ -42,6 +42,20 @@ defmodule MishkaAutomation.Coding.Settings do
         min: 0,
         max: 5,
         default: 2,
+        span: 1
+      },
+      %{
+        name: "dollars",
+        type: :number,
+        label: gettext("A task may cost at most"),
+        note:
+          gettext(
+            "For a task that names no limit, when a runner starts its agent: over all its attempts, and at most one question to the model more."
+          ),
+        unit: gettext("US dollars"),
+        min: 1,
+        max: 500,
+        default: 5,
         span: 1
       },
       %{

@@ -118,6 +118,7 @@ defmodule MishkaAutomation.HubClient do
     :note_prefix,
     :by_sign_in,
     :sign_in,
+    :for_runner,
     :touch,
     :note_app,
     :engine_read,
@@ -291,6 +292,16 @@ defmodule MishkaAutomation.HubClient do
       change set_attribute(:ends_at, &__MODULE__.agent_ends_at/0)
     end
 
+    create :for_runner do
+      description "Whom the agents a runner starts sign in as (`MishkaAutomation.Coding.Dispatch.Ready.client/1`). It has no key: each of them has a token for its one task."
+      accept [:name, :group, :user_id, :made_by_id]
+      validate HubSignInPerson
+      change set_attribute(:kind, :runner)
+      change set_attribute(:read_only, false)
+      change set_attribute(:calls_a_minute, 240)
+      change set_attribute(:ends_at, &__MODULE__.agent_ends_at/0)
+    end
+
     update :rotate do
       description "Gives a key a new key; the old one stops at once, or after `overlap_minutes`. The new key comes back once in `token`."
       require_atomic? false
@@ -434,8 +445,9 @@ defmodule MishkaAutomation.HubClient do
       allow_nil? false
       public? true
       default :key
-      constraints one_of: [:key, :agent]
-      description "`key`: an access key; `agent`: an agent's OAuth sign-in (#175)."
+      constraints one_of: [:key, :agent, :runner]
+
+      description "`key`: an access key; `agent`: an agent's OAuth sign-in (#175); `runner`: the agents a paired machine starts (#24)."
     end
 
     attribute :name, :string do

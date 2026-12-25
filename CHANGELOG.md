@@ -3,11 +3,29 @@
 ## 0.0.1
 
 - Initial version
+- A paired runner starts agents by itself: it gets the ready tasks of its projects, with the price of its model and
+  a limit in dollars for the whole task, and the task's page shows the agent's lines, turns and cost. The setting "A
+  task may cost at most" is for tasks that name no limit. A task is still done only when the site's checks passed.
+- After a person said yes to a pull request, the runner of the machine that did the work pushes the branch, when its
+  owner named the repository in its settings. The task's page says who pushes, and why one could not.
+- `tasks.submit` answers work it did not take as an error with the reasons.
+- A GitHub step whose site has a connection to GitHub of another kind names it in a line under its fields, with the
+  kind it takes. The reason stood in the box and was cut off.
+- What a step made in more than one round, such as a coding task a person sent back, is one line under the run's
+  result, with its rounds.
+- Every picker of people says the name, the address and the site, so two masters are told apart. A site's own people
+  read a master there as "A master".
+- The builder's Audit names a path that goes on inside a text, a number or a yes or no, which holds nothing: it
+  reads nothing.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
   workflow whose step runs an archived, never published or missing one is not published. The question before a
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
+- A rule marked "The case may pass without it" no longer fails its case: the case's drawer says that it did not hold
+  and that it is optional. A run kept from before stays as it is and is not compared with a new one where that rule
+  counted. The drawer shows what a case got as text, with all of the data folded. A suite with no case left says so.
+  A publish says in one sentence how many examples fail that must pass, or that they pass and are too few to tell.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
 - An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
   model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
@@ -110,6 +128,9 @@
   by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
+- The runner of the coding agents (0.2.0) pushes what passed its checks to a new branch, after a person's yes. It
+  goes only to the repositories the machine's owner names on that machine, `MISHKA_RUNNER_PUSHES_TO`, and with
+  their own git login.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot
   reach, and can give a task back with the reason. A task nobody can check ends and says why.
 - The page of a run that waits for a coding agent says which machine has the task, or that any may take it,

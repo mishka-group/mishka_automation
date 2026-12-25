@@ -98,6 +98,7 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
 
   @doc "The tone of its last run: `:mute` before the first."
   @spec tone(EvalSuite.t() | nil) :: :ok | :warn | :mute
+  def tone(%{cases_count: 0}), do: :mute
   def tone(%{last_run: %EvalRun{} = run}), do: Words.tone(run)
   def tone(_none), do: :mute
 

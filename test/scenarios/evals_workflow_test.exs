@@ -120,7 +120,8 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowTest do
           {"rule.value", %{path: @title, op: "eq", value: "Blue mugs are back"}, must: true},
           {"rule.holds", %{path: @text, texts: ["monday"]}},
           {"rule.shape", %{step: "write"}},
-          {"rule.called", %{step: "post"}}
+          {"rule.called", %{step: "post"}},
+          {"rule.holds", %{path: @text, texts: ["tuesday"]}}
         ]
       )
 
@@ -132,6 +133,10 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowTest do
     assert Decimal.lt?(run.cost, said)
     assert Decimal.lt?(Evals.at_most(suite), said)
     result = assert_example(run, "The mugs", state: :pass)
+
+    # The rule it may fail does, and is told.
+    assert [%{"check" => "rule.holds", "must" => false} | _tries] =
+             Enum.filter(result.verdicts, &(&1["status"] == "fail"))
 
     accepted = for %{"check" => "rule.accepts", "reason" => said} <- result.verdicts, do: said
     assert [_first, _second, _third] = accepted
@@ -240,7 +245,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowTest do
 
     example!(ctx.suite, "Says when",
       input: input("/when"),
-      expect: [{"rule.holds", %{path: @text, texts: ["Monday"]}}]
+      expect: [{"rule.holds", %{path: @text, texts: ["Monday"]}, must: true}]
     )
 
     run = try!(ctx.suite, ctx.admin)

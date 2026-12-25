@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Coding.Opening do
     * the agent sees the task in `tasks.list`, gets the command from `tasks.context` and calls
       `tasks.submit` once it pushed (`pushed/1`). A person can push it too, with the command of the job's
       page: work from outside is pushed by a person only;
+    * the runner of a machine is ordered to push it (`MishkaAutomation.Coding.Dispatch.Pushes`);
     * the step looks at the branch by itself as well, after two minutes and then ever more seldom.
 
   Any other tree opens nothing: who pushed is told, and may push the right one until the hours are up.
@@ -142,15 +143,21 @@ defmodule MishkaAutomation.Coding.Opening do
 
   ## The push
 
-  @doc """
-  How the branch of `task` gets to its code host: the command for the machine that holds the commits, or
-  why there is none. One query.
-  """
-  @spec command(CodingTask.t()) :: {:ok, String.t()} | {:error, String.t()}
-  def command(%{branch: branch} = task) do
+  @doc "Where the branch of `task` is pushed to, or why nobody knows. One query."
+  @spec address(CodingTask.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def address(task) do
     with {:ok, host, connection} <- Repositories.host(task),
-         {:ok, url} <- host.address(connection, task.repository),
-         do: {:ok, "git push #{url} #{branch}:refs/heads/#{branch}"}
+         do: host.address(connection, task.repository)
+  end
+
+  @doc """
+  How the branch of `task` gets to its code host at `address` (`address/1`): the command for the machine
+  that holds the commits, or why there is none.
+  """
+  @spec command(CodingTask.t(), {:ok, String.t()} | {:error, String.t()}) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def command(%{branch: branch}, address) do
+    with {:ok, url} <- address, do: {:ok, "git push #{url} #{branch}:refs/heads/#{branch}"}
   end
 
   @doc "What `tasks.context` tells the agent of a task that is `:opening`."
@@ -165,7 +172,7 @@ defmodule MishkaAutomation.Coding.Opening do
   end
 
   def for_agent(task) do
-    case command(task) do
+    case command(task, address(task)) do
       {:ok, command} ->
         %{
           command: command,

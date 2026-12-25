@@ -81,7 +81,7 @@ defmodule MishkaAutomation.People.AccessForm do
         field :user_id, :relation do
           required true
           resource MishkaCmsCore.Accounts.User
-          display_field &MishkaAutomationWeb.Templates.WorkflowParts.person_name/1
+          display_field &Pickers.person_label/2
           search_field :email
           mode :search
           load_action :read

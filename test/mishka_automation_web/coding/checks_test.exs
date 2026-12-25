@@ -154,6 +154,11 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       |> call_tool(tool, Map.put(input, "task_id", task.id))
       |> assert_allowed()
 
+  defp not_taken(ctx, task, more \\ %{}) do
+    input = Map.merge(%{"task_id" => task.id, "summary" => "Done"}, more)
+    ctx.agent |> call_tool("tasks.submit", input) |> assert_denied()
+  end
+
   defp submit!(ctx, task),
     do: tool!(ctx, "tasks.submit", task, %{"summary" => "Feed hides drafts"})
 
@@ -497,8 +502,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
   test "with no server runner nothing can pass, and both the agent and a person are told", ctx do
     task = claimed!(ctx)
 
-    assert %{"result" => "no_result", "why" => "This site has no server runner yet."} =
-             submit!(ctx, task)
+    assert "This site has no server runner yet." <> _next = not_taken(ctx, task)
 
     view = open(ctx, task, "checks")
     assert has_element?(view, "[data-testid=job-checks-no-place]")
@@ -511,8 +515,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     task = claimed!(ctx)
     files = [%{"name" => "a.md", "text" => "x"}]
 
-    assert %{"result" => "wrong", "wrong" => ["Commit your files" <> _more]} =
-             tool!(ctx, "tasks.submit", task, %{"summary" => "Done", "files" => files})
+    assert "Commit your files" <> _more = not_taken(ctx, task, %{"files" => files})
 
     assert read(task).state == :claimed
   end
@@ -526,8 +529,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     assert %{"clone" => nil, "problem" => problem} = tool!(ctx, "tasks.context", task)
     files = [%{"name" => "a.md", "text" => "x"}]
 
-    assert %{"result" => "no_result", "why" => ^problem} =
-             tool!(ctx, "tasks.submit", task, %{"summary" => "Done", "files" => files})
+    assert String.starts_with?(not_taken(ctx, task, %{"files" => files}), problem)
 
     assert %{state: :failed, stopped_why: ^problem} = read(task)
     assert ctx |> open(task, "log") |> has_element?("[data-testid=job-banner]", problem)
