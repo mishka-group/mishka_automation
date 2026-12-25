@@ -248,14 +248,15 @@ defmodule MishkaAutomation.Scenarios.VersionShareTest do
           })
         ])
 
-      runs!(ctx, share, 19, 20)
+      # Nothing is said before its twentieth run, however many the live version had.
+      runs!(ctx, share, 19, 0)
       assert %{state: :running} = looked!(ctx, share)
 
-      runs!(ctx, share, 1, 0)
+      runs!(ctx, share, 1, 20)
       assert %{state: :taken_back, why: why} = looked!(ctx, share)
 
       assert unmarked(why) =~
-               ~r/^0 of its \d\d runs went well, (\d\d) of \1 of the live version's/
+               ~r/^0 of its \d+ runs went well, (\d+) of \1 of the live version's/
 
       assert why =~ "unlikely to be luck"
     end
