@@ -146,6 +146,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
             {"each__loop", "for_each"},
             {"both__join", "join"},
             {"route", "condition"},
+            {"tool_post", "condition"},
             {"sign", "approval"}
           ],
           do: %{"id" => id, "type" => type, "name" => id}
@@ -156,6 +157,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     seed.("each__loop", "for_each", %{})
     seed.("both__join", "join", %{})
     seed.("route", "condition", %{})
+    seed.("tool_post", "condition", %{})
     seed.("sign", "approval", %{recorded: true, outcome: "approved"})
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
@@ -169,6 +171,17 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert unmarked(row.("both__join")) =~ "Join"
     assert unmarked(row.("route")) =~ "Choose a path"
     refute unmarked(row.("route")) =~ ">Condition<"
+
+    # The step record calls a step what the table calls it.
+    for {id, kind} <- [
+          {"route", "Choose a path"},
+          {"tool_post", "Tool call"},
+          {"each__loop", "For each"}
+        ] do
+      {:ok, record, _html} = live(ctx.conn, @root <> run.id <> "?step=" <> id)
+      assert has_element?(record, "[data-testid=run-record-type]", kind)
+      assert unmarked(row.(id)) =~ kind
+    end
 
     assert unmarked(
              view
