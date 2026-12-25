@@ -1478,7 +1478,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       {gettext("Risk class"), Tools.risk_name(tool.risk)},
       {gettext("Runs as"), gettext("The person or bot that calls it")},
       {gettext("Needs"), needs(tool.needs)},
-      {gettext("Takes"), takes(tool.takes)},
+      {gettext("Takes"), takes(Tools.inputs(tool))},
       {gettext("Gives"), tool.gives || gettext("an answer")},
       {gettext("Can be undone"), undo(tool.undo)},
       {gettext("Comes from"), tool.source},

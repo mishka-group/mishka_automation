@@ -151,9 +151,10 @@ defmodule MishkaAutomation.Evals.OnSkill do
   def refusal(%{said: said}, _given, _actor) when said in [:open, :warn], do: nil
 
   def refusal(%{said: :not_checked} = look, given, actor) do
-    if given[:unchecked] == true or (reason?(given[:anyway]) and Publish.may_anyway?(actor)),
-      do: nil,
-      else: not_checked(look)
+    if not holds?(look) or given[:unchecked] == true or
+         (reason?(given[:anyway]) and Publish.may_anyway?(actor)),
+       do: nil,
+       else: not_checked(look)
   end
 
   def refusal(%{said: :stop, why: why}, given, actor) do
@@ -170,6 +171,10 @@ defmodule MishkaAutomation.Evals.OnSkill do
         gettext("The examples stop it. {$why}", why: Enum.join(why, " "))
     end
   end
+
+  @doc "Whether what was not checked at `look` must be told first (`MishkaAutomation.Evals.Publish.holds?/1`). No query."
+  @spec holds?(t()) :: boolean()
+  def holds?(%{parts: parts}), do: Enum.any?(parts, &Publish.holds?(&1.look))
 
   defp reason?(reason), do: is_binary(reason) and String.trim(reason) != ""
 

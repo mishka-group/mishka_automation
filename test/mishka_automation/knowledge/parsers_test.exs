@@ -9,6 +9,8 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
   """
   use ExUnit.Case, async: true
 
+  import MishkaAutomation.Test.Case, only: [watch_telemetry: 1]
+
   alias MishkaAutomation.Knowledge.Parser
 
   defp blocks(parser, binary) do
@@ -149,7 +151,7 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
   end
 
   test "a block of an unknown shape is dropped and told, a blank one is left out quietly" do
-    ref = :telemetry_test.attach_event_handlers(self(), [Parser.dropped_event()])
+    ref = watch_telemetry([Parser.dropped_event()])
 
     assert Parser.blocks(
              [
@@ -164,7 +166,6 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
                      %{module: Parser.Text, what: :block}}
 
     refute_received {_event, ^ref, _measurements, _metadata}
-    :telemetry.detach(ref)
   end
 end
 

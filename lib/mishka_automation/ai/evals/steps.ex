@@ -30,6 +30,9 @@ defmodule MishkaAutomation.AI.Evals.Steps do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  defdelegate jobs(suite), to: MishkaAutomation.AI.Evals.Small
+
+  @impl true
   def suite,
     do: %{
       runs_on: :hand,

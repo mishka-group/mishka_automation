@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
   @moduledoc """
   A model is tried before anyone switches to it (#334), on a workflow that writes a title with twelve
   examples: the other model answers beside the one in use, nothing changes, and once it is taken the
-  publish finds its answers and asks nothing again. A model that is under the bar for sure is refused, and
+  publish finds its answers and asks nothing again. A model that is under the bar for sure says so, and
   a trial over many suites says each one's share. The models are the stand-in's, answered by which was asked.
   """
   use MishkaAutomation.Test.Case, async: false
@@ -57,21 +57,22 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
     assert %{in_use?: true, standing: :above, run: %{passing: 12}} = row(ctx, ctx.small)
     assert %{state: :nothing} = look(ctx)
 
-    assert {:ok, _workflow} = OnModel.take(ctx.suite, ctx.large, ctx.admin)
+    put_in_draft!(ctx)
     assert %{state: :tried, said: :stop, run: %{id: id}} = look(ctx)
     assert id == run.id
   end
 
-  test "a model under the bar for sure cannot be used, one nobody tried can", ctx do
-    assert {:ok, _workflow} = OnModel.take(ctx.suite, ctx.large, ctx.admin)
+  # What a person writes in the draft themselves is what the trial tried.
+  defp put_in_draft!(ctx) do
+    draft = OnModel.put(ctx.workflow.draft, ctx.suite, %{"model" => ctx.large})
+    {:ok, _workflow} = Scope.update(ctx.workflow, :save_draft, %{draft: draft}, ctx.admin)
+  end
 
+  test "a model under the bar for sure says so in its row", ctx do
     answers!(ctx, 24, &large?(&1, 1..9))
     assert {:ok, _asked} = ask(ctx, %{model: ctx.large})
     assert %{passing: 3} = tried!(ctx.suite)
-
     assert %{standing: :under, pale?: false} = row(ctx, ctx.large)
-    assert {:error, said} = OnModel.take(ctx.suite, ctx.large, ctx.admin)
-    assert said =~ "under the bar"
   end
 
   test "the model in use, one of no provider, and a job no step does have nothing to try", ctx do

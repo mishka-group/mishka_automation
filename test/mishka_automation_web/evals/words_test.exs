@@ -56,6 +56,7 @@ defmodule MishkaAutomationWeb.Evals.WordsTest do
           {%{}, %{unready: %{why: "no model"}}, {"Not checked", "no model", :mute}},
           {%{}, %{unready: %{gone?: true, why: "x"}}, {"n/a", "not installed", :mute}},
           {nil, %{cases_count: 0}, {"n/a", "no example yet", :mute}},
+          {nil, %{cases_count: 0, unready: %{why: "no model"}}, {"n/a", "no example yet", :mute}},
           {nil, %{}, {"not run", "run it once", :mute}},
           {%{no_result: 40, passing: 0}, %{}, {"No result", "run it again", :mute}}
         ] do
