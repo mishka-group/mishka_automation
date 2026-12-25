@@ -437,21 +437,24 @@ defmodule MishkaAutomation.Engine.StepChecks do
   @doc """
   What the checks that did not pass found, one line each, for a person or for the model that is
   asked again: the check's name, its sentence, and the places it names. One that is only written
-  down says that it is only a warning. What is known is left out.
+  down says that it is only a warning, one with no answer that it is unknown. What is known is left out.
   """
   @spec found([{map(), Verdict.t()}]) :: [String.t()]
   def found(read) do
     for {check, %{status: status} = verdict} <- read,
         status in [:fail, :no_result],
         check["known"] != true do
-      [named(check), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
+      [named(check, status), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
     end
   end
 
-  defp named(%{"when_fails" => "note"} = check),
+  defp named(%{"when_fails" => "note"} = check, _status),
     do: plain("default", gettext_noop("{$check} (only a warning)"), check: label(check))
 
-  defp named(check), do: label(check)
+  defp named(check, :no_result),
+    do: plain("default", gettext_noop("{$check} (unknown)"), check: label(check))
+
+  defp named(check, :fail), do: label(check)
 
   # A check that names each place it found something says them, at most ten.
   defp places(%{evidence: %{"problems" => [_one | _more] = problems}}) do
@@ -571,7 +574,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     ]
 
   @doc """
-  How many checks keep the step, in one sentence: those that failed, and those nobody knows about.
+  How many checks keep the step: those that failed, and those nobody knows about, a sentence each.
   """
   @spec keeps([{map(), Verdict.t()}]) :: String.t()
   def keeps(read) do
@@ -587,16 +590,32 @@ defmodule MishkaAutomation.Engine.StepChecks do
           count: unknown
         )
 
-      {failed, _unknown} ->
-        plain(
-          "default",
-          gettext_noop(
-            ".input {$count :number}\n.match $count\none {{1 check keeps this step from going on.}}\n* {{{$count} checks keep this step from going on.}}"
-          ),
-          count: failed
-        )
+      {failed, 0} ->
+        failed(failed)
+
+      {failed, unknown} ->
+        more =
+          plain(
+            "default",
+            gettext_noop(
+              ".input {$count :number}\n.match $count\none {{1 more is unknown: it had no answer.}}\n* {{{$count} more are unknown: they had no answer.}}"
+            ),
+            count: unknown
+          )
+
+        failed(failed) <> " " <> more
     end
   end
+
+  defp failed(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 check keeps this step from going on.}}\n* {{{$count} checks keep this step from going on.}}"
+        ),
+        count: count
+      )
 
   # One line for each check that did not pass, one for all that did and one for all that is known.
   defp lines(read, off, step, round) do

@@ -1287,7 +1287,7 @@ answered two of the same five right for $0.073 a message. Neither showed a wrong
 wishes with their results are in the handoff `docs/handoffs/2026-12-23-workflow-assistant.md`.
 
 Tests: `ai/assistant_test.exs` (each limit and each way it ends), `scenarios/assistant_workflow_test.exs`
-(asked, published by a person, run) and `ai/assistant_recorded_test.exs`: 26 wishes answered by a real
+(asked, published by a person, run) and `ai/assistant_recorded_test.exs`: 28 wishes answered by a real
 cheap model (`Test.AssistantWishes`), replayed, each draft published and run. What an answer lacks is
 noted beside its wish.
 

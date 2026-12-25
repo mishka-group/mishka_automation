@@ -111,6 +111,8 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
     render_async(view)
 
     assert has_element?(view, "[data-testid=run-checks]", words("2 of 2 checks passed"))
+    assert has_element?(view, "[data-testid=run-checks] h3", ~r/ · round .?2/u)
+    assert has_element?(view, "[data-testid=run-step-round]", ~r/round .?2/u)
     assert has_element?(view, "[data-check='text.links'][data-state=pass]")
     before = "[data-testid=run-checks-before] [data-check='text.links'][data-state=fail]"
     assert has_element?(view, before, words("#{@base}/gone returns 404"))
