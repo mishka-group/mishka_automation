@@ -28,7 +28,11 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
     "/automation/evals/:id" => ["0 cases"],
     "/automation/hub/clients/:id" => ["0 of its tools ask", "0 tools of its group"],
     "/automation/hub/mcps/:key" => ["read, 0 change", "0 across its keys", "Showing 0 Tool"],
-    "/automation/hub/servers/:id" => ["People signed in 0"],
+    "/automation/hub/servers/:id" => [
+      "0 read, 1 act, 0 never",
+      "Signed in 0 people",
+      "People signed in 0"
+    ],
     "/automation/people" => ["0 means they cannot start a run that costs"],
     "/automation/runs/:id" => ["Tokens so far 0"],
     "/automation/settings" => ["Calls today 0"],
@@ -96,6 +100,10 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
   defp address("/automation/evals/:id", _ctx), do: Routes.eval_suite_path("knowledge")
   defp address("/automation/hub/clients/:id", ctx), do: Routes.hub_client_path(ctx.key.id)
   defp address("/automation/hub/servers/:id", ctx), do: Routes.hub_server_path(ctx.server.id)
+
+  defp address("/automation/hub/site-servers/:key", _ctx),
+    do: Routes.hub_site_server_path("Mishka Automation")
+
   defp address("/automation/hub/mcps/:key", _ctx), do: Routes.hub_mcp_path("read")
 
   defp address("/automation/settings/connections/:slug", ctx),
