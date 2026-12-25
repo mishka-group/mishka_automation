@@ -426,7 +426,7 @@ its step run and told in its log, and followed by nothing.
 _Avoid_: ignored result, orphan step, zombie
 
 **Run mode**:
-How a workflow's live version runs, chosen in its Settings and frozen in the version
+How a workflow's live version runs, chosen in its Settings only and frozen in the version
 (`limits.run_mode`): `durable` (every step a row, waits and retries survive a restart) or `memory`
 (ADR 0017).
 _Avoid_: execution mode, engine, speed

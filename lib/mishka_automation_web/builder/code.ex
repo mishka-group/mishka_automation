@@ -112,9 +112,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
   """
   @spec left_out(map(), map()) :: [String.t()]
   def left_out(data, drawn) do
-    level = unlike(data["limits"], drawn["limits"], ["level"])
+    own = unlike(data["limits"], drawn["limits"], ["level", "run_mode", "max_run_seconds"])
 
-    Enum.map(level, &left_text(&1, drawn["limits"], :workflow, nil)) ++
+    Enum.map(own, &left_text(&1, drawn["limits"], :workflow, nil)) ++
       of_items(data, drawn, "steps", "id", :step) ++
       of_items(data, drawn, "groups", "key", :group)
   end
@@ -141,6 +141,18 @@ defmodule MishkaAutomationWeb.Builder.Code do
     gettext(
       ~s("limits.level" stays {$level}: a level is raised and lowered on the workflow's Trust tab, never in the code.),
       level: now["level"]
+    )
+  end
+
+  defp left_text("run_mode", _now, :workflow, _name) do
+    gettext(
+      ~s("limits.run_mode" is not taken over: how a workflow runs is set on its Settings tab.)
+    )
+  end
+
+  defp left_text("max_run_seconds", _now, :workflow, _name) do
+    gettext(
+      ~s("limits.max_run_seconds" is not taken over: a person sets how long a run may take, beside the trigger or on the Settings tab.)
     )
   end
 

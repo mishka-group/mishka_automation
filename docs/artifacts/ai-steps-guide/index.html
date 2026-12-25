@@ -480,7 +480,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Asks first</strong></td><td>You get a card each time. Good for tools that change something.</td></tr>
   <tr><td><strong>Never</strong></td><td>The tool is taken off. The model does not see it.</td></tr>
 </table>
-<p>The level of the workflow is stronger than your choice. At level 1, every tool asks first. At level 2, a tool that sends something out or cannot be undone always asks.</p>
+<p>The level of the workflow is stronger than your choice. At level 1, every tool asks first. At level 2, a tool that sends something out or cannot be taken back always asks.</p>
 <p>A rule under <strong>Never allowed</strong> is stronger than everything. You find these rules under <strong>Autonomy levels</strong>. Such a tool never runs. The Agent is told no and why, no card is made, and nobody can approve it. Some actions have more than one name. A rule on one name stops them all. The Audit tells you when your Agent names one. These rules are for workflows. An assistant that you connect from outside, on the <strong>MCP hub</strong> page, has its own rules there.</p>
 <p>The Agent works with <strong>your</strong> rights when you start the run. It can do nothing that you cannot do. A tool that you may not use is left out, and the Agent works without it. When a run starts by itself, it works with the rights of the owner of the workflow.</p>
 <div class="note"><b>Mails and pages from outside.</b> A stranger can write an order into a mail, and a model may follow it. If your Agent reads texts from outside, let every tool that changes something ask first.</div>
@@ -549,7 +549,7 @@ SPDX-License-Identifier: Apache-2.0
 <p>Every workflow has a level. A new one can have level 1 or 2.</p>
 <ul>
   <li><strong>Level 1</strong> asks before every step that gets something, asks a model, runs a script or changes something. A step that only chooses a way, waits, writes a line in the log or sorts what the run already has does not ask. It is slow, but you see everything. The template starts here.</li>
-  <li><strong>Level 2</strong> asks only before something leaves your site or cannot be undone.</li>
+  <li><strong>Level 2</strong> asks only before something leaves your site or cannot be taken back.</li>
 </ul>
 <figure>
   <img src="images/07-card-level.webp" loading="lazy" alt="A card that asks whether one step may run.">

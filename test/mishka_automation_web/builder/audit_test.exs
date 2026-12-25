@@ -2196,20 +2196,25 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   end
 
   describe "a workflow that runs in memory" do
-    defp memory_rows(ctx, draft) do
-      draft
+    # The mode is the workflow's own, whatever a draft says.
+    defp mode_rows(ctx, mode) do
+      Ash.Seed.update!(ctx.workflow, %{run_mode: mode})
+      other = if mode == :memory, do: "durable", else: "memory"
+
+      @draft
+      |> Map.put("limits", %{"run_mode" => other, "level" => 2})
       |> document()
-      |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+      |> Audit.findings(%{id: ctx.workflow.id, actor: ctx.admin, site_id: ctx.site.id})
       |> Enum.filter(&(&1.group == "Run mode"))
-      |> Enum.map(&{&1.rule, &1[:node]})
+      |> Enum.map(&words_of/1)
     end
 
-    defp in_memory(draft),
-      do: Map.put(draft, "limits", %{"run_mode" => "memory", "level" => 2})
+    defp memory_rows(ctx, mode \\ :memory),
+      do: ctx |> mode_rows(mode) |> Enum.map(&{&1.rule, &1[:node]})
 
     test "each part that may not run in memory is an error under Run mode, and the site's switch",
          ctx do
-      assert memory_rows(ctx, in_memory(@draft)) == [
+      assert memory_rows(ctx) == [
                {"memory_off", nil},
                {"memory_waits", "approve"}
              ]
@@ -2217,14 +2222,10 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       {:ok, _on} =
         MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])
 
-      assert memory_rows(ctx, in_memory(@draft)) == [{"memory_waits", "approve"}]
+      assert memory_rows(ctx) == [{"memory_waits", "approve"}]
 
       [%{detail: detail, suggestion: suggestion}] =
-        @draft
-        |> in_memory()
-        |> document()
-        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
-        |> ruled("memory_waits")
+        ctx |> mode_rows(:memory) |> ruled("memory_waits")
 
       assert detail =~ "waits for a person"
       assert suggestion =~ "Settings tab"
@@ -2236,19 +2237,14 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       :ok = plug_in("automation:step:before_run", MishkaAutomation.Test.AuditStepPlugin)
 
-      [warning] =
-        @draft
-        |> in_memory()
-        |> document()
-        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
-        |> ruled("memory_pipeline")
+      [warning] = ctx |> mode_rows(:memory) |> ruled("memory_pipeline")
 
       assert warning.level == :warning
       assert warning.detail =~ "A memory run calls none of them"
     end
 
     test "a durable workflow has no Run mode finding", ctx do
-      assert memory_rows(ctx, @draft) == []
+      assert memory_rows(ctx, :durable) == []
     end
   end
 
@@ -2264,7 +2260,6 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
           ],
           [%{"from" => "nap", "to" => "yes"}]
         )
-        |> put_in(["limits", "run_mode"], "durable")
         |> document()
 
       rows =

@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       Automation setting, and the workflow's own may only make it shorter: the site's caps it
       (`MishkaAutomation.Settings.Defaults.run_limit/2`, read when a run starts). The builder sets the same
       value beside the trigger: it rides in the draft it saves as `limits.max_run_seconds`, and
-      `:save_draft` moves it here (`MishkaAutomation.Resources.Changes.SaveDraft`);
+      `:save_draft` moves it here when it was changed there
+      (`MishkaAutomation.Resources.Changes.SaveDraft`); a builder that is open follows a change made
+      here at once;
     * `remind_after_minutes`: when the people who answer its cards are reminded, empty for the
       site's, `0` for never;
     * `card_wait_hours` and `card_then`: how long one of its cards waits (empty for the site's
@@ -37,8 +39,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       holds from the next publish, which writes it into the version (`limits.run_mode`), so a
       version keeps the mode it was published with; `live_mode` is the live version's. Memory
       is refused on a site a master has not turned it on for
-      (`MishkaAutomation.Resources.Validations.MemoryOn`). The builder's draft carries it as
-      `limits.run_mode`, which `:save_draft` moves here as it does `max_run_seconds`;
+      (`MishkaAutomation.Resources.Validations.MemoryOn`). It has this one home: a draft that
+      carries a `limits.run_mode` never changes it, and the builder's Audit reads it here;
     * `memory_at_once`: the most of its memory runs in flight at once on a node, empty for the
       site's; read live from the trigger cache (`MishkaAutomation.Memory.Triggers`), so it holds
       from the next start, without a publish.

@@ -682,7 +682,9 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       class="m-0 border-b border-[#f0efea] px-5 py-2.5 text-[11.5px] font-medium text-[#6f6d68] max-[980px]:px-0"
       data-testid="evals-not-built"
     >
-      {gettext("Bots and Coding agents get their suite the day they are here.")}
+      {gettext(
+        "Bots get their suite the day they are here. Coding agents get theirs once this site can start one by itself."
+      )}
     </p>
     """
   end

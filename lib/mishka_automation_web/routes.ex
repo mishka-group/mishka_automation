@@ -144,8 +144,8 @@ defmodule MishkaAutomationWeb.Routes do
   # site from the host, no CSRF, no sign-in): the call proves itself
   # (`MishkaAutomationWeb.Triggers.WebhookController`). The MCP hub's address and the OAuth
   # sign-in's (#174, #175) prove themselves too (`MishkaAutomationWeb.Hub.HubController`), and so
-  # does the runner of a paired machine (#71), whose calls write no log line: one holds a code,
-  # and one the address an agent hands its commits in at.
+  # does the runner of a paired machine (#71). Phoenix writes no line with the parameters of a call
+  # that holds a token, a code or a tool's arguments (`log: false`): the hub keeps its own log.
   def routes(:api) do
     [
       {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.Routes do
        MishkaAutomationWeb.Triggers.WebhookController, :ask, private: %{accepts: :any}},
       {:post, "/webhooks/automation_:platform/:token",
        MishkaAutomationWeb.Channels.DoorController, :receive, private: %{accepts: :any}},
-      {:post, "/mcp/:group", @hub, :post, private: %{accepts: :any}},
+      {:post, "/mcp/:group", @hub, :post, private: %{accepts: :any}, log: false},
       {:get, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
       {:delete, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
       {:get, "/.well-known/oauth-protected-resource/mcp", @hub, :resource_metadata,
@@ -163,8 +163,8 @@ defmodule MishkaAutomationWeb.Routes do
        private: %{accepts: :any}},
       {:get, "/.well-known/oauth-authorization-server", @oauth, :metadata,
        private: %{accepts: :any}},
-      {:post, "/oauth/token", @oauth, :token, private: %{accepts: :any}},
-      {:post, "/oauth/revoke", @oauth, :revoke, private: %{accepts: :any}},
+      {:post, "/oauth/token", @oauth, :token, private: %{accepts: :any}, log: false},
+      {:post, "/oauth/revoke", @oauth, :revoke, private: %{accepts: :any}, log: false},
       {:post, "/oauth/register", @oauth, :register, private: %{accepts: :any}},
       {:post, "/automation/runner/pair", @runner, :pair, private: %{accepts: :any}, log: false},
       {:post, "/automation/runner/poll", @runner, :poll, private: %{accepts: :any}, log: false},

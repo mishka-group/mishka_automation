@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   def remove(pack),
     do: [
       title: gettext("Remove the pack \"{$pack}\"?", pack: pack.name),
-      body: gettext("Its checks go with it. This cannot be undone."),
+      body: gettext("Its checks go with it. This cannot be taken back."),
       tone: :danger,
       confirm_label: gettext("Remove it")
     ]
@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   def take_out(pack),
     do: [
       title: gettext("Take this check out of \"{$pack}\"?", pack: pack.name),
-      body: gettext("No step that uses the pack asks it any more. This cannot be undone."),
+      body: gettext("No step that uses the pack asks it any more. This cannot be taken back."),
       tone: :danger,
       confirm_label: gettext("Take it out")
     ]

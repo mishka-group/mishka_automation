@@ -1224,11 +1224,14 @@ defmodule MishkaAutomation.Workflow.Draft do
   steps it filled are named in the definition's `metadata`, so `of/1` gives the draft back
   without them. A step that sets its own keeps it; without the option, a step takes
   `MishkaAutomation.Workflow.Step.Retry`'s default.
+
+  `run_mode:` is the workflow's own `run_mode` ("How it runs", ADR 0017). The workflow holds it and
+  its draft never does, so whatever builds the draft as the next version would keep it gives it here.
   """
   @spec definition(map() | t(), String.t() | nil, keyword()) ::
           {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil, opts \\ []) do
-    draft = draft |> RunsOn.put() |> tried(opts[:step_retries])
+    draft = draft |> RunsOn.put() |> tried(opts[:step_retries]) |> moded(opts[:run_mode])
 
     case {compile(draft, site_id), starts_errors(draft, site_id) ++ tool_errors(draft, site_id)} do
       {{:ok, attrs}, over} ->
@@ -1279,6 +1282,16 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp tried(draft, _retries), do: draft
+
+  defp moded(%{} = draft, mode) when not is_nil(mode) and not is_struct(draft) do
+    draft
+    |> Shapes.to_data()
+    |> Map.update("limits", %{"run_mode" => to_string(mode)}, fn limits ->
+      Map.put(limits || %{}, "run_mode", to_string(mode))
+    end)
+  end
+
+  defp moded(draft, _mode), do: draft
 
   defp tried_step(%{"retry" => %{"max_attempts" => attempts}} = step, filled, _tries)
        when not is_nil(attempts),
@@ -1485,7 +1498,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   @doc """
   What may surprise a person in a draft that builds, without stopping it from being published:
   a group that starts over when it fails (an in-order group with `retry.times` above 0) and holds
-  a step whose effect cannot be undone (`effect: :permanent`) runs that step again. One map per
+  a step whose effect cannot be taken back (`effect: :permanent`) runs that step again. One map per
   warning, with `:group`, `:step` and `:message`.
   """
   @spec warnings(map() | t()) :: [map()]
@@ -1502,7 +1515,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           plain(
             "default",
             gettext_noop(
-              "Group {$group} starts over when it fails, and runs {$step} again, which cannot be undone."
+              "Group {$group} starts over when it fails, and runs {$step} again, which cannot be taken back."
             ),
             group: group.name,
             step: step.name

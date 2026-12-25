@@ -46,6 +46,10 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A page opened on a draft already ahead of the live version misses the undo back to it:** such a page, while it only watches, has not heard which draft is live, so the pill keeps "v2 draft" after the other page undoes to exactly the live version, until a publish or a reload. Every page open at the publish follows it. Closing it takes a read of the live version for each such page. `builder/document.ex` `drafted/3` (#266)
 - [ ] **A top-bar registry:** the top bar of the builder gets its entries from a registry that an extension can add to. A feature for later, not a fix. Noted as m16 in #92 (#92)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
+- [ ] **A master's own new page or post is not asked about** by a workflow that answers "before create": the master's action of the core's page
+  and of the Blog's post fires no before event. The trigger's form says so, read from the action (`Events.master_unasked?/1`), so the
+  sentence goes with the packages' next releases; then delete it, this line and the test. Issues:
+  [core#249](https://github.com/mishka-group/mishka_cms_core/pull/249), [blog#106](https://github.com/mishka-group/mishka_blog/issues/106).
 
 ## Runs list and one run
 
@@ -98,6 +102,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
+- [ ] **Coding agents have no suite on Evals:** it comes with the mode in which a site starts a coding agent by itself (push mode), and the page says so. Issue: [#335](https://github.com/mishka-group/mishka_automation/issues/335). `lib/mishka_automation_web/evals/parts.ex`
 - [ ] **A machine whose model has no known price gets no work from the site,** such as a local model, since its limit in dollars could not be kept. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
 - [ ] **"New task" without a workflow takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. A task of the workflow "Issue to pull request" has both. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`

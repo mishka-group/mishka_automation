@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
   The action locks the card first (`get_and_lock_for_update`), so an answer that was given before
   wins and a line is never lost to another one written at the same moment. A person who read the
   card before a line came is asked to read it again (`MishkaAutomationWeb.Decisions.Press`). Whose
-  card it is, `MishkaAutomation.Hub.AskedCard` asks before.
+  card it is, `MishkaAutomation.Hub.AskedCard` asks before. The agent's words stand on one line, with
+  no letter nobody sees (`MishkaAutomation.Tools.Handed.clean/1`).
   """
 
   use Ash.Resource.Change
@@ -38,6 +39,7 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Tools.Handed
 
   @most 5
 
@@ -76,7 +78,7 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
 
       _room ->
         line = %{
-          "text" => Changeset.get_argument(changeset, :line),
+          "text" => changeset |> Changeset.get_argument(:line) |> Handed.clean(),
           "by" => Changeset.get_argument(changeset, :agent),
           "at" => DateTime.to_iso8601(DateTime.utc_now())
         }
@@ -87,7 +89,7 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
 
   defp said(:back, changeset, decision) do
     back = %{
-      "why" => Changeset.get_argument(changeset, :why),
+      "why" => changeset |> Changeset.get_argument(:why) |> Handed.clean(),
       "by" => Changeset.get_argument(changeset, :agent)
     }
 

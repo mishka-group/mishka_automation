@@ -678,7 +678,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   defp level_words(3),
     do:
       gettext(
-        "At level 3 an outside action, or one that cannot be undone, asks first unless the step is sure of it."
+        "At level 3 an outside action, or one that cannot be taken back, asks first unless the step is sure of it."
       )
 
   defp level_words(1), do: gettext("At level 1 every tool asks first, whatever is set here.")
@@ -686,7 +686,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   defp level_words(level),
     do:
       gettext(
-        "At level {$level} an outside action, or one that cannot be undone, always asks first, whatever is set here.",
+        "At level {$level} an outside action, or one that cannot be taken back, always asks first, whatever is set here.",
         level: level || 2
       )
 end

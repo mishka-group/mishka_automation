@@ -1186,9 +1186,8 @@ defmodule MishkaAutomation.Hub.Call do
   @spec look_again(Caller.t(), HubCall.t()) ::
           :as_shown | {:changed, String.t(), map(), map()} | {:refused, String.t()}
   def look_again(%Caller{} = caller, %HubCall{pending: %{"seen" => %{} = seen} = pending} = call) do
-    args = opened(pending)
-
-    with {:ok, %Tool{server_id: nil} = tool, verdict} <-
+    with {:ok, args} <- opened(pending),
+         {:ok, %Tool{server_id: nil} = tool, verdict} <-
            Catalog.verdict_of(caller, call.group, call.tool),
          {:ok, site_id, _verdict} <- sited(caller, tool, args, verdict),
          {:ok, {:ask, {_action, _subject, record} = built}} <-
@@ -1206,9 +1205,8 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   def look_again(%Caller{} = caller, %HubCall{pending: %{} = pending} = call) do
-    args = opened(pending)
-
-    with {:ok, %Tool{server_id: nil} = tool, verdict} <-
+    with {:ok, args} <- opened(pending),
+         {:ok, %Tool{server_id: nil} = tool, verdict} <-
            Catalog.verdict_of(caller, call.group, call.tool),
          {:ok, site_id, _verdict} <- sited(caller, tool, args, verdict),
          {:refused, {:check, sentence}} <- own_prechecks(caller, tool, args, site_id) do
@@ -2304,8 +2302,8 @@ defmodule MishkaAutomation.Hub.Call do
 
     with {:ok, claimed} <- claim(call),
          :ok <- in_time(call, card),
+         {:ok, args} <- opened(claimed.pending),
          {:ok, tool, verdict} <- found(caller, call.tool),
-         args = opened(claimed.pending),
          seen = claimed.pending["seen"],
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
@@ -2596,7 +2594,9 @@ defmodule MishkaAutomation.Hub.Call do
   defp flat(args), do: Map.to_list(args)
 
   # The clear arguments of an asked call wait sealed (`MishkaCmsCore.Settings.seal/2`), so a copy
-  # of the database holds none of them; they are opened once, when the approved call runs.
+  # of the database holds none of them; they are opened once, when the approved call runs. Some
+  # that open no more, the server's secret being another by now, run nothing: a yes is for what
+  # its card showed.
   defp sealed(%{args: args, seen: seen, mark: mark, asked_on: asked_on}) do
     sealed = args |> JSON.encode!() |> Settings.seal(@pending_salt)
     %{"sealed" => sealed, "seen" => seen, "mark" => mark, "asked_on" => asked_on}
@@ -2607,13 +2607,26 @@ defmodule MishkaAutomation.Hub.Call do
   defp opened(%{"sealed" => sealed}) do
     with text when is_binary(text) <- Settings.open(sealed, @pending_salt),
          {:ok, %{} = args} <- JSON.decode(text) do
-      args
+      {:ok, args}
     else
-      _unreadable -> %{}
+      _unreadable -> unreadable()
     end
   end
 
-  defp opened(_none), do: %{}
+  defp opened(_none), do: unreadable()
+
+  defp unreadable do
+    said =
+      plain(
+        "default",
+        gettext_noop(
+          "What this call was asked with can no longer be read, so nothing ran. Ask again."
+        ),
+        []
+      )
+
+    {:refused, {:changed, said}}
+  end
 
   defp ms(nil), do: nil
 

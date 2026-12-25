@@ -109,8 +109,15 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
   @doc "What the Setup calls the settings of a start that have a limit, so a refusal names them so."
   @spec labels() :: %{atom() => String.t()}
-  def labels,
-    do: Map.new([:gather_most, :gather_seconds], &{&1, Keyword.fetch!(gather_words(&1), :label)})
+  def labels do
+    [:gather_most, :gather_seconds]
+    |> Map.new(&{&1, Keyword.fetch!(gather_words(&1), :label)})
+    |> Map.put(:timeout_ms, wait_label())
+  end
+
+  @doc "What the forms call how long an action waits for a workflow's answer."
+  @spec wait_label() :: String.t()
+  def wait_label, do: dgettext("mishka_gervaz", "Wait at most (ms)")
 
   @doc """
   The words of the Setup's fields of a start that gathers (`MishkaAutomation.Triggers.Gather`),
@@ -408,8 +415,9 @@ defmodule MishkaAutomation.Workflow.Trigger do
         doc: "`answer` for an event that waits for one, written from the event itself."
 
       field :timeout_ms, integer(),
-        derives: "validate(optional=[integer, min_len=50, max_len=5000])",
-        doc: "How long the action waits for the answer, in milliseconds; 800 when empty."
+        derives: "validate(optional=[integer, min_len=50])",
+        doc:
+          "How long the action waits for the answer, in milliseconds; 800 when empty, and at most the site's longest wait."
 
       field :fallback, String.t(),
         derives: "sanitize(trim, downcase) validate(optional=[enum=String[pass::refuse]])",
@@ -506,14 +514,16 @@ defmodule MishkaAutomation.Workflow.Trigger do
     of the rail, so each event reads on one line, and `only_when`'s
     placeholder a condition on the first field the kept event hands. An event the trigger keeps
     that is no longer offered (its extension was removed) stays among the choices under its key,
-    so it is not dropped unseen.
+    so it is not dropped unseen. Which fields there are follows what the form holds (`defaults`'
+    `typed`) over what is kept, so they come as the event or the way without an answer is picked.
     """
     @spec setup_keys(map()) :: [keyword()]
     def setup_keys(defaults) do
-      kept = defaults |> Map.get(:settings) |> kept_event()
+      settings = now(defaults)
+      kept = kept_event(settings)
       answer = Events.answer(kept)
 
-      for key <- GuardedKeys.keys(__MODULE__), asked?(key[:name], answer, defaults[:settings]) do
+      for key <- GuardedKeys.keys(__MODULE__), asked?(key[:name], answer, settings) do
         case key[:name] do
           :event ->
             Keyword.merge(key,
@@ -552,8 +562,15 @@ defmodule MishkaAutomation.Workflow.Trigger do
     defp asked?(name, _answer, _settings),
       do: name in [:event, :only_when, :timeout_ms, :fallback]
 
-    defp refuses?(settings),
-      do: match?(%{"fallback" => "refuse"}, MishkaAutomation.Shapes.to_data(settings))
+    defp refuses?(settings), do: match?(%{"fallback" => "refuse"}, settings)
+
+    defp now(defaults) do
+      [settings, typed] = for key <- [:settings, :typed], do: data(defaults[key])
+      Map.merge(settings, typed)
+    end
+
+    defp data(%{} = settings), do: MishkaAutomation.Shapes.to_data(settings)
+    defp data(_none), do: %{}
 
     @doc """
     The words of the Setup's fields of a start that answers (`MishkaAutomation.Triggers.Answer`), for
@@ -562,8 +579,9 @@ defmodule MishkaAutomation.Workflow.Trigger do
     @spec answer_words(atom(), term(), String.t() | nil) :: keyword()
     def answer_words(:timeout_ms, _answer, site_id),
       do: [
-        label: gettext("Wait at most (ms)"),
+        label: Trigger.wait_label(),
         placeholder: to_string(Defaults.answer_ms(nil, site_id)),
+        min: 50,
         max: Defaults.answer_max_ms(site_id)
       ]
 
@@ -577,12 +595,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
     def answer_words(:refusal, _answer, _site_id),
       do: [label: gettext("What the person reads"), span: 2]
 
-    defp kept_event(settings) do
-      case MishkaAutomation.Shapes.to_data(settings) do
-        %{"event" => event} when is_binary(event) and event != "" -> event
-        _none -> nil
-      end
-    end
+    defp kept_event(%{"event" => event}) when is_binary(event) and event != "", do: event
+    defp kept_event(_none), do: nil
 
     defp example(nil), do: ~s(language is "en")
 

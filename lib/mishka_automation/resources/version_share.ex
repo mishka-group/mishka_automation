@@ -10,7 +10,7 @@ defmodule MishkaAutomation.VersionShare do
 
     * `:start` makes the draft a version that is not live (`MishkaAutomation.Version`, `candidate`) and lets it
       take `share` of the runs that start from then on. One at a time for a workflow. Whoever may publish the
-      workflow starts it, and says yes to its steps that cannot be undone (`acts`) and to a step that never ran
+      workflow starts it, and says yes to its steps that cannot be taken back (`acts`) and to a step that never ran
       in shadow (`unshadowed`).
     * `:take_back` ends it, with a reason; the runs that are going end on their version. The engine takes one
       back by itself (`:look` each minute).
@@ -111,7 +111,7 @@ defmodule MishkaAutomation.VersionShare do
     end
 
     create :start do
-      description "Lets the workflow's draft take `share` (5, 10, 25 or 50) of a hundred new runs, as a version that is not live, for whoever may publish it. `acts: true` says yes to its steps that cannot be undone, `unshadowed: true` to a changed step that did not run in shadow."
+      description "Lets the workflow's draft take `share` (5, 10, 25 or 50) of a hundred new runs, as a version that is not live, for whoever may publish it. `acts: true` says yes to its steps that cannot be taken back, `unshadowed: true` to a changed step that did not run in shadow."
       accept [:workflow_id, :share]
       argument :acts, :boolean, default: false
       argument :unshadowed, :boolean, default: false
@@ -301,7 +301,7 @@ defmodule MishkaAutomation.VersionShare do
       allow_nil? false
       public? true
       default []
-      description "The steps that cannot be undone, by name, a person said yes to."
+      description "The steps that cannot be taken back, by name, a person said yes to."
     end
 
     attribute :mark, :string do

@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
           {gettext("MCP hub")} · {@site.name}
         </div>
         <h1 class="mt-2 text-2xl font-medium text-[#17161a]">
-          {gettext("Allow {$name} to act as you?", name: @client.client_name)}
+          {gettext("Allow {$name} to act as you?", name: @agent)}
         </h1>
         <p class="mt-2 text-sm text-[#6f6d68]">
           {gettext("It goes back to {$host} when you answer.", host: @back_to)}
