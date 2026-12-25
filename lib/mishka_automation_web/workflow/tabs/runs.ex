@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   @results %{
     "all" => nil,
     "run" => "running",
+    "wait" => "waiting",
     "ok" => "finished",
     "asked" => "asked",
     "warned" => "warned",
@@ -160,6 +161,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
     [
       {"all", gettext("All")},
       {"run", gettext("Running")},
+      {"wait", gettext("Waits for a person")},
       {"ok", gettext("Finished well")},
       {"asked", gettext("Asked a person")},
       {"warned", gettext("With a warning")},
