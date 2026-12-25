@@ -719,7 +719,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   # Whether a tool the site does not offer is a person's there (`Catalog.person?/2`), from the
   # rules in memory; on All sites, a person's on some active site.
   defp person_kept(nil) do
-    sets = Enum.map(SiteState.get_active_sites(), &Rules.of(&1.id))
+    sets =
+      SiteState.get_active_sites() |> Enum.map(&Rules.of(&1.id)) |> Enum.uniq_by(&Rules.alike/1)
+
     fn tool -> tool.risk == :person or Enum.any?(sets, &Catalog.person?(&1, tool)) end
   end
 

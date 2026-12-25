@@ -1206,6 +1206,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   test "a new draft is made from the form and comes first", ctx do
     workflow(ctx, "Old one")
     view = ctx.conn |> open() |> pick_site(ctx.site) |> pick_project(ctx.project)
+    assert has_element?(view, "[id^=new-workflow-form] form", "At most 60 characters.")
 
     view
     |> form("[id^=new-workflow-form] form")

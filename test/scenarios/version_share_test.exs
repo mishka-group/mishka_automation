@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Scenarios.VersionShareTest do
 
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.{Run, Scope, Topics, Version, VersionShare, Wait, Workflow}
+  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaCmsBuilder.Graph
 
   @short %{
     "check" => "rule.length",
@@ -359,6 +361,20 @@ defmodule MishkaAutomation.Scenarios.VersionShareTest do
 
     assert %{live_version: %{number: 4}} = Ash.load!(workflow(ctx), [:live_version], opts(ctx))
     none_shared!(ctx)
+  end
+
+  # A publish leaves the main start's group empty in the draft, and the builder names it when it saves.
+  test "a draft the builder saved takes a share, and one that starts another way does not", ctx do
+    {:ok, graph} = workflow(ctx).draft |> Document.to_graph() |> Graph.builder()
+    message = ["steps", Access.at(0), "settings", "message"]
+    saved = graph |> Document.to_draft() |> put_in(message, "A {{input.about}}")
+    assert [%{"type" => "manual", "group" => "title_group"}] = saved["triggers"]
+
+    saved!(ctx, [ask(ctx), title("A {{input.about}}")])
+    assert refused(start(ctx)) =~ "changes how a run starts"
+
+    MishkaAutomation.save_draft!(workflow(ctx), saved, opts(ctx))
+    assert {:ok, %{state: :running}} = start(ctx)
   end
 
   describe "what cannot take a share says why" do
