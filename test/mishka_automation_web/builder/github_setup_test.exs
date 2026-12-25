@@ -181,14 +181,23 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
       view |> element("[data-testid=step-checks]") |> render() |> unmarked()
     end
 
-    for conn <- ctx.conns, do: refute(packs.(conn, code, "agent.session") =~ "TypeScript")
+    for conn <- ctx.conns do
+      offered = packs.(conn, code, "agent.session")
+      refute offered =~ "TypeScript"
+      assert offered =~ "once this site has a server runner"
+    end
+
     runner!(ctx)
 
     for conn <- ctx.conns do
       offered = packs.(conn, code, "agent.session")
       assert offered =~ "Elixir" and offered =~ "JS and TypeScript"
-      refute packs.(conn, Map.take(code, ["task"]), "agent.session") =~ "TypeScript"
-      refute packs.(conn, %{"prompt" => "Hello"}, "ai.generate") =~ "TypeScript"
+      refute offered =~ "The packs that check code"
+      offered = packs.(conn, Map.take(code, ["task"]), "agent.session")
+      refute offered =~ "TypeScript"
+      assert offered =~ "once this step has a repository"
+      offered = packs.(conn, %{"prompt" => "Hello"}, "ai.generate")
+      refute offered =~ "TypeScript" or offered =~ "The packs that check code"
     end
   end
 

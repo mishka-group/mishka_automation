@@ -924,6 +924,15 @@ defmodule MishkaAutomation.StepType do
     end
   end
 
+  @doc "Whether some step of the type `key` has a place where code runs (`c:place?/1`)."
+  @spec places?(String.t()) :: boolean()
+  def places?(key) do
+    case Plugins.fetch(:step_types, key) do
+      {:ok, module} -> function_exported?(module, :place?, 1)
+      :error -> false
+    end
+  end
+
   @doc "Whether the work of a step of the type `key` with `settings` has a place where code runs (`c:place?/1`)."
   @spec place?(String.t(), map() | nil) :: boolean()
   def place?(key, settings) do
