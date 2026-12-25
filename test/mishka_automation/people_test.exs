@@ -10,7 +10,7 @@ defmodule MishkaAutomation.PeopleTest do
   is the one the account carries when it has one, else the one read from the address
   (`MishkaAutomation.People.display/1`), and reading it adds no query.
   """
-  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.Case, async: true
 
   require Ash.Query
 

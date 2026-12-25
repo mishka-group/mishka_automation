@@ -7,6 +7,9 @@
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
   a name inside them is wrapped in invisible direction marks.
+- A run that waits for another workflow's run goes on also when the server went down at the moment that run ended,
+  and a run left waiting that way before goes on within a minute. A run that ended always has its last line in the
+  journal. An answer given in the instant a run starts to wait brings it on at once, not up to five minutes later.
 - A workflow whose web step calls `localhost` or an address inside this network cannot be published, with the
   sentence its runs would give. A try still works, and a master may save the settings of a workflow while looking at
   one site, whoever owns it.
