@@ -690,7 +690,8 @@ defmodule MishkaAutomation.Builder.Typed do
       language ++
       dropped ++
       list_or_count(mode, id, values, defaults) ++
-      nest(id, values, defaults) ++ group_note(id, values) ++ group_level(id, values, defaults)
+      nest(id, values, defaults) ++
+      group_note(id, values) ++ group_level(id, values, defaults) ++ group_budget(id, values)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
@@ -1168,6 +1169,40 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp group_level(_id, _values, _defaults), do: []
+
+  # A group's own budget, in US dollars a run: empty is none, and 0 is one that lets nothing that
+  # costs run, so an amount less than a cent is refused and not kept as 0.
+  defp group_budget(id, %{"budget" => typed}) do
+    case amount(typed) do
+      {:ok, amount} ->
+        [%{"kind" => "set_data", "id" => id, "path" => ["budget"], "value" => amount}]
+
+      :error ->
+        KindHost.flash(
+          :error,
+          gettext("The budget for a group is 0, or from 0.01 to 1,000,000 US dollars.")
+        )
+
+        []
+    end
+  end
+
+  defp group_budget(_id, _values), do: []
+
+  defp amount(blank) when blank in [nil, ""], do: {:ok, nil}
+  defp amount(amount) when is_number(amount) and amount == 0, do: {:ok, 0}
+
+  defp amount(amount) when is_number(amount) and amount >= 0.01 and amount <= 1_000_000,
+    do: {:ok, amount}
+
+  defp amount(text) when is_binary(text) do
+    case text |> String.trim() |> Float.parse() do
+      {amount, ""} -> amount(amount)
+      _not_a_number -> :error
+    end
+  end
+
+  defp amount(_out_of_range), do: :error
 
   # A step's "If it still fails": its fallback's key, or none (its group decides), as the form
   # holds it, the way the Sandbox's mode is written.

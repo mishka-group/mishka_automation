@@ -292,6 +292,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
             error: String.trim_trailing(Errors.readable(@run.error) || gettext("It stopped"), ".")
           )}
         </p>
+        <p
+          :if={@held_by[:group]}
+          class="m-0 mt-1 text-[12.5px] font-medium"
+          data-testid="run-held-by-group"
+        >
+          <b class="text-[#17161a]">{@held_by.title}.</b> {@held_by.goes_on}
+        </p>
         <:below :if={@at && @at.step_run && @at.step_run.error}>
           <pre
             class={[
@@ -304,12 +311,21 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </:below>
         <:actions>
           <Components.action_button
-            :if={@held_by}
+            :if={@held_by && !@held_by[:group]}
             icon="arrow"
             navigate={@held_by.path}
             data-testid="run-open-budget"
           >
             {gettext("Open the budget")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@held_by[:group] && @may.edit && MishkaAutomation.Application.builder?()}
+            icon="arrow"
+            href={@held_by.path}
+            class={MishkaAutomationWeb.Components.wide_only()}
+            data-testid="run-open-group"
+          >
+            {gettext("Open the group's budget")}
           </Components.action_button>
           <Components.action_button
             :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
