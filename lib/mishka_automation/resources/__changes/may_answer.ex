@@ -23,22 +23,22 @@ defmodule MishkaAutomation.Resources.Changes.MayAnswer do
   alias MishkaAutomation.Workflow.Definition
 
   @impl true
-  def change(%{resource: Trigger} = changeset, _opts, _context) do
+  def change(%{resource: Trigger} = changeset, _opts, context) do
     settings = Changeset.get_attribute(changeset, :settings)
 
     case {settings, Changeset.get_attribute(changeset, :on)} do
       {%{"delivery" => "answer"}, on} when on != false ->
-        Changeset.before_action(changeset, &trigger(&1, settings))
+        Changeset.before_action(changeset, &trigger(&1, settings, context.actor))
 
       _background ->
         changeset
     end
   end
 
-  def change(%{resource: Workflow} = changeset, _opts, _context),
-    do: Changeset.before_action(changeset, &workflow/1)
+  def change(%{resource: Workflow} = changeset, _opts, context),
+    do: Changeset.before_action(changeset, &workflow(&1, context.actor))
 
-  defp trigger(changeset, settings) do
+  defp trigger(changeset, settings, actor) do
     workflow_id = Changeset.get_attribute(changeset, :workflow_id)
 
     workflow =
@@ -52,20 +52,20 @@ defmodule MishkaAutomation.Resources.Changes.MayAnswer do
 
     changeset
     |> refused(held(workflow, settings), :event)
-    |> refused(twice(workflow, [settings["event"]], triggers), :event)
+    |> refused(twice(workflow, [settings["event"]], triggers, actor), :event)
   end
 
-  defp workflow(changeset) do
+  defp workflow(changeset, actor) do
     workflow_id = changeset.data.id
     triggers = Answering.triggers(site(changeset), workflow_id)
     own = for %{workflow_id: ^workflow_id} = trigger <- triggers, do: trigger.settings["event"]
-    refused(changeset, Answering.twice(own, triggers, workflow_id), :state)
+    refused(changeset, Answering.twice(own, triggers, workflow_id, actor), :state)
   end
 
-  defp twice(%{state: :active, id: id}, events, triggers),
-    do: Answering.twice(events, triggers, id)
+  defp twice(%{state: :active, id: id}, events, triggers, actor),
+    do: Answering.twice(events, triggers, id, actor)
 
-  defp twice(_not_live, _events, _triggers), do: []
+  defp twice(_not_live, _events, _triggers, _actor), do: []
 
   defp held(%{live_version: %Version{definition: stored}} = workflow, settings) do
     case Definition.builder(stored) do
