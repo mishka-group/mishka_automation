@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
   it for the step, the workflow, the project or the site, and the next run in its reach reads it. Before that
