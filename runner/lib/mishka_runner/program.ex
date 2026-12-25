@@ -5,10 +5,15 @@
 defmodule MishkaRunner.Program do
   @moduledoc """
   Starts a program of a stranger with `priv/launch.sh`: in a process group of its own, which ends with
-  the port, with an input that is a file, and with only the environment it is given by name.
+  the port, with an input that is a file, and with only the environment it is given by name. It starts in the
+  folder of the task and not in the copy of the repository, so nothing in there is taken for a program of
+  this machine; the folder a box works in is the box's own affair.
 
   The port sends the lines it prints (`{port, {:data, {:eol, line}}}`) and then its exit code
   (`{port, {:exit_status, code}}`), after everything it started has let go of its output.
+
+  What it complains about is kept to the last 100 KB. It is ended once the folder of the task holds more than
+  the config `:mishka_runner, :folder` says: `bytes` (10 GB), looked at every `look` seconds (10).
   """
 
   alias MishkaRunner.Home
@@ -16,14 +21,15 @@ defmodule MishkaRunner.Program do
   @environment ~w(PATH HOME USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TMPDIR TERM) ++
                  ~w(DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG XDG_RUNTIME_DIR)
 
+  @folder [bytes: 10_000_000_000, look: 10]
+
   @typedoc """
-  `folder` holds its `input` and what it complains about, `at` is where it starts, `grace` the seconds
+  `folder` holds its `input` and what it complains about, and is where it starts, `grace` the seconds
   between TERM and KILL, `keeps` the names of our own environment it gets besides the usual ones, and
   `env` what it gets on top.
   """
   @type how :: %{
           folder: String.t(),
-          at: String.t(),
           grace: non_neg_integer(),
           input: iodata(),
           keeps: [String.t()],
@@ -34,21 +40,34 @@ defmodule MishkaRunner.Program do
   @spec open(MishkaRunner.Box.command(), how()) :: port()
   def open({program, args}, how) do
     Home.write_text!(Path.join(how.folder, "input"), how.input)
+    folder = Keyword.merge(@folder, Application.get_env(:mishka_runner, :folder, []))
+    room = div(folder[:bytes], 1_000)
 
     Port.open({:spawn_executable, "/bin/sh"}, [
       :binary,
       :exit_status,
       :hide,
       {:line, 65_536},
-      cd: how.at,
+      cd: how.folder,
       env: environment(how),
-      args: [launcher(), "#{how.grace}", how.folder, program | args]
+      args: [
+        launcher(),
+        "#{how.grace}",
+        "#{room}",
+        "#{folder[:look]}",
+        how.folder,
+        program | args
+      ]
     ])
   end
 
   @doc "Ends it and all it started: TERM, then KILL. Its exit code still comes."
   @spec stop(port()) :: true
   def stop(port), do: Port.command(port, "stop\n")
+
+  @doc "Whether it was ended since its folder held too much."
+  @spec full?(String.t()) :: boolean()
+  def full?(folder), do: folder |> Path.join("full") |> File.exists?()
 
   @doc "The last line it complained with, or nothing."
   @spec last_error(String.t()) :: String.t() | nil

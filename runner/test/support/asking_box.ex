@@ -13,11 +13,11 @@ defmodule MishkaRunner.Test.AskingBox do
   def key, do: "asking"
 
   @impl true
-  def wrap(command, %{door: nil}), do: command
+  def wrap(command, %{door: nil} = place), do: OpenBox.wrap(command, place)
 
-  def wrap(command, %{door: folder}) do
+  def wrap(command, %{door: folder} = place) do
     "HTTP/1.1 403 Forbidden\r\n" <> _why = ask(folder, "not-listed.test")
-    command
+    OpenBox.wrap(command, place)
   end
 
   @doc "What the door in `folder` answers a program that wants a tunnel to `host`."

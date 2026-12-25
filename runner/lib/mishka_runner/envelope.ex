@@ -17,13 +17,17 @@ defmodule MishkaRunner.Envelope do
   | `:used` | its number was used before |
 
   A task that changes no code has no `repository`, no `base` and no `branch`, never one without the
-  others. `models` are the models the agent may ask besides `model`, `prices` what each costs.
+  others. `models` are the models the agent may ask besides `model`, `prices` what each costs. No agent starts
+  without `dollars`, the most it may cost.
 
   `test/fixtures/coding/envelope.json` at the root of this repository is one the site made. Work of the
   kind `check` has a shape of its own, `MishkaRunner.Check.Work`.
   """
 
   alias MishkaRunner.{Check, Shape}
+
+  # The token of the task goes there, so it is HTTPS, or this machine itself.
+  @hub ~r{\A(https://[^\s@]+|http://(([a-z0-9-]+\.)*localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/[^\s@]*)?)\z}
 
   @fields [
     machine: :id,
@@ -53,7 +57,7 @@ defmodule MishkaRunner.Envelope do
     minutes: :count,
     dollars: {:maybe, :money},
     hosts: {:list, :host, 200},
-    hub: ~r{\Ahttps?://[^\s@]+\z},
+    hub: @hub,
     number: :word,
     ends: :count
   ]
@@ -61,7 +65,7 @@ defmodule MishkaRunner.Envelope do
   @enforce_keys Keyword.keys(@fields)
   defstruct @enforce_keys
 
-  @typedoc "US dollars for 1M tokens of one model. A cached token without a price costs `in`."
+  @typedoc "US dollars for 1M tokens of one model. A cached token without a price costs `in`, and writing one 2.5 times that."
   @type price :: %{
           model: String.t(),
           in: number(),
