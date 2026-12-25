@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomation.Evals.Night do
   @moduledoc """
-  When a site's suites run each night (#329): whether they do, and at which hour of the site's own
-  time zone ("When they run" on the Evals page, `MishkaAutomation.Evals.Page.WhenForm`). On, at
-  02:00, for $3 at most, unless the site says otherwise. `tell` says who hears of a night that fell
+  When a site's suites run by themselves (#329, "When they run" on the Evals page,
+  `MishkaAutomation.Evals.Page.WhenForm`): each night, at which hour of the site's own time zone, and after a
+  tool or a plugin changed (`MishkaAutomation.Evals.AfterChange`). All on, the night at 02:00 for $3 at most,
+  unless the site says otherwise. `tell` says who hears of a night that fell
   (`MishkaAutomation.Evals.NightNotice`): the owner of the part unless changed. Kept as one of Automation's settings
   (`MishkaAutomation.Settings.Store`), read from memory.
 
@@ -25,8 +26,15 @@ defmodule MishkaAutomation.Evals.Night do
 
   @tells ~w(owner site both)a
 
-  @typedoc "A site's night: whether its suites run, the hour they start at, what they may cost together, in US dollars, and who is told when one fell."
-  @type night :: %{on?: boolean(), hour: 0..23, cap: Decimal.t(), tell: :owner | :site | :both}
+  @typedoc "A site's night: whether its suites run, the hour they start at, what they may cost together, in US dollars, and who is told when one fell; and whether they run after a tool (`on_tool?`) or a plugin (`on_plugin?`) changed."
+  @type night :: %{
+          on?: boolean(),
+          hour: 0..23,
+          cap: Decimal.t(),
+          tell: :owner | :site | :both,
+          on_tool?: boolean(),
+          on_plugin?: boolean()
+        }
 
   @doc "The settings key a site's night is kept under."
   @spec key() :: String.t()
@@ -41,7 +49,9 @@ defmodule MishkaAutomation.Evals.Night do
       on?: kept["on"] != false,
       hour: hour(kept["hour"]),
       cap: cap(kept["cap"]),
-      tell: Enum.find(@tells, :owner, &(to_string(&1) == kept["tell"]))
+      tell: Enum.find(@tells, :owner, &(to_string(&1) == kept["tell"])),
+      on_tool?: kept["tool"] != false,
+      on_plugin?: kept["plugin"] != false
     }
   end
 
@@ -62,7 +72,15 @@ defmodule MishkaAutomation.Evals.Night do
   def put(actor, site_id, %{on?: on?, hour: hour} = night) when hour in @hours do
     cap = night |> Map.get(:cap, @cap) |> Decimal.to_string(:normal)
     tell = night |> Map.get(:tell, :owner) |> to_string()
-    Store.put(actor, site_id, @key, %{"on" => on?, "hour" => hour, "cap" => cap, "tell" => tell})
+
+    Store.put(actor, site_id, @key, %{
+      "on" => on?,
+      "hour" => hour,
+      "cap" => cap,
+      "tell" => tell,
+      "tool" => Map.get(night, :on_tool?, true),
+      "plugin" => Map.get(night, :on_plugin?, true)
+    })
   end
 
   @doc "After how many days a night asks again although nothing changed: a provider can change a model behind its name."

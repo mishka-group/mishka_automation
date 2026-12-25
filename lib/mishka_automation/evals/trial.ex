@@ -20,6 +20,9 @@ defmodule MishkaAutomation.Evals.Trial do
       twice. An answer is kept for the step as it was written and the start it was read for
       (`marks/2`): another address is read again. What is kept has the private shapes in it written over
       (`MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over/1`).
+    * An agent step asks its model on every try, so what is kept of it is each answer its tools read, by the
+      tool and what it was asked (`read_key/2`): a try that asks the same is told the same, whatever model
+      asks, and one that asks something else reads it.
 
   ## What a try answers
 
@@ -63,13 +66,16 @@ defmodule MishkaAutomation.Evals.Trial do
   alias MishkaAutomation.Engine.{DurableCleanup, Trial}
   alias MishkaAutomation.Evals.{Calls, Kept}
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
-  alias MishkaAutomation.{Plugins, Run, StepRun, Topics, Usage, Workflow}
+  alias MishkaAutomation.{Plugins, Run, StepRun, Tools, Topics, Usage, Workflow}
   alias MishkaAutomation.Spend.Gate
+  alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @event [:mishka_cms, :automation_evals, :trial]
   @ended [:succeeded, :failed, :cancelled]
   # What a step adds to its own output in the sandbox; a check reads it beside the output.
+  # How the mark of an agent step starts, whose tools' answers are kept and not its own.
+  @told "tools:"
   @beside ~w(recorded would dry_check sample answered_by)
 
   @typedoc "One try: what the checks read, its cost, whether a model was asked and what an example keeps."
@@ -109,10 +115,49 @@ defmodule MishkaAutomation.Evals.Trial do
   @spec reads(Definition.t(), String.t()) :: %{optional(String.t()) => String.t()}
   def reads(definition, site_id) do
     for step <- Definition.dump(definition)["steps"],
-        Trial.reads?(step, site_id),
+        mark = named(step, site_id),
         into: %{},
-        do: {step["id"], mark(step)}
+        do: {step["id"], mark}
   end
+
+  # A step with a model and tools that read keeps what they read, whatever model asks them.
+  defp named(%{"settings" => settings} = step, site_id) do
+    cond do
+      Trial.reads?(step, site_id) ->
+        mark(step)
+
+      model?(step["type"]) and Enum.any?(Use.tools_of(step), &tool_reads?(&1, site_id)) ->
+        @told <> mark(%{step | "settings" => Map.drop(settings, ~w(model_id job effort))})
+
+      true ->
+        nil
+    end
+  end
+
+  defp named(_step, _site_id), do: nil
+
+  defp tool_reads?(name, site_id), do: Tools.effect(Tools.of(name, site_id)) == :none
+
+  @doc "What an agent's kept read is found by: the `tool` and the `arguments` it was asked with."
+  @spec read_key(String.t(), map()) :: String.t()
+  def read_key(tool, arguments),
+    do: "#{tool}-#{:erlang.phash2(Kept.plain(arguments || %{}), 4_294_967_296)}"
+
+  @doc "The answers among `kept` (`answers/2`) that stand for their step; an agent's reads do not."
+  @spec pages(map()) :: map()
+  def pages(kept), do: Map.reject(kept, fn {_id, answer} -> is_map_key(answer, "reads") end)
+
+  @doc "Whether `mark` (`reads/2`) names an agent step, whose tools' answers are kept and not its own."
+  @spec told?(String.t()) :: boolean()
+  def told?(mark), do: String.starts_with?(mark, @told)
+
+  @doc "How many outside pages of `marks` no answer of `kept` (`answers/2`) holds yet."
+  @spec unread(map(), map()) :: non_neg_integer()
+  def unread(marks, kept),
+    do:
+      Enum.count(marks, fn {id, mark} ->
+        not told?(mark) and not is_map_key(kept, id)
+      end)
 
   @doc "What names a step as it is written now: its type and its settings."
   @spec mark(map()) :: String.t()
@@ -196,7 +241,7 @@ defmodule MishkaAutomation.Evals.Trial do
     for {id, %{"mark" => mark} = answer} <- kept,
         marks[id] == mark,
         into: %{},
-        do: {id, Map.take(answer, ["outcome", "output"])}
+        do: {id, Map.take(answer, ["outcome", "output", "mode", "reads"])}
   end
 
   # The run's topic is followed before the run is read, so an end between the two is not missed.
@@ -279,7 +324,8 @@ defmodule MishkaAutomation.Evals.Trial do
 
   defp tried(run, steps, usage, failed, opts) do
     written = (run.definition || %{})["steps"] || []
-    data = run |> seen(steps, written, failed) |> with_calls(Calls.of(run, written))
+    {calls, reads} = Calls.with_reads(run, written)
+    data = run |> seen(steps, written, failed) |> with_calls(calls)
 
     %{
       data:
@@ -289,7 +335,7 @@ defmodule MishkaAutomation.Evals.Trial do
         ),
       cost: cost(usage),
       asked: usage != [] or turned_down?(failed),
-      kept: kept(Map.new(steps, &{&1.step_id, &1}), opts)
+      kept: steps |> Map.new(&{&1.step_id, &1}) |> kept(opts) |> Map.merge(told(reads, opts))
     }
   end
 
@@ -376,6 +422,7 @@ defmodule MishkaAutomation.Evals.Trial do
     given = answers(opts[:kept] || %{}, opts[:reads])
 
     for {id, mark} <- opts[:reads],
+        not told?(mark),
         not is_map_key(given, id),
         %{state: :succeeded, outcome: outcome, output: output} <- [steps[id]],
         is_nil((output || %{})["answered_by"]),
@@ -385,6 +432,28 @@ defmodule MishkaAutomation.Evals.Trial do
          "mark" => mark,
          "outcome" => outcome,
          "output" => (output || %{}) |> Kept.plain() |> cleaned(),
+         "at" => DateTime.to_iso8601(DateTime.utc_now())
+       }}
+    end
+  end
+
+  # What the tools of each agent step read in this try, with what the example held of it before.
+  defp told(reads, opts) do
+    given = answers(opts[:kept] || %{}, opts[:reads])
+
+    for {id, @told <> _rest = mark} <- opts[:reads], into: %{} do
+      read =
+        for {tool, arguments, text} <- reads[id] || [],
+            into: %{},
+            do: {read_key(tool, arguments), cleaned(text)}
+
+      before = get_in(given, [id, "reads"]) || %{}
+
+      {id,
+       %{
+         "mark" => mark,
+         "mode" => "run",
+         "reads" => Map.merge(read, before),
          "at" => DateTime.to_iso8601(DateTime.utc_now())
        }}
     end

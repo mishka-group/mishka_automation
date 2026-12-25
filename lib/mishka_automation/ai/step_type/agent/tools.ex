@@ -83,6 +83,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.AssistantMessage
   alias MishkaAutomation.Engine.{Hooks, Lines}
+  alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
   alias MishkaAutomation.Receipts.ToolReceipt
@@ -107,6 +108,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           called: [String.t()],
           level: 1..4 | nil,
           sandbox: boolean(),
+          told: %{optional(String.t()) => String.t()},
           ask_before: [String.t()],
           approvals: %{String.t() => :approve | {:deny, String.t()}},
           denied: String.t(),
@@ -147,6 +149,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            called: calls |> Enum.map(& &1["wire"]) |> Enum.uniq(),
            level: context[:level],
            sandbox: context[:sandbox] == true,
+           told: told(context),
            ask_before: settings.ask_before,
            approvals: %{},
            denied: "rejected",
@@ -172,6 +175,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         {:error, gettext("An agent step runs only as a person of this site.")}
     end
   end
+
+  # What a try of an eval case before this one read (`MishkaAutomation.Evals.Trial`).
+  defp told(%{sandbox: true, trial: id, stand_in: %{"reads" => %{} = reads}}) when is_binary(id),
+    do: reads
+
+  defp told(_context), do: %{}
 
   @doc "What a card says of each tool of `plan`, by its id: its readable `:name` and its `:effect`."
   @spec facts(plan()) :: %{String.t() => %{name: String.t(), effect: atom()}}
@@ -581,7 +590,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @doc """
   Runs the call of `entry` with `args` as `plan` decided it (`decide/2`): the refusal told to the
   model, or the hub's door as the run's person on the run's site (`asked:`
-  when a person approved it). A write in a sandbox try is not run, but for the calls the
+  when a person approved it). A read that a try of the same eval case made before is answered as it was then. A write in a sandbox try is not run, but for the calls the
   site's assistant is there for (`MishkaAutomation.AI.Assistant`), in the run of an answer that is still
   working, which the builder holds to what it was asked about: on a workflow `workflows.apply` and
   `workflows.try`, itself a sandbox run, and in the page editor `builder:document:apply`.
@@ -603,6 +612,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
       false ->
         {:error, error(gettext("In a sandbox try only reads run; this tool changes something."))}
+    end
+  end
+
+  defp ran(%{told: told} = plan, entry, args, call) when told != %{} do
+    case told[Trial.read_key(entry.name, arguments(args))] do
+      nil -> through(plan, entry, args, call)
+      text -> {:ok, text}
     end
   end
 

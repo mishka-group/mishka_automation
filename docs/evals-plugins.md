@@ -225,6 +225,11 @@ time the page is opened, with no example yet, and a suite of your own needs no l
   other tries and to later runs (`example.kept`), so each try is asked the same thing.
   `first_alone?/2` says that the first try has to be made before the others for that. `once: true`
   says that this example can only give the same again.
+- `tools/1` names the tools the examples of a suite reach, or `:all`. When the rule, the
+  group or the description of one of them changes, the suite runs by itself, unless "When they run" says otherwise. A plugin's subjects and cases need
+  nothing for "after a plugin changes": the version of their package is compared when the CMS starts.
+- `things/2` offers what a suite of your subject can be about (`[{"Refunds", "refunds"}]`), as the person may see it;
+  "New suite" then asks "Which one?", keeps the pick in the suite's `tests`, and `of/2` reads it back.
 - `step_types/0` gives a suite to each workflow that holds one of those steps, as
   `workflow.steps` does, instead of one for the site.
 
@@ -350,6 +355,13 @@ A subject that tests a workflow says what each step's model is sent with `finger
 step's id to one string. A publish asks the examples only when one of them changed, and an answer counts
 as the live version's only while its fingerprints are still the same. Put in it all that changes an
 answer (the prompt, the model, a skill's version) and nothing that does not (a name, a delay).
+
+## Your cases in CI
+
+`mix automation.eval --suite my_plugin` runs every suite that tests a part of your package or holds cases it ships,
+prints what each gave and ends with an error when one did not pass or could not run. `--suite` also takes a
+subject's key, a suite's name or its id, and may be said more than once; `--site` names the site when the CMS has more
+than one; `--json` prints one object a line. The run is the one "Run it now" asks, with its cap, and stays on its page.
 
 ## A suite in a test
 

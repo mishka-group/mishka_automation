@@ -59,6 +59,9 @@ defmodule MishkaAutomation.AI.Evals.Hub do
     }
 
   @impl true
+  def tools(_suite), do: :all
+
+  @impl true
   def prepare(suite, _asked) do
     with nil <- suite |> Small.shipped() |> Baseline.broken(%{site_id: suite.site_id}),
          :ok <- Shipped.in_step(suite) do
