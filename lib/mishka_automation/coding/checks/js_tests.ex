@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Coding.Checks.JsTests do
     proves?: true,
     settings: Folder
 
-  alias MishkaAutomation.Coding.Checks.Found
+  alias MishkaAutomation.Coding.Checks.{Found, Skipped}
 
   # Node's own runner names the line of a test, Vitest and Jest its file.
   @impl true
@@ -37,4 +37,7 @@ defmodule MishkaAutomation.Coding.Checks.JsTests do
 
     for one <- Enum.uniq(places), do: %{one | said: "A test fails."}
   end
+
+  @impl true
+  def skip?(file, line), do: Js.code?(file) and Skipped.js?(file, line)
 end
