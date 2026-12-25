@@ -390,6 +390,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view
   end
 
+  # A person of the site, as a picker of people says them.
+  defp person(%{email: email}, ctx),
+    do: "#{MishkaAutomation.People.display(email)} - #{email} - #{ctx.site.name}"
+
   defp filter_options(view, name) do
     view
     |> render()
@@ -440,11 +444,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     settle(view)
     assert Enum.sort(names(view)) == ["Publish a post", "Restock"]
 
-    assert view |> open_filter("owner") |> filter_options("owner") == [
-             MishkaAutomation.People.display(ctx.admin.email)
-           ]
+    assert view |> open_filter("owner") |> filter_options("owner") == [person(ctx.admin, ctx)]
 
-    pick_filter(view, "owner", ctx.admin.id, MishkaAutomation.People.display(ctx.admin.email))
+    pick_filter(view, "owner", ctx.admin.id, person(ctx.admin, ctx))
     assert_patch(view, @path <> "?owner=#{ctx.admin.id}")
   end
 
@@ -462,10 +464,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert view |> open_filter("project") |> filter_options("project") == ["Content · 0"]
 
     assert view |> open_filter("owner") |> filter_options("owner") |> Enum.sort() ==
-             Enum.sort([
-               MishkaAutomation.People.display(ctx.admin.email),
-               MishkaAutomation.People.display(editor.email)
-             ])
+             Enum.sort([person(ctx.admin, ctx), person(editor, ctx)])
   end
 
   test "a site's viewer sees the rows and none of the actions a publisher has", ctx do
@@ -513,6 +512,25 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     sites = length(MishkaCmsCore.Runtime.States.SiteState.get_active_sites())
     assert render(view) =~ "Every workflow of the #{sites} sites in one list"
+  end
+
+  test "New workflow sends a typed name as one change that reads no template, and a tab keeps it",
+       ctx do
+    for conn <- [log_in(build_conn_for_host(), ctx.admin), ctx.conn] do
+      view = open(conn)
+      render_click(view, "new_workflow", %{})
+      form = element(view, "[id^=new-workflow-form] form")
+      name = "[id^=new-workflow-form] input[name='form[name]']"
+      assert has_element?(view, name <> "[phx-debounce='300']")
+
+      typed = %{"form" => %{"name" => "Late parcels"}, "_target" => ["form", "name"]}
+      {_html, read} = queries_anywhere(fn -> render_change(form, typed) end)
+      # The names of the chosen project and owner, which the form's pickers read themselves.
+      assert Enum.uniq(read) -- ["mishka_automation_projects", "users"] == []
+
+      view |> element("[id^=new-workflow-form] [role=tab][data-step=trust]") |> render_click()
+      assert has_element?(view, name <> "[value='Late parcels']")
+    end
   end
 
   test "a master's New workflow picks the site in a combobox, also one with no project yet",
@@ -2013,7 +2031,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert has_element?(
                view,
-               owner <> " input[name=_search_owner_id][value='Boss']"
+               owner <> " input[name=_search_owner_id][value='Boss - boss@example.com - master']"
              )
 
       for {typed, found} <- [{"mate", mate}, {"chief", chief}] do

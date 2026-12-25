@@ -147,6 +147,7 @@ defmodule MishkaAutomation.Workflow do
       reference :paused_by, on_delete: :nilify
       reference :archived_by, on_delete: :nilify
       reference :live_version, on_delete: :nilify
+      reference :candidate_version, on_delete: :nilify
       reference :skipping_connection, on_delete: :nilify
       reference :bot, on_delete: :delete
     end
@@ -155,6 +156,11 @@ defmodule MishkaAutomation.Workflow do
       index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
       index [:created_by_id], where: "created_by_id IS NOT NULL", all_tenants?: true
       index [:live_version_id], where: "live_version_id IS NOT NULL", all_tenants?: true
+
+      index [:candidate_version_id],
+        where: "candidate_version_id IS NOT NULL",
+        all_tenants?: true
+
       index [:paused_by_id], where: "paused_by_id IS NOT NULL", all_tenants?: true
 
       index [:skipping_connection_id],
@@ -542,6 +548,12 @@ defmodule MishkaAutomation.Workflow do
       change Changes.CallersGoOn
     end
 
+    update :set_candidate do
+      description "The version that takes a share of the runs, or none: a share's own (`MishkaAutomation.VersionShare`)."
+      require_atomic? false
+      accept [:candidate_version_id, :candidate_share]
+    end
+
     update :restore do
       description "Publishes an earlier version again, as a new version, and makes it the draft."
       require_atomic? false
@@ -820,7 +832,8 @@ defmodule MishkaAutomation.Workflow do
              :wait_for,
              :needs_back,
              :cannot_read,
-             :reads_again
+             :reads_again,
+             :set_candidate
            ]) do
       forbid_if always()
     end
@@ -929,6 +942,12 @@ defmodule MishkaAutomation.Workflow do
       description "The draft stamp: how many times `:save_draft` kept the draft. Nothing else moves it."
     end
 
+    attribute :candidate_share, :integer do
+      public? true
+
+      description "On how many of a hundred new runs the candidate version answers; nil without one."
+    end
+
     attribute :level_reason, :string, public?: true
 
     attribute :paused_reason, :string, public?: true
@@ -977,6 +996,13 @@ defmodule MishkaAutomation.Workflow do
       public? true
       read_action :read_any
       description "The version that runs; none until the first publish."
+    end
+
+    belongs_to :candidate_version, MishkaAutomation.Version do
+      public? true
+      read_action :read_any
+
+      description "The version that takes a share of the runs beside the live one (`MishkaAutomation.VersionShare`); none otherwise."
     end
 
     has_many :runs, MishkaAutomation.Run do
@@ -1176,6 +1202,13 @@ defmodule MishkaAutomation.Workflow do
 
   aggregates do
     count :version_count, :versions, public?: true
+
+    max :last_number, :versions, :number do
+      public? true
+      multitenancy :bypass
+      authorize? false
+      description "The number of its newest version, live or not; nil before the first."
+    end
 
     first :actor_role, [:project, :members], :role do
       public? true

@@ -10,14 +10,18 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Test.Evals, only: [shadowed!: 1, tried!: 1]
-  import MishkaAutomation.Test.Titles, only: [answers!: 3, draft: 2, ready!: 1, titles!: 3]
 
+  import MishkaAutomation.Test.Titles,
+    only: [answers!: 2, answers!: 3, draft: 2, ready!: 1, titles!: 3]
+
+  alias MishkaAutomation.Learning.Prompts
   alias MishkaAutomation.Scope
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
   @first "A title about {{input.about}}"
   @second @first <> "\nTwo words at most."
+  @share_form "#checks-share form"
 
   setup ctx do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
@@ -122,6 +126,20 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
            )
   end
 
+  test "a version a master published says so, to the site and to the master", ctx do
+    workflow = saved!(ctx, %{"prompt" => @second})
+    {:ok, _live} = Scope.update(workflow, :publish, %{unchecked: true}, ctx.master)
+
+    view = ctx.admin |> as() |> open()
+    card = element(view, version(2, "[data-state=live]"))
+    assert card |> render() |> unmarked() =~ "published by A master."
+    view |> element(version(2)) |> render_click()
+    assert has_element?(view, "[data-testid=checks-version-drawer]", "A master")
+
+    card = ctx.master_conn |> open() |> element(version(2, "[data-state=live]"))
+    assert card |> render() |> unmarked() =~ MishkaAutomation.People.display(ctx.master)
+  end
+
   test "the loop counts the week's new prompts, those their examples stopped and those a person published",
        ctx do
     view = ctx.admin |> as() |> open()
@@ -131,7 +149,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     assert has_element?(
              view,
              "[data-testid=checks-loop-shadow][data-kind=live]",
-             "5% of runs is not here yet"
+             "beside the live version"
            )
 
     workflow = saved!(ctx, %{"prompt" => @second})
@@ -149,6 +167,16 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
 
     AdminSite.keep(ctx.master, AdminSite.all())
     assert ctx.master |> as() |> open() |> week() == ~w(1 1 0 1)
+
+    # Archived, Prompt versions lists it no more, so no number leads there either.
+    ctx.workflow.id
+    |> MishkaAutomation.get_workflow!(mine(ctx))
+    |> MishkaAutomation.archive_workflow!(mine(ctx))
+
+    view = ctx.admin |> as() |> open()
+    assert week(view) == ~w(0 0 0 0)
+    refute has_element?(view, "[data-testid=checks-version]")
+    assert ctx.master |> as() |> open() |> week() == ~w(0 0 0 0)
   end
 
   test "a draft runs in shadow from its drawer, the page follows it, and a person stops it",
@@ -176,7 +204,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
            |> open()
            |> element("[data-testid=checks-loop-shadow][data-kind=now]")
            |> render()
-           |> unmarked() =~ "1 now, beside the live version"
+           |> unmarked() =~ "1 in shadow now"
 
     answers!(ctx, 1, fn _live -> false end)
     start_run!(%{workflow_id: ctx.workflow.id, input: %{"about" => "mug 1"}}, mine(ctx))
@@ -203,6 +231,169 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
                actor: ctx.admin,
                tenant: ctx.site.id
              )
+  end
+
+  test "a draft takes a share of the runs from its drawer, says what came of them, and is taken back",
+       ctx do
+    saved!(ctx, %{"prompt" => @second})
+    answers!(ctx, 24, fn _asked -> false end)
+    {:ok, _asked} = Scope.update(ctx.suite, :ask, %{draft: true}, ctx.admin)
+    tried!(ctx.suite)
+
+    view = ctx.admin |> as() |> open()
+    view |> element(version(2)) |> render_click()
+    view |> element("[data-testid=checks-version-share-start]") |> render_click()
+    assert has_element?(view, "[data-testid=checks-share-pace]", "no run in the last 30 days")
+    assert has_element?(view, "[data-testid=checks-share-over-press]")
+    refute has_element?(view, "[data-testid=checks-share-acts]")
+
+    view
+    |> element("#checks-share form")
+    |> render_submit(%{"form" => %{"share" => "50"}})
+
+    view = settled(view)
+    said = view |> element(version(2, "[data-state=share]")) |> render() |> unmarked()
+    assert said =~ "On 50% of runs · 0 of 0 so far"
+    assert said =~ "50%: now."
+    assert said =~ "Shadow: passed over."
+    refute has_element?(view, version(3))
+
+    page = ctx.admin |> as() |> open()
+    assert has_element?(page, "[data-testid=checks-loop-shadow][data-kind=now]", "a share of")
+
+    {:ok, workflow, _html} =
+      live(as(ctx.admin), Routes.workflow_path(ctx.workflow.id, "versions"))
+
+    settled(workflow)
+    assert has_element?(workflow, "[data-testid=record-tabs-versions]", ~r/Versions\s*2/)
+    tag = "[data-testid=version-2] [data-testid=version-tag]"
+    assert workflow |> element(tag) |> render() |> unmarked() =~ "On 50% of runs"
+    refute has_element?(workflow, "[data-testid=version-2-back]")
+
+    view |> element("[data-testid=checks-version-share-stop]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "Too loud"})
+    settled(view)
+    said = view |> element(version(2, "[data-state=taken_back]")) |> render() |> unmarked()
+    assert said =~ "No run of it ended. Too loud. Adds:"
+    assert said =~ "50%: stopped here."
+
+    assert %{candidate_version_id: nil} =
+             Ash.get!(MishkaAutomation.Workflow, ctx.workflow.id, mine(ctx))
+  end
+
+  test "a draft that did not run in shadow takes a share once its window hears a yes to that",
+       ctx do
+    ctx = bare!(ctx)
+    checked!(ctx, @first <> ".")
+    checked!(ctx, @first <> "\nShort.", false)
+    view = ctx.admin |> as() |> open(ctx.params)
+    asks!(view, 3)
+
+    assert has_element?(view, "[data-testid=checks-share-steps]", "Write a title")
+    refute has_element?(view, "#{@share_form} input[name='form[yes_to_acts]']")
+
+    view |> form(@share_form, form: %{share: "50"}) |> render_submit()
+    assert has_element?(settled(view), "#checks-share", "say that you go on without")
+    assert Ash.read!(MishkaAutomation.VersionShare, mine(ctx)) == []
+
+    view |> form(@share_form, form: %{share: "50", yes_unshadowed: "true"}) |> render_submit()
+    assert has_element?(settled(view), version(3, "[data-state=share]"))
+    assert [%{state: :running, share: 50}] = Ash.read!(MishkaAutomation.VersionShare, mine(ctx))
+  end
+
+  test "a draft with a step that cannot be undone takes a share once its window hears a yes to it",
+       ctx do
+    ctx = bare!(ctx)
+    sends!(ctx)
+    view = ctx.admin |> as() |> open(ctx.params)
+    asks!(view, 2)
+
+    assert has_element?(view, "[data-testid=checks-share-acts]", "Tell the list")
+    refute has_element?(view, "#{@share_form} input[name='form[yes_unshadowed]']")
+
+    view |> form(@share_form, form: %{share: "10"}) |> render_submit()
+    assert has_element?(settled(view), "#checks-share", "Say yes to them first")
+    assert Ash.read!(MishkaAutomation.VersionShare, mine(ctx)) == []
+
+    view |> form(@share_form, form: %{share: "10", yes_to_acts: "true"}) |> render_submit()
+    assert has_element?(settled(view), version(2, "[data-state=share]"))
+
+    assert [%{state: :running, acts: ["Tell the list"]}] =
+             Ash.read!(MishkaAutomation.VersionShare, mine(ctx))
+  end
+
+  test "an open drawer counts the runs of a share as they end", ctx do
+    ctx = bare!(ctx)
+    saved!(ctx, %{"prompt" => @second})
+
+    {:ok, share} =
+      MishkaAutomation.start_share(ctx.workflow.id, %{share: 50, unshadowed: true}, mine(ctx))
+
+    view = ctx.admin |> as() |> open(ctx.params)
+    view |> element(version(2)) |> render_click()
+    assert has_element?(view, "[data-testid=checks-version-share]", "No run of it has ended yet.")
+
+    picked!(ctx, share)
+    render_click(view, "live_hold", %{})
+    AshOban.run_trigger(share, :look)
+    drain()
+    render_click(view, "live_release", %{})
+    settled(view)
+
+    refute has_element?(view, "[data-testid=checks-version-share]", "No run of it has ended yet.")
+    said = view |> element("[data-testid=checks-version-share]") |> render() |> unmarked()
+    assert said =~ ~r/1 of \d+ runs? so far/
+  end
+
+  # A workflow with no example, so nothing has to check its draft before a share.
+  defp bare!(ctx) do
+    {workflow, _suite} = titles!(ctx, "Bare", 0)
+    Map.merge(ctx, %{workflow: workflow, params: %{"prompt" => "#{workflow.id}:write"}})
+  end
+
+  # The window of the draft's share, opened from its drawer.
+  defp asks!(view, number) do
+    view |> element(version(number)) |> render_click()
+    view |> element("[data-testid=checks-version-share-start]") |> render_click()
+    settled(view)
+  end
+
+  # The draft with one more step, whose work leaves the site.
+  defp sends!(ctx) do
+    mail = %{
+      "id" => "post",
+      "group" => "main",
+      "type" => "cms.send_email",
+      "name" => "Tell the list",
+      "settings" => %{"to" => "a@example.com", "subject" => "News", "body" => "Mugs"}
+    }
+
+    draft = "Titles" |> draft(%{"prompt" => @second}) |> Map.update!("steps", &(&1 ++ [mail]))
+
+    MishkaAutomation.Workflow
+    |> Ash.get!(ctx.workflow.id, mine(ctx))
+    |> MishkaAutomation.save_draft!(draft, mine(ctx))
+  end
+
+  # Runs until one is of the version that has the share: a run's own id picks.
+  defp picked!(ctx, share) do
+    answers!(ctx, 1)
+    run = start_run!(%{workflow_id: ctx.workflow.id, input: %{"about" => "mug 1"}}, mine(ctx))
+    drain()
+    if run.version_id != share.version_id, do: picked!(ctx, share)
+  end
+
+  test "a draft of a quiet workflow passes the share over, and says who did", ctx do
+    saved!(ctx, %{"prompt" => @second})
+    view = ctx.admin |> as() |> open()
+    view |> element(version(2)) |> render_click()
+    assert has_element?(view, "[data-testid=checks-version-evals]", "No example was asked yet.")
+    view |> element("[data-testid=checks-version-share-start]") |> render_click()
+    view |> element("[data-testid=checks-share-over-press]") |> render_click()
+    settled(view)
+
+    assert has_element?(view, version(2, "[data-state=draft]"), "5%: passed over.")
+    assert view |> element("[data-testid=checks-version-share]") |> render() =~ "come too seldom"
   end
 
   # The step with a check of its answer, published or kept as the draft.
@@ -238,7 +429,9 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     link = Routes.eval_suite_path(ctx.suite.id)
     assert has_element?(view, "a[data-testid=checks-versions-suite][href='#{link}']")
 
-    {_bare, _suite} = titles!(ctx, "Bare", 0)
+    {bare, _suite} = titles!(ctx, "Bare", 0)
+    assert Prompts.examples?(ctx.workflow.id, ctx.site.id)
+    refute Prompts.examples?(bare.id, ctx.site.id)
 
     assert ctx.admin
            |> as()

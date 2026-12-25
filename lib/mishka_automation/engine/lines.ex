@@ -257,7 +257,7 @@ defmodule MishkaAutomation.Engine.Lines do
     do:
       plain(
         "default",
-        gettext_noop("{$step}: held by its checks, it is asked to fix this, round {$round}"),
+        gettext_noop("{$step}: held by its checks, it is asked to fix this, fix round {$round}"),
         step: step_name(step),
         round: round
       )

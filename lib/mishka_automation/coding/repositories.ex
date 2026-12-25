@@ -79,14 +79,12 @@ defmodule MishkaAutomation.Coding.Repositories do
   def connections(_no_site, _kinds), do: []
 
   @doc """
-  The connections a Setup form offers: those of `read`, with the one the step names when it is none of
-  them, so the box shows what is saved.
+  The connections a Setup form offers, with the one the step names when it is none of them, so the box
+  shows what is saved.
   """
-  @spec offered(map(), (map() -> [{String.t(), String.t()}])) :: [{String.t(), String.t()}]
-  def offered(state, read \\ &connections/1)
-
-  def offered(%{defaults: %{site_id: _site_id, actor: _actor} = defaults}, read) do
-    offered = read.(defaults)
+  @spec offered(map()) :: [{String.t(), String.t()}]
+  def offered(%{defaults: %{site_id: _site_id, actor: _actor} = defaults}) do
+    offered = connections(defaults)
 
     case Map.get(defaults, :connection) do
       name when is_binary(name) and name != "" ->
@@ -104,7 +102,7 @@ defmodule MishkaAutomation.Coding.Repositories do
     end
   end
 
-  def offered(_state, _read), do: []
+  def offered(_state), do: []
 
   @doc "The code host of `task` with the site's connection to it, or why there is none. One query."
   @spec host(CodingTask.t()) :: {:ok, module(), Connection.t()} | {:error, String.t()}

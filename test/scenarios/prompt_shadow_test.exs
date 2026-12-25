@@ -138,6 +138,22 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
     Exception.message(error)
   end
 
+  test "the draft takes a share of the runs after its shadow, or once a person goes on without one",
+       ctx do
+    saved!(ctx, draft(@loose))
+    share = &MishkaAutomation.start_share(ctx.workflow.id, Map.put(&1, :share, 5), opts(ctx))
+
+    assert {:error, error} = share.(%{})
+    assert Exception.message(error) =~ "did not run in shadow yet"
+
+    assert {:ok, %{state: :running} = taken} = share.(%{unshadowed: true})
+
+    # The draft after it has the number after the one the share took.
+    MishkaAutomation.take_share_back!(taken, "Too long.", opts(ctx))
+    saved!(ctx, draft(@loose <> " Be brief."))
+    assert {:ok, %{number: 3}} = start(ctx)
+  end
+
   test "the draft answers beside the runs that come, and the runs never see it", ctx do
     live_runs!(ctx, [1])
     saved!(ctx, draft(@loose))
@@ -244,7 +260,10 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
     for n <- 1..6 do
       example!(suite, "Post #{n}",
         input: %{"start" => %{"about" => "mug #{n}"}},
-        expect: [{"rule.length", %{path: "steps.title.output.text", unit: "letters", most: 20}}]
+        expect: [
+          {"rule.length", %{path: "steps.title.output.text", unit: "letters", most: 20},
+           must: true}
+        ]
       )
     end
 

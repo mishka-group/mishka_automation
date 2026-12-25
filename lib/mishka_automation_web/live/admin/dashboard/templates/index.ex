@@ -51,7 +51,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   ## Following changes
 
   The page follows the saved templates of the site it shows (`MishkaAutomation.Topics.templates/1`
-  through `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`, every site's for a master on All sites):
+  through `MishkaAutomationWeb.Live.follow/2`, every site's for a master on All sites):
   a template saved, renamed, updated, removed or featured (`MishkaAutomation.TemplateFeature`) in
   another tab reads the cards again once for a burst (`LivePage.soon/2`), and the chosen one is
   read again only when it is the one that changed. It follows the site's connections too
@@ -132,7 +132,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&topics/1)
+      |> MishkaAutomationWeb.Live.follow(&topics/1)
       |> read_gallery()
 
     {:ok, new_socket}

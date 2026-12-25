@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   }
 
   @none Map.from_keys(
-          ~w(steps checked rejected proposed waiting approved versions tried stopped shadows shadowing promoted)a,
+          ~w(steps checked rejected proposed waiting approved versions tried stopped shadows shadowing shares sharing promoted)a,
           0
         )
 
@@ -288,11 +288,11 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "shadow",
-        value: Frame.number(numbers.shadows),
+        value: Frame.number(numbers.shadows + numbers.shares),
         name: gettext("Shadow, then 5%"),
         sub: shadowing(numbers),
         icon: "eye",
-        kind: if(numbers.shadowing > 0, do: :now, else: :live),
+        kind: if(numbers.shadowing + numbers.sharing > 0, do: :now, else: :live),
         to: versions
       },
       %{
@@ -329,12 +329,20 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         count: count
       )
 
-  # A share of the runs is not here yet.
-  defp shadowing(%{shadowing: 0}),
-    do: gettext("beside the live version; 5% of runs is not here yet")
+  defp shadowing(%{shadowing: 0, sharing: 0}), do: gettext("beside the live version")
 
-  defp shadowing(%{shadowing: count}),
-    do: gettext("{$count} now, beside the live version; 5% of runs is not here yet", count: count)
+  defp shadowing(%{shadowing: shadows, sharing: 0}),
+    do: gettext("{$count} in shadow now", count: shadows)
+
+  defp shadowing(%{shadowing: 0, sharing: shares}),
+    do: gettext("{$count} on a share of the runs now", count: shares)
+
+  defp shadowing(%{shadowing: shadows, sharing: shares}),
+    do:
+      gettext("{$shadows} in shadow, {$shares} on a share of the runs now",
+        shadows: shadows,
+        shares: shares
+      )
 
   defp waiting(0), do: gettext("none waits for you")
 

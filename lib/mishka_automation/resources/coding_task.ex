@@ -88,6 +88,7 @@ defmodule MishkaAutomation.CodingTask do
     :body,
     :base,
     :agent,
+    :runs_on,
     :machine_id,
     :level,
     :outside,
@@ -99,10 +100,12 @@ defmodule MishkaAutomation.CodingTask do
     :output_shape
   ]
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
+  @runners_own [:sent, :told, :push_told]
   @checks_own [:start_from, :warn, :check, :judge]
-  @steps_own [:for_step, :next_round, :drop, :given, :tell_step]
+  @steps_own [:for_step, :next_round, :drop, :given, :tell_step, :look_again]
   @openings_own [:open, :opened, :not_opened, :refuse]
   @system @agents_own ++
+            @runners_own ++
             @checks_own ++ @steps_own ++ @openings_own ++ [:quiet, :trim, :trimmed, :engine_read]
 
   postgres do
@@ -153,6 +156,18 @@ defmodule MishkaAutomation.CodingTask do
         max_attempts(3)
         worker_module_name(MishkaAutomation.CodingTask.Workers.Quiet)
         scheduler_module_name(MishkaAutomation.CodingTask.Schedulers.Quiet)
+      end
+
+      trigger :look_again do
+        action :look_again
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(kind == :step and state == :ready)
+        queue(:automation)
+        scheduler_cron(false)
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.CodingTask.Workers.LookAgain)
       end
 
       trigger :tell_step do
@@ -263,6 +278,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :freed}
       change LetGo
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :give do
@@ -277,6 +293,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:given_back_why, nil)
       change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :given}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :stop do
@@ -379,6 +396,7 @@ defmodule MishkaAutomation.CodingTask do
       accept [:state, :stage, :fix_round, :stopped_why]
       argument :text, :string, allow_nil?: false
       change filter(expr(state == :checking))
+      change set_attribute(:starts, 0)
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
 
       change set_attribute(:ended_at, &DateTime.utc_now/0),
@@ -400,8 +418,44 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:given_back_why, nil)
       change set_attribute(:claimed_at, &DateTime.utc_now/0)
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change set_attribute(:session, nil)
+      change set_attribute(:starts, 0)
       change atomic_update(:attempt, expr(attempt + 1))
       change {Log, tag: :ready, say: :claimed}
+    end
+
+    update :sent do
+      description "The site sends it to the runner of its machine, once for each attempt (`MishkaAutomation.Coding.Dispatch`)."
+      accept [:attempt, :tried]
+      argument :before, :integer, allow_nil?: false
+      change filter(expr(state in ^@working and attempt == ^arg(:before)))
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change atomic_update(:starts, expr(starts + 1))
+    end
+
+    update :told do
+      description "Its runner says how far it is: new lines of its agent, its turns and what it cost (`MishkaAutomation.Coding.Dispatch.Told`)."
+      require_atomic? false
+      accept [:session, :turn, :cost, :tried]
+      argument :lines, {:array, :map}, allow_nil?: false, default: []
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change MishkaAutomation.Coding.Tasks.Lines
+    end
+
+    update :push_told do
+      description "Its runner says that it pushed the branch, or why not (`MishkaAutomation.Coding.Dispatch.Pushes`)."
+      accept [:push, :push_why]
+      change filter(expr(state == :opening and is_nil(push)))
+    end
+
+    update :push_again do
+      description "A person has the runner of its machine push the branch once more."
+      accept []
+      validate {TenantContext, require_master: false}
+      change filter(expr(state == :opening and not outside and not is_nil(push)))
+      change set_attribute(:push, nil)
+      change set_attribute(:push_why, nil)
+      change set_attribute(:push_at, &DateTime.utc_now/0)
     end
 
     update :progress do
@@ -462,7 +516,7 @@ defmodule MishkaAutomation.CodingTask do
     update :next_round do
       description "Its step is run once more, in a later round of a loop: the same task is ready again on the same branch, with what is wanted now."
       require_atomic? false
-      accept [:title, :body, :input, :output_shape, :agent, :rounds, :visit]
+      accept [:title, :body, :input, :output_shape, :agent, :runs_on, :rounds, :visit]
       argument :hint, :string, constraints: [max_length: 2000]
       change set_attribute(:fix_round, 0)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
@@ -498,6 +552,14 @@ defmodule MishkaAutomation.CodingTask do
       change MishkaAutomation.Coding.Step.Tell
     end
 
+    update :look_again do
+      description "Has the step that waits for it work out again how long (`MishkaAutomation.Coding.Machines.Open.ends/3`): it is free again, or a machine that may take it changed."
+      require_atomic? false
+      accept []
+      change filter(expr(state == :ready))
+      change MishkaAutomation.Coding.Step.Tell
+    end
+
     update :open do
       description "A person said yes to its pull request (`MishkaAutomation.Coding.Opening`): it waits for its branch to be pushed."
       require_atomic? false
@@ -505,6 +567,9 @@ defmodule MishkaAutomation.CodingTask do
       change filter(expr(state == :done and kind == :step and not is_nil(repository)))
       change set_attribute(:state, :opening)
       change set_attribute(:stage, :pull_request)
+      change set_attribute(:push, nil)
+      change set_attribute(:push_why, nil)
+      change set_attribute(:push_at, &DateTime.utc_now/0)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
       change set_attribute(:ended_at, nil)
       change set_attribute(:given_at, nil)
@@ -570,6 +635,7 @@ defmodule MishkaAutomation.CodingTask do
       accept [:state]
       argument :answer, :atom, allow_nil?: false
       change filter(expr(state == :waiting))
+      change set_attribute(:starts, 0)
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
       change {Log, tag: :server, say: :answered}
     end
@@ -589,6 +655,7 @@ defmodule MishkaAutomation.CodingTask do
       change LetGo
       change set_attribute(:given_back_why, arg(:why))
       change {Log, tag: :ready, say: :given_back}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :let_go do
@@ -598,6 +665,7 @@ defmodule MishkaAutomation.CodingTask do
       change filter(expr(state in ^[:ready | @held]))
       change LetGo
       change {Log, tag: :ready, say: :unpaired}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     update :quiet do
@@ -608,6 +676,7 @@ defmodule MishkaAutomation.CodingTask do
       change filter(expr(state in ^@working and last_call_at < ago(^@quiet_minutes, :minute)))
       change LetGo
       change {Log, tag: :ready, say: :quiet}
+      change run_oban_trigger(:look_again), where: attribute_equals(:kind, :step)
     end
 
     action :trim, :atom do
@@ -623,7 +692,7 @@ defmodule MishkaAutomation.CodingTask do
 
   policies do
     bypass [
-      action([:quiet, :tell_step, :trim, :trimmed, :engine_read]),
+      action([:quiet, :tell_step, :look_again, :trim, :trimmed, :engine_read]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -646,6 +715,7 @@ defmodule MishkaAutomation.CodingTask do
              :take_over,
              :undo_stop,
              :again,
+             :push_again,
              :check_again
            ]) do
       authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
@@ -666,13 +736,13 @@ defmodule MishkaAutomation.CodingTask do
     # A line is announced by itself, so a call that only wrote one is not two messages.
     publish_all :update, [[nil, :site_id], "agents"],
       event: "task",
-      except: [:hear, :given, :tell_step],
+      except: [:hear, :given, :tell_step, :sent, :look_again],
       filter: &MishkaAutomation.CodingTask.moved?/1
 
     # The page of the run that waits for it says who has it.
     publish_all :update, ["run", :run_id],
       event: "task",
-      except: [:hear, :given, :tell_step],
+      except: [:hear, :given, :tell_step, :sent, :look_again],
       filter: &MishkaAutomation.CodingTask.moved?/1
   end
 
@@ -876,6 +946,39 @@ defmodule MishkaAutomation.CodingTask do
       description "Its agent's own id of the conversation."
     end
 
+    attribute :runs_on, :atom do
+      public? true
+      constraints one_of: [:mcp, :runner, :server]
+
+      description "The kind of machine that may take it: one whose agent a person starts (mcp), one with a runner (runner), or the server runner (server); any without it."
+    end
+
+    attribute :starts, :integer do
+      allow_nil? false
+      default 0
+
+      description "How many times it was sent to a runner since it was claimed, its checks said no or a person answered."
+    end
+
+    attribute :tried, :map do
+      allow_nil? false
+      default %{}
+
+      description "What the site knows of the last attempt it sent to a runner (`MishkaAutomation.Coding.Dispatch.Tried`)."
+    end
+
+    attribute :push, :atom do
+      public? true
+      constraints one_of: [:done, :failed]
+
+      description "What the runner of its machine said of the push of its branch, until a person asks again."
+    end
+
+    attribute :push_why, :string, public?: true, constraints: [max_length: 300]
+
+    attribute :push_at, :utc_datetime_usec,
+      description: "When a person said yes to the push, or asked for it again."
+
     attribute :pull_request, :string, public?: true, constraints: [max_length: 500]
     attribute :line_count, :integer, allow_nil?: false, public?: true, default: 0
     attribute :claimed_at, :utc_datetime_usec, public?: true
@@ -991,6 +1094,9 @@ defmodule MishkaAutomation.CodingTask do
   @spec moved?(Ash.Notifier.Notification.t()) :: boolean()
   def moved?(%{action: %{name: :progress}, data: task, changeset: %{data: before}}),
     do: {task.state, task.stage} != {before.state, before.stage}
+
+  def moved?(%{action: %{name: :told}, data: task, changeset: %{data: before}}),
+    do: {task.turn, task.cost} != {before.turn, before.cost}
 
   def moved?(_notification), do: true
 

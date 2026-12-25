@@ -231,7 +231,7 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     journal = journal(ctx, run)
     refute {"step_done", "The write: done"} in journal
 
-    assert {"step_done", "The write: held by its checks, it is asked to fix this, round 1"} in journal
+    assert {"step_done", "The write: held by its checks, it is asked to fix this, fix round 1"} in journal
 
     assert {"step_done", "The write: held by its checks, a person decides"} in journal
 
@@ -320,7 +320,7 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     assert %{decision: card} = card(ctx, run)
     assert unmarked(card["prompt"]) == "1 check is unknown: it had no answer, so the step waits."
     assert unmarked(card["why"]) =~ "had no answer, so a person decides."
-    assert unmarked(card["body"]) =~ "It answers: It had no answer in its 1 seconds."
+    assert unmarked(card["body"]) =~ "It answers (unknown): It had no answer in its 1 seconds."
   end
 
   test ~s("ask" asks at once, "note" only writes it down), ctx do
@@ -334,6 +334,21 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     assert run.state == :succeeded
     assert verdicts(ctx, run) == [{1, "rule.length", :fail}]
     assert [%{held: nil}] = pieces(ctx, run)
+  end
+
+  test "the card counts a check with no answer beside the one that failed, and marks it", ctx do
+    titled = %{"check" => "rule.length", "options" => %{"path" => "output.title", "most" => 9}}
+    asks = Map.put(@short, "when_fails", "ask")
+    run = ctx |> answers(["A long text about tea"]) |> run!(writes([asks, titled]))
+
+    assert %{decision: card} = card(ctx, run)
+
+    assert unmarked(card["prompt"]) ==
+             "1 check keeps this step from going on. 1 more is unknown: it had no answer."
+
+    lines = card["body"] |> unmarked() |> String.split("\n")
+    assert [unknown] = Enum.filter(lines, &(&1 =~ "(unknown): "))
+    assert unknown =~ "output.title"
   end
 
   test "the card marks the check that only warns beside the one that keeps the step", ctx do

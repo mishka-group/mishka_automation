@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   What a `MishkaAutomation.Version` changed against the one before it, as the chips of a version
   card say (#56): steps added, removed and changed (by their id: a new name, type, settings or
   group), the triggers, and the pipes. The first version has every step added. The versions before
-  are read in one query for every version being loaded, and a draft is compared the same way
+  are read in one query for every version being loaded, one more when a version that was never live
+  (`MishkaAutomation.VersionShare`) stands between two that were, and a draft is compared the same way
   with `diff/2`.
   """
 
@@ -22,20 +23,65 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   @impl true
   def calculate(versions, _opts, context) do
-    before = before(versions, context)
+    first = versions |> Enum.map(&{&1.workflow_id, &1.number - 1}) |> read_at(context)
+    before = first |> skipped(versions, context) |> read_at(context) |> Map.merge(first)
 
     Enum.map(versions, fn version ->
-      diff(Map.get(before, {version.workflow_id, version.number - 1}), version.definition)
+      diff(at(before, version.workflow_id, version.number - 1), version.definition)
     end)
   end
 
-  defp before(versions, context) do
-    pairs = Enum.map(versions, &{&1.workflow_id, &1.number - 1})
+  # The newest definition up to `number`.
+  defp at(_before, _workflow_id, 0), do: nil
+
+  defp at(before, workflow_id, number) do
+    case before do
+      %{{^workflow_id, ^number} => definition} -> definition
+      _never_live -> at(before, workflow_id, number - 1)
+    end
+  end
+
+  # Where the version before was never live, the numbers of those that were.
+  defp skipped(first, versions, context) do
+    gaps =
+      for %{workflow_id: id, number: number} <- versions,
+          number > 1,
+          not is_map_key(first, {id, number - 1}),
+          do: {id, number}
+
+    case gaps do
+      [] ->
+        []
+
+      gaps ->
+        lived = lived(gaps, context)
+
+        for {id, number} <- gaps,
+            before = Enum.find(lived[id] || [], &(&1 < number)),
+            uniq: true,
+            do: {id, before}
+    end
+  end
+
+  defp lived(gaps, context) do
+    ids = gaps |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+
+    MishkaAutomation.Version
+    |> Ash.Query.filter(workflow_id in ^ids and not candidate)
+    |> Ash.Query.select([:workflow_id, :number])
+    |> Ash.Query.sort(number: :desc)
+    |> Ash.read!(authorize?: false, tenant: context.tenant)
+    |> Enum.group_by(& &1.workflow_id, & &1.number)
+  end
+
+  defp read_at([], _context), do: %{}
+
+  defp read_at(pairs, context) do
     workflow_ids = pairs |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
     numbers = pairs |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
 
     MishkaAutomation.Version
-    |> Ash.Query.filter(workflow_id in ^workflow_ids and number in ^numbers)
+    |> Ash.Query.filter(workflow_id in ^workflow_ids and number in ^numbers and not candidate)
     |> Ash.Query.select([:workflow_id, :number, :definition])
     |> Ash.read!(authorize?: false, tenant: context.tenant)
     |> Map.new(&{{&1.workflow_id, &1.number}, &1.definition})

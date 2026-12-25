@@ -7,9 +7,9 @@ defmodule MishkaAutomation.Topics do
   The one module that names Automation's live topics (#76), so a page follows what its resources
   broadcast without spelling a topic. Each is in mishka_gervaz's realtime shape, as the resources'
   `Ash.Notifier.PubSub` publish them; a page hands the site's ones to
-  `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`:
+  `MishkaAutomationWeb.Live.follow/2`:
 
-      LivePage.follow(socket, &Topics.runs/1)
+      Live.follow(socket, &Topics.runs/1)
 
   | #76 name | Function | Topic |
   |---|---|---|
@@ -366,6 +366,13 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:knowledge_share", ~w(changed))
 
   @doc """
+  The notes of a site alone (`automation:knowledge_note:<site>:changed`), for a page that only
+  counts them (#62). `nil` is every site's.
+  """
+  @spec knowledge_notes(String.t() | nil) :: [String.t()]
+  def knowledge_notes(site_id), do: site(site_id, "automation:knowledge_note", ~w(changed))
+
+  @doc """
   The captures of a site (#237) and what moves their fourth step: a capture's step
   (`automation:knowledge_capture:<site>:changed`), a note's item indexed
   (`automation:knowledge_item:<site>:changed`) and the site's embedding space
@@ -452,6 +459,13 @@ defmodule MishkaAutomation.Topics do
   """
   @spec shadows(String.t() | nil) :: [String.t()]
   def shadows(site_id), do: site(site_id, "automation:prompt_shadow", ~w(changed))
+
+  @doc """
+  The versions that take a share of a site's runs beside the live one (#342), begun and ended:
+  `automation:version_share:<site>:changed`. `nil` is every site's.
+  """
+  @spec shares(String.t() | nil) :: [String.t()]
+  def shares(site_id), do: site(site_id, "automation:version_share", ~w(changed))
 
   @doc """
   What the checks found on the runs of a site (#337), new, marked or gone:

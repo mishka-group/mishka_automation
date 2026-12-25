@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       :tokens,
       :fell_back_calls,
       workflow: [:actor_role, :trigger_kind, :live_version],
-      version: [:number],
+      version: [:number, share: [:share, :inserted_at, :finished_at]],
       site: [:name],
       restarted_from: [:number],
       parent_run: [:number, workflow: [:name]],
@@ -191,6 +191,21 @@ defmodule MishkaAutomationWeb.Run.Page do
   @spec receipt_ids(Run.t()) :: [String.t()]
   def receipt_ids(run),
     do: for(%{receipt_id: id} when is_binary(id) <- step_runs(run), uniq: true, do: id)
+
+  @doc """
+  The tool `step` of the lane calls once for each item of a "For each item", nil for any other step:
+  the run holds none of its items' step runs, so their receipts are counted
+  (`MishkaAutomation.Receipts.of_items/3`).
+  """
+  @spec items_tool(Run.t(), map() | nil) :: String.t() | nil
+  def items_tool(run, %{id: id, type: "cms.tool_call", attempts: []}) do
+    steps = steps(run)
+
+    if Enum.any?(steps, &(&1["type"] == "for_each")),
+      do: Enum.find_value(steps, &(&1["id"] == id && &1["settings"]["tool"]))
+  end
+
+  def items_tool(_run, _step), do: nil
 
   @doc """
   `lane` with the receipt of each step (`:receipt`, nil for none), from `receipts`, by id, those the
@@ -773,18 +788,30 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   What the run made: every `made` line its steps handed on (`%{"text" => ..., "detail" => ...,
   "link" => ...}` in a step's output, `MishkaAutomation.StepType.Made`), in the order the steps
-  ran. A link is kept only when it is a path on the site itself.
+  ran. A link is kept only when it is a path on the site itself. What a step made in more than one
+  round, such as a coding task a person sent back, is one line, as its last round says it, with how
+  many rounds it took.
   """
   @spec made(Run.t()) :: [map()]
   def made(run) do
-    for %{output: %{"made" => lines}} <- own_step_runs(run),
-        is_list(lines),
-        %{"text" => text} = line when is_binary(text) <- lines,
-        do: %{
-          text: text,
-          detail: line["detail"],
-          link: MishkaAutomation.StepType.Made.local(line["link"])
-        }
+    lines =
+      for %{step_id: step, output: %{"made" => lines}} <- own_step_runs(run),
+          is_list(lines),
+          {%{"text" => text} = line, place} when is_binary(text) <- Enum.with_index(lines) do
+        link = MishkaAutomation.StepType.Made.local(line["link"])
+        {{step, place, link || make_ref()}, %{text: text, detail: line["detail"], link: link}}
+      end
+
+    rounds = Enum.group_by(lines, &elem(&1, 0), &elem(&1, 1))
+    for {key, _line} <- Enum.uniq_by(lines, &elem(&1, 0)), do: last_round(rounds[key])
+  end
+
+  defp last_round([line]), do: line
+
+  defp last_round(rounds) do
+    line = List.last(rounds)
+    said = gettext("{$count :number} rounds", count: length(rounds))
+    %{line | detail: [line.detail, said] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")}
   end
 
   @doc """

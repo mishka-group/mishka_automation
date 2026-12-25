@@ -37,6 +37,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   `tell` the owner and the people who answer its cards hear of it
   (`MishkaAutomation.Workflow.PublishNotice`).
 
+  A draft that is what the version with a share of the runs does (`MishkaAutomation.VersionShare`) makes that
+  version live and no new one, so it keeps its number; any other publish ends the share.
+
   The version is made with `authorize?: false` inside this change: the workflow action has already
   been authorized for the actor, and `MishkaAutomation.Version`'s own `:create` refuses every
   caller, so a version exists only through a publish or a restore. The lookup of the next number
@@ -53,12 +56,15 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias Ash.Changeset
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.ChangedAnswers
   alias MishkaAutomation.Evals.{Provide, Publish}
+  alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
@@ -96,6 +102,22 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       )
     else
       {:error, refused} -> refused
+    end
+  end
+
+  @doc """
+  The draft of `workflow` built as a publish by `actor` would build it, or the sentences of what refuses it. Its
+  examples are not asked here.
+  """
+  @spec ready(Workflow.t(), map() | nil) :: {:ok, Definition.t()} | {:error, [String.t()]}
+  def ready(workflow, actor) do
+    workflow
+    |> Changeset.new()
+    |> Changeset.set_tenant(workflow.site_id)
+    |> checked(:draft, %{actor: actor})
+    |> case do
+      {:ok, definition, _note} -> {:ok, definition}
+      {:error, refused} -> {:error, Enum.map(refused.errors, & &1.message)}
     end
   end
 
@@ -137,6 +159,11 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     |> Ash.Query.filter(id == ^version_id and workflow_id == ^changeset.data.id)
     |> Ash.read_one(tenant: changeset.tenant, authorize?: false)
     |> restored(changeset)
+  end
+
+  defp restored({:ok, %Version{candidate: true}}, changeset) do
+    message = gettext("This version was never live, so there is nothing to go back to.")
+    {:error, Changeset.add_error(changeset, field: :version_id, message: message)}
   end
 
   defp restored({:ok, %Version{} = version}, changeset) do
@@ -318,28 +345,35 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp live_steps(_none), do: nil
 
   defp publish(changeset, %{definition: definition, looked: looked} = made, context) do
-    number = if(made.newest, do: made.newest.number + 1, else: 1)
-    stored = Definition.dump(definition)
+    said = %{note: made.note, published_by_id: actor_id(context), evals: kept(looked)}
 
-    Version
-    |> Changeset.for_create(
-      :create,
-      %{
-        workflow_id: changeset.data.id,
-        number: number,
-        definition: stored,
-        note: made.note,
-        published_by_id: actor_id(context),
-        evals: kept(looked)
-      },
-      tenant: changeset.tenant,
-      authorize?: false
-    )
-    |> Ash.create()
+    changeset
+    |> version(Definition.dump(definition), said, made.newest)
     |> live(changeset, definition)
     |> own_result(looked)
     |> told(looked)
   end
+
+  defp version(changeset, stored, said, newest) do
+    opts = [tenant: changeset.tenant, authorize?: false]
+
+    case candidate(changeset.data, opts) do
+      %Version{definition: ^stored} = version ->
+        version |> Changeset.for_update(:go_live, said, opts) |> Ash.update()
+
+      _another ->
+        made = %{
+          workflow_id: changeset.data.id,
+          number: if(newest, do: newest.last + 1, else: 1),
+          definition: stored
+        }
+
+        Version |> Changeset.for_create(:create, Map.merge(said, made), opts) |> Ash.create()
+    end
+  end
+
+  defp candidate(%{candidate_version_id: nil}, _opts), do: nil
+  defp candidate(%{candidate_version_id: id}, opts), do: Ash.get!(Version, id, opts)
 
   defp kept(nil), do: nil
   defp kept({looked, given}), do: Publish.kept(looked, given)
@@ -397,12 +431,15 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     changeset
     |> Changeset.after_action(fn _changeset, workflow ->
       :ok = ChangedAnswers.published(workflow.id, workflow.site_id)
+      :ok = shared(changeset.data, version)
       {:ok, workflow}
     end)
     |> tell(version)
     |> Draft.put(Workflow.Draft.of(definition))
     |> Changeset.force_change_attributes(%{
       live_version_id: version.id,
+      candidate_version_id: nil,
+      candidate_share: nil,
       live_mode: mode,
       run_mode: mode,
       unreadable_since: nil,
@@ -411,6 +448,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   end
 
   defp live({:error, error}, changeset, _stored), do: Changeset.add_error(changeset, error)
+
+  defp shared(%{candidate_version_id: nil}, _version), do: :ok
+  defp shared(workflow, version), do: Share.published(workflow.id, version.id, workflow.site_id)
 
   defp mode(%{limits: %{run_mode: "memory"}}), do: :memory
   defp mode(_definition), do: :durable
@@ -428,16 +468,21 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp running(:draft), do: :active
   defp running(state), do: state
 
-  # The newest version, which is the live one: its number, and its steps when a model is asked.
+  # The newest that was live, with its steps when a model is asked, and the newest number of all (`last`).
   defp newest(changeset, definition) do
     fields = if(asks_model?(definition), do: [:number, :definition], else: [:number])
 
     Version
-    |> Ash.Query.filter(workflow_id == ^changeset.data.id)
+    |> Ash.Query.filter(workflow_id == ^changeset.data.id and not candidate)
     |> Ash.Query.sort(number: :desc)
     |> Ash.Query.limit(1)
     |> Ash.Query.select([:id | fields])
+    |> Ash.Query.calculate(:last, :integer, expr(max(workflow.versions, field: :number)))
     |> Ash.read_one!(tenant: changeset.tenant, authorize?: false)
+    |> case do
+      nil -> nil
+      newest -> Map.put(newest, :last, newest.calculations.last)
+    end
   end
 
   defp asks_model?(definition) do

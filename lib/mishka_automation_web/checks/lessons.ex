@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   it reaches, and one that stopped helping is retired and can come back.
 
   A section of `automation.checks` (`MishkaAutomationWeb.Checks.Section`). Its address parameter is
-  `lessons`: `proposed` (the first), `active` or `retired`. The rows are a gervaz table
+  `lessons`: `proposed` (the first), `active` or `retired`. `lesson` (its id) is the one whose drawer is
+  open: a press puts it there, and the address opens it again on whichever tab it stands. The rows are a gervaz table
   (`MishkaAutomation.LessonRow`), one a tab; the counts are read off the first paint and again when a
   note or a share request of the site moves, and the table with them.
 
@@ -39,11 +40,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   require Logger
 
   alias MishkaAutomation.Knowledge.{Capture, StepNotes}
-  alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Rewrite, Wording}
+  alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Prompts, Rewrite, Wording}
   alias MishkaAutomation.{LessonRow, Topics}
   alias MishkaAutomationWeb.Checks.{FormWindow, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Templates.LessonRows
   alias MishkaAutomationWeb.Trust.When
@@ -64,6 +66,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
      assign(socket,
        counts: nil,
        lesson: nil,
+       shown: nil,
+       address: nil,
        stands: nil,
        judged: [],
        rewrite: :none,
@@ -86,6 +90,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
       |> assign(:reads?, Lessons.may_read?(context.actor))
       |> assign(:tab, tab(context.params["lessons"], Lessons.tabs(context.actor)))
       |> first()
+      |> opened(Helpers.uuid(context.params["lesson"]))
 
     {:ok, new_socket}
   end
@@ -97,6 +102,27 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     do: Section.first(socket, &read/1)
 
   defp first(socket), do: socket
+
+  # The address names another lesson than before: its drawer opens once it is read, and closes when
+  # the address names none (the browser's Back).
+  defp opened(%{assigns: %{address: id}} = socket, id), do: socket
+
+  defp opened(%{assigns: %{started?: true, shown: shown}} = socket, id),
+    do: socket |> assign(:address, id) |> follow(shown, id)
+
+  defp opened(socket, _id), do: socket
+
+  defp follow(socket, shown, shown), do: socket
+
+  defp follow(socket, _shown, nil) do
+    Section.window(:close, @drawer)
+    assign(socket, :shown, nil)
+  end
+
+  defp follow(%{assigns: %{tab: tab}} = socket, _shown, id) do
+    actor = actor(socket)
+    MishkaGervaz.Messages.start_async(socket, :lesson, fn -> open(id, tab, actor) end)
+  end
 
   defp read(%{assigns: %{context: %{actor: actor}, lesson: lesson, stands: stands}}) do
     fn -> %{counts: Lessons.counts(actor), open: lesson && open(lesson.id, stands, actor)} end
@@ -127,6 +153,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   ## What it hears
 
   defp heard(%{assigns: %{started?: false}} = socket, _message), do: socket
+
+  # The drawer closed, so the address names no lesson any more.
+  defp heard(%{assigns: %{shown: id}} = socket, {:closed, @drawer}) when is_binary(id) do
+    Section.go_page(%{"lesson" => nil})
+    assign(socket, :shown, nil)
+  end
 
   # A person let the held page go and looks now.
   defp heard(socket, {:moved, :all}),
@@ -170,9 +202,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
     Toast.send_toast(
       :ok,
-      gettext("The draft of \"{$workflow}\" has it. Its examples say next whether it is better.",
-        workflow: saved.kept.name
-      ),
+      in_draft(saved.kept, Prompts.examples?(saved.workflow_id, saved.kept.site_id)),
       navigate: prompt_path(socket, saved),
       link_label: gettext("Prompt versions")
     )
@@ -181,6 +211,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   end
 
   defp heard(socket, _message), do: socket
+
+  defp in_draft(%{name: name}, true),
+    do:
+      gettext("The draft of \"{$workflow}\" has it. Its examples say next whether it is better.",
+        workflow: name
+      )
+
+  defp in_draft(%{name: name}, false),
+    do:
+      gettext(
+        "The draft of \"{$workflow}\" has it. It has no examples to try it on, so read it before you publish it.",
+        workflow: name
+      )
 
   defp prompt_path(%{assigns: %{context: context}}, %{workflow_id: id, step_id: step_id}),
     do: Section.path(context, %{"prompt" => "#{id}:#{step_id}"}) <> "#prompt-versions"
@@ -326,7 +369,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     case open(id, tab, actor(socket)) do
       %{stands: ^tab} = open ->
         Section.drawer(@drawer)
-        {:noreply, assign(socket, open)}
+        {:noreply, socket |> assign(open) |> assign(:shown, id) |> Section.go(%{"lesson" => id})}
 
       _moved ->
         Toast.send_toast(:info, gettext("This lesson moved to another tab."))
@@ -387,6 +430,23 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
     {:noreply, new_socket}
   end
+
+  def handle_async(
+        :lesson,
+        {:ok, %{lesson: %{id: id}} = open},
+        %{assigns: %{address: id}} = socket
+      ) do
+    Section.drawer(@drawer)
+    {:noreply, socket |> assign(open) |> assign(:shown, id)}
+  end
+
+  def handle_async(:lesson, {:ok, {:gone, id}}, %{assigns: %{address: id}} = socket) do
+    Section.go_page(%{"lesson" => nil})
+    Toast.send_toast(:info, gettext("This lesson is not here any more."))
+    {:noreply, socket}
+  end
+
+  def handle_async(:lesson, _of_another, socket), do: {:noreply, socket}
 
   def handle_async(:refresh, {:exit, _reason}, socket),
     do: {:noreply, Refresh.refreshed(socket, &read/1)}

@@ -28,7 +28,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers do
         Topics.spend(site_id) ++
         Topics.budgets(site_id) ++
         Topics.hub_clients(site_id) ++
-        Topics.hub_mcp_people(site_id) ++ Topics.bots(site_id)
+        Topics.hub_mcp_people(site_id) ++
+        Topics.knowledge_notes(site_id) ++ Topics.bots(site_id)
 
   @doc "Whether the broadcast moves the people: not what a bot or a coding agent says while it works."
   @spec moves?(Phoenix.Socket.Broadcast.t()) :: boolean()

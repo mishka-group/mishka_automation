@@ -16,12 +16,15 @@ defmodule MishkaAutomationWeb.RunReceiptTest do
 
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.Receipts.Writer
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{StepRun, Tools}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Receipts, as: Fixture
   alias MishkaAutomationWeb.Run.ReceiptLine
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @create "runtime:redirect:create"
   @root "/admin/dashboard/automation/runs/"
@@ -175,6 +178,135 @@ defmodule MishkaAutomationWeb.RunReceiptTest do
       queries(fn -> MishkaAutomation.Receipts.of([nil], ctx.admin, ctx.site.id) end)
 
     assert tables == []
+  end
+
+  describe "a step that runs once for each item" do
+    @items "[data-testid=run-items-receipts]"
+
+    setup ctx do
+      each = %{"key" => "all", "name" => "All", "mode" => "for_each"}
+      step = Map.merge(tool_step("{{item}}"), %{"id" => "use", "group" => "all", "name" => "Use"})
+
+      draft = %{
+        "meta" => %{"name" => "Old addresses"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [
+          %{"key" => "start", "name" => "Start"},
+          Map.put(each, "rules", %{"items" => "input.paths"})
+        ],
+        "steps" => [step]
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> published_workflow!(opts(ctx))
+        |> at_level!(4)
+
+      paths = Enum.map(1..4, &"/old-#{&1}")
+      run = start_run!(%{workflow_id: workflow.id, input: %{"paths" => paths}}, opts(ctx))
+      drain()
+      ids = all_saved!(ctx.ref, length(paths))
+      [first | _rest] = ids
+
+      receipt =
+        first
+        |> MishkaAutomation.get_receipt!(authorize?: false)
+        |> Ash.Seed.update!(%{status: :failed})
+
+      %{run: run, failed: first, ids: ids, seen_by: receipt.visibility}
+    end
+
+    test "says how the receipts of its items ended, and the failed ones open in the Control room",
+         ctx do
+      # Another run's failed receipt is no part of it.
+      other = Fixture.save!(ctx.site.id, operation: @create, failed: true)
+
+      for conn <- [log_in(build_conn_for_host(), ctx.admin), ctx.conn] do
+        {:ok, view, _html} = live(conn, @root <> ctx.run.id <> "?step=use")
+        said = view |> element(@items) |> render() |> unmarked()
+        assert said =~ "3 verified" and said =~ "1 failed"
+        refute said =~ "not verified"
+
+        assert {:ok, control, _html} =
+                 view
+                 |> element(@items <> " a[data-status=failed]")
+                 |> render_click()
+                 |> follow_redirect(conn)
+
+        render_async(control)
+        assert has_element?(control, "[data-testid=control-line][data-receipt=#{ctx.failed}]")
+        assert control |> render() |> LazyHTML.from_fragment() |> receipts() == [ctx.failed]
+        refute has_element?(control, "[data-receipt=#{other.receipt_id}]")
+      end
+    end
+
+    # The writer saves what waits for it together, so four receipts come in one to four messages.
+    defp all_saved!(_ref, 0), do: []
+
+    defp all_saved!(ref, left) do
+      assert_receive {[:mishka_cms, :automation_receipts, :saved], ^ref, _count,
+                      %{writer: Writer, receipt_ids: ids}}
+
+      ids ++ all_saved!(ref, left - length(ids))
+    end
+
+    defp receipts(html),
+      do:
+        html |> LazyHTML.query("[data-testid=control-line]") |> LazyHTML.attribute("data-receipt")
+
+    test "an item tried again counts by its last try, in one query however many items", ctx do
+      again = Fixture.save!(ctx.site.id, operation: @create, visibility: ctx.seen_by)
+
+      StepRun
+      |> Ash.Query.filter(receipt_id == ^ctx.failed)
+      |> Ash.read_one!(opts(ctx))
+      |> Map.take([:site_id, :run_id, :branch_id, :step_id, :type, :visit])
+      |> Map.merge(%{
+        attempt: 2,
+        execution_id: "again",
+        key: "again",
+        receipt_id: again.receipt_id
+      })
+      |> then(&Ash.Seed.seed!(StepRun, &1))
+
+      full = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+
+      {counts, tables} =
+        queries(fn -> MishkaAutomation.Receipts.of_items(ctx.run, "use", full) end)
+
+      assert {counts, length(tables)} == {%{verified: 4}, 1}
+    end
+
+    test "a receipt saved while the page is open is counted on it", ctx do
+      [_first, second | _rest] = ctx.ids
+      late = "rcpt_" <> String.duplicate("b", 26)
+
+      StepRun
+      |> Ash.Query.filter(receipt_id == ^second)
+      |> Ash.read_one!(opts(ctx))
+      |> Ash.Seed.update!(%{receipt_id: late})
+
+      {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id <> "?step=use")
+      assert view |> element(@items) |> render() |> unmarked() =~ "2 verified"
+      settled = watch_telemetry([LivePage.settled_event()])
+
+      receipt = Fixture.receipt(ctx.site.id, operation: @create, visibility: ctx.seen_by)
+      Fixture.save!(ctx.site.id, %{receipt | id: late})
+      assert_receive {[:mishka_cms, :live_page, :settled], ^settled, _count, _page}
+      render(view)
+      assert view |> element(@items) |> render() |> unmarked() =~ "3 verified"
+    end
+
+    test "says nothing to who may not read receipts, nor while the CMS keeps none", ctx do
+      conn = conn_of(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+      {:ok, view, _html} = live(conn, @root <> ctx.run.id <> "?step=use")
+      assert has_element?(view, "[data-testid=run-record]")
+      refute has_element?(view, @items)
+
+      MishkaCmsCore.Agent.Receipts.switch(false)
+      {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id <> "?step=use")
+      refute has_element?(view, @items)
+    end
   end
 
   test "each status has its words" do

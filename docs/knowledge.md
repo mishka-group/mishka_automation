@@ -1026,6 +1026,11 @@ said, five a minute at most, is paid from what evals may spend in a month, and s
 step changes or another version goes live. The run never sees the other answer, and only what the checks said of it
 is kept.
 
+**On a share of the runs (built, #342, ADR 0076).** "Try it on 5% of runs" in the same drawer lets the draft answer
+for real, as a version that is not live (`MishkaAutomation.Learning.Share`, `MishkaAutomation.VersionShare`). The run's
+own id picks which runs take it. The drawer counts what the runs of both versions came to, says nothing of luck before
+20 of its runs have ended, and tells why it was taken back. Publishing the draft makes that version live.
+
 **A lesson from a rejection (built, #315).** "Keep this as a lesson" on a decision card, for a
 rejection and for a draft sent back, keeps the reviewer's reason as a note of the kind Lesson
 (`MishkaAutomation.Knowledge.Lesson`): the reason word for word, "Reviewer said: …" as its title,

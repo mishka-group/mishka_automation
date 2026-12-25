@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   It hears its own run: a process of its own waits for the next change of the site's runs and ends, so
   neither page has to pass one on. Reading it costs what `MishkaAutomation.Evals.Publish.look/1` says,
-  two reads for the answers and one for the steps that ran in shadow (`MishkaAutomation.Learning.Shadow`).
+  two reads for the answers, one for the steps that ran in shadow (`MishkaAutomation.Learning.Shadow`), and two
+  for a draft that answers a share of the runs (`MishkaAutomation.Learning.Share`).
   """
 
   use Phoenix.LiveComponent
@@ -26,7 +27,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   alias MishkaAutomation.{Evals, Scope, Workflow}
   alias MishkaAutomation.Evals.Page.AnywayForm
   alias MishkaAutomation.Evals.Publish
-  alias MishkaAutomation.Learning.Shadow
+  alias MishkaAutomation.Learning.{Shadow, Share}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Routes
 
@@ -49,7 +50,13 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   # One read of where the draft stands, with the worse answers once it was tried.
   defp read(%{assigns: %{workflow_id: id, current_user: user}} = socket) do
-    workflow = Ash.get!(Workflow, id, action: :read_any, actor: user, load: [:live_version])
+    workflow =
+      Ash.get!(Workflow, id,
+        action: :read_any,
+        actor: user,
+        load: [:live_version, :candidate_version, :last_number]
+      )
+
     look = Publish.look(workflow)
 
     socket
@@ -57,6 +64,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
       look: look,
       worse: worse(look),
       shadows: Shadow.of_draft(workflow, Enum.map(look.changed, & &1.id)),
+      shared: Share.of_draft(workflow),
       at_most: look.state == :to_try && Evals.at_most(look.suite),
       may_anyway?: Publish.may_anyway?(user)
     )
@@ -174,6 +182,17 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
       </p>
 
       <p
+        :if={@shared}
+        class="m-0 text-[var(--pb-text-2,#3a382f)] [overflow-wrap:anywhere]"
+        data-testid="publish-examples-share"
+      >
+        {gettext("On {$share}% of the runs: {$found}",
+          share: @shared.share.share,
+          found: Share.says(@shared.counts)
+        )}
+      </p>
+
+      <p
         :if={@refused}
         role="alert"
         class="m-0 font-semibold text-[var(--pb-danger,#a5294a)]"
@@ -278,7 +297,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   def title(%{said: :open}), do: gettext("Its examples say yes")
   def title(%{said: :warn}), do: gettext("Look before you publish")
   def title(%{said: :stop}), do: gettext("Its examples stop this publish")
-  def title(_not_checked), do: gettext("Not checked")
+  def title(look), do: unsure(look)
 
   defp line(%{state: :unsafe}, _cost),
     do: gettext("Nobody publishes it like this. What is live goes on.")

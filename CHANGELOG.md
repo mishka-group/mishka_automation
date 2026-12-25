@@ -3,11 +3,46 @@
 ## 0.0.1
 
 - Initial version
+- "When it is off, a step waits" and "Then" of a coding machine count: a step waits that long for it, from when the
+  machine opens again when it is outside its hours, and the site's model takes over only when the machine allows it.
+  The page of the run says when it works again.
+- A decision card about a coding job opens that job, whether an agent asks or a step after its work does.
+- "Give access" asks the site's owner and the masters for the person's budget a month too: 10 US dollars unless they
+  say otherwise, and 0 for somebody who may not start a run that costs. Its Undo takes the budget back with the role.
+- The window before a publish names what is still open and stops nothing, a line each with the way to it: eval cases,
+  a check on each AI step, a monthly budget.
+- An open finding or lesson on Checks and learning has its own address, and the findings can be kept to one workflow:
+  "Its checks" on a decision card and a step's checks on the workflow's page lead there.
+- The card of a copied theme says what no theme brings: design settings, builder pages, UI kit components, drafts and
+  the files of its pictures. The question before a level is raised says when it drops by itself.
+- The builder's Audit warns of a step that runs its own workflow, or one that leads back to it. A workflow's Runs tab
+  has "Waits for a person".
+- In a window with tabs, a tab pressed right after something was typed opens at once.
+- A paired runner starts agents by itself: it gets the ready tasks of its projects, with the price of its model and
+  a limit in dollars for the whole task, and the task's page shows the agent's lines, turns and cost. The setting "A
+  task may cost at most" is for tasks that name no limit. A task is still done only when the site's checks passed.
+- After a person said yes to a pull request, the runner of the machine that did the work pushes the branch, when its
+  owner named the repository in its settings. The task's page says who pushes, and why one could not.
+- "Server agent" and "Send it to my machine" can be picked in an AI step once a machine starts agents. The page of a
+  machine says what it lacks, and "Restart the runner" starts its agents again.
+- `tasks.submit` answers work it did not take as an error with the reasons.
+- A GitHub step whose site has a connection to GitHub of another kind names it in a line under its fields, with the
+  kind it takes. The reason stood in the box and was cut off.
+- What a step made in more than one round, such as a coding task a person sent back, is one line under the run's
+  result, with its rounds.
+- Every picker of people says the name, the address and the site, so two masters are told apart. A site's own people
+  read a master there as "A master".
+- The builder's Audit names a path that goes on inside a text, a number or a yes or no, which holds nothing: it
+  reads nothing.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
   workflow whose step runs an archived, never published or missing one is not published. The question before a
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
+- A rule marked "The case may pass without it" no longer fails its case: the case's drawer says that it did not hold
+  and that it is optional. A run kept from before stays as it is and is not compared with a new one where that rule
+  counted. The drawer shows what a case got as text, with all of the data folded. A suite with no case left says so.
+  A publish says in one sentence how many examples fail that must pass, or that they pass and are too few to tell.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
 - An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
   model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
@@ -24,6 +59,8 @@
   from outside says so, on the run, the workflow's page and the canvas; both said "Waits for its time".
 - What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
   master started the run: every 15 minutes the service is asked as the run's own person.
+- The card of a step that its checks hold counts the checks that had no answer too, and marks each "(unknown)". On a
+  run, what a check read has the same round as its line in the list of steps.
 - An example made of a run names none of the people of that run, a master neither.
 - The builder's Library knows steps and triggers by their other names: "http", "webhook" or "api" for "Call a web
   address", "loop" for "For each", "if" for "Choose a path", "cron" for a schedule. A plugin's step or trigger adds
@@ -46,6 +83,9 @@
 - A changed prompt can run in shadow: after each run of the live version the draft's step is asked the same, its
   checks read both answers, and Prompt versions says how often each passed. The run never sees the other
   answer, and evals' monthly limit pays for it.
+- A draft can answer 5, 10, 25 or 50% of the new runs beside the live version. Checks and learning counts what the runs
+  of both came to, and takes it back by itself when a check that must hold fails, when people refuse two of its cards
+  as wrong, when only its runs fail, or when it is worse and that is unlikely to be luck. A person makes it live.
 - Before a publish, the held-back examples that fail or got worse are told as one count, never by name, so no
   prompt is written for them. After ten such decisions the suite asks to hold new ones back.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its
@@ -94,7 +134,7 @@
 - The step "Use a CMS tool" lets you search the site's tools by name and pick one, in place of typing its key.
 - The work of a coding agent can be checked with Sobelow and, for JavaScript and TypeScript, with the project's own
   formatter, types, tests, linter and the size of its bundle. A line the change adds to switch a check off, such as
-  `# sobelow_skip`, does not let it pass.
+  `# sobelow_skip`, does not let it pass, nor does a test it skips.
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.
@@ -105,6 +145,9 @@
   by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
+- The runner of the coding agents (0.2.0) pushes what passed its checks to a new branch, after a person's yes. It
+  goes only to the repositories the machine's owner names on that machine, `MISHKA_RUNNER_PUSHES_TO`, and with
+  their own git login.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot
   reach, and can give a task back with the reason. A task nobody can check ends and says why.
 - The page of a run that waits for a coding agent says which machine has the task, or that any may take it,
@@ -189,3 +232,11 @@
   when a workflow's own limit of step runs stops a shorter list.
 - On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
   words. Its answer and the MCP hub say how it finds.
+- A master who looks at All sites reads it over every Automation page: the "Master view" band says how many sites and
+  workflows that is, and a press on a site opens it alone. The site switcher says how many workflows each site has.
+- A counter on an open page changes at most once a second, however many runs end in it.
+- A person's page says how many notes they added to Knowledge, under Made by them, and opens Knowledge on them. The
+  bots of People and of a person are in the order of today's wakes, the most first.
+- A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
+  component drawn without that attribute failed to render there. Comparing the two sites offers such a component
+  again.

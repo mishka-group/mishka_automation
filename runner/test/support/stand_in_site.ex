@@ -73,6 +73,20 @@ defmodule MishkaRunner.Test.StandInSite do
     wait_for(hand(site, [], orders))
   end
 
+  @doc "Hands `order` out, and waits until the runner names it as done."
+  def ordered(site, %{id: id} = order) do
+    hand(site, [], [order])
+    until_done(id)
+  end
+
+  defp until_done(id) do
+    receive do
+      {"poll", %{"done" => [^id]}, _conn} -> :ok
+    after
+      60_000 -> raise "The runner did not say that the order is done."
+    end
+  end
+
   defp wait_for(ref) do
     receive do
       {^ref, asked, conn} -> {asked, conn}
@@ -148,6 +162,20 @@ defmodule MishkaRunner.Test.StandInSite do
 
     answers(site, "patch", 200, {:bytes, patch})
     %{body: body, signature: sign(body, site.private_key)}
+  end
+
+  @doc "One order to push `patch`, whose files have the hash `tree`, with `changes` to the usual work of it."
+  def push(site, patch, tree, changes) do
+    %{body: body, signature: signature} =
+      check(
+        site,
+        patch,
+        Map.merge(%{kind: "push", branch: "auto/12-a1b2c3", tree: tree}, Map.new(changes))
+      )
+
+    %{"task" => task, "attempt" => attempt} = JSON.decode!(body)
+    work = %{body: body, signature: signature}
+    %{id: "push-#{task}", order: "push", task: task, attempt: attempt, work: work}
   end
 
   def sign(body, private_key),

@@ -45,7 +45,6 @@ defmodule MishkaAutomation.Coding.Tasks do
   alias MishkaAutomation.{Coding, CodingMachine, CodingMessage, CodingTask, Plugins}
   alias MishkaAutomation.Coding.{HandIn, Machines}
   alias MishkaAutomation.Coding.Tasks.Stage
-  alias MishkaAutomation.Triggers.Defaults
 
   @claimed [:mishka_cms, :automation_coding, :claimed]
   @page 20
@@ -106,11 +105,23 @@ defmodule MishkaAutomation.Coding.Tasks do
   defp in_repository(query, nil), do: query
   defp in_repository(query, name), do: Ash.Query.filter(query, repository == ^name)
 
-  @doc "Gives the ready task `id` to `machine`, the oldest it may take for nil, or says why not."
-  @spec claim(CodingMachine.t(), String.t() | nil) :: {:ok, CodingTask.t()} | {:error, String.t()}
-  def claim(%{site_id: site_id} = machine, id) do
+  @doc """
+  Whether a task waits that `machine` may take. `can` says what its runner has, when that starts the agent:
+  whether it has a strict sandbox an agent works in (`strict?`). One query.
+  """
+  @spec waiting?(CodingMachine.t(), map()) :: boolean()
+  def waiting?(machine, can),
+    do: machine |> fitting(can) |> Ash.exists?(tenant: machine.site_id, authorize?: false)
+
+  @doc """
+  Gives the ready task `id` to `machine`, the oldest it may take for nil, or says why not. `can` as for
+  `waiting?/2`; without it the sandboxes of the machine count.
+  """
+  @spec claim(CodingMachine.t(), String.t() | nil, map() | nil) ::
+          {:ok, CodingTask.t()} | {:error, String.t()}
+  def claim(%{site_id: site_id} = machine, id, can \\ nil) do
     [CodingMachine, CodingTask]
-    |> Ash.transact(fn -> {:claim, take(machine, id)} end)
+    |> Ash.transact(fn -> {:claim, take(machine, id, can)} end)
     |> case do
       {:ok, {:claim, {:ok, task}}} ->
         meta = %{site_id: site_id, task_id: task.id, machine_id: machine.id}
@@ -125,14 +136,14 @@ defmodule MishkaAutomation.Coding.Tasks do
     end
   end
 
-  defp take(%{site_id: site_id, id: machine_id}, id) do
+  defp take(%{site_id: site_id, id: machine_id}, id, can) do
     with %CodingMachine{} = machine <-
            CodingMachine
            |> Ash.Query.filter(id == ^machine_id and is_nil(unpaired_at))
            |> locked(:for_update, site_id),
          count = machine |> holding() |> Ash.count!(tenant: site_id, authorize?: false),
          :ok <- room(machine, count),
-         %CodingTask{} = task <- machine |> fitting() |> picked(id, site_id) do
+         %CodingTask{} = task <- machine |> fitting(can) |> picked(id, site_id) do
       act(task, :claim, %{machine_id: machine.id, machine: to_string(machine.name)})
     else
       nil when is_nil(id) -> none()
@@ -168,14 +179,17 @@ defmodule MishkaAutomation.Coding.Tasks do
   defp holding(machine),
     do: Ash.Query.filter(CodingTask, machine_id == ^machine.id and state in ^CodingTask.held())
 
-  defp fitting(machine) do
-    Ash.Query.filter(
-      CodingTask,
-      state == :ready and project_id in ^machine.project_ids and
-        ((is_nil(machine_id) and ^machine.id not in given_back_by) or machine_id == ^machine.id) and
-        (is_nil(agent) or agent == ^machine.agent)
+  defp fitting(machine, can \\ nil) do
+    strict? = if can, do: can.strict?, else: strict?(machine)
+
+    CodingTask
+    |> Ash.Query.filter(state == :ready and project_id in ^machine.project_ids)
+    |> Ash.Query.filter(
+      (is_nil(machine_id) and ^machine.id not in given_back_by) or machine_id == ^machine.id
     )
-    |> Ash.Query.filter(not outside or ^strict?(machine) or vouched_machine_id == ^machine.id)
+    |> Ash.Query.filter(is_nil(agent) or agent == ^machine.agent)
+    |> Ash.Query.filter(is_nil(runs_on) or runs_on == ^machine.kind)
+    |> Ash.Query.filter(not outside or ^strict? or vouched_machine_id == ^machine.id)
   end
 
   @doc "Whether `machine` has a box that holds work from outside."
@@ -195,6 +209,9 @@ defmodule MishkaAutomation.Coding.Tasks do
 
       wanted.agent not in [nil, machine.agent] ->
         {:error, gettext("This machine has another agent.")}
+
+      Map.get(wanted, :runs_on) not in [nil, machine.kind] ->
+        {:error, gettext("This work is for another kind of machine.")}
 
       wanted.project_id not in machine.project_ids ->
         {:error, gettext("This project may not send work to this machine.")}
@@ -218,28 +235,9 @@ defmodule MishkaAutomation.Coding.Tasks do
     do: {:error, gettext("This machine has as many tasks as it may: {$most}.", most: most)}
 
   defp room(machine, _count) do
-    case open?(machine.hours, hour(machine.site_id)) do
+    case Machines.Open.now?(machine) do
       true -> :ok
       false -> {:error, gettext("This machine takes no task at this hour.")}
-    end
-  end
-
-  @doc """
-  Whether a machine with `hours` may take a task in the hour `hour` of its site.
-
-      iex> alias MishkaAutomation.Coding.Tasks
-      iex> {Tasks.open?(:any, 3), Tasks.open?(:day, 18), Tasks.open?(:night, 5), Tasks.open?(:night, 6)}
-      {true, false, true, false}
-  """
-  @spec open?(atom(), 0..23) :: boolean()
-  def open?(:any, _hour), do: true
-  def open?(:day, hour), do: hour in 8..17
-  def open?(:night, hour), do: hour >= 20 or hour < 6
-
-  defp hour(site_id) do
-    case DateTime.now(Defaults.get("timezone", site_id)) do
-      {:ok, now} -> now.hour
-      {:error, _unknown} -> DateTime.utc_now().hour
     end
   end
 
@@ -299,7 +297,9 @@ defmodule MishkaAutomation.Coding.Tasks do
         why: task.stopped_why
       )
 
-  defp heard(task) do
+  @doc "Notes a call of the agent of `task`, once a minute."
+  @spec heard(CodingTask.t()) :: CodingTask.t()
+  def heard(task) do
     with false <- DateTime.diff(DateTime.utc_now(), task.last_call_at, :second) < @hear_seconds,
          {:ok, heard} <- act(task, :hear, %{}) do
       heard
@@ -375,6 +375,16 @@ defmodule MishkaAutomation.Coding.Tasks do
     act(task, :wrong, %{
       last: true,
       text: gettext("The checks have no result: {$why}", why: why),
+      stopped_why: String.slice(why, 0, 300)
+    })
+  end
+
+  @doc "Ends `task`, whose agent the runner started and that did not finish, for the reason `why`."
+  @spec fail(CodingTask.t(), String.t()) :: {:ok, CodingTask.t()} | {:error, String.t()}
+  def fail(task, why) do
+    act(task, :wrong, %{
+      last: true,
+      text: gettext("Its agent stopped: {$why}", why: why),
       stopped_why: String.slice(why, 0, 300)
     })
   end

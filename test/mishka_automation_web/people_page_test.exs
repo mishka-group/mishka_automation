@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
-  alias MishkaAutomation.Test.Knowledge
+  alias MishkaAutomation.Test.{HubPageCase, Knowledge}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
   alias MishkaAutomationWeb.People.Page
   alias MishkaAutomationWeb.Routes
@@ -735,6 +735,65 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     end
   end
 
+  describe "Budget a month in Give access" do
+    test "is asked with 10 of whoever may set one, and saved with the role; Undo takes both back",
+         ctx do
+      newcomer = create_user_with_permissions!([@workflow], site_id: ctx.site.id)
+      view = open(as(ctx.admin))
+      view |> element("[data-testid=people-give]") |> render_click()
+      assert [10] = view |> asked_budget() |> Enum.map(&trunc/1)
+
+      saved = saved(ctx, %{user_id: newcomer.id, role: :runner, budget: 0})
+      assert Decimal.equal?(budget_of(ctx, newcomer).cap, 0)
+
+      view = open(as(ctx.admin), @path <> "/#{newcomer.id}")
+      assert has_element?(view, "[data-testid=person-stat-spend]", "$0")
+
+      raised = saved(ctx, %{user_id: newcomer.id, role: :runner, budget: 25})
+      assert Decimal.equal?(budget_of(ctx, newcomer).cap, 25)
+      assert :ok = AccessForm.undo(raised, ctx.admin)
+      assert Decimal.equal?(budget_of(ctx, newcomer).cap, 0)
+
+      assert :ok = AccessForm.undo(saved, ctx.admin)
+      refute budget_of(ctx, newcomer)
+      refute member(ctx, newcomer)
+    end
+
+    test "250 is the most, and a role alone sets none", ctx do
+      newcomer = create_user_with_permissions!([@workflow], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :budget}]}} =
+               AccessForm
+               |> Ash.Changeset.for_create(
+                 :save,
+                 %{user_id: newcomer.id, project_id: ctx.project_id, role: :runner, budget: 251},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      saved(ctx, %{user_id: newcomer.id, role: :runner})
+      refute budget_of(ctx, newcomer)
+    end
+
+    defp asked_budget(view) do
+      for input <-
+            view
+            |> render()
+            |> LazyHTML.from_fragment()
+            |> LazyHTML.query("input[name$='[budget]']"),
+          value <- LazyHTML.attribute(input, "value"),
+          {number, ""} <- [Float.parse(value)],
+          do: number
+    end
+
+    defp budget_of(ctx, person) do
+      MishkaAutomation.Budget
+      |> Ash.Query.filter(scope == :person and scope_id == ^person.id)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+  end
+
   describe "Give access's person picker" do
     @picker ~s|[id^="search-select-"][id$="-user_id"]|
     @list ~s|[id^="search-select-"][id$="-user_id"] [data-role="gervaz-relation-list"]|
@@ -1000,6 +1059,36 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view |> element("[data-testid=person-tabs-made]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=person-made-row]", ctx.workflow.name)
+    end
+
+    test "the notes chip counts the notes they added, live, and opens Knowledge on them", ctx do
+      writer =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      path = @path <> "/" <> writer.id <> "?tab=made"
+      chip = "[data-testid=person-notes]"
+      shelf = Knowledge.memory!(ctx.site)
+      note! = fn -> Knowledge.note!(shelf, scope: :site, actor: writer) end
+
+      view = open(as(ctx.admin), path)
+      refute has_element?(view, chip)
+
+      HubPageCase.settled(view, note!)
+      assert view |> element(chip) |> render() |> unmarked() =~ "1 note"
+
+      note!.()
+      view = open(as(ctx.admin), path)
+      assert view |> element(chip) |> render() |> unmarked() =~ "2 notes"
+
+      assert {:error, {:live_redirect, %{to: to}}} = view |> element(chip) |> render_click()
+      assert to == Routes.knowledge_path(by: writer.id) <> "#notes"
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      refute has_element?(open(as(reader), path), chip)
     end
 
     test "Has to answer names a look's card by what its step's Guard asked for", ctx do

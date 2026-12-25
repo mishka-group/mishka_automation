@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Coding.Job do
 
     * always the last #{12} lines of its log, one read, and while it waits for a person what its
       agent asks, with whether the reader may answer it (`MishkaAutomation.Coding.Tasks.Ask.cards/2`),
-      two more;
+      two more; while it is ready, whether the machines that may take it are outside their hours, one more;
     * the tab `talk`: the log and what people wrote to the agent as one conversation, one read more;
     * the tab `approvals`: every request of its agent, the newest first, one read more.
 
@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Coding.Job do
 
   require Ash.Query
 
+  alias MishkaAutomation.Coding.Dispatch.Pushes
+  alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Opening
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingTask}
@@ -29,7 +31,10 @@ defmodule MishkaAutomation.Coding.Job do
 
   @typedoc """
   `cards`: the card in Decisions of each request the reader may answer, by the request. `push`: how the
-  branch of a task that is `:opening` gets to its code host (`MishkaAutomation.Coding.Opening.command/1`).
+  branch of a task that is `:opening` gets to its code host (`MishkaAutomation.Coding.Opening.command/2`),
+  `pusher` who does it (`MishkaAutomation.Coding.Dispatch.Pushes.by/2`).
+  `closed`: when the first machine that may take a ready task opens, and which, when none is open now
+  (`MishkaAutomation.Coding.Machines.Open.closed/2`).
   """
   @type t :: %{
           lines: [CodingLine.t()],
@@ -38,6 +43,8 @@ defmodule MishkaAutomation.Coding.Job do
           requests: [CodingMessage.t()],
           cards: %{String.t() => String.t()},
           push: {:ok | :error, String.t()} | nil,
+          pusher: :agent | :runner | :not_named | :person | nil,
+          closed: {DateTime.t(), CodingMachine.t()} | nil,
           more?: boolean()
         }
 
@@ -59,7 +66,7 @@ defmodule MishkaAutomation.Coding.Job do
       site: [:name],
       machine:
         CodingMachine
-        |> Ash.Query.select([:id, :name, :kind, :agent, :owner_id])
+        |> Ash.Query.select([:id, :name, :kind, :agent, :owner_id, :pushes])
         |> Ash.Query.load([:state, :seen_at])
     ]
   end
@@ -68,7 +75,8 @@ defmodule MishkaAutomation.Coding.Job do
   @spec read(CodingTask.t(), String.t() | nil, map(), pos_integer()) :: t()
   def read(task, tab, user, most) do
     %{lines: [], ask: ask(task, user), talk: [], requests: [], cards: %{}, more?: false}
-    |> Map.put(:push, push(task))
+    |> Map.merge(pushing(task))
+    |> Map.put(:closed, closed(task))
     |> Map.merge(tab(tab, task, user, most))
   end
 
@@ -125,8 +133,15 @@ defmodule MishkaAutomation.Coding.Job do
   defp newest(query, count),
     do: query |> Ash.Query.sort(id: :desc) |> Ash.Query.limit(count)
 
-  defp push(%{state: :opening} = task), do: Opening.command(task)
-  defp push(_task), do: nil
+  defp pushing(%{state: :opening} = task) do
+    address = Opening.address(task)
+    %{push: Opening.command(task, address), pusher: Pushes.by(task, address)}
+  end
+
+  defp pushing(_task), do: %{push: nil, pusher: nil}
+
+  defp closed(%{state: :ready} = task), do: [task] |> Open.closed() |> Map.get(task.id)
+  defp closed(_task), do: nil
 
   # The oldest request the reader may answer, or else the oldest.
   defp ask(%{state: :waiting} = task, user) do

@@ -50,6 +50,10 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
       |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
 
     assert later == ~w(coding-way-later)
+
+    assert view |> element("[data-testid=coding-way-later]") |> render() =~
+             "No machine with a runner is paired"
+
     assert has_element?(view, "[data-way=pull] [data-testid=coding-way-copy]")
     refute has_element?(view, "[data-way=runner] [data-testid=coding-way-copy]")
 
@@ -58,8 +62,7 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
     for agent <- ~w(claude_code codex opencode),
         do: assert(has_element?(view, "[data-testid=coding-agent][data-agent=#{agent}]"))
 
-    for agent <- ~w(codex opencode),
-        do: assert(has_element?(view, "[data-agent=#{agent}] [data-testid=coding-agent-push]"))
+    refute has_element?(view, "[data-testid=coding-agent-push]"), "a runner starts each of them"
   end
 
   test "the factory templates open Templates, count their runs, and say why one is not here",

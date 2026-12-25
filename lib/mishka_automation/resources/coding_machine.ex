@@ -53,7 +53,7 @@ defmodule MishkaAutomation.CodingMachine do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.{Client, Fits, PairAgent, PutCode, Release}
+  alias MishkaAutomation.Coding.Machines.{Client, Fits, LookAgain, PairAgent, PutCode, Release}
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaAutomation.Resources.Validations.SitePeople
@@ -64,7 +64,19 @@ defmodule MishkaAutomation.CodingMachine do
   @writers ["admin:dashboard:automation:agents:write", "admin:api:automation:agents:write"]
   @readers ["admin:dashboard:automation:agents", "admin:api:automation:agents"] ++ @writers
   @limits [:at_once, :hours, :wait_hours, :when_off, :project_ids]
-  @system [:bind, :exchange, :hear, :burn, :close, :forget, :by_key, :engine_read]
+  @system [
+    :bind,
+    :sign_in_as,
+    :restarted,
+    :exchange,
+    :hear,
+    :burn,
+    :close,
+    :forget,
+    :by_key,
+    :engine_read
+  ]
+  @said [:version, :agents, :boxes, :programs, :reach, :pushes]
   @undo_minutes 10
   @connected_minutes 5
 
@@ -211,6 +223,7 @@ defmodule MishkaAutomation.CodingMachine do
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
       validate {SitePeople, field: :owner_id, masters: :to_masters}, where: changing(:owner_id)
       validate Fits
+      change LookAgain
     end
 
     update :new_code do
@@ -235,6 +248,7 @@ defmodule MishkaAutomation.CodingMachine do
       validate {TenantContext, require_master: false}
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
       change set_attribute(:paused_at, &DateTime.utc_now/0)
+      change LookAgain
     end
 
     update :resume do
@@ -243,6 +257,28 @@ defmodule MishkaAutomation.CodingMachine do
       accept []
       validate {TenantContext, require_master: false}
       change set_attribute(:paused_at, nil)
+      change LookAgain
+    end
+
+    update :restart do
+      description "Its runner ends the program of each agent it has and goes on in the same conversation, once."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+
+      validate attribute_does_not_equal(:kind, :mcp),
+        message: "You start the agent of this machine yourself, so there is no runner."
+
+      validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
+      validate present(:key_hash), message: "This machine is not paired yet."
+      change set_attribute(:restart_at, &DateTime.utc_now/0)
+    end
+
+    update :restarted do
+      description "Its runner says that it started its agents again (`MishkaAutomation.Coding.Dispatch`)."
+      require_atomic? false
+      accept []
+      change set_attribute(:restart_at, nil)
     end
 
     update :unpair do
@@ -266,6 +302,7 @@ defmodule MishkaAutomation.CodingMachine do
       change set_attribute(:key_kept, arg(:keep_key))
       change {Client, to: :hold}
       change Release
+      change LookAgain
     end
 
     update :undo_unpair do
@@ -305,9 +342,16 @@ defmodule MishkaAutomation.CodingMachine do
       change set_attribute(:code_ends_at, nil)
     end
 
+    update :sign_in_as do
+      description "Ties a runner to the hub client the agents it starts sign in as (`MishkaAutomation.Coding.Dispatch.Ready.client/1`), and ends the one before."
+      require_atomic? false
+      accept [:hub_client_id]
+      change {Client, to: :replace}
+    end
+
     update :exchange do
       description "Gives a runner its key for its code (`MishkaAutomation.Coding.Machines.pair_runner/3`)."
-      accept [:key_hash, :version, :agents, :boxes]
+      accept [:key_hash | @said]
       change set_attribute(:paired_at, &DateTime.utc_now/0)
       change set_attribute(:last_seen_at, &DateTime.utc_now/0)
       change set_attribute(:code_hash, nil)
@@ -316,7 +360,7 @@ defmodule MishkaAutomation.CodingMachine do
 
     update :hear do
       description "Notes that a runner called, and what its machine has now."
-      accept [:version, :agents, :boxes]
+      accept @said
       change set_attribute(:last_seen_at, &DateTime.utc_now/0)
     end
 
@@ -373,7 +417,7 @@ defmodule MishkaAutomation.CodingMachine do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
-    policy action([:pair, :master_pair, :edit, :pause, :resume, :new_code, :new_key]) do
+    policy action([:pair, :master_pair, :edit, :pause, :resume, :restart, :new_code, :new_key]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
@@ -475,6 +519,11 @@ defmodule MishkaAutomation.CodingMachine do
 
     attribute :paired_at, :utc_datetime_usec, public?: true
     attribute :paused_at, :utc_datetime_usec, public?: true
+
+    attribute :restart_at, :utc_datetime_usec,
+      public?: true,
+      description: "When a person asked its runner to start its agents again, until it did."
+
     attribute :unpaired_at, :utc_datetime_usec, public?: true
     attribute :unpaired_why, :string, public?: true, constraints: [max_length: 300]
 
@@ -504,6 +553,23 @@ defmodule MishkaAutomation.CodingMachine do
       public?: true,
       default: [],
       description: "The boxes its runner can start."
+
+    attribute :programs, {:array, :map},
+      allow_nil?: false,
+      default: [],
+      description:
+        "For each agent its `version` in the sandbox, the `model` the machine names, and whether it has that model's `key`: yes or no, never the key."
+
+    attribute :reach, {:array, :map},
+      allow_nil?: false,
+      default: [],
+      description: "What an agent reaches from each `box`: `nothing` or `listed`."
+
+    attribute :pushes, {:array, :string},
+      allow_nil?: false,
+      default: [],
+      public?: true,
+      description: "The repositories its owner lets its runner push to, by address."
 
     attribute :last_seen_at, :utc_datetime_usec, public?: true
 
@@ -604,6 +670,10 @@ defmodule MishkaAutomation.CodingMachine do
   @doc "The permission names that read machines, on both surfaces."
   @spec readers() :: [String.t()]
   def readers, do: @readers
+
+  @doc "What a runner says of its machine and the site keeps (`MishkaAutomation.Coding.Machines.Hello`)."
+  @spec said() :: [atom()]
+  def said, do: @said
 
   @doc "How many minutes an unpaired machine can be brought back."
   @spec undo_minutes() :: pos_integer()

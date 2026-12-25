@@ -19,8 +19,9 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
   import MishkaAutomation.Test.CodeShelf, only: [connection!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+  import MishkaAutomation.Test.StandInAgent, only: [hour!: 2]
 
-  alias MishkaAutomation.Coding.{Job, Machines, Tasks}
+  alias MishkaAutomation.Coding.{Job, Machines, Opening, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.{CodingMessage, CodingTask}
   alias MishkaAutomationWeb.Coding.JobHead
@@ -557,6 +558,36 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       assert ctx.conn |> open(task) |> says?(one("job-banner"), "a person pushes it")
     end
 
+    test "says what the runner of its machine does, and lets a person ask again", ctx do
+      connection!([actor: ctx.admin, tenant: ctx.site.id], %{name: "Code"})
+      Ash.Seed.update!(ctx.desk, %{kind: :runner})
+
+      task =
+        ctx
+        |> claimed!()
+        |> Ash.Seed.update!(%{
+          state: :opening,
+          stage: :pull_request,
+          asked_at: DateTime.utc_now()
+        })
+
+      pusher = one("job-pusher")
+      assert ctx.conn |> open(task) |> says?(pusher, "Desk may not push to #{task.repository}")
+
+      {:ok, address} = Opening.address(task)
+      Ash.Seed.update!(ctx.desk, %{pushes: [address]})
+      view = open(ctx.conn, task)
+      assert says?(view, pusher, "Desk pushes the branch in a moment")
+      refute has_element?(view, one("job-push-again"))
+
+      Ash.Seed.update!(task, %{push: :failed, push_why: "The branch holds something else."})
+      view = open(ctx.conn, task)
+      assert says?(view, pusher, "could not push it: The branch holds something else.")
+      view |> element(one("job-push-again")) |> render_click()
+      assert says?(view, pusher, "Desk pushes the branch in a moment")
+      assert now(task).push == nil
+    end
+
     test "says why there is no command", ctx do
       task = ctx |> claimed!() |> Ash.Seed.update!(%{state: :opening, stage: :pull_request})
       assert ctx.conn |> open(task) |> says?(one("job-push-missing"), "no connection")
@@ -651,6 +682,24 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     other = MishkaCmsCore.Test.Factory.create_site!()
     stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
     assert {:error, _none} = CodingTask.of(task.id, stranger)
+  end
+
+  test "a ready task outside its machine's hours says when it works again, to a site admin and a master",
+       ctx do
+    ctx.desk
+    |> Ash.Changeset.for_update(:edit, %{hours: :day}, actor: ctx.admin, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    task = task!(ctx)
+    says = "the machine Desk works again"
+    master = log_in(build_conn_for_host(), create_user_with_permissions!(["*"]))
+
+    hour!(ctx, 22)
+    for conn <- [ctx.conn, master], do: assert(says?(open(conn, task), one("job-banner"), says))
+    assert says?(open(ctx.conn, task), one("job-banner"), "08:00")
+
+    hour!(ctx, 10)
+    refute says?(open(ctx.conn, task), one("job-banner"), says)
   end
 
   test "costs as many reads with a long log as with a short one", ctx do

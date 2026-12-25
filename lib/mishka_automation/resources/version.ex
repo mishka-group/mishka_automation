@@ -14,6 +14,10 @@ defmodule MishkaAutomation.Version do
   It is made only by publishing or restoring a `MishkaAutomation.Workflow`: its own `:create` is
   refused to everyone, and the workflow's actions make it inside their own transaction.
 
+  A version that takes a share of the runs beside the live one (`candidate`, #342) is made by
+  `MishkaAutomation.VersionShare` and has its number from then on; the publish that makes it live only says so
+  (`:go_live`).
+
   A new version is broadcast on `automation:version:<workflow_id>:published`, after the
   transaction commits, and on `automation:version:<site_id>:created` (`automation:version:created`
   for a master on All sites), which the builder's Versions table follows.
@@ -87,6 +91,20 @@ defmodule MishkaAutomation.Version do
       change Changes.VersionCounts
     end
 
+    create :create_candidate do
+      description "Made only by a share of the runs: a version that is not live."
+      accept [:workflow_id, :number, :definition, :published_by_id, :evals]
+      change set_attribute(:candidate, true)
+      change Changes.VersionCounts
+    end
+
+    update :go_live do
+      description "Made live by a publish of what it holds."
+      accept [:note, :published_by_id, :evals]
+      change set_attribute(:candidate, false)
+      change set_attribute(:published_at, &DateTime.utc_now/0)
+    end
+
     update :keep_needs do
       description "The engine: what its starts need, asked again since the installed reasons to wait changed."
       accept [:needs]
@@ -102,7 +120,7 @@ defmodule MishkaAutomation.Version do
       authorize_if always()
     end
 
-    policy action([:create, :keep_needs]) do
+    policy action([:create, :create_candidate, :go_live, :keep_needs]) do
       forbid_if always()
     end
   end
@@ -112,7 +130,8 @@ defmodule MishkaAutomation.Version do
     prefix "automation:version"
 
     publish :create, [:workflow_id, "published"]
-    publish :create, [[nil, :site_id], "created"]
+    publish :go_live, [:workflow_id, "published"]
+    publish_all :create, [[nil, :site_id], "created"]
   end
 
   multitenancy do
@@ -156,6 +175,14 @@ defmodule MishkaAutomation.Version do
       description "What each of its starts surely needs, by the start's key, and the keys of the reasons that were asked (`MishkaAutomation.Engine.Needs.of_version/2`); nil until it was asked."
     end
 
+    attribute :candidate, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "It was never live: it takes, or took, a share of the runs beside the live version (`MishkaAutomation.VersionShare`)."
+    end
+
     create_timestamp :published_at, public?: true
   end
 
@@ -172,6 +199,11 @@ defmodule MishkaAutomation.Version do
       public? true
     end
 
+    has_one :share, MishkaAutomation.VersionShare do
+      public? true
+      description "The share of the runs it took before it was live, if any."
+    end
+
     belongs_to :published_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
@@ -179,6 +211,14 @@ defmodule MishkaAutomation.Version do
   end
 
   calculations do
+    calculate :shares,
+              :integer,
+              expr(if(workflow.candidate_version_id == id, do: workflow.candidate_share)) do
+      public? true
+
+      description "On how many of a hundred new runs it answers beside the live version; nil when on none."
+    end
+
     calculate :changes,
               {:array, :map},
               MishkaAutomation.Resources.Calculations.VersionChanges do

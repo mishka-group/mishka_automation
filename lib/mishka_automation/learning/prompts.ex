@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Learning.Prompts do
   | `:examples` | its examples are asked now |
   | `:shadow` | it answers beside the live version now (`MishkaAutomation.Learning.Shadow`) |
   | `:stopped` | not promoted: it breaks an example that must pass, is proven worse, or its model failed Safety |
+  | `:share` | it answers a share of the runs beside the live version now (`MishkaAutomation.Learning.Share`) |
+  | `:taken_back` | it did, and it does no more |
   | `:live` | the runs use it |
   | `:replaced` | a later one is live |
 
@@ -32,8 +34,8 @@ defmodule MishkaAutomation.Learning.Prompts do
   require Ash.Sort
 
   alias MishkaAutomation.Evals.{Provide, Publish, Trial}
-  alias MishkaAutomation.{EvalSuite, Plugins, PromptShadow, Run, Version, Workflow}
-  alias MishkaAutomation.Learning.Shadow
+  alias MishkaAutomation.{EvalSuite, Plugins, PromptShadow, Run, Version, VersionShare, Workflow}
+  alias MishkaAutomation.Learning.{Shadow, Share}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaCmsCore.Accounts.User
 
@@ -55,16 +57,20 @@ defmodule MishkaAutomation.Learning.Prompts do
   @typedoc "What a version changed against the one before it: the lines its words gained (`:ins`) and lost (`:del`), and the settings beside them by their label."
   @type change :: %{lines: [{:ins | :del, String.t()}], others: [String.t()]}
 
-  @typedoc "One version of a prompt, as the page draws it; `evals` is what the examples said (`MishkaAutomation.Evals.Publish.kept/2`), `shadow` its newest shadow, `next` the number that replaced it."
+  @typedoc "One version of a prompt, as the page draws it; `evals` is what the examples said (`MishkaAutomation.Evals.Publish.kept/2`), `shadow` its newest shadow, `share` the share of the runs it took or was passed over for, with its `counts`, `next` the number that replaced it."
   @type t :: %{
           number: pos_integer(),
-          state: :draft | :examples | :shadow | :stopped | :live | :replaced,
+          state:
+            :draft | :examples | :shadow | :stopped | :share | :taken_back | :live | :replaced,
           evals: map() | nil,
           shadow: PromptShadow.t() | nil,
+          share: VersionShare.t() | nil,
+          counts: %{its: Share.count(), live: Share.count()} | nil,
           change: change() | nil,
           runs: non_neg_integer(),
           at: DateTime.t() | nil,
           by: User.t() | nil,
+          by_id: String.t() | nil,
           next: pos_integer() | nil,
           replaced_at: DateTime.t() | nil,
           why: [String.t()]
@@ -127,6 +133,14 @@ defmodule MishkaAutomation.Learning.Prompts do
     |> Ash.read_one!()
   end
 
+  @doc "Whether the workflow `id` has an example that could say how a prompt of it does."
+  @spec examples?(String.t(), String.t()) :: boolean()
+  def examples?(id, site_id) do
+    EvalSuite
+    |> Ash.Query.filter(workflow_id == ^id and kind == :workflow and cases_count > 0)
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
   @doc "The workflow of a prompt with its live version, read as `actor`."
   @spec workflow(prompt(), map()) :: Workflow.t() | nil
   def workflow(%{workflow_id: id}, %{site_id: site_id} = actor) do
@@ -143,17 +157,31 @@ defmodule MishkaAutomation.Learning.Prompts do
     do:
       Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor, tenant: workflow.site_id)
 
+  @doc "Whether `actor` may publish `workflow`, and so let its draft take a share of the runs."
+  @spec publishes?(Workflow.t(), map()) :: boolean()
+  def publishes?(workflow, actor),
+    do: Ash.can?({workflow, :publish, %{}}, actor, tenant: workflow.site_id)
+
   @doc """
   The versions of the prompt of the step `step_id` of `workflow` (`workflow/2`), the newest first, at most
   `limit`, and whether there are more. The runs of a version are counted for those answered alone.
   """
   @spec versions(Workflow.t(), String.t(), pos_integer()) :: {[t()], boolean()}
   def versions(workflow, step_id, limit) do
-    published = workflow |> published(step_id) |> held(workflow.live_version_id)
-    all = draft(workflow, step_id) ++ published
+    made = published(workflow, step_id)
+    {tries, lived} = Enum.split_with(made, & &1.candidate)
+    tried = tries(tries, lived)
+    next = if(made == [], do: 1, else: List.last(made).number + 1)
 
-    {all |> Enum.take(limit) |> shadowed(workflow) |> counted(workflow.site_id),
-     length(all) > limit}
+    all =
+      draft(workflow, step_id, next, tried) ++
+        Enum.sort_by(tried ++ held(lived, workflow.live_version_id), & &1.number, :desc)
+
+    {all
+     |> Enum.take(limit)
+     |> shadowed(workflow)
+     |> counted(workflow.site_id)
+     |> Enum.map(&compared/1), length(all) > limit}
   end
 
   ## The published ones
@@ -161,9 +189,12 @@ defmodule MishkaAutomation.Learning.Prompts do
   defp published(workflow, step_id) do
     Version
     |> Ash.Query.filter(workflow_id == ^workflow.id)
-    |> Ash.Query.select([:id, :number, :evals, :published_at])
+    |> Ash.Query.select([:id, :number, :evals, :published_at, :published_by_id, :candidate])
     |> Ash.Query.calculate(:step, :map, step_of(step_id))
-    |> Ash.Query.load(published_by: Ash.Query.select(User, [:id, :email, :name]))
+    |> Ash.Query.load(
+      published_by: Ash.Query.select(User, [:id, :email, :name]),
+      share: [ended_by: Ash.Query.select(User, [:id, :email, :name])]
+    )
     |> Ash.Query.sort(number: :desc)
     |> Ash.Query.limit(@back)
     |> Ash.read!(tenant: workflow.site_id, authorize?: false)
@@ -201,11 +232,46 @@ defmodule MishkaAutomation.Learning.Prompts do
       runs: 0,
       at: first.published_at,
       by: first.published_by,
+      by_id: first.published_by_id,
       next: next && hd(next).number,
       replaced_at: next && hd(next).published_at,
-      why: []
+      why: [],
+      share: first.share
     }
   end
+
+  ## Those with a share of the runs
+
+  # A version that was never live, when it asks the step something else than the live one before it.
+  defp tries(tries, lived) do
+    for version <- tries,
+        step = version.calculations.step,
+        before = lived |> Enum.filter(&(&1.number < version.number)) |> List.last(),
+        step != nil and before != nil,
+        asks(step) != asks(before.calculations.step) do
+      %{
+        number: version.number,
+        state: if(match?(%{state: :running}, version.share), do: :share, else: :taken_back),
+        evals: tried(version.evals),
+        asks: step,
+        change: change(before.calculations.step, step),
+        ids: [version.id],
+        runs: 0,
+        at: version.published_at,
+        by: version.published_by,
+        by_id: version.published_by_id,
+        next: nil,
+        replaced_at: nil,
+        why: [],
+        share: version.share
+      }
+    end
+  end
+
+  defp compared(%{share: %{version_id: id} = share} = prompt) when is_binary(id),
+    do: Map.put(prompt, :counts, Share.counts(share))
+
+  defp compared(prompt), do: Map.put(prompt, :counts, nil)
 
   defp tried(%{"cases" => cases} = evals) when cases > 0, do: evals
   defp tried(_not_tried), do: nil
@@ -215,14 +281,16 @@ defmodule MishkaAutomation.Learning.Prompts do
 
   ## The draft
 
-  defp draft(%{live_version: live} = workflow, step_id) do
+  # A draft whose words take a share of the runs now is that version.
+  defp draft(%{live_version: live} = workflow, step_id, next, tried) do
     look = Publish.look(workflow)
+    now = for %{state: :share, asks: step} <- tried, do: asks(step)
 
-    case Enum.any?(look.changed, &(&1.id == step_id)) and drafted(workflow, step_id) do
+    case Enum.any?(look.changed, &(&1.id == step_id)) and drafted(workflow, step_id, now) do
       %{} = step ->
         [
           %{
-            number: live.number + 1,
+            number: next,
             state: stands(look),
             evals: look |> Publish.kept(%{}) |> tried(),
             asks: step,
@@ -231,9 +299,11 @@ defmodule MishkaAutomation.Learning.Prompts do
             runs: 0,
             at: workflow.updated_at,
             by: nil,
+            by_id: nil,
             next: nil,
             replaced_at: nil,
-            why: look.why
+            why: look.why,
+            share: Share.passed(workflow)
           }
         ]
 
@@ -242,10 +312,12 @@ defmodule MishkaAutomation.Learning.Prompts do
     end
   end
 
-  defp drafted(workflow, step_id) do
+  defp drafted(workflow, step_id, now) do
     with {:ok, definition} <-
            Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries),
-         do: definition |> Definition.dump() |> step(step_id)
+         step = definition |> Definition.dump() |> step(step_id),
+         false <- asks(step) in now,
+         do: step
   end
 
   defp step(definition, id), do: Enum.find(definition["steps"] || [], &(&1["id"] == id))
@@ -314,7 +386,7 @@ defmodule MishkaAutomation.Learning.Prompts do
 
     Enum.map(prompts, fn %{asks: step, state: state} = prompt ->
       shadow = shadows[{step["id"], Trial.mark(step)}]
-      published? = state in [:live, :replaced]
+      published? = state not in [:draft, :examples, :stopped]
       now = if published? or beside?(shadow, workflow), do: shadow
 
       prompt

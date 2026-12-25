@@ -51,5 +51,13 @@ defmodule MishkaAutomation.Evals.ComparisonTest do
 
     other = %{check | key: "shop.cheap"}
     assert Comparison.checks_key([check, other]) == Comparison.checks_key([other, check])
+
+    # A result kept while a rule that may fail still counted is not compared with one of now.
+    of_then =
+      [{"shop.in_stock", "1", check.given, false}, {"shop.cheap", "1", check.given, true}]
+      |> Enum.sort()
+      |> Comparison.key()
+
+    refute Comparison.checks_key([check, %{other | must: true}]) == of_then
   end
 end

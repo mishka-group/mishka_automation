@@ -46,6 +46,9 @@
 - **#353, an email to people.** A step's one `to` takes `user:<id>`, `role:<name>` and `starter` beside
   an address (`StepType.SendEmail.Recipients`), one effect for each. A `made` line holds a mark of its
   address (`of`), so two answers at once write their own lines, and a master is "a master" in it.
+  Two wishes of the assistant hold it (`Test.AssistantWishes`, `deepseek-v4.1-flash`, 4 calls each, under one
+  cent together): `news_by_mail` wrote `starter`, the workflow's owner on a schedule, who need not be the one who
+  asked. Its words and the step's say it exactly since, and the fresh `form_copy` names the person.
 - **#32, #62, #176.** The bots a person owns are counted on People; whoever an agent key acts as is a
   person of the site (`People.Roster`), so an admin finds a buyer and their key.
 - **#31.** "Who may use it" counts the live agent keys and the bots (`Settings.Roles`), live through the
@@ -64,6 +67,15 @@
 - **#248 measured** on a quiet machine: `docs/knowledge.md`, "Measured".
 - **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
   (the Audit, the hub's refusals) keep the id, since the agent types it.
+
+- **What a card is about (#30).** `Decisions.Card` keeps `job_path`: the nearest `agent.session` step at or
+  before the one that asks. An agent's own question has the path in its card.
+- **A person's budget of a month (#32).** `People.Monthly` writes it with the role in one transaction. A cap
+  of 0 is only for a person; `Spend.State.share/2` is the one percent, 100 for a cap of 0.
+- **Addresses (#41).** `?finding=`, `?lesson=` and `?workflow=` of Checks and learning. The page tells its
+  sections `{:closed, id}` when a window closed, so the address lets go of what it named.
+- **What stops nothing (#56).** `Workflow.Page.advice/1` is the one list of the banner and the publish window.
+- **Circles.** `Workflow.Circle` walks the live versions, a query a hop, no further than the site's limit.
 
 ## Tests
 

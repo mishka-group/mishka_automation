@@ -1587,6 +1587,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
           <Components.action_button phx-click={Windows.ask_close("trust-model-drawer")}>
             {gettext("Close")}
           </Components.action_button>
+          <Budgets.Parts.model_action part={@budget_model} user={@current_user} />
         </:actions>
       </Windows.drawer>
 

@@ -88,6 +88,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     ToolChange,
     Trigger,
     Version,
+    VersionShare,
     Wait,
     Workflow,
     WorkflowDraft
@@ -864,6 +865,17 @@ defmodule MishkaAutomation.CrossSiteTest do
         state: :done
       })
 
+    # A version on a share of the runs: its own start wants a draft that differs.
+    share =
+      Ash.Seed.seed!(VersionShare, %{
+        site_id: site.id,
+        workflow_id: workflow.id,
+        version_id: shadow.version_id,
+        beside_id: shadow.version_id,
+        by_id: admin.id,
+        state: :over
+      })
+
     Ash.create!(
       PromptShadowAnswer,
       %{shadow_id: shadow.id, run_id: run.id, live: :pass, draft: :fail},
@@ -875,6 +887,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     %{
       site: site,
       shadow: shadow,
+      share: share,
       bot: bot,
       admin: admin,
       helper: helper,
@@ -2074,6 +2087,35 @@ defmodule MishkaAutomation.CrossSiteTest do
          |> Ash.Seed.update!(%{state: :running})
          |> Scope.update(:stop, actor)
        end, only: :site},
+      {VersionShare, [:start, :master_start],
+       "lets a draft of another site take a share of the runs",
+       fn actor, home, there ->
+         Scope.create(
+           VersionShare,
+           :start,
+           %{workflow_id: there.workflow.id, share: 5},
+           actor,
+           home.site.id
+         )
+       end, only: :site, control: false},
+      {VersionShare, [:pass_over, :master_pass_over],
+       "passes a stage of another site's draft over",
+       fn actor, home, there ->
+         Scope.create(
+           VersionShare,
+           :pass_over,
+           %{workflow_id: there.workflow.id},
+           actor,
+           home.site.id
+         )
+       end, only: :site},
+      {VersionShare, [:take_back, :master_take_back], "takes a version of another site back",
+       fn actor, _home, there ->
+         VersionShare
+         |> then(&fresh(there, &1, there.share.id))
+         |> Ash.Seed.update!(%{state: :running})
+         |> Scope.update(:take_back, %{why: "Too loud."}, actor)
+       end, only: :site},
       {EvalFullRun, [:stop], "stops the full run of another site",
        fn actor, _home, there ->
          Scope.update(running(there), :stop, actor)
@@ -2174,6 +2216,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     # The workflow a bot runs as is kept by the bot's own actions (`MishkaAutomation.Bots.Body`).
     {Workflow, :create_for_bot},
     {Workflow, :keep_for_bot},
+    # A share of the runs makes its version and names it on its workflow (`MishkaAutomation.Learning.Share`).
+    {Workflow, :set_candidate},
+    {MishkaAutomation.Version, :create_candidate},
+    {MishkaAutomation.Version, :go_live},
     {MishkaAutomation.ChannelRoom, :see},
     {MishkaAutomation.ChannelEvent, :keep},
     {MishkaAutomation.ChannelEvent, :refuse},
@@ -2261,6 +2307,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
     {HubClient, :sign_in},
     {CodingMachine, :bind},
+    # Whom the agents of a runner act as is made by the site for that machine and its owner.
+    {HubClient, :for_runner},
+    {CodingMachine, :sign_in_as},
     # A task's lines, hints and requests are the site's and its agent's own.
     {CodingFile, :write},
     {CodingLine, :write},

@@ -153,7 +153,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       |> stream(:models, [])
       |> Windows.attach(outside: [@limits], start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&(Topics.models(&1) ++ Topics.spend(&1) ++ Topics.connections(&1)))
+      |> MishkaAutomationWeb.Live.follow(
+        &(Topics.models(&1) ++ Topics.spend(&1) ++ Topics.connections(&1))
+      )
 
     {:ok, new_socket}
   end

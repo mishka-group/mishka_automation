@@ -197,7 +197,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       ]}
     >
       <span class="relative flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[9px] bg-[#f2f1fc] text-[#4f4bcc]">
-        <Components.glyph name={(@record.kind == :agent && "bot") || "key"} size={15} />
+        <Components.glyph name={(@record.kind == :key && "key") || "bot"} size={15} />
         <span
           class={[
             "absolute -right-[3px] -bottom-[3px] box-border h-[9px] w-[9px] rounded-full border-2 border-[#faf9f6]",

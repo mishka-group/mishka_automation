@@ -478,6 +478,12 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.PromptShadowAnswer
 
+    resource MishkaAutomation.VersionShare do
+      define :start_share, action: :start, args: [:workflow_id]
+      define :pass_share_over, action: :pass_over, args: [:workflow_id]
+      define :take_share_back, action: :take_back, args: [:why]
+    end
+
     resource MishkaAutomation.GatheredEvent
     resource MishkaAutomation.GatheredItem
 
@@ -656,6 +662,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.PackForm
     resource MishkaAutomation.Learning.PromptForm
     resource MishkaAutomation.Learning.ShadowForm
+    resource MishkaAutomation.Learning.ShareForm
     resource MishkaAutomation.Evals.Page.AnywayForm
     resource MishkaAutomation.Evals.Page.WrongForm
     resource MishkaAutomation.Evals.Page.TrialForm

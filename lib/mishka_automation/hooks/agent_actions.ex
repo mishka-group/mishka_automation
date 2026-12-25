@@ -152,15 +152,16 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * `:person`: the machines of the coding agents (`CodingMachine`): changing one, giving it work
       again and unpairing it say where an agent may work and with what.
     * `:person`: the coding tasks (`CodingTask`) and what is said to their agents
-      (`CodingMessage`): no agent makes work for an agent, frees itself from a stop or speaks as a
-      person.
+      (`CodingMessage`): no agent makes work for an agent, has a branch pushed, frees itself from
+      a stop or speaks as a person.
     * `:person`: people and trust. A person's roles and their removal from Automation
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
       raising a level or taking a raise back (`Workflow :raise_level`, `:undo_raise`);
       setting, changing or deleting a budget (`Budget :set`, `:change`, `:remove`), which may raise
       what a site spends;
-      publishing (`Workflow :publish`, `:restore`, `:go_live`).
+      publishing (`Workflow :publish`, `:restore`, `:go_live`), and letting a version answer a share of the runs
+      (`VersionShare`).
     * `:person`: settings that loosen a limit. The site's limits (`Settings.LimitsForm`), what a
       role may do and a provider's limits (`Settings.StandInForm`), the triggers' defaults, which
       hold whether a webhook must be signed (`Triggers.DefaultsForm`), the sites that may write a
@@ -316,6 +317,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     Usage,
     UsageDay,
     Version,
+    VersionShare,
     Wait,
     Workflow,
     WorkflowDraft
@@ -426,6 +428,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.PackForm, "CheckPack :make"},
     {MishkaAutomation.Learning.PromptForm, "Workflow :save_draft"},
     {MishkaAutomation.Learning.ShadowForm, "PromptShadow :start"},
+    {MishkaAutomation.Learning.ShareForm, "VersionShare :start"},
     {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
     {MishkaAutomation.Evals.Page.WorkflowCaseForm, "EvalCase :add and :edit"},
     {MishkaAutomation.Evals.Page.ImportForm, "EvalCase :add and :edit, once a case"},
@@ -542,6 +545,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :cannot_read,
              :reads_again
            ], @engine},
+          {Workflow, [:set_candidate], "run by a share of the runs (`VersionShare`)"},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
           {Workflow, [:drop_after_checks], "run by the :check_held signal, not by a person"},
           {Workflow, [:read_step_types], "the hand-written workflows.step_types"},
@@ -632,7 +636,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Version, [:read], @primary},
           {Version, [:read_any], @every_site},
           {Version, [:master_get], @one_row},
-          {Version, [:create], "made only by a workflow's publish or restore"},
+          {Version, [:create, :go_live], "made only by a workflow's publish or restore"},
+          {Version, [:create_candidate],
+           "made only by a share of the runs (`VersionShare :start`)"},
+          {VersionShare, [:read], @primary},
+          {VersionShare, [:engine_read, :look, :taken_back], @engine},
+          {VersionShare, [:ended], "run by a workflow's publish"},
           {Version, [:in_builder],
            "the builder's Versions tab, a page at a time; for_workflow reads the same"},
           {WorkflowDraft, [:read], @primary},
@@ -763,6 +772,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :drop,
              :given,
              :tell_step,
+             :look_again,
              :ask,
              :answered,
              :let_go,
@@ -957,8 +967,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   @person [
     {HubClient, [:issue, :rotate, :revoke, :change_scope]},
-    {CodingMachine, [:edit, :resume, :unpair, :undo_unpair]},
-    {CodingTask, [:add, :give, :free, :stop, :take_over, :undo_stop, :again]},
+    {CodingMachine, [:edit, :resume, :restart, :unpair, :undo_unpair]},
+    {CodingTask,
+     [:add, :give, :free, :stop, :take_over, :undo_stop, :again, :check_again, :push_again]},
     {CodingMessage, [:say]},
     {HubMcp, [:add, :edit, :resume, :remove]},
     {HubMcpPerson, [:add, :remove]},
@@ -970,6 +981,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
     {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
+    {VersionShare,
+     [:start, :master_start, :pass_over, :master_pass_over, :take_back, :master_take_back]},
     {Skill,
      [
        :go_live,

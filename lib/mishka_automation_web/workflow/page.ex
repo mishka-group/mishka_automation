@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Engine.Errors
+  alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
@@ -174,11 +175,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :oldest_needing_at,
       :needing_runs,
       :live_needs,
+      :last_number,
       site: [:name],
       project: [:name],
       owner: [:email, :name],
       paused_by: [:email, :name],
       live_version: [:number, :published_at, :definition],
+      candidate_version: [:number, :definition],
       latest_run: run_loads(),
       open_runs: [:number, :shown_state, :current_step_name],
       asking_card: [run: [:number, :shown_state, :current_step_name]]
@@ -512,7 +515,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   # The coding agent a step gives its work to, by name.
   defp agent_of(%{"type" => "agent.session"} = step), do: agent_name(step["settings"]["agent"])
 
-  defp agent_of(%{"settings" => %{"work" => "mine"} = settings}),
+  defp agent_of(%{"settings" => %{"work" => work} = settings}) when work in ["mine", "server"],
     do: agent_name(settings["agent"])
 
   defp agent_of(_step), do: nil
@@ -776,15 +779,19 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc ~s(The words of the publish button: "Publish version 1", or "Publish v15" after a live one.)
   @spec publish_label(Workflow.t()) :: String.t()
-  def publish_label(%{live_version: %{number: number}}),
-    do: gettext("Publish v{$n}", n: number + 1)
+  def publish_label(%{live_version: %{number: _number}} = workflow),
+    do: gettext("Publish v{$n}", n: next_version(workflow))
 
   def publish_label(_workflow), do: gettext("Publish version 1")
 
-  @doc "The number the next published version gets."
+  @doc "The number the draft gets when it is published (`MishkaAutomation.Learning.Share.next/1`)."
   @spec next_version(Workflow.t()) :: pos_integer()
-  def next_version(%{live_version: %{number: number}}), do: number + 1
-  def next_version(_workflow), do: 1
+  def next_version(workflow), do: Share.next(workflow)
+
+  @doc ~s(Where a version stands that was never live: "On 5% of runs", or "Never live" once it has no share.)
+  @spec share_word(pos_integer() | nil) :: String.t()
+  def share_word(nil), do: gettext("Never live")
+  def share_word(share), do: gettext("On {$share}% of runs", share: share)
 
   @doc "The open card the newest run waits on, or nil."
   @spec card(%{:latest_run => map() | nil, optional(atom()) => term()}) :: Wait.t() | nil
@@ -941,8 +948,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(%{shown_state: :draft} = workflow, _viewer) do
-    evals = Proof.to_do(workflow.__metadata__[:evals])
-    kept = evals ++ StepChecks.item(workflow) ++ budget_item(workflow) ++ (workflow.to_do || [])
+    kept = advice(workflow) ++ (workflow.to_do || [])
     done = Enum.count(kept, & &1.done)
 
     %{
@@ -959,6 +965,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(_workflow, _viewer), do: %{kind: :none}
+
+  @doc """
+  The lines of a draft's list that never stop a publish: its eval cases, a check on each AI step and a
+  monthly budget. None for a workflow with no AI step.
+  """
+  @spec advice(map()) :: [map()]
+  def advice(workflow),
+    do:
+      Proof.to_do(workflow.__metadata__[:evals]) ++
+        StepChecks.item(workflow) ++ budget_item(workflow)
 
   # A draft with an AI step is asked for a budget of its own. It never stops a publish: the site's
   # and the project's budgets count its calls too.

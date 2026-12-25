@@ -160,10 +160,9 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
 
     refute has_element?(library, "[data-testid=library-tool][data-name='#{@update}'] [data-lock]")
 
-    :ok = Rules.follow(ctx.site.id)
-    {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
-    assert_receive {:hub_rules, _site, :site}
-    render_async(library)
+    never = %{tool: @update, cap: :never}
+    open = [tool_view, library]
+    {:ok, rule} = settled(open, fn -> Rules.add(ctx.site_admin, ctx.site.id, never) end)
 
     assert has_element?(tool_view, "[data-testid=tool-rule][data-cap=never]")
     assert has_element?(tool_view, "[data-testid=tool-policy-alone][disabled]")
@@ -178,9 +177,8 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
              "[data-testid=library-tool][data-name='#{@update}'] [data-testid=library-tool-policy-alone][disabled]"
            )
 
-    :ok = Rules.remove(ctx.site_admin, ctx.site.id, rule.id, "Agents may update again")
-    assert_receive {:hub_rules, _site, :site}
-    render_async(library)
+    again = "Agents may update again"
+    :ok = settled(open, fn -> Rules.remove(ctx.site_admin, ctx.site.id, rule.id, again) end)
 
     assert has_element?(tool_view, "[data-testid=tool-rules-empty]")
     refute has_element?(library, "[data-testid=library-tool][data-name='#{@update}'] [data-lock]")
@@ -191,17 +189,16 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     assert has_element?(view, "[data-testid=tool-hub-group][data-key=all]")
     refute has_element?(view, "[data-testid=tool-hub-closed]")
 
-    :ok = Rules.follow(ctx.site.id)
-    {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
-    assert_receive {:hub_rules, _site, :site}
+    never = %{tool: @update, cap: :never}
+    {:ok, rule} = settled(view, fn -> Rules.add(ctx.site_admin, ctx.site.id, never) end)
 
     assert has_element?(view, "[data-testid=tool-hub-closed]", "No agent finds or calls it here")
     refute has_element?(view, "[data-testid=tool-hub-group]")
     refute has_element?(view, "[data-testid=tool-hub-try]")
     assert has_element?(view, "[data-testid=tool-ways]", "At no address here")
 
-    :ok = Rules.remove(ctx.site_admin, ctx.site.id, rule.id, "Agents may update again")
-    assert_receive {:hub_rules, _site, :site}
+    again = "Agents may update again"
+    :ok = settled(view, fn -> Rules.remove(ctx.site_admin, ctx.site.id, rule.id, again) end)
 
     assert has_element?(view, "[data-testid=tool-hub-group][data-key=all]")
     refute has_element?(view, "[data-testid=tool-hub-closed]")

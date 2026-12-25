@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.{Scope, Topics}
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
@@ -149,7 +150,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> Windows.attach(start_over: :round)
       |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
-      |> LivePage.follow(&topics/1)
+      |> MishkaAutomationWeb.Live.follow(&topics/1)
 
     {:ok, new_socket}
   end
@@ -1030,8 +1031,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp follow(%{purpose: :cap, decision: %{"link" => link}}) when is_binary(link),
     do: [navigate: link, link_label: gettext("Open its cap")]
 
-  defp follow(%{purpose: :extension, decision: %{"link" => link}}) when is_binary(link),
-    do: [navigate: link, link_label: gettext("Open its page")]
+  defp follow(%{purpose: :extension, decision: %{"link" => link}} = card) when is_binary(link) do
+    label =
+      if Parts.coding_job_path(card),
+        do: gettext("Open the coding job"),
+        else: gettext("Open its page")
+
+    [navigate: link, link_label: label]
+  end
 
   defp follow(%{run_id: nil, workflow_id: id}) when is_binary(id),
     do: [navigate: Routes.workflow_path(id, "trust"), link_label: gettext("Open its level")]
@@ -2056,7 +2063,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           {gettext("Open the note")}
         </Components.action_button>
         <Components.action_button
-          :if={@card.purpose == :extension and is_binary((@card.decision || %{})["link"])}
+          :if={
+            @card.purpose == :extension and is_binary((@card.decision || %{})["link"]) and
+              is_nil(Parts.coding_job_path(@card))
+          }
           class="h-8!"
           navigate={@card.decision["link"]}
           data-testid="chosen-extension-page"
@@ -2443,7 +2453,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Evidence")}</span>
               <.link
                 :if={@workflow_id}
-                navigate={Routes.workflow_path(@workflow_id, "checks")}
+                navigate={
+                  if Features.on?(:checks),
+                    do: Routes.findings_path(@workflow_id),
+                    else: Routes.workflow_path(@workflow_id, "checks")
+                }
                 class="whitespace-nowrap text-[11px] font-extrabold text-[#4f4bcc] no-underline"
                 data-testid="chosen-checks"
               >

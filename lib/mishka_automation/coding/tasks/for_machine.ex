@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Coding.Tasks.ForMachine do
   end
 
   defp wanted(changeset, opts) do
-    [:agent, :project_id, :outside]
+    [:agent, :runs_on, :project_id, :outside]
     |> Map.new(&{&1, Changeset.get_attribute(changeset, &1)})
     |> Map.update!(:outside, &(&1 and opts[:vouches] != true))
   end

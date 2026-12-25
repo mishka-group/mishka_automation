@@ -10,8 +10,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   opens what it changed. Under them stands what its eval set holds, with a link to it. Nothing goes live here: a publish is a person's, on the workflow's own page.
 
   Whoever edits the workflow runs a draft in shadow from its drawer, for as many runs as they say, and stops it
-  there (`MishkaAutomation.PromptShadow`). A version that went live without it shows it as passed over, and
-  so does every one the share of runs, which is not here yet.
+  there (`MishkaAutomation.PromptShadow`). Whoever publishes it lets it answer a share of the runs, and takes it
+  back with a reason (`MishkaAutomation.VersionShare`). A version that went live without a stage shows it as
+  passed over.
 
   It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`) and reads `prompt`
   (`workflow:step`, the one published last when it names none) and `versions` (`all` for every one)
@@ -21,16 +22,17 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot|set|worn|suite>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
-  drawer `checks-version-<drawer|lines|others|evals|shadow|shadow-start|shadow-stop>` and the window
-  `checks-shadow`.
+  drawer `checks-version-<drawer|lines|others|evals|shadow|shadow-start|shadow-stop|share|share-start|share-stop>`
+  and the windows `checks-shadow` and `checks-share` (`checks-share-<acts|steps|pace|over|over-press>`).
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Evals.Sealed
-  alias MishkaAutomation.Learning.{PromptPick, Prompts, Shadow, ShadowForm}
-  alias MishkaAutomation.{People, PromptShadow, Topics}
+  alias MishkaAutomation.Learning.{PromptPick, Prompts, Shadow, ShadowForm, Share, ShareForm}
+  alias MishkaAutomation.{People, PromptShadow, Topics, VersionShare}
+  alias MishkaAutomation.Workflow.States
   alias MishkaAutomationWeb.Checks.{FormWindow, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.Words
@@ -45,6 +47,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   @drawer "checks-version-drawer"
   @window "checks-shadow"
+  @share_window "checks-share"
   @few 4
   @all 200
 
@@ -58,14 +61,18 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     },
     shadow: %{bg: "bg-[#f2f1fc]", fg: "text-[#4f4bcc]", dot: "bg-[#5b57d6]", pulse: "mk-pulse-i"},
     stopped: %{bg: "bg-[#fbeaee]", fg: "text-[#a3324a]", dot: "bg-[#c8455f]"},
+    share: %{bg: "bg-[#f2f1fc]", fg: "text-[#4f4bcc]", dot: "bg-[#5b57d6]", pulse: "mk-pulse-i"},
+    taken_back: %{bg: "bg-[#fbeaee]", fg: "text-[#a3324a]", dot: "bg-[#c8455f]"},
     live: %{bg: "bg-[#e7f5ed]", fg: "text-[#1d7a4c]", dot: "bg-[#2f9e68]"},
     replaced: %{bg: "bg-[#f2f1ec]", fg: "text-[#6f6d68]", dot: "bg-[#b9b6ad]"}
   }
 
-  @doc "What it follows beside the page's own: the workflows of the site, the runs of their examples, and the prompts in shadow."
+  @doc "What it follows beside the page's own: the workflows of the site, the runs of their examples, the prompts in shadow and those on a share of the runs."
   @spec topics(String.t()) :: [String.t()]
   def topics(site_id),
-    do: Topics.workflows(site_id) ++ Topics.eval_runs(site_id) ++ Topics.shadows(site_id)
+    do:
+      Topics.workflows(site_id) ++
+        Topics.eval_runs(site_id) ++ Topics.shadows(site_id) ++ Topics.shares(site_id)
 
   @impl true
   def mount(socket),
@@ -75,6 +82,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
          read: nil,
          open: nil,
          shadow_of: nil,
+         share_of: nil,
          round: 0,
          failed?: false,
          asked: nil,
@@ -128,13 +136,35 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     end
   end
 
-  defp versions(nil, _actor, _limit), do: %{versions: [], more?: false, edits?: false}
+  defp versions(nil, _actor, _limit),
+    do: %{versions: [], more?: false, edits?: false, publishes?: false}
 
   defp versions(prompt, actor, limit) do
     workflow = Prompts.workflow(prompt, actor)
     {versions, more?} = Prompts.versions(workflow, prompt.step_id, limit)
-    %{versions: versions, more?: more?, edits?: Prompts.edits?(workflow, actor)}
+
+    %{
+      versions: named(versions, actor),
+      more?: more?,
+      edits?: Prompts.edits?(workflow, actor),
+      publishes?: Prompts.publishes?(workflow, actor)
+    }
   end
+
+  # Who published each version (`by`), and who ended or passed over its share of the runs (`share_by`), by name.
+  defp named(versions, actor) do
+    versions
+    |> Enum.flat_map(&[%{who: &1.by, who_id: &1.by_id}, sharer(&1.share)])
+    |> People.names(:who, actor)
+    |> Enum.chunk_every(2)
+    |> Enum.zip_with(versions, fn [by, share_by], version ->
+      Map.merge(version, %{by: by, share_by: share_by})
+    end)
+  end
+
+  defp sharer(%{state: :passed_over} = share), do: %{who: share.by, who_id: share.by_id}
+  defp sharer(%{} = share), do: %{who: share.ended_by, who_id: share.ended_by_id}
+  defp sharer(nil), do: %{who: nil, who_id: nil}
 
   ## What it hears
 
@@ -159,6 +189,22 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp heard(socket, {:answer, "shadow_stop", %{"id" => id}}), do: stopped(socket, id)
 
+  defp heard(socket, {:form_saved, :create, %ShareForm{kept: share}}) do
+    Section.window(:close, @share_window)
+
+    Toast.send_toast(
+      :ok,
+      gettext("It answers {$share}% of the new runs now. The others stay on the live version.",
+        share: share.share
+      )
+    )
+
+    Refresh.refresh(socket, &read/1, now: true)
+  end
+
+  defp heard(socket, {:answer, "share_stop", %{"id" => id} = params}),
+    do: taken_back(socket, id, params["reason"])
+
   defp heard(%{assigns: %{started?: true}} = socket, {:moved, topics}) do
     case Section.moved?(topics, topics(socket.assigns.context.site_id)) do
       true -> Refresh.refresh(socket, &read/1)
@@ -170,6 +216,20 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     do: Refresh.due(socket, &read/1)
 
   defp heard(socket, _message), do: socket
+
+  defp taken_back(%{assigns: %{context: %{actor: actor}}} = socket, id, why) do
+    opts = [actor: actor, tenant: actor.site_id]
+
+    with {:ok, share} <- Ash.get(VersionShare, id, opts),
+         {:ok, _ended} <- MishkaAutomation.take_share_back(share, why, opts) do
+      Toast.send_toast(:ok, gettext("It is taken back. Every new run is on the live version."))
+    else
+      {:error, _gone_or_ended} ->
+        Toast.send_toast(:info, gettext("Nothing was changed: it had ended already."))
+    end
+
+    Refresh.refresh(socket, &read/1, now: true)
+  end
 
   defp stopped(%{assigns: %{context: %{actor: actor}}} = socket, id) do
     opts = [actor: actor, tenant: actor.site_id]
@@ -240,9 +300,58 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     {:noreply, Section.ask(socket, confirm, "shadow_stop", %{"id" => id})}
   end
 
+  def handle_event("share", _params, %{assigns: %{open: open, read: %{picked: picked}}} = socket)
+      when is_map(open) do
+    workflow = Prompts.workflow(picked, socket.assigns.context.actor)
+    Section.window(:open, @share_window)
+
+    {:noreply,
+     socket
+     |> assign(
+       :share_of,
+       picked |> Map.put(:number, open.number) |> Map.merge(Share.before(workflow))
+     )
+     |> update(:round, &(&1 + 1))}
+  end
+
+  def handle_event("share_over", _params, %{assigns: %{share_of: %{workflow_id: id}}} = socket) do
+    %{actor: actor} = socket.assigns.context
+    Section.window(:close, @share_window)
+
+    case MishkaAutomation.pass_share_over(id, %{}, actor: actor, tenant: actor.site_id) do
+      {:ok, _passed} ->
+        Toast.send_toast(:ok, gettext("Passed over. Publish it when you are ready."))
+
+      {:error, error} ->
+        Toast.send_toast(:info, States.message(error))
+    end
+
+    {:noreply, Refresh.refresh(socket, &read/1, now: true)}
+  end
+
+  def handle_event("share_stop", _params, %{assigns: %{open: %{share: %{id: id}}}} = socket) do
+    confirm = [
+      title: gettext("Take it back?"),
+      body:
+        gettext(
+          "Every new run is on the live version again. The runs that are going end on the version they began on."
+        ),
+      confirm_label: gettext("Take it back"),
+      tone: :danger,
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("Editors found its drafts too long"),
+        required: true
+      ]
+    ]
+
+    {:noreply, Section.ask(socket, confirm, "share_stop", %{"id" => id})}
+  end
+
   # It ended while the drawer was open.
-  def handle_event(event, _params, socket) when event in ["shadow", "shadow_stop"],
-    do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
+  def handle_event(event, _params, socket)
+      when event in ["shadow", "shadow_stop", "share", "share_over", "share_stop"],
+      do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
 
   ## Drawing
 
@@ -380,6 +489,22 @@ defmodule MishkaAutomationWeb.Checks.Versions do
             {gettext("Run it in shadow")}
           </Components.action_button>
           <Components.action_button
+            :if={@open && @open.state == :draft && @read.publishes?}
+            phx-click="share"
+            phx-target={@myself}
+            data-testid="checks-version-share-start"
+          >
+            {gettext("Try it on 5% of runs")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@open && @open.state == :share && @read.publishes?}
+            phx-click="share_stop"
+            phx-target={@myself}
+            data-testid="checks-version-share-stop"
+          >
+            {gettext("Take it back")}
+          </Components.action_button>
+          <Components.action_button
             :if={@open && @picked}
             variant={:primary}
             navigate={Routes.workflow_path(@picked.workflow_id, tab(@open))}
@@ -408,6 +533,70 @@ defmodule MishkaAutomationWeb.Checks.Versions do
             "After each run of the live version, the draft's step is asked the same, and the step's checks read both answers. Nothing is sent and nothing is changed. It asks the model once more a run, paid from what evals may spend in a month."
           )}
         </p>
+      </FormWindow.window>
+      <FormWindow.window
+        :if={@share_of}
+        id="checks-share"
+        form={"checks-share-form-#{@round}"}
+        resource={ShareForm}
+        user={@context.actor}
+        defaults={
+          %{
+            workflow_id: @share_of.workflow_id,
+            share: picked_share(@share_of.days),
+            acts: @share_of.acts != [],
+            steps: @share_of.unshadowed != []
+          }
+        }
+        icon="users"
+        title={gettext("Try v{$number} on a share of the runs", number: to_string(@share_of.number))}
+        sub={@share_of.workflow}
+        width="sm:w-[min(560px,calc(100vw-48px))]"
+        note={gettext("Nothing goes live by itself.")}
+        submit={gettext("Start it")}
+        save="checks-share-save"
+      >
+        <div class="mb-3.5 flex flex-col gap-2 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          <p class="m-0">
+            {gettext(
+              "Those runs answer with it for real; the others stay on the live version. It is taken back by itself when a check that must hold fails, when people refuse two of its cards as wrong, when a run of it fails and none of the live version's does, or when it is worse and that is unlikely to be luck."
+            )}
+          </p>
+          <Components.drawer_note :if={@share_of.acts != []} tone={:warn} testid="checks-share-acts">
+            {gettext("Its runs do what cannot be undone: {$steps}.",
+              steps: Enum.join(@share_of.acts, ", ")
+            )}
+          </Components.drawer_note>
+          <Components.drawer_note
+            :if={@share_of.unshadowed != []}
+            tone={:warn}
+            testid="checks-share-steps"
+          >
+            {gettext("It did not run in shadow yet: {$steps}.",
+              steps: Enum.join(@share_of.unshadowed, ", ")
+            )}
+          </Components.drawer_note>
+          <ul class="m-0 flex list-none flex-col gap-1 p-0" data-testid="checks-share-pace">
+            <li :if={@share_of.days[5] == :never}>{Share.pace(:never)}</li>
+            <li :for={share <- Share.shares()} :if={@share_of.days[5] != :never}>
+              {gettext("On {$share}%: {$pace}", share: share, pace: Share.pace(@share_of.days[share]))}
+            </li>
+          </ul>
+          <div
+            :if={Share.long?(@share_of.days[50])}
+            class="flex flex-wrap items-center justify-between gap-2"
+            data-testid="checks-share-over"
+          >
+            <span>{gettext("Its runs come too seldom for this. Pass over it?")}</span>
+            <Components.action_button
+              phx-click="share_over"
+              phx-target={@myself}
+              data-testid="checks-share-over-press"
+            >
+              {gettext("Pass over it")}
+            </Components.action_button>
+          </div>
+        </div>
       </FormWindow.window>
     </div>
     """
@@ -505,7 +694,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       phx-target={@myself}
       class={[
         "mk-card block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-start",
-        (@version.state in [:examples, :shadow] && "border-[#c3c1f0] bg-[#faf9ff]") ||
+        (@version.state in [:examples, :shadow, :share] && "border-[#c3c1f0] bg-[#faf9ff]") ||
           "border-[#ecebe6] bg-white"
       ]}
       data-testid="checks-version"
@@ -568,7 +757,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     """
   end
 
-  defp bar(:stopped), do: "bg-[#c8546d]"
+  defp bar(state) when state in [:stopped, :taken_back], do: "bg-[#c8546d]"
   defp bar(:live), do: "bg-[#2f9e68]"
   defp bar(:replaced), do: "bg-[#cfccc3]"
   defp bar(_moving), do: "bg-[#5b57d6]"
@@ -600,7 +789,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     [
       dot(gettext("Eval"), examples(state, is_map(version.evals))),
       dot(gettext("Shadow"), shadow(state, version.shadow)),
-      dot(gettext("5%"), later(state)),
+      dot(share_name(version.share), some(state, version.share)),
       dot(gettext("Live"), if(state in [:live, :replaced], do: :reached, else: :ahead))
     ]
   end
@@ -616,8 +805,18 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp shadow(_state, %{compared: compared}) when compared > 0, do: :reached
   defp shadow(state, _none), do: later(state)
 
-  # A share of runs is not built, so no version was ever there.
-  defp later(state) when state in [:live, :replaced], do: :over
+  defp some(:share, _share), do: :now
+  defp some(:taken_back, _share), do: :stopped
+  defp some(_state, %{state: :passed_over}), do: :over
+  defp some(_state, %{version_id: id}) when is_binary(id), do: :reached
+  defp some(state, _none), do: later(state)
+
+  defp share_name(%{share: share, version_id: id}) when is_binary(id),
+    do: gettext("{$share}%", share: share)
+
+  defp share_name(_none), do: gettext("5%")
+
+  defp later(state) when state in [:live, :replaced, :share, :taken_back], do: :over
   defp later(_not_live), do: :ahead
 
   # Its name, the line to it, its dot and what a reader hears.
@@ -672,7 +871,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           ]}
         />
         <p :if={!@version.evals} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
-          {gettext("No example was asked before it was published.")}
+          {not_asked(@version.state)}
         </p>
         <Components.drawer_note
           :for={why <- (@version.evals && @version.evals["why"]) || @version.why}
@@ -695,6 +894,19 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           {@version.shadow.why}
         </Components.drawer_note>
       </Components.drawer_section>
+      <Components.drawer_section
+        :if={@version.share}
+        title={gettext("On a share of the runs")}
+        testid="checks-version-share"
+      >
+        <p class="m-0 mb-2 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          {share_says(@version, @site_id)}
+        </p>
+        <Components.drawer_rows :if={@version.counts} rows={share_rows(@version)} />
+        <Components.drawer_note :if={@version.share.why} tone={:warn} class="mt-2">
+          {@version.share.why}
+        </Components.drawer_note>
+      </Components.drawer_section>
       <Components.drawer_section :if={published?(@version)} title={gettext("Since then")}>
         <Components.drawer_rows rows={[
           {gettext("Published"), When.title(@version.at, @site_id)},
@@ -707,6 +919,50 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   end
 
   ## Words
+
+  # The smallest share whose runs come in good time, 5% for a workflow with few runs.
+  defp picked_share(days), do: Enum.find(Share.shares(), 5, &(not Share.long?(days[&1])))
+
+  defp share_says(%{share: %{state: :passed_over} = share, share_by: by}, site_id),
+    do:
+      gettext("Passed over {$when}, by {$person}: its runs come too seldom.",
+        when: When.text(share.inserted_at, site_id),
+        person: person(by)
+      )
+
+  defp share_says(%{share: %{state: :taken_back} = share, share_by: by, counts: counts}, site_id),
+    do:
+      gettext("Taken back {$when}, by {$person}. {$found}",
+        when: When.text(share.finished_at, site_id),
+        person: if(share.by_itself, do: gettext("itself"), else: person(by)),
+        found: found(counts)
+      )
+
+  defp share_says(%{share: %{state: :running}, counts: counts}, _site_id), do: Share.says(counts)
+  defp share_says(%{counts: counts}, _site_id), do: found(counts)
+
+  # What a share that is over came to.
+  defp found(%{its: %{ended: 0}}), do: gettext("No run of it ended.")
+  defp found(counts), do: Share.says(counts)
+
+  # Each line of the version, with the same line of the live one after it.
+  defp share_rows(%{share: share, counts: %{its: its, live: live}}) do
+    beside = &gettext("{$its}, live {$live}", its: &1, live: &2)
+    of = &gettext("{$some} of {$all}", some: &1, all: &2)
+
+    [
+      {gettext("Share"), gettext("{$share}% of the new runs", share: share.share)},
+      {gettext("Runs"), beside.(its.started, live.started)},
+      {gettext("Went well"), beside.(of.(its.well, its.ended), of.(live.well, live.ended))},
+      {gettext("Approved the first time"),
+       beside.(of.(its.approved, its.answered), of.(live.approved, live.answered))},
+      {gettext("Refused as wrong"), beside.(its.wrong, live.wrong)}
+    ] ++
+      if(share.acts == [],
+        do: [],
+        else: [{gettext("May not be undone"), Enum.join(share.acts, ", ")}]
+      )
+  end
 
   defp shadow_rows(shadow) do
     [
@@ -747,6 +1003,16 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     do: gettext("In shadow · {$asked} of {$wanted}", asked: shadow.asked, wanted: shadow.wanted)
 
   defp state(%{state: :stopped}), do: gettext("Not promoted")
+
+  defp state(%{state: :share, share: %{share: share}, counts: %{its: its, live: live}}),
+    do:
+      gettext("On {$share}% of runs · {$count} of {$all} so far",
+        share: share,
+        count: its.ended,
+        all: its.ended + live.ended
+      )
+
+  defp state(%{state: :taken_back}), do: gettext("Taken back")
   defp state(%{state: :live, runs: runs}), do: gettext("Live · {$runs}", runs: runs(runs))
   defp state(%{state: :replaced, runs: runs}), do: gettext("Replaced · {$runs}", runs: runs(runs))
 
@@ -777,6 +1043,11 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         when: When.text(version.replaced_at, site_id)
       )
 
+  defp stands(%{state: :share, counts: counts}, _site_id), do: Share.says(counts)
+
+  defp stands(%{state: :taken_back, share: share} = version, site_id),
+    do: Enum.join([share_says(version, site_id) | closed(share.why)], " ")
+
   defp stands(%{state: :examples}, _site_id), do: gettext("Its examples are asked now.")
 
   defp stands(%{shadow: %{asked: asked} = shadow}, _site_id) when asked > 0,
@@ -788,6 +1059,16 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp stands(_tried, _site_id),
     do: gettext("Its examples are fine with it. A person publishes it.")
+
+  # A person's reason stands before another sentence, so it ends as one.
+  defp closed(nil), do: []
+  defp closed(why), do: [if(why =~ ~r/[[:punct:]]\s*$/u, do: why, else: why <> ".")]
+
+  # A version that is or was live, then one that no publish made live yet.
+  defp not_asked(state) when state in [:live, :replaced],
+    do: gettext("No example was asked before it was published.")
+
+  defp not_asked(_not_published), do: gettext("No example was asked yet.")
 
   defp adds(nil), do: nil
 
@@ -808,5 +1089,5 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   end
 
   defp person(nil), do: gettext("someone")
-  defp person(user), do: People.display(user)
+  defp person(name), do: name
 end

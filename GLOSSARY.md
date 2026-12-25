@@ -1323,7 +1323,8 @@ _Avoid_: skipped, error, passed
 
 **Eval case**, in code **Example**:
 One example of a suite, its `input` and the checks its outcome must pass (`EvalCase`, `expect`);
-added by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
+added by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped. A rule
+"The case may pass without it" is told beside the ones that must pass (`must`) and never fails the case.
 _Avoid_: test, sample question
 
 **Held-back example**:
@@ -1336,6 +1337,11 @@ _Avoid_: hidden test, sealed set
 A draft's prompt asked the same as the live one after each run of it, compared by the step's own checks
 (`PromptShadow`, ADR 0075). The run never sees the other answer, and nothing goes live by it.
 _Avoid_: canary, A/B test (a share of the runs, which gets the answer), dark launch
+
+**Share of the runs**:
+How many of a hundred new runs a version answers for real beside the live one (`VersionShare`, ADR 0076), picked by
+the run's own id. It is taken back by itself when it does harm, and goes live only by a publish.
+_Avoid_: canary, rollout, traffic split
 
 **Eval run**:
 One run of a suite (`EvalRun`): how many examples pass, are unsteady or have no result, what
