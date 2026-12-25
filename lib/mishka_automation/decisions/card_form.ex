@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Decisions.CardForm do
   action drawn under the form field it names.
 
   A card is read from the person's waiting deck (`MishkaAutomation.Wait`'s `:deck_waiting`), and its
-  action runs in the card's own site (a master on All sites too). One that is not there any more is
+  action runs in the card's own site. A master reads and answers a card of any site, whatever site
+  they picked (`everywhere/1`, `answering/2`), so a link to it opens. One that is not there any more is
   looked for among the person's answered and ended cards, so the form says what became of it
   (`settled_text/2`); a card they may not answer is not found.
   """
@@ -21,6 +22,20 @@ defmodule MishkaAutomation.Decisions.CardForm do
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.People
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @doc """
+  `actor` as who a card is looked up for by its id: a master who picked a site as on All sites, anyone
+  else as they are.
+  """
+  @spec everywhere(map()) :: map()
+  def everywhere(actor),
+    do: if(AdminSite.master?(actor), do: %{actor | site_id: nil}, else: actor)
+
+  @doc "`actor` as who acts on `card`: as they are in the site they picked, else `everywhere/1`."
+  @spec answering(map(), %{site_id: String.t()}) :: map()
+  def answering(%{site_id: site_id} = actor, %{site_id: site_id}), do: actor
+  def answering(actor, _card_of_another_site), do: everywhere(actor)
 
   @doc """
   The open card `id` that `actor` may answer, or a refusal above the form: who answered it
@@ -37,6 +52,7 @@ defmodule MishkaAutomation.Decisions.CardForm do
   def card(_id, _actor), do: {:error, gone()}
 
   defp on_deck(action, id, actor) do
+    actor = everywhere(actor)
     opts = [actor: actor, tenant: actor.site_id]
 
     MishkaAutomation.Wait

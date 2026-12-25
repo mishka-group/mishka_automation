@@ -249,22 +249,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     lately = lately(tab, cards, opts)
     named = named(cards ++ lately, opts[:actor])
     cards = Enum.map(cards, named)
-    chosen = chosen(tab, cards, card_id, opts)
+    everywhere = everywhere(opts)
+    chosen = chosen(tab, cards, card_id, everywhere)
 
     %{
       counts: counts,
       cards: cards,
       chosen: chosen,
       beyond: beyond(chosen, cards, counts, opts),
-      ended: ended(chosen, card_id, opts),
+      ended: ended(chosen, card_id, everywhere),
       locked: locked(chosen, user),
       people: people(chosen, user),
-      streak: streak(chosen, opts),
-      missing: missing(chosen, opts),
+      streak: streak(chosen, everywhere),
+      missing: missing(chosen, everywhere),
       lately: Enum.map(lately, named),
       summary: summary(tab, chosen, opts),
       sites: sites(user, cards ++ lately ++ List.wrap(chosen))
     }
+  end
+
+  # A card opened by its address is read where the person may answer it: a master's on every site,
+  # whatever site they picked. The card names its site.
+  defp everywhere(opts) do
+    actor = CardForm.everywhere(opts[:actor])
+    Keyword.merge(opts, actor: actor, tenant: actor.site_id)
   end
 
   # The deck reads' arguments for the page's picks.
@@ -428,11 +436,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # Where a waiting card stands that the list does not show, or shows last while more wait: how
   # many wait before it and the id of the one after it, the first again after the last, nil when
-  # it is the only one. Read only for such a card.
+  # it is the only one. Read only for such a card, and never for one of a site the deck does not show.
   defp beyond(%{state: :open, id: id} = card, cards, %{waiting: waiting}, opts) do
     at = Enum.find_index(cards, &(&1.id == id))
 
     cond do
+      opts[:tenant] not in [nil, card.site_id] -> nil
       at && (at + 1 < length(cards) or waiting <= length(cards)) -> nil
       at -> %{before: at, next: after_id(card, opts)}
       true -> %{before: before(card, opts), next: after_id(card, opts)}
@@ -851,7 +860,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: Toast.push(socket, :error, CardForm.settled_text(card, socket.assigns.current_user))
 
   defp answered(socket, card, answer, extra, words) do
-    case Scope.update(card, :answer, Map.put(extra, :answer, answer), socket.assigns.current_user) do
+    actor = CardForm.answering(socket.assigns.current_user, card)
+
+    case Scope.update(card, :answer, Map.put(extra, :answer, answer), actor) do
       {:ok, done} ->
         after_answer(
           socket,
@@ -1106,7 +1117,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp take_back(socket, id) do
     with_card_socket(socket, id, fn card ->
-      case Scope.update(card, :take_back, socket.assigns.current_user) do
+      case Scope.update(
+             card,
+             :take_back,
+             CardForm.answering(socket.assigns.current_user, card)
+           ) do
         {:ok, _back} ->
           socket
           |> Toast.push(:info, gettext("The card is only yours again."))
@@ -1188,7 +1203,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   defp find_card(user, id) do
-    opts = [actor: user, tenant: user.site_id]
+    actor = CardForm.everywhere(user)
+    opts = [actor: actor, tenant: actor.site_id]
 
     Enum.find_value([:deck_waiting, :deck_answered, :deck_expired], fn action ->
       Wait
