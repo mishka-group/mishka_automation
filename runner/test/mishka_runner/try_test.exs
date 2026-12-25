@@ -5,7 +5,7 @@
 defmodule MishkaRunner.TryTest do
   use ExUnit.Case, async: true
 
-  alias MishkaRunner.{Envelope, Try}
+  alias MishkaRunner.{Door.Sums, Envelope, Try}
   alias MishkaRunner.Test.StandInSite
 
   @fixture Path.expand("../../../test/fixtures/coding/report.json", __DIR__)
@@ -35,8 +35,9 @@ defmodule MishkaRunner.TryTest do
     Try.keep(try, folder)
     assert {:ok, %{tokens: [], spent: nil, refused: []}} = Try.read(folder)
 
-    sums = %{tokens: fixture["tokens"], spent: fixture["spent"], refused: fixture["refused"]}
-    try |> Map.merge(sums) |> Try.keep(folder)
+    # What the door says is what a try takes.
+    said = Map.take(fixture, Map.keys(Sums.said(Sums.new())))
+    try |> Try.counted(said) |> Try.keep(folder)
     {:ok, kept} = Try.read(folder)
 
     assert kept |> Try.report() |> Map.take(~w(tokens spent refused)) ==

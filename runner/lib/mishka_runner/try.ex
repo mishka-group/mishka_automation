@@ -130,6 +130,11 @@ defmodule MishkaRunner.Try do
   @spec taken(t(), map()) :: t()
   def taken(try, %{"lines" => lines}), do: %{try | unsent: Enum.drop(try.unsent, length(lines))}
 
+  @doc "The try with what its door counted (`MishkaRunner.Door.said/1`)."
+  @spec counted(t(), map()) :: t()
+  def counted(try, %{"tokens" => tokens, "spent" => spent, "refused" => refused}),
+    do: %{try | tokens: tokens, spent: spent, refused: refused}
+
   @doc "What is left to spend, or nil without a limit."
   @spec left(t()) :: number() | nil
   def left(%{envelope: %{dollars: nil}}), do: nil

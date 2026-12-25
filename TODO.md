@@ -106,6 +106,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **The runner's way to a step** is pale on the page Coding agents until a runner starts agents. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/ways_card.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
 - [ ] **The runner's Codex has only met its stand-in:** its flags and lines are from Codex's own pages and source. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/agents/codex.ex`
+- [ ] **A cached token kept for an hour is counted at the one price for writing it,** which is too low for a maker that takes more for the longer time. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/door/wires/anthropic.ex`
 - [ ] **A box limits memory, processors, processes and the size of one file,** not the size of the whole folder it works in. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/boxes/container.ex`
 
 ## Library

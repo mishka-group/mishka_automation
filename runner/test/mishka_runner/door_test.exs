@@ -76,7 +76,7 @@ defmodule MishkaRunner.DoorTest do
     door = door(context)
 
     for {line, says} <- [
-          {"CONNECT other.test:443", "does not let this box reach \"other.test\""},
+          {"CONNECT other.test:443", ~S(does not let this box reach \"other.test\")},
           {"CONNECT other.test:443", "does not let"},
           {"CONNECT sub.hex.test:443", "does not let"},
           {"CONNECT 127.0.0.1:443", "does not let"},

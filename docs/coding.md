@@ -132,6 +132,12 @@ network. It gets a socket, the image needs `socat` for it, and the programs find
 runner keeps the list for the round and tells the site which other names were asked for. Without a way out,
 as on macOS, work that lists hosts has no result.
 
+**The door's two other addresses** (`MishkaRunner.Door.Route`, [ADR 0073](adr/0073-the-door-asks-the-model-for-the-box.md))
+are for an agent in a box: `/model` asks the model of the task and `/hub` the site's tools. The box holds no key;
+the runner puts it on outside. Only a model of the task is asked, at the paths of one way of asking
+(`MishkaRunner.Door.Wire`; the config `:mishka_runner, :wires` takes more). The door counts the tokens and the
+dollars of each question in a file of the task and stops at the limit. No agent uses them yet.
+
 **The agents** (`MishkaRunner.Agents.ClaudeCode`, `Codex`, `OpenCode`) take nothing from the repository:
 its settings, hooks, plugins, servers and rules are not read. Each module says how. The machine keeps the
 model's key: `ANTHROPIC_API_KEY`, `CODEX_API_KEY`, or for OpenCode the key of the provider of the model named
