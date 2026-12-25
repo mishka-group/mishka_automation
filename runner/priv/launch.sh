@@ -30,11 +30,13 @@ if before=$(cat "$folder/group"); then
   done
 fi
 
-# A program that complains without an end must not fill the disk, so only the last of it is written.
+# A program that complains without an end must not fill the disk, so only the last of it is written. It
+# comes to tail through a pipe with no name: some open the file behind their input again, and for a program
+# that is over nobody would ever write to that.
 said="$folder/said-$$"
 rm -f "$folder/full"
 mkfifo -m 600 "$said"
-tail -c 100000 <"$said" >"$folder/errors" &
+sh -c 'echo $$ >"$1/reader"; exec cat "$2"' sh "$folder" "$said" | tail -c 100000 >"$folder/errors" &
 last=$!
 
 if command -v setsid >/dev/null 2>&1; then
@@ -81,6 +83,15 @@ code=$?
 # What the program left running has nobody to read it any more.
 kill -s KILL -- "-$group"
 kill -s KILL "$watcher" "$measurer"
+
+# A program that left the group may still hold what it complains to. It has its seconds, then nobody listens.
+{
+  sleep "$seconds"
+  kill -s KILL "$(cat "$folder/reader")"
+} >/dev/null &
+
+late=$!
 wait "$last"
-rm -f "$folder/group" "$said"
+kill -s KILL "$late"
+rm -f "$folder/group" "$folder/reader" "$said"
 exit "$code"
