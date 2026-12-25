@@ -515,7 +515,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert render(view) =~ "Every workflow of the #{sites} sites in one list"
   end
 
-  test "New workflow sends a typed name as one change that reads nothing, and a tab keeps it",
+  test "New workflow sends a typed name as one change that reads no template, and a tab keeps it",
        ctx do
     for conn <- [log_in(build_conn_for_host(), ctx.admin), ctx.conn] do
       view = open(conn)
@@ -525,7 +525,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert has_element?(view, name <> "[phx-debounce='300']")
 
       typed = %{"form" => %{"name" => "Late parcels"}, "_target" => ["form", "name"]}
-      assert {_html, []} = queries_anywhere(fn -> render_change(form, typed) end)
+      {_html, read} = queries_anywhere(fn -> render_change(form, typed) end)
+      # The names of the chosen project and owner, which the form's pickers read themselves.
+      assert Enum.uniq(read) -- ["mishka_automation_projects", "users"] == []
 
       view |> element("[id^=new-workflow-form] [role=tab][data-step=trust]") |> render_click()
       assert has_element?(view, name <> "[value='Late parcels']")
