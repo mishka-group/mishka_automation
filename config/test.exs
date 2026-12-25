@@ -7,24 +7,12 @@ import Config
 # The extension owns its own database when it is tested on its own, so it can be developed and
 # released from its own repository without the CMS around it. Nothing in here reaches a dev, prod or
 # published build: `config/` is outside the hex `files:` list and this file only loads under :test.
+#
+# What differs from one machine or run to the next (the database, its address, the pool's size, the
+# folders of a partition) is in `config/runtime.exs`: Mix compiles the whole project again when a
+# value of this file changes, and each partition of a suite would.
 config :mishka_automation, MishkaAutomation.Repo,
-  username: System.get_env("POSTGRES_USER", "postgres"),
-  password: System.get_env("POSTGRES_PASSWORD", "postgres"),
-  hostname: System.get_env("POSTGRES_HOST", "localhost"),
-  # a cluster of its own for the `:scale` test (docs/knowledge.md, "Scale")
-  port: "POSTGRES_PORT" |> System.get_env("5432") |> String.to_integer(),
-  database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  # A run that records real answers waits for a real provider (`mix mishka_automation.ai.record`).
-  ownership_timeout: if(System.get_env("MISHKA_AI_RECORD") == "1", do: :infinity, else: 120_000),
-  # A test that commits its rows (`Sandbox.mode(Repo, :auto)`) gives each process that queries a
-  # connection of its own until the process ends: engine/queue_isolation_test.exs holds 10 before
-  # its last jobs start, so the pool has at least 20, also on a machine with few cores. The scale
-  # benchmark sets more: it runs twenty engine jobs at once, each with Jido's writes.
-  pool_size:
-    "AUTOMATION_POOL"
-    |> System.get_env("#{max(System.schedulers_online() * 2, 20)}")
-    |> String.to_integer(),
   # Postgres compiles (JIT) a query it takes for a costly one. The suite's rolled back rows leave the
   # tables large and uncounted until autovacuum comes, so for the first minute it spends up to 5 s
   # compiling a query over all sites that runs in 1 ms.
@@ -60,12 +48,6 @@ config :mishka_automation, MishkaAutomation.TestEndpoint,
   # Without this Phoenix answers "no \"500\" html template defined" and hides the real exception.
   render_errors: [formats: [json: MishkaAutomation.TestErrorJSON], layout: false],
   live_view: [signing_salt: "mishka-automation-test-salt"]
-
-# The media library writes a site's files into a folder of the suite's own, which goes when the
-# suite ends (`test/test_helper.exs`), never into this repository's `priv/static/uploads`.
-config :mishka_cms_core,
-  media_static_dir:
-    Path.join(System.tmp_dir!(), "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}")
 
 # Every test calls the OAuth server from 127.0.0.1 on one cached site, more often in a minute than an
 # agent does; the test of the limit sets it low for itself.
@@ -116,6 +98,9 @@ config :mishka_automation, MishkaAutomation.Workflow.Trust,
 
 # The Trust page counts its head again at once in tests, never waiting the 2 s it waits in use.
 config :mishka_automation, MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index, head_every: 0
+
+# A page reads its counts again at once in tests, never waiting the second it waits in use.
+config :mishka_automation, MishkaAutomationWeb.Live, every: 0
 
 # The counted depth stops (`MishkaAutomation.Triggers.DeepStops`) and the calls turned away
 # (`MishkaAutomation.Triggers.TurnedAway`) are written when a test calls
@@ -180,7 +165,6 @@ config :mishka_cms_core, mail_dev_mailbox: true, mail_default_provider: "dev_mai
 config :mishka_installer, project_env: :dev
 
 config :mishka_installer, MishkaInstaller.MnesiaRepo,
-  mnesia_dir: Path.expand(".mnesia/test"),
   essential: [MishkaInstaller.Event.Event, MishkaInstaller.Installer.Installer]
 
 # Whose admin routes `extension_routes(:admin)` mounts: this extension's, and the page editor's, where

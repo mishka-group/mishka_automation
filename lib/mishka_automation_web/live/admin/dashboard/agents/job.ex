@@ -266,6 +266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
           round={@round}
           push={@job.push}
           pusher={@job.pusher}
+          closed={@job.closed}
           may_write?={@may_write?}
         />
         <section class="rounded-2xl border border-[#ecebe6] bg-white px-5 py-4">

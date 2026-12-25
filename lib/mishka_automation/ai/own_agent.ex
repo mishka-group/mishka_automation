@@ -4,14 +4,16 @@
 
 defmodule MishkaAutomation.AI.OwnAgent do
   @moduledoc """
-  A one-call AI step done by a person's own coding agent instead of a model of the site (#40): what
-  the model would have been sent is a coding task (`MishkaAutomation.Coding.Step.Job`), and what the
-  agent hands in is the answer, which the step then reads and checks as a model's.
+  A one-call AI step done by a coding agent, a person's own or one on the server, instead of a model
+  of the site (#40): what the model would have been sent is a coding task
+  (`MishkaAutomation.Coding.Step.Job`), and what the agent hands in is the answer, which the step then
+  reads and checks as a model's.
 
     * A step that asks for typed values gives their JSON schema among the task's values. An answer the
       step refuses is asked for once more, as from a model, in a task of its own.
-    * No machine took it in time: the model of the step's job answers, or the step fails, as its
-      author said (`MishkaAutomation.AI.StepType.OwnAgentFields`).
+    * No machine took it in time: the model of the step's job answers when the step's author
+      (`MishkaAutomation.AI.StepType.OwnAgentFields`) and the machine it waited for
+      (`MishkaAutomation.Coding.Machines.Open.model?/1`) both allow it, else the step fails.
     * The site pays nothing for it. Its usage row counts the step for the owner of the machine.
   """
 
@@ -19,6 +21,7 @@ defmodule MishkaAutomation.AI.OwnAgent do
 
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
@@ -53,7 +56,7 @@ defmodule MishkaAutomation.AI.OwnAgent do
   @spec proof(Answer.t()) :: [map()] | nil
   def proof(%Answer{provider: @provider, model: agent}),
     do: [
-      %{"text" => gettext("Own agent"), "value" => agent, "tone" => "ok"},
+      %{"text" => gettext("Coding agent"), "value" => agent, "tone" => "ok"},
       %{"text" => gettext("Cost on the site key"), "value" => gettext("None"), "tone" => "ok"}
     ]
 
@@ -67,14 +70,24 @@ defmodule MishkaAutomation.AI.OwnAgent do
          {:ok, task} <- Job.open(work, context, trusted: own.trusted, part: part) do
       case Job.stand(task, own.hours) do
         {:waits, wait} -> {:outside, wait}
-        {:over, task, outcome} -> task |> Job.given() |> over(outcome, own.if_off, schema)
+        {:over, task, "late"} -> late(task, own.if_off)
+        {:over, task, outcome} -> task |> Job.given() |> over(outcome, schema)
       end
     end
   end
 
-  defp over(given, "ok", _if_off, schema), do: answered(given, schema)
-  defp over(_given, "late", "api", _schema), do: :model
-  defp over(given, _outcome, _if_off, _schema), do: {:error, final(given["why"])}
+  # The model may only when the step's author and the machine it waited for both allow it.
+  defp late(task, if_off) do
+    given = Job.given(task)
+
+    case if_off == "api" and Open.model?(task) do
+      true -> :model
+      false -> {:error, final(given["why"])}
+    end
+  end
+
+  defp over(given, "ok", schema), do: answered(given, schema)
+  defp over(given, _outcome, _schema), do: {:error, final(given["why"])}
 
   defp schema(nil), do: {:ok, nil}
 
@@ -101,7 +114,8 @@ defmodule MishkaAutomation.AI.OwnAgent do
       title: Job.title(asked),
       body: body,
       input: if(schema, do: %{"output_schema" => schema}, else: %{}),
-      agent: own.agent
+      agent: own.agent,
+      runs_on: own.runs_on
     }
   end
 

@@ -317,6 +317,37 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       refute bot.account_id in Enum.map(people, & &1.id)
     end
 
+    test "People and the page of who answers for them put the bots that woke the most today first",
+         ctx do
+      [quiet, busy, yesterday] =
+        for name <- ~w(Quiet Busy Yesterday), do: bot!(ctx, %{name: name})
+
+      now = DateTime.utc_now()
+
+      for {bot, at} <-
+            [{busy, now}, {busy, now}, {quiet, now}] ++
+              List.duplicate({yesterday, DateTime.add(now, -2, :day)}, 3),
+          do:
+            Ash.Seed.seed!(BotItem, %{
+              bot_id: bot.id,
+              site_id: ctx.site.id,
+              text: "Hi",
+              state: :answered,
+              taken_at: at
+            })
+
+      master = create_user_with_permissions!(["*"])
+
+      for conn <- [ctx.conn, log_in(build_conn_for_host(), master)],
+          path <- [Routes.people_path(), Routes.person_path(ctx.admin.id)] do
+        view = conn |> open(path) |> settled()
+        names = texts(view, "[data-testid=people-bot]")
+
+        assert ["Busy", "Quiet", "Yesterday"] ==
+                 Enum.map(names, fn row -> Enum.find(~w(Busy Quiet Yesterday), &(row =~ &1)) end)
+      end
+    end
+
     test "Made counts the bots a person answers for, on People as they are made", ctx do
       bot!(ctx, %{name: "Old bot"}) |> MishkaAutomation.archive_bot!(opts(ctx))
       view = ctx.conn |> open(Routes.people_path()) |> settled()

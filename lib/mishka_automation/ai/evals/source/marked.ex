@@ -34,6 +34,7 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
 
   @key "judge.marked"
   @most 100
+  @name 110
 
   @impl true
   def offer(suite) do
@@ -136,7 +137,7 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
     said = read.said || clean(candidate.reason, read) || candidate.problem
 
     %{
-      name: String.slice("#{number} · #{rule}", 0, 110) <> " " <> String.slice(key, 0, 6),
+      name: name("#{number} · #{rule}", key),
       input: %{
         "key" => key,
         "of" => "#{number} · #{rule}",
@@ -161,6 +162,14 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
   end
 
   defp made(_mark, _unread, _key), do: nil
+
+  # Two long rules may begin alike, so a name that is cut says which example it is.
+  defp name(name, key) do
+    case String.length(name) > @name do
+      true -> String.slice(name, 0, @name) <> "… " <> String.slice(key, 0, 6)
+      false -> name
+    end
+  end
 
   # What the person wrote as they marked it, without private details; nothing when it cannot be cleaned.
   defp clean(nil, _read), do: nil

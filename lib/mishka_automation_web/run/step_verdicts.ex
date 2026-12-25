@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
 
   ## Test ids
 
-  `run-checks`, `run-check` (with `data-check` and `data-state`), `run-check-place`,
+  `run-checks`, `run-check` (with `data-check` and `data-state`), `run-check-place`, `run-check-warns`,
   `run-checks-before`, `run-good-answer`.
   """
 
@@ -182,6 +182,13 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
             StepChecks.label(%{"check" => verdict.check})}</b>
           {verdict.reason}
           <span
+            :if={warns?(verdict)}
+            class="block text-[11.5px] text-[#6f6d68]"
+            data-testid="run-check-warns"
+          >
+            {gettext("A judge's word that only warns: it does not hold the step.")}
+          </span>
+          <span
             :for={place <- places(verdict)}
             class="block text-[11.5px] text-[#6f6d68]"
             data-testid="run-check-place"
@@ -196,6 +203,12 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
     </ul>
     """
   end
+
+  # A judge that has not agreed with enough of the site's people yet, or one asked only to write it down.
+  defp warns?(verdict),
+    do:
+      verdict.source == :judge and verdict.when_fails == :note and
+        verdict.status in [:fail, :no_result]
 
   defp title([]), do: gettext("It is tried again")
 

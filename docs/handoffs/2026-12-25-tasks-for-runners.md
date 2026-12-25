@@ -6,8 +6,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Tasks for runners (#24, ADR 0077)
 
-- `Coding.Dispatch.todo/2` answers a poll: checks, then tasks. `Dispatch.Ready.of/1` says what a machine lacks; the
-  pages do not show its sentences yet.
+- `Coding.Dispatch.todo/2` answers a poll: checks, then tasks. `Dispatch.Ready.of/1` says what a machine lacks, on its page
+  and in the builder.
 - The runner has to say version 0.1.0 or later. An older one gets rounds of checks and no task.
 - `tried` of a task is what is known of its last attempt (`Dispatch.Tried`); `starts` counts the starts in a row.
 - The host makes a migration: `starts` and `tried` on the tasks, `programs`, `reach` and `restart_at` on the machines.

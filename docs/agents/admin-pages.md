@@ -148,7 +148,10 @@ edits are policies that must change, said in the commit.
 ## Live topics
 
 A page follows the topics `MishkaAutomation.Topics` names, never a spelled topic:
-`LivePage.follow(socket, &Topics.runs/1)`.
+`Live.follow(socket, &Topics.runs/1)` (`MishkaAutomationWeb.Live`), or `Live.tables/4` with gervaz
+tables. They keep the page's reads a second apart, so no counter moves faster; the core's
+`LivePage.follow/3` alone is only for a page that reads through `Live.Refresh`
+(`live_everywhere_test.exs` holds this).
 
 | #76 name | `Topics` | Topic |
 |---|---|---|

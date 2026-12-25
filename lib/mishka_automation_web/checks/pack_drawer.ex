@@ -313,8 +313,8 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         <Components.drawer_rows rows={[
           {gettext("Costs"), Words.cost(@check.cost)},
           {gettext("On from the profile"), Profile.label(@check.from)},
-          {gettext("When it fails"), Words.when_fails(@check.when_fails)},
-          {gettext("When it gives no answer"), gettext("Unknown, and the step waits")}
+          {gettext("When it fails"), Words.when_fails(@check.kind, @check.when_fails)},
+          {gettext("When it gives no answer"), Words.no_answer(@check.kind)}
         ]} />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Last 7 days")} testid="checks-check-week">
