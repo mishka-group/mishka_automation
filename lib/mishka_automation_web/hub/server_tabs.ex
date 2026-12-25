@@ -663,6 +663,19 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   defp key_changed(_server), do: gettext("not since the server was added")
 
+  @doc """
+  Asks the open `tab` of a server's page for its own reads again, on the page's process: the counts
+  over its calls, or its tools' calls of the day. Nothing for any other tab.
+  """
+  @spec reread(map() | nil) :: :ok
+  def reread(%{key: "calls"}),
+    do: Phoenix.LiveView.send_update(CallsBlock, id: "hub-server-calls", reread: true)
+
+  def reread(%{key: "tools"}),
+    do: Phoenix.LiveView.send_update(ServerTools, id: "hub-server-tools", reread: true)
+
+  def reread(_other), do: :ok
+
   @doc "The Calls tab: the call log kept to this server's tools, with its filter."
   def calls(assigns) do
     assigns =

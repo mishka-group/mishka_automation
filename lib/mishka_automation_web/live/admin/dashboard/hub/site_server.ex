@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.SiteServer do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Calls, CallsBlock, ServerCells, ServerTabs, ServerTools}
+  alias MishkaAutomationWeb.Hub.{Calls, ServerCells, ServerTabs}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -109,13 +109,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.SiteServer do
 
   defp reload(socket) do
     new_socket = load(socket)
-    reread(new_socket.assigns.tab)
+    ServerTabs.reread(new_socket.assigns.tab)
     new_socket
   end
-
-  defp reread(%{key: "calls"}), do: send_update(CallsBlock, id: "hub-server-calls", reread: true)
-  defp reread(%{key: "tools"}), do: send_update(ServerTools, id: "hub-server-tools", reread: true)
-  defp reread(_other), do: :ok
 
   @impl true
   def handle_params(params, _uri, socket) do

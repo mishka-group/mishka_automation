@@ -66,14 +66,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
-  alias MishkaAutomationWeb.Hub.{
-    Actions,
-    Calls,
-    CallsBlock,
-    ServerCells,
-    ServerTabs,
-    ServerTools
-  }
+  alias MishkaAutomationWeb.Hub.{Actions, Calls, ServerCells, ServerTabs}
 
   alias MishkaAutomationWeb.Library.ToolChanges
   alias MishkaCmsCore.Runtime.Idna
@@ -162,17 +155,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
   defp reload(socket) do
     new_socket = load(socket)
-    reread(new_socket.assigns[:tab])
+    ServerTabs.reread(new_socket.assigns[:tab])
     new_socket
   end
 
-  # The open tab's own reads: the counts over its calls, its tools' calls of the day.
-  defp reread(%{key: "calls"}), do: send_update(CallsBlock, id: "hub-server-calls", reread: true)
-  defp reread(%{key: "tools"}), do: send_update(ServerTools, id: "hub-server-tools", reread: true)
-  defp reread(_other), do: :ok
-
   defp tools_changed(%{assigns: %{server: %HubServer{}, context: context}} = socket) do
-    reread(socket.assigns[:tab])
+    ServerTabs.reread(socket.assigns[:tab])
     heads(socket, context)
   end
 

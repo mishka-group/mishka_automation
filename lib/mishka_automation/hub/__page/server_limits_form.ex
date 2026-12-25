@@ -167,14 +167,14 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm.Save do
   use Ash.Resource.ManualCreate
 
   alias MishkaAutomation.Hub.Page.ServerLimitsForm
-  alias MishkaAutomation.HubServer
+  alias MishkaAutomation.Hub.Servers
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     id = Ash.Changeset.get_attribute(changeset, :server_id)
     limits = Map.new(ServerLimitsForm.limits(), &{&1, Ash.Changeset.get_attribute(changeset, &1)})
 
-    with {:ok, server} <- server(id, actor),
+    with {:ok, server} <- Servers.of_person(id, actor),
          {:ok, changed} <-
            server
            |> Ash.Changeset.for_update(:limits, limits, actor: actor, tenant: server.site_id)
@@ -183,9 +183,4 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm.Save do
        struct(changeset.resource, %{id: Ash.UUID.generate(), server_id: id, server: changed})}
     end
   end
-
-  defp server(id, %{site_id: nil} = actor),
-    do: Ash.get(HubServer, id, action: :master_get, actor: actor)
-
-  defp server(id, actor), do: Ash.get(HubServer, id, actor: actor, tenant: actor.site_id)
 end
