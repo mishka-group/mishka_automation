@@ -511,7 +511,7 @@ defmodule MishkaAutomation.CodingTask do
 
     create :for_step do
       description "A Coding agent step makes its task (`MishkaAutomation.Coding.Step.Job`)."
-      accept @given ++ [:run_id, :step_id, :step_key, :visit, :made_by_id]
+      accept @given ++ [:run_id, :step_id, :step_key, :visit, :groups, :made_by_id]
       change set_attribute(:kind, :step)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
       validate Shape
@@ -934,6 +934,13 @@ defmodule MishkaAutomation.CodingTask do
 
     attribute :step_id, :string, public?: true, constraints: [max_length: 200]
     attribute :visit, :integer, public?: true
+
+    attribute :groups, {:array, :string} do
+      allow_nil? false
+      default []
+
+      description "The groups with a budget of their own that its step sits in, which its cost counts against."
+    end
 
     attribute :step_key, :string do
       constraints max_length: 400

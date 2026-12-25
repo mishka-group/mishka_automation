@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Resources.Actions.ThemeCopy do
     most =
       if asked.whole,
         do: Bundle.limits()[:call_bytes],
-        else: div(AnswerSize.limits()[:bytes] * 9, 10)
+        else: div(AnswerSize.of(context.tenant)[:bytes] * 9, 10)
 
     opts = [parts: asked[:parts], names: asked[:names], after: asked[:after], most: most]
 

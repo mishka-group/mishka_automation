@@ -10,6 +10,7 @@ One-time per clone: `git config core.hooksPath .githooks`.
 |---|---|---|
 | Dangerous git | `.claude/hooks/block-dangerous-git.sh` | push, hard reset, clean, forced branch delete by an agent |
 | Permissions | `.claude/settings.json` | denied to an agent: force pushes, hard resets, cleans and stash drops, `mix hex.publish`, and an edit of a migration or a snapshot; asked first: `gh pr merge` |
+| Push hook | `.githooks/pre-push` | says how far the branch is behind `master`, and that code changed with no test; it never stops a push |
 | Commit hook | `.githooks/pre-commit`: `mix format --check-formatted` and `mix credo --strict` on staged files | style and smells before they are committed |
 | Design | `node test.mjs smoke --app ../site/index.html` in `develop/mishka_automation_design/kit2` | a design control that does nothing or throws |
 | Design rules | `node test.mjs static` there, after `python3 build.py` | the canvas template rules |

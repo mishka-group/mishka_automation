@@ -19,7 +19,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     4. and, for a call that goes, writes its own hold.
 
   Four queries, one when no budget applies, one more when a budget says what one run may spend
-  (`per_run`: what the run spent already), and one to let the hold go. Calls that share a
+  (`per_run`: what the run spent already), two more when a group of the workflow has a budget (its
+  run's lock and what its groups spent), and one to let the hold go. Calls that share a
   budget pass these one after another, on any number of nodes, so each sees every hold taken
   before it and none passes a cap together with another. The lock is never held while the model
   is asked.
@@ -40,7 +41,10 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     * a call that alone could cost more than the whole cap could go in no period: `stop` says so
       ("Stopped: …"), with no `hold`;
     * past what a budget lets one run spend (`per_run`) or a loop go around (`per_loop`): `stop`
-      says which, whatever the budget itself has left.
+      says which, whatever the budget itself has left;
+    * past the budget of a group of the workflow its step sits in, or of a group around that one
+      (`MishkaAutomation.Spend.GroupCap`): `stop` names the group ("Stopped: …"), with no `hold`,
+      since neither a new period nor a raised budget gives the run more room in it.
 
   After the budgets it reads the provider's own monthly cap, when it has one
   (`MishkaAutomation.Spend.ProviderCap`, two queries more). A call that would pass it does what the
@@ -73,8 +77,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     * `[:mishka_cms, :automation_budget, :checked]` for each call: measurements `:budgets` (how
       many applied) and `:worst` (dollars, a float); metadata `:site_id`, `:run_id`,
       `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`, `:too_big` (more than
-      the whole cap), `:per_run`, `:per_loop`, `:capped` and `:moved` at the provider's cap), and the tightest
-      budget's `:budget_id`, `:scope`, `:period` and `:share` (nil when none applied).
+      the whole cap), `:per_run`, `:per_loop`, `:per_group` (a group's budget), `:capped` and `:moved` at the provider's cap), and the tightest
+      budget's `:budget_id`, `:scope`, `:period` and `:share` (nil when none applied, and for
+      `:per_group`, whose `:group` is the group's key).
     * `[:mishka_cms, :automation_budget, :held]` and `[:mishka_cms, :automation_budget, :near]`
       with the events above (`MishkaAutomation.Spend.Told.event/1`).
     * `[:mishka_cms, :automation_provider, :capped]` (`capped_event/0`) the first time in a month a
@@ -91,12 +96,12 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   alias MishkaAutomation.{Budget, ModelProvider, Plugins, Spend, SpendHold}
   alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.{Alert, Gate, InFlight, ProviderCap, Told}
+  alias MishkaAutomation.Spend.{Alert, Gate, GroupCap, InFlight, ProviderCap, Told}
   alias MishkaAutomation.Spend.Page, as: Money
 
   @checked [:mishka_cms, :automation_budget, :checked]
   @capped [:mishka_cms, :automation_provider, :capped]
-  @stops [:stop, :too_big, :per_run, :per_loop, :capped]
+  @stops [:stop, :too_big, :per_run, :per_loop, :per_group, :capped]
   @moments %{stop: :held, near: :near, cheaper: :near}
 
   @doc "The telemetry event of each call the gate checked, see the moduledoc."
@@ -135,6 +140,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       workflow_id: request.workflow_id,
       person_id: person(request),
       run_id: request.run_id,
+      groups: GroupCap.keys(request.group_budgets),
       provider_id: provider.id
     }
 
@@ -164,17 +170,18 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp decided(%{site_id: site_id} = subject, worst, data) do
     budgets = Spend.applies(subject, lock: true)
     capped = ProviderCap.lock(site_id, providers(data, worst))
+    grouped = GroupCap.lock(subject.run_id, data.request.group_budgets)
 
-    case {budgets, capped} do
-      {[], []} -> %{decision: :go, tightest: nil, provider: nil, budgets: 0, told: nil}
-      _to_check -> decided(budgets, capped, subject, worst, data)
+    case {budgets, capped, grouped} do
+      {[], [], []} -> %{decision: :go, tightest: nil, provider: nil, budgets: 0, told: nil}
+      _to_check -> decided(budgets, capped, grouped, subject, worst, data)
     end
   end
 
   defp providers(%{provider: provider}, %{fallback: nil}), do: [provider]
   defp providers(%{provider: own, fallback: %{provider: other}}, _worst), do: [own, other]
 
-  defp decided(budgets, capped, %{site_id: site_id} = subject, worst, data) do
+  defp decided(budgets, capped, grouped, %{site_id: site_id} = subject, worst, data) do
     holds = InFlight.held(site_id)
     spent = Spend.spent(site_id, budgets)
     caps = ProviderCap.standing(site_id, capped, holds)
@@ -185,10 +192,15 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
         &%{budget: &1, spent: Decimal.add(spent[&1.id], InFlight.against(holds, &1))}
       )
 
+    groups = GroupCap.standing(site_id, subject.run_id, grouped, holds)
+
     {decision, tightest} =
-      case Gate.run_limit(budgets, of_run(budgets, subject, holds, worst.own, data)) do
-        nil -> way(lines, caps, worst, data)
+      with nil <- Gate.run_limit(budgets, of_run(budgets, subject, holds, worst.own, data)),
+           nil <- GroupCap.passed(groups, worst.own) do
+        way(lines, caps, worst, data)
+      else
         {limit, budget} -> {limit, %{budget: budget, spent: spent[budget.id], share: nil}}
+        %{group: _key} = group -> {:per_group, %{group: group}}
       end
 
     taken(decision, subject, worst, data)
@@ -287,6 +299,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp answered(limit, %{tightest: %{budget: budget}}, data) when limit in [:per_run, :per_loop],
     do: stopped(data, over(limit, budget))
 
+  defp answered(:per_group, %{tightest: %{group: group}, worst: worst}, data),
+    do: stopped(data, GroupCap.said(group, worst))
+
   defp answered(:cheaper, %{tightest: tightest}, data),
     do: moved(data, :budget, cheaper(tightest))
 
@@ -375,6 +390,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   end
 
   defp tightest_meta(nil), do: %{budget_id: nil, scope: nil, period: nil, share: nil}
+
+  defp tightest_meta(%{group: %{group: key}}),
+    do: Map.put(tightest_meta(nil), :group, key)
 
   defp tightest_meta(%{budget: budget, share: share}),
     do: %{budget_id: budget.id, scope: budget.scope, period: budget.period, share: share}

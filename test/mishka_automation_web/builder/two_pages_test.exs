@@ -19,11 +19,11 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
-  alias MishkaAutomation.Builder.{Edits, RollBack}
+  alias MishkaAutomation.Builder.{Agent, Edits, RollBack}
   alias MishkaAutomation.{Template, Workflow, WorkflowDraft}
-  alias MishkaAutomationWeb.Builder.{Document, DraftsTab}
+  alias MishkaAutomationWeb.Builder.{Document, DraftsTab, WorkflowKind}
   alias MishkaAutomationWeb.Routes
-  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.{AgentAccess, DocumentSession}
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaGervaz.ResourceInfo
 
@@ -556,6 +556,61 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       end
     end
 
+    for who <- [:master, :admin] do
+      test "a draft an agent keeps can be published from the page that edits (#{who})", ctx do
+        person = ctx[unquote(who)]
+        {watcher, editor} = two_tabs(ctx.conns[unquote(who)], ctx.workflow)
+
+        # Saved in the builder first, as in the test above.
+        editor
+        |> form(@setup, %{"form" => %{"settings" => %{"method" => "PUT"}}})
+        |> render_change(%{"_target" => ["form", "settings", "method"]})
+
+        render_async(editor)
+        render_click(editor, "stage_publish", %{})
+        render_async(editor)
+
+        editor
+        |> form("[data-testid=builder-publish-window] form", %{"form" => %{"note" => "First"}})
+        |> render_submit()
+
+        assert followed(editor) == {"v1 live", "v1 is live"}
+
+        {:ok, _on} = AgentAccess.turn_on({:kind, WorkflowKind.key()}, ctx.workflow, person)
+        %{draft: draft, draft_revision: stamp} = stored(ctx)
+
+        draft =
+          update_in(draft["steps"], fn steps ->
+            Enum.map(steps, fn
+              %{"id" => "tell"} = step ->
+                put_in(step["settings"]["url"], "https://a.example/agent")
+
+              step ->
+                step
+            end)
+          end)
+
+        assert {:ok, _kept} =
+                 Agent
+                 |> Ash.ActionInput.for_action(
+                   :draft,
+                   %{id: ctx.workflow.id, draft: draft, stamp: stamp},
+                   actor: person,
+                   tenant: ctx.site.id,
+                   context: %{shared: %{hub: %{client_name: "Claude Code"}}}
+                 )
+                 |> Ash.run_action()
+
+        assert followed(editor) == {"v2 draft · v1 live", "Publish v2"}
+        assert url?(editor, "https://a.example/agent")
+        assert followed(watcher) == {"v2 draft · v1 live", "Publish v2"}
+
+        render_hook(editor, "undo", %{})
+        render_async(editor)
+        assert followed(editor) == {"v1 live", "v1 is live"}
+      end
+    end
+
     test "a message reads the stage again once, and only when it moved", ctx do
       page = %{id: ctx.workflow.id, token: nil, actor: ctx.master, site_id: ctx.site.id}
       live = %{ctx.workflow | live_version_id: Ash.UUID.generate(), state: :active}
@@ -587,12 +642,8 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       {:ok, _same} = Document.overlay({:automation_newer_draft, ahead}, outside, page)
       refute_received :kind_restage
 
-      # What a page that watches hears of the drafts another page saves: the one that leaves the
-      # live version and the one that comes back to it, with no query of its own.
-      token = Ash.UUID.generate()
-      :ok = DocumentSession.lock(token, "You only watch.")
-      watching = %{page | token: token}
-
+      # What an open page hears of the drafts others save, an agent in its own session too: the one
+      # that leaves the live version and the one that comes back to it, with no query of its own.
       drafts =
         for {url, number} <- [{"two", 1}, {"three", 2}, {"one", 3}, {"four", 4}] do
           draft =
@@ -608,7 +659,12 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       {read, []} =
         MishkaAutomation.Test.Case.queries(fn ->
           Enum.map_reduce(drafts, {overlay, live}, fn draft, {overlay, was} ->
-            {:ok, next} = Document.overlay(heard.(draft, was, other), overlay, watching)
+            next =
+              case Document.overlay(heard.(draft, was, other), overlay, page) do
+                {:ok, next} -> next
+                :ignore -> overlay
+              end
+
             {restaged?(), {next, draft}}
           end)
         end)

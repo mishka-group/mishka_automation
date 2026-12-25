@@ -90,6 +90,7 @@ defmodule MishkaAutomation.AI.BudgetGateNodesTest do
   defp gated(call) do
     case BudgetGate.call(call) do
       {:reply, :halt, %{stop: "Held: " <> _budget}} -> :stop
+      {:reply, :halt, %{stop: "Stopped: " <> _group}} -> :stop
       {:reply, %{stop: nil}} -> :go
     end
   end
@@ -152,6 +153,25 @@ defmodule MishkaAutomation.AI.BudgetGateNodesTest do
       assert [] = InFlight.held(ctx.site.id)
       assert Spend.today(ctx.site.id)
     end)
+  end
+
+  test "steps side by side and items at once never pass the budget of their group together",
+       ctx do
+    [run, other] = for _run <- 1..2, do: Ecto.UUID.generate()
+    outer = %{"group" => "outer", "name" => "Outer", "cap" => 5}
+    inner = %{"group" => "inner", "name" => "Inner", "cap" => 3}
+
+    decisions =
+      for(n <- 1..40, do: {if(rem(n, 4) == 0, do: other, else: run), n})
+      |> at_once(fn {run_id, n} ->
+        budgets = if rem(n, 2) == 0, do: [outer], else: [inner, outer]
+        {run_id, budgets, gated(call(ctx.site, %{run_id: run_id, group_budgets: budgets}))}
+      end)
+
+    go = for {run_id, budgets, :go} <- decisions, do: {run_id, budgets}
+    assert Enum.count(go, &match?({^run, _budgets}, &1)) == 5
+    assert Enum.count(go, &match?({^run, [_inner, _outer]}, &1)) <= 3
+    assert Enum.count(go, &match?({^other, _budgets}, &1)) == 5, "each run has its own"
   end
 
   test "a killed call's hold counts on every connection until its time is over", ctx do

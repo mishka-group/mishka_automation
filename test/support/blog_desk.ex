@@ -14,6 +14,9 @@ defmodule MishkaAutomation.Test.BlogDesk do
   `blog:blog_post:read` are declared too. Its posts are kept in
   ETS, so the suite needs no table.
 
+  A create or a change that publishes a post asks `"blog:post:before_publish"` first, as the blog does
+  (`MishkaAutomation.Test.BlogDesk.AskBeforePublish`).
+
   Its other actions are declared as the blog declares them, on `agent:actions`
   (`MishkaAutomation.Test.BlogDesk.Actions`): the published posts, a change of a post, and the
   `approve` and `mark_spam` of a comment, which ask first. `post!/2` and `comment!/2` make a row.
@@ -94,6 +97,31 @@ defmodule MishkaAutomation.Test.BlogDesk do
     do: Ash.read!(MishkaAutomation.Test.BlogDesk.BlogPost, tenant: site_id, authorize?: false)
 end
 
+defmodule MishkaAutomation.Test.BlogDesk.AskBeforePublish do
+  @moduledoc """
+  Asks `"blog:post:before_publish"` with the changeset before a write that publishes a post, as the
+  blog's own change does.
+  """
+  use Ash.Resource.Change
+
+  alias Ash.Changeset
+
+  @impl true
+  def change(changeset, _opts, context) do
+    case {changeset.data.status, Changeset.get_attribute(changeset, :status)} do
+      {:published, _status} -> changeset
+      {_kept, :published} -> Changeset.before_action(changeset, &ask(&1, context.actor))
+      _draft -> changeset
+    end
+  end
+
+  defp ask(changeset, actor) do
+    MishkaInstaller.Event.Hook.call("blog:post:before_publish", changeset,
+      meta: %{actor: actor, site_id: changeset.tenant, origin: nil}
+    )
+  end
+end
+
 defmodule MishkaAutomation.Test.BlogDesk.BlogPost do
   @moduledoc "A post of the stand-in blog, see `MishkaAutomation.Test.BlogDesk`."
   use Ash.Resource,
@@ -117,6 +145,7 @@ defmodule MishkaAutomation.Test.BlogDesk.BlogPost do
       primary? true
       require_atomic? false
       accept [:title, :content, :excerpt, :status]
+      change MishkaAutomation.Test.BlogDesk.AskBeforePublish
     end
 
     create :create do
@@ -125,6 +154,7 @@ defmodule MishkaAutomation.Test.BlogDesk.BlogPost do
       validate {TenantContext, require_master: false}
       change relate_actor(:made_by, allow_nil?: true)
       change {MishkaSlug.Change, Languages.public_slug(language: :language)}
+      change MishkaAutomation.Test.BlogDesk.AskBeforePublish
     end
   end
 
@@ -252,6 +282,7 @@ defmodule MishkaAutomation.Test.BlogDesk.Events do
      entries ++
        [
          %{event: "blog:post:published", app: :mishka_blog},
+         %{event: "blog:post:before_publish", app: :mishka_blog},
          %{
            event: "blog:blog_post:after_save",
            app: :mishka_blog,

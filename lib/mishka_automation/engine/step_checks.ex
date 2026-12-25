@@ -211,6 +211,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
       run_id: state.run.id,
       workflow_id: state.run.workflow_id,
       run: state.run,
+      group_budgets: step["group_budgets"],
       actor: Map.get(state, :run_actor),
       example: nil,
       try: round

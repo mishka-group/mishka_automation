@@ -9,6 +9,9 @@ defmodule MishkaAutomation.StepType.Answer do
   finishes is its answer (`MishkaAutomation.Run.Answer`, `MishkaAutomation.Memory.Run`), given as soon as the step is done; the
   steps after it go on, and another Answer step changes nothing that was told.
 
+  A run that answers a CMS event (`MishkaAutomation.Triggers.Answer`) says `allow`, and for a no the
+  `reason` the person reads, or the value the event asks for.
+
   Its `values` are the names and values the caller gets, where `{{path}}` takes a value of the run.
   Nothing else of the run is ever told: not its input, not a step's output, not why it failed. A
   value under a name that reads like a secret is `[hidden]` before it is filled in, so it stays
@@ -70,7 +73,7 @@ defmodule MishkaAutomation.StepType.Answer do
   def setup_note,
     do:
       gettext(
-        "Only these values leave the run. A secret among them is hidden, and what the run read or did is never told."
+        "Only these values leave the run. A secret among them is hidden, and what the run read or did is never told. For a start on something that waits for a yes or no, hand out allow (yes or no) and reason, the sentence the person reads."
       )
 
   @impl Jido.Action

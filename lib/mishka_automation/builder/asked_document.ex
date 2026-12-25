@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Builder.AskedDocument do
 
   What an apply made is kept on the answer in words (`MishkaAutomation.Builder.PageChanged`), and what
   was refused with why, as `MishkaAutomation.Resources.Actions.BuilderAgent` does for a workflow. An
-  apply reads the document before it and after it, for the names of what changed.
+  apply reads the document before it and after it, for the names of what changed, and answers under
+  `placed` where each new or moved element stands now, so a model that meant another place can move it.
   """
 
   alias MishkaAutomation.AssistantMessage
@@ -94,7 +95,7 @@ defmodule MishkaAutomation.Builder.AskedDocument do
          {:ok, landed} <- door(:apply_ops, args, answer, context),
          {:ok, after_it} <- document(answer, context) do
       noted(answer, PageChanged.lines(args[:ops], before, after_it), landed)
-      {:ok, landed}
+      {:ok, Map.put(landed, :placed, PageChanged.placed(args[:ops], before, after_it))}
     else
       {:error, error} ->
         tried(answer, args[:label], sentence(error))

@@ -184,7 +184,7 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request, Wire}
   alias MishkaAutomation.{Events, ModelJob, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.{Cut, InFlight}
+  alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight}
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
   alias ReqLLM.StreamResponse.MetadataHandle
@@ -1114,6 +1114,7 @@ defmodule MishkaAutomation.AI.Call do
       turn: request.turn,
       workflow_id: request.workflow_id,
       project_id: request.project_id,
+      groups: GroupCap.keys(request.group_budgets),
       started_by_id: request.actor_id,
       started_by_kind: request.started_by_kind,
       provider: chosen.provider.kind,

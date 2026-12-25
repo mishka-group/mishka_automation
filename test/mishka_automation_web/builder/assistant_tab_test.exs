@@ -177,6 +177,11 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
         assert steps(ctx.workflow) == ["trigger", "wait"]
         assert has_element?(view, "[data-testid=assistant-undone]")
         refute has_element?(view, "[data-testid=assistant-undo]")
+
+        AssistantPage.close_all()
+        view = tab(ctx[ctx.who], ctx.workflow)
+        assert has_element?(view, "[data-testid=assistant-changed]", "Taken back")
+        refute has_element?(view, "[data-testid=assistant-tab]", "Applied to the draft")
       end
 
       test "asks for a try with one press, and reads what each step did", ctx do

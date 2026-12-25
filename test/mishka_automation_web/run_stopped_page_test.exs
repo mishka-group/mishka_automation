@@ -37,11 +37,11 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
   end
 
   # A step whose call may cost $1: at most 100 tokens out at $10,000 a million.
-  defp run!(ctx) do
+  defp run!(ctx, group \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Writes"},
       "triggers" => [%{"type" => "manual"}],
-      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "groups" => [Map.merge(%{"key" => "main", "name" => "Main"}, group)],
       "steps" => [
         %{
           "id" => "write",
@@ -126,6 +126,38 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
       assert_push_event(page, "gervaz:exec-js", %{target: "trust-budget-window"})
       focused!(page, unquote(field))
     end
+  end
+
+  for who <- [:site_admin, :master] do
+    test "the budget of its group: one try, the group named, and a link to its tab: #{who}",
+         ctx do
+      conn = if unquote(who) == :master, do: master_conn(), else: ctx.conn
+      run = run!(ctx, %{"name" => "Letters", "budget" => 0.5})
+
+      assert run.state == :failed
+      assert attempts(ctx, run) == [1]
+      refute_received {:ai_stand_in, _port, _seen}
+
+      {:ok, view, _html} = live(conn, "/admin/dashboard/automation/runs/#{run.id}")
+      assert has_element?(view, "[data-testid=run-held-by-group]", ~s(the group "Letters"))
+      refute has_element?(view, "[data-testid=run-open-budget]")
+
+      assert has_element?(
+               view,
+               "[data-testid=run-open-group][href*='#{run.workflow_id}/edit?group=main']"
+             )
+
+      assert {%{group: "main"}, []} = queries(fn -> Page.held_by(run, ctx.admin) end)
+    end
+  end
+
+  test "the budget of a group with tries of its own is named too", ctx do
+    rules = %{"retry" => %{"times" => 1, "then" => "fail"}}
+    run = run!(ctx, %{"name" => "Letters", "budget" => 0.5, "rules" => rules})
+
+    refute run.error =~ "budget"
+    assert %{group: "main", title: title} = Page.held_by(run, ctx.admin)
+    assert unmarked(title) =~ ~s(the budget for the group "Letters")
   end
 
   test "a provider's cap: one try, and a link to its Limits; none for who may not read it", ctx do

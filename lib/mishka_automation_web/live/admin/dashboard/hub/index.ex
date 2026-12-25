@@ -105,13 +105,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Numbers, RuleForm, Rules}
-  alias MishkaAutomation.Hub.Page.{Facts, ToolArgs}
+  alias MishkaAutomation.Hub.{AnswerSize, Auth, Call, Catalog, Numbers, RuleForm, Rules}
+  alias MishkaAutomation.Hub.Page.{Facts, LongResultsForm, ToolArgs}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics, Wait}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Evals.Pill
 
   alias MishkaAutomationWeb.Hub.{
     Actions,
@@ -134,8 +135,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   @page MishkaAutomation.Events.hub_page()
   @key_window "hub-key-window"
   @server_window "hub-server-window"
+  @long_window "hub-long-window"
   @key_drawer "hub-key-drawer"
   @drawer "hub-drawer"
+  @limits SidebarMenu.permissions("automation.settings")
   @defaults %{"servers" => "all", "clients" => "connected"}
 
   @impl true
@@ -151,7 +154,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(hub: AsyncResult.loading(), mcp_numbers: AsyncResult.loading())
       |> assign(servers: "all", clients: "connected")
       |> assign(drawer: nil, call: nil, new_key: nil, making_key?: false, form_round: 0)
-      |> assign(adding_server?: false, ways_in: AsyncResult.loading(), mcp_form: nil)
+      |> assign(
+        adding_server?: false,
+        shortening?: false,
+        ways_in: AsyncResult.loading(),
+        mcp_form: nil
+      )
       |> assign(registration?: HubSettings.registration?(user.site_id))
       |> assign(manage?: Enum.any?(header_parts, &(&1.key == "automation.hub.new_mcp")))
       |> assign(header_parts: makes(header_parts, closed), closed: closed)
@@ -430,17 +438,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_more", %{"what" => "keys"}, socket),
     do: {:noreply, push_navigate(socket, to: Routes.hub_clients_path())}
 
-  def handle_event("hub_more", %{"what" => what}, socket) when what in ~w(oauth sign_ins long) do
-    user = socket.assigns.current_user
+  # Who may change the site's limits gets the form; anyone else reads what holds.
+  def handle_event("hub_more", %{"what" => "long"} = params, socket) do
+    case AccessPermissions.match?(socket.assigns.reader, %{}, permissions: @limits) do
+      true ->
+        new_socket =
+          socket
+          |> assign(:shortening?, true)
+          |> update(:form_round, &(&1 + 1))
+          |> Windows.open(@long_window)
 
-    new_socket =
-      socket
-      |> assign(:drawer, {:more, what})
-      |> Panel.read(:ways_in, fn -> Facts.ways_in(user, user.site_id) end)
-      |> Windows.open(@drawer, :drawer)
+        {:noreply, new_socket}
 
-    {:noreply, new_socket}
+      false ->
+        {:noreply, more_drawer(socket, params["what"])}
+    end
   end
+
+  def handle_event("hub_more", %{"what" => what}, socket) when what in ~w(oauth sign_ins),
+    do: {:noreply, more_drawer(socket, what)}
 
   def handle_event("hub_server_retry", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Actions.check_listed(socket, id)}
@@ -497,6 +513,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> Windows.close(McpWindow.id())
       |> assign(:mcp_form, nil)
       |> push_navigate(to: Routes.hub_mcp_path(mcp.key, site: site_query(socket, mcp)))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %LongResultsForm{max: max}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@long_window)
+      |> assign(:shortening?, false)
+      |> Toast.push(
+        :ok,
+        gettext("Answers longer than {$count :number} tokens are shortened.", count: max)
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, LongResultsForm}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@long_window)
+      |> assign(:shortening?, false)
 
     {:noreply, new_socket}
   end
@@ -722,6 +760,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           )}
         </:sub>
         <:actions>
+          <.live_component
+            module={Pill}
+            id="hub-evals"
+            user={@current_user}
+            view={{:part, :hub}}
+          />
           <Components.action_button
             :for={part <- @header_parts}
             variant={(part.key == "automation.hub.new_mcp" && :primary) || :secondary}
@@ -785,6 +829,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       />
 
       <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
+      <.long_window
+        :if={@shortening?}
+        round={@form_round}
+        user={@current_user}
+        site_id={@current_user.site_id}
+      />
+
       <Calls.drawer call={@call} />
 
       <Windows.drawer
@@ -860,6 +911,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     """
   end
 
+  defp more_drawer(socket, what) do
+    user = socket.assigns.current_user
+
+    socket
+    |> assign(:drawer, {:more, what})
+    |> Panel.read(:ways_in, fn -> Facts.ways_in(user, user.site_id) end)
+    |> Windows.open(@drawer, :drawer)
+  end
+
   # The banner of a server that does not answer is drawn only while the facts say one does not.
   # The rules changed: the card's facts and the rules table are read again.
   defp rules_changed(socket) do
@@ -871,6 +931,56 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     do: sections
 
   defp shown(sections, _hub), do: Enum.reject(sections, &(&1.key == "automation.hub.down"))
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:site_id, :string, default: nil)
+
+  defp long_window(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "hub-long-form-#{assigns.round}")
+      |> assign(:resource, LongResultsForm)
+      |> assign(:defaults, LongResultsForm.defaults(assigns.site_id))
+
+    ~H"""
+    <UIAdapter.window
+      id="hub-long-window"
+      icon="sliders"
+      title={gettext("Long results")}
+      sub={gettext("A tool can answer with far more text than a model should read.")}
+      request_close={Windows.ask_close("hub-long-window")}
+      class="sm:w-[min(600px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        defaults={@defaults}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]" data-testid="hub-long-reach">
+          {(@site_id && gettext("An outside server has its own limit, on its page.")) ||
+            gettext("For every site that did not choose its own.")}
+        </span>
+        <Components.action_button phx-click={Windows.ask_close("hub-long-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="hub-long-save"
+        >
+          {gettext("Save")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
 
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
@@ -976,6 +1086,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     ~H"""
     <div class="flex flex-col gap-4" data-testid={"hub-drawer-" <> @what}>
       <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">{more_text(@what)}</p>
+      <Components.drawer_note :if={@what == "long"} tone={:info} testid="hub-drawer-long-now">
+        {long_now(@actor.site_id)}
+      </Components.drawer_note>
       <Components.drawer_note :if={!@site?} tone={:mute}>
         {gettext("Pick a site first: what an agent may use is each site's own.")}
       </Components.drawer_note>
@@ -1009,6 +1122,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         "A tool that reads hands an agent at most one page of records, the read's own page size or {$count} when it names none, and says whether there are more, so an answer never floods a model. The full rows stay where they are.",
         count: Call.limit()
       )
+
+  defp long_now(site_id) do
+    tokens =
+      gettext("Now: answers longer than {$count :number} tokens are shortened.",
+        count: LongResultsForm.defaults(site_id).max
+      )
+
+    ends =
+      (AnswerSize.of(site_id)[:ends] && gettext("A long text keeps its start and its end.")) ||
+        gettext("A long text keeps its start.")
+
+    Enum.join(
+      [tokens, ends, gettext("Who may change the Automation settings changes it here.")],
+      " "
+    )
+  end
 
   attr(:what, :string, required: true)
   attr(:ways, :map, required: true)
