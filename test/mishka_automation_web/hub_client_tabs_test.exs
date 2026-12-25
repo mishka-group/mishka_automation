@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
 
   alias MishkaAutomation.Hub.AnswerSize
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Test.Factory
 
   @called "#hub-client-called [data-testid=hub-server-tool]"
@@ -224,6 +225,21 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
       assert has_element?(view, "[data-role=gervaz-toast]", ~r/2.?000/)
       refute has_element?(view, "[data-testid=hub-long-save]")
       assert AnswerSize.of(ctx.site.id) == [bytes: 6_000, ends: true]
+    end
+
+    test "a master on All sites sets it for every site that did not choose", ctx do
+      other = create_site!()
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+      view |> element("[data-testid=hub-more-long]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-long-reach]", "For every site")
+
+      view
+      |> form("[id^=hub-long-form] form", %{"form" => %{"max" => "4000", "how" => "start"}})
+      |> render_submit()
+
+      refute has_element?(view, "[data-testid=hub-long-save]")
+      for id <- [ctx.site.id, other.id], do: assert(AnswerSize.of(id)[:bytes] == 12_000)
     end
   end
 end
