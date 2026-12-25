@@ -617,7 +617,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
     case result do
       {:ok, %{last_error: nil} = done} ->
-        {Toast.push(socket, :ok, answered(action, done)), done}
+        {Toast.push(socket, tone(done), answered(action, server, done)), done}
 
       {:ok, done} ->
         {Toast.push(socket, :error, done.last_error), done}
@@ -627,14 +627,53 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     end
   end
 
-  defp answered(:check, _server), do: gettext("It answers.")
+  defp tone(%{health: :slow}), do: :warn
+  defp tone(_answers), do: :ok
 
-  defp answered(:refresh, server),
+  # What the server said: how long it took, or that it is back; and what a new read of its tools
+  # changed on the hub.
+  defp answered(:check, %{health: :unreachable}, done),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{It has 1 tool.}}\n* {{It has {$count} tools.}}",
-        count: length(server.tools)
+        ~s(.input {$count :number}\n.match $count\none {{"{$name}" answers again. Its 1 tool is back on the hub.}}\n* {{"{$name}" answers again. Its {$count} tools are back on the hub.}}),
+        name: done.name,
+        count: length(done.tools)
       )
+
+  defp answered(:check, _before, %{last_ms: ms} = done) when is_integer(ms),
+    do: gettext("\"{$name}\" answered in {$ms :number} ms.", name: done.name, ms: ms)
+
+  defp answered(:check, _before, done), do: gettext("\"{$name}\" answers.", name: done.name)
+
+  defp answered(:refresh, before, done) do
+    read =
+      gettext(
+        ~s(.input {$count :number}\n.match $count\none {{The hub read 1 tool from "{$name}".}}\n* {{The hub read {$count} tools from "{$name}".}}),
+        name: done.name,
+        count: length(done.tools)
+      )
+
+    read <> " " <> changed_text(by_name(before.tools), by_name(done.tools))
+  end
+
+  defp by_name(tools), do: Map.new(tools || [], &{&1["name"], &1})
+
+  defp changed_text(same, same), do: gettext("Nothing changed.")
+
+  defp changed_text(before, now) do
+    new = now |> Map.drop(Map.keys(before)) |> map_size()
+    gone = before |> Map.drop(Map.keys(now)) |> map_size()
+    other = Enum.count(now, fn {name, tool} -> Map.get(before, name, tool) != tool end)
+
+    [
+      new > 0 && gettext("{$count :number} new", count: new),
+      gone > 0 && gettext("{$count :number} gone", count: gone),
+      other > 0 && gettext("{$count :number} changed", count: other)
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(", ")
+    |> Kernel.<>(".")
+  end
 
   @doc "The window that gives the page's server a new shared key (`MishkaAutomation.Hub.Page.ServerKeyForm`)."
   @spec rotate_server_key(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
@@ -643,6 +682,15 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> assign(:rotating_key?, true)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open("hub-server-key-window")
+  end
+
+  @doc "The window of the page's server's limits alone (`MishkaAutomation.Hub.Page.ServerLimitsForm`)."
+  @spec change_limits(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def change_limits(socket, _params) do
+    socket
+    |> assign(:limiting?, true)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open("hub-server-limits-window")
   end
 
   @doc "The window that changes the page's server."
@@ -660,7 +708,9 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     confirm = [
       title: gettext("Pause \"{$name}\"?", name: server.name),
       body:
-        gettext("Its tools leave the hub and every call to one is refused, until you resume it."),
+        gettext(
+          "Its tools leave the hub until you turn it on again. A call to one of them is refused at once, and a run that needs one stops there."
+        ),
       confirm_label: gettext("Pause it"),
       reason: [label: gettext("Why"), placeholder: gettext("It answers wrongly today")]
     ]
@@ -680,14 +730,20 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       {:ok, done} ->
         socket
         |> assign(:server, done)
-        |> Toast.push(:ok, gettext("It is on. The hub reads its tools now."))
+        |> Toast.push(
+          :ok,
+          gettext("\"{$name}\" is on again. The hub reads its tools now.", name: done.name)
+        )
 
       {:error, _error} ->
         Toast.push(socket, :error, gettext("It could not be resumed."))
     end
   end
 
-  @doc "Asks why before the page's server is removed: its tools and sign-ins go for good."
+  @doc """
+  Asks why before the page's server is removed: its tools and sign-ins go for good. The question
+  says how many workflow steps call its tools (one read of the site's workflows).
+  """
   @spec ask_remove(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_remove(%{assigns: %{server: server}} = socket, _params) do
     confirm = [
@@ -695,7 +751,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       body:
         gettext(
           "Its tools leave the hub at once, for every agent and workflow. Its key and every person's sign-in there are deleted. Its calls stay in the log. It cannot be undone."
-        ),
+        ) <> steps_text(server),
       tone: :danger,
       confirm_label: gettext("Remove it"),
       reason: [
@@ -706,6 +762,19 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     ]
 
     Ask.ask(socket, confirm, server, "hub_do_remove", %{"id" => server.id})
+  end
+
+  defp steps_text(server) do
+    with {:ok, %{} = by_server} <- Numbers.server_steps(server.site_id, [server.prefix]),
+         %{steps: steps} when steps > 0 <- Map.get(by_server, server.prefix) do
+      " " <>
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 workflow step uses them and fails until it is changed.}}\n* {{{$count} workflow steps use them and fail until they are changed.}}",
+          count: steps
+        )
+    else
+      _none -> ""
+    end
   end
 
   @doc """

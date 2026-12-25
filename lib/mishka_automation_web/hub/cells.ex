@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomationWeb.Decisions.Parts
+  alias MishkaAutomationWeb.{Routes, SidebarMenu}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @doc """
   A client's state: `:revoked`, `:ended` (past `ends_at`), `:connected` (used in the last few
@@ -122,6 +124,42 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def who(%{user: %{email: email} = user}) when not is_nil(email), do: People.display(user)
   def who(_row), do: gettext("someone")
 
+  @doc """
+  The person `id` by `name`: a link to their People page when `viewer` may open it
+  (`automation.people.person`), otherwise their name alone.
+  """
+  attr(:id, :string, default: nil)
+  attr(:name, :string, required: true)
+  attr(:viewer, :map, default: nil)
+  attr(:testid, :string, required: true)
+
+  def person_link(assigns) do
+    assigns = assign(assigns, :to, person_path(assigns.id, assigns.viewer))
+
+    ~H"""
+    <.link
+      :if={@to}
+      navigate={@to}
+      class="text-[#4f4bcc] no-underline hover:underline"
+      data-testid={@testid}
+    >
+      {@name}
+    </.link>
+    <span :if={!@to} data-testid={@testid}>{@name}</span>
+    """
+  end
+
+  defp person_path(id, viewer) when is_binary(id) do
+    case AccessPermissions.match?(viewer, %{},
+           permissions: SidebarMenu.permissions("automation.people.person")
+         ) do
+      true -> Routes.person_path(id)
+      false -> nil
+    end
+  end
+
+  defp person_path(_nobody, _viewer), do: nil
+
   @doc ~s(How many calls a client made today: "214 calls today".)
   @spec calls_today_text(map()) :: String.t()
   def calls_today_text(client) do
@@ -171,6 +209,29 @@ defmodule MishkaAutomationWeb.Hub.Cells do
     do: invalid_text(kind)
 
   def outcome_text(%{outcome: :refused, reason: reason}), do: refused_text(reason)
+
+  @doc "How a call ended in a word or two, for the pill of its row."
+  @spec result_text(atom()) :: String.t()
+  def result_text(:ok), do: gettext("Answered")
+  def result_text(:asked), do: gettext("Asked a person")
+  def result_text(:failed), do: gettext("Failed")
+  def result_text(_refused), do: gettext("Refused")
+
+  @doc "The tone of a call's pill (`MishkaAutomationWeb.Design.tone/1`)."
+  @spec result_tone(atom()) :: :ok | :warn | :bad
+  def result_tone(:ok), do: :ok
+  def result_tone(:asked), do: :warn
+  def result_tone(_refused_or_failed), do: :bad
+
+  @doc """
+  What a call's row adds under its tool: why it was refused, that a repeated call answered from
+  the first, or an open MCP's minute in counts; nil for a call that answered, failed or waits.
+  """
+  @spec why_text(map()) :: String.t() | nil
+  def why_text(%{reason: "minute", client_id: nil} = call), do: outcome_text(call)
+  def why_text(%{outcome: :ok, reason: "same_key"} = call), do: outcome_text(call)
+  def why_text(%{outcome: :refused} = call), do: outcome_text(call)
+  def why_text(_call), do: nil
 
   @doc """
   What a call refused as `invalid` sent wrong, in words, by the kind its row keeps

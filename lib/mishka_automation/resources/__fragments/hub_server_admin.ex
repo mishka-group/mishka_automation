@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   actions do
@@ -77,6 +78,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
     calculate :calls_numbers, :map, MishkaAutomation.Resources.Calculations.HubServerNumbers do
       public? true
       description "Its calls of each of the last 24 hours and its usual wait."
+    end
+
+    calculate :added_by_text, :string, {PersonText, relationship: :added_by} do
+      description "Who added it, as the reader may see them."
+    end
+
+    calculate :key_changed_by_text, :string, {PersonText, relationship: :key_changed_by} do
+      description "Who changed its shared key last, as the reader may see them."
     end
   end
 

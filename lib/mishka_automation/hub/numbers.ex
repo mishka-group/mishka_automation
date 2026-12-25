@@ -80,6 +80,7 @@ defmodule MishkaAutomation.Hub.Numbers do
           answered: non_neg_integer(),
           asked: non_neg_integer(),
           refused: non_neg_integer(),
+          failed: non_neg_integer(),
           usual_ms: non_neg_integer() | nil,
           bars: [non_neg_integer()],
           first_hour: DateTime.t()
@@ -105,14 +106,16 @@ defmodule MishkaAutomation.Hub.Numbers do
       answered: 0,
       asked: 0,
       refused: 0,
+      failed: 0,
       usual_ms: nil,
       bars: List.duplicate(0, 24),
       first_hour: first_hour(now)
     }
 
   @doc """
-  The numbers of `site_id`'s calls, of one `tool:`, one `client_id:` or one outside server's
-  tools (`server:` its prefix) when given. One query.
+  The numbers of `site_id`'s calls, of one `tool:`, of `tools:` (an inside server's, by name), of
+  one `client_id:` or of one outside server's tools (`server:` its prefix) when given. `failed` and
+  the bars are of the last 24 hours, the rest of today (UTC). One query.
   """
   @spec of(scope(), keyword(), DateTime.t()) :: {:ok, numbers()} | {:error, term()}
   def of(scope, by \\ [], now \\ DateTime.utc_now())
@@ -185,6 +188,7 @@ defmodule MishkaAutomation.Hub.Numbers do
     do: counts.ok + counts.refused + counts.failed + counts.slowed - counts.written
 
   defp narrowed(query, tool: tool), do: Ash.Query.filter(query, tool == ^tool)
+  defp narrowed(query, tools: names), do: Ash.Query.filter(query, tool in ^names)
   defp narrowed(query, client_id: id), do: Ash.Query.filter(query, client_id == ^id)
 
   defp narrowed(query, server: prefix) do
@@ -202,6 +206,8 @@ defmodule MishkaAutomation.Hub.Numbers do
       {:answered, :sum, field: :answered_calls, query: of_today},
       {:asked, :count, query: Ash.Query.filter(of_today, not is_nil(card_id))},
       {:refused, :sum, field: :refused_calls, query: of_today},
+      {:failed, :count,
+       query: Ash.Query.filter(HubCall, inserted_at >= ^first and outcome == :failed)},
       {:usual_ms, :avg, field: :ms, query: Ash.Query.filter(of_today, not is_nil(ms))}
     ] ++ for(hour <- 0..23, do: bar(first, hour))
   end
@@ -221,6 +227,7 @@ defmodule MishkaAutomation.Hub.Numbers do
       answered: counts[:answered] || 0,
       asked: counts[:asked] || 0,
       refused: counts[:refused] || 0,
+      failed: counts[:failed] || 0,
       usual_ms: Reads.whole(counts[:usual_ms]),
       bars: for(hour <- 0..23, do: Map.get(counts, {:hour, hour}) || 0)
     }
@@ -268,7 +275,8 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   @doc """
-  Today's calls (the UTC day) of `site_id` on the group `key`, by each of `values` of `field`: by
+  Today's calls (the UTC day) of `site_id` on the group `key` (nil for every group), by each of
+  `values` of `field`: by
   `:tool` (an MCP's Tools tab) or by `:user_id` (its People tab), every value in the answer, 0 with
   none. The rows written count: an open MCP's minute not written yet is not split by tool. One
   aggregate for every value at once; none with no scope or no value. A master in place of the
@@ -277,7 +285,7 @@ defmodule MishkaAutomation.Hub.Numbers do
       Hub.Numbers.calls_today(site.id, "content", :tool, ["blog:blog_post:read"])
       #=> {:ok, %{"blog:blog_post:read" => 3}}
   """
-  @spec calls_today(scope(), String.t(), :tool | :user_id, [String.t()], DateTime.t()) ::
+  @spec calls_today(scope(), String.t() | nil, :tool | :user_id, [String.t()], DateTime.t()) ::
           {:ok, %{String.t() => non_neg_integer()}} | {:error, term()}
   def calls_today(scope, key, field, values, now \\ DateTime.utc_now())
   def calls_today(nil, _key, _field, _values, _now), do: {:ok, %{}}
@@ -289,7 +297,8 @@ defmodule MishkaAutomation.Hub.Numbers do
 
     HubCall
     |> scoped(scope)
-    |> Ash.Query.filter(inserted_at >= ^today and group == ^key)
+    |> Ash.Query.filter(inserted_at >= ^today)
+    |> on_group(key)
     |> Ash.aggregate(
       for(value <- values, do: {{:calls, value}, :sum, field: :calls, query: by(field, value)}),
       opts(scope)
@@ -299,6 +308,9 @@ defmodule MishkaAutomation.Hub.Numbers do
       {:error, error} -> {:error, error}
     end
   end
+
+  defp on_group(query, nil), do: query
+  defp on_group(query, key), do: Ash.Query.filter(query, group == ^key)
 
   @doc """
   What each person has on each MCP of `pairs` (`{key, user_id}`, the MCP by its key) on `site_id`:
