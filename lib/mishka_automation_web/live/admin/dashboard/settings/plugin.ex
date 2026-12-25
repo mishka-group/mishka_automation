@@ -148,7 +148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       )
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.workflows/1)
+      |> MishkaAutomationWeb.Live.follow(&Topics.workflows/1)
 
     {:ok, new_socket}
   end

@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Bots.Page do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   require Ash.Query
+  require Ash.Sort
 
   @shown [:state, :numbers, :owner_name, :model, :site]
 
@@ -65,15 +66,40 @@ defmodule MishkaAutomation.Bots.Page do
     |> Ash.read!()
   end
 
-  @doc "The bots the person `owner_id` answers for that `person` may read, by name; archived ones left out."
+  @doc """
+  The bots the person `owner_id` answers for that `person` may read, the most wakes today first
+  (`by_wakes/2`); archived ones left out.
+  """
   @spec owned(String.t(), map()) :: [Bot.t()]
   def owned(owner_id, person) do
     Bot
     |> Ash.Query.for_read(Scope.action(person, :list), %{}, Scope.opts(person, person.site_id))
     |> Ash.Query.filter(owner_id == ^owner_id and is_nil(archived_at))
+    |> by_wakes(person.site_id)
     |> Ash.Query.load(:owner_name)
     |> Ash.Query.limit(20)
     |> Ash.read!()
+  end
+
+  @doc """
+  The bots of `query` with the most wakes today first, the newest first among as many. Today is the
+  day of `site_id`'s time zone, of the global one for nil (every site), as
+  `MishkaAutomation.Run.List.zone/1` says.
+  """
+  @spec by_wakes(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
+  def by_wakes(query, site_id) do
+    today = Clock.day_start(DateTime.utc_now(), Runs.zone(site_id))
+
+    # An item is counted under its own bot, so every site's bots are counted without a tenant.
+    wakes =
+      Ash.Sort.expr_sort(
+        count(items, query: [filter: taken_at >= ^today], multitenancy: :bypass),
+        :integer
+      )
+
+    query
+    |> Ash.Query.unset(:sort)
+    |> Ash.Query.sort([{wakes, :desc}, inserted_at: :desc, id: :desc])
   end
 
   @doc """
