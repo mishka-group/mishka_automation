@@ -468,6 +468,34 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
     assert named.(servers.("https://other.example/" <> String.duplicate("a", 2000), %{})) == []
   end
 
+  test "a long text many operations share is cut before it is read" do
+    long = String.duplicate("a", 200_000)
+
+    operation = fn text ->
+      %{"summary" => text, "description" => text, "tags" => [text], "responses" => %{}}
+    end
+
+    kept = fn text ->
+      shared = %{
+        "paths" => for(n <- 1..3, into: %{}, do: {"/o#{n}", %{"$ref" => "#/shared"}}),
+        "shared" => %{"post" => operation.(text)}
+      }
+
+      {:ok, %{operations: [_one, _two, _three] = operations}} = read(document(%{}, shared))
+
+      for %{title: title, said: said, tag: tag} <- operations,
+          held <- [title, said, tag],
+          do: held
+    end
+
+    # Cleaning copies a text, and a piece of the copy keeps all of it in memory.
+    assert Enum.all?(kept.("\0" <> long), &(:binary.referenced_byte_size(&1) <= 16_000))
+
+    # One letter with 100,000 marks on it is one letter still.
+    marked = kept.("e" <> String.duplicate("\u0301", 100_000))
+    assert Enum.all?(marked, &(String.valid?(&1) and byte_size(&1) <= 16_000))
+  end
+
   test "a default server of the description is told when calls go elsewhere" do
     servers = [
       %{
