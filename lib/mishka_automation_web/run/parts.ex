@@ -325,7 +325,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             class={MishkaAutomationWeb.Components.wide_only()}
             data-testid="run-open-group"
           >
-            {gettext("Open the group's budget")}
+            {@held_by.open}
           </Components.action_button>
           <Components.action_button
             :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
