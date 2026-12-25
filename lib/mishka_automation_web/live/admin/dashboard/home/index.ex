@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       |> assign_opened()
       |> assign(started?: false, view: nil)
       |> assign(context: context, blocks: PageParts.all(@page, :panel, context))
-      |> LivePage.follow(&topics/1)
+      |> MishkaAutomationWeb.Live.follow(&topics/1)
       |> MishkaAutomationWeb.Live.off()
       |> Setup.assign_setup(session)
       |> put_view()

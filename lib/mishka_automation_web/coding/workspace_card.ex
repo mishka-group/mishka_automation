@@ -212,6 +212,14 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCard do
       <h3 class="mt-3.5 mb-1.5 text-[12px] font-bold text-[#17161a]">
         {gettext("Network it may reach")}
       </h3>
+      <p
+        class="mt-0 mb-1.5 text-[11px] font-medium text-[#6f6d68]"
+        data-testid="agents-hosts-note"
+      >
+        {gettext(
+          "An agent can send the code it works on to every host in this list, so keep it short."
+        )}
+      </p>
       <div class="flex max-h-[220px] flex-wrap gap-[5px] overflow-y-auto">
         <span
           :for={host <- @rules.hosts}

@@ -6,7 +6,7 @@ Claude Code, Codex and OpenCode take work from a site and do it on a machine tha
 machines with their pairing and pages, the tasks with the tools of an agent, GitHub as a code host, the
 runner with its three agents, its container and its checks, the page Coding agents with its factory floor, what
 a site makes of the checks, with the page of a task, the step "Coding agent" of a workflow, and the AI steps a
-person's own agent does. **Not built yet:** work sent to a runner (#24).
+person's own agent or the server runner does.
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -239,6 +239,20 @@ answer, and wrong ones are counted (`Coding.Machines`).
 "New key" ends the old key at once and shows a new code. A machine whose code was never used goes after a day.
 A master changes any site's machine on that site; its owner may unpair it without the permission.
 
+### Its hours, and a step that waits for it
+
+`Coding.Machines.Open` reads what the machine's Settings tab says, on the clock of its site:
+
+| Setting | What it does |
+|---|---|
+| When it may work | outside these hours it is given no task, and no time a step waits is lost |
+| When it is off, a step waits | the hours a step waits for it, from when its task was ready, or from when the machine opens again. 0: none at all for a machine that is off |
+| Then | whether the site's model may do an AI step no machine took. A Coding agent step ends as `late` |
+
+The hours a step's author gave come first. A task any machine may take waits as long as the most patient one. A
+machine that is on and busy is waited for at least as long as the site says. A step looks again when its task is
+freed or given, and when a machine's limits or pause change.
+
 ### The runner's door
 
 `RunnerController` is all a runner may call, with a key that opens nothing else:
@@ -443,10 +457,21 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
 ### An AI step your own agent does
 
 Generate, Extract, Classify and Answer from notes have "Who does the work" (`AI.OwnAgent`,
-`AI.StepType.OwnAgentFields`). With "My own agent" the step makes a task of what the model would have been
-sent, with the JSON schema of the answer in its input, and reads what the agent hands in as a model's answer.
-No machine took it within the hours: the model of its job answers, or the step stops, as its author chose. The
+`AI.StepType.OwnAgentFields`). With "My own agent" or "Server agent" the step makes a task of what the model
+would have been sent, with the JSON schema of the answer in its input, and reads what the agent hands in as a
+model's answer. No machine took it in time: the model of its job answers when the step's author and the machine it
+waited for both allow it, else the step stops. The
 site pays nothing for it, and a usage row counts it for the owner of the machine.
+
+| Choice | `work`, `reach` | Which machine may take it (`runs_on` of the task) |
+|---|---|---|
+| My own agent, "My agent pulls it" | `mine`, `pull` | one whose agent a person starts |
+| My own agent, "Send it to my machine" | `mine`, `push` | one with a runner |
+| Server agent | `server` | the server runner |
+
+The last two can be picked once such a machine is ready to start agents; else the form says what is missing
+(`Coding.Dispatch.Ready.kinds/1`), and so do the page of the machine and the card on the page Coding agents. The
+key on that machine pays, up to the limit of the task and at most one question to the model more.
 
 ### Who answers `tasks.ask`
 

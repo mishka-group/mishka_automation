@@ -197,7 +197,7 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
           handler,
           repo.config()[:telemetry_prefix] ++ [:query],
           fn _event, _measurements, meta, _config ->
-            with ^test <- self(),
+            with true <- test in [self() | Process.get(:"$callers", [])],
                  "users" <- meta[:source],
                  {:ok, %{num_rows: rows}} <- meta[:result],
                  do: send(test, {:users_read, rows})

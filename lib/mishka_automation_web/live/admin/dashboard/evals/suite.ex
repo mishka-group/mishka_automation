@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   @read_drawer "eval-read-drawer"
   @check_window "eval-check-window"
   @a_sitting 10
-  @reading %{read: nil, done: 0, form: nil, round: 0, shipped: 0}
+  @reading %{read: nil, done: 0, form: nil, round: 0, shipped: 0, named?: false}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -776,6 +776,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     socket
     |> waiting()
     |> update(:reading, &Map.put(&1, :shipped, shipped))
+    |> Windows.open(@read_drawer, :drawer)
+  end
+
+  # What was called wrong is offered as a check again, when the reading was left before it was.
+  defp opened_reading(%{assigns: %{reading: %{read: nil}, suite: suite}} = socket) do
+    socket
+    |> waiting()
+    |> update(:reading, &%{&1 | named?: Proposals.any?(suite)})
     |> Windows.open(@read_drawer, :drawer)
   end
 

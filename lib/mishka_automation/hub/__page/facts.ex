@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
-  alias MishkaAutomation.Resources.Preparations.HubClientRows
+  alias MishkaAutomation.Resources.Preparations.{HubCallRows, HubClientRows}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -89,6 +89,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     :lua_docs,
     :lua_eval
   ]
+
+  # How a call ended, as the calls filter of a server's and a client's page splits them.
+  @ends [:ok, :asked, :not_done]
 
   @typedoc "One tool group as the page draws it."
   @type group :: %{
@@ -259,6 +262,46 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     |> Ash.Query.limit(limit)
     |> Ash.Query.select([:client_id, :tool, :outcome, :reason, :answer, :args, :inserted_at])
     |> Ash.read(actor: actor, tenant: site_id)
+  end
+
+  @typedoc "Which calls a page keeps to, as its table's fixed filters name them."
+  @type kept_calls :: %{
+          optional(:client) => String.t(),
+          optional(:tool) => String.t(),
+          optional(:tools) => [String.t()],
+          optional(:of_site) => String.t()
+        }
+
+  @doc """
+  How many calls of the log `actor` may read on `site_id` (every site's for a master on All sites)
+  are kept by `kept`, the fixed filters of the table beside them: `all`, and by how they ended
+  `ok`, `asked` and `not_done` (refused or failed). One aggregate through the table's own read, so
+  each count matches its list.
+  """
+  @spec call_counts(map(), String.t() | nil, kept_calls()) ::
+          {:ok, %{String.t() => non_neg_integer()}} | {:error, term()}
+  def call_counts(actor, site_id, kept) do
+    action = (is_nil(site_id) && :master_hub_log) || :hub_log
+    args = %{client_id: kept[:client], tool: kept[:tool]}
+    by_end = &HubCallRows.ended(Ash.Query.new(MishkaAutomation.HubCall), &1)
+
+    MishkaAutomation.HubCall
+    |> Ash.Query.for_read(action, args, actor: actor, tenant: site_id)
+    |> Ash.Query.unset([:sort, :load])
+    |> then(&if(kept[:tools], do: HubCallRows.on_tools(&1, kept.tools), else: &1))
+    |> then(&if(kept[:of_site], do: HubCallRows.of_site(&1, kept.of_site), else: &1))
+    |> Ash.aggregate(
+      [{:all, :count} | for(word <- @ends, do: {word, :count, query: by_end.(to_string(word))})],
+      actor: actor,
+      tenant: site_id
+    )
+    |> case do
+      {:ok, counts} ->
+        {:ok, Map.new([:all | @ends], &{Atom.to_string(&1), counts[&1] || 0})}
+
+      {:error, error} ->
+        {:error, error}
+    end
   end
 
   @doc """
@@ -570,6 +613,28 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     |> Enum.sort_by(&{-&1.tools, &1.name})
   end
 
+  @doc """
+  The inside server `key` names (`server/0`'s `key`, "other" for the tools of no named source) as
+  `actor` sees it on `site_id` (nil: All sites), with `listed`, its tools that `actor` may see, and
+  `names`, the name of every tool of it, whose calls its row on the hub counts. No query.
+  """
+  @spec site_server(map(), String.t() | nil, String.t()) :: {:ok, map()} | {:error, :not_found}
+  def site_server(actor, site_id, key) do
+    every = Catalog.tools()
+    tools = Catalog.seen_by(every, actor)
+
+    case Enum.find(servers(tools, site_id), &(to_string(&1.key) == key)) do
+      nil ->
+        {:error, :not_found}
+
+      server ->
+        of_it? = &((&1.source || :other) == server.key)
+        listed = tools |> Enum.filter(of_it?) |> Enum.sort_by(& &1.name)
+        names = for tool <- every, of_it?.(tool), do: tool.name
+        {:ok, Map.merge(server, %{listed: listed, names: names})}
+    end
+  end
+
   # How a server stands where its application is on or off: the tools it holds back turned off
   # (each named, with why) or kept for a person, and its health.
   defp standing(false, _held_back, _person?, _why),
@@ -639,6 +704,31 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       do: %{server | numbers: numbers, health: :failing}
 
   def numbered(server, numbers), do: %{server | numbers: numbers}
+
+  @typedoc "What a site chose for its tools, read once for a list of them (`tool_choices/1`)."
+  @type tool_choices :: {%{String.t() => atom()}, MapSet.t(), Rules.t() | nil}
+
+  @doc "What `site_id` (nil: All sites) chose for its tools, for `tool_standing/3`. No query."
+  @spec tool_choices(String.t() | nil) :: tool_choices()
+  def tool_choices(site_id) do
+    {StandIns.tool_policies(site_id), StandIns.tools_off(site_id), site_id && Rules.of(site_id)}
+  end
+
+  @doc """
+  What an agent may do with `tool` under `choices`: `:off` when it is turned off, else the hub's
+  verdict (`:alone`, `:ask`, `:person` or `:never`, `MishkaAutomation.Hub.Rules.verdict/4`, with
+  the rules of `group` when one is given), the same answer the door gives. On All sites, where no
+  site's rules hold, what All sites chose for it, or its default. No query.
+  """
+  @spec tool_standing(map(), tool_choices(), Group.t() | nil) ::
+          :off | :alone | :ask | :person | :never
+  def tool_standing(tool, {policies, off, rules}, group \\ nil) do
+    cond do
+      MapSet.member?(off, tool.name) -> :off
+      is_nil(rules) -> Map.get(policies, tool.name, tool.default)
+      true -> Rules.verdict(rules, tool, nil, group).cap
+    end
+  end
 
   # The server each tool belongs to, as `servers/1` keys them.
   defp owners(tools), do: Map.new(tools, &{&1.name, &1.source || :other})

@@ -139,7 +139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> Ask.attach()
       |> Windows.attach()
       |> Toast.attach()
-      |> LivePage.follow(&tool_topics/1)
+      |> MishkaAutomationWeb.Live.follow(&tool_topics/1)
 
     if connected?(socket), do: MishkaInstaller.subscribe("event")
 

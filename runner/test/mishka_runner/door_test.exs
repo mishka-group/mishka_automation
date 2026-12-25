@@ -240,8 +240,19 @@ defmodule MishkaRunner.DoorTest do
     ref = Process.monitor(door)
     assert_receive {:DOWN, ^ref, :process, _pid, _why}
 
-    assert {:error, _gone} =
-             :gen_tcp.connect({:local, Path.join(context.folder, "s")}, 0, [:binary])
+    assert unanswered?(context)
+  end
+
+  # The system may let one in for as long as it takes to close the socket, and then cuts it off.
+  defp unanswered?(%{folder: folder}) do
+    case :gen_tcp.connect({:local, Path.join(folder, "s")}, 0, [:binary, active: false]) do
+      {:ok, box} ->
+        _sent = :gen_tcp.send(box, "GET / HTTP/1.1\r\nhost: any\r\n\r\n")
+        rest(box) == ""
+
+      {:error, _gone} ->
+        true
+    end
   end
 
   test "a path that is too long for a socket makes no door", context do

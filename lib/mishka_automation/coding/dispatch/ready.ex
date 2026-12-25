@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Query
+
   alias Ash.Changeset
   alias MishkaAutomation.{Coding, CodingMachine, CodingTask, HubClient, Plugins}
   alias MishkaAutomation.Coding.Dispatch.Prices
@@ -42,12 +44,60 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
          {:ok, boxes} <- boxes(machine),
          {:ok, name, maker} <- program(machine),
          {:ok, model} <- priced(name, maker),
-         {:ok, hub} <- hub(machine.site_id) do
+         {:ok, hub} <- hub_at(origin(machine.site_id)) do
       strict = for box <- Plugins.infos(:coding_boxes), box.module.info().strict?, do: box.key
       strict = Enum.filter(boxes, &(&1 in strict))
       {:ok, %{boxes: boxes, strict: strict, strict?: strict != [], model: model, hub: hub}}
     end
   end
+
+  @doc """
+  Whether a machine on `site_id` starts agents, for each kind that can: `:ok` when one is ready, else one
+  sentence. It is what the first of them lacks, or that there is none. One query.
+  """
+  @spec kinds(String.t() | nil) :: %{
+          runner: :ok | {:error, String.t()},
+          server: :ok | {:error, String.t()}
+        }
+  def kinds(nil) do
+    none = {:error, gettext("Pick a site to see its machines.")}
+    %{runner: none, server: none}
+  end
+
+  def kinds(site_id) do
+    machines =
+      CodingMachine
+      |> Ash.Query.filter(kind != :mcp and is_nil(unpaired_at) and not is_nil(key_hash))
+      |> Ash.Query.sort(name: :asc)
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    Map.new([:runner, :server], fn kind ->
+      {kind, machines |> Enum.filter(&(&1.kind == kind)) |> among(kind)}
+    end)
+  end
+
+  defp among([], :server),
+    do: {:error, gettext("No server runner is paired. Pair one on the page Coding agents.")}
+
+  defp among([], :runner),
+    do:
+      {:error, gettext("No machine with a runner is paired. Pair one on the page Coding agents.")}
+
+  defp among(machines, _kind) do
+    stands = Enum.map(machines, &{&1, stand(&1)})
+
+    case Enum.find(stands, hd(stands), &(elem(&1, 1) == :ok)) do
+      {_machine, :ok} ->
+        :ok
+
+      {machine, {:error, why}} ->
+        {:error,
+         said(gettext_noop("{$machine} is not ready. {$why}"), machine: machine.name, why: why)}
+    end
+  end
+
+  defp stand(%{paused_at: %DateTime{}}), do: {:error, gettext("It is paused.")}
+  defp stand(machine), do: with({:ok, _ready} <- of(machine), do: :ok)
 
   defp runner(%{version: version}) do
     with true <- is_binary(version),
@@ -142,12 +192,14 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
     end
   end
 
-  # The token of a task goes there, so in the open only on this computer.
-  defp hub(site_id) do
-    origin = origin(site_id)
-
+  @doc """
+  The address of the hub an agent calls for a site at `origin`. The token of its task goes there, so it is https,
+  and http only on this computer.
+  """
+  @spec hub_at(String.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def hub_at(origin) do
     case URI.parse(origin) do
-      %{scheme: "https", host: host} when is_binary(host) ->
+      %{scheme: "https", host: <<_, _::binary>>} ->
         {:ok, Facts.address(origin, @group)}
 
       %{scheme: "http", host: host} when is_binary(host) ->
