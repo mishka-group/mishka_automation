@@ -100,7 +100,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Pushes do
       iex> {Pushes.may?(machine, "https://github.com/acme/shop.git"), Pushes.may?(machine, "https://github.com/acme/shop-2")}
       {true, false}
   """
-  @spec may?(%{pushes: [String.t()]}, String.t()) :: boolean()
+  @spec may?(%{:pushes => [String.t()], optional(atom()) => term()}, String.t()) :: boolean()
   def may?(%{pushes: pushes}, url), do: plain(url) in Enum.map(pushes, &plain/1)
 
   defp plain(url),
