@@ -24,6 +24,8 @@
   from outside says so, on the run, the workflow's page and the canvas; both said "Waits for its time".
 - What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
   master started the run: every 15 minutes the service is asked as the run's own person.
+- The card of a step that its checks hold counts the checks that had no answer too, and marks each "(unknown)". On a
+  run, what a check read has the same round as its line in the list of steps.
 - An example made of a run names none of the people of that run, a master neither.
 - The builder's Library knows steps and triggers by their other names: "http", "webhook" or "api" for "Call a web
   address", "loop" for "For each", "if" for "Choose a path", "cron" for a schedule. A plugin's step or trigger adds

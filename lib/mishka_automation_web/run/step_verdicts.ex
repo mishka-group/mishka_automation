@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
   @moduledoc """
   What the checks of a step said, on its record in One run (#336): the newest reading open, one line a
   check with its answer, its sentence and the places it names; the readings before it (each fix round,
-  each visit of a loop or a branch) folded under it. With no check on the step nothing is drawn and
+  each visit of a loop or a branch) folded under it. Each says the round of the step it read, the one its
+  record in the list of steps has. With no check on the step nothing is drawn and
   nothing is read.
 
   ## Test ids
@@ -17,6 +18,8 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  import Ash.Expr, only: [expr: 1]
 
   require Ash.Query
 
@@ -85,6 +88,7 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
     StepCheck
     |> Ash.Query.filter(run_id == ^run.id and step_id == ^step_id)
     |> Ash.Query.sort(inserted_at: :desc, place: :asc)
+    |> Ash.Query.calculate(:visit, :integer, expr(step_run.visit))
     |> Ash.Query.limit(@most)
     |> Ash.read!(actor: actor, tenant: run.site_id)
     |> Enum.chunk_by(& &1.step_run_id)
@@ -200,9 +204,9 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
     passed = Enum.count(asked, &(&1.status == :pass))
     said = gettext("{$passed} of {$count} checks passed", passed: passed, count: length(asked))
 
-    case hd(read).round do
+    case hd(read).calculations.visit do
       1 -> said
-      round -> said <> " · " <> gettext("fix round {$round}", round: round - 1)
+      visit -> said <> " · " <> gettext("round {$n}", n: visit)
     end
   end
 
