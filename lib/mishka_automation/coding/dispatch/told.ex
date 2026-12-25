@@ -22,6 +22,9 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
   | `failed` or `limit`, while its agent was to work | has failed, with the reason |
   | `failed` before its agent said a word | is given back: the fault is the machine's |
   | `stopped` | goes on where it stands |
+
+  An attempt that goes on although the task reached its limit is ended by the site: the task has failed, and the
+  answer holds the order to stop.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -29,7 +32,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
   require Ash.Query
 
   alias MishkaAutomation.Coding.{Clean, Dispatch, Report, Tasks}
-  alias MishkaAutomation.Coding.Dispatch.Tried
+  alias MishkaAutomation.Coding.Dispatch.{Ready, Tried}
   alias MishkaAutomation.{CodingMachine, CodingTask, Shapes, Spend}
 
   @working [:claimed, :planning, :writing]
@@ -179,6 +182,17 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
     case written do
       {:ok, task} -> task
       {:error, _moved} -> task
+    end
+  end
+
+  defp ended(%{state: state} = task, _tried, %{ended: nil}) when state in @working do
+    tried = Tried.of(task)
+
+    with true <- tried.dollars + tried.counted >= Ready.limit(task),
+         {:ok, task} <- Tasks.fail(task, gettext("It reached the most it may cost.")) do
+      task
+    else
+      _below_or_moved -> task
     end
   end
 

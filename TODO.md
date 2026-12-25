@@ -99,7 +99,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **The steps set to run on a machine** are pale on its page with their number, and so is "Restart the runner". Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
+- [ ] **The steps set to run on a machine** are pale on its page with their number, and so is "Restart the runner", whose action is there (`CodingMachine :restart`). Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
 - [ ] **A runner starts the agents of its machine, and the pages do not say so yet:** Codex, OpenCode and the page of a machine still say that a person starts them, and what a machine lacks (`Dispatch.Ready.of/1`) stands on no page. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/ready.ex`, `coding/parts.ex`
 - [ ] **A machine whose model has no known price gets no work from the site,** such as a local model, since its limit in dollars could not be kept. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
 - [ ] **"New task" without a workflow takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. A task of the workflow "Issue to pull request" has both. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`

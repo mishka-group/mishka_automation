@@ -484,6 +484,47 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
     assert why =~ "Not needed"
   end
 
+  test "\"Restart the runner\" is one order, sent until the runner did it", ctx do
+    task!(ctx)
+    {[work], []} = poll(ctx, ctx.runner)
+    {:ok, _asked} = CodingMachine.change(machine(ctx, ctx.runner), :restart, %{}, ctx.admin)
+
+    assert {[], [%{"order" => "restart", "id" => id} = order]} = poll(ctx, ctx.runner, busy(work))
+    refute order["task"]
+    assert {[], [%{"id" => ^id}]} = poll(ctx, ctx.runner, busy(work))
+
+    assert {[], []} = poll(ctx, ctx.runner, Map.put(busy(work), "done", [id]))
+    assert {[], []} = poll(ctx, ctx.runner, busy(work))
+    assert %{restart_at: nil} = machine(ctx, ctx.runner)
+
+    # The next press is another order.
+    {:ok, _asked} = CodingMachine.change(machine(ctx, ctx.runner), :restart, %{}, ctx.admin)
+    assert {[], [%{"id" => other}]} = poll(ctx, ctx.runner, Map.put(busy(work), "done", [id]))
+    assert other != id
+  end
+
+  test "a machine whose agent a person starts has no runner to restart", ctx do
+    machine =
+      [project_ids: [ctx.project.id], actor: ctx.admin, tenant: ctx.site.id]
+      |> coding_machine()
+      |> generate()
+
+    assert {:error, _why} = CodingMachine.change(machine, :restart, %{}, ctx.admin)
+  end
+
+  test "a task that reached its limit fails while its agent works, and the agent is stopped",
+       ctx do
+    task = task!(ctx, budget: Decimal.new(1))
+    {[work], []} = poll(ctx, ctx.runner)
+    assert [] = report(ctx, ctx.runner, work, %{"turn" => 1, "spent" => 0.9})
+
+    assert [%{"order" => "stop", "why" => why}] =
+             report(ctx, ctx.runner, work, %{"turn" => 2, "spent" => 1.1})
+
+    assert why == "It reached the most it may cost."
+    assert %{state: :failed, turn: 2} = read(task)
+  end
+
   test "tasks.submit answers what it did not take as an error", ctx do
     task = task!(ctx, output_shape: @shape)
     {[work], []} = poll(ctx, ctx.runner)

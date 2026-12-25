@@ -446,7 +446,8 @@ Four shapes name each field, and both sides are tested against the same file of 
 | `Coding.Machines.Hello` | the machine: its agents with version, model and whether there is a key, its boxes and what they reach, the orders it carried out | `hello.json` |
 | `Coding.Report` | the machine: the lines, the tokens of each model, what they cost and what was refused | `report.json` |
 
-The site sends the order `stop`, and no `restart` and no `push` yet. A runner carries out `stop` and `restart`; a
+The site sends the orders `stop` and `restart` (once a person asked for it, until the runner names it as done),
+and no `push` yet. A runner carries out `stop` and `restart`; a
 `push` it does not know yet and does not name as done.
 
 ## The pages

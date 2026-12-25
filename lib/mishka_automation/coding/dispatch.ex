@@ -22,10 +22,13 @@ defmodule MishkaAutomation.Coding.Dispatch do
   all its attempts. What is left goes out with the prices of the model; without a price no work goes.
 
   A poll that names the session of a task counts as a call of its agent, so a long turn is no
-  silence. A session of a task the machine has no more is stopped by an order.
+  silence. A session of a task the machine has no more is stopped by an order. When a person presses "Restart the
+  runner", one order starts its agents again, and goes out until the runner says that it did.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  import Ash.Expr, only: [expr: 1]
 
   require Ash.Query
 
@@ -61,7 +64,7 @@ defmodule MishkaAutomation.Coding.Dispatch do
 
     %{
       work: checks.work ++ work(machine, hello, tasks, max(free, 0)),
-      orders: checks.orders ++ stops(machine, hello, tasks)
+      orders: checks.orders ++ stops(machine, hello, tasks) ++ restart(machine, hello)
     }
   end
 
@@ -97,6 +100,29 @@ defmodule MishkaAutomation.Coding.Dispatch do
     end)
   end
 
+  # Its runner names an order it carried out only while the order comes, so the site keeps that it did.
+  defp restart(%{restart_at: nil}, _hello), do: []
+
+  defp restart(%{restart_at: at} = machine, hello) do
+    id = "restart-#{DateTime.to_unix(at, :microsecond)}"
+
+    if id in hello.done do
+      restarted(machine)
+      []
+    else
+      {:ok, order} = Order.builder(%{id: id, order: "restart"})
+      [Order.sent(order)]
+    end
+  end
+
+  # Pressed again in between, it starts them again.
+  defp restarted(%{restart_at: at} = machine) do
+    machine
+    |> Ash.Changeset.for_update(:restarted, %{}, tenant: machine.site_id, authorize?: false)
+    |> Ash.Changeset.filter(expr(restart_at == ^at))
+    |> Ash.update()
+  end
+
   @doc "Ends the `attempt` of a `session` with an order, as an answer holds it. `task`, as it is now or nil, gives the reason."
   @spec stop(%{task: String.t(), attempt: pos_integer()}, CodingTask.t() | nil) :: map()
   def stop(%{task: id, attempt: attempt}, task) do
@@ -112,7 +138,9 @@ defmodule MishkaAutomation.Coding.Dispatch do
     Order.sent(order)
   end
 
-  defp why(%{state: :stopped, stopped_why: why}) when is_binary(why), do: why
+  defp why(%{state: state, stopped_why: why})
+       when state in [:stopped, :failed] and is_binary(why),
+       do: why
 
   defp why(_another), do: gettext("The site does not wait for this work any more.")
 

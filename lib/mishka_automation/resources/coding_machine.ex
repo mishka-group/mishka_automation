@@ -67,6 +67,7 @@ defmodule MishkaAutomation.CodingMachine do
   @system [
     :bind,
     :sign_in_as,
+    :restarted,
     :exchange,
     :hear,
     :burn,
@@ -256,6 +257,27 @@ defmodule MishkaAutomation.CodingMachine do
       change set_attribute(:paused_at, nil)
     end
 
+    update :restart do
+      description "Its runner ends the program of each agent it has and goes on in the same conversation, once."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+
+      validate attribute_does_not_equal(:kind, :mcp),
+        message: "You start the agent of this machine yourself, so there is no runner."
+
+      validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
+      validate present(:key_hash), message: "This machine is not paired yet."
+      change set_attribute(:restart_at, &DateTime.utc_now/0)
+    end
+
+    update :restarted do
+      description "Its runner says that it started its agents again (`MishkaAutomation.Coding.Dispatch`)."
+      require_atomic? false
+      accept []
+      change set_attribute(:restart_at, nil)
+    end
+
     update :unpair do
       description "Its key stops at once, with a reason, unless it is kept. It can be undone for ten minutes."
       require_atomic? false
@@ -391,7 +413,7 @@ defmodule MishkaAutomation.CodingMachine do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
-    policy action([:pair, :master_pair, :edit, :pause, :resume, :new_code, :new_key]) do
+    policy action([:pair, :master_pair, :edit, :pause, :resume, :restart, :new_code, :new_key]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
@@ -493,6 +515,10 @@ defmodule MishkaAutomation.CodingMachine do
 
     attribute :paired_at, :utc_datetime_usec, public?: true
     attribute :paused_at, :utc_datetime_usec, public?: true
+
+    attribute :restart_at, :utc_datetime_usec,
+      public?: true,
+      description: "When a person asked its runner to start its agents again, until it did."
 
     attribute :unpaired_at, :utc_datetime_usec, public?: true
     attribute :unpaired_why, :string, public?: true, constraints: [max_length: 300]
