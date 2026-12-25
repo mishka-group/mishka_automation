@@ -281,7 +281,10 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text("not_waiting"), do: gettext("refused: the question waits no more")
   def refused_text("revoked"), do: gettext("refused: key revoked")
   def refused_text("ended"), do: gettext("refused: key ended")
-  def refused_text("not_allowed"), do: gettext("refused: its person may no longer use it")
+
+  def refused_text("not_allowed"),
+    do: gettext("refused: its person or its maker may no longer use it")
+
   def refused_text("invalid"), do: gettext("refused: input the tool does not take")
   def refused_text("uncertain"), do: gettext("refused: it may have run before")
   def refused_text("key_reused"), do: gettext("refused: its key was another call's")

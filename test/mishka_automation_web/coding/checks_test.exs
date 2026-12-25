@@ -77,7 +77,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
 
   defp hello(checks \\ []) do
     checks = Enum.map(checks, &Map.take(&1, ~w(task attempt round)))
-    %{"version" => "0.1.0", "agents" => [], "boxes" => ["container"], "checks" => checks}
+    %{"version" => "0.3.0", "agents" => [], "boxes" => ["container"], "checks" => checks}
   end
 
   defp door(ctx, path, body, key \\ nil) do
@@ -247,7 +247,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       assert {[work], []} = poll(ctx, runner)
       assert work["base"] == HandedIn.base(ctx.dir)
       assert work["repository"] == "https://93.184.215.14/octo-org/site.git"
-      assert Enum.map(work["checks"], & &1["key"]) == ~w(format compile test credo dialyzer)
+      assert Enum.map(work["checks"], & &1["key"]) == ~w(format compile test)
       assert work["first"] == "test"
       refute JSON.encode!(work) =~ CodeShelf.token()
 
@@ -270,10 +270,10 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       assert %{state: :done, stage: :review, ended_at: %DateTime{}} = read(task)
       assert %{state: :passed, tree: tree} = last_round(task)
       assert tree == HandedIn.tree(ctx.dir)
-      assert log(task) =~ "All 5 server checks passed"
+      assert log(task) =~ "All 3 server checks passed"
 
       view = open(ctx, task, "checks")
-      assert states(view) == List.duplicate("passed", 5)
+      assert states(view) == List.duplicate("passed", 3)
       assert has_element?(view, "[data-testid=job-evidence]", "The failing test came first")
     end
 
@@ -297,7 +297,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     test "what the runner told so far is on the page", ctx do
       runner = runner!(ctx)
       task = claimed!(ctx)
-      assert ctx |> open(task, "checks") |> states() == List.duplicate("none", 5)
+      assert ctx |> open(task, "checks") |> states() == List.duplicate("none", 3)
       _arrived = handed_in!(ctx, task)
       {[work], _orders} = poll(ctx, runner)
 
@@ -305,7 +305,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       assert %{"orders" => []} = asked(ctx, runner, "checked", part)
 
       assert ctx |> open(task, "checks") |> states() ==
-               ["passed", "running", "none", "none", "none"]
+               ["passed", "running", "none"]
     end
 
     test "a failed check goes back to the agent with its lines, then a person takes over", ctx do
@@ -344,7 +344,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
 
     test "no result is nobody's proof: a person looks, and may run the checks again", ctx do
       runner = runner!(ctx)
-      task = claimed!(ctx)
+      task = claimed!(ctx, checks: ~w(format compile test credo))
       assert ctx |> open(task, "checks") |> press_again() =~ "There is nothing to check yet"
 
       _arrived = handed_in!(ctx, task)
@@ -352,11 +352,14 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
 
       {[work], _orders} = poll(ctx, runner)
       why = %{"why" => "This repository does not have what the check needs."}
-      passed = for key <- ~w(format compile test dialyzer), do: result(key, "passed")
+      passed = for key <- ~w(format compile test), do: result(key, "passed")
       whole = %{"tree" => HandedIn.tree(ctx.dir), "commits" => 2}
       results = [result("credo", "no_result", why) | passed]
       asked(ctx, runner, "checked", said(work, results, whole))
       assert %{state: :failed, fix_round: 0} = read(task)
+
+      assert String.replace(first_round(task).why, ["\u2068", "\u2069"], "") ==
+               "Credo said nothing. This repository does not have what the check needs."
 
       view = open(ctx, task, "checks")
       assert "no_result" in states(view)

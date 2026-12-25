@@ -187,8 +187,8 @@ defmodule MishkaAutomation.Coding.Checks.JsTest do
   end
 
   test "a task that names no check gets none that waits to be picked" do
-    assert Enum.map(Checks.wanted(%{checks: []}), & &1.key) ==
-             ~w(format compile test credo dialyzer)
+    # Credo and Dialyzer too: a repository without them would never pass.
+    assert Enum.map(Checks.wanted(%{checks: []}), & &1.key) == ~w(format compile test)
 
     assert Enum.map(Checks.wanted(%{checks: ["js.test", "sobelow"]}), & &1.key) ==
              ["sobelow", "js.test"]

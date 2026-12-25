@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerDoorTest do
   alias MishkaAutomation.Settings.Installed
   alias MishkaCmsCore.Install.Extensions
 
-  @hello %{"version" => "0.1.0", "agents" => ["claude_code"], "boxes" => []}
+  @hello %{"version" => "0.3.0", "agents" => ["claude_code"], "boxes" => []}
 
   setup :serve_localhost!
 
@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerDoorTest do
     assert %{"machine" => %{"paused" => false, "at_once" => 1}, "work" => [], "orders" => []} =
              ctx |> call("poll", @hello, key) |> json_response(200)
 
-    assert {:ok, %{version: "0.1.0", agents: ["claude_code"]} = paired} =
+    assert {:ok, %{version: "0.3.0", agents: ["claude_code"]} = paired} =
              CodingMachine.of(machine.id, ctx.admin)
 
     {:ok, paused} = CodingMachine.change(paired, :pause, %{}, ctx.admin)

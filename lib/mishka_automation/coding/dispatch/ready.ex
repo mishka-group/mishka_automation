@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
   alias MishkaAutomation.Hub.Auth
   alias MishkaAutomation.Hub.Page.Facts
 
-  @least_runner "0.1.0"
+  @least_runner "0.3.0"
   @group "dev"
   @here ~w(localhost 127.0.0.1)
 
@@ -111,6 +111,11 @@ defmodule MishkaAutomation.Coding.Dispatch.Ready do
   end
 
   defp too_old, do: gettext("Its runner is older than this site needs. Add the new one.")
+
+  defp boxes(%{boxes: []}),
+    do:
+      {:error,
+       gettext("It has no sandbox to start: Docker does not run, or its image is missing.")}
 
   defp boxes(%{reach: reach}) do
     case for %{"box" => box, "to" => "listed"} <- reach, do: box do

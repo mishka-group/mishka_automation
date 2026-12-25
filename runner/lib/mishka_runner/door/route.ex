@@ -4,9 +4,13 @@
 
 defmodule MishkaRunner.Door.Route do
   @moduledoc """
-  The two addresses behind the door that are no tunnel (`MishkaRunner.Door`): `/model`, the model of the
-  task, and `/hub`, the tools of the site. The box asks both in plain words and with no key; the key and
-  the task's token are put on here, outside of it.
+  The addresses behind the door that are no tunnel (`MishkaRunner.Door`): `/model`, the model of the task,
+  `/hub`, the tools of the site, and `/submits/…`, where the site takes the commits of the task. The box asks
+  them in plain words and with no key; the key and the task's token are put on here, outside of it.
+
+  The commits go to the site of the hub, so the box needs no way to the rest of that site, and the site may be on
+  the machine itself or on its own network. The address of a hand-in is the site's own, for one use, and only
+  one that an answer of `tasks.submit` gave to this box is open here. A site over https:// has the same way.
 
   What goes on is made anew from what the box said: a path and a header only when they are on the list
   (`c:MishkaRunner.Door.Wire.paths/0`, `c:MishkaRunner.Door.Wire.headers/0`), a body only as the data it
@@ -25,6 +29,9 @@ defmodule MishkaRunner.Door.Route do
 
   @model_bytes 32_000_000
   @hub_bytes 8_000_000
+  # What the site takes at most.
+  @patch_bytes 2_000_000
+  @submits "/automation/coding/submits/"
   @answer_bytes 64_000_000
   @error_bytes 1_000_000
   @piece 1_000_000
@@ -32,6 +39,9 @@ defmodule MishkaRunner.Door.Route do
   @quiet 600_000
 
   @asks ~w(accept content-type)
+  # Who asks, and for which conversation: gateways keep a cache by it, and some answer nobody who does not say it
+  # (OpenCode's page "Go", read 2026-12-25).
+  @who ~w(user-agent x-opencode-session x-claude-code-session-id)
   # Claude Code says it beside its headers; it changes nothing that is counted.
   @queries [[], ["beta=true"]]
   # What is packed could not be counted.
@@ -71,6 +81,10 @@ defmodule MishkaRunner.Door.Route do
       {"/hub", %{hub: %{} = hub}} ->
         hub(client, {@methods[method], headers}, hub, door)
 
+      {"/submits/" <> _below, %{hub: %{} = hub}} ->
+        "/submits/" <> token = path
+        submit(client, {method, token, headers}, hub, door)
+
       # `MishkaRunner.Boxes.Container` asks for `/` to see that the door is open, and waits for this.
       _nowhere ->
         {:refuse, "403 Forbidden", "Only https:// addresses can be reached from this box."}
@@ -99,6 +113,38 @@ defmodule MishkaRunner.Door.Route do
     end
   end
 
+  defp submit(client, {:POST, token, headers}, hub, door) do
+    with true <- Door.given?(door.asked, token),
+         "application/octet-stream" <- headers["content-type"],
+         {:ok, body} <- body(client, headers, @patch_bytes, door) do
+      place = %{URI.parse(hub.address) | path: @submits <> token, query: nil, fragment: nil}
+      request = [method: :post, headers: [@plain | sent(headers, @asks)], body: body]
+
+      # It gets no token and no key: the address says which hand-in it is.
+      go(request, [[url: URI.to_string(place)]], client, %{
+        door: door,
+        count: nil,
+        secret: token,
+        who: "The site",
+        name: "the site for the commits"
+      })
+    else
+      false ->
+        {:refuse, "404 Not Found", "This is not the address the site gave for the commits."}
+
+      {_refused_or_gone, _why} = other ->
+        other
+
+      {:refuse, _status, _why} = refused ->
+        refused
+
+      _other_type ->
+        {:refuse, "415 Unsupported Media Type", "Commits are sent as application/octet-stream."}
+    end
+  end
+
+  defp submit(_client, _other_method, _hub, _door), do: not_so()
+
   # The tool is called by its name, or by the one a client of MCP may use, or through `call_tool`.
   @hand_in ["tasks.submit", "tasks-submit"]
 
@@ -108,8 +154,14 @@ defmodule MishkaRunner.Door.Route do
 
   defp hand_ins(_no_data), do: []
 
-  defp hand_in?(%{"method" => "tools/call", "params" => %{"name" => "call_tool"} = params}),
-    do: match?(%{"arguments" => %{"name" => name}} when name in @hand_in, params)
+  defp hand_in?(%{"method" => "tools/call", "params" => %{"name" => "call_tool"} = params}) do
+    case params["arguments"] do
+      # The hub's own form of it.
+      %{"input" => %{"name" => name}} -> name in @hand_in
+      %{"name" => name} -> name in @hand_in
+      _another -> false
+    end
+  end
 
   defp hand_in?(%{"method" => "tools/call", "params" => %{"name" => name}}), do: name in @hand_in
   defp hand_in?(_other), do: false
@@ -129,7 +181,7 @@ defmodule MishkaRunner.Door.Route do
          {:ok, name} <- listed(asked["model"], model, door),
          {:ok, places} <- where(model, Enum.join([path | query], "?"), door) do
       key = model.key.()
-      ours = [@plain, wire.carries(key)] ++ sent(headers, @asks ++ wire.headers())
+      ours = [@plain, wire.carries(key)] ++ sent(headers, @asks ++ @who ++ wire.headers())
       request = [method: :post, headers: ours, body: JSON.encode!(asked)]
 
       to = %{door: door, wire: wire, secret: key, who: "The model", name: name}
@@ -422,11 +474,44 @@ defmodule MishkaRunner.Door.Route do
 
   # The site says a call that failed inside of an answer that is well.
   defp known(body, %{hand_ins: ids, door: door}) do
-    taken? = &(&1["id"] in ids and is_map(&1["result"]) and &1["result"]["isError"] != true)
-    if body |> answers() |> Enum.any?(taken?), do: Door.hand_in(door.asked)
+    taken =
+      for %{"id" => id, "result" => %{} = result} <- answers(body),
+          id in ids and result["isError"] != true,
+          do: result
+
+    for result <- taken, token <- given(result), do: Door.give(door.asked, token)
+    if taken != [], do: Door.hand_in(door.asked)
   end
 
   defp known(body, to), do: close(to, told(body, to.wire))
+
+  # The token of the address in the command the site gave, wherever a client of MCP finds its answer.
+  defp given(%{"structuredContent" => %{} = answer}), do: answer |> command() |> address()
+
+  defp given(%{"content" => said}) when is_list(said) do
+    for %{"text" => text} when is_binary(text) <- said,
+        {:ok, answer} <- [JSON.decode(text)],
+        token <- answer |> command() |> address(),
+        do: token
+  end
+
+  defp given(_no_answer), do: []
+
+  # The hub puts what a tool answers under `result`, and `call_tool` once more.
+  defp command(%{"command" => command}), do: command
+  defp command(%{"result" => answer}), do: command(answer)
+  defp command(_no_command), do: nil
+
+  defp address(command) when is_binary(command) do
+    with [_door, token] <- String.split(command, "'" <> Door.address() <> "/submits/", parts: 2),
+         [_all, token] <- Regex.run(~r/\A([A-Za-z0-9_-]{32,100})'\z/, token) do
+      [token]
+    else
+      _another_address -> []
+    end
+  end
+
+  defp address(_no_text), do: []
 
   # One answer, several in a list, or the events of a stream with one each.
   defp answers(body) do

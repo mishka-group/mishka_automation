@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Coding.Checks.Dialyzer do
     seconds: 1800,
     setup: MishkaAutomation.Coding.Checks.Elixir.setup(),
     pack: "elixir",
+    picked?: true,
     profiles: [:strict],
     kind: :verifier,
     settings: MishkaAutomation.Coding.Checks.Folder

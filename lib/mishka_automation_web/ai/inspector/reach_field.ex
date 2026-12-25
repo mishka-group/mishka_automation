@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.ReachField do
       </p>
       <.link
         navigate={Routes.agents_path()}
-        class="text-[11.5px] font-bold text-(--pb-accent)"
+        class="text-[11.5px] font-bold text-(--pb-focus)"
         data-testid="ai-reach-machines"
       >
         {gettext("Machines and agents")}

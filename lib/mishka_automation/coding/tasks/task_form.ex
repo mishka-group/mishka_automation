@@ -478,7 +478,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "At least one. The Elixir ones are ticked. JavaScript needs Node in the runner's image."
+                "At least one. Format, compile and tests are ticked. Tick the others when the repository has the tools for them. JavaScript needs Node in the runner's image."
               )
             end
           end

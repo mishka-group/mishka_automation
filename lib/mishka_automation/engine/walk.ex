@@ -143,6 +143,7 @@ defmodule MishkaAutomation.Engine.Walk do
     Origin,
     Piece,
     PluginSettings,
+    Restart,
     Step,
     StepChecks,
     Subflow,
@@ -268,19 +269,19 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp held(_state), do: :go
 
-  # A job yields before a step once it ran past its slice, or when one more attempt would not
-  # end before the job's timeout (`MishkaAutomation.Engine.Limits`).
+  # A job yields before a step once it ran past its slice, when one more attempt would not
+  # end before the job's timeout (`MishkaAutomation.Engine.Limits`), or when its server stops.
   defp fits(state) do
     started = Map.get_lazy(state, :started_ms, fn -> System.monotonic_time(:millisecond) end)
 
-    case Limits.yield?(
-           started,
-           Map.get(state, :stepped, false),
-           System.monotonic_time(:millisecond)
-         ) do
-      true -> :yield
-      false -> :go
-    end
+    yield? =
+      Limits.yield?(
+        started,
+        Map.get(state, :stepped, false),
+        System.monotonic_time(:millisecond)
+      )
+
+    if yield? or Restart.stopping?(state), do: :yield, else: :go
   end
 
   defp yield(state) do

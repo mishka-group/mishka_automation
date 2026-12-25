@@ -131,6 +131,16 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     def call(data), do: {:reply, data}
   end
 
+  defmodule AsksEach do
+    @moduledoc "A test plugin that has a person asked before every agent tool call."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(data), do: {:reply, %{data | decision: :ask}}
+  end
+
   defmodule BareRefuse do
     @moduledoc "A test plugin that refuses every agent tool call with no sentence."
     use MishkaInstaller.Event.Hook,
@@ -1444,6 +1454,31 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert reload(ctx, run).state == :cancelled
       port = ctx.stand_in.port
       refute_received {:ai_stand_in, ^port, _more}
+    end
+
+    for {plugins, words} <- [{[], "only reads run"}, {[AsksEach], "nobody is asked"}] do
+      test "a call a sandbox try refuses since #{words} has one line in the run's log", ctx do
+        for plugin <- unquote(plugins), do: :ok = plug_in(Events.ai_tool_before_call(), plugin)
+        asks_to_create(ctx)
+        AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+        workflow = workflow!(ctx, %{"tools" => [@create]}, 4, @pipes, %{"mode" => "run"})
+        input = %{workflow_id: workflow.id, input: %{"name" => "Launch"}, sandbox: true}
+        run = start_run!(input, opts(ctx))
+        drain()
+
+        assert reload(ctx, run).state == :succeeded
+        assert projects(ctx, "Launch") == []
+
+        assert [line] =
+                 MishkaAutomation.RunEvent
+                 |> Ash.Query.filter(run_id == ^run.id and kind == "tool_refused")
+                 |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+        assert unmarked(line.message) =~ "#{@create} was refused: In a sandbox try "
+        assert line.message =~ unquote(words)
+        assert %{"tool" => @create, "server" => _named} = line.meta
+        refute inspect(line) =~ "Launch"
+      end
     end
 
     @tag :capture_log

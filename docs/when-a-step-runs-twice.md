@@ -33,6 +33,29 @@ The engine knows that an unsafe step was called because it writes so on the step
 call. A for-each runs one branch for each item when its body has an unsafe step, so an item is held to
 its one call as any other step is.
 
+**A deploy, or any other normal stop.** The server first finishes what it can: a step at work goes on, and
+no new one begins there. A step that is still at work 8 seconds later is cut, as in the table's second row, and
+the server that starts takes the run on at once. This uses up none of the step's tries, and the run's log says "The
+server stopped while "{step}" worked. The run goes on from there." A model that was cut in its answer is asked, and paid,
+again.
+
+The server needs that time, so whatever stops it must wait long enough. The 8 seconds begin when Oban is told to stop. The
+CMS closes its web pages before that: about 2 seconds, and up to 17 while long requests are open. So give it 30 seconds.
+Coolify does ("Stop grace period" in the application's advanced settings). `docker stop` waits only 10, so say
+`docker stop --time 30`, or `stop_grace_period: 30s` in a compose file. Steps that often take longer can get more; the
+three numbers grow together:
+
+| Setting | Unless set | For steps of 50 seconds |
+|---|---|---|
+| `config :mishka_automation, MishkaAutomation.Engine.Restart, cut_after:` | 8,000 ms | 50,000 |
+| Oban's `shutdown_grace_period:` in the host | 15,000 ms | 60,000 |
+| the time until the server is killed | Docker 10 s (too short), Coolify 30 s | 80 s |
+
+The cut never comes later than two seconds before Oban's grace ends, whatever is set.
+
+**A server that is killed, or loses its power,** can say nothing. Its jobs stay marked as running until Oban's Lifeline
+gives them back: about 31 minutes in the CMS. Then the run goes on by the same table.
+
 **A stopped run repeats nothing.** Once a run is stopped its running step is not tried again, also
 when its server went down and the job is picked up later. The request it had open is closed where it
 can be, but an outside service may have got the call already; the run's page says so (ADR 0047).
@@ -99,6 +122,8 @@ For a step whose receiver may not honour its key:
 1. **Mark the receiver as one that ignores the key.** The engine then calls it once for a visit, also
    when the server stops in the middle of the call; a failure goes to its `error` path. Tries set to 1
    (`retry.max_attempts`) stop only the retries: a stop of the server still repeats the call.
+   Tries emptied again gives the step the workflow's own number back, also after the Audit's "Try it
+   once"; an **unsafe** step is tried once whatever Tries says.
 2. **Mark one that honours it.** When the receiver honours the key, say so in the step's Setup.
 3. **Ask a person first.** A Question or Approval step before it lets a person check the run, and a
    step that went wrong is looked at by a person before anything runs twice.

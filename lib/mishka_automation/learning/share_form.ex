@@ -14,7 +14,6 @@ defmodule MishkaAutomation.Learning.ShareForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Learning.{Share, ShareForm}
-  alias MishkaAutomationWeb.FormState
 
   mishka_gervaz do
     form do
@@ -33,8 +32,6 @@ defmodule MishkaAutomation.Learning.ShareForm do
 
       fields do
         field :workflow_id, :hidden
-        field :acts, :hidden
-        field :steps, :hidden
 
         field :share, :select do
           required true
@@ -82,7 +79,7 @@ defmodule MishkaAutomation.Learning.ShareForm do
 
     create :save do
       description "Starts the share through `VersionShare :start`, as the person."
-      accept [:workflow_id, :acts, :steps, :share, :yes_to_acts, :yes_unshadowed]
+      accept [:workflow_id, :share, :yes_to_acts, :yes_unshadowed]
       manual __MODULE__.Save
     end
   end
@@ -93,8 +90,6 @@ defmodule MishkaAutomation.Learning.ShareForm do
     attribute :share, :integer, public?: true, allow_nil?: false, default: 5
     attribute :yes_to_acts, :boolean, public?: true, default: false
     attribute :yes_unshadowed, :boolean, public?: true, default: false
-    attribute :acts, :boolean, public?: true, default: false
-    attribute :steps, :boolean, public?: true, default: false
     attribute :kept, :term, public?: true
   end
 
@@ -109,13 +104,11 @@ defmodule MishkaAutomation.Learning.ShareForm do
 
   @doc "Whether the draft has a step that cannot be taken back, so its yes is asked."
   @spec acts?(map()) :: boolean()
-  def acts?(state), do: yes?(FormState.value(state, :acts, false))
+  def acts?(%{defaults: defaults}), do: defaults[:acts] == true
 
   @doc "Whether a changed step did not run in shadow, so going on without is asked."
   @spec unshadowed?(map()) :: boolean()
-  def unshadowed?(state), do: yes?(FormState.value(state, :steps, false))
-
-  defp yes?(value), do: value in [true, "true"]
+  def unshadowed?(%{defaults: defaults}), do: defaults[:steps] == true
 end
 
 defmodule MishkaAutomation.Learning.ShareForm.Save do

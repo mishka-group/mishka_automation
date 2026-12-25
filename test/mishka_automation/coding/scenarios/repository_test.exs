@@ -194,14 +194,14 @@ defmodule MishkaAutomation.Coding.Scenarios.RepositoryTest do
 
   test "checks that can't say anything end it too, and say why", ctx do
     runner = runner!(ctx)
-    run = start!(ctx, [fix()])
+    run = start!(ctx, [fix(%{"checks" => ["test", "dialyzer"]})])
     %{task_id: id} = take!(ctx.agent)
     fixed!(ctx.dir)
     round!(ctx, runner, id, %{"dialyzer" => "no_result"})
 
     run = reload(ctx, run)
     assert run.ended_on == "failed"
-    assert unmarked(output(run)["why"]) =~ "have no result"
+    assert unmarked(output(run)["why"]) =~ "have no result: Dialyzer said nothing."
   end
 
   test "a later round of a loop goes on with the same branch", ctx do

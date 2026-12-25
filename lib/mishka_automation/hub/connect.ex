@@ -101,10 +101,8 @@ defmodule MishkaAutomation.Hub.Connect do
       blocks when is_list(blocks) ->
         Enum.filter(blocks, &(is_map(&1) and is_binary(&1[:text])))
 
-      other ->
-        Logger.warning(
-          "[MishkaAutomation.Hub] the hub:connect agent #{key} answered no lines: #{inspect(other)}"
-        )
+      _other ->
+        Logger.warning("[MishkaAutomation.Hub] the hub:connect agent #{key} answered no lines")
 
         []
     end

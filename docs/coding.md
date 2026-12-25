@@ -137,8 +137,9 @@ The runner keeps the list for the round and tells the site which other names wer
 as on macOS, work that lists hosts has no result, and no agent runs. What is sent to a listed host leaves the
 box: the list is the fence.
 
-**The door's two other addresses** (`MishkaRunner.Door.Route`, [ADR 0073](adr/0073-the-door-asks-the-model-for-the-box.md))
-are for an agent: `/model` asks the model of the task and `/hub` the site's tools. The box holds no key and no
+**The door's three other addresses** (`MishkaRunner.Door.Route`, [ADR 0073](adr/0073-the-door-asks-the-model-for-the-box.md))
+are for an agent: `/model` asks the model of the task, `/hub` the site's tools, and `/submits/…` takes its commits
+to the site, at the one address the site gave this box last and nowhere else. The box holds no key and no
 token; the runner puts them on outside. Only a model of the task is asked, at the paths of one way of asking
 (`MishkaRunner.Door.Wire`; the config `:mishka_runner, :wires` takes more). For chat completions, which many
 gateways speak with words of their own, only the known words of a question go on. The door counts the tokens and
@@ -169,7 +170,7 @@ provider. The site needs a price for the model.
 An address with `http://` is for a model on the machine's own network; one out in the world needs `https://`.
 
 **The copy of the repository** is fetched with the git login of the machine's user and written without that user's
-git settings, so no filter they name runs on it. A file of Git LFS stays the pointer it is in the repository.
+git settings, so no filter they name runs on it. Its commits are made as "Mishka", never in that user's name. A file of Git LFS stays the pointer it is in the repository.
 
 **A push** (`MishkaRunner.Push`) comes as an order once the checks passed and a person said yes. The machine's
 owner names the repositories it may go to in the runner's environment, each by its whole address:
@@ -378,9 +379,9 @@ rule or runs something real:
 | Elixir (`elixir`) | `format`, `compile`, `test` | `credo`, `sobelow` | `dialyzer` |
 | JS and TypeScript (`js`) | `js.format`, `js.types`, `js.test` | `js.lint` | `js.bundle` |
 
-- A task names its checks. One that names none must pass `format`, `compile`, `test`, `credo` and `dialyzer`;
-  the others run only when they are picked (`picked?`). No result never counts as passed, so a repository
-  without Credo or Dialyzer needs a task that names the others.
+- A task names its checks. One that names none must pass `format`, `compile` and `test`; the others run only when
+  they are picked (`picked?`). Pick Credo, Sobelow or Dialyzer for a repository that has them. No result never
+  counts as passed: a round whose repository lacks the tool of a check says which one, and what is missing.
 - The JS checks use the project's own programs: Biome or Prettier, `tsc`, Biome or ESLint, and the scripts
   `test` and `build` of its `package.json`. The image of the server runner needs Node, and the site's list
   of hosts `registry.npmjs.org`.
@@ -508,7 +509,8 @@ agent") or one machine. It counts for each step in it, and in the groups inside 
 | a Coding agent step | it names neither an agent nor a machine; the server agent of a group does not count for it |
 
 A step's own choice wins over its group's, a group's over the one around it, and with none a model of the site answers.
-The choice is written into the steps as the workflow is published, so a version keeps it: a new choice in the draft
+A group inside one that says something is put back on the server with "The server" (`api`): its steps then take nothing
+from the groups around it. The choice is written into the steps as the workflow is published, so a version keeps it: a new choice in the draft
 moves no task that is made. The rules of the section above hold for a group's machine as for a step's.
 
 ### Who answers `tasks.ask`

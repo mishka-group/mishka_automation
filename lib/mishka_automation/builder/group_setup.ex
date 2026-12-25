@@ -427,21 +427,29 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
   @doc """
   The choices of "Runs on". The empty one names what the steps take while the group says nothing: a group
-  around this one, or the site's own server.
+  around this one, or the site's own server, which a group inside another may then choose itself.
   """
   @spec runs_on_choices(map()) :: [{String.t(), String.t()}]
   def runs_on_choices(state) do
-    empty =
+    server = dgettext("mishka_gervaz", "The server")
+
+    unsaid =
       case state.defaults[:around] do
-        nil -> dgettext("mishka_gervaz", "The server")
-        {_who, group} -> dgettext("mishka_gervaz", "As the group \"{$group}\"", group: group)
+        nil ->
+          [{server, ""}]
+
+        {_who, group} ->
+          [
+            {dgettext("mishka_gervaz", "As the group \"{$group}\"", group: group), ""},
+            {server, RunsOn.model()}
+          ]
       end
 
-    [
-      {empty, ""},
-      {dgettext("mishka_gervaz", "Server agent"), RunsOn.server()},
-      {dgettext("mishka_gervaz", "One machine"), "machine"}
-    ]
+    unsaid ++
+      [
+        {dgettext("mishka_gervaz", "Server agent"), RunsOn.server()},
+        {dgettext("mishka_gervaz", "One machine"), "machine"}
+      ]
   end
 
   @doc """
@@ -463,7 +471,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           "This machine does each AI step and Coding agent step in here that does not say itself where it runs."
         )
 
-      {_nobody, nil} ->
+      {who, around} when who == "api" or is_nil(around) ->
         dgettext(
           "mishka_gervaz",
           "The AI steps in here ask a model of the site, unless a step says otherwise."
@@ -481,7 +489,10 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   @doc "The choice of \"Runs on\" a group's `runs_on` stands for."
   @spec who(String.t() | nil) :: String.t()
   def who(nil), do: ""
-  def who(runs_on), do: if(runs_on == RunsOn.server(), do: runs_on, else: "machine")
+  def who(runs_on), do: if(said?(runs_on), do: runs_on, else: "machine")
+
+  # What a group says without naming a machine.
+  defp said?(runs_on), do: runs_on in [RunsOn.server(), RunsOn.model()]
 
   @doc "The machine a group's `runs_on` names, or nil."
   @spec machine(String.t() | nil) :: String.t() | nil
@@ -490,7 +501,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   @doc "The `runs_on` the choice `who` and the picked `machine` make; nil while no machine is picked."
   @spec runs_on(String.t() | nil, term()) :: String.t() | nil
   def runs_on("machine", machine), do: Choices.picked(machine)
-  def runs_on(who, _machine), do: if(who == RunsOn.server(), do: who)
+  def runs_on(who, _machine), do: if(said?(who), do: who)
 
   @doc "The fields read from the form's state, as the browser does not send them."
   @spec picks() :: [atom()]
