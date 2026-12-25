@@ -9,7 +9,11 @@ defmodule MishkaAutomation.Evals.Page.WrongForm do
   (`MishkaAutomation.EvalCase :mark_wrong`).
   """
 
-  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use Ash.Resource,
+    domain: MishkaAutomation,
+    fragments: [MishkaAutomation.Evals.Page.Reason],
+    extensions: [MishkaGervaz.Resource]
+
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Edits
@@ -59,22 +63,5 @@ defmodule MishkaAutomation.Evals.Page.WrongForm do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
-  end
-
-  actions do
-    defaults [:read]
-
-    create :give do
-      accept [:reason]
-      manual MishkaAutomation.Evals.Page.AnywayForm.Give
-
-      validate string_length(:reason, min: 5, max: 300),
-        message: dgettext_noop("mishka_gervaz", "Say why, in 5 to 300 letters.")
-    end
-  end
-
-  attributes do
-    uuid_primary_key :id
-    attribute :reason, :string, public?: true, allow_nil?: false
   end
 end
