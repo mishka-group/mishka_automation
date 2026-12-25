@@ -635,6 +635,14 @@ defmodule MishkaAutomation.CodingMachine do
     calculate :owner_text, :string, {PersonText, relationship: :owner}, public?: true
   end
 
+  aggregates do
+    count :holding, :tasks do
+      description "How many tasks its agent has now."
+      filter expr(state not in [:ready, :done, :failed, :stopped])
+      authorize? false
+    end
+  end
+
   identities do
     identity :name_in_site, [:name] do
       where expr(is_nil(unpaired_at))

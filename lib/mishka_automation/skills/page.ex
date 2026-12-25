@@ -415,16 +415,34 @@ defmodule MishkaAutomation.Skills.Page do
   def versions(skill, actor, shown \\ @per)
   def versions(%{row: nil}, _actor, _shown), do: []
 
-  def versions(%{row: row}, actor, shown) do
-    versions =
-      SkillVersion
-      |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: row.site_id)
-      |> Ash.Query.filter(skill_id == ^row.id)
-      |> Ash.Query.load(by: [:email, :name])
-      |> Ash.Query.sort(number: :desc)
-      |> Ash.Query.limit(shown)
-      |> Ash.read!()
+  def versions(skill, actor, shown) do
+    skill
+    |> versions_of(actor)
+    |> Ash.Query.sort(number: :desc)
+    |> Ash.Query.limit(shown)
+    |> Ash.read!()
+    |> with_names(actor)
+  end
 
+  @doc "The two versions a comparison sets side by side, the older first, as `versions/3` reads them."
+  @spec pair(t(), {pos_integer(), pos_integer()}, map()) :: [map()]
+  def pair(%{row: %Skill{}} = skill, {older, newer}, actor) do
+    skill
+    |> versions_of(actor)
+    |> Ash.Query.filter(number in ^[older, newer])
+    |> Ash.Query.sort(number: :asc)
+    |> Ash.read!()
+    |> with_names(actor)
+  end
+
+  defp versions_of(%{row: row}, actor) do
+    SkillVersion
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: row.site_id)
+    |> Ash.Query.filter(skill_id == ^row.id)
+    |> Ash.Query.load(by: [:email, :name])
+  end
+
+  defp with_names(versions, actor) do
     anyway = for %{evals: %{"anyway_by" => id}} <- versions, do: id
     people = if anyway == [], do: %{}, else: People.by_id(anyway, actor)
 

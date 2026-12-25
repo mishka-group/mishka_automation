@@ -444,7 +444,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     refute has_element?(view, "[data-testid=checks-versions-error]")
   end
 
-  test "another prompt is picked by its address, and one that is gone falls back", ctx do
+  test "another prompt is picked by its address, and one with no version says so", ctx do
     {other, _suite} = titles!(ctx, "Descriptions", 1)
     saved!(ctx, %{"prompt" => @second})
 
@@ -460,6 +460,11 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     assert has_element?(view, version(2))
 
     view = ctx.admin |> as() |> open(%{"prompt" => "gone:write"})
+    assert has_element?(view, "[data-testid=checks-versions-none]", "no version yet")
+    assert has_element?(view, "[data-testid=checks-versions-pick]")
+    refute has_element?(view, version(1))
+
+    view = ctx.admin |> as() |> open(%{"prompt" => "#{other.id}:write"})
     view |> element(version(1)) |> render_click()
     assert has_element?(view, "#checks-version-drawer a[href*='#{other.id}']")
   end

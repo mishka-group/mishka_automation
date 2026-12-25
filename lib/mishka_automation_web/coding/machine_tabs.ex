@@ -9,14 +9,16 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   Real: its facts, what it may do, the calls its agent made through the hub (the hub's own log kept
   to its client, `MishkaAutomation.HubCall`), the tasks it took and the ones on it now
-  (`MishkaAutomation.Coding.Machines.Work`), and its settings. The steps set to run on it are pale with
-  what they wait for.
+  (`MishkaAutomation.Coding.Machines.Work`), the steps set to run on it
+  (`MishkaAutomation.Coding.Machines.Steps`), and its settings.
 
   ## Test ids
 
   `machine-facts`, `machine-owner`, `machine-hub`, `machine-add-runner`, `machine-rules`,
   `machine-now`, `machine-now-task` (with `data-task`), `machine-now-none`, `machine-tasks`,
-  `machine-tasks-kind-all|factory|step`, `machine-later-steps`, `machine-activity`,
+  `machine-tasks-kind-all|factory|step`, `machine-steps`,
+  `machine-step` (with `data-step`, `data-state`), `machine-step-workflow`, `machine-step-off`,
+  `machine-step-model`, `machine-step-here`, `machine-steps-more`, `machine-steps-none`, `machine-activity`,
   `machine-log-all`, `machine-log-refused`, `machine-no-log`, `machine-settings`,
   `machine-settings-dirty`, `machine-settings-discard`, `machine-settings-save`,
   `machine-new-key`, `machine-danger-unpair`, `machine-open-plugin`.
@@ -243,16 +245,117 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   defp kind_query("all"), do: ""
   defp kind_query(kind), do: "&kind=" <> kind
 
-  @doc "The Steps here tab: pale until a step can name a machine."
+  @doc "The Steps here tab: the steps of the workflows the person may read that name the machine."
   def steps(assigns) do
+    assigns =
+      assign(assigns,
+        list: assigns.context.steps,
+        columns: "grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_120px_minmax(0,1.2fr)_150px]"
+      )
+
     ~H"""
-    <Components.later
-      icon="flow"
+    <Components.block
       title={gettext("Steps set to run here")}
-      text={gettext("In the builder, \"Who does the work\" of a step will name this machine.")}
-      why={gettext("Not built yet. A step names the kind of agent today, not one machine.")}
-      testid="machine-later-steps"
-    />
+      sub={
+        gettext(
+          "In the builder, \"Who does the work\" of these steps names this machine. Press a row to open its workflow."
+        )
+      }
+      testid="machine-steps"
+    >
+      <div
+        :if={@list.rows != []}
+        class={[
+          "grid gap-3 border-t border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[11px] font-bold text-[#6f6d68] max-[760px]:hidden",
+          @columns
+        ]}
+        aria-hidden="true"
+      >
+        <span>{gettext("Step")}</span>
+        <span>{gettext("Workflow")}</span>
+        <span>{gettext("Project")}</span>
+        <span>{gettext("When this machine is off")}</span>
+        <span class="text-end">{gettext("Actions")}</span>
+      </div>
+      <div
+        :for={row <- @list.rows}
+        class={[
+          "mk-row relative grid items-center gap-x-3 gap-y-1.5 border-t border-[#f0efea] px-5 py-3 max-[760px]:grid-cols-1",
+          @columns
+        ]}
+        data-testid="machine-step"
+        data-step={row.step_id}
+        data-state={row.state}
+      >
+        <span class="min-w-0">
+          <span class="block text-[13px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+            {row.step}
+          </span>
+          <span
+            :if={MachineWords.step_note(row)}
+            class="block text-[11.5px] font-medium text-[#6f6d68]"
+          >
+            {MachineWords.step_note(row)}
+          </span>
+        </span>
+        <.link
+          navigate={Routes.workflow_path(row.workflow_id)}
+          class="truncate text-[12.5px] font-bold text-[#4f4bcc] no-underline after:absolute after:inset-0"
+          data-testid="machine-step-workflow"
+        >
+          {row.workflow}
+        </.link>
+        <span class="min-w-0"><Components.chip :if={row.project}>{row.project}</Components.chip></span>
+        <span class="text-xs font-medium text-[#6f6d68]" data-testid="machine-step-off">
+          {MachineWords.step_off(row, @record)}
+        </span>
+        <span class="relative z-[1] flex justify-end max-[760px]:justify-start">
+          <Components.action_button
+            :if={row.moves? and row.state in [:here, :next]}
+            phx-click="machine_step_model"
+            phx-value-step={row.id}
+            data-testid="machine-step-model"
+          >
+            {gettext("Use the API model")}
+          </Components.action_button>
+          <Components.action_button
+            :if={row.state == :moved and @record.state != :unpaired}
+            phx-click="machine_step_here"
+            phx-value-step={row.id}
+            data-testid="machine-step-here"
+          >
+            {gettext("Run it here again")}
+          </Components.action_button>
+        </span>
+      </div>
+      <div
+        :if={@list.more?}
+        class="flex justify-center border-t border-[#f0efea] px-5 py-3"
+      >
+        <Components.action_button phx-click="machine_steps_more" data-testid="machine-steps-more">
+          {gettext("Show more")}
+        </Components.action_button>
+      </div>
+      <div
+        :if={@list.rows == []}
+        class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-[30px] text-center"
+        data-testid="machine-steps-none"
+      >
+        <p class="m-0 text-sm font-bold text-[#17161a]">{gettext("No step runs here yet")}</p>
+        <p class="m-0 max-w-[420px] text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "Open a workflow in the builder, pick an AI step and set \"Who does the work\" to this machine."
+          )}
+        </p>
+        <Components.action_button
+          class="mt-1.5"
+          navigate={Routes.workflows_path()}
+          data-testid="machine-steps-workflows"
+        >
+          {gettext("Open Workflows")}
+        </Components.action_button>
+      </div>
+    </Components.block>
     """
   end
 

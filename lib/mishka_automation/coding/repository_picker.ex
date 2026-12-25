@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Coding.RepositoryPicker do
   reads the names of repositories through a connection that is not for them. Four queries at
   most, then the host.
 
-  A list that cannot be read is one line that says why, with nothing to pick.
+  A list that cannot be read is one line that says why, with nothing to pick. A field of the same form that
+  has a resource, such as the machine of a Coding agent step, is read as mishka_gervaz reads it.
   """
 
   use MishkaGervaz.Form.Web.DataLoader.RelationLoader
@@ -30,15 +31,29 @@ defmodule MishkaAutomation.Coding.RepositoryPicker do
 
   @doc "The repositories pushed to last, page `opts[:page]`."
   @spec load_options(map(), map(), keyword()) :: {:ok, [{String.t(), String.t()}], boolean()}
-  def load_options(_field, state, opts \\ []), do: read(state, "", opts)
+  def load_options(field, state, opts \\ [])
+
+  def load_options(%{resource: resource} = field, state, opts) when not is_nil(resource),
+    do: super(field, state, opts)
+
+  def load_options(_field, state, opts), do: read(state, "", opts)
 
   @doc "The repositories whose name holds `text`, page `opts[:page]`."
   @spec search_options(map(), map(), String.t(), keyword()) ::
           {:ok, [{String.t(), String.t()}], boolean()}
-  def search_options(_field, state, text, opts \\ []), do: read(state, text, opts)
+  def search_options(field, state, text, opts \\ [])
+
+  def search_options(%{resource: resource} = field, state, text, opts)
+      when not is_nil(resource),
+      do: super(field, state, text, opts)
+
+  def search_options(_field, state, text, opts), do: read(state, text, opts)
 
   @doc "A picked repository is its own label, so nothing is asked for it."
   @spec resolve_selected(map(), map(), [String.t()] | nil) :: {:ok, [{String.t(), String.t()}]}
+  def resolve_selected(%{resource: resource} = field, state, keys) when not is_nil(resource),
+    do: super(field, state, keys)
+
   def resolve_selected(_field, _state, keys),
     do: {:ok, for(key <- List.wrap(keys), do: {key, key})}
 

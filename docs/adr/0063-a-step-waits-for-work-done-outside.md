@@ -29,3 +29,14 @@ each time. A service that calls back later is the same case.
 
 - Turning Automation off on a site holds new starts. A run that waits outside goes on, as with every wait.
 - The page of the run says for whom it waits and since when, in the words the step type gives.
+
+## Added 2026-12-25: a step may name one machine (#71)
+
+- **It is one task's door, not a new one.** Whoever may give a machine a task by hand may name it in a step, no more: it
+  is paired, and its own page lets the project of the workflow send it work. A master is held to the same.
+- **It is asked at the save, before the publish and at the run**, since the owner of the machine may change their mind in
+  between. At the run a machine that is gone ends the wait at once, and the step goes on as its author set it.
+- **The task keeps the name** (`only_machine_id`), so letting it go gives it to nobody else. A person who gives or
+  frees it by hand takes the name off that one task.
+- **The id is kept, not the name.** A machine paired again under the same name is another machine.
+- **A step moved to the API model keeps the machine it ran on**, which is all "Run it here again" needs.

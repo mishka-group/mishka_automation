@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Hooks.MachinePage do
   The tabs of a machine's page (`automation.agents.machine`,
   `MishkaAutomation.Events.machine_page/0`, #71), on `"dashboard:page_parts"`
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`) as an extension adds one of its own. Each is given the
-  machine as `record` and `%{actor:, site_id:, record:, may_write?:, form_round:, dirty?:, log:}`:
+  machine as `record` and `%{actor:, site_id:, record:, may_write?:, form_round:, dirty?:, log:, steps:}`:
 
     * `overview` (10), `tasks` (20), `steps` (30), `activity` (40): what it is, what it took, the
       steps set to run on it and what its agent called;

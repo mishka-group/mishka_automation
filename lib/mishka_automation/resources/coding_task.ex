@@ -275,6 +275,7 @@ defmodule MishkaAutomation.CodingTask do
       accept []
       validate {TenantContext, require_master: false}
       change filter(expr(state in ^@held and state != :opening))
+      change set_attribute(:only_machine_id, nil)
       change set_attribute(:given_back_why, nil)
       change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :freed}
@@ -290,6 +291,7 @@ defmodule MishkaAutomation.CodingTask do
       validate present([:agent, :machine_id], at_least: 1)
       validate {ForMachine, vouches: true}
       change filter(expr(state == :ready))
+      change set_attribute(:only_machine_id, nil)
       change Vouch
       change set_attribute(:given_back_why, nil)
       change set_attribute(:given_back_by, [])
@@ -511,7 +513,10 @@ defmodule MishkaAutomation.CodingTask do
 
     create :for_step do
       description "A Coding agent step makes its task (`MishkaAutomation.Coding.Step.Job`)."
-      accept @given ++ [:run_id, :step_id, :step_key, :visit, :groups, :made_by_id]
+
+      accept @given ++
+               [:only_machine_id, :run_id, :step_id, :step_key, :visit, :groups, :made_by_id]
+
       change set_attribute(:kind, :step)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
       validate Shape
@@ -666,7 +671,7 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     update :let_go do
-      description "The site takes a task from its machine, which was unpaired."
+      description "The site takes a task from its machine, whose key stopped. One whose step named that machine waits for it alone, or ends (`MishkaAutomation.Coding.Machines.Named`)."
       require_atomic? false
       accept []
       change filter(expr(state in ^[:ready | @held]))
@@ -816,6 +821,12 @@ defmodule MishkaAutomation.CodingTask do
       constraints max_length: 80
 
       description "The coding agent it is for (`MishkaAutomation.Coding.Agent`); any when none is named."
+    end
+
+    attribute :only_machine_id, :uuid do
+      public? true
+
+      description "The machine its step named (`MishkaAutomation.Coding.Machines.Named`): no other one takes it, also after that one let it go."
     end
 
     attribute :level, :integer do

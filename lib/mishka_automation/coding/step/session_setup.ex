@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @moduledoc """
-  The Setup of a Coding agent step (`MishkaAutomation.Coding.Step.Session`): the agent, the task, the
+  The Setup of a Coding agent step (`MishkaAutomation.Coding.Step.Session`): the machine or the agent, the task, the
   values it works with, the fields of its answer, the fix rounds and the hours it waits; and for work on
   code the connection, the repositories it reaches (`MishkaAutomation.Coding.RepositoryPicker`) and the
   checks. Saved as it is typed (`MishkaAutomation.Builder.Typed`).
@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   alias MishkaAutomation.Coding.Step.SessionSetup
   alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
   alias MishkaAutomationWeb.FormState
 
   @numbers ~w(rounds hours js_most_kb)
@@ -43,8 +44,35 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
       end
 
       fields do
+        field :machine, :relation do
+          resource MishkaAutomation.CodingMachine
+          readonly &AskSetup.looking?/1
+          display_field &Choices.machine_and_agent/2
+          search_field :name
+          mode :search
+          load_action :pick
+          load &Choices.step_machines/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Where it runs") end
+            placeholder fn -> dgettext("mishka_gervaz", "Any machine of its project") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No machine that takes work of this project matches")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Only a machine whose page lets this workflow's project send it work is offered. No other one takes the step then."
+              )
+            end
+          end
+        end
+
         field :agent, :select do
           readonly &AskSetup.looking?/1
+          visible &(not Choices.machine?(&1))
           options &SessionSetup.agents/1
 
           ui do
@@ -349,6 +377,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
   attributes do
     uuid_primary_key :id
+    attribute :machine, :string, public?: true
     attribute :agent, :string, public?: true
     attribute :connection, :string, public?: true
     attribute :repository, :string, public?: true
@@ -396,13 +425,14 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   end
 
   @impl SetupForm
-  def picks, do: [:repository]
+  def picks, do: [:repository, :machine]
 
   @impl SetupForm
   def values(settings) do
     settings = Shapes.to_data(settings)
 
     %{
+      machine: settings["machine"],
       agent: settings["agent"],
       connection: settings["connection"],
       repository: settings["repository"],
@@ -448,6 +478,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   defp placed(values), do: values
 
   defp setting(key, value) when key in @texts, do: {:ok, text(value)}
+  defp setting("machine", picked), do: {:ok, Choices.picked(picked)}
 
   defp setting("checks", keys), do: {:ok, keys |> List.wrap() |> Enum.reject(&(&1 in [nil, ""]))}
   defp setting("trusted", value), do: {:ok, value in [true, "true", "on"]}

@@ -3,6 +3,15 @@
 ## 0.0.1
 
 - Initial version
+- A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
+  lesson or skill" under "When evals run".
+- "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays
+  with the case, under "On other models", and counts in no result of the suite.
+- The settings of an eval suite say "Changes not saved" while they hold some, and "Discard" takes them back.
+- Compare of two versions of a skill shows what the examples said of each. A skill that is turned off says 0 % under
+  "Loaded in" and lists nothing.
+- "Versions and tests" under the prompt of an AI step leads to that prompt's versions and cases, and a prompt that
+  was never published says so there.
 - A server of the MCP hub says a call's time in the site's time zone, with the day of an earlier one, and its
   badge says how many answers failed in a row, as the band under it does. On a phone the filter over its calls
   scrolls to its last choice.
@@ -280,3 +289,9 @@
 - A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
   component drawn without that attribute failed to render there. Comparing the two sites offers such a component
   again.
+- A step names one machine: "Machine and agent" of an AI step your own agent does, and "Where it runs" of a Coding
+  agent step. Only a machine whose page lets the workflow's project send it work can be picked, and no other one takes
+  the step then. The Audit says when that machine is off, paused, closed or takes no work of the project any more, and
+  so does the run, which goes on at once with what its author set instead of waiting for nobody.
+- "Steps here" on a machine's page lists the steps set to run on it. "Use the API model" and "Run it here again" change
+  one with a press, with Undo; where the workflow's draft holds other changes, it waits there and says so.

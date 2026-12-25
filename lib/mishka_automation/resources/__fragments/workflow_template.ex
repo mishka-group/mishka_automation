@@ -124,6 +124,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
@@ -175,6 +176,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
@@ -217,6 +219,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
@@ -261,6 +264,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)

@@ -140,6 +140,8 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   attr(:counts, :map, required: true)
 
   def stats(assigns) do
+    assigns = assign(assigns, :loaded, loaded(assigns.skill, assigns.counts))
+
     ~H"""
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="skill-stats">
       <Frame.stat
@@ -167,13 +169,8 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         compact
         testid="skill-stat-loaded"
         label={gettext("Loaded in")}
-        value={loaded(@counts)}
-        note={
-          gettext(
-            ".input {$count :number}\n.match $count\n0 {{no run reached it yet}}\none {{of the 1 run that reached it}}\n* {{of the {$count} runs that reached it}}",
-            count: @counts.runs
-          )
-        }
+        value={elem(@loaded, 0)}
+        note={elem(@loaded, 1)}
       />
     </div>
     """
@@ -185,8 +182,18 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   defp files_note(%{files: files}),
     do: gettext("one SKILL.md, {$count :number} more", count: files - 1)
 
-  defp loaded(%{runs: 0}), do: "—"
-  defp loaded(%{runs: runs, loaded: loaded}), do: "#{round(loaded * 100 / runs)}%"
+  # What it loaded in before it was turned off says nothing of now.
+  defp loaded(%{off: %{}}, _counts), do: {"0%", gettext("it is off, so no step loads it")}
+
+  defp loaded(_skill, %{runs: runs, loaded: loaded}) do
+    note =
+      gettext(
+        ".input {$count :number}\n.match $count\n0 {{no run reached it yet}}\none {{of the 1 run that reached it}}\n* {{of the {$count} runs that reached it}}",
+        count: runs
+      )
+
+    {if(runs == 0, do: "—", else: "#{round(loaded * 100 / runs)}%"), note}
+  end
 
   ## Overview
 
@@ -218,7 +225,11 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       >
         <Components.facts rows={@facts} mono={[gettext("Folder name")]} />
       </Components.block>
-      <.lately uses={@uses} fresh={@fresh} off?={@skill.off != nil} />
+      <.lately
+        uses={if @skill.off, do: [], else: @uses}
+        fresh={@fresh}
+        off?={@skill.off != nil}
+      />
       <Components.block
         title={gettext("What is sent of it")}
         sub={gettext("A skill is a folder with a SKILL.md, not a longer prompt.")}
@@ -824,6 +835,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   attr(:used, :map, required: true)
   attr(:workflows, :integer, required: true, doc: "how many workflows' steps are shown")
   attr(:sites?, :boolean, required: true)
+  attr(:off?, :boolean, default: false)
 
   def used(assigns) do
     assigns = assign(assigns, :cols, @used_cols)
@@ -882,9 +894,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
             Components.card_mode(:cell)
           ]}>
             <Components.card_label>{gettext("Loaded in")}</Components.card_label>
-            {if step.share,
-              do: gettext("{$n :number}% of its runs", n: step.share),
-              else: gettext("no run yet")}
+            {share(step, @off?)}
           </span>
         </.link>
       </div>
@@ -905,6 +915,10 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     </Components.block>
     """
   end
+
+  defp share(_step, true), do: gettext("none, it is off")
+  defp share(%{share: nil}, false), do: gettext("no run yet")
+  defp share(%{share: share}, false), do: gettext("{$n :number}% of its runs", n: share)
 
   ## The drawers
 
@@ -943,12 +957,30 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     """
   end
 
-  @doc "What changed between two versions, a file at a time (`MishkaAutomation.Skills.Page.compare/3`)."
+  @doc """
+  What changed between two versions, a file at a time (`MishkaAutomation.Skills.Page.compare/3`), under what the
+  examples of the workflows that use the skill said of each (`versions`, the older first).
+  """
   attr(:changes, :list, required: true)
+  attr(:versions, :list, required: true)
+  attr(:tried, :map, default: nil)
 
   def changes(assigns) do
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="skill-compare">
+      <Components.drawer_section title={gettext("What the examples said")}>
+        <div
+          :for={version <- @versions}
+          class="mt-1.5 text-[12.5px]"
+          data-testid="skill-compare-evals"
+          data-number={version.number}
+        >
+          <span class="block font-bold text-[#17161a]">{version_title(version)}</span>
+          <span class="block text-[#3a382f] [overflow-wrap:anywhere]">
+            {examples(version, @tried) || gettext("Examples: none were asked for this version")}
+          </span>
+        </div>
+      </Components.drawer_section>
       <Components.drawer_section :for={change <- @changes} title={change.path}>
         <Components.drawer_lines :if={change.lines != []} lines={change.lines} />
         <Components.drawer_note :if={change.lines == []}>

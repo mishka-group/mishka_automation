@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Coding.Step.Session do
 
   The step makes one coding task (`MishkaAutomation.CodingTask`, kind `:step`,
   `MishkaAutomation.Coding.Step.Job`) and waits outside the run (`MishkaAutomation.Engine.Outside`).
-  Any machine of the workflow's project may take the task, with the tools every other task has.
+  Any machine of the workflow's project may take the task, or only the one `machine` names, with the
+  tools every other task has.
   What it gets:
 
     * `task`: what is wanted, its `{{path}}` placeholders filled from the run;
@@ -26,7 +27,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
   | Outcome | When |
   |---|---|
   | `ok` | the agent handed its work in, and with a repository every check passed |
-  | `late` | nobody took the task within `hours`, or its agent did not end it in three days |
+  | `late` | nobody took the task within `hours`, its agent did not end it in three days, or the machine it names takes no work of it any more |
   | `failed` | what it handed in did not fit, or a check failed, after the last round; or the checks could not say |
   | `stopped` | a person stopped the task |
 
@@ -64,6 +65,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
 
   alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Coding.Checks.{Folder, Found}
+  alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Coding.Step.{Choices, Job, SessionCard, SessionSetup}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Evals.Packs
@@ -158,6 +160,11 @@ defmodule MishkaAutomation.Coding.Step.Session do
       field :agent, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=80])",
         doc: "The coding agent it is for (`MishkaAutomation.Coding.Agent`); any without it."
+
+      field :machine, String.t(),
+        derives: "sanitize(trim) validate(optional=[uuid])",
+        doc:
+          "The one machine that does it, by its id (`MishkaAutomation.Coding.Machines.Named`); any without it."
 
       field :rounds, integer(),
         derives: "validate(optional=[integer, min_len=0, max_len=5])",
@@ -303,6 +310,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       js_folder: gettext("Folder of the JavaScript project"),
       js_most_kb: gettext("Most its JavaScript may weigh, in KB"),
       agent: gettext("Agent"),
+      machine: gettext("Where it runs"),
       rounds: gettext("Fix rounds"),
       hours: gettext("Waits for a machine"),
       trusted: gettext("Any machine may take it"),
@@ -400,11 +408,26 @@ defmodule MishkaAutomation.Coding.Step.Session do
 
     with {:ok, chosen} <- chosen(settings, data),
          {:ok, task} <-
-           settings |> work(data, context) |> Map.merge(chosen) |> Job.open(context, opts) do
+           settings |> work(data, context) |> chosen_over(chosen) |> Job.open(context, opts) do
       case Job.stand(task, settings.hours) do
         {:over, task, outcome} -> {:ok, %{outcome: outcome, output: handed_on(task)}}
         {:waits, wait} -> {:ok, %{wait: %{outside: wait}}}
       end
+    else
+      # The machine the step names takes no work of it, so its path for nobody there is taken at once.
+      {:gone, why} -> {:ok, %{outcome: "late", output: nothing(why)}}
+      refused -> refused
+    end
+  end
+
+  defp nothing(why),
+    do: %{"answer" => "", "output" => %{}, "files" => [], "rounds" => 0, "why" => why}
+
+  # A start that picks the agent or the machine picks it in place of the machine the step names.
+  defp chosen_over(work, chosen) do
+    case Map.take(chosen, [:agent, :machine_id]) do
+      none when none == %{} -> Map.merge(work, chosen)
+      _picked -> work |> Map.drop([:machine_id, :only_machine_id]) |> Map.merge(chosen)
     end
   end
 
@@ -440,7 +463,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       body: String.slice(body, 0, 50_000),
       input: input(settings.input, data),
       output_shape: Job.shape(settings.fields),
-      agent: settings.agent,
+      agent: if(settings.machine in [nil, ""], do: settings.agent),
       rounds: settings.rounds,
       repository: settings.repository,
       from: settings.from |> Helpers.written(data) |> String.trim(),
@@ -448,6 +471,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       checks: checks(settings, context),
       check_options: options(settings)
     }
+    |> Map.merge(Named.work(settings.machine))
   end
 
   # The ones ticked in its Setup, and those its packs ask for.
