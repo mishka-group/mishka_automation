@@ -759,6 +759,33 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute member(ctx, newcomer)
     end
 
+    test "a word that is no number is refused in one sentence", ctx do
+      newcomer = create_user_with_permissions!([@workflow], site_id: ctx.site.id)
+
+      refused = fn budget ->
+        assert {:error, %Ash.Error.Invalid{errors: errors}} =
+                 AccessForm
+                 |> Ash.Changeset.for_create(
+                   :save,
+                   %{
+                     user_id: newcomer.id,
+                     project_id: ctx.project_id,
+                     role: :runner,
+                     budget: budget
+                   },
+                   actor: ctx.admin,
+                   tenant: ctx.site.id
+                 )
+                 |> Ash.create()
+
+        errors
+      end
+
+      assert [%{field: :budget, message: typed}] = refused.("10abc")
+      refute typed == "This is needed."
+      assert [%{field: :budget, message: "This is needed."}] = refused.("")
+    end
+
     test "250 is the most, and a role alone sets none", ctx do
       newcomer = create_user_with_permissions!([@workflow], site_id: ctx.site.id)
 

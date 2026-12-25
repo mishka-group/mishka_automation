@@ -1,7 +1,7 @@
 # Handoff: the Evals page (#329, #253, 2026-12-23)
 
 The plan is the last long comment on #25; this is its second stage, after
-[the runner](2026-12-23-evals-runner.md). Decisions: ADR 0052. For a plugin's author:
+[the runner](2026-12-23-evals-runner.md). Decisions: ADR 0082. For a plugin's author:
 `docs/evals-plugins.md`, "Its row on the Evals page".
 
 ## What is built
