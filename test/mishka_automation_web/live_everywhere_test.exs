@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.LiveEverywhereTest do
   @moduledoc """
   The lines of "live updates" (#76) that hold for every page at once: what one window does shows in
   the others with no reload, one step of a run moves every page that draws it, a page that lost its
-  connection comes back right, and a person who asks for less motion gets none.
+  connection comes back right, a counter moves at most once a second, and a person who asks for less
+  motion gets none.
   """
   # serve_localhost!/1 caches the master site for the node; the job queue is every test's.
   use MishkaAutomation.ConnCase, async: false
@@ -14,8 +15,11 @@ defmodule MishkaAutomationWeb.LiveEverywhereTest do
   import MishkaAutomation.Test.NeededTool, only: [step: 3]
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.{Components, Live, Routes}
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.{Lifecycle, Socket}
 
   @root "/admin/dashboard/automation"
   @lib Path.expand("../../lib", __DIR__)
@@ -112,6 +116,50 @@ defmodule MishkaAutomationWeb.LiveEverywhereTest do
       view = open!(ctx.master, path)
       if later, do: shows!(view, later, path)
       refute has_element?(view, before), "#{path} still shows #{before}"
+    end
+  end
+
+  # A core from Hex up to 0.0.11-alpha.2 joins the changes of a burst and takes no `every:`.
+  @bare %Socket{private: %{live_temp: %{}, lifecycle: %Lifecycle{}}}
+  @apart? LivePage.follow(@bare, &Live.none/1, every: 5) !=
+            LivePage.follow(@bare, &Live.none/1, every: 0)
+
+  @tag skip: not @apart? && "waits for a core on Hex whose LivePage.follow/3 takes every:"
+  test "however many runs end, a page reads its counts once at once and once when the second is over",
+       ctx do
+    before = Application.get_env(:mishka_automation, Live)
+    on_exit(fn -> Application.put_env(:mishka_automation, Live, before) end)
+    Application.delete_env(:mishka_automation, Live)
+    assert Live.every() == 1_000
+
+    settled = LivePage.settled_event()
+    view = open!(ctx.admin, @root)
+    ref = watch_telemetry([settled])
+    [topic | _more] = Topics.runs(ctx.site.id)
+    ended = fn -> Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, topic, run_ended(topic)) end
+
+    ended.()
+    assert_receive {^settled, ^ref, %{changes: 1, wait: 0}, _page}
+
+    for _run <- 1..100, do: ended.()
+    assert_receive {^settled, ^ref, %{changes: 100, wait: wait}, _page}
+    assert wait in 1..1_000
+    render(view)
+    refute_received {^settled, ^ref, _measurements, _page}
+  end
+
+  defp run_ended(topic),
+    do: %Phoenix.Socket.Broadcast{topic: topic, event: "updated", payload: %{}}
+
+  test "every page keeps its reads apart: it follows through Live, or reads through Refresh" do
+    assert Live.Refresh.every() >= 1_000
+
+    for file <- Path.wildcard(@lib <> "/mishka_automation_web/**/*.ex"),
+        Path.basename(file) != "live.ex",
+        code = File.read!(file),
+        code =~ "|> LivePage.follow(" do
+      assert code =~ "alias MishkaAutomationWeb.Live.Refresh",
+             "#{Path.relative_to(file, @lib)} follows with the core's LivePage.follow/3"
     end
   end
 

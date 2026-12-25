@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       |> assign(:only, nil)
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.cards/1)
+      |> MishkaAutomationWeb.Live.follow(&Topics.cards/1)
       |> MishkaAutomationWeb.Live.newer([@table])
 
     {:ok, new_socket}

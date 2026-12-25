@@ -9,7 +9,7 @@ defmodule MishkaRunner.PushTest do
   import MishkaRunner.Test.Repository
 
   alias MishkaRunner.{Envelope, Git, Loop, Pairing, Session}
-  alias MishkaRunner.Push.Places
+  alias MishkaRunner.Push.{Places, Work}
   alias MishkaRunner.Test.StandInSite
 
   @moduletag :tmp_dir
@@ -17,6 +17,7 @@ defmodule MishkaRunner.PushTest do
 
   @shop "https://code.test/acme/shop"
   @branch "auto/12-a1b2c3"
+  @fixture Path.expand("../../../test/fixtures/coding/push.json", __DIR__)
 
   setup :repository
 
@@ -37,7 +38,8 @@ defmodule MishkaRunner.PushTest do
 
     opts = [home: home, pairing: site.pairing, http: StandInSite.http(site), grace: 1]
     start_supervised!(%{id: :runner, start: {Loop, :start, [opts]}, type: :supervisor})
-    assert_receive {"poll", _first, _conn}
+    # The site hears where it may push to.
+    assert_receive {"poll", %{"pushes" => ["https://code.test/acme/other", @shop]}, _conn}
     %{site: site, home: home, patch: patch, tree: tree}
   end
 
@@ -149,6 +151,12 @@ defmodule MishkaRunner.PushTest do
 
     read = fn branch -> order(context, branch: branch).work.body |> Envelope.read() |> elem(0) end
     assert read.("auto/341-feed/two") == :ok
+
+    # The work the site's own tests signed.
+    signed = @fixture |> File.read!() |> JSON.decode!()
+
+    assert {:ok, %Work{round: 2, branch: "auto/341-feed-3f9a1c"}} =
+             Envelope.read(signed["body"])
 
     for wrong <- ["main", "auto/", "auto/../main", "auto/a b", "auto/-x", "auto/x\n", "x/auto/y"],
         do: assert(read.(wrong) == :error, wrong)

@@ -134,6 +134,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Topics, Workflow}
   alias MishkaAutomation.Resources.Changes.SaveDraft
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Helpers
@@ -165,6 +166,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
           new_opened =
             opened
             |> Map.put(:chips, Live.chips(workflow, actor))
+            |> Map.put(:zone, RunList.zone(workflow.site_id))
             |> put_in([:meta, :may_save_template?], may_save_template?)
             |> put_in(
               [:meta, :may_lower?],
