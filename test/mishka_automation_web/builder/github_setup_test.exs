@@ -141,16 +141,19 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
       assert [shop] = listed(view)
       assert shop =~ "octo-org/shop"
       ask(view, "relation_select", %{"id" => "octo-org/shop", "label" => "octo-org/shop"})
-      type!(view, %{"checks" => ["test"]})
+      type!(view, %{"checks" => ["test"], "from" => "main"})
 
       assert %{"connection" => "Code", "repository" => "octo-org/shop", "checks" => ["test"]} =
-               settings(workflow)
+               kept = settings(workflow)
+
+      assert kept["from"] == "main"
 
       # Without a connection it works on no code.
       type!(view, %{"connection" => ""})
       refute has_element?(view, @picker)
+      refute view |> render() |> unmarked() =~ "Starts from the branch"
       assert %{"checks" => []} = left = settings(workflow)
-      refute left["repository"]
+      refute left["repository"] || left["from"]
     end
   end
 

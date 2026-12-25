@@ -257,6 +257,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
         field :from, :text do
           readonly &AskSetup.looking?/1
+          visible &SessionSetup.code?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Starts from the branch") end
@@ -433,11 +434,12 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
         do: SetupForm.put(step_id, key, kept)
   end
 
-  # The repository and its checks are asked for only with a connection, so they leave with it.
+  # The repository, its branch and its checks are asked for only with a connection, so they leave with it.
   defp placed(%{"connection" => none} = values) when none in [nil, ""],
     do:
       Map.merge(values, %{
         "repository" => nil,
+        "from" => nil,
         "checks" => [],
         "js_folder" => nil,
         "js_most_kb" => nil
