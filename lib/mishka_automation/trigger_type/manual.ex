@@ -16,6 +16,9 @@ defmodule MishkaAutomation.TriggerType.Manual do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def asked_by, do: "button, start, run now, manual, test"
+
+  @impl true
   def gives,
     do: [
       %{

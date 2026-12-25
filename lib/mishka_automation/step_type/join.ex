@@ -22,6 +22,10 @@ defmodule MishkaAutomation.StepType.Join do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Join.Settings
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "merge, collect, wait for all, bring together"
+
   defmodule Settings do
     @moduledoc """
     A join's rules, written by \`MishkaAutomation.Workflow.Draft.compile/1\` from its group's

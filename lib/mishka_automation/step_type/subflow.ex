@@ -75,6 +75,10 @@ defmodule MishkaAutomation.StepType.Subflow do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.StepType.Helpers
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "subworkflow, child workflow, call a workflow, reuse"
+
   @too_deep [:mishka_cms, :automation_subflow, :too_deep]
 
   defmodule Settings do

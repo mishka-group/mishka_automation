@@ -16,6 +16,9 @@
 - What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
   master started the run: every 15 minutes the service is asked as the run's own person.
 - An example made of a run is without the names of every person of the run, a master's too.
+- The builder's Library knows steps and triggers by their other names: "http", "webhook" or "api" for "Call a web
+  address", "loop" for "For each", "if" for "Choose a path", "cron" for a schedule. A plugin's step or trigger adds
+  its own (`asked_by/0`).
 - A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with
   it where its step has failures of its own: an agent that is refused, late or stopped at its cap takes the one
   path. A path for one of them alone still goes first. Paths drawn before keep what they say.

@@ -94,6 +94,10 @@ defmodule MishkaAutomation.StepType.Http do
   alias MishkaAutomation.StepType.{Helpers, Net}
   alias MishkaAutomation.Tools.Handed
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "HTTP, API, REST, web service, webhook, URL, fetch, download, curl, GET, POST"
+
   defmodule Settings do
     @moduledoc """
     The settings of an HTTP step.

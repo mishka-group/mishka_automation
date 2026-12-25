@@ -35,6 +35,10 @@ defmodule MishkaAutomation.AI.StepType.Generate do
 
   alias MishkaAutomation.AI.{Call, Prompt, Step}
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "LLM, GPT, Claude, prompt, write, summarize, translate, rewrite, chat"
+
   defmodule Settings do
     @moduledoc """
     What a Generate step asks (`MishkaAutomation.AI.StepType.CallFields`): its job or

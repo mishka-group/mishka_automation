@@ -307,8 +307,9 @@ defmodule MishkaAutomation.StepType do
     callback :asked_by, [], String.t(),
       optional: true,
       doc: """
-      English words people ask for this step by that its label and summary do not say, for an agent's
-      search (`workflows.step_types`): "tell me, let me know" for a notification.
+      English words people ask for this step by that its label and summary do not say, for the
+      builder's Library and an agent's search (`workflows.step_types`): "tell me, let me know" for a
+      notification.
       """
 
     callback :lists, [settings :: struct()], %{String.t() => [String.t()]},

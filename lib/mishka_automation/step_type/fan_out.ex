@@ -22,6 +22,10 @@ defmodule MishkaAutomation.StepType.FanOut do
     repeat: :harmless,
     outcomes: ["ok"]
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "parallel, split, side by side, same time"
+
   @impl Jido.Action
   def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}
 end

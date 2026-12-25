@@ -81,8 +81,9 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   @doc """
   The Steps tab: one entry per step type offered, each `%{type, label, icon, section,
-  section_label, tile, ink, line}`, where `section` is the family's key. The builder's palette
-  (`MishkaCmsCore.Builder.Kind`, `palette`) calls it with the editor's ctx.
+  section_label, tile, ink, line, words}`, where `section` is the family's key and `words` are the
+  other names people know it by (`MishkaAutomation.Plugins.asked_by/1`), which the search reads. The
+  builder's palette (`MishkaCmsCore.Builder.Kind`, `palette`) calls it with the editor's ctx.
   """
   @spec steps(map()) :: [map()]
   def steps(ctx) do
@@ -92,7 +93,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
       ctx
       |> site()
       |> StepType.usable()
-      |> Enum.map(& &1.info())
+      |> Enum.map(&Map.put(&1.info(), :words, Plugins.asked_by(&1)))
       |> Enum.reject(&StepFamily.made?/1)
       |> Enum.group_by(&StepFamily.claim(&1, families))
 
@@ -229,7 +230,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
       label: info.label,
       icon: icon(info.key),
       svg: Icons.path(icon(info.key)),
-      line: hinted(info.summary, by_hand_note(info.key))
+      line: hinted(info.summary, by_hand_note(info.key)),
+      words: info.words
     }
   end
 
