@@ -35,7 +35,7 @@ After [the runner](2026-12-23-coding-runner.md), [the checks](2026-12-24-coding-
   when the code host only did not answer at that moment: "Run it again" starts it on the same branch.
 - The page's card shows the six tools of the design; `tasks.release` is named in the drawer of `tasks.claim`.
 - The step has no "at most dollars": an agent a person starts reports no cost.
-- A run another workflow started is as its parent was: from outside, its task waits for a strict box.
+- A run another workflow started is as its parent was: from outside, its task waits for a strict sandbox.
 - A machine with no owner is the site's, so its work counts for no person.
 - An AI step's second ask is a second task, with the reason in its text.
 - The answer's fields have no list of plain texts as a kind (`FRICTION.md`); an own agent's Extract has it, since

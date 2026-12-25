@@ -308,12 +308,12 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           readonly &AskSetup.looking?/1
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Any machine may have a stranger's words") end
+            label fn -> dgettext("mishka_gervaz", "Any machine may take it") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Off, a run started from outside, such as by a web address or a form, waits for a machine with a strict sandbox."
+                "Off, work that somebody outside the site started, such as by a web address or a form, waits for a machine with a strict sandbox."
               )
             end
           end
