@@ -169,7 +169,7 @@ defmodule MishkaAutomation.Builder.AnswerFix do
   end
 
   @doc "The fix the answer `message` of the assistant is asked for, or nil for any other answer."
-  @spec of(AssistantMessage.t() | nil) :: about() | nil
+  @spec of(%{optional(atom()) => term()} | nil) :: about() | nil
   def of(%{about: %{"fixes" => run_id, "step" => step} = about})
       when is_binary(run_id) and is_binary(step),
       do: about
