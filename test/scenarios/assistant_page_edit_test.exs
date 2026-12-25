@@ -75,6 +75,21 @@ defmodule MishkaAutomation.Scenarios.AssistantPageEditTest do
     {node.id, words.id}
   end
 
+  defp children(token, id), do: token |> now() |> Map.fetch!(:tree) |> Tree.children(id)
+
+  # What the answer of the last call said of the places, as the model reads it.
+  defp placed(%{body: body}) do
+    results =
+      for %{"content" => [_ | _] = content} <- body["messages"],
+          %{"type" => "tool_result", "content" => told} <- content,
+          do: told
+
+    results |> List.last() |> told() |> JSON.decode!() |> Map.fetch!("placed")
+  end
+
+  defp told([%{"text" => text} | _more]), do: text
+  defp told(text), do: text
+
   defp write(id, text), do: %{"kind" => "set_text", "node_id" => id, "text" => text}
 
   defp now(token) do
@@ -158,6 +173,51 @@ defmodule MishkaAutomation.Scenarios.AssistantPageEditTest do
 
     assert unmarked(added) ==
              ~s(Changed the words "…may like it." to "…may like it. We answer in a day.".)
+  end
+
+  test "the model is told where a new and a moved element stand, and the person reads the same",
+       ctx do
+    %{page: page} = ctx
+    document = AssistantPage.open_page!(page, ctx.editor)
+    {root, _words} = document.token |> now() |> element("div")
+    {link, _words} = document.token |> now() |> element("a")
+    line = %{"kind" => "insert", "parent_id" => root, "template" => "<p>Free delivery</p>"}
+
+    applies(ctx, page, "A line", [Map.put(line, "index", 1)])
+
+    applies(ctx, page, "The link first", [
+      %{"kind" => "move", "node_id" => link, "parent_id" => root, "index" => 0}
+    ])
+
+    says(ctx, "The line is in.")
+    answer = answered(document, "Add a line under the heading.", ctx.editor)
+
+    # Beside what it stands now, by the page's own tree.
+    order =
+      for %{kind: :tag, tag: tag} = node <- children(document.token, root), do: {tag, node.id}
+
+    assert [{"a", ^link} | _rest] = order
+
+    _asked = AI.assert_asked(ctx.stand_in)
+    [placed] = ctx.stand_in |> AI.assert_asked() |> placed()
+    assert placed["element"] == ~s(the paragraph "Free delivery")
+    assert placed["in"] =~ "the section"
+
+    # The builder of the day decides what 1 counts, so either neighbour is right when it is told.
+    assert {placed["after"], placed["before"]} in [
+             {nil, ~s(the heading "Contact Us")},
+             {~s(the heading "Contact Us"), ~s(the paragraph "Say hello")}
+           ]
+
+    [moved] = ctx.stand_in |> AI.assert_asked() |> placed()
+    assert %{"node_id" => ^link, "after" => nil, "before" => "" <> _first} = moved
+
+    assert [added, moved] = Enum.map(answer.changed, &unmarked/1)
+
+    assert added =~
+             ~r/^Added the paragraph "Free delivery" (after|before) the heading "Contact Us"\.$/
+
+    assert moved =~ ~s(Moved the link "Shop": it is before )
   end
 
   test "what others change in the meantime stays", ctx do
