@@ -10,6 +10,10 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
   the person and their permissions, only when another person is named; the same read tells
   whether that person may hold a key that changes things
   (`MishkaAutomation.Resources.Validations.HubWrites.acting_person/3`).
+
+  A new key of a client (`MishkaAutomation.HubClient :rotate`) comes back in clear to whoever asks
+  for it, so the same holds for them: their own client's, one they could have made for that person,
+  or any for a master.
   """
 
   use Ash.Resource.Validation
@@ -20,6 +24,8 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
   alias MishkaCmsCore.Accounts.User
 
   @impl true
+  def validate(%{action_type: :update}, _opts, %{actor: %{site_id: nil}}), do: :ok
+
   def validate(changeset, _opts, %{actor: %{id: actor_id} = actor}) do
     case Ash.Changeset.get_attribute(changeset, :user_id) do
       ^actor_id ->
@@ -43,11 +49,16 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
          {:ok, %{site_id: ^site_id} = person} when is_binary(site_id) <-
            Ash.get(User, user_id, load: [permissions: [:name]], authorize?: false),
          [] <- AccessPermissions.beyond(actor, Enum.map(person.permissions, & &1.name)) do
-      HubWrites.acting_person(changeset, person, site_id)
+      may_hold(changeset, person, site_id)
     else
       _refused -> refused()
     end
   end
+
+  defp may_hold(%{action_type: :update}, _person, _site_id), do: :ok
+
+  defp may_hold(changeset, person, site_id),
+    do: HubWrites.acting_person(changeset, person, site_id)
 
   defp refused,
     do:
