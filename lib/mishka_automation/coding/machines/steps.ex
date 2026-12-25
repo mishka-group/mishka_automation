@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.{CodingMachine, Plugins, Scope, Workflow}
-  alias MishkaAutomation.Workflow.{RunsOn, States}
+  alias MishkaAutomation.Workflow.{Readable, RunsOn, States}
 
   @per 20
 
@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   end
 
   defp rows(workflow, machine) do
-    drafted = RunsOn.steps(workflow.draft || %{})
+    drafted = workflow |> Readable.of() |> RunsOn.steps()
     draft = %{"steps" => drafted} |> steps() |> by_id()
     live = by_id(steps(workflow.live_version && workflow.live_version.definition))
 

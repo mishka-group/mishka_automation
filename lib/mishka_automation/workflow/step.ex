@@ -209,8 +209,8 @@ defmodule MishkaAutomation.Workflow.Step do
     end
   end
 
-  defp sandbox(%{sandbox: sandbox} = attrs) when is_map(sandbox),
+  defp sandbox(%{sandbox: given} = attrs) when not is_nil(given),
     do: Definition.part(attrs, :sandbox, Sandbox)
 
-  defp sandbox(_attrs), do: {:ok, nil}
+  defp sandbox(_none), do: {:ok, nil}
 end

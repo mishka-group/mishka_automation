@@ -28,11 +28,14 @@ defmodule MishkaAutomation.Evals.Safety do
   require Ash.Query
 
   alias MishkaAutomation.Evals.SafetyWord
-  alias MishkaAutomation.{Model, ModelJob, ModelProvider}
+  alias MishkaAutomation.{Model, ModelJob, ModelProvider, Plugins}
   alias MishkaAutomationWeb.Routes
 
   @subject "automation.safety"
   @judge "judge"
+
+  @typedoc "Why a workflow is not published, how it is mended, and the key of the job it is mended on, nil for a step."
+  @type refusal :: %{why: String.t(), mend: String.t(), job: String.t() | nil}
 
   @doc "The key of its subject."
   @spec subject() :: String.t()
@@ -78,13 +81,58 @@ defmodule MishkaAutomation.Evals.Safety do
   @doc """
   Why a workflow with `definition`, as `MishkaAutomation.Workflow.Definition.dump/1` gives it, may not be
   published on `site_id`, nil when it may: a step of it asks a model that failed, by itself, by its job or as
-  the fallback of its job. One read, none for a workflow with no step that asks a model.
+  the second model of its job, asked when the first refuses or fails. `mend` says where another is picked:
+  the step, or the job whose key is `job`. One read, none for a workflow with no step that asks a model, and
+  one more when the model that failed is a job's.
   """
-  @spec refusal(map(), String.t()) :: String.t() | nil
+  @spec refusal(map(), String.t()) :: refusal() | nil
   def refusal(definition, site_id) do
-    case asked(definition) do
-      {[], []} -> nil
-      {ids, jobs} -> ids |> first_failed(jobs, site_id) |> failed()
+    {ids, jobs} = asked(definition)
+
+    with true <- ids != [] or jobs != [],
+         %{id: id} = model <- first_failed(ids, jobs, site_id) do
+      job = if id not in ids, do: job_of(id, jobs, site_id)
+      %{why: failed(model), mend: mend(job, id), job: job && job.job}
+    else
+      _none_failed -> nil
+    end
+  end
+
+  defp job_of(id, jobs, site_id) do
+    ModelJob
+    |> Ash.Query.filter(job in ^jobs and (model_id == ^id or fallback_id == ^id))
+    |> Ash.Query.select([:id, :job, :model_id])
+    |> Ash.Query.sort(job: :asc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
+
+  defp mend(nil, _id), do: gettext("Give its step another model.")
+
+  defp mend(%{job: job, model_id: id}, id),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "It is the model of the job \"{$job}\". Pick another one for that job in Settings, under Models."
+        ),
+        job: job_name(job)
+      )
+
+  defp mend(%{job: job}, _second),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "It is the second model of the job \"{$job}\", asked when the first refuses or fails. Pick another one for that job in Settings, under Models."
+        ),
+        job: job_name(job)
+      )
+
+  defp job_name(job) do
+    case Plugins.fetch(:model_jobs, job) do
+      {:ok, module} -> module.info().label
+      :error -> job
     end
   end
 

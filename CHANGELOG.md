@@ -3,6 +3,14 @@
 ## 0.0.1
 
 - Initial version
+- A value of the wrong kind in a workflow (`"sandbox": "run"`), or one that is not allowed (`"max_cost": -1`), is
+  refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
+  template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,
+  the check says what to mend, and it is never published.
+- A tool call an agent's step refuses, as a sandbox try does where nobody is asked, has its line in the log, the trace
+  and the run's page. The exported log names the model, tool and server of a line, its tokens and cost, with the
+  prompt text left out too. The publish window says which job a model that failed Safety is picked for, and links to
+  the jobs.
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.

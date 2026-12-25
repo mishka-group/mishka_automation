@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Trust.Budgets.{Cells, Form}
   alias MishkaAutomationWeb.Trust.{History, Parts, Rules}
@@ -464,11 +465,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   the workflow's when that is lower now. Read from the draft the page holds, with no query.
   """
   @spec group_levels(map()) :: [{String.t(), pos_integer()}]
-  def group_levels(%{draft: %{} = draft, level: level}) do
-    draft = MishkaAutomation.Helpers.Value.string_keys(draft)
-
-    for group <- draft["groups"] || [],
-        group = MishkaAutomation.Helpers.Value.string_keys(group),
+  def group_levels(%{draft: %{}, level: level} = workflow) do
+    for group <- Readable.of(workflow)["groups"] || [],
         own = group["level"],
         is_integer(own),
         do: {group["name"] || group["key"], min(own, level || own)}

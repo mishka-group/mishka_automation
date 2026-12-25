@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
 
   alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Workflow}
   alias MishkaAutomation.Evals.Provide
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Routes
 
@@ -52,9 +53,9 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
 
   @doc "Whether a step of its draft gives a workflow a suite: one with a model, for the core's subject."
   @spec asks_model?(Workflow.t()) :: boolean()
-  def asks_model?(%{draft: draft}) do
+  def asks_model?(workflow) do
     types = Provide.step_types()
-    Enum.any?((draft || %{})["steps"] || [], &(&1["type"] in types))
+    Enum.any?(Readable.of(workflow)["steps"] || [], &(&1["type"] in types))
   end
 
   @doc "The first #{@shown} examples of `suite`, each with its newest result, the oldest first."
