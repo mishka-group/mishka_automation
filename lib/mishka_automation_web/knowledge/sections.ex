@@ -266,7 +266,8 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         class="mt-3 flex flex-wrap items-center gap-2 max-[640px]:items-start"
         data-testid="knowledge-systems"
       >
-        <span class={lbl()}>{gettext("Memory systems on this site")}</span>
+        <span class={lbl()}>{(@context.site_id && gettext("Memory systems on this site")) ||
+          gettext("Memory systems on every site")}</span>
         <button
           :for={system <- @systems}
           type="button"

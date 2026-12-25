@@ -277,7 +277,9 @@ defmodule MishkaAutomation.Tools.Use do
     do: {:ms, Ash.Query.filter(HubCall, inserted_at >= ^week and outcome == :ok)}
 
   defp asked(%{resource: StepRun} = query), do: Ash.Query.filter(query, asked?)
-  defp asked(query), do: Ash.Query.filter(query, not is_nil(card_id) or asked_first)
+
+  defp asked(query),
+    do: Ash.Query.filter(query, not is_nil(card_id) or asked_first or outcome == :asked)
 
   defp refused(%{resource: StepRun} = query),
     do: Ash.Query.filter(query, state in [:failed, :cancelled])
@@ -586,7 +588,7 @@ defmodule MishkaAutomation.Tools.Use do
       run_number: hub_call.run_number,
       acts_as: (hub_call.user && hub_call.user.email) || unread(hub_call.user_id),
       result: hub_result(hub_call.outcome),
-      asked?: hub_call.asked_first or not is_nil(hub_call.card_id),
+      asked?: hub_call.asked_first or hub_call.outcome == :asked or not is_nil(hub_call.card_id),
       ms: hub_call.ms,
       sent: pretty(hub_call.args),
       back: pretty(hub_call.answer)

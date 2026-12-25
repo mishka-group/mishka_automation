@@ -64,6 +64,7 @@ defmodule MishkaAutomation.Tools do
   alias Ash.Resource.Info
   alias MishkaAutomation.{Events, RiskClass, Triggers}
   alias MishkaAutomation.Hub.{Catalog, Servers}
+  alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaCmsCore.Agent.Operation
 
@@ -174,6 +175,21 @@ defmodule MishkaAutomation.Tools do
     case name |> hub_tools(site_id) |> Enum.find(&(&1.name == name)) do
       nil -> []
       tool -> HubTool.needed(tool)
+    end
+  end
+
+  @doc """
+  What a call of `tool` takes, as its Try it asks for it (`MishkaAutomation.Hub.Page.ToolInputs.of/1`): the
+  record's `id` with the rest, the needed ones first. A tool the hub does not offer says what its action
+  declares (`takes`). A tool of an outside server has read it already.
+  """
+  @spec inputs(t()) :: [%{name: String.t(), needed?: boolean()}]
+  def inputs(%__MODULE__{name: "outside:" <> _rest, takes: takes}), do: takes
+
+  def inputs(%__MODULE__{name: name, takes: takes}) do
+    case Enum.find(Catalog.tools(), &(&1.name == name)) do
+      nil -> takes
+      tool -> for input <- ToolInputs.of(tool), do: Map.take(input, [:name, :needed?])
     end
   end
 

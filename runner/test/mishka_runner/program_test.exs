@@ -33,12 +33,15 @@ defmodule MishkaRunner.ProgramTest do
   end
 
   test "of its complaints the end is kept, and nothing is left open", %{tmp_dir: folder} do
-    line =
+    # Small pieces and then large ones: a tail that drops one for each it reads keeps far too much of them.
+    small =
       "i=0; while [ $i -lt 4000 ]; do echo #{String.duplicate("x", 99)} >&2; i=$((i+1)); done"
 
-    assert {3, []} = run(line <> "; echo the end >&2; exit 3", folder)
-    # Not every tail counts to the byte.
-    assert File.stat!(Path.join(folder, "errors")).size in 100_000..200_000
+    large = "head -c 3000000 /dev/zero | tr '\\0' x >&2"
+
+    assert {3, []} = run("#{small}; #{large}; echo >&2; echo the end >&2; exit 3", folder)
+    # Not every tail counts to the byte: 25 pieces of 8,192 bytes are the most.
+    assert File.stat!(Path.join(folder, "errors")).size in 100_000..204_800
     assert Program.last_error(folder) == "the end"
     refute Program.full?(folder)
     assert folder |> File.ls!() |> Enum.sort() == ["errors", "input"]

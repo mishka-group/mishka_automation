@@ -1345,6 +1345,13 @@ sentence an answer ends with, so nothing else asks which editor it is.
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `builder/assistant_page_tab_test.exs`.
 
+### A fix of a changed answer (#358)
+
+On the card of a changed answer (`rule.answer_shape`, ADR 0070) a person may press "Ask the assistant to fix
+it". `Builder.AnswerFix.ask/2` keeps the message, the builder's Assistant tab sends it, and its answer may only
+change how that answer is read (ADR 0079). What it may not do is listed apart with a press of its own, and its
+try replays the run that asked.
+
 ## The summary and tags of a captured note (#312)
 
 `AI.Enricher.CapturedNote` is the first caller of `ask/1` in Automation itself: one private

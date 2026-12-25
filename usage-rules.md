@@ -20,6 +20,12 @@ lists. With no Automation on the site nobody calls the event, so it needs no gua
   `MishkaInstaller.Event.Hook.call/3` with a literal name, and on every
   `<app>:<resource>:after_<action>` of an Ash resource with the core's notifier. Describe one on
   `"automation:trigger_events"` when you want a label and a field list for it.
+- To let a site's workflow answer an event of yours, read what `Hook.call/3` gives back and say how the
+  answer goes into it with `answer:` on `"automation:trigger_events"`: `:changeset` for an
+  `Ash.Changeset` (a no is an error on it), `{:key, :price}` for a value of your map, or
+  `{Module, :function}`. The workflow runs in memory beside your process, which waits at most the time
+  its trigger says (800 ms) and never dies of it. Fire it with your changeset or your map as it is, and
+  put `site_id` in the map or in `meta`.
 - A step type is one module: `use MishkaAutomation.StepType` with `label/0`, `summary/0` and `run/2`,
   its settings a guarded_struct. Say its `effect` and `risk_class` truthfully; the engine holds it by
   them.
