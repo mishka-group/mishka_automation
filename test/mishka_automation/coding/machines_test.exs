@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Coding.MachinesTest do
   alias MishkaAutomation.Hub.{Catalog, Tool}
   alias MishkaAutomation.Settings.Installed
 
-  @hello %{"version" => "0.1.0", "agents" => ["claude_code"], "boxes" => ["container"]}
+  @hello %{"version" => "0.3.0", "agents" => ["claude_code"], "boxes" => ["container"]}
 
   setup do
     people = people!(["admin:dashboard:automation:*"])

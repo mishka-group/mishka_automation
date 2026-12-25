@@ -44,6 +44,15 @@ defmodule MishkaAutomation.Coding.Dispatch do
   @minutes 120
   @working [:claimed, :planning, :writing]
 
+  @submits "http://127.0.0.1:41414/submits/"
+
+  @doc """
+  Where the agent of a runner sends its commits, before the token of the hand-in: the door of its box, which
+  hands them on to this site and lets it reach nothing else here. `runner/` has the same address.
+  """
+  @spec submits() :: String.t()
+  def submits, do: @submits
+
   @doc "The minutes one attempt has."
   @spec minutes() :: pos_integer()
   def minutes, do: @minutes
@@ -287,7 +296,7 @@ defmodule MishkaAutomation.Coding.Dispatch do
       prompt: Prompt.text(task),
       minutes: @minutes,
       dollars: given.dollars,
-      hosts: hosts(task),
+      hosts: Workspace.hosts(task.site_id),
       hub: ready.hub,
       number: 16 |> :crypto.strong_rand_bytes() |> Base.encode16(case: :lower),
       ends: System.os_time(:second) + @start_seconds
@@ -296,16 +305,6 @@ defmodule MishkaAutomation.Coding.Dispatch do
     |> case do
       {:ok, envelope} -> {:ok, envelope}
       {:error, _shape} -> {:error, gettext("The site could not write down this work.")}
-    end
-  end
-
-  # Its commits go to an address of the site itself.
-  defp hosts(%{repository: nil, site_id: site_id}), do: Workspace.hosts(site_id)
-
-  defp hosts(%{site_id: site_id}) do
-    case URI.parse(Ready.origin(site_id)) do
-      %{scheme: "https", host: host} -> Enum.uniq([host | Workspace.hosts(site_id)])
-      _this_computer -> Workspace.hosts(site_id)
     end
   end
 end

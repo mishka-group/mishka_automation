@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Test.StandInRunner do
       key_hash: Machines.Code.key_hash(Machines.Code.key()),
       paired_at: DateTime.utc_now(),
       last_seen_at: DateTime.utc_now(),
-      version: "0.1.0",
+      version: "0.3.0",
       agents: ["claude_code"],
       boxes: ["container"],
       reach: [%{"box" => "container", "to" => "listed"}],
@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Test.StandInRunner do
     do: %{"key" => key, "at" => at, "state" => state, "lines" => ["#{key}: #{state}"]}
 
   defp hello(boxes) do
-    {:ok, hello} = Hello.builder(%{"version" => "0.1.0", "boxes" => boxes})
+    {:ok, hello} = Hello.builder(%{"version" => "0.3.0", "boxes" => boxes})
     hello
   end
 end

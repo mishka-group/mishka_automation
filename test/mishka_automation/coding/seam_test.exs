@@ -32,7 +32,7 @@ defmodule MishkaAutomation.CodingSeamTest do
 
   alias MishkaAutomation.{Coding, Plugins}
   alias MishkaAutomation.Coding.Checks.{Told, Work}
-  alias MishkaAutomation.Coding.{Envelope, Order, Push, Report}
+  alias MishkaAutomation.Coding.{Dispatch, Envelope, Order, Push, Report}
   alias MishkaAutomation.Coding.Machines.Hello
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Test.Hooks.{CodeShelf, JailBox, LintCheck, ScriptAgent}
@@ -256,6 +256,11 @@ defmodule MishkaAutomation.CodingSeamTest do
 
       assert {:error, _unknown} = given |> Map.put("force", true) |> Push.builder()
     end
+  end
+
+  test "the commits of a runner's agent go to the door of its box, where the runner has it" do
+    assert %{"submits" => address} = fixture("door")
+    assert Dispatch.submits() == address
   end
 
   describe "the hello" do
