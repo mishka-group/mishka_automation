@@ -127,7 +127,8 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
             "Components, new: brand-bar",
             "Layouts, new: main",
             "Pages, new: home, home-fr",
-            "Code that will run in every visitor's browser: ticker"
+            "Code that will run in every visitor's browser: ticker",
+            "Never in a theme: the design settings"
           ],
           do: assert(body =~ line, "the card does not say #{line}:\n#{body}")
 
