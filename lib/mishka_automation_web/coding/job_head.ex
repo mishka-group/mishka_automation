@@ -144,6 +144,12 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   attr(:ask, :map, default: nil)
   attr(:lines, :list, required: true)
   attr(:round, :map, default: nil, doc: "the last round of its checks")
+
+  attr(:closed, :any,
+    default: nil,
+    doc: "`MishkaAutomation.Coding.Job`'s: when the first machine opens, and which"
+  )
+
   attr(:push, :any, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:may_write?, :boolean, required: true)
 
@@ -326,7 +332,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   end
 
   def banner(assigns) do
-    assigns = assign(assigns, :says, says(assigns.task))
+    assigns = assign(assigns, :says, assigns.task |> says() |> opens(assigns))
 
     ~H"""
     <section
@@ -404,6 +410,11 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       _nothing_to_show -> nil
     end
   end
+
+  defp opens(says, %{closed: {_at, _machine} = closed, task: %{site_id: site_id}}),
+    do: %{says | text: MachineWords.opens(closed, site_id) <> " " <> says.text}
+
+  defp opens(says, _open), do: says
 
   defp says(%{state: :ready} = task),
     do: %{

@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
   import MishkaAutomation.Test.CodeShelf, only: [connection!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+  import MishkaAutomation.Test.StandInAgent, only: [hour!: 2]
 
   alias MishkaAutomation.Coding.{Job, Machines, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
@@ -651,6 +652,24 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     other = MishkaCmsCore.Test.Factory.create_site!()
     stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
     assert {:error, _none} = CodingTask.of(task.id, stranger)
+  end
+
+  test "a ready task outside its machine's hours says when it works again, to a site admin and a master",
+       ctx do
+    ctx.desk
+    |> Ash.Changeset.for_update(:edit, %{hours: :day}, actor: ctx.admin, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    task = task!(ctx)
+    says = "the machine Desk works again"
+    master = log_in(build_conn_for_host(), create_user_with_permissions!(["*"]))
+
+    hour!(ctx, 22)
+    for conn <- [ctx.conn, master], do: assert(says?(open(conn, task), one("job-banner"), says))
+    assert says?(open(ctx.conn, task), one("job-banner"), "08:00")
+
+    hour!(ctx, 10)
+    refute says?(open(ctx.conn, task), one("job-banner"), says)
   end
 
   test "costs as many reads with a long log as with a short one", ctx do

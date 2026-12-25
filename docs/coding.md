@@ -239,6 +239,20 @@ answer, and wrong ones are counted (`Coding.Machines`).
 "New key" ends the old key at once and shows a new code. A machine whose code was never used goes after a day.
 A master changes any site's machine on that site; its owner may unpair it without the permission.
 
+### Its hours, and a step that waits for it
+
+`Coding.Machines.Open` reads what the machine's Settings tab says, on the clock of its site:
+
+| Setting | What it does |
+|---|---|
+| When it may work | outside these hours it is given no task, and no time a step waits is lost |
+| When it is off, a step waits | the hours a step waits for it, from when its task was ready, or from when the machine opens again. 0: none at all for a machine that is off |
+| Then | whether the site's model may do an AI step no machine took. A Coding agent step ends as `late` |
+
+The hours a step's author gave come first. A task any machine may take waits as long as the most patient one. A
+machine that is on and busy is waited for at least as long as the site says. A step looks again when its task is
+freed or given, and when a machine's limits or pause change.
+
 ### The runner's door
 
 `RunnerController` is all a runner may call, with a key that opens nothing else:
@@ -425,7 +439,8 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
 Generate, Extract, Classify and Answer from notes have "Who does the work" (`AI.OwnAgent`,
 `AI.StepType.OwnAgentFields`). With "My own agent" the step makes a task of what the model would have been
 sent, with the JSON schema of the answer in its input, and reads what the agent hands in as a model's answer.
-No machine took it within the hours: the model of its job answers, or the step stops, as its author chose. The
+No machine took it in time: the model of its job answers when the step's author and the machine it waited for
+both allow it, else the step stops. The
 site pays nothing for it, and a usage row counts it for the owner of the machine.
 
 ### Who answers `tasks.ask`

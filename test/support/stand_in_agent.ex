@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Test.StandInAgent do
     only: [assert_allowed: 1, assert_denied: 1, call_tool: 3]
 
   alias MishkaAutomation.Coding.Machines
+  alias MishkaAutomation.Triggers.Defaults
   alias MishkaCmsCore.Install.Extensions
 
   @doc "A machine of the test's `:site` and `:project`, paired by its `:admin`, and its `agent`. `opts` are the machine's."
@@ -38,6 +39,15 @@ defmodule MishkaAutomation.Test.StandInAgent do
 
     agent = caller(ctx.admin, ctx.site.id, client_id: key.id, group: "dev", read_only: false)
     %{machine: machine, agent: agent}
+  end
+
+  @doc "Moves the site's time zone so that its clock shows the hour `hour` now."
+  @spec hour!(map(), 0..23) :: :ok
+  def hour!(ctx, hour) do
+    # "Etc/GMT-3" is three hours ahead of UTC.
+    ahead = Integer.mod(hour - DateTime.utc_now().hour + 11, 24) - 11
+    zone = "Etc/GMT" <> if(ahead > 0, do: "-", else: "+") <> to_string(abs(ahead))
+    MishkaCmsCore.Settings.put(Defaults.key("timezone"), zone, site_id: ctx.site.id)
   end
 
   @doc "What `tool` answers the agent, its names as atoms."

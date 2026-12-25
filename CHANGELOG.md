@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- "When it is off, a step waits" and "Then" of a coding machine count: a step waits that long for it, from when the
+  machine opens again when it is outside its hours, and the site's model takes over only when the machine allows it.
+  The page of the run says when it works again.
 - A GitHub step whose site has a connection to GitHub of another kind names it in a line under its fields, with the
   kind it takes. The reason stood in the box and was cut off.
 - What a step made in more than one round, such as a coding task a person sent back, is one line under the run's

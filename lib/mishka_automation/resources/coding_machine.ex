@@ -53,7 +53,7 @@ defmodule MishkaAutomation.CodingMachine do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.{Client, Fits, PairAgent, PutCode, Release}
+  alias MishkaAutomation.Coding.Machines.{Client, Fits, LookAgain, PairAgent, PutCode, Release}
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaAutomation.Resources.Validations.SitePeople
@@ -211,6 +211,7 @@ defmodule MishkaAutomation.CodingMachine do
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
       validate {SitePeople, field: :owner_id, masters: :to_masters}, where: changing(:owner_id)
       validate Fits
+      change LookAgain
     end
 
     update :new_code do
@@ -235,6 +236,7 @@ defmodule MishkaAutomation.CodingMachine do
       validate {TenantContext, require_master: false}
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired."
       change set_attribute(:paused_at, &DateTime.utc_now/0)
+      change LookAgain
     end
 
     update :resume do
@@ -243,6 +245,7 @@ defmodule MishkaAutomation.CodingMachine do
       accept []
       validate {TenantContext, require_master: false}
       change set_attribute(:paused_at, nil)
+      change LookAgain
     end
 
     update :unpair do
@@ -266,6 +269,7 @@ defmodule MishkaAutomation.CodingMachine do
       change set_attribute(:key_kept, arg(:keep_key))
       change {Client, to: :hold}
       change Release
+      change LookAgain
     end
 
     update :undo_unpair do
