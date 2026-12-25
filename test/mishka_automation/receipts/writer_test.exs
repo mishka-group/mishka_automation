@@ -29,14 +29,10 @@ defmodule MishkaAutomation.Receipts.WriterTest do
     {name, pid}
   end
 
-  defp watch(events) do
-    :telemetry_test.attach_event_handlers(self(), events)
-  end
-
   defp saved(id), do: MishkaAutomation.get_receipt(id, authorize?: false)
 
   test "a full batch of rows is saved at once, with its stages, and read by its id", %{site: site} do
-    ref = watch([Writer.saved_event()])
+    ref = watch_telemetry([Writer.saved_event()])
     {name, _pid} = writer!(rows: 3, flush_ms: 60_000)
     receipts = for _ <- 1..3, do: Fixture.public(site.id)
 
@@ -60,7 +56,7 @@ defmodule MishkaAutomation.Receipts.WriterTest do
   end
 
   test "a batch that is not full is saved when its time is up", %{site: site} do
-    ref = watch([Writer.saved_event()])
+    ref = watch_telemetry([Writer.saved_event()])
     {name, _pid} = writer!(rows: 100, flush_ms: 1)
     public = Fixture.public(site.id)
 
@@ -164,7 +160,7 @@ defmodule MishkaAutomation.Receipts.WriterTest do
   end
 
   test "with the writer blocked, the extra receipts are dropped and counted", %{site: site} do
-    ref = watch([Writer.dropped_event()])
+    ref = watch_telemetry([Writer.dropped_event()])
     {name, pid} = writer!(rows: 100, flush_ms: 60_000, mailbox: 50)
     public = Fixture.public(site.id)
 
