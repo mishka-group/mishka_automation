@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
         hub: %{
           client_id: caller.client_id,
           client_name: caller.client_name,
+          coding_task: caller.coding_task,
           group: caller.group,
           read_only: caller.read_only
         }
@@ -63,10 +64,10 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
     |> AshAi.Mcp.Server.handle_post(conn.body_params, session,
       otp_app: :mishka_automation,
       actions: [{MishkaAutomation.HubDoor, :*}],
-      tools: tools(lua?),
+      tools: tools(caller, lua?),
       mcp_name: "Mishka #{group.label}",
       tool_argument_transformer: &DoorInput.arranged/3,
-      instructions: site_line(caller.site_id) <> instructions(group, lua?)
+      instructions: site_line(caller.site_id) <> instructions(caller, group, lua?)
     )
   end
 
@@ -110,6 +111,11 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
 
   defp structured(answer), do: answer
 
+  defp instructions(%{coding_task: id}, _group, _lua?) when is_binary(id),
+    do: "Call a tool by its name. They are for the one task you were started for: #{id}."
+
+  defp instructions(_caller, group, lua?), do: instructions(group, lua?)
+
   # Sent to the agent as it is: no page's isolate marks.
   defp instructions(group, true), do: instructions(group, false) <> " " <> @lua_hint
 
@@ -120,6 +126,10 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   defp instructions(_search, false),
     do:
       "Find a tool with find_tools, read its arguments with describe_tool, run it with call_tool. A tool that asks a person first answers asked; look again with decision_status."
+
+  # The agent of a runner calls the tools of its task by their names, which `Full` hands to `call_tool`.
+  defp tools(%{coding_task: id}, _lua?) when is_binary(id), do: [:call_tool]
+  defp tools(_caller, lua?), do: tools(lua?)
 
   defp tools(true), do: @tools ++ @code_mode
   defp tools(false), do: @tools

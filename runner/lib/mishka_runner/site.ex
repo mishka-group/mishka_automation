@@ -11,7 +11,7 @@ defmodule MishkaRunner.Site do
   |---|---|
   | `pair/3` | the machine and its key for a code that works once |
   | `poll/3` | work and orders; the call is also the heartbeat |
-  | `report/3` | orders, for the lines and the end of a task |
+  | `report/3` | orders, for the lines and the end of a task, or a push that failed |
   | `patch/4` | the bytes of what an agent handed in |
   | `checked/3` | orders, for the results of the checks |
 

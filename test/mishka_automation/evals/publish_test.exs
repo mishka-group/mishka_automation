@@ -129,6 +129,15 @@ defmodule MishkaAutomation.Evals.PublishTest do
       assert said(Gate.Checked, ran(%{}, %{left_out: 3})) == :not_checked
       assert {:not_checked, said} = Gate.Checked.decide(ran(%{"compared" => 5}))
       assert said =~ ~r/Only 5 .*6/
+
+      few = ran(%{"compared" => 2}, %{cases: 2, passing: 2})
+
+      assert {:not_checked, "All 2 of its examples pass, but it takes 6 " <> _rest} =
+               Gate.Checked.decide(few)
+
+      assert {:not_checked, "Its one example passes" <> _rest} =
+               Gate.Checked.decide(%{few | cases: 1, passing: 1})
+
       assert said(Gate.Checked, ran(%{"compared" => 6})) == :open
       assert said(Gate.Checked, ran(%{"compared" => 0}, %{against_id: nil})) == :open
     end

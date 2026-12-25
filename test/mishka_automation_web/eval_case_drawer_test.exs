@@ -11,13 +11,13 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
   alias MishkaAutomation.{EvalCase, EvalResult, EvalSuite}
   alias MishkaAutomationWeb.Evals.CaseDrawer
 
-  defp verdict(try, status, reason),
+  defp verdict(try, status, reason, must \\ true),
     do: %{
       "check" => "rule.holds",
       "check_version" => "1",
       "status" => status,
       "reason" => reason,
-      "must" => true,
+      "must" => must,
       "try" => try
     }
 
@@ -60,8 +60,11 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
     assert second =~ "Empty."
 
     assert [one, other] = texts(html, "eval-case-answered")
-    assert one =~ ~s("ordered_on": "2024-01-01")
-    assert other =~ ~s("ordered_on": "")
+    assert one =~ "2024-01-01"
+    assert other =~ "Nothing to read."
+
+    assert [_one, whole] = texts(html, "eval-case-got-whole")
+    assert whole =~ ~s("ordered_on": "")
 
     assert [whole] = texts(html, "eval-case-input-whole")
     assert whole =~ "The end."
@@ -78,7 +81,53 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
         ]
       )
 
-    assert [answered] = texts(html, "eval-case-answered")
-    assert answered =~ ~s("text": "Done.")
+    assert [got] = texts(html, "eval-case-got")
+    assert got =~ "changed: 1"
+    assert got =~ "text: Done."
+    assert [whole] = texts(html, "eval-case-got-whole")
+    assert whole =~ ~s("text": "Done.")
+  end
+
+  test "each step is read by its name and its fields, with the data of all of them folded" do
+    steps = %{
+      "a" => %{"name" => "Write", "output" => %{"text" => "Two mugs.\nBoth blue."}},
+      "b" => %{"name" => "Tag", "output" => %{"tags" => ["new", "blue"], "title" => "Mugs"}}
+    }
+
+    html =
+      drawer(
+        state: :pass,
+        verdicts: [verdict(1, "pass", "Two mugs.")],
+        tries: [%{"try" => 1, "status" => "pass", "outcome" => %{"steps" => steps}}]
+      )
+
+    assert [write, tag] = texts(html, "eval-case-got")
+    assert write =~ ~r/Write\s+Two mugs\.\nBoth blue\./
+    refute write =~ "text:"
+    assert tag =~ ~r/Tag\s+tags: new, blue\s*title: Mugs/
+    assert Enum.empty?(LazyHTML.query(html, "[data-testid=eval-case-got-whole][open]"))
+  end
+
+  test "a rule that may fail is told as optional, and one that decides is not" do
+    said = fn others, status ->
+      html =
+        drawer(
+          state: :pass,
+          verdicts: [verdict(1, "fail", "It has no emoji.", false) | others],
+          tries: [%{"try" => 1, "status" => status, "outcome" => nil}]
+        )
+
+      html |> texts("eval-case-said") |> hd()
+    end
+
+    other = verdict(1, "pass", "It holds a price.")
+
+    assert said.([other], "pass") =~
+             ~r/It has no emoji\.\s+This rule is optional, so it does not count\./
+
+    refute said.([%{other | "must" => false}], "fail") =~ "optional"
+
+    # A run kept from when it did count.
+    assert said.([other], "fail") =~ "This rule is optional now. When this ran, it still counted."
   end
 end

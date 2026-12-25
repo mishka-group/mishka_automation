@@ -72,20 +72,34 @@ defmodule MishkaAutomation.StepType.Output do
     end
   end
 
-  @doc """
-  Whether a step of the type with `settings` may hand on a value `name`: one of `entries/2`, or one
-  every step may (its `error`, the lines it `made`, what the sandbox writes). True when its values
-  cannot be told.
-  """
-  @spec gives?(module() | nil, struct() | map() | nil, String.t()) :: boolean()
-  def gives?(_step_type, _settings, name) when name in @every, do: true
+  # What holds nothing inside.
+  @plain ["text", "number", "true | false"]
 
-  def gives?(step_type, settings, name) do
+  @doc """
+  What of a path into the output, its names in `parts`, no step of the type with `settings` can hand
+  on, as a path: a first name that is none of `entries/2`, or a name inside a value that is a text, a
+  number or a yes or no. nil for a path it may hand on, for what every step may (its `error`, the
+  lines it `made`, what the sandbox writes) and when its values cannot be told.
+  """
+  @spec missing(module() | nil, struct() | map() | nil, [String.t()]) :: String.t() | nil
+  def missing(_step_type, _settings, [name | _inside]) when name in @every, do: nil
+
+  def missing(step_type, settings, [name | inside]) do
     case entries(step_type, settings) do
-      nil -> true
-      entries -> Enum.any?(entries, &(hd(String.split(&1.name, ".")) == name))
+      nil ->
+        nil
+
+      entries ->
+        entries |> Enum.filter(&(hd(String.split(&1.name, ".")) == name)) |> lacks(name, inside)
     end
   end
+
+  defp lacks([], name, _inside), do: name
+
+  defp lacks([%{name: name, kind: kind}], name, [field | _deeper]) when kind in @plain,
+    do: name <> "." <> field
+
+  defp lacks(_given_or_open, _name, _inside), do: nil
 
   @doc "The output as code, the way a later step sees it, or nil when the type does not say."
   @spec code(module() | nil) :: String.t() | nil

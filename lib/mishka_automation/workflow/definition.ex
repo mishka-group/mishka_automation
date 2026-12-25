@@ -1466,14 +1466,15 @@ defmodule MishkaAutomation.Workflow.Definition do
         id: step.id
       )
 
-  defp no_value(reader, path, %{type: type} = step, ["output", name | _parts]) do
+  defp no_value(reader, path, %{type: type} = step, ["output", _name | _parts] = at) do
     with {:ok, module} <- Plugins.fetch(:step_types, type),
-         false <- StepType.Output.gives?(module, step.settings, name) do
+         missing when is_binary(missing) <-
+           StepType.Output.missing(module, step.settings, tl(at)) do
       gettext("{$step} reads {$path}, but {$from} gives no {$name}: it reads nothing.",
         step: reader,
         path: path,
         from: named(step),
-        name: name
+        name: missing
       )
     else
       _given_or_unknown -> nil

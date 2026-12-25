@@ -58,8 +58,7 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
     for agent <- ~w(claude_code codex opencode),
         do: assert(has_element?(view, "[data-testid=coding-agent][data-agent=#{agent}]"))
 
-    for agent <- ~w(codex opencode),
-        do: assert(has_element?(view, "[data-agent=#{agent}] [data-testid=coding-agent-push]"))
+    refute has_element?(view, "[data-testid=coding-agent-push]"), "a runner starts each of them"
   end
 
   test "the factory templates open Templates, count their runs, and say why one is not here",

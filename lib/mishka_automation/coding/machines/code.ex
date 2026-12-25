@@ -62,6 +62,16 @@ defmodule MishkaAutomation.Coding.Machines.Code do
     :crypto.generate_key(:eddsa, :ed25519, seed)
   end
 
+  @doc "The signature of `named`, a task and its attempt, for the machine whose key has the hash `key_hash`."
+  @spec sign(String.t(), binary()) :: binary()
+  def sign(key_hash, named),
+    do: :crypto.mac(:hmac, :sha256, secret("coding task token", key_hash), named)
+
+  @doc "Whether `signed` is what `sign/2` makes of `named`."
+  @spec signed?(String.t(), binary(), binary()) :: boolean()
+  def signed?(key_hash, named, signed),
+    do: Plug.Crypto.secure_compare(sign(key_hash, named), signed)
+
   defp secret(purpose, scope) do
     endpoint = Application.get_env(:mishka_cms_core, :endpoint)
     :crypto.mac(:hmac, :sha256, endpoint.config(:secret_key_base), purpose <> ":" <> scope)

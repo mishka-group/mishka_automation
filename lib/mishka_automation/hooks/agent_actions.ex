@@ -152,8 +152,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * `:person`: the machines of the coding agents (`CodingMachine`): changing one, giving it work
       again and unpairing it say where an agent may work and with what.
     * `:person`: the coding tasks (`CodingTask`) and what is said to their agents
-      (`CodingMessage`): no agent makes work for an agent, frees itself from a stop or speaks as a
-      person.
+      (`CodingMessage`): no agent makes work for an agent, has a branch pushed, frees itself from
+      a stop or speaks as a person.
     * `:person`: people and trust. A person's roles and their removal from Automation
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
@@ -966,8 +966,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   @person [
     {HubClient, [:issue, :rotate, :revoke, :change_scope]},
-    {CodingMachine, [:edit, :resume, :unpair, :undo_unpair]},
-    {CodingTask, [:add, :give, :free, :stop, :take_over, :undo_stop, :again]},
+    {CodingMachine, [:edit, :resume, :restart, :unpair, :undo_unpair]},
+    {CodingTask,
+     [:add, :give, :free, :stop, :take_over, :undo_stop, :again, :check_again, :push_again]},
     {CodingMessage, [:say]},
     {HubMcp, [:add, :edit, :resume, :remove]},
     {HubMcpPerson, [:add, :remove]},
