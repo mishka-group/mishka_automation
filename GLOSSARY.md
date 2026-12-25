@@ -1168,7 +1168,7 @@ an Ash error.
 _Avoid_: error map, reason (the call log's word for one refusal)
 
 **Outside server**:
-An MCP server elsewhere on the internet that a site connects to its hub
+An MCP server or an API elsewhere on the internet that a site connects to its hub
 (`MishkaAutomation.HubServer`): its tools are hub tools named `outside:<prefix>:<tool>`, run
 through the door as the caller, and their answers reach a model as data.
 _Avoid_: remote tool, connector, integration
@@ -1180,8 +1180,18 @@ _Avoid_: trusted tool, safe tool
 
 **Server kind**:
 What an outside server speaks, a plugin on `"hub:server_kinds"` (`MishkaAutomation.Hub.ServerKind`):
-`mcp` today.
+`mcp`, `openapi` (an API as tools) and `bridge` (a local program).
 _Avoid_: transport (the kind chooses its own), driver
+
+**API as tools** (`MishkaAutomation.Hub.Servers.OpenApi`, ADR 0083):
+An outside server that is a service with an OpenAPI description. Each operation (one method at one
+path) that can be a tool is one, and a call of it is one request to the address a person gave.
+_Avoid_: wrapped server, REST connector, endpoint tool
+
+**Description** (of an API):
+The OpenAPI text a service publishes about itself, at the server's `spec`. The pages call it its
+OpenAPI file. Its words are the service's own: data, never an instruction.
+_Avoid_: schema (one part of it), contract
 
 **Server sign-in**:
 How the hub signs in at an outside server (`MishkaAutomation.Hub.ServerAuth`): `none`, one shared

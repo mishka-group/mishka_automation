@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Hooks.HubServerKinds do
   Automation's own kinds of outside server and ways to sign in there, on `"hub:server_kinds"` like
   any extension's (`MishkaAutomation.Hub.ServerKind`, `MishkaAutomation.Hub.ServerAuth`):
 
-    * the kinds `mcp`, an MCP server over Streamable HTTP (`MishkaAutomation.Hub.Servers.Mcp`), and
-      `bridge`, a local program that speaks MCP over its own input and output, reached the same way
+    * the kinds `mcp`, an MCP server over Streamable HTTP (`MishkaAutomation.Hub.Servers.Mcp`),
+      `openapi`, a service with an OpenAPI description, whose operations are tools
+      (`MishkaAutomation.Hub.Servers.OpenApi`), and `bridge`, a local program that speaks MCP over its own input and output, reached the same way
       through a bridge that gives it an https address (`docs/mcp-hub.md`, "A local program behind a
       bridge");
     * the sign-ins `oauth` (each person signs in with their own account,
@@ -22,7 +23,7 @@ defmodule MishkaAutomation.Hooks.HubServerKinds do
   use MishkaInstaller.Event.Hook, event: "hub:server_kinds", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.Servers.{KeySignIn, Mcp, OAuthSignIn}
+  alias MishkaAutomation.Hub.Servers.{KeySignIn, Mcp, OAuthSignIn, OpenApi}
 
   @impl true
   def call(%{kinds: kinds, auths: auths} = data) when is_list(kinds) and is_list(auths),
@@ -39,6 +40,12 @@ defmodule MishkaAutomation.Hooks.HubServerKinds do
         label: gettext_noop("An MCP server"),
         summary: gettext_noop("A server on the internet that speaks MCP."),
         module: Mcp
+      },
+      %{
+        key: "openapi",
+        label: gettext_noop("An API as tools"),
+        summary: gettext_noop("An OpenAPI file. Each operation you pick becomes a tool."),
+        module: OpenApi
       },
       %{
         key: "bridge",

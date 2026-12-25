@@ -1,0 +1,79 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Shop", "version": "1.4.0"},
+  "servers": [{"url": "https://api.shop.example/v2"}],
+  "security": [{"apiKey": []}],
+  "paths": {
+    "/orders": {
+      "get": {
+        "operationId": "listOrders",
+        "summary": "Lists orders",
+        "tags": ["Orders"],
+        "parameters": [
+          {"name": "status", "in": "query", "description": "Only these.", "schema": {"type": "string", "enum": ["open", "paid"]}},
+          {"$ref": "#/components/parameters/Page"}
+        ],
+        "responses": {"200": {"description": "The orders"}}
+      },
+      "post": {
+        "operationId": "createOrder",
+        "summary": "Creates an order",
+        "description": "Creates an order and holds its items.",
+        "tags": ["Orders"],
+        "requestBody": {"$ref": "#/components/requestBodies/NewOrder"},
+        "responses": {"201": {"description": "The order"}}
+      }
+    },
+    "/orders/{orderId}": {
+      "parameters": [
+        {"name": "orderId", "in": "path", "required": true, "schema": {"type": "integer"}},
+        {"name": "X-Trace", "in": "header", "description": "The path's own.", "schema": {"type": "string"}}
+      ],
+      "get": {
+        "summary": "Reads one order",
+        "tags": ["Orders"],
+        "parameters": [
+          {"name": "X-Trace", "in": "header", "description": "The operation's own.", "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "The order"}}
+      },
+      "delete": {
+        "operationId": "removeOrder",
+        "responses": {"204": {"description": "Gone"}}
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Page": {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1}}
+    },
+    "requestBodies": {
+      "NewOrder": {
+        "required": true,
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewOrder"}}}
+      }
+    },
+    "schemas": {
+      "NewOrder": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "id": {"type": "string", "readOnly": true},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}},
+          "note": {"type": "string", "nullable": true}
+        }
+      },
+      "Item": {
+        "type": "object",
+        "required": ["sku"],
+        "properties": {
+          "sku": {"type": "string", "description": "The stock number."},
+          "goes_with": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}
+        }
+      }
+    },
+    "securitySchemes": {
+      "apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}
+    }
+  }
+}
