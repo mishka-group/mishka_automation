@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Page.Fields
-  alias MishkaAutomation.Workflow.{Draft, Trigger}
+  alias MishkaAutomation.Workflow.{Draft, Readable, Trigger}
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   @doc "The draft of `document` as pretty JSON, keys in a fixed order."
   @spec code(map(), map()) :: String.t()
-  def code(document, _ctx), do: document |> Document.to_draft() |> json()
+  def code(document, _ctx), do: document |> Document.saved_draft() |> json()
 
   @doc """
   The document the Code view's `text` stands for, or every finding that stops it. `document` is
@@ -271,7 +271,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
     item = part_of(data, "steps", step, "id")
     id = item["id"] || to_string(step)
     name = item["name"] || id
-    message = gettext("Step \"{$name}\": {$message}", name: name, message: problem["message"])
+    message = DraftChange.said(problem["message"], "steps", Map.put(item, "name", name), step)
     finding(message, line_of(text, "id", id), {:node, id})
   end
 
@@ -282,18 +282,34 @@ defmodule MishkaAutomationWeb.Builder.Code do
     item = part_of(data, "groups", group, "key")
     key = item["key"] || to_string(group)
     name = item["name"] || key
-    message = gettext("Group \"{$name}\": {$message}", name: name, message: problem["message"])
+    message = DraftChange.said(problem["message"], "groups", Map.put(item, "name", name), group)
     finding(message, line_of(text, "key", key), {:container, key})
   end
 
   defp located(%{"pipe" => n} = problem, data, text) when is_integer(n) do
-    message = gettext("Pipe {$n}: {$message}", n: n, message: problem["message"])
+    message = DraftChange.said(problem["message"], "pipes", nil, n)
     finding(message, pipe_line(text, n), {:edge, pipe_id(data, n)})
   end
 
+  defp located(%{"trigger" => n} = problem, data, text) when is_integer(n) do
+    message = DraftChange.said(problem["message"], "triggers", nil, n)
+    key = data |> part_of("triggers", n, "key") |> Trigger.key(n)
+    finding(message, line_of(text, "triggers", nil), key && {:node, key})
+  end
+
   defp located(problem, _data, text) do
-    field = problem["field"] |> to_string() |> String.split(".") |> List.first()
-    finding(problem["message"], line_of(text, field, nil), nil)
+    [block | keys] = problem["field"] |> to_string() |> String.split(".")
+    finding(problem["message"], line_in(text, block, List.last(keys)), nil)
+  end
+
+  # The line of `key` in the workflow's own `block`, or the block's own line.
+  defp line_in(text, block, nil), do: line_of(text, block, nil)
+
+  defp line_in(text, block, key) do
+    with at when is_integer(at) <- line_of(text, block, nil) do
+      rest = text |> String.split("\n") |> Enum.drop(at - 1) |> Enum.join("\n")
+      at + (line_of(rest, key, nil) || 1) - 1
+    end
   end
 
   defp part_of(data, list, n, _key) when is_integer(n),
@@ -322,15 +338,27 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp installed(data, text, current) do
     before = Map.new(current["steps"] || [], &{&1["id"], &1["settings"] || %{}})
 
-    found =
+    steps =
       for %{} = step <- items(data, "steps"),
           message = step_problem(step, before),
           do: finding(message, line_of(text, "id", step["id"]), {:node, step["id"]})
 
-    case found do
+    case steps ++ start_problems(data, text, current) do
       [] -> :ok
       found -> {:error, found}
     end
+  end
+
+  # As a step's: settings the text left as they were, or none yet, are asked on publishing.
+  defp start_problems(data, text, current) do
+    before = Enum.map(items(current, "triggers"), & &1["settings"])
+
+    for {%{"settings" => %{} = settings} = trigger, n} <-
+          Enum.with_index(items(data, "triggers"), 1),
+        settings != %{} and settings not in before,
+        {:error, errors} <- [Trigger.build(trigger)],
+        problem <- errors |> List.wrap() |> DraftChange.listed(),
+        do: located(Map.put(problem, "trigger", n), data, text)
   end
 
   defp offered(data, text, current, ctx) do
@@ -563,12 +591,16 @@ defmodule MishkaAutomationWeb.Builder.Code do
   @spec part_code(MishkaCmsCore.Builder.Kind.Document.target(), map(), map()) ::
           {:ok, String.t()} | :none
   def part_code(target, document, _ctx) do
-    draft = Document.to_draft(document)
-
-    case part(aimed(target, draft), draft) do
+    case marked_part(target, document) do
       nil -> :none
-      item -> {:ok, json(item)}
+      item -> {:ok, item |> Readable.whole_part() |> json()}
     end
+  end
+
+  # The part with the stored values of the wrong kind it holds, under `"unread"`.
+  defp marked_part(target, document) do
+    draft = Document.marked_draft(document)
+    part(aimed(target, draft), draft)
   end
 
   defp part({:trigger, id}, draft), do: start_trigger(draft, id)
@@ -623,9 +655,15 @@ defmodule MishkaAutomationWeb.Builder.Code do
          {:ok, _built} <- part_shape(target, data, current, text),
          {:ok, ops} <- ops(target, data, current),
          :ok <- all_taken(target, data, drawn(document, ops), text) do
-      {:ok, ops}
+      {:ok, ops ++ mended(target, marked_part(target, document))}
     end
   end
+
+  # The text was read without a fault, so what the part held of the wrong kind is gone from it.
+  defp mended({kind, id}, %{"unread" => _kept}) when kind != :trigger,
+    do: [%{"kind" => "set_data", "id" => id, "path" => ["unread"], "value" => nil}]
+
+  defp mended(_target, _part), do: []
 
   # The draft once `ops` are made on the canvas.
   defp drawn(document, ops) do

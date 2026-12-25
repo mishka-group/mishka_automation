@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Evals.Publish do
   @typedoc "What a failure of a suite stops: the suite itself, or its `stops` alone."
   @type stops :: %{:stops => atom(), optional(atom()) => term()}
 
-  @typedoc "Where a workflow stands (`look/1`)."
+  @typedoc "Where a workflow stands (`look/1`), `job` the model job a model that failed Safety is picked for."
   @type t :: %{
           state: :unsafe | :nothing | :no_example | :to_try | :waits | :running | :tried,
           changed: [%{id: String.t(), name: String.t()}],
@@ -67,7 +67,8 @@ defmodule MishkaAutomation.Evals.Publish do
           mark: String.t() | nil,
           run: EvalRun.t() | nil,
           said: said(),
-          why: [String.t()]
+          why: [String.t()],
+          job: String.t() | nil
         }
 
   @doc "The fewest examples both versions must have answered before a comparison is worth reading."
@@ -128,19 +129,14 @@ defmodule MishkaAutomation.Evals.Publish do
     dumped = Definition.dump(definition)
 
     case {Safety.refusal(dumped, workflow.site_id), changed(dumped, live)} do
-      {unsafe, _changed} when is_binary(unsafe) -> unsafe(unsafe)
+      {%{} = unsafe, _changed} -> unsafe(unsafe)
       {nil, []} -> nothing([])
       {nil, changed} -> drafted(changed, suite(workflow), definition, workflow)
     end
   end
 
-  defp unsafe(sentence),
-    do: %{
-      nothing([])
-      | state: :unsafe,
-        said: :stop,
-        why: [sentence, gettext("Give its step another model.")]
-    }
+  defp unsafe(%{why: why, mend: mend, job: job}),
+    do: %{nothing([]) | state: :unsafe, said: :stop, why: [why, mend], job: job}
 
   defp nothing(changed),
     do: %{
@@ -150,7 +146,8 @@ defmodule MishkaAutomation.Evals.Publish do
       mark: nil,
       run: nil,
       said: :open,
-      why: []
+      why: [],
+      job: nil
     }
 
   defp drafted(changed, suite, _definition, _workflow)

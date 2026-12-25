@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Evals.FromTemplate do
   alias MishkaAutomation.{EvalCase, Plugins}
   alias MishkaAutomation.Evals.{Example, Expectations}
   alias MishkaAutomation.Evals.Example.Expected
+  alias MishkaAutomation.Workflow.Readable
 
   @source "workflow.template"
 
@@ -25,8 +26,8 @@ defmodule MishkaAutomation.Evals.FromTemplate do
 
   @doc "The examples the template of `workflow` ships that fit its steps. No query."
   @spec of(struct() | nil) :: [Example.t()]
-  def of(%{template_key: key, draft: draft}) when is_binary(key) do
-    steps = MapSet.new((draft || %{})["steps"] || [], & &1["id"])
+  def of(%{template_key: key, draft: _draft} = workflow) when is_binary(key) do
+    steps = MapSet.new(Readable.of(workflow)["steps"] || [], & &1["id"])
 
     with {:ok, template} <- Plugins.fetch(:templates, key),
          true <- function_exported?(template, :examples, 0) do

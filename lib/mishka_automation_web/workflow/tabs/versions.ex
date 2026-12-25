@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
 
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -125,7 +126,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
 
   defp draft_card(assigns) do
     assigns =
-      assign(assigns, :changes, VersionChanges.diff(nil, assigns.workflow.draft))
+      assign(assigns, :changes, VersionChanges.diff(nil, Readable.of(assigns.workflow)))
 
     ~H"""
     <section class="rounded-2xl border border-[#ecebe6] bg-white p-5" data-testid="version-draft">

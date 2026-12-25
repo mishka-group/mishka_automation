@@ -6,16 +6,17 @@ defmodule MishkaAutomation.Hub.ServerKind do
   @moduledoc """
   A kind of outside server behind the MCP hub (#183), a plugin on `"hub:server_kinds"`
   (`MishkaAutomation.Events.hub_server_kinds/0`): how the hub reads a server's tools, calls one and
-  asks whether it answers. Automation's own kind is `mcp` (`MishkaAutomation.Hub.Servers.Mcp`, an
-  MCP server over Streamable HTTP); an extension adds another, such as an API described by an
-  OpenAPI file, with a module of this behaviour:
+  asks whether it answers. Automation's own are `mcp` (`MishkaAutomation.Hub.Servers.Mcp`, an MCP
+  server over Streamable HTTP; `bridge`, a local program behind one, is the same module) and
+  `openapi` (`MishkaAutomation.Hub.Servers.OpenApi`, a service with an OpenAPI description); an
+  extension adds another, such as a GraphQL API, with a module of this behaviour:
 
       defmodule MyExtension.Hub.Kinds do
         use MishkaInstaller.Event.Hook, event: "hub:server_kinds", initial: %{priority: 50}
 
         @impl true
         def call(%{kinds: kinds} = data),
-          do: {:reply, %{data | kinds: kinds ++ [%{key: "openapi", label: "An API as tools", module: MyExtension.OpenApiKind}]}}
+          do: {:reply, %{data | kinds: kinds ++ [%{key: "graphql", label: "A GraphQL API", module: MyExtension.GraphqlKind}]}}
       end
 
   The event's data is `%{kinds: [...], auths: [...]}`; `auths` are the ways to sign in
@@ -34,7 +35,9 @@ defmodule MishkaAutomation.Hub.ServerKind do
       shows them under Safety.
 
   Each answers `{:error, reason}` when it fails; `MishkaAutomation.Hub.Servers.sentence/1` says the
-  reason in words, and a kind's own reason may be a sentence already.
+  reason in words, and a kind's own reason may be a sentence already. `{:not_sent, sentence}` is a
+  call the kind did not send, such as one with a wrong argument: it counts as no failure of the
+  server.
   """
 
   use GuardedStruct

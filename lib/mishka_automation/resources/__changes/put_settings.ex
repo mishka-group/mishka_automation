@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Resources.Changes.PutSettings do
     draft = changeset.data.draft || %{}
 
     meta =
-      (Map.get(draft, "meta") || %{})
+      draft
+      |> Draft.get(["meta"])
+      |> then(&if(is_map(&1), do: &1, else: %{}))
       |> Map.put("name", Changeset.get_attribute(changeset, :name))
       |> described(Changeset.fetch_argument(changeset, :description))
 

@@ -50,6 +50,10 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
     for start <- Draft.starts(draft || %{}), do: {start.key, typed(start.trigger)}
   end
 
+  defp typed(%{"type" => type, "settings" => settings} = trigger)
+       when is_binary(type) and not is_map(settings),
+       do: Map.delete(trigger, "settings")
+
   defp typed(%{"type" => type} = trigger) when is_binary(type), do: trigger
   defp typed(_trigger), do: %{"type" => "manual"}
 

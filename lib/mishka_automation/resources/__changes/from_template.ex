@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.AnswersForm
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -48,12 +49,12 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
     with {:ok, entry} <- template(changeset, template_context),
          {:ok, answers} <-
            answers(entry, Changeset.get_argument(changeset, :answers) || %{}, template_context),
-         {:ok, project_id} <- project(changeset, entry, context.actor) do
+         {:ok, project_id} <- project(changeset, entry, context.actor),
+         {:ok, draft} <- entry |> Template.draft(answers) |> readable() do
       named = named(name, entry)
 
       draft =
-        entry
-        |> Template.draft(answers)
+        draft
         |> Template.instead(entry, Changeset.get_argument(changeset, :instead))
         |> leveled(entry, named)
         |> budgeted(Template.budgets(entry, answers))
@@ -70,6 +71,13 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
       |> refuse_name(name)
     else
       {:error, errors} -> changeset |> Changeset.add_error(errors) |> refuse_name(name)
+    end
+  end
+
+  defp readable(draft) do
+    case Readable.refusals(draft) do
+      [] -> {:ok, draft}
+      sentences -> {:error, Enum.map(sentences, &[field: :template, message: &1])}
     end
   end
 

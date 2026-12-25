@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Skills.Page do
 
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Evals.OnSkill
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @writers ["admin:dashboard:automation:library", "admin:api:automation:library"]
@@ -289,7 +290,7 @@ defmodule MishkaAutomation.Skills.Page do
 
   defp steps(workflow, slug) do
     live = named(workflow.live_version && workflow.live_version.definition, slug)
-    draft = named(workflow.draft, slug)
+    draft = named(Readable.of(workflow), slug)
 
     for {id, step} <- Enum.sort_by(Map.merge(live, draft), &elem(&1, 0)) do
       %{

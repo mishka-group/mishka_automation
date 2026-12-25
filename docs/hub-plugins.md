@@ -451,7 +451,7 @@ Sign in as an agent does with `MishkaAutomation.Test.Hub`: `hub_key!/1`, `oauth_
 ## An outside server kind or sign-in
 
 A kind says how the hub reads an outside server's tools, calls one and checks it; Automation's
-own is `mcp`. A way to sign in there says what the client sends; the hub's own key and a
+own are `mcp`, `openapi` and `bridge`. A way to sign in there says what the client sends; the hub's own key and a
 caller's token never reach an outside server.
 
 ```elixir
@@ -463,7 +463,7 @@ defmodule MyExtension.Hub.Kinds do
     do:
       {:reply,
        %{data
-         | kinds: kinds ++ [%{key: "openapi", label: "An API as tools", module: MyExtension.OpenApiKind}],
+         | kinds: kinds ++ [%{key: "graphql", label: "A GraphQL API", module: MyExtension.GraphqlKind}],
            auths: auths ++ [%{key: "signed", label: "Signed requests", module: MyExtension.SignedRequests}]}}
 end
 ```
@@ -471,6 +471,11 @@ end
 An outside server's address is checked when it is saved and again when it is called: no address
 inside the network unless the developer option allows the host. Test a kind against a real server
 with `MishkaAutomation.Test.OutsideServer` (see "An outside server" in the testing guide).
+`MishkaAutomation.Hub.Servers.OpenApi` is a whole kind to read before you write one: it sends each
+request through `MishkaAutomation.StepType.Net`, which checks the address and limits the answer.
+
+A call your kind does not send, such as one with a wrong argument, answers `{:error, {:not_sent,
+sentence}}`: the caller reads the sentence, and it does not count as a failure of the server.
 
 A kind hands on what the server says of its tools. A tool with `"readOnlyHint" => true` is a change
 until a person of the site confirms that it only reads, and one with `"destructiveHint" => true` is
