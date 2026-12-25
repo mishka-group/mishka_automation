@@ -53,7 +53,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @most_candidates 3
   @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens hours)
-  @texts ~w(prompt question sources instructions rubric effort shape work agent if_off)
+  @texts ~w(prompt question sources instructions rubric effort shape work reach agent if_off)
   @switches ~w(unsure judge_sees_models trusted)
   @caps @numbers ++ ["max_cost"]
 
@@ -161,7 +161,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
         field :agent, :select do
           readonly &AskSetup.looking?/1
-          visible &PromptSetup.mine?/1
+          visible &PromptSetup.by_agent?/1
           options &SessionSetup.agents/1
 
           ui do
@@ -172,7 +172,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
         field :if_off, :select do
           readonly &AskSetup.looking?/1
-          visible &PromptSetup.mine?/1
+          visible &PromptSetup.by_agent?/1
 
           options [
             {dgettext_noop("mishka_gervaz", "Wait, then use the API model"), "api"},
@@ -187,7 +187,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         field :hours, :number do
           live_errors true
           readonly &AskSetup.looking?/1
-          visible &PromptSetup.mine?/1
+          visible &PromptSetup.by_agent?/1
           min 1
           max 72
 
@@ -198,6 +198,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         end
 
         field :reach, ReachField do
+          readonly &AskSetup.looking?/1
           visible &PromptSetup.mine?/1
 
           ui do
@@ -207,7 +208,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
         field :trusted, :toggle do
           readonly &AskSetup.looking?/1
-          visible &PromptSetup.mine?/1
+          visible &PromptSetup.by_agent?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Any machine may take it") end
@@ -614,11 +615,11 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     attribute :prompt, :string, public?: true
     attribute :question, :string, public?: true
     attribute :sources, :string, public?: true
+    attribute :reach, :string, public?: true, default: "pull"
     attribute :work, :string, public?: true, default: "api"
     attribute :agent, :string, public?: true
     attribute :if_off, :string, public?: true, default: "api"
     attribute :hours, :integer, public?: true, constraints: [min: 1, max: 72]
-    attribute :reach, :string, public?: true
     attribute :trusted, :boolean, public?: true, default: false
     attribute :candidates, {:array, :string}, public?: true
     attribute :judge, :string, public?: true
@@ -652,6 +653,11 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   def holds?(_state, _key), do: false
 
+  @doc "Whether a coding agent does the step, a person's own or one on the server, as the form stands."
+  @spec by_agent?(map()) :: boolean()
+  def by_agent?(state),
+    do: holds?(state, :work) and FormState.value(state, :work, "api") in ["mine", "server"]
+
   @doc "Whether a person's own agent does the step, as the form stands."
   @spec mine?(map()) :: boolean()
   def mine?(state), do: holds?(state, :work) and FormState.value(state, :work, "api") == "mine"
@@ -661,7 +667,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   def model?(state),
     do:
       holds?(state, :job) and
-        not (mine?(state) and FormState.value(state, :if_off, "api") == "stop")
+        not (by_agent?(state) and FormState.value(state, :if_off, "api") == "stop")
 
   @most_rounds 20
 
