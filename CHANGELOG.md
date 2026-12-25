@@ -214,7 +214,6 @@
 - A counter on an open page changes at most once a second, however many runs end in it.
 - A person's page says how many notes they added to Knowledge, under Made by them, and opens Knowledge on them. The
   bots of People and of a person are in the order of today's wakes, the most first.
-||||||| 24e6870f3
 - A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
   component drawn without that attribute failed to render there. Comparing the two sites offers such a component
   again.
