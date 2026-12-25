@@ -210,7 +210,7 @@ defmodule MishkaAutomation.Triggers.Answering do
   defp silent(definition, key) do
     case Definition.start(definition, key) do
       nil -> []
-      entry -> definition |> before_answer([entry.id], MapSet.new()) |> ends(definition)
+      entry -> definition |> before_answer([entry.id], []) |> ends(definition)
     end
   end
 
@@ -219,7 +219,7 @@ defmodule MishkaAutomation.Triggers.Answering do
   defp before_answer(definition, [id | rest], seen) do
     step = Enum.find(definition.steps, &(&1.id == id))
 
-    case MapSet.member?(seen, id) or is_nil(step) or step.type == @answer do
+    case id in seen or is_nil(step) or step.type == @answer do
       true ->
         before_answer(definition, rest, seen)
 
@@ -230,13 +230,13 @@ defmodule MishkaAutomation.Triggers.Answering do
               is_binary(to),
               do: to
 
-        before_answer(definition, next ++ rest, MapSet.put(seen, id))
+        before_answer(definition, next ++ rest, [id | seen])
     end
   end
 
   defp ends(ids, definition) do
     for step <- definition.steps,
-        MapSet.member?(ids, step.id),
+        step.id in ids,
         {:ok, module} <- [Plugins.fetch(:step_types, step.type)],
         [_one | _more] = outcomes <- [unanswered(step, module, definition.edges)] do
       error(

@@ -197,7 +197,7 @@ defmodule MishkaAutomation.Triggers.Events do
   end
 
   @doc "The event `key`, found or described, with its label translated."
-  @spec fetch(String.t()) :: {:ok, entry()} | :error
+  @spec fetch(String.t() | nil) :: {:ok, entry()} | :error
   def fetch(key) when is_binary(key) do
     case String.split(key, ":") do
       [app, thing, what] when is_map_key(@any_way, what) -> fetch_any_way(app, thing, what)
