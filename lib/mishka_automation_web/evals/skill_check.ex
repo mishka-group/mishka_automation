@@ -232,7 +232,7 @@ defmodule MishkaAutomationWeb.Evals.SkillCheck do
           {gettext("Don't")}
         </.press>
         <.press
-          :if={@choice == %{} and @look.said == :not_checked}
+          :if={@choice == %{} and OnSkill.holds?(@look)}
           phx-click="unchecked"
           phx-target={@myself}
           data-testid="skill-examples-unchecked"

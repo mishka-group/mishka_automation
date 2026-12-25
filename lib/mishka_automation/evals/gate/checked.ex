@@ -84,14 +84,32 @@ defmodule MishkaAutomation.Evals.Gate.Checked do
         ),
         count: cases,
         least: Publish.least()
-      )
+      ) <> missing(cases)
 
-  defp too_few(_run, compared),
+  defp too_few(%{cases: cases}, compared),
     do:
       plain(
         "default",
         gettext_noop("Only {$count} could be compared, and it takes {$least} to tell."),
         count: compared,
         least: Publish.least()
-      )
+      ) <> missing(cases)
+
+  # What there is to do about it: nothing to add when there are examples enough and some gave no result.
+  defp missing(cases) do
+    case Publish.least() - cases do
+      more when more > 0 ->
+        " " <>
+          plain(
+            "default",
+            gettext_noop(
+              ".input {$count :number}\n.match $count\none {{Add one more example.}}\n* {{Add {$count} more examples.}}"
+            ),
+            count: more
+          )
+
+      _enough ->
+        ""
+    end
+  end
 end
