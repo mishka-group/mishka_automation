@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Evals.AfterChange do
   @moduledoc """
   The runs a site's suites are asked by themselves when what their cases use changed (#43, #335):
 
-    * **a tool or its rule** (`tool/2`): the tool turned off or on, its policy, a rule of the hub or of
-      "Never allowed", the list of an outside server. Asked are the suites whose work may call it: a
+    * **a tool or its rule** (`tool/2`): the tool turned off or on, its policy, a rule of the hub (not
+      one of a single MCP or key, which no case uses) or of "Never allowed", the list of an outside server. Asked are the suites whose work may call it: a
       workflow's by the tools its live steps name, any other by `c:MishkaAutomation.Evals.Subject.tools/1`;
     * **a plugin** (`updated/0`, as a node starts): a run keeps the packages its work is made of with their
       versions (`packages/1`), and a suite whose last run found other versions than those installed is asked.

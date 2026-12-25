@@ -1,11 +1,13 @@
 ---
 name: mishka-code-design
-description: The Mishka code design guide for adding a feature, fixing a bug, refactoring or starting a new extension in any Mishka Elixir repo (mishka_cms_core, mishka_cms_builder, mishka_cms host, mishka_blog, mishka_document, mishka_pay, mishka_automation, mishka_cms_migration, mishka_installer, mishka_gervaz, guarded_struct, mishka_chelekom). Use it before writing or changing Elixir code there, even for a small fix: it says how Mishka uses Ash, AshOban, mishka_installer, mishka_gervaz, guarded_struct and Phoenix LiveView, how files and modules are laid out, how code is named and documented, how tests are written, and how commits and PRs go. Use it whenever someone works in these repos, even if they don't mention design or patterns.
+description: The Mishka code design guide for adding a feature, fixing a bug, refactoring or starting a new extension in any Mishka Elixir repo (mishka_cms_core, mishka_cms_builder, mishka_cms host, mishka_blog, mishka_document, mishka_pay, mishka_automation, mishka_commerce, mishka_cms_migration, mishka_installer, mishka_gervaz, guarded_struct, mishka_chelekom). Use it before writing or changing Elixir code there, even for a small fix: it says how Mishka uses Ash, AshOban, mishka_installer, mishka_gervaz, guarded_struct and Phoenix LiveView, how files and modules are laid out, how code is named and documented, how tests are written, and how commits and PRs go. Use it whenever someone works in these repos, even if they don't mention design or patterns.
 ---
 
 # Mishka code design
 
 Mishka code follows one shape across its repos. New code should look like it was always there: the same libraries doing the work, the same file layout, the same names, the same tests. This guide is about **following the pattern that already exists**, not about any one feature.
+
+What holds in any Elixir project stands in `docs/principles/` of the repo (`docs/principles/README.md` says which page when); this skill is what is Mishka's. A repo without that folder takes it from [my-ai-project-setup](https://github.com/shahryarjb/my-ai-project-setup) with `bin/setup`.
 
 ## Before you write anything
 
@@ -23,17 +25,7 @@ Mishka code follows one shape across its repos. New code should look like it was
 
 Read each repo in this order. If someone has a local checkout of it, usually a sibling folder (`../<repo>`) next to the one you're in, read that. If the current project depends on it, read `deps/<repo>`. Otherwise read it on GitHub.
 
-- [mishka_cms_core](https://github.com/mishka-group/mishka_cms_core): the engine, the reference for core patterns.
-- [mishka_blog](https://github.com/mishka-group/mishka_blog) and [mishka_document](https://github.com/mishka-group/mishka_document): the reference extensions.
-- [mishka_cms_builder](https://github.com/mishka-group/mishka_cms_builder): the editor.
-- [mishka_cms](https://github.com/mishka-group/mishka_cms): the host app.
-- [mishka_installer](https://github.com/mishka-group/mishka_installer): plugins, events, hooks.
-- [mishka_gervaz](https://github.com/mishka-group/mishka_gervaz): admin forms and tables.
-- [guarded_struct](https://github.com/mishka-group/guarded_struct): input schema.
-- [mishka_chelekom](https://github.com/mishka-group/mishka_chelekom): UI components.
-- [mishka_pay](https://github.com/mishka-group/mishka_pay): the payment SDK, and the model for a package's `mix ci`, `AGENTS.md` and test kit.
-- [igniter_css](https://github.com/ash-project/igniter_css) and [igniter_js](https://github.com/ash-project/igniter_js): the CSS and JS parsers.
-- mishka_cms_migration: the migration extension (https://github.com/mishka-group/mishka_cms_migration).
+Which repo holds what, and who depends on whom: `docs/STRUCTURE.md`. Start with `mishka_cms_core` for the engine and `mishka_blog` or `mishka_document` for an extension. The CSS and JS parsers are [igniter_css](https://github.com/ash-project/igniter_css) and [igniter_js](https://github.com/ash-project/igniter_js).
 
 ## How Mishka code is built
 
@@ -44,10 +36,11 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 - **Client behaviour is `Phoenix.LiveView.JS` first.** Write a JS hook or a `.js` file only when `JS` truly cannot do the job, and say why.
 - **CSS and JS are parsed with real parsers:** `igniter_css` and `igniter_js`, and Tailwind decides which classes exist. Never use regex or a hand-written walker.
 - **guarded_struct lives inside the Ash resource** (`guardedstruct do auto_wire true … end`), with nested data as a `sub_field`. Never put it in a separate module plus a change to build it.
+- **One nested shape instead of many small files.** A shape with parts is one `guardedstruct`, made only through `builder/1` or by its resource: `sub_field` for its parts, `conditional_field` where the shape depends on a value, `dynamic_field` with a `validator:` where others choose the keys, `derives` to clean and check, `main_validator` for rules across fields. A struct module, validation or change that only holds, cleans or checks fields is deleted into it. A rule that reads the database, or a value the save did not send, stays an Ash validation; a shape a plugin brings is that plugin's own settings module.
 - **Our own libraries first, as far as they go.** mishka_installer for every extension point, plugin and provider list; guarded_struct for every input, answer and option struct; mishka_gervaz for every admin screen where the repo has one. Reach past them only for what they cannot do, and when one of them has a bug, fix it in its repo (see `references/workflow.md`).
-- **Telemetry at every step worth watching.** A call to the outside, a retry, a job, a cache miss, a plugin that fails: each emits an event, so production can be watched and a test can wait on it. Names and rules: `references/telemetry.md`.
+- **Telemetry at every step worth watching.** A call to the outside, a retry, a job, a cache miss, a plugin that fails: each emits an event, so production can be watched and a test can wait on it. Names and rules: `docs/principles/telemetry.md`.
 - **Ready for real time.** When something changes that a person or another part may be looking at (a payment's status, a row in an admin table, a job's progress), the change is announced: an Ash notifier or `Ash.Notifier.PubSub` on the resource, a `Phoenix.PubSub` broadcast, or a mishka_installer event, with the topic named after the tenant and the record. A LiveView then updates without a reload, and a test can wait on the same message. Design this in from the start, not after.
-- **Processes stay off the hot path.** A `GenServer` that every request calls with `handle_call` is a queue: under many users they all wait on it, and two servers that call each other deadlock. Keep reads in the caller (ETS, `:persistent_term`, a module compiled at runtime), send work with `cast`, `Task` or a job, and keep a process for state that truly needs one owner. Follow the anti-pattern guides of Elixir (process, code, design, macro), OTP and Ash. Details: `references/processes.md`.
+- **Processes stay off the hot path.** A `GenServer` that every request calls with `handle_call` is a queue: under many users they all wait on it, and two servers that call each other deadlock. Keep reads in the caller (ETS, `:persistent_term`, a module compiled at runtime), send work with `cast`, `Task` or a job, and keep a process for state that truly needs one owner. Follow the anti-pattern guides of Elixir (process, code, design, macro), OTP and Ash. Details: `docs/principles/processes.md`.
 - **No backward-compatibility code.** Mishka CMS is at its first release with no outside installs, so design for a fresh install. The mishka.tools site is fixed by hand when needed.
 
 ## Shape of the code
@@ -56,62 +49,12 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
   - Unix style: one module per concern, related code kept together in one file, shallow folders.
   - Code used by only one part sits beside it in core's double-underscore folders, e.g. `resources/__changes/x.ex` → `…Resources.Changes.X`, `workers/__helpers/x.ex` → `…Workers.Helpers.X`.
   - A function written the same way in two modules moves to a helper in the closest folder that holds every caller: `_helpers.ex` (`…Engine.Helpers`) while it is small, `__helpers/<topic>.ex` once it grows. Pure functions only, each with `@doc`, `@spec` and a test; rules in `references/structure.md`.
-  - Thin wrapper modules get merged away.
-- **Names:**
-  - Elixir naming, and one fixed vocabulary per repo: never two words for one idea.
-  - Modules of the same kind share their entry point and argument order. mishka_installer gives every plugin `call/1`; a helper family gets one public `call`.
-- **Pattern matching first:** multi-clause functions, matching in function heads and guards, and `with` for the happy path. Prefer these over `if`, nested `case`, `cond` and `Map.get` chains.
-- **Pipes first, fewer names:** the value a function works on flows through `|>` from its first line to its last. A temporary name that only feeds the next line (`new_conn = put_status(conn, 400)`, then `json(new_conn, body)`) becomes a pipe, and a small `if` that builds a value becomes a function head or a plain literal. The shortest correct code wins, as long as it stays safe:
-
-  ```elixir
-  def refused(conn, id, code, sentence) do
-    body = %{"jsonrpc" => "2.0", "id" => id, "error" => %{"code" => code, "message" => sentence}}
-
-    conn
-    |> Plug.Conn.put_status(400)
-    |> Phoenix.Controller.json(body)
-  end
-  ```
-
-  A name stays when it says something the pipe cannot: a value used twice, a step a reader must see by name, or the result a wrapper returns (below).
-- **JSON is Elixir's own `JSON` module** (Elixir 1.18+, built on OTP's `:json`), never `Jason`: `JSON.encode!/1`, `JSON.decode/1`, `@derive JSON.Encoder`. Pretty output uses `:json.format/1`. A library that still asks for Jason (a `Jason.Encoder` it calls, a `json_library` option) keeps it only at that edge.
-- **Name the result, then return it:** a pipeline is never written inside a tuple or as a call's argument. Bind it to a name first, then return the tuple:
-
-  ```elixir
-  new_socket =
-    socket
-    |> stream_insert(:customers, removed, at: 0)
-    |> select(removed.id)
-    |> say(:info, "Customer deleted on Stripe.")
-
-  {:noreply, new_socket}
-  ```
-
-  The same goes for `{:ok, ...}`, `{:reply, ...}` and any other wrapper.
-- **Docs, not comments:**
-  - Explain in `@moduledoc` and `@doc`, saying what a developer needs to know, never the history of a change. Code comments inside function or action bodies are not the style, and none stands above a `defp`: a clear name says what it does, or a `@doc` on the function that calls it.
-  - No comments on the dependencies in `mix.exs`, and none inside a list or a map anywhere. Say why a dependency is there in the PR or the CHANGELOG. A line that will be removed soon may carry `# TODO: <what to do>`, and only that.
-  - Match the repo's existing tone. In mishka_gervaz that means sentence case with no ALL-CAPS lead phrases.
-  - Spark DSL docs (`documentation/dsls/DSL-*.md`) are generated with `mix spark.cheat_sheets`, never edited by hand.
-- **Dead code:**
-  - Delete what nothing uses, including code your own change left behind.
-  - Keep a public function that is deliberate API for other developers: it has a real `@doc`, or it is named in the README, guides, usage-rules or CHANGELOG. When unsure, keep it and ask.
+- **Names, pattern matching, pipes, results, JSON, docs:** `docs/principles/style.md`. Read it before the first function you write.
+- **Dead code and thin wrappers go away:** `docs/principles/simplicity.md`.
 
 ## Tests
 
-Tests prove behaviour, not exact output. Each test checks what the code does: a dry run writes nothing, a re-run doesn't duplicate, one site can't see another's data, a user without permission is refused. Assert on results and meaning, not on whole strings or markup.
-
-- **No sleeps, retries, polling loops or longer timeouts.** A test that waits on a process by time locks and flakes under load. Wait on the real thing:
-  - a sync call to the process (a `GenServer` call returns after its `handle_continue`);
-  - `Process.monitor` with `assert_receive {:DOWN, …}`;
-  - a PubSub broadcast, message or telemetry event the code sends (add one when the code sends none);
-  - running Oban jobs inline.
-
-  A flaky test gets a deterministic fix, proven with `mix test <file> --repeat-until-failure 300`.
-- **Write the code so a test can see it.** Return what happened, emit a telemetry event at each step worth checking, take the clock or the HTTP plug as an option. A test that can only compare printed output means the code needs a seam.
-- **Watch the time.** Note how long the suite and each file take. A file that takes seconds when its neighbours take milliseconds is a finding: find the sleep, the real network call or the process it waits on.
-- **Test against the real external system.** Mocks replay responses recorded from it.
-- **Run only the tests your change touches while working, then the full gate once:** `mix ci` (or the repo's CI alias) and, for Ash repos, a fresh `MIX_ENV=test mix ash.codegen setup && mix test`.
+Tests prove behaviour, not exact output, and never wait on time: `docs/principles/testing.md`.
 
 Details and examples, and how to keep a suite async and fast (own records per test, one-time setup, fake clocks, low receive timeout): `references/testing.md`.
 
@@ -123,13 +66,7 @@ Details and examples, and how to keep a suite async and fast (own records per te
 - **CHANGELOG:**
   - The heading is the plain version (`0.0.5`) while `mix.exs` carries the pre-release (`0.0.5-alpha.1`).
   - A first release lists only `- Initial version: [mishka.tools/cms](https://mishka.tools/cms)`.
-- **Dependencies are always the newest release.** A PR that touches `mix.exs` or `mix.lock` runs `mix deps.update --all` and `mix hex.outdated --all`.
-  - **How to update:** set each requirement to the newest minor on hex.pm (`curl -s https://hex.pm/api/packages/<name>`), then run `mix deps.update --all`. The lock then carries the newest patch, so the patch is never written in `mix.exs`.
-  - **How to write a requirement:** use the minor only, as in `{:jason, "~> 1.4"}` or `{:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false}`.
-  - **Never write `"~> 1.4 and >= 1.4.5"`.** `~> 1.4` already lets the lock take 1.4.5 or newer, so the `>=` part adds nothing and only makes the next bump harder.
-  - **A patch floor only when the code needs it:** if our code calls something that first shipped in a patch release, write `"~> 1.4.5"`. Remember that this also caps the dependency below 1.5.
-  - **`>=` only for a range that spans minors:** when we must keep working with an older minor for a long time, write for example `">= 1.3.0 and < 1.5.0"`.
-  - **Overrides:** `override: true` is used only when an upstream library blocks the newest release. The line carries `# TODO: drop override after <library> allows <version>` and is removed once upstream releases.
+- **Dependencies are at their newest release;** how a requirement is written and updated: `docs/principles/libraries.md`.
 - **Afterwards:** clean up worktrees, scratch clones and merged local branches. Never merge, release or push to production without the owner's word.
 
 Trailers, model choice, release order and cleanup: `references/workflow.md`.

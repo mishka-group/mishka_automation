@@ -525,7 +525,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
 
   describe "telemetry" do
     test "a capture's job is one span with what it kept and how it ended, never its text", ctx do
-      ref = :telemetry_test.attach_event_handlers(self(), [Capture.span_event() ++ [:stop]])
+      ref = watch_telemetry([Capture.span_event() ++ [:stop]])
       capture!("text", %{text: "Refunds take 14 days."}, ctx.admin)
 
       assert_receive {[:mishka_cms, :automation_knowledge, :capture, :stop], ^ref, _measures,

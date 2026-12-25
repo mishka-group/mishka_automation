@@ -135,12 +135,17 @@ defmodule MishkaAutomation.AI.Step do
       actor_id: actor_id(context[:actor]),
       started_by_kind: started_by,
       attended?: started_by == :person,
+      group_budgets: group_budgets(context, trial?),
       trial?: trial?
     })
     |> Map.merge(Map.new(extra))
     |> Skills.put(context[:skills] || settings.skills)
     |> own_agent(settings, context)
   end
+
+  # A trial of an eval suite is paid by the site, so no budget of the workflow holds it, a group's too.
+  defp group_budgets(_context, true), do: []
+  defp group_budgets(context, false), do: context[:group_budgets] || []
 
   defp own_agent(request, %{work: work} = settings, context) when work in ["mine", "server"] do
     own =

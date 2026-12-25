@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.StartDraft
-  alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.Triggers.{Events, TriggerForm}
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -54,6 +54,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
             :event,
             :only_when,
             :own_changes,
+            :timeout_ms,
+            :fallback,
+            :refusal,
             :verify,
             :respond,
             :signal,
@@ -187,7 +190,11 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         field :own_changes, :select do
           default "skip"
           options &MishkaAutomation.Workflow.Trigger.Event.own_changes_options/0
-          visible fn state -> FormState.value(state, :kind, "schedule") == "event" end
+
+          visible fn state ->
+            FormState.value(state, :kind, "schedule") == "event" and
+              not TriggerForm.answers?(state)
+          end
 
           ui do
             span 2
@@ -198,6 +205,47 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
                 "mishka_gervaz",
                 "When a step of this workflow changes what it listens on. Starting it again repeats until the site's limit of workflows in a row stops it."
               )
+            end
+          end
+        end
+
+        field :timeout_ms, :number do
+          min 50
+          max 5000
+          visible &TriggerForm.answers?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Wait at most (ms)") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The person's action waits this long for the answer, never longer."
+              )
+            end
+          end
+        end
+
+        field :fallback, :select do
+          default "pass"
+          options &TriggerForm.fallback_options/1
+          visible &TriggerForm.answers?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "When no answer came in time") end
+          end
+        end
+
+        field :refusal, :text do
+          max_length 200
+          visible &TriggerForm.refuses?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "What the person reads") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "This could not be checked. Try again soon.")
             end
           end
         end
@@ -239,7 +287,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           default false
 
           visible fn state ->
-            FormState.value(state, :kind, "schedule") in ["event", "webhook"]
+            FormState.value(state, :kind, "schedule") in ["event", "webhook"] and
+              not TriggerForm.answers?(state)
           end
 
           ui do
@@ -290,6 +339,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
         field :dedupe, :toggle do
           default true
+          visible fn state -> not TriggerForm.answers?(state) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "The same event twice starts one run") end
@@ -305,6 +355,13 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       end
 
       layout do
+        notice :answers do
+          position {:after_group, :settings}
+          type :info
+          content &TriggerForm.answers_note/1
+          show_when &TriggerForm.answers?/1
+        end
+
         notice :event_fields do
           position {:after_group, :settings}
           type :neutral
@@ -341,6 +398,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         :event,
         :only_when,
         :own_changes,
+        :timeout_ms,
+        :fallback,
+        :refusal,
         :verify,
         :respond,
         :signal,
@@ -366,6 +426,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     attribute :event, :string, public?: true
     attribute :only_when, :string, public?: true
     attribute :own_changes, :string, public?: true
+    attribute :timeout_ms, :integer, public?: true
+    attribute :fallback, :string, public?: true
+    attribute :refusal, :string, public?: true
     attribute :verify, :string, public?: true
     attribute :respond, :string, public?: true
     attribute :signal, :string, public?: true
@@ -391,6 +454,64 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     do:
       FormState.value(state, :kind, "schedule") in ["event", "webhook"] and
         FormState.value(state, :gather, false) in [true, "true", "on"]
+
+  @doc """
+  Whether the picked event waits for an answer (`MishkaAutomation.Triggers.Events.answering?/1`), so the
+  form asks how long and what happens without one, and nothing a background start has. In the
+  builder Inspector's Setup too.
+  """
+  @spec answers?(map()) :: boolean()
+  def answers?(%{defaults: %{settings_module: @event_settings}} = state),
+    do: state |> picked_event() |> Events.answering?()
+
+  def answers?(state),
+    do:
+      FormState.value(state, :kind, "schedule") == "event" and
+        state |> picked_event() |> Events.answering?()
+
+  @doc "Whether an answering start refuses when no answer came, so the sentence for it is asked."
+  @spec refuses?(map()) :: boolean()
+  def refuses?(state),
+    do: answers?(state) and FormState.value(state, :fallback, "pass") == "refuse"
+
+  @doc "What may happen when no answer came (`MishkaAutomation.Workflow.Trigger.Event.fallback_options/1`)."
+  @spec fallback_options(map()) :: [{String.t(), String.t()}]
+  def fallback_options(state),
+    do: state |> picked_event() |> Events.answer() |> @event_settings.fallback_options()
+
+  @doc """
+  The sentences under an event that waits for an answer: what the workflow must say, and, for a
+  workflow that is not a memory one, why it cannot and where to switch it.
+  """
+  @spec answers_note(map()) :: String.t()
+  def answers_note(state) do
+    said =
+      case state |> picked_event() |> Events.answer() do
+        :changeset ->
+          dgettext(
+            "mishka_gervaz",
+            "The action waits for this workflow. Its step Answer the caller says allow: yes or no, and for a no the reason the person reads on the form."
+          )
+
+        _value ->
+          dgettext(
+            "mishka_gervaz",
+            "The action waits for this workflow and goes on with the value its step Answer the caller hands out."
+          )
+      end
+
+    case state.defaults[:run_mode] do
+      :durable -> said <> " " <> durable_note()
+      _memory -> said
+    end
+  end
+
+  defp durable_note,
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "This workflow is durable, so it cannot: its runs begin only after the action is done. Switch it to memory on its Settings tab, publish it, then add this trigger."
+      )
 
   @doc "Every installed trigger type but the manual one, as cards; chat only while chat is on."
   @spec kind_options() :: [keyword()]
@@ -473,7 +594,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   defp picked_fields(state) do
     case picked_event(state) do
       "" -> []
-      event -> MishkaAutomation.Triggers.Events.field_paths(event)
+      event -> Events.field_paths(event)
     end
   end
 
@@ -540,6 +661,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       event: settings["event"],
       only_when: settings["only_when"],
       own_changes: settings["own_changes"],
+      timeout_ms: settings["timeout_ms"],
+      fallback: settings["fallback"],
+      refusal: settings["refusal"],
       verify: settings["verify"],
       respond: settings["respond"],
       signal: settings["name"],
@@ -628,7 +752,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
     %{
       "event" => typed[:event],
       "only_when" => typed[:only_when],
-      "own_changes" => own_changes(typed[:own_changes])
+      "own_changes" => own_changes(typed[:own_changes]),
+      "timeout_ms" => typed[:timeout_ms],
+      "fallback" => typed[:fallback],
+      "refusal" => typed[:refusal]
     }
     |> Map.merge(gather(typed))
   end

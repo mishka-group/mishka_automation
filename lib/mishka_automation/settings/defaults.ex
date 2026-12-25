@@ -15,13 +15,14 @@ defmodule MishkaAutomation.Settings.Defaults do
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
                    loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64,
                    event_depth: 10, memory_at_once_node: 10_000, memory_share: 30,
-                   memory_per_second: 20_000, answer_mb: 5],
+                   memory_per_second: 20_000, answer_mb: 5, answer_ms: 5000],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
         runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, steps_at_once: 4,
                signal_depth: 5, event_depth: 3, refused_before_skip: 3],
         scripts: [max_ms: 1000, max_mb: 16],
         memory: [at_once: 500, per_second: 2_000, max_run_ms: 10_000, max_delay_ms: 5_000,
-                 max_loops: 10, max_input_kb: 256],
+                 max_loops: 10, max_input_kb: 256, answer_ms: 800, answer_max_ms: 2000,
+                 answer_at_once: 8],
         workflows: [delete_after_days: 90, bulk_at_once: 50]
 
       defmodule MyExtension.AutomationLimits do
@@ -72,6 +73,12 @@ defmodule MishkaAutomation.Settings.Defaults do
   percent (30) of the server cap in force, `memory_at_once_node` (10,000) unless a master holds
   every server lower in Settings, Memory runs (`MishkaAutomation.Memory.NodeCap`), nor its starts
   a second `memory_per_second` (20,000), so one site never holds the whole node (`memory/1`).
+
+  Three more are of a workflow that answers a CMS event (`MishkaAutomation.Triggers.Answer`, #146):
+  how long the action waits when its trigger does not say (`answer_ms`, 800), the most a trigger of
+  the site may ask for (`answer_max_ms`, 2,000, `automation.memory.answer_max_ms`, never above the
+  `answer_ms` ceiling, 5,000: `answer_ms/2`), and how many actions of the node wait at once
+  (`answer_at_once`, 8, never more than a third of the database's connections).
 
   `ceilings.answer_mb` is the largest answer, in MB, a step or a connection's test reads from
   another server (`MishkaAutomation.StepType.Net`, `answer_bytes/1`): 5.
@@ -132,7 +139,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     memory_at_once_node: 10_000,
     memory_share: 30,
     memory_per_second: 20_000,
-    answer_mb: 5
+    answer_mb: 5,
+    answer_ms: 5_000
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
   @runs %{
@@ -151,7 +159,10 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_run_ms: 10_000,
     max_delay_ms: 5_000,
     max_loops: 10,
-    max_input_kb: 256
+    max_input_kb: 256,
+    answer_ms: 800,
+    answer_max_ms: 2_000,
+    answer_at_once: 8
   }
   @workflows %{delete_after_days: 90, bulk_at_once: 50}
 
@@ -168,6 +179,7 @@ defmodule MishkaAutomation.Settings.Defaults do
     script_mb: "automation.scripts.max_mb",
     memory_at_once: "automation.memory.at_once",
     memory_per_second: "automation.memory.per_second",
+    answer_max_ms: "automation.memory.answer_max_ms",
     delete_after_days: "automation.workflows.delete_after_days"
   }
 
@@ -218,7 +230,8 @@ defmodule MishkaAutomation.Settings.Defaults do
         :memory
         |> configured(@memory)
         |> put_set(:at_once, set(:memory_at_once, site_id))
-        |> put_set(:per_second, set(:memory_per_second, site_id)),
+        |> put_set(:per_second, set(:memory_per_second, site_id))
+        |> put_set(:answer_max_ms, set(:answer_max_ms, site_id)),
       workflows:
         :workflows
         |> configured(@workflows)
@@ -252,7 +265,7 @@ defmodule MishkaAutomation.Settings.Defaults do
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
   `:at_once`, `:steps_at_once`, `:event_depth`, `:max_items`, `:max_starts`, `:script_ms`,
-  `:script_mb`, `:memory_at_once`, `:memory_per_second` and `:delete_after_days`.
+  `:script_mb`, `:memory_at_once`, `:memory_per_second`, `:answer_max_ms` and `:delete_after_days`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys
@@ -434,6 +447,31 @@ defmodule MishkaAutomation.Settings.Defaults do
       min(Map.get(ceilings, :memory_at_once_node, 10_000), MishkaAutomation.Memory.NodeCap.get())
 
     max(div(node * Map.get(ceilings, :memory_share, 30), 100), 1)
+  end
+
+  @doc """
+  The most milliseconds an action of `site_id` may wait for a workflow's answer
+  (`MishkaAutomation.Triggers.Answer`): the site's `memory.answer_max_ms`, never above the
+  `answer_ms` ceiling.
+  """
+  @spec answer_max_ms(String.t() | nil) :: pos_integer()
+  def answer_max_ms(site_id), do: site_id |> get() |> longest_answer()
+
+  defp longest_answer(%{memory: memory, ceilings: ceilings}),
+    do:
+      memory
+      |> Map.get(:answer_max_ms, 2_000)
+      |> min(Map.get(ceilings, :answer_ms, 5_000))
+      |> max(50)
+
+  @doc """
+  How long an action of `site_id` waits for a workflow's answer, in milliseconds: the trigger's own
+  `asked`, the site's `memory.answer_ms` when it says none, never above `answer_max_ms/1`.
+  """
+  @spec answer_ms(integer() | nil, String.t() | nil) :: pos_integer()
+  def answer_ms(asked, site_id) do
+    limits = get(site_id)
+    min(asked || Map.get(limits.memory, :answer_ms, 800), longest_answer(limits))
   end
 
   @doc "`value` held to the ceiling `key`."

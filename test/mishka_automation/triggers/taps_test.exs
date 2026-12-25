@@ -101,14 +101,20 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert {"Order: Paid · #{@paid}", @paid} in Events.flat_options(shop.id)
     end
 
-    test "leaves out an event that asks before something happens" do
+    test "offers an event that asks before something happens only when a workflow can answer it" do
       site = create_site!()
       :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
 
-      assert {:ok, %{kind: :before}} = Events.fetch("probe_shop:order:before_place")
-      assert {:ok, %{kind: :before}} = Events.fetch("cms_core:user:before_create")
+      assert {:ok, %{kind: :before, answer: nil}} = Events.fetch("probe_shop:order:before_place")
       refute "probe_shop:order:before_place" in keys(site)
-      refute "cms_core:user:before_create" in keys(site)
+
+      assert {:ok, %{kind: :before, answer: :changeset, label: label}} =
+               Events.fetch("cms_core:page:before_create")
+
+      assert unmarked(label) == "Page: before create (waits for an answer)"
+      assert "cms_core:page:before_create" in keys(site)
+      assert "title" in Events.field_paths("cms_core:page:before_create")
+      refute Events.answering?("cms_core:page:after_create")
     end
 
     test "keeps an event a trigger names that is no longer offered, under its key" do

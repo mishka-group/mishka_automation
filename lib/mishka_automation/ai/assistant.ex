@@ -71,8 +71,9 @@ defmodule MishkaAutomation.AI.Assistant do
     * `{:error, sentence}`: the person may not edit this workflow, the page is not theirs, the
       answer before it still works, or the message is empty or too long. Nothing is kept.
 
-  A workflow made with "Describe it" (#325) has its first message already: `ask_kept/2` answers it, for
-  the person who wrote it, once.
+  A workflow made with "Describe it" (#325) has its first message already, and so has one whose changed
+  answer a person asks to have fixed (`MishkaAutomation.Builder.AnswerFix`, #358): `ask_kept/2` answers
+  it, for the person who wrote it, once.
 
   `stop/2` ends the answer that works, `clear/2` the talk. A page that shows the talk asks
   `standing/1` who answers there and `talk/3` for the messages, a page of them at a time.
@@ -95,7 +96,7 @@ defmodule MishkaAutomation.AI.Assistant do
   alias MishkaAutomation.AI.StepType.Agent
   alias MishkaAutomation.AI.StepType.Agent.LeftOut
   alias MishkaAutomation.{AssistantMessage, People, Run, Scope, Shapes, Workflow}
-  alias MishkaAutomation.Builder.{Door, Subject}
+  alias MishkaAutomation.Builder.{AnswerFix, Door, Subject}
   alias MishkaAutomation.Hub.{Caller, Catalog}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.SiteLimits
@@ -458,7 +459,9 @@ defmodule MishkaAutomation.AI.Assistant do
     Ash.transact([AssistantMessage, Workflow, Run], fn ->
       with {:ok, _said} <- said_before(asked),
            {:ok, run_id} <- run(answer, asked),
-           {:ok, message} <- write(:answer, Map.put(answer, :run_id, run_id), asked) do
+           fix = AnswerFix.of(%{about: asked[:about]}),
+           {:ok, message} <-
+             write(:answer, Map.merge(answer, %{run_id: run_id, about: fix}), asked) do
         message
       end
     end)
@@ -611,12 +614,15 @@ defmodule MishkaAutomation.AI.Assistant do
   defp line(%{role: :person, text: text}), do: "Person: #{text}"
 
   defp line(%{role: :assistant} = answer) do
-    landed = if answer.changed != [], do: "Changed: " <> Enum.join(answer.changed, "; ")
+    landed = if answer.changed != [], do: made(answer) <> Enum.join(answer.changed, "; ")
 
     ["Assistant: #{answer.text || answer.note}", landed, tried_out(answer.trial)]
     |> Enum.reject(&is_nil/1)
     |> Enum.join("\n")
   end
+
+  defp made(%{taken_back: true}), do: "Changed, and taken back by a person since: "
+  defp made(_there), do: "Changed: "
 
   defp tried_out(%{"state" => state, "steps" => steps}) do
     steps =

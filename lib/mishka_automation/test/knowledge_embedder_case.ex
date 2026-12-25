@@ -93,7 +93,7 @@ defmodule MishkaAutomation.Test.KnowledgeEmbedderCase do
       dimensions: model.dimensions
     }
 
-    ref = :telemetry_test.attach_event_handlers(self(), [Embedder.span_event() ++ [:stop]])
+    ref = MishkaAutomation.Test.Case.watch_telemetry([Embedder.span_event() ++ [:stop]])
 
     for purpose <- [:document, :query] do
       assert {:ok, %{vectors: vectors, tokens: tokens}} =
@@ -105,7 +105,5 @@ defmodule MishkaAutomation.Test.KnowledgeEmbedderCase do
       assert_received {[:mishka_cms, :automation_knowledge, :embed, :stop], ^ref, %{count: 3},
                        %{outcome: :ok, purpose: ^purpose}}
     end
-
-    :telemetry.detach(ref)
   end
 end

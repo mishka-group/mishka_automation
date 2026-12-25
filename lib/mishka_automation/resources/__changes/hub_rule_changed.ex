@@ -525,7 +525,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     Rules.told(site_id, place.source)
 
     UnionSource.changed(site_id)
-    :ok = AfterChange.tool(site_id, AfterChange.covered(rules, site_id))
+    :ok = suites_of(place, rules)
 
     {:ok,
      line
@@ -534,6 +534,12 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   end
 
   defp committed(_changeset, error, _place, _actor, _rule), do: error
+
+  # What one MCP or one key may call is in no suite's cases.
+  defp suites_of(%{owner: nil, site_id: site_id}, rules),
+    do: AfterChange.tool(site_id, AfterChange.covered(rules, site_id))
+
+  defp suites_of(_one_mcp_or_key, _rules), do: :ok
 
   # A rule taken away or changed may give back a tool a workflow waits for; one added or put back
   # only holds more.

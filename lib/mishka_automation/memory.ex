@@ -149,6 +149,8 @@ defmodule MishkaAutomation.Memory do
       (`MishkaAutomation.Engine.Origin`), 0 when not given;
     * `:seen`, `{trigger_id, event_id}` a trigger's dedupe kept for this start, forgotten when the
       run does not end `:ok` (`MishkaAutomation.Memory.Triggers.unsee/1`);
+    * `:within`, how many milliseconds it has at most, when that is less than its own time
+      (`MishkaAutomation.Triggers.Answer`);
     * `:reply_to`, `{pid, ref}` sent `{ref, outcome, answer}` when the run ends (`call/3`), and
       `{ref, :answered, %{answer: map}}` as soon as an "Answer the caller" step is done.
   """
@@ -234,7 +236,7 @@ defmodule MishkaAutomation.Memory do
 
   defp begin(plan, input, opts, gate, note) do
     key = opts[:key] || Ecto.UUID.generate()
-    deadline = System.monotonic_time(:millisecond) + run_ms(plan, gate)
+    deadline = System.monotonic_time(:millisecond) + run_ms(plan, gate, opts[:within])
 
     ctx = %{
       key: key,
@@ -290,6 +292,9 @@ defmodule MishkaAutomation.Memory do
     Admission.entered(note)
     {:ok, %{key: key, pid: pid}}
   end
+
+  defp run_ms(plan, gate, within) when is_integer(within), do: min(run_ms(plan, gate), within)
+  defp run_ms(plan, gate, nil), do: run_ms(plan, gate)
 
   defp run_ms(plan, limits) do
     case get_in(plan.limits, ["max_run_seconds"]) do

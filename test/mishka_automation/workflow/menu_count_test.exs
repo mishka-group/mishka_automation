@@ -8,8 +8,9 @@ defmodule MishkaAutomation.Workflow.MenuCountTest do
   archived: it follows a workflow made, archived, brought back and deleted, never another site's,
   and a node that starts counts every site's once Oban runs.
   """
-  # The menu's numbers are the node's (`MishkaCmsCore.Sidebar.Counts`), kept apart by site.
-  use MishkaAutomation.Test.Case, async: true
+  # The menu's numbers are the node's (`MishkaCmsCore.Sidebar.Counts`), kept apart by site, and a
+  # template of the tests is plugged into the node's event.
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Resources.Notifiers.CountWorkflows
   alias MishkaCmsCore.Sidebar.Counts

@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   its mode, the list a for-each group goes through or how many times it runs (`times`), the group it sits inside, what a failed step does, when a together or for-each group is done, retrying the
   group and what then, how many run at once, how long a list may be and how long the group may
   take, its own level ("Level for this group": the workflow's or lower, never above it, which
-  its steps' level gate takes, `MishkaAutomation.Workflow.Draft`), and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
+  its steps' level gate takes, `MishkaAutomation.Workflow.Draft`), its own budget ("Budget for the
+  group": the most its steps may cost in one run, `MishkaAutomation.Spend.GroupCap`), and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
   group `note`). Saved as you type (`MishkaAutomation.Builder.Typed`).
 
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
@@ -75,7 +76,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         group :about do
-          fields [:level, :note]
+          fields [:level, :budget, :note]
         end
       end
 
@@ -253,6 +254,25 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           end
         end
 
+        field :budget, :number do
+          live_errors true
+          min 0
+          max 1_000_000
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Budget for the group") end
+            suffix fn -> dgettext("mishka_gervaz", "USD a run") end
+            step 0.01
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "One run may spend this much at most on the steps in here. Empty is no limit, 0 lets nothing that costs run. The workflow's own budget still counts everything."
+              )
+            end
+          end
+        end
+
         field :note, :textarea do
           ui do
             label fn -> dgettext("mishka_gervaz", "Note") end
@@ -395,6 +415,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         :max_items,
         :time_limit_seconds,
         :level,
+        :budget,
         :note
       ]
 
@@ -423,6 +444,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     attribute :max_items, :integer, public?: true
     attribute :time_limit_seconds, :integer, public?: true
     attribute :level, :integer, public?: true, constraints: [min: 1, max: 4]
+    attribute :budget, :decimal, public?: true, constraints: [min: 0, max: 1_000_000]
     attribute :note, :string, public?: true, constraints: [max_length: 200]
   end
 end

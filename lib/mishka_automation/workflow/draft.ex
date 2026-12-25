@@ -159,6 +159,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         doc:
           "Its own autonomy level, 1 to 4: its steps run at this level or the workflow's, whichever is lower. Empty: the workflow's."
 
+      field :budget, number(),
+        derives: "validate(optional=[number, min_len=0, max_len=1000000])",
+        doc:
+          "The most its steps, and those of the groups inside it, may cost in one run, in US dollars; 0 lets nothing that costs run, empty is no limit (`MishkaAutomation.Spend.GroupCap`)."
+
       sub_field :rules, struct(), authorized_fields: true do
         field :items, String.t(),
           derives:
@@ -1565,7 +1570,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       for(
         step <- data["steps"] || [],
         not made?(step),
-        do: step |> untried(filled) |> Map.delete("keep_rounds")
+        do: step |> untried(filled) |> Map.drop(["keep_rounds", "group_budgets"])
       )
     )
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -1666,6 +1671,7 @@ defmodule MishkaAutomation.Workflow.Draft do
          Enum.flat_map(catches, & &1.steps) ++ Enum.flat_map(own, & &1.steps))
       |> kept_rounds(draft)
       |> group_levels(draft)
+      |> group_budgets(draft)
 
     entries =
       Map.new(starts(draft), &{&1.place, entry(by_key[&1.group], piped, by_key)})
@@ -1767,6 +1773,42 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp lowest(nil, own), do: own
   defp lowest(level, nil), do: level
   defp lowest(level, own), do: min(level, own)
+
+  # A step carries the budget of each group on its way up that has one, the nearest first, so the
+  # engine asks no other step or row for them (`MishkaAutomation.Spend.GroupCap`).
+  defp group_budgets(steps, draft) do
+    by_key = Map.new(draft.groups, &{&1.key, &1})
+    Enum.map(steps, &group_budget(&1, by_key))
+  end
+
+  defp group_budget(%{"group" => group} = step, by_key) do
+    case budgets_up(group, by_key, []) do
+      [] -> step
+      budgets -> Map.put(step, "group_budgets", budgets)
+    end
+  end
+
+  defp group_budget(%{group: group} = step, by_key) do
+    case budgets_up(group, by_key, []) do
+      [] -> Map.replace(step, :group_budgets, nil)
+      budgets -> Map.put(step, :group_budgets, budgets)
+    end
+  end
+
+  defp group_budget(step, _by_key), do: step
+
+  defp budgets_up(key, by_key, seen) do
+    case {key in seen, by_key[key]} do
+      {false, %{budget: cap, parent: parent, name: name}} ->
+        budget_of(key, name, cap) ++ budgets_up(parent, by_key, [key | seen])
+
+      _none_gone_or_looped ->
+        []
+    end
+  end
+
+  defp budget_of(_key, _name, nil), do: []
+  defp budget_of(key, name, cap), do: [%{"group" => key, "name" => name, "cap" => cap}]
 
   defp mark_rounds(step, looped) do
     case MapSet.member?(looped, Map.get(step, :group)) do

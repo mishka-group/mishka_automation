@@ -277,6 +277,21 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert [%{id: ^change_id, agent: "Claude Code", label: "Agent's change"} | _] = session.past
     end
 
+    test "a step's setup takes its checks beside its Guard, and says what is wrong with one",
+         ctx do
+      check = %{"check" => "rule.answer_shape", "options" => %{}, "when_fails" => "hold"}
+      set_up = &%{"op" => "set_up_step", "step" => "wait", "setup" => &1}
+
+      ops = [set_up.(%{"checks" => [check], "timeout_seconds" => 60})]
+      assert {:ok, _landed} = apply!(ctx, ops)
+
+      assert %{"checks" => [%{"check" => "rule.answer_shape"}], "timeout_seconds" => 60} =
+               step(ctx.workflow, "wait")
+
+      ghost = [set_up.(%{"checks" => [%{"check" => "rule.no_such"}]})]
+      assert ctx |> apply!(ghost) |> refusal() =~ "rule.no_such"
+    end
+
     test "a group it adds stands under the one that leads into it, and none is on another",
          ctx do
       steps =
@@ -632,6 +647,15 @@ defmodule MishkaAutomation.Builder.AgentTest do
                |> Ash.run_action()
 
       assert Exception.message(error) =~ "does not raise the level"
+    end
+
+    test "a group's budget is lowered, never raised or cleared", ctx do
+      budget = &apply!(ctx, [%{"op" => "set_up_group", "group" => "main", "setup" => &1}])
+
+      {:ok, _set} = budget.(%{"budget" => 2})
+      {:ok, _lowered} = budget.(%{"budget" => 0.5})
+      assert refusal(budget.(%{"budget" => 1})) =~ "does not raise or clear the budget"
+      assert refusal(budget.(%{"budget" => nil})) =~ "does not raise or clear the budget"
     end
 
     test "a whole draft that raises a limit is refused; one that lowers it is kept", ctx do
