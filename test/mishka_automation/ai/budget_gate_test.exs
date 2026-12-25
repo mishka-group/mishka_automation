@@ -20,7 +20,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
 
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Hooks.BudgetGate
-  alias MishkaAutomation.{Events, Spend, SpendHold, Usage}
+  alias MishkaAutomation.{Budget, Events, Spend, SpendHold, Usage}
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.{InFlight, Told}
   alias MishkaAutomation.Test.{AI, AIStandIn}
@@ -635,7 +635,14 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
     test "the budget of a workflow or a project that is gone keeps its line, about neither",
          ctx do
       for scope <- [:workflow, :project] do
-        budget = budget!(ctx.site, scope: scope, scope_id: Ecto.UUID.generate(), cap: 1)
+        # What a deletion leaves: no action sets a budget for what is not there.
+        budget =
+          Ash.Seed.seed!(
+            Budget,
+            %{scope: scope, scope_id: Ecto.UUID.generate(), cap: 1, site_id: ctx.site.id},
+            tenant: ctx.site.id
+          )
+
         told = %{budget: budget, site_id: ctx.site.id, spent: Decimal.new(1), share: 100}
         assert Told.tell(:held, told) == :ok
 
