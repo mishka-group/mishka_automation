@@ -215,6 +215,11 @@ defmodule MishkaAutomation.Evals.Subject do
                "What `worst/2` needs for `suite`, with nothing made ready: read by a page that says what a run may cost before it is asked.",
              optional: true
 
+    callback :writers, [state :: term()], [String.t()],
+      doc:
+        "The ids of the models that write what its checks read, for a judge that must be another.",
+      optional: true
+
     callback :input, [input :: map(), context :: map()], {:ok, map()} | {:error, String.t()},
       doc:
         "Checks the input of an example a person or a plugin writes, for `context.site_id`; any map is taken when not given.",

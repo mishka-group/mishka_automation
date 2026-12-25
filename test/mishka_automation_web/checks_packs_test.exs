@@ -230,9 +230,17 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       assert {:error, %Ash.Error.Invalid{}} = add.("make test")
       assert {:ok, %CheckPack{checks: [%{"check" => "text.links"}]}} = add.("text.links")
 
+      picked = %{kind: :judge, check: "judge.written", when_fails: "hold"}
+      assert %{"when_fails" => "ask"} = PackCheckForm.Save.check(&picked[&1])
+
       view = page(as(ctx.admin))
       press(view, "checks-head-automation.checks.new_check")
-      assert has_element?(view, "#checks-packs-form-1-form", "No judge can read a step yet")
+      form = "#checks-packs-form-1-form"
+      view |> form(form, form: %{kind: "judge"}) |> render_change()
+      assert has_element?(view, form <> " option[value='judge.written'], " <> form, "judge")
+      refute has_element?(view, form <> " [name='form[path]']")
+      refute has_element?(view, form <> " select[name='form[when_fails]'] option[value=hold]")
+      assert has_element?(view, form <> " select[name='form[when_fails]'] option[value=ask]")
     end
 
     test "on All sites it asks for a site, and nothing is changed", ctx do

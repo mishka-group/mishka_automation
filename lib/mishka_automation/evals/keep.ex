@@ -14,6 +14,8 @@ defmodule MishkaAutomation.Evals.Keep do
   check of a kind of problem comes after, once the person decided on it
   (`MishkaAutomation.Evals.Proposals`).
 
+  It is one more marked answer for the site's judge (`MishkaAutomation.Evals.Record`).
+
   A not good run says what was wrong (`problem`): its example starts the same way, and what a good
   answer has is that the problem is gone.
   """
@@ -23,7 +25,7 @@ defmodule MishkaAutomation.Evals.Keep do
 
   alias Ash.Changeset
   alias MishkaAutomation.{EvalCandidate, EvalCase, Evals}
-  alias MishkaAutomation.Evals.OfRun
+  alias MishkaAutomation.Evals.{OfRun, Record}
   alias MishkaAutomationWeb.Run.Words
 
   @impl true
@@ -38,6 +40,10 @@ defmodule MishkaAutomation.Evals.Keep do
       marked_by_id: actor && actor.id
     })
     |> Changeset.before_action(&made/1)
+    |> Changeset.after_action(fn _changeset, candidate ->
+      :ok = Evals.changed(Record.subject(), candidate.site_id)
+      {:ok, candidate}
+    end)
   end
 
   defp said_wrong(changeset, :not_good) do

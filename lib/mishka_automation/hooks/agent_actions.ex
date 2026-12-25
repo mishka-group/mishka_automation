@@ -424,6 +424,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.SettingsForm, "EvalSuite :configure"},
     {MishkaAutomation.Evals.Page.SuiteForm, "EvalSuite :make"},
     {MishkaAutomation.Evals.Page.PackCheckForm, "CheckPack :add_check"},
+    {MishkaAutomation.Evals.Page.JudgeForm, "ModelJob :set"},
     {MishkaAutomation.Evals.Page.PackForm, "CheckPack :make"},
     {MishkaAutomation.Learning.PromptForm, "Workflow :save_draft"},
     {MishkaAutomation.Learning.ShadowForm, "PromptShadow :start"},

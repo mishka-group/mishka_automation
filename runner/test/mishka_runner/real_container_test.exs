@@ -129,7 +129,7 @@ defmodule MishkaRunner.RealContainerTest do
     spawn_link(fn ->
       {:ok, box} = :gen_tcp.accept(host)
       {:ok, ^hello} = :gen_tcp.recv(box, byte_size(hello))
-      :gen_tcp.send(box, "heard you")
+      :gen_tcp.send(box, "heard you\n")
       :gen_tcp.close(box)
     end)
 

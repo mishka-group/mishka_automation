@@ -4,14 +4,15 @@
 
 defmodule MishkaAutomation.AI.Hooks.EvalChecks do
   @moduledoc """
-  Adds the check a judge reads (`MishkaAutomation.AI.Evals.Written`, #331) on `"automation:checks"`, as
-  an extension adds its own. Stopping it in the installer leaves the rules plain code reads.
+  Adds the checks a judge reads (#333) on `"automation:checks"`, as an extension adds its own: a rule in a
+  person's words (`MishkaAutomation.AI.Evals.Written`), and whether the judge agrees with a person
+  (`MishkaAutomation.AI.Evals.Agrees`). Stopping it in the installer leaves the rules plain code reads.
   """
   use MishkaInstaller.Event.Hook, event: "automation:checks", initial: %{priority: 20}
 
-  alias MishkaAutomation.AI.Evals.Written
+  alias MishkaAutomation.AI.Evals.{Agrees, Written}
   alias MishkaAutomation.Plugins
 
   @impl true
-  def call(data), do: Plugins.append(data, :modules, [Written])
+  def call(data), do: Plugins.append(data, :modules, [Written, Agrees])
 end
