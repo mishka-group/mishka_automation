@@ -5,7 +5,7 @@
 defmodule MishkaRunner.Agents.Codex do
   @moduledoc """
   Codex, run with nobody there (`codex exec`, its pages "Non-interactive mode", "Command line options",
-  "Configuration reference" and "Agent approvals & security", read 2026-12-23).
+  "Configuration reference" and "Agent approvals & security", read 2026-12-25).
 
   A repository is a stranger's, and its own settings can run commands. So the program is started in a
   way that takes nothing from it:
@@ -15,20 +15,23 @@ defmodule MishkaRunner.Agents.Codex do
   | `CODEX_HOME` | the user's settings, sessions and login are the task's own |
   | `projects."<the copy>".trust_level = "untrusted"` | the repository's `.codex` folder is not read: no settings, hooks, rules or MCP servers of its own |
   | `--ignore-rules`, `features.hooks = false` | no rules and no hooks from anywhere else |
+  | `features.apps`, `features.remote_plugin` | no apps and no plugins, which are asked past its own settings |
   | `project_doc_max_bytes = 0`, `skills` | no `AGENTS.md` and no skills |
   | `--strict-config` | a setting this version of Codex does not know ends it, instead of being left out in silence |
-  | `shell_environment_policy.inherit = "core"` | the commands the agent runs do not get the model's key |
+  | `model_provider`, `model_providers` | the model is asked at the door of the box, with no key |
   | `approval_policy = "never"` | nothing waits for an answer |
-  | `mcp_servers` | one, the site's hub |
+  | `mcp_servers` | one, the site's hub; it does not start without it |
+  | `--skip-git-repo-check` | a task that changes no code has no repository |
 
   `--sandbox danger-full-access` turns off Codex's own sandbox, as its page asks inside a container: that
   sandbox can't start there, and it closes `.git`, where the agent has to commit. The wall is the box
   (`MishkaRunner.Box`), and no agent is started without one.
 
-  The prompt goes in through the program's input and the hub's token through a file, since every program of
-  the machine can read a command line. The key is `CODEX_API_KEY` of this program's own environment.
+  The prompt goes in through the program's input, since every program of the machine can read a command line.
+  The key is `CODEX_API_KEY` of this program's own environment, and stays there. Codex tells no dollars; the door
+  counts them.
 
-  Codex tells tokens and no dollars, so it can't keep a limit in dollars.
+  An `error` line is often one that it tries again, so it is told and decides nothing.
   """
 
   @behaviour MishkaRunner.Agent
@@ -42,10 +45,17 @@ defmodule MishkaRunner.Agents.Codex do
   def program, do: "codex"
 
   @impl true
-  def counts_money?, do: false
+  def least_version, do: "0.180.0"
 
   @impl true
-  def keeps, do: ["CODEX_API_KEY"]
+  def usual,
+    do: %{address: "https://api.openai.com", wire: "openai_responses", key: "CODEX_API_KEY"}
+
+  @impl true
+  def asks(model), do: model
+
+  @impl true
+  def keeps_between_tries, do: ["sessions"]
 
   @impl true
   def env(task), do: [{"CODEX_HOME", task.config}]
@@ -56,6 +66,8 @@ defmodule MishkaRunner.Agents.Codex do
   # A JSON string is a string of TOML too.
   defp settings(task) do
     """
+    model = #{JSON.encode!(task.model)}
+    model_provider = "#{@hub}"
     approval_policy = "never"
     web_search = "disabled"
     check_for_update_on_startup = false
@@ -66,6 +78,17 @@ defmodule MishkaRunner.Agents.Codex do
 
     [features]
     hooks = false
+    apps = false
+    remote_plugin = false
+
+    [model_providers.#{@hub}]
+    name = "The door"
+    base_url = #{JSON.encode!(task.door <> "/model/v1")}
+    wire_api = "responses"
+    supports_websockets = false
+
+    [model_providers.#{@hub}.capabilities]
+    remote_compaction = "unsupported"
 
     [skills]
     include_instructions = false
@@ -82,21 +105,25 @@ defmodule MishkaRunner.Agents.Codex do
     """
   end
 
-  defp hub(%{token: nil}), do: ""
+  defp hub(%{hub?: false}), do: ""
 
+  # Its usual minute is less than the site's checks take.
   defp hub(task) do
     """
 
     [mcp_servers.#{@hub}]
-    url = #{JSON.encode!(task.hub)}
-    http_headers = { Authorization = #{JSON.encode!("Bearer " <> task.token)} }
+    url = #{JSON.encode!(task.door <> "/hub")}
+    required = true
+    startup_timeout_sec = 30
+    tool_timeout_sec = 900
     default_tools_approval_mode = "approve"
     """
   end
 
   @impl true
   def args(task) do
-    ~w(exec --json --strict-config --ignore-rules --sandbox danger-full-access) ++
+    ~w(exec --json --strict-config --ignore-rules --skip-git-repo-check) ++
+      ~w(--sandbox danger-full-access) ++
       conversation(task) ++ ["-"]
   end
 
@@ -118,7 +145,9 @@ defmodule MishkaRunner.Agents.Codex do
   def read(%{"type" => "turn.failed", "error" => %{"message" => why}}) when is_binary(why),
     do: [{:run_failed, why}]
 
-  def read(%{"type" => "error", "message" => why}) when is_binary(why), do: [{:run_failed, why}]
+  def read(%{"type" => "error", "message" => why}) when is_binary(why),
+    do: [{:output_text_final, why}]
+
   def read(_other), do: []
 
   defp turn([], _id), do: []
@@ -134,8 +163,10 @@ defmodule MishkaRunner.Agents.Codex do
 
   defp did(%{"type" => "agent_message", "text" => text}), do: [{:output_text_final, text}]
 
-  defp did(%{"type" => "file_change", "changes" => changes}) when is_list(changes),
-    do: [{:tool_call, "Edit: #{Enum.map_join(changes, ", ", & &1["path"])}"}]
+  defp did(%{"type" => "file_change", "changes" => changes} = item) when is_list(changes) do
+    what = if item["status"] == "failed", do: "Edit that failed", else: "Edit"
+    [{:tool_call, "#{what}: #{Enum.map_join(changes, ", ", & &1["path"])}"}]
+  end
 
   defp did(_other), do: []
 end

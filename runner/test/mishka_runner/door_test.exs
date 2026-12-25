@@ -155,6 +155,16 @@ defmodule MishkaRunner.DoorTest do
     assert context |> ask("GET /") |> rest() =~ "403"
   end
 
+  test "it closes with the process that opened it, also when that ends well", context do
+    opts = [folder: context.folder, hosts: []]
+    {:ok, door} = Task.await(Task.async(fn -> Door.start_link(opts) end))
+    ref = Process.monitor(door)
+    assert_receive {:DOWN, ^ref, :process, _pid, _why}
+
+    assert {:error, _gone} =
+             :gen_tcp.connect({:local, Path.join(context.folder, "s")}, 0, [:binary])
+  end
+
   test "a path that is too long for a socket makes no door", context do
     folder = Path.join(context.folder, String.duplicate("long", 40))
     File.mkdir_p!(folder)

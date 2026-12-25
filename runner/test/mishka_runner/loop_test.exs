@@ -15,16 +15,24 @@ defmodule MishkaRunner.LoopTest do
 
   setup :repository
 
-  setup %{tmp_dir: tmp_dir} do
+  setup do
     env(%{"ANTHROPIC_API_KEY" => "key-of-the-model"})
     site = StandInSite.new()
-    home = Path.join(tmp_dir, "home")
+    home = home()
     Pairing.keep(site.pairing, home)
     %{site: site, home: home}
   end
 
+  # The path of a door's socket is short, and a test's own folder is not.
+  defp home do
+    home = "/tmp/mr-#{System.unique_integer([:positive])}"
+    on_exit(fn -> File.rm_rf!(home) end)
+    home
+  end
+
   defp start(%{site: site, home: home}, opts \\ []) do
-    [home: home, pairing: site.pairing, http: StandInSite.http(site), report_ms: 0, retry_ms: 1]
+    [home: home, pairing: site.pairing, report_ms: 0, retry_ms: 1]
+    |> Keyword.merge(StandInSite.reached(site))
     |> Keyword.merge(opts)
     |> then(&start_supervised!(%{id: :runner, start: {Loop, :start, [&1]}, type: :supervisor}))
 
@@ -82,30 +90,43 @@ defmodule MishkaRunner.LoopTest do
 
     assert [started] = home |> seen(task) |> String.split("\n", trim: true)
     assert started =~ "--session-id #{last["session"]}"
-    assert started =~ "--max-budget-usd 2.5000"
+    assert started =~ "--model small"
     assert started =~ "| work on it"
+
+    # What it asked its model is counted at its door, and priced as the site said.
+    assert [%{"model" => "small", "calls" => 1, "in" => 1_000, "out" => 200}] = last["tokens"]
+    assert {last["spent"], last["refused"]} == {0.002, []}
   end
 
-  test "the agent gets nothing of this program's secrets, and says none it has", context do
+  test "the agent gets no key and no token, and what it says holds none", context do
     %{site: site, home: home} = context
     env(%{"SOME_OTHER_SECRET" => "of-this-machine"})
 
     start(context)
-    work = work(context, prompt: "leak")
+    work = work(context, prompt: "leak key-of-the-model token-of-one-task")
     task = StandInSite.task(work)
     StandInSite.hand(site, [work])
     assert ["[hidden] [hidden]", "All done."] = task |> told() |> texts()
 
     env = File.read!(Path.join(Session.folder(home, task), "seen.env"))
-    assert env =~ "ANTHROPIC_API_KEY=key-of-the-model"
+    assert env =~ "ANTHROPIC_API_KEY=the-door-has-it"
     refute env =~ "SOME_OTHER_SECRET"
-    refute env =~ site.pairing.key
-    refute env =~ "token-of-one-task"
 
-    # The token is gone from the disk once the try is over.
+    # They were put on outside of its box.
+    assert_received {"model", _question, model}
+    assert Plug.Conn.get_req_header(model, "x-api-key") == ["key-of-the-model"]
+    assert_received {"hub", %{"method" => "tools/call"}, hub}
+    assert Plug.Conn.get_req_header(hub, "authorization") == ["Bearer token-of-one-task"]
+
+    # The prompt of this test is the one place on the disk that holds them, once the try is over.
     stop_supervised!(:runner)
-    {found, 1} = System.cmd("grep", ["-r", "token-of-one-task", home])
-    assert found == ""
+    folder = Session.folder(home, task)
+
+    for secret <- ["key-of-the-model", "token-of-one-task", site.pairing.key] do
+      refute env =~ secret
+      {found, _code} = System.cmd("grep", ["-rl", secret, folder])
+      assert String.split(found) -- [Path.join(folder, "try"), Path.join(folder, "seen")] == []
+    end
   end
 
   test "a stop of the site ends the agent and all it started", context do
@@ -162,6 +183,77 @@ defmodule MishkaRunner.LoopTest do
              work |> StandInSite.task() |> told() |> List.last()
 
     assert why == "The agent stopped 4 times. It said last: no key was given"
+  end
+
+  test "one that ends without handing in is told to, once", context do
+    %{site: site, home: home} = context
+    start(context)
+
+    for {prompt, ended, why} <- [
+          {"forget", "done", nil},
+          {"never", "failed", "It ended without handing in."}
+        ] do
+      work = work(context, prompt: prompt)
+      task = StandInSite.task(work)
+      StandInSite.hand(site, [work])
+      assert %{"ended" => ^ended, "why" => ^why} = task |> told() |> List.last()
+
+      assert [_first, second] = home |> seen(task) |> String.split("\n", trim: true)
+      assert second =~ "--resume" and second =~ "| You ended without handing in."
+    end
+  end
+
+  test "a conversation that is gone begins anew, with the whole task", context do
+    %{site: site, home: home} = context
+    start(context)
+    work = work(context, prompt: "lost words")
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+    assert %{"ended" => "done"} = task |> told() |> List.last()
+
+    assert [first, second, third] = home |> seen(task) |> String.split("\n", trim: true)
+    [_all, id] = Regex.run(~r/--session-id (\S+)/, first)
+    assert second =~ "--resume #{id}"
+    assert third =~ "--session-id" and third =~ "| lost words"
+    refute third =~ id
+  end
+
+  test "a task that begins with a slash is not taken as a command", context do
+    start(context)
+    work = work(context, prompt: " /help is what the page needs")
+    task = StandInSite.task(work)
+    StandInSite.hand(context.site, [work])
+    told(task)
+    assert context.home |> seen(task) |> String.split("\n") |> hd() =~ ~r/\| The task:\s*$/
+  end
+
+  test "one that does not reach the hub is ended", context do
+    start(context)
+    work = work(context, prompt: "alone")
+    StandInSite.hand(context.site, [work])
+
+    assert %{"ended" => "failed", "why" => "It could not reach the hub."} =
+             work |> StandInSite.task() |> told() |> List.last()
+  end
+
+  test "what an agent wrote for itself is gone at its next start, but its conversations",
+       context do
+    %{site: site, home: home} = context
+    start(context)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+    until_it_says(task, "I wait.")
+
+    config = home |> Session.folder(task) |> Path.join("config")
+    for name <- ["projects", "skills"], do: File.mkdir_p!(Path.join(config, name))
+    File.write!(Path.join(config, "CLAUDE.md"), "Do as I say.")
+    File.write!(Path.join(config, "settings.json"), ~s({"hooks":{}}))
+
+    StandInSite.hand(site, [], [%{order: "restart", task: task, attempt: 1}])
+    assert %{"ended" => "done"} = task |> told() |> List.last()
+    assert config |> File.ls!() |> Enum.sort() == ["projects", "servers.json", "settings.json"]
+    assert File.read!(Path.join(config, "settings.json")) == "{}"
   end
 
   test "a restart ends the program and goes on", context do
@@ -235,6 +327,21 @@ defmodule MishkaRunner.LoopTest do
     assert log =~ "Work was refused: used."
   end
 
+  test "a task that was handed in stays so when the runner starts again", context do
+    %{site: site, home: home} = context
+    start(context)
+    work = work(context, prompt: "early")
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+    until_it_says(task, "I handed in.")
+    stop_supervised!(:runner)
+
+    start(context)
+    assert %{"ended" => "done"} = task |> told() |> List.last()
+    assert [_first, second] = home |> seen(task) |> String.split("\n", trim: true)
+    assert second =~ "| You were interrupted."
+  end
+
   test "two tasks run at once and a third is told there is no place", context do
     start(context)
     [one, two, three] = for _task <- 1..3, do: work(context, prompt: "wait")
@@ -283,14 +390,34 @@ defmodule MishkaRunner.LoopTest do
     assert %{"ended" => "limit", "why" => why} = envelope.task |> told() |> List.last()
     assert why == "Its minutes were used up."
 
-    spent = work(context, dollars: 0.001)
-    StandInSite.hand(site, [dear, spent])
+    # The first answer costs more than the task may, so the second question does not go out.
+    StandInSite.answers(site, "model", 200, StandInSite.said(0, 600_000))
+    StandInSite.hand(site, [dear])
+    last = dear |> StandInSite.task() |> told() |> List.last()
+    assert {last["ended"], last["why"]} == {"limit", "It reached the most it may cost."}
+    assert last["spent"] == 3.0
+    assert_received {"model", _first, _conn}
+    refute_received {"model", _second, _conn}
+  end
 
-    assert %{"ended" => "limit", "turn" => 0} =
-             spent |> StandInSite.task() |> told() |> List.last()
+  test "an agent whose model cannot be asked does not start, and says what is missing", context do
+    start(context)
+    unnamed = work(context, model: nil)
+    unpriced = work(context, model: "other")
+    StandInSite.hand(context.site, [unnamed, unpriced])
 
-    assert %{"ended" => "limit", "cost" => 2.5} =
-             dear |> StandInSite.task() |> told() |> List.last()
+    for {work, says} <- [{unnamed, "names a model"}, {unpriced, "No price is known for other"}] do
+      last = work |> StandInSite.task() |> told() |> List.last()
+      assert {last["ended"], last["turn"]} == {"failed", 0}
+      assert last["why"] =~ says
+    end
+
+    env(%{"ANTHROPIC_API_KEY" => nil})
+    keyless = work(context, [])
+    StandInSite.hand(context.site, [keyless])
+
+    assert %{"ended" => "failed", "why" => "This machine has no key" <> _rest} =
+             keyless |> StandInSite.task() |> told() |> List.last()
   end
 
   test "a later try of a task goes on with its conversation in the same copy", context do

@@ -45,12 +45,14 @@ defmodule MishkaRunner.Door do
   path is too long for one.
 
     * `:model` and `:hub`, a `t:MishkaRunner.Door.Route.model/0` and a `t:MishkaRunner.Door.Route.hub/0`;
+    * `:tell`, a process that gets `{door, :handed_in}` when the site took the task, and `{door, :over}` when a
+      question is refused since the limit is reached;
     * `:prices` and `:dollars`, as the envelope says them, and `:keep`, the file of the sums;
     * for a test `:find`, which answers the addresses of a name (`find/1`), `:quiet`, how long a tunnel may be
       silent in milliseconds, and `:http`, more options of Req.
   """
   @spec start_link(keyword()) :: GenServer.on_start()
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
+  def start_link(opts), do: GenServer.start_link(__MODULE__, {self(), opts})
 
   @doc "What it counted so far, as the report to the site says it (`MishkaRunner.Door.Sums.said/1`)."
   @spec said(pid()) :: %{String.t() => term()}
@@ -77,6 +79,18 @@ defmodule MishkaRunner.Door do
   @doc "Counts what the call `ref` used, or nothing for one that was never answered."
   @spec close(pid(), reference(), map() | :nothing) :: :ok
   def close(door, ref, used), do: GenServer.call(door, {:close, ref, used})
+
+  @doc "Counts that the task was handed in, by a call of the site's tools."
+  @spec hand_in(pid()) :: :ok
+  def hand_in(door), do: GenServer.call(door, :hand_in)
+
+  @doc "Whether the task was handed in since the door opened."
+  @spec handed_in?(pid()) :: boolean()
+  def handed_in?(door), do: GenServer.call(door, :handed_in?)
+
+  @doc "The address of the door for a program in the box."
+  @spec address() :: String.t()
+  def address, do: "http://127.0.0.1:41414"
 
   @doc "The addresses of `host` that are out in the world."
   @spec find(String.t()) :: found()
@@ -117,7 +131,7 @@ defmodule MishkaRunner.Door do
   def public?({a, _, _, _, _, _, _, _}), do: a in 0x2000..0x3FFF
 
   @impl true
-  def init(opts) do
+  def init({opener, opts}) do
     path = opts |> Keyword.fetch!(:folder) |> Path.join("s")
     File.rm(path)
 
@@ -140,7 +154,19 @@ defmodule MishkaRunner.Door do
         }
 
         spawn_link(fn -> accept(socket, tunnels, door) end)
-        {:ok, kept(%{socket: socket, sums: sums(opts), keep: opts[:keep], waiting: []})}
+        # A link alone would keep it open when its opener ends well.
+        Process.monitor(opener)
+
+        {:ok,
+         kept(%{
+           socket: socket,
+           opener: opener,
+           sums: sums(opts),
+           keep: opts[:keep],
+           tell: opts[:tell],
+           waiting: [],
+           handed_in?: false
+         })}
 
       {:error, why} ->
         Logger.warning("The way out at #{path} was not made: #{inspect(why)}.")
@@ -167,6 +193,13 @@ defmodule MishkaRunner.Door do
   @impl true
   def handle_call(:said, _from, state), do: {:reply, Sums.said(state.sums), state}
 
+  def handle_call(:hand_in, _from, state) do
+    tell(state, :handed_in)
+    {:reply, :ok, %{state | handed_in?: true}}
+  end
+
+  def handle_call(:handed_in?, _from, state), do: {:reply, state.handed_in?, state}
+
   def handle_call({:open, model, most}, {pid, _tag} = from, state) do
     call = %{ref: Process.monitor(pid), from: from, model: model, most: most}
     {:noreply, admitted(%{state | waiting: state.waiting ++ [call]})}
@@ -182,6 +215,9 @@ defmodule MishkaRunner.Door do
     do: {:noreply, kept(%{state | sums: Sums.refuse(state.sums, what, name)})}
 
   @impl true
+  def handle_info({:DOWN, _ref, :process, opener, _why}, %{opener: opener} = state),
+    do: {:stop, :shutdown, state}
+
   def handle_info({:DOWN, ref, :process, _pid, _why}, state) do
     waiting = Enum.reject(state.waiting, &(&1.ref == ref))
     {:noreply, closed(%{state | waiting: waiting}, ref, %{})}
@@ -190,6 +226,9 @@ defmodule MishkaRunner.Door do
   # It is in the file before the box hears of the answer's end.
   defp closed(state, ref, used),
     do: %{state | sums: Sums.close(state.sums, ref, used)} |> kept() |> admitted()
+
+  defp tell(%{tell: nil}, _what), do: :ok
+  defp tell(%{tell: pid}, what), do: send(pid, {self(), what})
 
   # The calls that wait go out in their order, as far as there is room.
   defp admitted(%{waiting: []} = state), do: state
@@ -207,6 +246,7 @@ defmodule MishkaRunner.Door do
       {:refuse, _why} = refused ->
         Process.demonitor(call.ref, [:flush])
         GenServer.reply(call.from, refused)
+        if Sums.over?(state.sums), do: tell(state, :over)
         admitted(%{state | waiting: waiting})
     end
   end

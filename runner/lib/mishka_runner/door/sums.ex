@@ -61,11 +61,16 @@ defmodule MishkaRunner.Door.Sums do
     open = for {_ref, {model, most}} <- sums.open, do: price(sums, model, most)
 
     cond do
-      spent >= sums.dollars -> {:refuse, "It reached the most it may cost."}
+      over?(sums) -> {:refuse, "It reached the most it may cost."}
       open == [] or spent + Enum.sum(open) + price(sums, model, most) <= sums.dollars -> :go
       true -> :wait
     end
   end
+
+  @doc "Whether the limit in dollars is reached."
+  @spec over?(t()) :: boolean()
+  def over?(%{dollars: nil}), do: false
+  def over?(sums), do: (spent(sums) || 0) >= sums.dollars
 
   @doc "The sums with the call `ref` of `model` open, which costs `most` at the most."
   @spec open(t(), term(), String.t(), used()) :: t()

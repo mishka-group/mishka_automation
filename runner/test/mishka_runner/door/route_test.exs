@@ -166,6 +166,51 @@ defmodule MishkaRunner.Door.RouteTest do
     assert tokens(door) == []
   end
 
+  test "a task is handed in when the site took the call, by whichever name the tool was called",
+       context do
+    test = self()
+
+    port =
+      Upstream.start(fn send ->
+        send(test, {:waits, self()})
+
+        receive do
+          {:say, result} -> send.(whole(200, %{"result" => result}))
+        end
+      end)
+
+    door = door(context, port, tell: test)
+
+    call = fn name, arguments, result ->
+      params = %{"name" => name, "arguments" => arguments}
+
+      box =
+        send_to(context, request("POST /hub", %{"method" => "tools/call", "params" => params}))
+
+      assert_receive {:waits, site}
+      send(site, {:say, result})
+      assert rest(box) =~ "HTTP/1.1 200"
+      Door.handed_in?(door)
+    end
+
+    refute call.("tasks-get", %{}, %{})
+    refute call.("call_tool", %{"name" => "tasks.get"}, %{})
+    refute call.("tasks-submit", %{}, %{"isError" => true})
+    refute_received {^door, :handed_in}
+    assert call.("tasks-submit", %{}, %{"isError" => false})
+    assert_received {^door, :handed_in}
+    :ok = stop_supervised(Door)
+
+    door = door(context, port)
+    refute Door.handed_in?(door)
+    params = %{"name" => "call_tool", "arguments" => %{"name" => "tasks.submit"}}
+    box = send_to(context, request("POST /hub", %{"method" => "tools/call", "params" => params}))
+    assert_receive {:waits, site}
+    send(site, {:say, %{}})
+    rest(box)
+    assert Door.handed_in?(door)
+  end
+
   describe "a streamed answer comes as it is said, and is counted before its end" do
     for {wire, path, key, events} <- [
           {Anthropic, "/v1/messages", {"x-api-key", @key},
@@ -372,6 +417,15 @@ defmodule MishkaRunner.Door.RouteTest do
              "No price is known for other"
 
     refute_received {:asked, _line, _headers, _body}
+  end
+
+  test "who opened it hears that the limit is reached, once something more is asked", context do
+    port = Upstream.start(& &1.(whole(200, put_in(@answer["usage"]["output_tokens"], 200_000))))
+    door = door(context, port, dollars: 1, tell: self())
+    ask(context, "POST /model/v1/messages", @question)
+    refute_received {^door, :over}
+    ask(context, "POST /model/v1/messages", @question)
+    assert_receive {^door, :over}
   end
 
   test "two questions at once that could pass the limit go one after the other", context do

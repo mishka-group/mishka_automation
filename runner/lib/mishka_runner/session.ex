@@ -10,41 +10,48 @@ defmodule MishkaRunner.Session do
 
   | What happens | What it does |
   |---|---|
+  | the agent's program ends well and handed the task in | the try is `done` |
+  | it ends well without that | the same conversation is told to hand in, once; then the try is `failed` |
   | the agent's program dies in the middle | the same conversation goes on, at most three times; one that never began starts anew |
   | `stop/2` | the program and all it started get TERM, then KILL; the try ends as `stopped` |
   | `restart/1` | the program ends and the same conversation goes on |
   | the minutes or the dollars are used up | the try ends as `limit` |
   | the site does not answer | the lines are kept and sent again, each time after a longer wait |
 
+  The agent gets no key and no token. Its model and the site's tools are behind the door of the try
+  (`MishkaRunner.Door`), which counts what the model costs and keeps the limit in dollars.
+
   Folders of a task: `work` (the copy, which stays until it is swept), `config` (the agent's own
-  settings and conversations, which a later try of the task goes on with), and the files `token`,
-  `input` and `errors`, gone when the try is over.
+  settings and conversations, of which a later start keeps the conversations), `door` with its socket, what
+  each attempt used in `sums-<attempt>`, and the files `token`, `input` and `errors`, gone when the try is over.
 
   A secret this program knows (the machine's key, the task's token, the model's key) is taken out of
-  every line before it is kept or sent.
+  every line before it is kept or sent, though the agent should never have seen one.
   """
 
   use GenServer, restart: :transient
 
   require Logger
 
-  alias MishkaRunner.{Agent, Box, Home, Program, Site, Try, Workspace}
+  alias MishkaRunner.{Agent, Agent.Setting, Box, Door, Home, Program, Site, Try, Workspace}
 
   @most_crashes 3
   @longest_line 16_000_000
   @go_on "You were interrupted. Look at what is done and go on with the task."
+  @hand_in "You ended without handing in. If the work is done, hand it in with tasks.submit. If you cannot do it, call tasks.release and say why."
 
   @typedoc """
   What every session of a runner shares: the `home` folder and the `owner` its boxes are found by (a
-  hash of that folder), the `pairing`, the options of Req
-  (`http`), the seconds between TERM and KILL (`grace`), and the least milliseconds between two
-  reports (`report_ms`) and before one that failed is sent again (`retry_ms`).
+  hash of that folder), the `pairing`, the options of Req (`http`), how a name is looked up (`find`), the
+  seconds between TERM and KILL (`grace`), and the least milliseconds between two reports (`report_ms`) and
+  before one that failed is sent again (`retry_ms`).
   """
   @type shared :: %{
           home: String.t(),
           owner: String.t(),
           pairing: MishkaRunner.Pairing.t(),
           http: keyword(),
+          find: (String.t() -> Door.found()),
           grace: number(),
           report_ms: non_neg_integer(),
           retry_ms: non_neg_integer(),
@@ -58,7 +65,9 @@ defmodule MishkaRunner.Session do
     :token,
     :secrets,
     :agent,
+    :setting,
     :box,
+    :door,
     :port,
     :making,
     :sending,
@@ -66,6 +75,7 @@ defmodule MishkaRunner.Session do
     :halt,
     :result,
     :last_turn,
+    :code,
     wait: nil,
     part: "",
     dirty?: false
@@ -105,6 +115,7 @@ defmodule MishkaRunner.Session do
     {:ok, try} = Try.read(folder)
     listed(task, try)
     agent = Agent.all()[try.envelope.agent]
+    setting = agent && Setting.read(agent)
     token = token(folder)
 
     session = %__MODULE__{
@@ -113,8 +124,9 @@ defmodule MishkaRunner.Session do
       try: try,
       token: token,
       agent: agent,
+      setting: setting,
       box: Box.known()[try.envelope.box],
-      secrets: secrets([shared.pairing.key, token | kept_values(agent)])
+      secrets: secrets([shared.pairing.key, token, setting && Setting.secret(setting)])
     }
 
     {:ok, session, {:continue, :begin}}
@@ -126,9 +138,6 @@ defmodule MishkaRunner.Session do
       _none -> nil
     end
   end
-
-  defp kept_values(nil), do: []
-  defp kept_values(agent), do: Enum.map(agent.keeps(), &System.get_env/1)
 
   defp secrets(values), do: Enum.filter(values, &(is_binary(&1) and byte_size(&1) >= 8))
 
@@ -152,11 +161,45 @@ defmodule MishkaRunner.Session do
       box.reach() == :nothing ->
         over(session, "failed", no_way_out())
 
-      Try.left(session.try) && not session.agent.counts_money?() ->
-        over(session, "failed", no_money())
+      why = Setting.missing(session.setting, model(session)) || no_price(session) ->
+        over(session, "failed", why)
 
       true ->
-        prepare(session)
+        open(session)
+    end
+  end
+
+  # What the site names is what it has a price for.
+  defp model(%{try: %{envelope: envelope}, setting: setting}), do: envelope.model || setting.model
+
+  defp no_price(%{try: %{envelope: envelope}} = session) do
+    priced = for price <- envelope.prices || [], do: price.model
+
+    if envelope.dollars && model(session) not in priced,
+      do: "No price is known for #{model(session)}, so its limit in dollars could not be kept."
+  end
+
+  # The hub is on nobody's list: it is signed, and has an address of its own at the door.
+  defp open(%{try: %{envelope: envelope}, shared: shared, token: token} = session) do
+    models = [model(session) | envelope.models || []]
+
+    opened =
+      Door.start_link(
+        folder: session |> door_folder() |> Home.folder!(),
+        hosts: envelope.hosts,
+        find: shared.find,
+        http: shared.http,
+        model: Setting.door(session.setting, models),
+        hub: token && %{address: envelope.hub, token: fn -> token end},
+        prices: envelope.prices || [],
+        dollars: envelope.dollars,
+        keep: Path.join(session.folder, "sums-#{envelope.attempt}"),
+        tell: self()
+      )
+
+    case opened do
+      {:ok, door} -> prepare(%{session | door: door})
+      :ignore -> over(session, "failed", no_door())
     end
   end
 
@@ -174,12 +217,14 @@ defmodule MishkaRunner.Session do
 
   defp missing(what), do: "This machine does not have the #{what} the task asks for."
   defp no_way_out, do: "An agent cannot reach its model from the box of this machine yet."
-  defp no_money, do: "This agent does not say what it costs, so it can't keep a limit in dollars."
+  defp no_door, do: "The way out of the box could not be made on this machine."
+  defp no_hand_in, do: "It ended without handing in."
   defp too_dear, do: "It reached the most it may cost."
   defp time_is_up, do: "Its minutes were used up."
 
   defp work(%{folder: folder}), do: Path.join(folder, "work")
   defp config(%{folder: folder}), do: Path.join(folder, "config")
+  defp door_folder(%{folder: folder}), do: Path.join(folder, "door")
 
   @impl true
   def handle_cast({:stop, why}, session), do: {:noreply, halt(session, {"stopped", why})}
@@ -189,6 +234,12 @@ defmodule MishkaRunner.Session do
   @impl true
   def handle_info(:time_is_up, session),
     do: {:noreply, halt(session, {"limit", time_is_up()})}
+
+  def handle_info({door, :handed_in}, %{door: door} = session),
+    do: {:noreply, session |> put_try(%{session.try | handed_in?: true}) |> keep()}
+
+  def handle_info({door, :over}, %{door: door} = session),
+    do: {:noreply, halt(session, {"limit", too_dear()})}
 
   def handle_info({ref, made}, %{making: ref} = session) do
     Process.demonitor(ref, [:flush])
@@ -210,9 +261,9 @@ defmodule MishkaRunner.Session do
     {:noreply, heard(JSON.decode(line), %{session | part: ""})}
   end
 
-  def handle_info({port, {:exit_status, _code}}, %{port: port} = session) do
+  def handle_info({port, {:exit_status, code}}, %{port: port} = session) do
     session.box.clear(session.shared.owner, try_name(session))
-    {:noreply, exited(%{session | port: nil, part: ""})}
+    {:noreply, exited(%{session | port: nil, part: "", code: code})}
   end
 
   # What an old port or a task that was let go still sends.
@@ -232,12 +283,13 @@ defmodule MishkaRunner.Session do
     inside = session.box.inside(folders(session))
 
     task = %{
-      prompt: if(try.turn > 0, do: @go_on, else: try.envelope.prompt),
+      prompt: prompt(try),
       session: try.session,
       resume?: try.known?,
-      dollars: Try.left(try),
-      hub: try.envelope.hub,
-      token: session.token,
+      model: session.agent.asks(model(session)),
+      wire: session.setting.wire.key(),
+      door: Door.address(),
+      hub?: session.token != nil,
       work: inside.work,
       config: inside.config
     }
@@ -245,12 +297,26 @@ defmodule MishkaRunner.Session do
     run(task, session)
   end
 
-  # Less than a cent buys no answer.
-  defp run(%{dollars: dollars}, session) when is_number(dollars) and dollars < 0.01,
-    do: over(session, "limit", too_dear())
+  # A conversation that is new was told nothing yet.
+  defp prompt(%{known?: false} = try), do: try.envelope.prompt
+  defp prompt(%{asked?: true}), do: @hand_in
+  defp prompt(%{turn: turn}) when turn > 0, do: @go_on
+  defp prompt(try), do: try.envelope.prompt
+
+  # Claude Code takes a text that begins with a slash as a command, also where it has none, and ends.
+  defp input(prompt) do
+    if prompt |> String.trim_leading() |> String.starts_with?("/"),
+      do: "The task:\n" <> prompt,
+      else: prompt
+  end
 
   defp run(task, %{agent: agent} = session) do
     config = Home.folder!(config(session))
+
+    # What the agent wrote there itself could change what it may do.
+    for name <- File.ls!(config) -- agent.keeps_between_tries(),
+        do: File.rm_rf!(Path.join(config, name))
+
     for {name, text} <- agent.files(task), do: Home.write_text!(Path.join(config, name), text)
     env = agent.env(task)
 
@@ -261,19 +327,19 @@ defmodule MishkaRunner.Session do
         work: try_name(session),
         folders: folders(session),
         closed: [],
-        env: agent.keeps() ++ env,
-        door: nil
+        env: env,
+        door: door_folder(session)
       })
       |> Program.open(%{
         folder: session.folder,
         at: work(session),
         grace: session.shared.grace,
-        input: task.prompt,
-        keeps: agent.keeps(),
+        input: input(task.prompt),
+        keeps: [],
         env: env
       })
 
-    %{session | port: port, result: nil}
+    %{session | port: port, result: nil, code: nil}
   end
 
   defp folders(session), do: %{work: work(session), config: config(session)}
@@ -304,11 +370,10 @@ defmodule MishkaRunner.Session do
   defp event({:usage, dollars}, session),
     do: put_try(session, %{session.try | cost: max(session.try.cost || 0, dollars)})
 
-  # Its own program has no limit, so this one ends it after the turn that went over.
-  defp event({:turn_cost, dollars}, session) do
-    session = put_try(session, %{session.try | cost: (session.try.cost || 0) + dollars})
-    if Try.left(session.try) == 0, do: halt(session, {"limit", too_dear()}), else: session
-  end
+  defp event({:turn_cost, dollars}, session),
+    do: put_try(session, %{session.try | cost: (session.try.cost || 0) + dollars})
+
+  defp event({:run_refused, why}, session), do: halt(session, {"failed", why})
 
   defp event(ended, session), do: %{session | result: ended}
 
@@ -338,12 +403,38 @@ defmodule MishkaRunner.Session do
   end
 
   # A program that was done before the stop reached it is done.
-  defp exited(%{result: {:run_completed, _text}} = session), do: over(session, "done", nil)
-  defp exited(%{halt: {ended, why}} = session), do: over(session, ended, why)
-  defp exited(%{halt: :again} = session), do: launch(%{session | halt: nil})
-  defp exited(%{result: {:run_limited, why}} = session), do: over(session, "limit", why)
-  defp exited(%{result: {:run_failed, why}} = session), do: over(session, "failed", why)
-  defp exited(session), do: crashed(session, session.try.crashes + 1)
+  defp exited(%{code: 0, halt: halt} = session) do
+    case {handed_in?(session), halt} do
+      {true, _any} -> over(session, "done", nil)
+      {false, nil} -> hand_in(session)
+      {false, _why} -> halted(session)
+    end
+  end
+
+  defp exited(%{halt: nil, result: result} = session) do
+    case result do
+      {:run_limited, why} -> over(session, "limit", why)
+      {:run_failed, why} -> over(session, "failed", why)
+      {:session_gone, _why} -> session |> put_try(Try.afresh(session.try)) |> crashed()
+      _nothing_said -> crashed(session)
+    end
+  end
+
+  defp exited(session), do: halted(session)
+
+  defp halted(%{halt: :again} = session), do: launch(%{session | halt: nil})
+  defp halted(%{halt: {ended, why}} = session), do: over(session, ended, why)
+
+  # Without the site's tools nobody can hand in.
+  defp handed_in?(%{token: nil}), do: true
+  defp handed_in?(session), do: session.try.handed_in? or Door.handed_in?(session.door)
+
+  defp hand_in(%{try: %{asked?: true}} = session), do: over(session, "failed", no_hand_in())
+
+  defp hand_in(session),
+    do: session |> put_try(%{session.try | asked?: true}) |> keep() |> launch()
+
+  defp crashed(session), do: crashed(session, session.try.crashes + 1)
 
   defp crashed(session, crashes) when crashes > @most_crashes,
     do: over(session, "failed", "The agent stopped #{crashes} times. #{last_error(session)}")
@@ -362,13 +453,15 @@ defmodule MishkaRunner.Session do
 
   defp over(session, ended, why) do
     why = why && why |> hidden(session.secrets) |> String.trim() |> String.slice(0, 500)
-    session = committed(session)
+    session = session |> committed() |> counted()
     session = session |> put_try(%{session.try | ended: ended, why: why}) |> keep()
     listed(session.try.envelope.task, session.try)
     for name <- ["token", "input", "errors"], do: File.rm(Path.join(session.folder, name))
-    if session.agent, do: forget_files(session)
     flush(session)
   end
+
+  defp counted(%{door: nil} = session), do: session
+  defp counted(session), do: %{session | try: Try.counted(session.try, Door.said(session.door))}
 
   defp committed(session) do
     case Workspace.commits(work(session), session.try.envelope.base) do
@@ -376,12 +469,6 @@ defmodule MishkaRunner.Session do
       1 -> say(session, "1 commit on #{session.try.envelope.branch}", "git")
       many -> say(session, "#{many} commits on #{session.try.envelope.branch}", "git")
     end
-  end
-
-  # The files the agent was started with hold the task's token.
-  defp forget_files(session) do
-    task = %{token: nil, hub: "", work: "", config: config(session)}
-    for {name, _text} <- session.agent.files(task), do: File.rm(Path.join(task.config, name))
   end
 
   ## What the site is told
@@ -394,6 +481,7 @@ defmodule MishkaRunner.Session do
   defp later(session, ms), do: %{session | flush: Process.send_after(self(), :flush, ms)}
 
   defp send_report(%{shared: shared} = session) do
+    session = counted(session)
     report = Try.report(session.try)
     sending = Task.async(Site, :report, [shared.pairing, report, shared.http])
     %{session | sending: {sending.ref, report}, dirty?: false}

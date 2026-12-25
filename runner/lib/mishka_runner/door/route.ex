@@ -81,6 +81,8 @@ defmodule MishkaRunner.Door.Route do
 
   defp hub(client, {method, headers}, hub, door) do
     with {:ok, body} <- body(client, headers, @hub_bytes) do
+      hands_in? = body |> JSON.decode() |> hands_in?()
+
       ours =
         [@plain, {"authorization", "Bearer " <> hub.token.()}] ++
           sent(headers, @asks ++ @hub_asks)
@@ -88,11 +90,22 @@ defmodule MishkaRunner.Door.Route do
       go([method: method, headers: ours, body: body], [[url: hub.address]], client, %{
         door: door,
         count: nil,
+        hands_in?: hands_in?,
         who: "The site",
         name: "the site"
       })
     end
   end
+
+  # The tool is called by its name, or by the one a client of MCP may use, or through `call_tool`.
+  @hand_in ["tasks.submit", "tasks-submit"]
+
+  defp hands_in?({:ok, %{"method" => "tools/call", "params" => %{"name" => name} = params}}),
+    do:
+      name in @hand_in or
+        (name == "call_tool" and get_in(params, ["arguments", "name"]) in @hand_in)
+
+  defp hands_in?(_other), do: false
 
   defp not_so, do: {:refuse, "405 Method Not Allowed", "This address is not asked that way."}
 
@@ -276,6 +289,9 @@ defmodule MishkaRunner.Door.Route do
     {:refuse, "502 Bad Gateway", "#{to.who} did not take the key of this machine."}
   end
 
+  defp answered(%{status: 200} = answer, client, %{hands_in?: true} = to),
+    do: whole(answer, client, to)
+
   defp answered(answer, client, %{count: nil}), do: passed_on(answer, client)
 
   defp answered(%{status: 200} = answer, client, to) do
@@ -357,15 +373,21 @@ defmodule MishkaRunner.Door.Route do
     case ended do
       {:whole, {size, held}} ->
         body = Enum.reverse(held)
-        close(to, body |> IO.iodata_to_binary() |> told(to.wire))
+        body |> IO.iodata_to_binary() |> known(to)
         :gen_tcp.send(client, [head(answer, "content-length: #{size}"), body])
         :ok
 
       _cut ->
         close(to, %{})
-        {:refuse, "502 Bad Gateway", "The answer of the model broke off."}
+        {:refuse, "502 Bad Gateway", "The answer broke off."}
     end
   end
+
+  # The site says a call that failed inside of an answer that is well.
+  defp known(body, %{hands_in?: true, door: door}),
+    do: if(not (body =~ ~r/"isError"\s*:\s*true|"error"\s*:\s*\{/), do: Door.hand_in(door.asked))
+
+  defp known(body, to), do: close(to, told(body, to.wire))
 
   defp told(body, wire) do
     case JSON.decode(body) do

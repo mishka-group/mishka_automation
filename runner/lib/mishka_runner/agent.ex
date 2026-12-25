@@ -19,43 +19,64 @@ defmodule MishkaRunner.Agent do
   | `{:tool_call, text}` | a tool it uses, in one line |
   | `{:usage, dollars}` | what the whole conversation cost so far, as the agent counts it |
   | `{:turn_cost, dollars}` | what this turn cost, for an agent that does not add them up |
-  | `{:run_completed, text}` | it is done |
+  | `{:run_completed, text}` | it says that it is done |
   | `{:run_limited, why}` | it stopped at a limit it was given |
-  | `{:run_failed, why}` | it ended with an error |
+  | `{:run_failed, why}` | it says what went wrong |
+  | `{:session_gone, why}` | the conversation it should go on with is not there |
+  | `{:run_refused, why}` | it may not go on, as when the hub did not answer it |
 
-  A line it does not know gives no event.
+  A line it does not know gives no event. How a run ended is decided by the exit code of its program and by
+  whether it handed in, and not by a line (`MishkaRunner.Session`). What it cost is counted by the door; an
+  agent's own number is only told.
+
+  An agent has no key and no token. It asks its model and the hub at the addresses `task` names, which are its
+  door (`MishkaRunner.Door.Route`).
   """
 
   @typedoc """
   What an agent is started with. `session` is the id the conversation has or gets, `resume?` whether
-  it is one to go on with, `dollars` what is left to spend, `token` opens the hub's tools. `work` and
-  `config` are the paths of the two folders as the agent sees them in its box.
+  it is one to go on with, `model` the name it asks for and `wire` the key of how it is asked
+  (`MishkaRunner.Door.Wire`). `door` is the address its door has in the box, with `/model` and `/hub` below it, and
+  `hub?` whether there are tools of the site. `work` and `config` are the paths of the two folders as the agent
+  sees them in its box.
   """
   @type task :: %{
           prompt: String.t(),
           session: String.t(),
           resume?: boolean(),
-          dollars: number() | nil,
-          hub: String.t(),
-          token: String.t() | nil,
+          model: String.t(),
+          wire: String.t(),
+          door: String.t(),
+          hub?: boolean(),
           work: String.t(),
           config: String.t()
         }
 
   @type event ::
           {:session_started | :turn_started | :output_text_final | :tool_call, String.t()}
-          | {:run_completed | :run_limited | :run_failed, String.t()}
+          | {:run_completed | :run_limited | :run_failed | :session_gone | :run_refused,
+             String.t()}
           | {:usage | :turn_cost, number()}
 
   @callback key() :: String.t()
   @doc "The name of its program."
   @callback program() :: String.t()
-  @doc "Whether it says what it costs. One that does not gets no task with a limit in dollars."
-  @callback counts_money?() :: boolean()
-  @doc "The names of this program's own environment that are handed on, such as the model's key."
-  @callback keeps() :: [String.t()]
-  @doc "Environment it gets besides those."
+  @doc "The oldest version of it that is started."
+  @callback least_version() :: String.t()
+  @doc """
+  What `MishkaRunner.Agent.Setting` takes when the machine's owner says nothing: any of `model`, `address`,
+  `wire` and `key`, the name of the variable that holds the key.
+  """
+  @callback usual() :: %{optional(atom()) => String.t()}
+  @doc "The name a question to the model's maker has for `model`."
+  @callback asks(model :: String.t()) :: String.t()
+  @doc "The environment it gets."
   @callback env(task()) :: [{String.t(), String.t()}]
+  @doc """
+  What stays in the task's `config` folder: the names that hold its conversations. Everything else is gone before
+  the next start, since what it wrote for itself could change what it may do.
+  """
+  @callback keeps_between_tries() :: [String.t()]
   @doc "Files written to the task's `config` folder before it starts, by name."
   @callback files(task()) :: %{String.t() => String.t()}
   @doc "The arguments of its program. The prompt is not one of them: it reads it from its input."
