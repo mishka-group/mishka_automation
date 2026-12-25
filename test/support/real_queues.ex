@@ -97,9 +97,10 @@ defmodule MishkaAutomation.Test.RealQueues do
   end
 
   @doc """
-  Hears `pattern` (with a `when`, like `assert_receive/2`) while the engine works: each thing it reads
+  Hears `pattern` (with a `when`, like `assert_receive/2`) while the engine works: each table it reads
   or writes starts the wait again, so a slow machine is not taken for an engine that stands still.
-  Oban's own looking for jobs is no work.
+  Oban's own looking for jobs is no work, nor is a bare `begin` or `commit`, which Oban sends with
+  each look. An engine that stands still is named with its live runs and its jobs that are not done.
   """
   defmacro assert_hears(pattern) do
     heard = [{:->, [], [[pattern], true]}]
@@ -126,6 +127,7 @@ defmodule MishkaAutomation.Test.RealQueues do
   end
 
   @doc false
+  def queried(_event, _took, %{source: nil}, _test), do: :ok
   def queried(_event, _took, %{source: "oban" <> _table}, _test), do: :ok
   def queried(_event, _took, _query, test), do: send(test, :engine_works)
 
@@ -137,9 +139,28 @@ defmodule MishkaAutomation.Test.RealQueues do
         :engine_works -> heard(heard?, wanted)
       after
         ExUnit.configuration()[:assert_receive_timeout] ->
-          heard?.() or flunk("the engine stands still, and never said #{wanted}")
+          heard?.() or flunk("the engine stands still, and never said #{wanted}\n" <> standing())
       end
     end
+  end
+
+  # What an engine that stands still left: the runs that have not ended and the jobs not done.
+  defp standing do
+    runs =
+      Repo.query!(
+        "SELECT id::text, state, current_step_id FROM mishka_automation_runs " <>
+          "WHERE state NOT IN ('succeeded', 'failed', 'cancelled', 'skipped')"
+      )
+
+    jobs =
+      Repo.query!(
+        "SELECT id, state, worker, attempt, scheduled_at, errors[array_upper(errors, 1)] ->> 'error' " <>
+          "FROM oban_jobs WHERE state NOT IN ('completed', 'cancelled')"
+      )
+
+    Enum.map_join([{"run", runs}, {"job", jobs}], "\n", fn {kind, %{rows: rows}} ->
+      Enum.map_join(rows, "\n", &"#{kind} #{inspect(&1, printable_limit: 2_000)}")
+    end)
   end
 
   @doc """
