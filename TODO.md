@@ -53,7 +53,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ## Templates
 
 - [ ] **A refreshed post a person said no to comes up again** at the next time, until somebody changes it: the workflow keeps nothing between its runs. `ai/template/refresh_post.ex` (#221)
-- [ ] **Nine templates of the design are not offered**, each waits for a step or an extension: Issue to pull request (#24), Support triage and Answer from the docs (#22), Refund helper, Late parcel, Stock sync and Abandoned cart (a shop), Describe new images (a picture in a prompt), Find flaky tests (a build's results). `ai/hooks/templates.ex` (#34)
+- [ ] **Eight templates of the design are not offered**, each waits for a step or an extension: Support triage and Answer from the docs (#22), Refund helper, Late parcel, Stock sync and Abandoned cart (a shop), Describe new images (a picture in a prompt), Find flaky tests (a build's results). `ai/hooks/templates.ex` (#34)
 
 ## Decisions
 
