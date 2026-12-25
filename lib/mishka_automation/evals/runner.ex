@@ -351,7 +351,7 @@ defmodule MishkaAutomation.Evals.Runner do
     {_newest, before} = Beside.answers(suite, ask.for["live"])
     tries = tries(suite, subject)
 
-    for item <- examples(suite, ask.for, subject, prepared),
+    for item <- examples(suite, ask.for, subject, Evals.writers(subject, prepared.state)),
         not comparable?(item, before[item.example.id], tries),
         do: item.example.id
   end
@@ -536,7 +536,7 @@ defmodule MishkaAutomation.Evals.Runner do
       started: started
     }
 
-    items = examples(suite, run.asked_for, subject, prepared)
+    items = examples(suite, run.asked_for, subject, Evals.writers(subject, prepared.state))
     job = Map.put(job, :still?, still?(run, against, items, before))
 
     {kept, fresh} =
@@ -631,7 +631,7 @@ defmodule MishkaAutomation.Evals.Runner do
   defp always(subject),
     do: if(function_exported?(subject, :checks, 0), do: subject.checks(), else: [])
 
-  defp examples(suite, asked_for, subject, prepared) do
+  defp examples(suite, asked_for, subject, writers) do
     always = always(subject)
 
     cases =
@@ -645,11 +645,7 @@ defmodule MishkaAutomation.Evals.Runner do
       cases
       |> Enum.flat_map(fn {_at, example} -> example.expect end)
       |> Kernel.++(always)
-      |> Grading.prepared(%{
-        site_id: suite.site_id,
-        suite_id: suite.id,
-        writers: Evals.writers(subject, prepared.state)
-      })
+      |> Grading.prepared(%{site_id: suite.site_id, suite_id: suite.id, writers: writers})
 
     for {at, example} <- cases, do: example |> measured_by(always, ready) |> Map.put(:at, at)
   end
@@ -658,7 +654,7 @@ defmodule MishkaAutomation.Evals.Runner do
   @spec marks(EvalSuite.t()) :: MapSet.t({String.t(), String.t()})
   def marks(suite) do
     suite
-    |> examples(nil, suite |> subject() |> always())
+    |> examples(nil, subject(suite), [])
     |> MapSet.new(&{&1.example_key, &1.checks_key})
   end
 

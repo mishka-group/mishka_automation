@@ -28,8 +28,9 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
 
   require Ash.Query
 
+  alias MishkaAutomation.AI.Evals.Material
   alias MishkaAutomation.{EvalCandidate, EvalCase}
-  alias MishkaAutomation.Evals.{Clean, Comparison, OfRun, Provide}
+  alias MishkaAutomation.Evals.{Clean, Comparison, OfRun}
   alias MishkaAutomationWeb.Run.Words
 
   @key "judge.marked"
@@ -152,7 +153,7 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
             "rule" => rule,
             "person" => to_string(candidate.state),
             "said" => said,
-            "writers" => writers(read.data)
+            "writers" => Material.writers(read.data)
           },
           must: true
         }
@@ -170,16 +171,5 @@ defmodule MishkaAutomation.AI.Evals.Source.Marked do
       {:ok, reason} -> reason
       {:error, _cleaner} -> nil
     end
-  end
-
-  defp writers(%{"steps" => steps}) do
-    types = Provide.step_types()
-
-    for {_id, %{"type" => type, "output" => %{"model" => model}}} <- steps,
-        type in types,
-        id <- List.wrap(model),
-        is_binary(id),
-        uniq: true,
-        do: id
   end
 end

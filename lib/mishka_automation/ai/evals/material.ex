@@ -62,6 +62,35 @@ defmodule MishkaAutomation.AI.Evals.Material do
 
   def of(data, start), do: held(said(start), [], [{"answer", said(data)}])
 
+  @doc """
+  The material of the step `step_id` of a live run, whose `data` its checks read
+  (`MishkaAutomation.Engine.StepChecks`): what the step made is the answer, and what every step before it
+  handed on is what it read.
+  """
+  @spec of_step(map(), String.t()) :: t()
+  def of_step(%{"steps" => steps} = data, step_id) do
+    {own, before} = Map.pop(steps, step_id)
+
+    held(
+      said(data["input"]),
+      for(
+        {id, %{"output" => %{} = output} = step} when output != %{} <- Enum.sort(before),
+        do: {id, step |> OfRun.wrote() |> said()}
+      ),
+      [{step_id, own |> OfRun.wrote() |> Map.drop(["reasoning"]) |> said()}]
+    )
+  end
+
+  @doc "The ids of the models that answered the steps of `data`, each once."
+  @spec writers(map()) :: [String.t()]
+  def writers(%{"steps" => steps}) do
+    for {_id, %{"output" => %{"model" => model}}} <- steps,
+        id <- List.wrap(model),
+        is_binary(id),
+        uniq: true,
+        do: id
+  end
+
   defp held(start, read, answer) do
     {answer, left} = Enum.map_reduce(answer, @all, &within/2)
     {{"start", start}, left} = within({"start", start}, left)

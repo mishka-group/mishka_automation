@@ -13,7 +13,8 @@
   model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
   it about the answers your people marked. "Rules for a judge" on Checks and learning says how many good ones it
   accepted, how many bad ones it caught, where it said something else than a person, and what it still needs. Until
-  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing.
+  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing. A step of a live run can have such a rule too, from the
+  builder or as "A judge" in New check: it asks a person or writes down what it found, and its cost is the run's.
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
   have a strict sandbox. The log no longer says that a machine takes a task before it did.
 - A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with

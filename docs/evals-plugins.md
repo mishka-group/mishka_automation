@@ -97,7 +97,9 @@ optional callbacks serve such a check:
 
 `runs_on: [:example, :step]` offers the check on a step in the builder too (#336, ADR 0066): it reads
 the run as it stands right after its step, `data["output"]` the step's own output, and what it says
-keeps the run from going on, asks a person or is written down, as the step says.
+keeps the run from going on, asks a person or is written down, as the step says. A judge may not keep the
+step, and one whose verdict does not count (`counts: false`) only writes down what it found. `context.run` is
+the live run, for a check that asks a model to name on its usage row; it is absent for an example.
 
 - `pack: "content"` puts it into a pack of checks, and `profiles: [:standard, :strict]` says from which
   profile on it is on there (ADR 0069). Its options must build with nothing given then.

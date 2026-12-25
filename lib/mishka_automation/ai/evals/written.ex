@@ -18,6 +18,10 @@ defmodule MishkaAutomation.AI.Evals.Written do
   is an untested judge, and says whether it counts, so no comparison takes the day it begins to count for
   a change of the work.
 
+  On a live step it reads what the step made against all that came before it in the run, and may ask a person
+  or write down what it found, never hold the step by itself. Its record is the one of the same words on an
+  example, so a rule that is on no example only warns there.
+
   `problem` names the kind of problem the rule was written for, whose marked runs the judge must catch
   (`MishkaAutomation.AI.Evals.Source.Marked`); the rule's own words when it is not given.
   """
@@ -28,6 +32,7 @@ defmodule MishkaAutomation.AI.Evals.Written do
     summary: "A judge, another model than the writer, reads the answer against a rule you wrote.",
     kind: :judge,
     cost: :model,
+    runs_on: [:example, :step],
     settings: MishkaAutomation.AI.Evals.Written.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -62,10 +67,9 @@ defmodule MishkaAutomation.AI.Evals.Written do
         %{rule: rule},
         %{prepared: %{judge: {:ok, judge}} = prepared} = context
       ) do
-    material = Material.of(data, context.example.input["start"] || context.example.input)
     counts? = counts?(judge, rule, prepared)
 
-    case Rule.ask(judge, rule, material, context.site_id) do
+    case Rule.ask(judge, rule, material(data, context), context.site_id, context[:run]) do
       {:ok, said} ->
         verdict(said,
           evidence: %{rule: rule, words: said.words},
@@ -77,6 +81,12 @@ defmodule MishkaAutomation.AI.Evals.Written do
         Verdict.no_result(why, evidence: %{rule: rule}, counts: counts?)
     end
   end
+
+  # An example says what the work started from; a live step has it in its run.
+  defp material(data, %{example: nil, step: step_id}), do: Material.of_step(data, step_id)
+
+  defp material(data, %{example: %{input: input}}),
+    do: Material.of(data, input["start"] || input)
 
   defp verdict(%{verdict: :yes, why: why}, opts), do: Verdict.pass(why, opts)
   defp verdict(%{verdict: :no, why: why}, opts), do: Verdict.fail(why, opts)

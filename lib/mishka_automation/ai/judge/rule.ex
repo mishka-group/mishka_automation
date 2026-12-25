@@ -100,11 +100,27 @@ defmodule MishkaAutomation.AI.Judge.Rule do
 
   defp part(heading, {_name, text}, mark), do: "# #{heading}\n" <> Fence.fenced(text, mark)
 
-  @doc "Asks the `judge` whether `material` keeps `rule`, for a suite of `site_id`. One model call."
-  @spec ask(map(), String.t(), Material.t(), String.t()) :: {:ok, said()} | {:error, String.t()}
-  def ask(judge, rule, material, site_id) do
+  @typedoc "The live run a reading is for, as its row names it."
+  @type run :: %{
+          required(:id) => String.t(),
+          required(:workflow_id) => String.t() | nil,
+          required(:started_by_kind) => atom(),
+          required(:started_by_id) => String.t() | nil,
+          optional(atom()) => term()
+        }
+
+  @doc """
+  Asks the `judge` whether `material` keeps `rule`, on `site_id`. One model call: it counts against the live
+  `run` when one is given, else as a trial of a suite.
+  """
+  @spec ask(map(), String.t(), Material.t(), String.t(), run() | nil) ::
+          {:ok, said()} | {:error, String.t()}
+  def ask(judge, rule, material, site_id, run \\ nil) do
     with {:ok, %{object: %{} = object, usage: usage}} <-
-           judge |> request(rule, material, site_id) |> Call.object(),
+           judge
+           |> request(rule, material, site_id)
+           |> Map.merge(paid_by(run, site_id))
+           |> Call.object(),
          {:ok, said} <- object |> Said.builder() |> Step.built() do
       {:ok, read(said, material, usage[:cost])}
     else
@@ -128,9 +144,18 @@ defmodule MishkaAutomation.AI.Judge.Rule do
       messages: messages(rule, material),
       schema: @schema,
       max_tokens: @tokens,
-      attended?: false,
-      started_by_kind: :schedule,
-      trial?: true
+      attended?: false
+    }
+
+  defp paid_by(nil, _site_id), do: %{started_by_kind: :schedule, trial?: true}
+
+  defp paid_by(run, site_id),
+    do: %{
+      run_id: run.id,
+      workflow_id: run.workflow_id,
+      project_id: Step.project_id(site_id, run.workflow_id),
+      actor_id: run.started_by_id,
+      started_by_kind: run.started_by_kind
     }
 
   defp read(said, material, cost),

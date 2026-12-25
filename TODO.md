@@ -63,7 +63,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ## Checks and learning
 
 - [ ] **Prompt versions show Shadow and A share of runs as passed over:** no version runs beside the live one yet, so the loop's "Shadow, then 5%" stands pale. Issues: [#339](https://github.com/mishka-group/mishka_automation/issues/339), [#342](https://github.com/mishka-group/mishka_automation/issues/342). `checks/versions.ex` `later/1`, `checks/loop.ex`
-- [ ] **A judge in "New check"**: its choice is pale, "No judge can read a step yet." Real once a judge of a step is installed ([#333](https://github.com/mishka-group/mishka_automation/issues/333)). `evals/__page/pack_check_form.ex`
 - [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`
 - [ ] **Links that open one finding or one check**: "Its checks" on a decision card, "Open Checks and learning" on a workflow's tab Checks, and the address of one finding ([#41](https://github.com/mishka-group/mishka_automation/issues/41)). `checks/findings.ex`
 

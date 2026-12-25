@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Scenarios.EvalsShippedCapTest do
   @moduledoc """
   Every suite a site gets by itself runs with what it ships with (#335): its cap holds the dearest of its examples
   at all its tries, and half as much again for what the others cost, on a model at the price of a large one. A night
-  holds each of them too.
+  holds each of them too. "Checks and judges" gets its examples from what people mark, so it ships with none.
   """
   use MishkaAutomation.Test.Case, async: false
 
@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Scenarios.EvalsShippedCapTest do
       for suite <- Ash.read!(EvalSuite, tenant: ctx.site.id, authorize?: false),
           {:ok, subject} = Plugins.fetch(:eval_subjects, suite.subject),
           function_exported?(subject, :worst, 2),
+          examples(suite) != [],
           into: %{},
           do: {suite.subject, dearest(subject, suite)}
 
