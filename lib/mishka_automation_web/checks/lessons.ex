@@ -353,7 +353,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     new_socket =
       socket
       |> assign(:wording, %{state: :asked})
-      |> start_async({:wording, round}, fn -> Wording.propose(id, actor) end)
+      |> MishkaGervaz.Messages.start_async({:wording, round}, fn -> Wording.propose(id, actor) end)
 
     {:noreply, new_socket}
   end
