@@ -14,7 +14,8 @@ defmodule MishkaRunner.Door.Route do
   request.
 
   An answer goes to the box as it comes. Its tokens are counted before the last part of it does, so a
-  program that dies then has not lost what was paid.
+  program that dies then has not lost what was paid. An answer that is an error is read whole first, and the
+  key or the token is taken out of it.
   """
 
   require Logger
@@ -25,6 +26,7 @@ defmodule MishkaRunner.Door.Route do
   @model_bytes 32_000_000
   @hub_bytes 8_000_000
   @answer_bytes 64_000_000
+  @error_bytes 1_000_000
   @piece 1_000_000
   @wait 15_000
   @quiet 600_000
@@ -43,7 +45,7 @@ defmodule MishkaRunner.Door.Route do
   @typedoc """
   Where the models are: the address, the `wire` that is spoken there, a function that gives the key, and the
   models of the task. A question may have another name for a model than the site, so each is given with the one
-  it is counted under. `near?` lets the address be of the machine's own network.
+  it is counted under. With `near?` the address is of the machine's own network and of nowhere else.
   """
   @type model :: %{
           required(:address) => String.t(),
@@ -80,17 +82,17 @@ defmodule MishkaRunner.Door.Route do
   defp hub(_client, {nil, _headers}, _hub, _door), do: not_so()
 
   defp hub(client, {method, headers}, hub, door) do
-    with {:ok, body} <- body(client, headers, @hub_bytes) do
-      hands_in? = body |> JSON.decode() |> hands_in?()
+    with {:ok, body} <- body(client, headers, @hub_bytes, door) do
+      token = hub.token.()
 
       ours =
-        [@plain, {"authorization", "Bearer " <> hub.token.()}] ++
-          sent(headers, @asks ++ @hub_asks)
+        [@plain, {"authorization", "Bearer " <> token}] ++ sent(headers, @asks ++ @hub_asks)
 
       go([method: method, headers: ours, body: body], [[url: hub.address]], client, %{
         door: door,
         count: nil,
-        hands_in?: hands_in?,
+        hand_ins: body |> JSON.decode() |> hand_ins(),
+        secret: token,
         who: "The site",
         name: "the site"
       })
@@ -100,12 +102,17 @@ defmodule MishkaRunner.Door.Route do
   # The tool is called by its name, or by the one a client of MCP may use, or through `call_tool`.
   @hand_in ["tasks.submit", "tasks-submit"]
 
-  defp hands_in?({:ok, %{"method" => "tools/call", "params" => %{"name" => name} = params}}),
-    do:
-      name in @hand_in or
-        (name == "call_tool" and get_in(params, ["arguments", "name"]) in @hand_in)
+  # The ids of the calls that hand in; one question may hold several calls.
+  defp hand_ins({:ok, calls}),
+    do: for(%{} = call <- List.wrap(calls), hand_in?(call), do: call["id"])
 
-  defp hands_in?(_other), do: false
+  defp hand_ins(_no_data), do: []
+
+  defp hand_in?(%{"method" => "tools/call", "params" => %{"name" => "call_tool"} = params}),
+    do: match?(%{"arguments" => %{"name" => name}} when name in @hand_in, params)
+
+  defp hand_in?(%{"method" => "tools/call", "params" => %{"name" => name}}), do: name in @hand_in
+  defp hand_in?(_other), do: false
 
   defp not_so, do: {:refuse, "405 Method Not Allowed", "This address is not asked that way."}
 
@@ -117,14 +124,15 @@ defmodule MishkaRunner.Door.Route do
     with {:ok, kind} <- below(wire.paths(), path),
          :ok <- if(query in @queries, do: :ok, else: nowhere()),
          :ok <- if(method == :POST, do: :ok, else: not_so()),
-         {:ok, body} <- body(client, headers, @model_bytes),
+         {:ok, body} <- body(client, headers, @model_bytes, door),
          {:ok, asked, out} <- asked(body, wire),
          {:ok, name} <- listed(asked["model"], model, door),
          {:ok, places} <- where(model, Enum.join([path | query], "?"), door) do
-      ours = [@plain, wire.carries(model.key.())] ++ sent(headers, @asks ++ wire.headers())
+      key = model.key.()
+      ours = [@plain, wire.carries(key)] ++ sent(headers, @asks ++ wire.headers())
       request = [method: :post, headers: ours, body: JSON.encode!(asked)]
 
-      to = %{door: door, wire: wire, who: "The model", name: name}
+      to = %{door: door, wire: wire, secret: key, who: "The model", name: name}
 
       with {:ok, count} <- open(kind, name, Sums.most(byte_size(body), out), door),
            do: go(request, places, client, Map.put(to, :count, count))
@@ -163,16 +171,19 @@ defmodule MishkaRunner.Door.Route do
 
   # The places the address leads to. It is looked up here, as for a tunnel, and what was looked at is
   # what is reached, with the certificate of its name.
-  defp where(%{near?: true, address: address}, path, _door),
-    do: {:ok, [[url: address <> path]]}
+  defp where(%{address: address} = model, path, door) do
+    near? = model[:near?] == true
 
-  defp where(%{address: address}, path, door) do
-    with %URI{scheme: "https", host: host} = uri when is_binary(host) <- URI.parse(address),
-         {:ok, found} <- door.find.(host) do
+    with %URI{host: host} = uri when is_binary(host) <- URI.parse(address),
+         true <- near? or uri.scheme == "https",
+         {:ok, found} <- if(near?, do: Door.near(host), else: door.find.(host)) do
       {:ok, Enum.map(found, &place(&1, %{uri | path: (uri.path || "") <> path}))}
     else
       _not_found ->
-        Logger.warning("The model's address #{address} was not found.")
+        Logger.warning(
+          "The model's address #{address} was not found#{if near?, do: " in this machine's own network, which is where http:// is for"}."
+        )
+
         {:refuse, "502 Bad Gateway", "The model was not reached."}
     end
   end
@@ -196,7 +207,7 @@ defmodule MishkaRunner.Door.Route do
 
   defp sent(headers, names), do: for(name <- names, value = headers[name], do: {name, value})
 
-  defp body(client, headers, most) do
+  defp body(client, headers, most, door) do
     case headers do
       %{"transfer-encoding" => _in_parts} ->
         {:refuse, "411 Length Required", "Say how long it is."}
@@ -205,22 +216,28 @@ defmodule MishkaRunner.Door.Route do
         {:refuse, "415 Unsupported Media Type", "Send it unpacked."}
 
       %{"content-length" => length} ->
-        length |> Integer.parse() |> read(client, headers, most)
+        length |> Integer.parse() |> read(client, headers, most, door)
 
       _nothing ->
         {:ok, ""}
     end
   end
 
-  defp read({length, ""}, client, headers, most) when length in 0..most//1 do
-    if headers["expect"], do: :gen_tcp.send(client, "HTTP/1.1 100 Continue\r\n\r\n")
-    pieces(client, length, [])
+  defp read({length, ""}, client, headers, most, door) when length in 0..most//1 do
+    case Door.hold(door.asked, length) do
+      :ok ->
+        if headers["expect"], do: :gen_tcp.send(client, "HTTP/1.1 100 Continue\r\n\r\n")
+        pieces(client, length, [])
+
+      :full ->
+        {:refuse, "503 Service Unavailable", "That is too much at once. Ask again in a moment."}
+    end
   end
 
-  defp read({length, ""}, _client, _headers, _most) when length > 0,
+  defp read({length, ""}, _client, _headers, _most, _door) when length > 0,
     do: {:refuse, "413 Content Too Large", "That is too much for one question."}
 
-  defp read(_length, _client, _headers, _most),
+  defp read(_length, _client, _headers, _most, _door),
     do: {:refuse, "400 Bad Request", "Say how long it is."}
 
   defp pieces(_client, 0, read), do: {:ok, read |> Enum.reverse() |> IO.iodata_to_binary()}
@@ -289,7 +306,16 @@ defmodule MishkaRunner.Door.Route do
     {:refuse, "502 Bad Gateway", "#{to.who} did not take the key of this machine."}
   end
 
-  defp answered(%{status: 200} = answer, client, %{hands_in?: true} = to),
+  defp answered(%{status: status} = answer, client, to) when status not in 200..299 do
+    close(to, :nothing)
+
+    case collected(answer, @error_bytes) do
+      {:ok, body} -> say_whole(client, answer, String.replace(body, to.secret, "[hidden]"))
+      :cut -> {:refuse, "502 Bad Gateway", "#{to.who} answered with an error that has no end."}
+    end
+  end
+
+  defp answered(%{status: 200} = answer, client, %{hand_ins: [_id | _more]} = to),
     do: whole(answer, client, to)
 
   defp answered(answer, client, %{count: nil}), do: passed_on(answer, client)
@@ -364,30 +390,53 @@ defmodule MishkaRunner.Door.Route do
   defp learned({known, over?}, state), do: %{state | known: known, over?: state.over? or over?}
 
   defp whole(answer, client, to) do
-    ended =
-      parts(answer, {0, []}, fn data, {size, held} ->
-        size = size + byte_size(data)
-        {if(size > @answer_bytes, do: :stop, else: :ok), {size, [data | held]}}
-      end)
+    case collected(answer, @answer_bytes) do
+      {:ok, body} ->
+        known(body, to)
+        say_whole(client, answer, body)
 
-    case ended do
-      {:whole, {size, held}} ->
-        body = Enum.reverse(held)
-        body |> IO.iodata_to_binary() |> known(to)
-        :gen_tcp.send(client, [head(answer, "content-length: #{size}"), body])
-        :ok
-
-      _cut ->
+      :cut ->
         close(to, %{})
         {:refuse, "502 Bad Gateway", "The answer broke off."}
     end
   end
 
+  defp say_whole(client, answer, body) do
+    :gen_tcp.send(client, [head(answer, "content-length: #{byte_size(body)}"), body])
+    :ok
+  end
+
+  # All of the answer, when it is no longer than `most` and comes to its end.
+  defp collected(answer, most) do
+    ended =
+      parts(answer, {0, []}, fn data, {size, held} ->
+        size = size + byte_size(data)
+        {if(size > most, do: :stop, else: :ok), {size, [data | held]}}
+      end)
+
+    case ended do
+      {:whole, {_size, held}} -> {:ok, held |> Enum.reverse() |> IO.iodata_to_binary()}
+      _cut -> :cut
+    end
+  end
+
   # The site says a call that failed inside of an answer that is well.
-  defp known(body, %{hands_in?: true, door: door}),
-    do: if(not (body =~ ~r/"isError"\s*:\s*true|"error"\s*:\s*\{/), do: Door.hand_in(door.asked))
+  defp known(body, %{hand_ins: ids, door: door}) do
+    taken? = &(&1["id"] in ids and is_map(&1["result"]) and &1["result"]["isError"] != true)
+    if body |> answers() |> Enum.any?(taken?), do: Door.hand_in(door.asked)
+  end
 
   defp known(body, to), do: close(to, told(body, to.wire))
+
+  # One answer, several in a list, or the events of a stream with one each.
+  defp answers(body) do
+    events = for "data:" <> said <- String.split(body, ["\r\n", "\n"]), do: said
+
+    for said <- [body | events],
+        {:ok, answers} <- [JSON.decode(said)],
+        %{} = answer <- List.wrap(answers),
+        do: answer
+  end
 
   defp told(body, wire) do
     case JSON.decode(body) do

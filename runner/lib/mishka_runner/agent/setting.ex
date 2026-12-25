@@ -15,7 +15,8 @@ defmodule MishkaRunner.Agent.Setting do
   | `MISHKA_RUNNER_OPENCODE_KEY` | the name of the variable that holds the key |
 
   What is not said is as the agent has it (`c:MishkaRunner.Agent.usual/0`), so Claude Code and Codex need only their
-  model and their key. An `http://` address is one of the machine's own network, as for a model that runs there.
+  model and their key. An `http://` address is one of the machine's own network, as for a model that runs there: with a name
+  that leads out into the world nothing is asked, since the key would go there in clear.
 
   The key stays in this program: `door/3` is what the door asks with, and an agent in its box never gets it.
   """

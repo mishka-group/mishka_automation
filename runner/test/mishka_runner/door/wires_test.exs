@@ -179,6 +179,25 @@ defmodule MishkaRunner.Door.WiresTest do
       assert used(Chat, [%{"usage" => own}]) == {known, false}
     end
 
+    test "only the words that are known go on" do
+      known = %{
+        "model" => "small",
+        "messages" => [],
+        "temperature" => 0,
+        "reasoning_effort" => "low",
+        "tool_choice" => "auto",
+        "max_completion_tokens" => 7
+      }
+
+      others =
+        Map.new(
+          ~w(plugins provider route models service_tier search web_search_options any_word)a,
+          &{to_string(&1), true}
+        )
+
+      assert Chat.ask(Map.merge(known, others)) == {:ok, known, 7}
+    end
+
     test "nothing makes its maker fetch or run something" do
       picture = &%{"messages" => [%{"content" => [%{"image_url" => %{"url" => &1}}]}]}
       assert {:ok, _, _} = Chat.ask(picture.("data:image/png;base64,AA"))

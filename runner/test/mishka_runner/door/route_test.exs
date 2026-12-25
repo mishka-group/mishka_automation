@@ -175,17 +175,20 @@ defmodule MishkaRunner.Door.RouteTest do
         send(test, {:waits, self()})
 
         receive do
-          {:say, result} -> send.(whole(200, %{"result" => result}))
+          {:say, %{} = result} -> send.(whole(200, %{"id" => 1, "result" => result}))
+          {:say, answer} -> send.(whole(200, answer))
         end
       end)
 
     door = door(context, port, tell: test)
 
-    call = fn name, arguments, result ->
+    asks = fn id, name, arguments ->
       params = %{"name" => name, "arguments" => arguments}
+      %{"id" => id, "method" => "tools/call", "params" => params}
+    end
 
-      box =
-        send_to(context, request("POST /hub", %{"method" => "tools/call", "params" => params}))
+    call = fn door, name, arguments, result ->
+      box = send_to(context, request("POST /hub", asks.(1, name, arguments)))
 
       assert_receive {:waits, site}
       send(site, {:say, result})
@@ -193,22 +196,35 @@ defmodule MishkaRunner.Door.RouteTest do
       Door.handed_in?(door)
     end
 
-    refute call.("tasks-get", %{}, %{})
-    refute call.("call_tool", %{"name" => "tasks.get"}, %{})
-    refute call.("tasks-submit", %{}, %{"isError" => true})
+    refute call.(door, "tasks-get", %{}, %{})
+    refute call.(door, "call_tool", %{"name" => "tasks.get"}, %{})
+    refute call.(door, "tasks-submit", %{}, %{"isError" => true})
     refute_received {^door, :handed_in}
-    assert call.("tasks-submit", %{}, %{"isError" => false})
+    assert call.(door, "tasks-submit", %{}, %{"isError" => false})
     assert_received {^door, :handed_in}
     :ok = stop_supervised(Door)
 
     door = door(context, port)
     refute Door.handed_in?(door)
-    params = %{"name" => "call_tool", "arguments" => %{"name" => "tasks.submit"}}
-    box = send_to(context, request("POST /hub", %{"method" => "tools/call", "params" => params}))
-    assert_receive {:waits, site}
-    send(site, {:say, %{}})
-    rest(box)
-    assert Door.handed_in?(door)
+    assert call.(door, "call_tool", %{"name" => "tasks.submit"}, %{})
+    :ok = stop_supervised(Door)
+
+    # Several calls in one question, of which each has its own answer, also as events.
+    door = door(context, port)
+    several = [asks.(1, "tasks.get", %{}), asks.(2, "tasks.submit", %{})]
+    refused = [%{"id" => 1, "result" => %{}}, %{"id" => 2, "error" => %{"code" => 1}}]
+    taken = [%{"id" => 1, "error" => %{}}, %{"id" => 2, "result" => %{}}]
+
+    for {answer, handed_in?} <- [
+          {refused, false},
+          {event(hd(taken)) <> event(List.last(taken)), true}
+        ] do
+      box = send_to(context, request("POST /hub", several))
+      assert_receive {:waits, site}
+      send(site, {:say, answer})
+      rest(box)
+      assert Door.handed_in?(door) == handed_in?
+    end
   end
 
   describe "a streamed answer comes as it is said, and is counted before its end" do
@@ -463,8 +479,49 @@ defmodule MishkaRunner.Door.RouteTest do
     assert ask(context, "POST /model/v1/messages/count_tokens", @question) =~ "HTTP/1.1 529"
     said = ask(context, "POST /model/v1/messages", @question)
     assert said =~ "retry-after: 3"
-    assert {~s({"type":"error"}), true} = chunks(said)
+    assert String.ends_with?(said, ~s(\r\n\r\n{"type":"error"}))
     assert tokens(door) == []
+  end
+
+  test "an error of the maker or of the site is told without the key it was asked with",
+       context do
+    port =
+      Upstream.start(fn send -> send.(whole(403, "of-the-machine #{@key} and #{@token}.")) end)
+
+    door(context, port)
+
+    for {line, says} <- [
+          {"POST /model/v1/messages", "of-the-machine [hidden] and #{@token}."},
+          {"POST /hub", "of-the-machine #{@key} and [hidden]."}
+        ] do
+      said = ask(context, line, @question)
+      assert said =~ "HTTP/1.1 403"
+      assert String.ends_with?(said, says)
+    end
+
+    :ok = stop_supervised(Door)
+    port = Upstream.start(& &1.(whole(500, String.duplicate("x", 1_000_001))), id: :long)
+    door(context, port)
+    assert ask(context, "POST /model/v1/messages", @question) =~ "an error that has no end"
+  end
+
+  test "a question for which there is no room comes back later", context do
+    port = Upstream.start(& &1.(whole(200, @answer)))
+    door = door(context, port)
+    :ok = Door.hold(door, 128_000_000)
+    assert ask(context, "POST /model/v1/messages", @question) =~ "HTTP/1.1 503"
+    refute_received {:asked, _line, _headers, _body}
+  end
+
+  test "an http:// address out in the world is not asked", context do
+    door(context, 1, model: [address: "http://8.8.8.8:1"])
+
+    log =
+      capture_log(fn ->
+        assert ask(context, "POST /model/v1/messages", @question) =~ "HTTP/1.1 502"
+      end)
+
+    assert log =~ "was not found in this machine's own network"
   end
 
   test "no answer leads to another address, and a key that is not taken is not repeated",
