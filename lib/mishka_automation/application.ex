@@ -304,6 +304,7 @@ defmodule MishkaAutomation.Application do
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
     :ok = MishkaAutomation.Engine.QueueTime.attach()
+    :ok = MishkaAutomation.Triggers.Taps.table()
 
     Supervisor.start_link(MishkaAutomation.Plugins.ai_children() ++ children,
       strategy: :one_for_one,

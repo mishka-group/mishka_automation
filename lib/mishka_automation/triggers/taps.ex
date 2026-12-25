@@ -23,6 +23,11 @@ defmodule MishkaAutomation.Triggers.Taps do
   set. When a node starts, the Trigger's `:listen_all` (`@reboot`) reads every site's set in one
   query (`sync_all/0`); a node that starts later asks the others for theirs.
 
+  The table is the application's (`table/0`), not this server's: a tap runs in the process that
+  fired the event, and a `before_*` event refuses the write when one of its plugins raises, so a
+  tap must find its table while this server is down. A server that starts again puts every site's
+  set again from the table.
+
   ## Any way
 
   A trigger on an "any way" key (`"cms_core:media:any_create"`,
@@ -148,6 +153,16 @@ defmodule MishkaAutomation.Triggers.Taps do
   @doc false
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+
+  @doc """
+  Makes the table of the listened set, owned by the calling process:
+  `MishkaAutomation.Application.start/2`, whose process lives as long as the application.
+  """
+  @spec table() :: :ok
+  def table do
+    :ets.new(@table, [:named_table, :set, :public, read_concurrency: true])
+    :ok
+  end
 
   @doc "Whether `site_id` has an active trigger that `event` reaches, on this node. One ETS lookup."
   @spec listening?(String.t(), String.t()) :: boolean()
@@ -331,7 +346,6 @@ defmodule MishkaAutomation.Triggers.Taps do
 
   @impl true
   def init(_opts) do
-    :ets.new(@table, [:named_table, :set, :protected, read_concurrency: true])
     Phoenix.PubSub.subscribe(@pubsub, @topic)
     MishkaInstaller.subscribe("event")
 
@@ -342,16 +356,21 @@ defmodule MishkaAutomation.Triggers.Taps do
       self()
     )
 
-    {:ok, %{sites: %{}, covered: %{}, events: %{}}, {:continue, :ask}}
+    {:ok, %{sites: %{}, covered: %{}, events: %{}}, {:continue, :kept}}
   end
 
   @doc false
   def rediscovered(_event, _measurements, _metadata, server), do: send(server, :rediscovered)
 
   @impl true
-  def handle_continue(:ask, state) do
+  def handle_continue(:kept, state) do
+    new_state =
+      @table
+      |> :ets.match({{:site, :"$1"}, :"$2"})
+      |> Enum.reduce(state, fn [site_id, events], acc -> put_site(acc, site_id, events) end)
+
     Phoenix.PubSub.broadcast_from(@pubsub, self(), @topic, {:automation_taps, :ask})
-    {:noreply, state}
+    {:noreply, new_state}
   end
 
   @impl true
@@ -450,6 +469,8 @@ defmodule MishkaAutomation.Triggers.Taps do
     new_state =
       case events == %{} do
         true ->
+          :ets.delete(@table, {:site, site_id})
+
           %{
             state
             | sites: Map.delete(state.sites, site_id),
@@ -457,6 +478,8 @@ defmodule MishkaAutomation.Triggers.Taps do
           }
 
         false ->
+          :ets.insert(@table, {{:site, site_id}, events})
+
           %{
             state
             | sites: Map.put(state.sites, site_id, events),

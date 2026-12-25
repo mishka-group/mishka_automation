@@ -25,4 +25,18 @@ defmodule MishkaAutomation.Test.ProbeShop do
   @spec before_place(map(), String.t()) :: term()
   def before_place(order, site_id),
     do: Hook.call("probe_shop:order:before_place", %{order: order, site_id: site_id})
+
+  @doc """
+  May an order be saved? Asked as the core asks before an account is saved
+  (`"cms_core:user:before_save"`): while a plugin of the event cannot run, or when one raises, the
+  save is refused.
+  """
+  @spec before_save(term(), String.t()) :: term()
+  def before_save(order, site_id),
+    do:
+      Hook.call("probe_shop:order:before_save", order,
+        meta: %{site_id: site_id},
+        cannot_run: :refused,
+        raised: :refused
+      )
 end
