@@ -1003,14 +1003,15 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   # What a yes to the call holds to (`MishkaAutomation.Hub.Seen`): the record as its action read it
-  # for the card, or the tool as an outside server described it.
+  # for the card, or the outside server and the tool as it described it.
   defp seen(%Tool{server_id: server_id} = tool, _args, _built) when is_binary(server_id),
     do: %{"tool" => described(tool)}
 
   defp seen(tool, args, {_action, _subject, record}), do: Seen.of(record, sent(tool, args))
   defp seen(_tool, _args, nil), do: nil
 
-  defp described(tool), do: Handed.seal([tool.summary, tool.input_schema])
+  defp described(%Tool{claim: claim} = tool),
+    do: Handed.seal([claim.server, tool.summary, tool.input_schema])
 
   defp sent(tool, args) do
     case Tool.args(tool, args) do
@@ -2378,7 +2379,7 @@ defmodule MishkaAutomation.Hub.Call do
           plain(
             "default",
             gettext_noop(
-              "The server describes this tool in other words since the person was asked, so nothing ran. Read it again and ask again."
+              "The server's address or its words for this tool changed since the person was asked, so nothing ran. Read it again and ask again."
             ),
             []
           )
