@@ -169,12 +169,13 @@ defmodule MishkaAutomation.Scenarios.EvalsBuilderTest do
 
   test "a good assistant passes each wish, and leaves no page and no talk", ctx do
     model!(ctx, &good/1)
-    open_before = EditorSessionState.tokens()
+    # A session another file's test left open is not this one's.
+    open = EditorSessionState.tokens()
 
     run = try!(ctx.suite, ctx.admin)
     assert %{state: :done, passing: 8, cases: 8, no_result: 0} = run
     assert Decimal.positive?(run.cost)
-    assert EditorSessionState.tokens() -- open_before == []
+    assert EditorSessionState.tokens() -- open == []
     assert Ash.read!(AssistantMessage, tenant: ctx.site.id, authorize?: false) == []
   end
 
