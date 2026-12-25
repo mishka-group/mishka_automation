@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
       nil ->
         Changeset.add_error(changeset,
           field: :project_id,
-          message: gettext("Make a project first: a workflow belongs to one.")
+          message: gettext("Make a project first: what the answer costs counts in one.")
         )
     end
   end

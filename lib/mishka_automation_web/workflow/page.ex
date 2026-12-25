@@ -948,8 +948,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(%{shown_state: :draft} = workflow, _viewer) do
-    evals = Proof.to_do(workflow.__metadata__[:evals])
-    kept = evals ++ StepChecks.item(workflow) ++ budget_item(workflow) ++ (workflow.to_do || [])
+    kept = advice(workflow) ++ (workflow.to_do || [])
     done = Enum.count(kept, & &1.done)
 
     %{
@@ -966,6 +965,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(_workflow, _viewer), do: %{kind: :none}
+
+  @doc """
+  The lines of a draft's list that never stop a publish: its eval cases, a check on each AI step and a
+  monthly budget. None for a workflow with no AI step.
+  """
+  @spec advice(map()) :: [map()]
+  def advice(workflow),
+    do:
+      Proof.to_do(workflow.__metadata__[:evals]) ++
+        StepChecks.item(workflow) ++ budget_item(workflow)
 
   # A draft with an AI step is asked for a budget of its own. It never stops a publish: the site's
   # and the project's budgets count its calls too.

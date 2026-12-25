@@ -87,6 +87,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomationWeb.Builder.WorkflowKind
 
   @call {__MODULE__, :call}
   @states {__MODULE__, :states}
@@ -578,10 +579,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @doc """
   Runs the call of `entry` with `args` as `plan` decided it (`decide/2`): the refusal told to the
   model, or the hub's door as the run's person on the run's site (`asked:`
-  when a person approved it). A write in a sandbox try is not run, but for the two calls the
-  site's assistant is there for (`MishkaAutomation.AI.Assistant`): `workflows.apply` and
-  `workflows.try`, itself a sandbox run, in the run of an answer that is still working, which the
-  builder holds to the draft it was asked about.
+  when a person approved it). A write in a sandbox try is not run, but for the calls the
+  site's assistant is there for (`MishkaAutomation.AI.Assistant`), in the run of an answer that is still
+  working, which the builder holds to what it was asked about: on a workflow `workflows.apply` and
+  `workflows.try`, itself a sandbox run, and in the page editor `builder:document:apply`.
   """
   @spec run(plan(), map(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def run(plan, entry, args) do
@@ -605,10 +606,18 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp ran(plan, entry, args, call), do: through(plan, entry, args, call)
 
+  @on_a_workflow ["workflows.apply", "workflows.try"]
+  @on_a_document ["builder:document:apply"]
+
   defp answers?(%{about: %{run_id: run_id, site_id: site_id}}, %{name: name})
-       when name in ["workflows.apply", "workflows.try"] and is_binary(run_id) and
-              is_binary(site_id),
-       do: match?(%{state: :working}, AssistantMessage.of_run(run_id, site_id))
+       when name in @on_a_workflow or name in @on_a_document do
+    with true <- is_binary(run_id) and is_binary(site_id),
+         %{state: :working, document_kind: kind} <- AssistantMessage.of_run(run_id, site_id) do
+      name in if(kind == WorkflowKind.key(), do: @on_a_workflow, else: @on_a_document)
+    else
+      _no_answer_works -> false
+    end
+  end
 
   defp answers?(_plan, _entry), do: false
 

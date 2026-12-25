@@ -84,7 +84,8 @@ core's own check: it compiles the code of each different page once, about 0.13 s
 ## What stays open
 
 - A page made after the import that calls one of its components by name is not seen by the undo: the core
-  keeps no list of who calls a component.
+  keeps no list of who calls a component (#364).
+- The imports have no page in the admin, since no board draws one (#364).
 - Drafts do not travel, and neither do a file's bytes.
 - A tool with which an agent dry-runs any tool is not part of this: comparing is this theme's own.
 

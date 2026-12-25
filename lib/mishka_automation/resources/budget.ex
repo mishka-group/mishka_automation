@@ -253,6 +253,7 @@ defmodule MishkaAutomation.Budget do
       accept [:scope, :scope_id, :period | @fields]
       validate {TenantContext, require_master: false}
       validate MishkaAutomation.Resources.Validations.BudgetScope
+      validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
       change relate_actor(:set_by, allow_nil?: true)
     end
 
@@ -263,6 +264,7 @@ defmodule MishkaAutomation.Budget do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate MishkaAutomation.Resources.Validations.BudgetScope
+      validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
       change relate_actor(:set_by, allow_nil?: true)
     end
 
@@ -271,6 +273,7 @@ defmodule MishkaAutomation.Budget do
       require_atomic? false
       accept @fields
       validate {TenantContext, require_master: false}
+      validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
       change relate_actor(:set_by, allow_nil?: true)
       change TellAgain
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}
@@ -284,6 +287,7 @@ defmodule MishkaAutomation.Budget do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate compare(:cap, greater_than: 0), where: [attribute_does_not_equal(:scope, :person)]
       change relate_actor(:set_by, allow_nil?: true)
       change TellAgain
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}
@@ -426,8 +430,9 @@ defmodule MishkaAutomation.Budget do
     attribute :cap, :decimal do
       allow_nil? false
       public? true
-      constraints greater_than: 0
-      description "The most it may spend in its period, in US dollars."
+      constraints min: 0
+
+      description "The most it may spend in its period, in US dollars. 0 only for a person: they cannot start a run that costs."
     end
 
     attribute :warn_at, :integer do

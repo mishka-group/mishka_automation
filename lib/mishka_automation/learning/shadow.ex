@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Learning.Shadow do
 
   alias MishkaAutomation.Engine.StepChecks
   alias MishkaAutomation.Evals.{Month, Numbers, Publish, Trial}
+  alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.{Plugins, PromptShadow, PromptShadowAnswer, Run, StepCheck, StepRun}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Workflow
@@ -76,7 +77,7 @@ defmodule MishkaAutomation.Learning.Shadow do
          step_name: step["name"] || step_id,
          step: Map.take(step, ["type", "settings"]),
          mark: Trial.mark(step),
-         number: workflow.live_version.number + 1,
+         number: Share.next(workflow),
          version_id: workflow.live_version_id
        }}
     end
@@ -98,7 +99,7 @@ defmodule MishkaAutomation.Learning.Shadow do
   defp workflow(id, site_id) do
     Workflow
     |> Ash.Query.filter(id == ^id and state != :archived and not is_nil(live_version_id))
-    |> Ash.Query.load(:live_version)
+    |> Ash.Query.load([:live_version, :last_number, :candidate_version])
     |> Ash.read_one!(tenant: site_id, authorize?: false)
     |> case do
       %{} = workflow -> {:ok, workflow}

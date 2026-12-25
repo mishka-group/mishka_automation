@@ -126,6 +126,7 @@ defmodule MishkaAutomation.Finding do
       description "The findings that stand, the newest first, a page at a time: the table of Checks and learning."
       argument :seen, :atom, constraints: [one_of: [:new, :known]]
       argument :check, :string, constraints: [max_length: 160]
+      argument :workflow_id, :uuid
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.FindingRows
     end
@@ -135,6 +136,7 @@ defmodule MishkaAutomation.Finding do
       multitenancy :bypass
       argument :seen, :atom, constraints: [one_of: [:new, :known]]
       argument :check, :string, constraints: [max_length: 160]
+      argument :workflow_id, :uuid
       validate {TenantContext, require_master: true}
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.FindingRows

@@ -505,6 +505,15 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       settle(view)
       assert has_element?(view, "[data-testid=trust-model-prices]")
 
+      assert has_element?(
+               view,
+               "#trust-model-drawer [data-testid=trust-model-open]",
+               "Models and prices"
+             )
+
+      agents = MishkaAutomationWeb.Routes.agents_path()
+      assert has_element?(view, "[data-testid=trust-models-agents][href='#{agents}']")
+
       view |> element(@again) |> render_click()
       settle(view)
       assert has_element?(view, @note)
