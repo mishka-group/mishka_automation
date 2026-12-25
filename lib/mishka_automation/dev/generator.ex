@@ -924,6 +924,7 @@ defmodule MishkaAutomation.Dev.Generator do
         turn: nil,
         workflow_id: nil,
         project_id: nil,
+        groups: [],
         started_by_id: nil,
         started_by_kind: nil,
         person_id: nil,

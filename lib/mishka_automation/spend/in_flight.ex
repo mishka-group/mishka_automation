@@ -69,6 +69,11 @@ defmodule MishkaAutomation.Spend.InFlight do
     |> Enum.reduce(Decimal.new(0), &Decimal.add(&1.amount, &2))
   end
 
+  @doc "What of `holds` (`held/1`) the steps of the group `group` hold in the run `run_id`, in US dollars."
+  @spec of_group([SpendHold.t()], String.t(), String.t()) :: Decimal.t()
+  def of_group(holds, run_id, group),
+    do: holds |> Enum.filter(&(group in &1.groups)) |> of_run(run_id)
+
   @doc "What of `holds` (`held/1`) is held at the provider `provider_id`, in US dollars."
   @spec at_provider([SpendHold.t()], String.t()) :: Decimal.t()
   def at_provider(holds, provider_id) do
@@ -80,7 +85,7 @@ defmodule MishkaAutomation.Spend.InFlight do
   @doc """
   Holds `amount` dollars of the calling process's call for at most `until_ms` milliseconds.
   `subject` says the site and what the call counts against (`:site_id`, and `:workflow_id`,
-  `:project_id`, `:team_id`, `:person_id`, `:run_id`, `:provider_id` when it has them). An amount of
+  `:project_id`, `:team_id`, `:person_id`, `:run_id`, `:groups`, `:provider_id` when it has them). An amount of
   zero holds nothing.
   """
   @spec hold(map(), Decimal.t(), pos_integer()) :: :ok

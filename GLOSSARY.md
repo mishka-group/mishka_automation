@@ -736,6 +736,12 @@ A group's own autonomy level ("Level for this group"), the workflow's or lower; 
 steps of the groups inside it take the lower of it and the run's level.
 _Avoid_: group trust, sub-level
 
+**Budget for the group**:
+What the steps of a group, and of the groups inside it, may cost in one run, in US dollars: empty is no
+limit, 0 lets nothing that costs run. It is a limit of the run, as a budget's "At most, for one run" is,
+and the budgets of the workflow, the project and the site still count everything the group spends.
+_Avoid_: group limit, stage budget
+
 **Drop after failures**:
 A workflow's level going down one by itself after its site's count of runs in a row ended failed
 at it (3 unless the Autonomy levels plugin says another); a cancelled run counts for neither side,

@@ -32,6 +32,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       (a test, a conformance check): its session id is a hash of it and the site;
     * `seconds`: for a recording that is written out (`MishkaAutomation.AI.OnProvider`), the most
       it may hold;
+    * `group_budgets`: the budgets of the groups of the workflow its step sits in, which it counts
+      against (`MishkaAutomation.Spend.GroupCap`);
     * `actor_id` and `started_by_kind`: who the call counts against, and how its run started
       (`:person` unless the run started by itself); `attended?` false picks the keys for runs
       nobody watches (`MishkaAutomation.AI.Models.for_job/3`).
@@ -92,6 +94,12 @@ defmodule MishkaAutomation.AI.Call.Request do
       default: :person,
       derives:
         "validate(enum=Atom[person::bot::schedule::event::webhook::chat::signal::source::workflow])"
+
+    sub_field :group_budgets, list(struct()), structs: true do
+      field :group, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=200)"
+      field :name, String.t(), enforce: true, derives: "validate(string, max_len=200)"
+      field :cap, number(), enforce: true, derives: "validate(number, min_len=0, max_len=1000000)"
+    end
 
     field :attended?, boolean(), default: true, derives: "validate(boolean)"
 
