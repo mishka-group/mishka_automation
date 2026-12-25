@@ -114,6 +114,9 @@
   by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
+- The runner of the coding agents (0.2.0) pushes what passed its checks to a new branch, after a person's yes. It
+  goes only to the repositories the machine's owner names on that machine, `MISHKA_RUNNER_PUSHES_TO`, and with
+  their own git login.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot
   reach, and can give a task back with the reason. A task nobody can check ends and says why.
 - The page of a run that waits for a coding agent says which machine has the task, or that any may take it,

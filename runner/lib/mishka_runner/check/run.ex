@@ -6,12 +6,10 @@ defmodule MishkaRunner.Check.Run do
   @moduledoc """
   Runs the checks of what an agent handed in (`MishkaRunner.Check.Work`), one after the other.
 
-  1. The repository is cloned at the commit the work started from, outside the box.
-  2. The patch comes from the site and must have the size and the hash the site signed.
-  3. In the box, `git am` makes its commits. The tree of the last one is what was checked, and it is
-     read before anything of the repository runs.
-  4. The setup runs once.
-  5. Each check runs on the files as they were committed: what the one before changed is put back. The
+  1. The commits are made from the patch (`MishkaRunner.Handed`). The tree of the last one is what was
+     checked, and it is read before anything of the repository runs.
+  2. The setup runs once.
+  3. Each check runs on the files as they were committed: what the one before changed is put back. The
      history is read-only for a check, so it cannot change what the next one sees.
 
   A check **passes** or **fails** by its exit code. It has **no result** when it could not say
@@ -24,10 +22,10 @@ defmodule MishkaRunner.Check.Run do
   nothing. A machine that has no way out for them has no result to tell.
   """
 
-  alias MishkaRunner.{Box, Check, Door, Home, Program, Site, Step, Workspace}
+  import MishkaRunner.Handed,
+    only: [git: 0, left: 1, nothing: 3, seconds_of_git: 1, step: 3, step: 4]
 
-  @git "git -c safe.directory='*' -c core.hooksPath=/dev/null"
-  @most_minutes_of_git 2
+  alias MishkaRunner.{Box, Check, Door, Handed, Home, Program}
 
   @typedoc """
   `tell` is called with all that is known so far, each time there is more, and `wrap` makes the box of a step
@@ -36,6 +34,7 @@ defmodule MishkaRunner.Check.Run do
   @type job :: %{
           work: Check.Work.t(),
           shared: map(),
+          name: String.t(),
           box: module(),
           wrap: (Box.command(), Box.place() -> Box.command()),
           folder: String.t(),
@@ -50,7 +49,8 @@ defmodule MishkaRunner.Check.Run do
   @spec run(job()) :: map()
   def run(job) do
     case door(job) do
-      {:ok, door} -> job |> Map.put(:door, door) |> go()
+      {:ok, nil} -> go(job, nil)
+      {:ok, door} -> job |> Map.put(:door, door_folder(job)) |> go(door)
       {:error, why} -> no_result(why)
     end
   end
@@ -66,81 +66,34 @@ defmodule MishkaRunner.Check.Run do
     end
   end
 
-  defp go(job) do
-    with :ok <- clone(job),
-         {:ok, patch} <- patch(job),
-         {:ok, made} <- made(job, patch),
+  defp go(job, door) do
+    with {:ok, made} <- Handed.make(job),
          told = %{"tree" => made.tree, "commits" => made.commits, "checks" => []},
-         tell(job, told),
+         tell(job, door, told),
          :ok <- set_up(job) do
       job
       |> planned(made)
-      |> Enum.reduce(told, &checked(job, &1, &2))
+      |> Enum.reduce(told, &checked(job, door, &1, &2))
       |> Map.merge(%{"ended" => "done", "why" => nil})
-      |> Map.merge(refused(job))
+      |> Map.merge(refused(door))
     else
       {:does_not_fit, why} -> why |> no_result() |> Map.put("fits", false)
-      {:error, why} -> why |> no_result() |> Map.merge(refused(job))
+      {:error, why} -> why |> no_result() |> Map.merge(refused(door))
     end
   end
 
   defp no_result(why), do: %{"ended" => "no_result", "why" => why}
 
-  defp tell(job, told), do: job.tell.(Map.merge(told, refused(job)))
+  defp tell(job, door, told), do: job.tell.(Map.merge(told, refused(door)))
 
-  defp refused(%{door: nil}), do: %{}
+  defp refused(nil), do: %{}
 
-  defp refused(%{door: door}) do
+  defp refused(door) do
     case Door.refused(door) do
       [] -> %{}
       refused -> %{"refused" => refused}
     end
   end
-
-  defp clone(%{work: work} = job) do
-    for name <- [:work, :home], do: Workspace.remove(folders(job)[name])
-    File.mkdir_p!(folders(job).home)
-
-    Workspace.make(
-      %{repository: work.repository, base: work.base, branch: "check"},
-      folders(job).work
-    )
-  end
-
-  defp patch(%{work: work, shared: shared} = job) do
-    asks = Map.take(work, [:task, :attempt, :round])
-
-    with {:ok, patch} <- Site.patch(shared.pairing, asks, work.patch.bytes, shared.http) do
-      if Base.encode16(:crypto.hash(:sha256, patch), case: :lower) == job.work.patch.sha256,
-        do: {:ok, patch},
-        else: {:error, "What came is not what was handed in: its hash is another one."}
-    end
-  end
-
-  defp made(%{work: work} = job, patch) do
-    line = """
-    #{@git} -c user.name=check -c user.email=check@localhost am --quiet --committer-date-is-author-date &&
-    #{@git} rev-parse 'HEAD^{tree}' HEAD &&
-    #{@git} rev-list --count #{work.base}..HEAD &&
-    #{@git} rev-list --reverse #{work.base}..HEAD | head -n 1
-    """
-
-    seconds = min(@most_minutes_of_git * 60, left(job))
-
-    case step(job, line, seconds, input: patch, closed: [], door: nil) do
-      %{code: 0, lines: [tree, last, commits, first]} ->
-        {:ok, %{tree: tree, last: last, commits: String.to_integer(commits), first: first}}
-
-      %{code: code} ->
-        case nothing(code, seconds, job) do
-          nil -> {:does_not_fit, does_not_fit(job)}
-          why -> {:error, why}
-        end
-    end
-  end
-
-  defp does_not_fit(job),
-    do: "What was handed in does not fit the commit it was made for.#{complaint(job)}"
 
   defp set_up(%{work: work} = job) do
     Enum.reduce_while(work.setup, :ok, fn line, :ok ->
@@ -162,7 +115,7 @@ defmodule MishkaRunner.Check.Run do
       for check <- work.checks, do: {"head", made.last, check}
   end
 
-  defp checked(job, {at, commit, check}, told) do
+  defp checked(job, door, {at, commit, check}, told) do
     started = System.monotonic_time(:millisecond)
     {state, why, lines} = result(job, commit, check)
 
@@ -176,7 +129,7 @@ defmodule MishkaRunner.Check.Run do
     }
 
     told = Map.update!(told, "checks", &(&1 ++ [one]))
-    tell(job, told)
+    tell(job, door, told)
     told
   end
 
@@ -197,8 +150,8 @@ defmodule MishkaRunner.Check.Run do
   defp verdict(_code, why, lines), do: {"no_result", why, lines}
 
   defp put_back(job, commit) do
-    seconds = min(@most_minutes_of_git * 60, left(job))
-    line = "#{@git} reset --hard --quiet #{commit} && #{@git} clean -ffdq"
+    seconds = seconds_of_git(job)
+    line = "#{git()} reset --hard --quiet #{commit} && #{git()} clean -ffdq"
 
     case step(job, line, seconds, closed: [], door: nil) do
       %{code: 0} -> :ok
@@ -214,55 +167,5 @@ defmodule MishkaRunner.Check.Run do
       else: {:error, "This repository does not have what the check needs."}
   end
 
-  # Why an exit code says nothing about the work, or nil when it does.
-  defp nothing(:time_is_up, seconds, _job) when seconds <= 0,
-    do: "The time for all checks was used up."
-
-  defp nothing(:time_is_up, seconds, _job), do: "It did not end in #{seconds} seconds."
-
-  defp nothing(:full, _seconds, _job),
-    do: "It wrote more than this machine keeps for one piece of work."
-
-  defp nothing(125, _seconds, job), do: "The box did not start.#{complaint(job)}"
-
-  defp nothing(code, _seconds, _job) when code in [126, 127],
-    do: "The box does not have the program this check runs."
-
-  defp nothing(137, _seconds, _job),
-    do: "It was ended, most likely because it used up the box's memory."
-
-  defp nothing(_code, _seconds, _job), do: nil
-
-  defp complaint(job) do
-    case Program.last_error(job.folder) do
-      nil -> ""
-      said -> " " <> said
-    end
-  end
-
-  defp step(job, line, seconds, opts \\ []) do
-    Step.run(line, %{
-      box: job.box,
-      wrap: job.wrap,
-      place: %{
-        owner: job.shared.owner,
-        work: Check.name(job.work.task),
-        folders: folders(job),
-        closed: Keyword.get(opts, :closed, [{:work, ".git"}]),
-        env: [],
-        door: Keyword.get(opts, :door, job.door && door_folder(job))
-      },
-      folder: job.folder,
-      grace: job.shared.grace,
-      seconds: seconds,
-      input: Keyword.get(opts, :input, "")
-    })
-  end
-
-  defp folders(job),
-    do: %{work: Path.join(job.folder, "work"), home: Path.join(job.folder, "home")}
-
   defp door_folder(job), do: Path.join(job.folder, "door")
-
-  defp left(job), do: job.until - System.os_time(:second)
 end

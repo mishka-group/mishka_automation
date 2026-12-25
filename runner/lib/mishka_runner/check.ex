@@ -124,6 +124,7 @@ defmodule MishkaRunner.Check do
     job = %{
       work: check.work,
       shared: check.shared,
+      name: name(check.work.task),
       box: box,
       wrap: &GenServer.call(me, {:wrap, box, &1, &2}, :infinity),
       folder: check.folder,
