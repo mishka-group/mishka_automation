@@ -148,7 +148,7 @@ defmodule MishkaAutomation.RunLogTest do
       assert %{workflow_name: nil, project_id: project} = lines["Held: project"]
       assert project == ctx.other.id
       assert lines["Held: site"].project_id == nil
-      assert Enum.all?(Map.values(lines), &(Log.by_of(&1) == :system))
+      assert Enum.all?(lines, fn {_message, line} -> Log.by_of(line) == :system end)
     end
 
     test "is read by the members of what it is about, one about neither by nobody else", ctx do
