@@ -15,10 +15,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
 
   @behaviour MishkaAutomation.Builder.SetupForm
 
-  alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
+  alias MishkaAutomation.Builder.{AskSetup, SetupForm, SetupNeed, Typed}
 
   alias MishkaAutomation.Coding.Hosts.GitHub.{PullRequestSetup, Signed}
-  alias MishkaAutomation.Coding.{Repositories, RepositoryPicker, RepositoryPickerHandler}
+  alias MishkaAutomation.Coding.{RepositoryPicker, RepositoryPickerHandler}
   alias MishkaAutomation.Shapes
 
   @texts ~w(connection repository branch tree base title body issue task)
@@ -48,12 +48,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
             label fn -> dgettext("mishka_gervaz", "Connection") end
             placeholder fn -> dgettext("mishka_gervaz", "Pick a GitHub connection") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "The site's connections of the kind \"A GitHub token\". Add one in Settings, Connections."
-              )
-            end
+            description &PullRequestSetup.connection_line/1
           end
         end
 
@@ -234,13 +229,22 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup do
     attribute :hours, :integer, public?: true, constraints: [min: 1, max: 72]
   end
 
-  @doc """
-  The connections the form offers, `{name, name}`
-  (`MishkaAutomation.Coding.Hosts.GitHub.Signed.connections/1`), with the one the step names
-  when it is none of them, so the box shows what is saved.
-  """
+  @doc "The line under Connection: what the site has instead (`MishkaAutomation.Builder.SetupNeed`), else what it lists."
+  @spec connection_line(map()) :: String.t()
+  def connection_line(state) do
+    SetupNeed.said(state) ||
+      dgettext(
+        "mishka_gervaz",
+        "The site's connections of the kind \"A GitHub token\". Add one in Settings, Connections."
+      )
+  end
+
+  @doc "The connections the form offers, `{name, name}` (`MishkaAutomation.Coding.Hosts.GitHub.Signed.choices/2`)."
   @spec connections(map()) :: [{String.t(), String.t()}]
-  def connections(state), do: Repositories.offered(state, &Signed.connections/1)
+  def connections(%{defaults: %{site_id: _site_id, actor: _actor} = defaults}),
+    do: Signed.choices(defaults, defaults[:connection])
+
+  def connections(_state), do: []
 
   @impl SetupForm
   def values(settings) do
