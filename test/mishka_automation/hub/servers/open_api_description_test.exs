@@ -438,6 +438,36 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
     assert tool["title"] == "Adds one"
   end
 
+  test "a server's address takes each variable's default once, as it is written" do
+    servers = fn url, variables ->
+      %{"servers" => [%{"url" => url, "variables" => variables}]}
+    end
+
+    named = fn more ->
+      {:ok, read} = read(one(%{}, more))
+      read.facts.names
+    end
+
+    assert named.(
+             servers.("https://{region}.other.example/{version}", %{
+               "region" => %{"default" => "eu"},
+               "version" => %{"default" => "v3"}
+             })
+           ) == ["https://eu.other.example/v3"]
+
+    chained =
+      for {name, next} <- [{"a", "b"}, {"b", "c"}, {"c", "d"}],
+          into: %{"d" => %{"default" => "x"}},
+          do: {name, %{"default" => String.duplicate("{#{next}}", 10)}}
+
+    # The default of `a` names `b`, which is no variable of the address itself.
+    assert named.(servers.("https://other.example/{a}", chained)) == []
+
+    long = %{"a" => %{"default" => String.duplicate("a", 201)}}
+    assert named.(servers.("https://other.example/{a}", long)) == []
+    assert named.(servers.("https://other.example/" <> String.duplicate("a", 2000), %{})) == []
+  end
+
   test "a default server of the description is told when calls go elsewhere" do
     servers = [
       %{
