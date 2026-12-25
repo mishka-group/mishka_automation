@@ -18,7 +18,12 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   attr(:model, :string, default: nil, doc: "the name of the model that answers, once it is read")
 
-  @doc "The head: who answers, and that it works on this workflow."
+  attr(:page?, :boolean,
+    required: true,
+    doc: "whether it is in the page editor, not on a workflow"
+  )
+
+  @doc "The head: who answers, and what it works on."
   def head(assigns) do
     ~H"""
     <div class="flex items-center gap-[11px]" data-testid="assistant-head">
@@ -28,14 +33,17 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       <div class="min-w-0">
         <h3 class="m-0 text-[14px] font-extrabold text-(--pb-ink)">{gettext("AI Assistant")}</h3>
         <p class="truncate text-[11.5px] font-medium text-(--pb-text-hint)">
-          {if @model,
-            do: gettext("{$model} · works on this workflow", model: @model),
-            else: gettext("Works on this workflow")}
+          {works_on(@model, @page?)}
         </p>
       </div>
     </div>
     """
   end
+
+  defp works_on(nil, true), do: gettext("Works on what is open here")
+  defp works_on(nil, false), do: gettext("Works on this workflow")
+  defp works_on(model, true), do: gettext("{$model} · works on what is open here", model: model)
+  defp works_on(model, false), do: gettext("{$model} · works on this workflow", model: model)
 
   attr(:testid, :string, required: true)
   slot(:inner_block, required: true)
@@ -96,7 +104,32 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     do:
       "inline-flex h-7 items-center rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-focus) no-underline hover:bg-(--pb-subtle) max-md:h-11"
 
+  attr(:page?, :boolean, required: true)
+
   @doc "A talk with nothing said yet: what can be asked."
+  def empty(%{page?: true} = assigns) do
+    ~H"""
+    <div
+      data-testid="assistant-empty"
+      class="rounded-[12px] border border-dashed border-(--pb-border-dashed) px-3 py-3 text-[12.5px] font-medium text-(--pb-text-hint)"
+    >
+      <p>
+        {gettext(
+          "Say what should be different here, in your own words. The assistant changes it in the editor, and nothing goes live until you publish."
+        )}
+      </p>
+      <p class="mt-2">
+        {gettext(
+          ~s(Such as: "Make the first heading shorter, and add a line under it with our opening hours: 9 to 5, Monday to Friday.")
+        )}
+      </p>
+      <p class="mt-2">
+        {gettext("Choose an element first, and \"this\" means that one.")}
+      </p>
+    </div>
+    """
+  end
+
   def empty(assigns) do
     ~H"""
     <div
@@ -127,6 +160,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   attr(:writes, :map, default: nil)
   attr(:slow?, :boolean, required: true)
   attr(:may_stop?, :boolean, required: true)
+  attr(:page?, :boolean, required: true)
   attr(:target, :any, required: true)
   slot(:answer, doc: "the box that answers a question back")
 
@@ -258,7 +292,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       <div class="flex items-center gap-2 text-[12px] font-semibold text-(--pb-text-hint)">
         <span class="size-[13px] flex-none animate-spin rounded-full border-2 border-(--pb-focus-line-5) border-t-(--pb-focus-from) motion-reduce:animate-none" />
         <span class="flex-auto">
-          {gettext("The assistant reads the workflow and writes a change…")}
+          {gettext("The assistant reads the draft and writes a change…")}
         </span>
         <button
           :if={@may_stop?}
@@ -288,6 +322,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     do:
       "h-[30px] flex-none rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-3 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-md:h-11"
 
+  @changes ["workflows.apply", "builder:document:apply"]
+
   # One line for each thing it did, two alike in a row once.
   defp doing(turns) do
     turns
@@ -298,19 +334,21 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   end
 
   defp did(%{"tool" => "workflows.read_graph"}), do: gettext("Read the draft")
+  defp did(%{"tool" => "builder:document:read"}), do: gettext("Read the draft")
   defp did(%{"tool" => "workflows.step_types"}), do: gettext("Looked for the steps it needs")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
 
   defp did(%{"tool" => "workflows.try", "state" => "started"}), do: gettext("Tries the draft")
   defp did(%{"tool" => "workflows.try"}), do: gettext("Tried the draft in the sandbox")
 
-  defp did(%{"tool" => "workflows.apply", "state" => state}) when state in ["ran", "approved"],
-    do: gettext("Changed the draft")
+  defp did(%{"tool" => tool, "state" => state})
+       when tool in @changes and state in ["ran", "approved"],
+       do: gettext("Changed the draft")
 
-  defp did(%{"tool" => "workflows.apply", "state" => "started"}),
+  defp did(%{"tool" => tool, "state" => "started"}) when tool in @changes,
     do: gettext("Sends a change to the draft")
 
-  defp did(%{"tool" => "workflows.apply"}),
+  defp did(%{"tool" => tool}) when tool in @changes,
     do: gettext("A change was not right, and it tries again")
 
   defp did(_call), do: gettext("Looked something up")
@@ -401,6 +439,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp place(%{"step" => id}) when is_binary(id), do: {"step", id}
   defp place(%{"group" => id}) when is_binary(id), do: {"group", id}
   defp place(%{"pipe" => id}) when is_binary(id), do: {"pipe", id}
+  defp place(%{"element" => id}) when is_binary(id), do: {"element", id}
   defp place(_none), do: nil
 
   attr(:lines, :list, required: true, doc: "`{sentence, {part, id} | nil}`")
@@ -550,7 +589,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         first: held(first),
         later: later |> held() |> Enum.take(3),
         try?:
-          first == [] and assigns.undo != :undone and
+          not assigns.page? and first == [] and assigns.undo != :undone and
             (tries != [] or assigns.message.changed != []),
         again?: assigns.may_ask? and is_nil(assigns.budget) and nothing_done?(assigns.message)
       )
@@ -559,7 +598,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     <section
       :if={
         @newest? and
-          (said_next(@message) || @first != [] || @later != [] || @budget || @again?)
+          (said_next(@message, @page?) || @first != [] || @later != [] || @budget || @again?)
       }
       class="mt-2.5"
       data-testid="assistant-next"
@@ -567,8 +606,8 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
         {gettext("What you do next")}
       </h4>
-      <p :if={said_next(@message)} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">
-        {said_next(@message)}
+      <p :if={said_next(@message, @page?)} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">
+        {said_next(@message, @page?)}
       </p>
       <div :if={@first != []} class="mt-1.5" data-testid="assistant-to-do" data-holds="true">
         <p class="text-[12px] font-bold text-(--pb-warning)">
@@ -633,23 +672,27 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   defp held(lines), do: Enum.map(lines, &{&1["message"], place(&1)})
 
-  defp said_next(%{next: next}) when is_binary(next), do: next
+  defp said_next(%{next: next}, _page?) when is_binary(next), do: next
 
-  defp said_next(%{state: :done, changed: [_one | _more], to_do: to_do}) do
+  defp said_next(%{state: :done, changed: [_one | _more]}, true),
+    do: gettext("Look at it here, and publish it when it is right.")
+
+  defp said_next(%{state: :done, changed: [_one | _more], to_do: to_do}, false) do
     case Enum.any?(to_do, &EndAnswer.missing?/1) do
       true -> nil
       false -> gettext("Look at it on the canvas, try it in the sandbox, then publish it.")
     end
   end
 
-  defp said_next(_message), do: nil
+  defp said_next(_message, _page?), do: nil
 
   ## Around the box
 
   attr(:about, :map, required: true)
+  attr(:page?, :boolean, required: true)
   attr(:target, :any, required: true)
 
-  @doc "The step the next message is about, and the way to mean the whole workflow."
+  @doc "The step or the element the next message is about, and the way to mean all of it."
   def about(assigns) do
     ~H"""
     <div
@@ -661,13 +704,14 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         id="assistant-whole"
         click={Phoenix.LiveView.JS.push("whole", value: %{step: @about["step"]}, target: @target)}
       >
-        {gettext("The whole workflow")}
+        {if @page?, do: gettext("All of it"), else: gettext("The whole workflow")}
       </Parts.small>
     </div>
     """
   end
 
   attr(:sure?, :boolean, required: true)
+  attr(:page?, :boolean, required: true)
   attr(:target, :any, required: true)
 
   @doc "Clear the talk, which asks first."
@@ -690,9 +734,12 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       class="rounded-[12px] border border-(--pb-border) bg-(--pb-subtle) px-3 py-2.5"
     >
       <p class="text-[12px] font-medium text-(--pb-text-2)">
-        {gettext(
-          "The talk is deleted for everyone who edits this workflow. The draft stays as it is."
-        )}
+        {if @page?,
+          do: gettext("The talk is deleted for everyone who edits this. The draft stays as it is."),
+          else:
+            gettext(
+              "The talk is deleted for everyone who edits this workflow. The draft stays as it is."
+            )}
       </p>
       <div class="mt-2 flex flex-wrap gap-2">
         <button

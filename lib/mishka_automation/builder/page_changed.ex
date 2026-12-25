@@ -1,0 +1,255 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.PageChanged do
+  @moduledoc """
+  What the edits of a model did to a page, a layout, an error page or a component, a sentence for each
+  (#327): "Changed the words "Contact Us" to "Talk to us".", "Added a heading "Our prices".". It is read
+  from the edits and the document before and after them, as `builder:document:read` answers it, so
+  nothing a model says of its own work is in it. `MishkaAutomation.Builder.Changed` does this for a
+  workflow.
+
+  Each sentence comes with the element it is about, `%{"element" => id}`, which the editor can choose;
+  one that is gone has none. Several edits of one element's look are one sentence, and past
+  #{20} the rest is counted.
+
+  The sentences are kept in rows and read by a model, so they are plain text.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaCmsCore.Runtime.Authoring.Tree
+  alias MishkaCmsCore.Runtime.Authoring.Tree.Node
+
+  @most 20
+  @words_most 60
+  @id "data-node-id"
+
+  @doc "The sentence and the part of each of `ops`, applied to the document `before` and leaving `after_it`."
+  @spec lines([map()] | term(), map(), map()) :: [{String.t(), map()}]
+  def lines(ops, before, after_it) when is_list(ops) do
+    before = names(before)
+    now = names(after_it)
+
+    {lines, _placed} =
+      Enum.map_reduce(ops, Map.keys(now) -- Map.keys(before), &line(&1, &2, before, now))
+
+    lines |> Enum.uniq() |> counted()
+  end
+
+  def lines(_no_list, _before, _after_it), do: []
+
+  @doc "What a person calls the element or the words `id` of `tree`, or nil when it is not there."
+  @spec name(Tree.t(), String.t()) :: String.t() | nil
+  def name(tree, id) do
+    case Tree.get(tree, id) do
+      nil -> nil
+      %{kind: :text, parent_id: "" <> parent} -> name(tree, parent)
+      %{kind: :text, text: text} -> cut(text)
+      node -> called(tree, node)
+    end
+  end
+
+  defp counted(lines) do
+    case Enum.split(lines, @most) do
+      {lines, []} ->
+        lines
+
+      {first, rest} ->
+        first ++
+          [{said(gettext_noop("And {$count} more."), count: to_string(length(rest))), %{}}]
+    end
+  end
+
+  defp line(%{"kind" => "insert"} = op, added, _before, now) do
+    name = op["template"] |> made()
+    id = Enum.find(added, &(now[&1].name == name))
+    {{said(gettext_noop("Added {$element}."), element: name), part(id, now)}, added -- [id]}
+  end
+
+  defp line(op, added, before, now), do: {told(op, before, now), added}
+
+  defp told(%{"kind" => "set_text", "node_id" => id, "text" => text}, before, now) do
+    {old, on} = before |> Map.get(id) |> held()
+
+    sentence =
+      case old do
+        "" ->
+          said(gettext_noop(~s(Wrote "{$text}".)), text: cut(text))
+
+        old ->
+          said(gettext_noop(~s(Changed the words "{$old}" to "{$text}".)),
+            old: cut(old),
+            text: cut(text)
+          )
+      end
+
+    {sentence, part(on, now)}
+  end
+
+  defp told(%{"kind" => kind, "node_id" => id} = op, before, now)
+       when kind in ["set_style", "reset_styles"],
+       do: looks(op, id, before, now)
+
+  defp told(%{"kind" => kind, "name" => "class", "node_id" => id} = op, before, now)
+       when kind in ["set_attr", "delete_attr"],
+       do: looks(op, id, before, now)
+
+  defp told(%{"kind" => "set_attr", "name" => "href", "node_id" => id} = op, before, now) do
+    {said(gettext_noop("Changed where {$element} leads: {$address}."),
+       element: known(before, id),
+       address: cut(op["value"])
+     ), part(id, now)}
+  end
+
+  defp told(%{"kind" => "set_attr", "node_id" => id} = op, before, now) do
+    {said(gettext_noop(~s(Set "{$name}" of {$element}.)),
+       name: to_string(op["name"]),
+       element: known(before, id)
+     ), part(id, now)}
+  end
+
+  defp told(%{"kind" => "delete_attr", "node_id" => id} = op, before, now) do
+    {said(gettext_noop(~s(Took "{$name}" off {$element}.)),
+       name: to_string(op["name"]),
+       element: known(before, id)
+     ), part(id, now)}
+  end
+
+  defp told(%{"kind" => "delete", "node_id" => id}, before, _now),
+    do: {said(gettext_noop("Removed {$element}."), element: known(before, id)), %{"gone" => id}}
+
+  defp told(%{"kind" => "move", "node_id" => id}, before, now),
+    do: {said(gettext_noop("Moved {$element}."), element: known(before, id)), part(id, now)}
+
+  defp told(%{"kind" => "duplicate", "node_id" => id}, before, now),
+    do: {said(gettext_noop("Copied {$element}."), element: known(before, id)), part(id, now)}
+
+  defp told(%{"kind" => "wrap", "node_id" => id}, before, now),
+    do:
+      {said(gettext_noop("Put a box around {$element}."), element: known(before, id)),
+       part(id, now)}
+
+  defp told(%{"kind" => "wrap_many", "node_ids" => [id | _more]}, before, now),
+    do:
+      {said(gettext_noop("Put a box around {$element} and what is beside it."),
+         element: known(before, id)
+       ), part(id, now)}
+
+  defp told(%{"kind" => "unwrap", "node_id" => id}, before, _now),
+    do:
+      {said(gettext_noop("Took {$element} away and kept what it holds."),
+         element: known(before, id)
+       ), %{}}
+
+  defp told(_op, _before, _now), do: {said(gettext_noop("Changed the document."), []), %{}}
+
+  defp looks(_op, id, before, now),
+    do:
+      {said(gettext_noop("Changed the look of {$element}."), element: known(before, id)),
+       part(id, now)}
+
+  defp part(id, now) when is_map_key(now, id), do: %{"element" => id}
+  defp part(_gone, _now), do: %{}
+
+  defp held(%{text: text, in: element}), do: {text, element}
+  defp held(_not_words), do: {"", nil}
+
+  defp known(names, id) do
+    case names do
+      %{^id => %{name: name}} -> name
+      _made_by_an_earlier_edit -> said(gettext_noop("an element"), [])
+    end
+  end
+
+  ## Names
+
+  # Every element by the id an op names it by, and each piece of text by its own.
+  defp names(%{heex: heex, texts: texts}) do
+    elements =
+      case Tree.parse(heex) do
+        {:ok, tree} ->
+          for node <- Tree.walk(tree), "" <> id <- [Node.literal(node, @id)], into: %{} do
+            {id, %{name: called(tree, node)}}
+          end
+
+        _unread ->
+          %{}
+      end
+
+    Enum.into(texts, elements, &{&1.node_id, %{text: &1.text, in: &1.parent_id, name: nil}})
+  end
+
+  defp made(template) when is_binary(template) do
+    with {:ok, tree} <- Tree.parse(template),
+         %Node{} = node <- Enum.find(Tree.children(tree, :root), &(&1.kind != :text)) do
+      called(tree, node)
+    else
+      _words_only -> said(gettext_noop("some text"), [])
+    end
+  end
+
+  defp made(_none), do: said(gettext_noop("an element"), [])
+
+  defp called(tree, node) do
+    case words(tree, node) do
+      "" -> kind(node)
+      words -> said(gettext_noop(~s({$element} "{$words}")), element: kind(node), words: words)
+    end
+  end
+
+  defp words(tree, %{id: id} = node) do
+    own = Node.literal(node, "alt") || Node.literal(node, "title")
+
+    tree
+    |> Tree.descendant_ids(id)
+    |> Enum.map(&Tree.get(tree, &1))
+    |> Enum.filter(&(&1.kind == :text))
+    |> Enum.map_join(" ", & &1.text)
+    |> cut()
+    |> case do
+      "" -> cut(own)
+      words -> words
+    end
+  end
+
+  defp cut(text) when is_binary(text) do
+    text = text |> String.split() |> Enum.join(" ")
+
+    case String.length(text) > @words_most do
+      true -> String.slice(text, 0, @words_most) <> "…"
+      false -> text
+    end
+  end
+
+  defp cut(_none), do: ""
+
+  defp kind(%{kind: :component} = node),
+    do: said(gettext_noop(~s(the component {$name})), name: Node.label(node))
+
+  defp kind(%{tag: tag}) when tag in ~w(h1 h2 h3 h4 h5 h6),
+    do: said(gettext_noop("the heading"), [])
+
+  defp kind(%{tag: "p"}), do: said(gettext_noop("the paragraph"), [])
+  defp kind(%{tag: "a"}), do: said(gettext_noop("the link"), [])
+  defp kind(%{tag: "button"}), do: said(gettext_noop("the button"), [])
+
+  defp kind(%{tag: tag}) when tag in ~w(img picture svg),
+    do: said(gettext_noop("the picture"), [])
+
+  defp kind(%{tag: tag}) when tag in ~w(ul ol), do: said(gettext_noop("the list"), [])
+  defp kind(%{tag: "li"}), do: said(gettext_noop("the list item"), [])
+  defp kind(%{tag: "table"}), do: said(gettext_noop("the table"), [])
+  defp kind(%{tag: "form"}), do: said(gettext_noop("the form"), [])
+
+  defp kind(%{tag: tag}) when tag in ~w(div section article header footer main nav aside),
+    do: said(gettext_noop("the section"), [])
+
+  defp kind(node),
+    do: said(gettext_noop("the element {$name}"), name: to_string(Node.label(node)))
+
+  defp said(sentence, bindings), do: plain("default", sentence, bindings)
+end

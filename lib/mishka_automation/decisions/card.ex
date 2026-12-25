@@ -54,6 +54,8 @@ defmodule MishkaAutomation.Decisions.Card do
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from. The steps are the ones a person made on the run's
       line (`MishkaAutomation.Workflow.Draft.own_steps/2`), as the run counts them;
+    * `job_path`: the page of the coding job the card is about, which the step itself or the nearest
+      step before it gave to a coding agent (`MishkaAutomation.Coding.Step.Session`);
     * `handed`: the mark of the values the step showed on the card, which it gets back with the
       answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
     * `outside`: the prefix of the outside server (`MishkaAutomation.HubServer`) whose tools a yes
@@ -92,6 +94,7 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Routes
 
   @no_run ~w(cap share level alert extension)
 
@@ -177,6 +180,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :workflow_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :project_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :run_number, integer(), derives: "validate(optional=[integer])"
+    field :job_path, String.t(), derives: "validate(optional=[string, max_len=200])"
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
     field :rounds_used, integer(), derives: "validate(optional=[integer])"
     field :level_gate, boolean(), default: false, derives: "validate(boolean)"
@@ -349,9 +353,24 @@ defmodule MishkaAutomation.Decisions.Card do
       "workflow_id" => run.workflow_id,
       "workflow_name" => run.workflow.name,
       "project_name" => project && project.name,
-      "run_number" => run.number
+      "run_number" => run.number,
+      "job_path" => job_path(definition, step_id, run)
     }
   end
+
+  defp job_path(definition, step_id, run) do
+    done = get_in(run.data || %{}, ["steps"]) || %{}
+    types = Map.new(definition.steps, &{&1.id, &1.type})
+
+    definition.edges
+    |> ancestors([step_id], MapSet.new([step_id]), [step_id])
+    |> Enum.find_value(&job_page(types[&1], get_in(done, [&1, "output"])))
+  end
+
+  defp job_page("agent.session", %{"task_id" => id}) when is_binary(id),
+    do: Routes.coding_job_path(id)
+
+  defp job_page(_type, _output), do: nil
 
   defp title(%{"title" => title}, _input, _step) when is_binary(title) and title != "", do: title
   defp title(_given, %{"title" => title}, _step) when is_binary(title) and title != "", do: title

@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Scenarios.VersionShareTest do
   require Ash.Query
 
   alias MishkaAutomation.Learning.Share
-  alias MishkaAutomation.{Run, Scope, Version, VersionShare, Wait, Workflow}
+  alias MishkaAutomation.{Run, Scope, Topics, Version, VersionShare, Wait, Workflow}
 
   @short %{
     "check" => "rule.length",
@@ -185,7 +185,15 @@ defmodule MishkaAutomation.Scenarios.VersionShareTest do
     assert %{ended: 2, well: 1, answered: 2, approved: 1, wrong: 0, failed: 0, held: 0} = its
     assert %{ended: 2, well: 2, approved: 2} = beside
     assert unmarked(Share.says(counts)) == "2 of 4 runs so far, too few to tell."
+    topics = Topics.shares(ctx.site.id)
+    Enum.each(topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
     assert %{state: :running} = looked!(ctx, share)
+    assert_received %{topic: topic}
+    assert topic in topics
+
+    # Nothing ended since: the pages that show it are left alone.
+    assert %{state: :running} = looked!(ctx, share)
+    refute_received %{topic: ^topic}
 
     {long, _live} = trimmed(runs!(ctx, share, 1, 0, String.duplicate("Mugs ", 8)), 1)
     answer!(ctx, long, %{"answer" => "approved"})

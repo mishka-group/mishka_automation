@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Learning.ShareForm do
 
     create :save do
       description "Starts the share through `VersionShare :start`, as the person."
-      accept [:workflow_id, :share, :yes_to_acts, :yes_unshadowed]
+      accept [:workflow_id, :acts, :steps, :share, :yes_to_acts, :yes_unshadowed]
       manual __MODULE__.Save
     end
   end
