@@ -379,10 +379,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   end
 
   # Each start's name, by its key, as the draft names its start group.
-  defp start_names(draft) do
-    draft = draft || %{}
-    Map.new(Draft.start_names(draft["triggers"] || [], draft["groups"] || []))
-  end
+  defp start_names(draft),
+    do: Map.new(Draft.start_names(draft["triggers"] || [], draft["groups"] || []))
 
   defp card_changed?(draft, row) do
     card =
