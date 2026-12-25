@@ -292,6 +292,53 @@ defmodule MishkaAutomation.Spend.GroupBudgetTest do
     end
   end
 
+  describe "the most one run may spend (max_cost)" do
+    defp limited(groups, steps, cost),
+      do:
+        groups
+        |> draft(steps, [%{"from" => "w", "to" => "x"}])
+        |> Map.put("limits", %{"max_cost" => cost})
+
+    test "holds every group of the run together, beside a group's own", ctx do
+      answers(ctx, 4)
+      groups = [group("w", "Write", %{"budget" => 1}), group("x", "Check")]
+      steps = [ask("a", "w"), ask("b", "w"), ask("c", "x"), ask("d", "x")]
+      run = run!(ctx, limited(groups, steps, 0.6))
+
+      assert run.state == :failed
+      assert asked(ctx.stand_in) == 3
+      assert Decimal.equal?(spent(ctx, run), "0.60")
+
+      assert unmarked(run.error) =~
+               "Stopped: the budget for one run of this workflow is reached. One run may spend $0.60 at most"
+    end
+
+    test "counts what a run spent before its job was killed", ctx do
+      answers(ctx, 4)
+      steps = [ask("a", "w"), ask("b", "w"), ask("c", "x")]
+      run = start!(ctx, limited([group("w", "Write"), group("x", "Check")], steps, 0.4))
+      crash_after_step(run, ctx.admin)
+      drain()
+
+      assert Ash.get!(Run, run.id, opts(ctx)).state == :failed
+      assert asked(ctx.stand_in) == 2
+    end
+
+    test "0 lets nothing that costs run, and empty is no limit", ctx do
+      answers(ctx, 2)
+      groups = [group("w", "Write"), group("x", "Check")]
+      steps = [ask("a", "w"), ask("b", "x")]
+
+      nothing = run!(ctx, limited(groups, steps, 0))
+      assert asked(ctx.stand_in) == 0
+
+      assert unmarked(nothing.error) =~
+               "the budget for one run of this workflow is 0, so nothing that costs may run in it."
+
+      assert run!(ctx, limited(groups, steps, nil)).state == :succeeded
+    end
+  end
+
   describe "the gate" do
     defp given(ctx, attrs) do
       {:ok, chosen} = Models.for_job(ctx.site.id, "default")

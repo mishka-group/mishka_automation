@@ -111,13 +111,17 @@ defmodule MishkaAutomation.Hub.LuaTest do
         "automation:#{ctx.site.id}:hub"
       )
 
-    lua_eval(writer(ctx), ~s(local k = "#{key}"\nlocal who = "ana@shop.co"\nreturn 1))
+    lua_eval(
+      writer(ctx),
+      ~s(local k = "#{key}"\nlocal who = "ana@shop.co"\nlocal tel = "+1 555 010 9999"\nreturn 1)
+    )
 
     assert [%{script: sealed} = row] = rows(ctx)
     refute sealed =~ "local"
     text = HubCall.script_text(row)
     assert text =~ "return 1"
     refute text =~ key or text =~ "ana@shop.co"
+    assert text =~ ~s(local tel = "+1 555 010 0100")
 
     assert_receive %{payload: %{data: %HubCall{tool: "lua_eval", script: nil}}}
   end

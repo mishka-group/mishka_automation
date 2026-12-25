@@ -613,13 +613,14 @@ defmodule MishkaAutomationWeb.Routes do
 
   @doc """
   The address of a workflow's builder, opened on a step (`step:`) or a group (`group:`) when one
-  is given, in #33's words (`?step=fetch`).
+  is given, in #33's words (`?step=fetch`), and with `chip:` on that chip of the step's tab
+  (`?step=fetch&chip=checks`).
   """
   @spec builder_path(String.t(), keyword()) :: String.t()
   def builder_path(workflow_id, opts \\ []) do
     query =
       opts
-      |> Keyword.take([:step, :group, :view])
+      |> Keyword.take([:step, :chip, :group, :view])
       |> Enum.reject(fn {_key, value} -> is_nil(value) end)
 
     path = "/admin/dashboard/automation/workflows/#{workflow_id}/edit"

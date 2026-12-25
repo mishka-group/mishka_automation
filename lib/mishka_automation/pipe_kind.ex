@@ -8,7 +8,7 @@ defmodule MishkaAutomation.PipeKind do
   failure path of its group's last step, a loop back, or the way one trigger's line joins
   another's. The pipe stores its kind's key
   (`MishkaAutomation.Workflow.Draft.Pipe` `kind`); its tone is the colour it is drawn in by
-  default, which a person may change (`MishkaAutomation.PipeColour`, ADR 0032), so a rule that
+  default, which a person may change (`MishkaAutomation.PipeColour`, ADR 0081), so a rule that
   asks what a pipe means reads its kind, never its colour. Every
   kind compiles to the `on`, `condition` (or a Lua `script`), `max_visits` and `at_cap` the
   engine already runs, so the engine never sees a kind.
