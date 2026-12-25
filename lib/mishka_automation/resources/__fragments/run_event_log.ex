@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
     * `by_person`, whether a person's act wrote it: a run they started by hand, sent back or
       started again;
     * `run_number`, `workflow_id`, `workflow_name`, `project_id`, `started_by_kind` and `step_id`,
-      from its run, the run's workflow and its step run, so a row names them without another read.
+      from its run, the run's workflow and its step run, so a row names them without another read;
+      a line of no run takes the workflow and the project it is about.
 
   ## The filters
 
@@ -40,6 +41,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
   @debugs Log.debugs()
   @decision_kinds Log.decision_kinds()
   @step_kinds Log.step_kinds()
+  @system_kinds Log.system_kinds()
   @person_kinds Log.person_kinds()
 
   actions do
@@ -110,7 +112,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
           options fn ->
             [
               {dgettext("mishka_gervaz", "The engine"), "engine"},
-              {dgettext("mishka_gervaz", "A person"), "person"}
+              {dgettext("mishka_gervaz", "A person"), "person"},
+              {dgettext("mishka_gervaz", "A coding agent"), "agent"},
+              {dgettext("mishka_gervaz", "The system"), "system"}
             ]
           end
 
@@ -168,7 +172,10 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
                 cond do
                   string_starts_with(kind, "run_") -> :run
                   string_starts_with(kind, "model_") -> :model
+                  string_starts_with(kind, "tool_") -> :tool
+                  string_starts_with(kind, "agent_") -> :agent
                   string_starts_with(kind, "check_") -> :check
+                  kind in ^@system_kinds -> :system
                   kind in ^@decision_kinds -> :decision
                   kind in ^@step_kinds -> :step
                   contains(kind, ".") -> :system
@@ -196,6 +203,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
               :boolean,
               expr(
                 kind in ^@person_kinds or
+                  (kind == "card_answered" and not is_nil(meta["answered_by"])) or
                   (kind == "run_started" and run.started_by_kind == :person)
               ) do
       public? true
@@ -203,9 +211,28 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
     end
 
     calculate :run_number, :integer, expr(run.number), public?: true
-    calculate :workflow_id, :uuid, expr(run.workflow_id), public?: true
-    calculate :workflow_name, :string, expr(run.workflow.name), public?: true
-    calculate :project_id, :uuid, expr(run.workflow.project_id), public?: true
+
+    calculate :workflow_id,
+              :uuid,
+              expr(if is_nil(run_id), do: about_workflow_id, else: run.workflow_id),
+              public?: true
+
+    calculate :workflow_name,
+              :string,
+              expr(if is_nil(run_id), do: about_workflow.name, else: run.workflow.name),
+              public?: true
+
+    calculate :project_id,
+              :uuid,
+              expr(
+                cond do
+                  not is_nil(run_id) -> run.workflow.project_id
+                  not is_nil(about_workflow_id) -> about_workflow.project_id
+                  true -> about_project_id
+                end
+              ),
+              public?: true
+
     calculate :started_by_kind, :atom, expr(run.started_by_kind), public?: true
     calculate :step_id, :string, expr(step_run.step_id), public?: true
   end

@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallTable do
   @moduledoc """
   The Calls tab of one server and of one client of the MCP hub (#66, #67, design boards Server and
   Client): `MishkaAutomation.HubCall`'s `:hub_calls` table on a white card, a row a call, the
-  newest first: its time (UTC), its caller, its tool with why it did not run, how it ended and how
+  newest first: its time in the site's zone, with the day of an earlier one, its caller, its tool with why it did not run, how it ended and how
   long it took. A table kept to one client (its `client` filter) has no Caller column. A new call
   slides in at the top; pressing a row sends `hub_call_open`, which opens its drawer. Below 980px
   each row is a card with its labels.
@@ -35,8 +35,8 @@ defmodule MishkaAutomationWeb.Templates.HubCallTable do
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
-  @with_caller "grid-cols-[82px_minmax(0,1fr)_minmax(0,1.7fr)_140px_84px]"
-  @no_caller "grid-cols-[82px_minmax(0,1.6fr)_140px_84px]"
+  @with_caller "grid-cols-[96px_minmax(0,1fr)_minmax(0,1.7fr)_140px_84px]"
+  @no_caller "grid-cols-[96px_minmax(0,1.6fr)_140px_84px]"
 
   @impl true
   def name, do: :hub_call_table
@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallTable do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(call))
+      |> assign(:zone, Cells.zone(assigns.state))
       |> assign(:caller?, caller?(assigns.state))
       |> assign(:cols, cols(assigns.state))
       |> assign(:press, press(assigns.static, call))
@@ -151,7 +152,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallTable do
     >
       <span class={[Components.mono_font(), "text-xs text-[#5c5a54]", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Time")}</Components.card_label>
-        <span data-testid="hub-call-time">{Cells.time_text(@record)}</span>
+        <span data-testid="hub-call-time">{Cells.time_text(@record, @zone)}</span>
       </span>
       <span :if={@caller?} class={["min-w-0", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Caller")}</Components.card_label>

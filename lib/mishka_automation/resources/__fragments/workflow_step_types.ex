@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       through (`cms.send_message`, the step's `channel`), kept the same way, with
       `:holding_channel`, the workflows that name one: a channel in use is not removed
       (`MishkaAutomation.Resources.Validations.ChannelUnused`);
+    * `:holding_machine`, the workflows with a step set to run on one machine, for its page
+      (`MishkaAutomation.Coding.Machines.Steps`);
     * `:holding_skill`, the workflows whose AI steps name a skill in their `skills` setting, in
       their draft or their live version, read from the definitions themselves: a skill's "Used by"
       and why one is not removed (`MishkaAutomation.Resources.Validations.SkillUnused`), of one
@@ -194,6 +196,42 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
              )
 
       prepare build(sort: [updated_at: :desc])
+    end
+
+    read :holding_machine do
+      description "The workflows with a step that names the machine (in their draft or their live version), or that the site's server runner does when `server` is true, archived ones and tries left out, newest change first."
+      multitenancy :allow_global
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :machine, :uuid, allow_nil?: false
+      argument :server, :boolean, default: false
+
+      filter expr(
+               state != :archived and listed and
+                 (fragment(
+                    "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('machine', ?::text))))",
+                    draft,
+                    ^arg(:machine)
+                  ) or
+                    fragment(
+                      "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('machine', ?::text))))",
+                      live_version.definition,
+                      ^arg(:machine)
+                    ) or
+                    (^arg(:server) and
+                       (fragment(
+                          "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('work', ?::text))))",
+                          draft,
+                          "server"
+                        ) or
+                          fragment(
+                            "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('work', ?::text))))",
+                            live_version.definition,
+                            "server"
+                          ))))
+             )
+
+      prepare build(sort: [updated_at: :desc, id: :asc])
     end
   end
 

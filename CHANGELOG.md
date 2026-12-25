@@ -3,6 +3,18 @@
 ## 0.0.1
 
 - Initial version
+- A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
+  lesson or skill" under "When evals run".
+- "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays
+  with the case, under "On other models", and counts in no result of the suite.
+- The settings of an eval suite say "Changes not saved" while they hold some, and "Discard" takes them back.
+- Compare of two versions of a skill shows what the examples said of each. A skill that is turned off says 0 % under
+  "Loaded in" and lists nothing.
+- "Versions and tests" under the prompt of an AI step leads to that prompt's versions and cases, and a prompt that
+  was never published says so there.
+- A server of the MCP hub says a call's time in the site's time zone, with the day of an earlier one, and its
+  badge says how many answers failed in a row, as the band under it does. On a phone the filter over its calls
+  scrolls to its last choice.
 - An eval suite runs by itself after a tool changes (its rule, its group, its description at its server) when its
   cases use that tool, and after a plugin changed its version when it tests or ships a part of it.
 - "New suite" makes a suite of one tool or skill, or of the prompt of one workflow step. A prompt's cases say what the
@@ -18,6 +30,12 @@
   "Skipped, the list was empty" on the workflow's page too, and its run says that nothing was done.
 - A run that went on because nobody answered in time says so, with the path it took, and never that nobody had to be
   asked. The time a run waited for an answer or its time is told apart from the time it worked.
+- The trace of a run shows each model call, tool call, check and coding agent's session under its step, and each
+  row opens the page of what it names. An open line of the Control room's log says its model, tokens, cost, tool,
+  server, card, person, connection and machine, with links to them.
+- The Control room's log also tells what happens outside every run: a connection that is refused, fails or is slow, a
+  level a workflow lost by itself, a budget that is held or near its line. "Done by" has the coding agents and the
+  system.
 - A tool's page and the builder name what a call of it needs, as Try it does: publishing a post takes its id.
 - A suite set to warn only no longer holds a publish or a skill when its examples could not check it: "without the
   check" is asked only where a failure stops it. Where too few examples can be compared it says how many to add,
@@ -271,3 +289,9 @@
 - A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
   component drawn without that attribute failed to render there. Comparing the two sites offers such a component
   again.
+- A step names one machine: "Machine and agent" of an AI step your own agent does, and "Where it runs" of a Coding
+  agent step. Only a machine whose page lets the workflow's project send it work can be picked, and no other one takes
+  the step then. The Audit says when that machine is off, paused, closed or takes no work of the project any more, and
+  so does the run, which goes on at once with what its author set instead of waiting for nobody.
+- "Steps here" on a machine's page lists the steps set to run on it. "Use the API model" and "Run it here again" change
+  one with a press, with Undo; where the workflow's draft holds other changes, it waits there and says so.

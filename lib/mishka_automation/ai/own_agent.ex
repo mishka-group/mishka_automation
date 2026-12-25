@@ -11,9 +11,11 @@ defmodule MishkaAutomation.AI.OwnAgent do
 
     * A step that asks for typed values gives their JSON schema among the task's values. An answer the
       step refuses is asked for once more, as from a model, in a task of its own.
-    * No machine took it in time: the model of the step's job answers when the step's author
+    * No machine took it in time, or the one it names takes no work of it any more
+      (`MishkaAutomation.Coding.Machines.Named`): the model of the step's job answers when the step's author
       (`MishkaAutomation.AI.StepType.OwnAgentFields`) and the machine it waited for
-      (`MishkaAutomation.Coding.Machines.Open.model?/1`) both allow it, else the step fails.
+      (`MishkaAutomation.Coding.Machines.Open.model?/1`) both allow it, and its answer says why, else the
+      step fails with the same words.
     * The site pays nothing for it. Its usage row counts the step for the owner of the machine.
   """
 
@@ -21,7 +23,7 @@ defmodule MishkaAutomation.AI.OwnAgent do
 
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
-  alias MishkaAutomation.Coding.Machines.Open
+  alias MishkaAutomation.Coding.Machines.{Named, Open}
   alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
@@ -39,15 +41,15 @@ defmodule MishkaAutomation.AI.OwnAgent do
 
   @doc """
   What an own agent answers a `request` (`MishkaAutomation.AI.Step.request/5`) that names one, after
-  the step's answers `before` it: `{:outside, wait}` while it works, `:model` when the model of the
-  step is to answer instead.
+  the step's answers `before` it: `{:outside, wait}` while it works, `{:model, instead_of}` when the model of
+  the step is to answer instead, for whom and why as `fell_back` of its answer; nil when it did already.
   """
   @spec ask(map(), [Answer.t()]) ::
-          {:ok, Answer.t()} | {:outside, map()} | :model | {:error, map()}
+          {:ok, Answer.t()} | {:outside, map()} | {:model, map() | nil} | {:error, map()}
   def ask(%{own_agent: %{context: context} = own} = request, before) do
     case List.last(before) do
       # The model took over in this round, so it answers again too.
-      %Answer{provider: provider} when provider != @provider -> :model
+      %Answer{provider: provider} when provider != @provider -> {:model, nil}
       _own_or_none -> asked(request, before, own, context)
     end
   end
@@ -73,18 +75,28 @@ defmodule MishkaAutomation.AI.OwnAgent do
         {:over, task, "late"} -> late(task, own.if_off)
         {:over, task, outcome} -> task |> Job.given() |> over(outcome, schema)
       end
+    else
+      {:gone, why} -> model(own.if_off == "api", nil, why)
+      refused -> refused
     end
   end
 
   # The model may only when the step's author and the machine it waited for both allow it.
   defp late(task, if_off) do
     given = Job.given(task)
-
-    case if_off == "api" and Open.model?(task) do
-      true -> :model
-      false -> {:error, final(given["why"])}
-    end
+    model(if_off == "api" and Open.model?(task), given["machine"], given["why"])
   end
+
+  defp model(false, _machine, why), do: {:error, final(why)}
+
+  defp model(true, machine, why),
+    do:
+      {:model,
+       %{
+         from: machine || gettext("Coding agent"),
+         why: :no_machine,
+         said: gettext("The API model answered: {$why}", why: why)
+       }}
 
   defp over(given, "ok", schema), do: answered(given, schema)
   defp over(given, _outcome, _schema), do: {:error, final(given["why"])}
@@ -117,6 +129,7 @@ defmodule MishkaAutomation.AI.OwnAgent do
       agent: own.agent,
       runs_on: own.runs_on
     }
+    |> Map.merge(Named.work(own.machine))
   end
 
   defp fits(%{body: body} = work) do

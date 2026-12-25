@@ -10,7 +10,9 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
+  alias MishkaAutomation.Coding.Machines.{Open, Steps}
   alias MishkaAutomation.{CodingMachine, Plugins}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Coding.{MachineChoices, TaskWords}
@@ -192,6 +194,96 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
         name: to_string(machine.name),
         when: Words.day_at(at, DateTime.utc_now(), RunList.zone(site_id))
       )
+
+  @doc "What `waits/2` reads of a machine beside its own attributes."
+  @spec waits_loads() :: list()
+  def waits_loads, do: [:state, :seen_at, :holding]
+
+  @doc """
+  Why `machine`, read with `waits_loads/0`, takes no task now, whoever waits for it, or nil when it does: it
+  is paused, not paired again yet, outside its hours, off, not able to start its agent, or as busy as it may be.
+  """
+  @spec waits(CodingMachine.t(), DateTime.t()) :: String.t() | nil
+  def waits(machine, now \\ DateTime.utc_now())
+
+  def waits(%{paused_at: %DateTime{}} = machine, _now),
+    do:
+      gettext(
+        "The machine {$name} is paused: it takes no task until a person lets it work again.",
+        name: name(machine)
+      )
+
+  def waits(%{paired_at: nil} = machine, _now),
+    do:
+      gettext("The machine {$name} has a new code and is not paired again yet.",
+        name: name(machine)
+      )
+
+  def waits(machine, now) do
+    cond do
+      not Open.now?(machine, now) ->
+        opens({Open.opens(machine, now), machine}, machine.site_id)
+
+      machine.state == :idle ->
+        gettext("The machine {$name} is off: it was last seen {$when}.",
+          name: name(machine),
+          when: seen(machine)
+        )
+
+      why = not_ready(machine) ->
+        gettext("The machine {$name} is not ready. {$why}", name: name(machine), why: why)
+
+      machine.holding >= machine.at_once ->
+        gettext("The machine {$name} works on as many tasks as it may. This one is next.",
+          name: name(machine)
+        )
+
+      true ->
+        nil
+    end
+  end
+
+  @doc "What the page of a machine says under a step beside its name, nil when there is nothing to add."
+  @spec step_note(Steps.row()) :: String.t() | nil
+  def step_note(%{state: :here}), do: nil
+  def step_note(%{state: :next}), do: gettext("From the next publish of its workflow.")
+
+  def step_note(%{state: :until}),
+    do: gettext("Until the next publish of its workflow: the draft gives it to somebody else.")
+
+  def step_note(%{state: :moved}), do: nil
+
+  @doc "What a step of the page of `machine` does while the machine is off."
+  @spec step_off(Steps.row(), CodingMachine.t()) :: String.t()
+  def step_off(%{state: :moved}, _machine), do: gettext("Moved to the API model")
+  def step_off(_row, %{kind: :server}), do: gettext("Runs on the API keys of the site")
+
+  def step_off(%{settings: settings, moves?: moves?}, machine) do
+    hours = settings["hours"] || machine.wait_hours
+
+    cond do
+      not moves? ->
+        gettext("Waits {$hours :number} h, then goes its way for \"late\"", hours: hours)
+
+      settings["if_off"] == "stop" or machine.when_off == :stop ->
+        gettext("Waits {$hours :number} h, then the step fails", hours: hours)
+
+      true ->
+        gettext("Waits {$hours :number} h, then the API model", hours: hours)
+    end
+  end
+
+  # A person starts the agent of an MCP machine, so only a runner may lack something.
+  defp not_ready(%{kind: :mcp}), do: nil
+
+  defp not_ready(machine) do
+    case Ready.of(machine) do
+      {:ok, _ready} -> nil
+      {:error, why} -> why
+    end
+  end
+
+  defp name(machine), do: to_string(machine.name)
 
   @doc "The rows of its Facts."
   @spec facts(CodingMachine.t()) :: [{String.t(), String.t()}]

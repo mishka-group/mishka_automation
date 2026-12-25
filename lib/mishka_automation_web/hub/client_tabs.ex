@@ -60,10 +60,11 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       title={gettext("Revoked")}
       text={cut_off_text(@client)}
       why={
-        gettext("Revoked {$when}: {$why}",
-          when: day(@client.revoked_at),
-          why: @client.revoked_why || "—"
-        )
+        (@client.revoked_why &&
+           gettext("Revoked {$when}: {$why}",
+             when: day(@client.revoked_at),
+             why: @client.revoked_why
+           )) || gettext("Revoked {$when}", when: day(@client.revoked_at))
       }
       testid="hub-client-revoked"
     />

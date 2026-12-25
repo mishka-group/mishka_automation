@@ -10,9 +10,14 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   alias MishkaAutomation.Hub.{Catalog, Servers}
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubServer}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Accounts.AdminSite
 
   defp server!(ctx, attrs \\ %{}) do
@@ -100,6 +105,34 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
       end
     end
 
+    test "says a call's time in the site's zone, with the day of an earlier one", ctx do
+      {:ok, _saved} =
+        MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo",
+          site_id: ctx.site.id
+        )
+
+      server = server!(ctx)
+      tool = "outside:" <> server.prefix <> ":list"
+      today = DateTime.now!("Asia/Tokyo") |> DateTime.to_date()
+      earlier = DateTime.new!(Date.add(today, -3), ~T[00:30:00.000000], "Asia/Tokyo")
+      at = DateTime.shift_zone!(earlier, "Etc/UTC")
+      old = call!(ctx.site.id, tool, :ok, %{inserted_at: at})
+
+      for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+        {:ok, view, _html} = open_hub(conn, :server, server, tab: "calls")
+        said = Calendar.strftime(earlier, "%-d %b 00:30")
+        assert has_element?(view, "[data-testid=hub-call-time]", said)
+        assert has_element?(view, "[data-testid=hub-server-calls-zone]", "Asia/Tokyo")
+
+        render_click(view, "hub_call_open", %{"id" => old.id})
+        said = Calendar.strftime(earlier, "%-d %b %Y, 00:30:00")
+        assert has_element?(view, "[data-testid=hub-drawer-call]", said)
+      end
+
+      now = Cells.time_text(%{inserted_at: DateTime.utc_now()}, "Asia/Tokyo")
+      assert now =~ ~r/^\d\d:\d\d:\d\d$/
+    end
+
     test "a press on a call opens it in the drawer", ctx do
       server = server!(ctx)
       call = call!(ctx.site.id, "outside:" <> server.prefix <> ":list", :ok)
@@ -107,6 +140,46 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
 
       render_click(view, "hub_call_open", %{"id" => call.id})
       assert has_element?(view, "[data-testid=hub-drawer-call]", "list")
+    end
+  end
+
+  describe "how it stands" do
+    test "failures the hub still calls through are said in the badge as in the band", ctx do
+      server = server!(ctx, %{failures: 2})
+
+      for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+        {:ok, view, _html} = open_hub(conn, :server, server)
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-server-health][data-health=failing]",
+                 "2 failures in a row"
+               )
+
+        assert has_element?(view, "[data-testid=hub-server-banner][data-tone=failing]")
+
+        {:ok, hub, _html} = open_hub(conn)
+
+        assert has_element?(
+                 hub,
+                 "[data-testid=hub-outside-row] [data-testid=hub-server-health]",
+                 "2 failures in a row"
+               )
+      end
+    end
+
+    test "a pause with no reason says none, and Turn it on takes its Undo away", ctx do
+      server = server!(ctx)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+
+      view |> element("[data-testid=hub-server-head-pause]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      assert has_element?(view, "[data-testid=hub-server-banner][data-tone=paused]")
+      refute has_element?(view, "[data-testid=hub-server-banner-why]")
+      assert has_element?(view, "[data-role=gervaz-toast-undo]")
+
+      view |> element("[data-testid=hub-server-turn-on]") |> render_click()
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
     end
   end
 
@@ -258,6 +331,27 @@ defmodule MishkaAutomationWeb.HubServerTabsTest do
         view |> element(pale) |> render_click()
         assert has_element?(view, "[data-role=gervaz-toast]", why)
       end
+    end
+
+    test "its number of tools is the one of its Tools tab, and its note adds up to it", ctx do
+      {:ok, server} = Facts.site_server(ctx.site_admin, ctx.site.id, ctx.tool.source)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :site_server, ctx.tool.source)
+
+      settled(view, fn ->
+        tool = Tools.of(ctx.tool.name)
+        {:ok, _never} = StandIns.set_tool_policy(ctx.master, ctx.site.id, tool, :never)
+      end)
+
+      tile = view |> element("[data-testid=hub-server-number-tools]") |> render() |> unmarked()
+
+      [reads, acts, never] =
+        ~r/(\d+) read, (\d+) act, (\d+) never/
+        |> Regex.run(tile, capture: :all_but_first)
+        |> Enum.map(&String.to_integer/1)
+
+      assert never >= 1
+      assert reads + acts + never == length(server.listed)
+      assert tile =~ ~r/>\s*#{length(server.listed)}\s*</
     end
 
     test "a failed call shows in its health as on its row of the hub", ctx do

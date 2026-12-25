@@ -10,6 +10,9 @@ defmodule MishkaAutomation.AI.StepType.OwnAgentFields do
     * `work`: `api` (unless set), `mine`, or `server`, an agent the server runner starts;
     * `reach`: with `mine`, how the step gets there: `pull` (unless set), the person starts the agent, which
       takes it, or `push`, the runner on their machine starts it;
+    * `machine`: with `mine`, the machine that does it, by its id (`MishkaAutomation.Coding.Machines.Named`);
+      no other one takes it. `reach` and `agent` say nothing then. With `api` it is where the step ran
+      before, so its page can put it back;
     * `agent`: with an agent, the coding agent it is for (`MishkaAutomation.Coding.Agent`); any
       without it;
     * `hours`: with an agent, how long the step waits for a machine; the site's own number without it;
@@ -34,6 +37,10 @@ defmodule MishkaAutomation.AI.StepType.OwnAgentFields do
       derives: "sanitize(trim) validate(enum=String[pull::push])",
       doc:
         "With an own agent: the person starts it (pull), or the runner on their machine (push)."
+
+    field :machine, String.t(),
+      derives: "sanitize(trim) validate(optional=[uuid])",
+      doc: "With an own agent, the one machine that does it, by its id; any without it."
 
     field :agent, String.t(),
       derives: "sanitize(trim) validate(optional=[string, max_len=80])",

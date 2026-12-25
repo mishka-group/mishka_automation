@@ -14,7 +14,10 @@ defmodule MishkaAutomationWeb.Control.Trace do
       to its last try's end, in its state's colour (a warning's when it ended but did not go well,
       as "Ended: no tools", `MishkaAutomationWeb.Run.Page.fell_short/1`), with what it did under it: each try when it
       was tried more than once, each card it asked a person and each timer it waited on (a delay,
-      or the pause before a retry), and each call of a connection it made.
+      or the pause before a retry), each call of a connection it made, each model call, tool call and
+      coding agent's session its log has a line of (`MishkaAutomation.Engine.Lines`), and each of its checks
+      (`MishkaAutomation.StepCheck`). A row opens the page of what it names: the card, the connection, the
+      model's provider, the tool, the agent's task, and Checks and learning.
     * The stats say when it started, how long it took (the steps' own run time, as One run's page
       says it; while it goes, the time so far of about its workflow's usual time), its steps and
       calls, its tokens and cost (`MishkaAutomation.Spend.Page.run/3`, read with the run), its
@@ -26,11 +29,12 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.{Errors, Needs}
+  alias MishkaAutomation.Engine.{Errors, Needs, StepChecks}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
+  alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
 
   @doc """
@@ -40,7 +44,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   while the run goes (nil once it ended).
   """
   @spec build(map(), DateTime.t()) :: map()
-  def build(%{run: run, lane: lane, waits: waits, calls: calls} = read, now \\ DateTime.utc_now()) do
+  def build(%{run: run, lane: lane} = read, now \\ DateTime.utc_now()) do
     start = run.inserted_at
     ended = run.finished_at
     finish = ended || now
@@ -51,7 +55,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
     rows =
       held_rows(run, held, span) ++
-        Enum.flat_map(lane, &step_rows(&1, run, waits, calls, finish, span))
+        Enum.flat_map(lane, &step_rows(&1, read, finish, span))
 
     %{
       id: Log.trace_id(run.id),
@@ -63,12 +67,16 @@ defmodule MishkaAutomationWeb.Control.Trace do
         ),
       state: state(run),
       sandbox?: run.sandbox == true,
-      stats: stats(run, calls, Map.get(read, :spent), zone, finish),
+      stats: stats(run, calls(read), Map.get(read, :spent), zone, finish),
       ticks: for(part <- [0, 0.25, 0.5, 0.75, 1], do: RunPage.ms(round(total * part))),
       rows: rows,
       now: if(is_nil(ended), do: 100.0)
     }
   end
+
+  # A connection's call, a model's and a tool's, as the design counts them.
+  defp calls(%{calls: calls, lines: lines}),
+    do: length(calls) + Enum.count(lines, &(Log.source_of(&1.kind) in [:model, :tool]))
 
   defp name(%{workflow: %{name: name}}) when is_binary(name), do: name
   defp name(_run), do: gettext("A workflow")
@@ -134,7 +142,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   ## A step and what it did
 
-  defp step_rows(step, run, waits, calls, finish, span) do
+  defp step_rows(step, %{run: run} = read, finish, span) do
     tries = step.attempts
     from = tries |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime, fn -> nil end)
     last = List.last(tries) || step.step_run
@@ -160,7 +168,9 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
     kids =
       (try_rows(step, tries, finish, span) ++
-         wait_rows(step, waits, finish, span) ++ call_rows(step, calls, span))
+         wait_rows(step, read.waits, finish, span) ++
+         call_rows(step, read.calls, span) ++
+         line_rows(step, read.lines, run, span) ++ check_rows(step, read.checks, run, span))
       |> Enum.sort_by(& &1.left)
 
     [row | kids]
@@ -263,10 +273,10 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp wait_icon(_timer), do: "clock"
 
   defp wait_href(%{kind: :decision} = wait),
-    do: MishkaAutomationWeb.Routes.decisions_path(wait.id)
+    do: Routes.decisions_path(wait.id)
 
   defp wait_href(%{kind: :subflow, child_run_id: id}) when is_binary(id),
-    do: MishkaAutomationWeb.Routes.run_path(id)
+    do: Routes.run_path(id)
 
   defp wait_href(_wait), do: nil
 
@@ -346,13 +356,123 @@ defmodule MishkaAutomationWeb.Control.Trace do
   # The trace knows only the call's connection id: the page's address by id goes to its slug, and
   # names the call's site, as the trace may be read on All sites.
   defp connection_href(%{connection_id: id, site_id: site_id}),
-    do: MishkaAutomationWeb.Routes.connection_path(%{slug: id, site_id: site_id}, site: true)
+    do: Routes.connection_path(%{slug: id, site_id: site_id}, site: true)
 
   defp call_note(%{status: status, ms: ms}) when is_integer(status),
     do: "#{status} · #{RunPage.ms(ms || 0)}"
 
   defp call_note(%{message: message}) when is_binary(message), do: message
   defp call_note(_call), do: gettext("failed")
+
+  ## What its log says it called
+
+  defp line_rows(step, lines, run, span) do
+    for %{step_id: id} = line when id == step.id <- lines do
+      line.kind
+      |> Log.source_of()
+      |> line_row(line, run)
+      |> Map.merge(ended_at(line.at, line.meta["ms"], span))
+      |> Map.merge(%{child?: true, state: line_state(Log.level_of(line.kind))})
+    end
+  end
+
+  defp ended_at(at, ms, span), do: span.(DateTime.add(at, -(ms || 0), :millisecond), at)
+
+  defp line_row(:model, %{meta: meta}, _run) do
+    %{
+      name: meta["model"],
+      kind: :ai,
+      icon: "spark",
+      note:
+        gettext("{$in :number} in, {$out :number} out, {$cost}",
+          in: tokens_in(meta),
+          out: meta["tokens_out"] || 0,
+          cost: line_cost(meta["cost"])
+        ),
+      href: meta["provider"] && Routes.provider_path(meta["provider"])
+    }
+  end
+
+  defp line_row(:tool, %{meta: meta} = line, run) do
+    %{
+      name: meta["tool"],
+      kind: :tool,
+      icon: "plug",
+      note: tool_note(line.kind, RunPage.ms(meta["ms"] || 0), meta["server"]),
+      href: Routes.tool_path(meta["tool"], nil, run.site_id)
+    }
+  end
+
+  defp line_row(:agent, %{meta: meta} = line, _run) do
+    %{
+      name: gettext("{$agent} on {$machine}", agent: meta["agent"], machine: meta["machine"]),
+      kind: :agent,
+      icon: "code",
+      note: session_note(line.kind, meta),
+      href: Routes.coding_job_path(meta["task_id"])
+    }
+  end
+
+  @doc "Every token a model read, those from its cache and into it too, as `meta` of its line keeps them."
+  @spec tokens_in(map()) :: non_neg_integer()
+  def tokens_in(meta),
+    do: Enum.sum_by(["tokens_in", "cache_read", "cache_write"], fn name -> meta[name] || 0 end)
+
+  @doc "The cost a line of a model or a coding agent keeps, in dollars, or \"no price\"."
+  @spec line_cost(number() | nil) :: String.t()
+  def line_cost(nil), do: Words.none()
+  def line_cost(cost), do: (cost / 1) |> Decimal.from_float() |> Words.cost(0, 4)
+
+  defp tool_note("tool_failed", _time, _server), do: gettext("failed")
+  defp tool_note("tool_refused", _time, _server), do: gettext("refused")
+
+  defp tool_note(_answered, time, server),
+    do: gettext("{$time} through {$server}", time: time, server: server)
+
+  defp session_note("agent_failed", _meta), do: gettext("failed")
+  defp session_note("agent_stopped", _meta), do: gettext("stopped")
+
+  defp session_note(_finished, meta),
+    do:
+      gettext(
+        ".input {$turns :number}\n.match $turns\none {{1 turn, {$cost}}}\n* {{{$turns} turns, {$cost}}}",
+        turns: meta["turns"] || 0,
+        cost: line_cost(meta["cost"])
+      )
+
+  defp line_state(:error), do: :fail
+  defp line_state(:warn), do: :warned
+  defp line_state(_well), do: :done
+
+  ## Its checks
+
+  defp check_rows(step, checks, run, span) do
+    for %{step_id: id} = check when id == step.id <- checks do
+      check.inserted_at
+      |> ended_at(check.ms, span)
+      |> Map.merge(%{
+        name: check.name || StepChecks.label(%{"check" => check.check}),
+        kind: :check,
+        icon: "shield",
+        state: check_state(check),
+        note: check_note(check),
+        href: Routes.findings_path(run.workflow_id),
+        child?: true
+      })
+    end
+  end
+
+  defp check_state(%{status: :pass}), do: :done
+  defp check_state(%{status: :skipped}), do: :skip
+  defp check_state(%{status: :fail, when_fails: when_fails}) when when_fails != :note, do: :fail
+  defp check_state(_open), do: :warned
+
+  defp check_note(%{status: :pass, source: :judge}), do: gettext("the judge says yes")
+  defp check_note(%{status: :fail, source: :judge}), do: gettext("the judge says no")
+  defp check_note(%{status: :pass}), do: gettext("passed")
+  defp check_note(%{status: :skipped}), do: gettext("skipped")
+  defp check_note(%{status: :fail}), do: gettext("failed")
+  defp check_note(_no_result), do: gettext("no answer")
 
   defp bar(start, total, from, to) do
     left = DateTime.diff(from, start, :millisecond) / total * 100
@@ -380,7 +500,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
       stat(gettext("Started"), clock(run.inserted_at, zone)),
       stat(gettext("Took"), took(run, finish)),
       stat(gettext("Steps"), steps(run)),
-      stat(gettext("Calls"), to_string(length(calls))),
+      stat(gettext("Calls"), to_string(calls)),
       stat(gettext("Tokens"), spent && OverviewParts.number(spent.tokens)),
       stat(gettext("Cost"), spent && Words.cost(spent.cost, spent.unpriced_calls, 4)),
       stat(gettext("Project"), project(run)),

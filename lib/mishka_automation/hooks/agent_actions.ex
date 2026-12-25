@@ -439,6 +439,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.AnywayForm, "Workflow :go_live with anyway"},
     {MishkaAutomation.Evals.Page.WrongForm, "EvalCase :mark_wrong"},
     {MishkaAutomation.Evals.Page.TrialForm, "EvalFullRun :try_model"},
+    {MishkaAutomation.Evals.Page.CaseModelForm, "EvalSuite :ask with a case"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,

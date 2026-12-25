@@ -525,6 +525,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         %{
           text: text,
           model: answer.model,
+          provider: answer.provider,
+          model_ms: answer.ms,
           fell_back: Step.fell_back(answer.fell_back),
           tokens_in: answer.usage.tokens_in,
           tokens_out: answer.usage.tokens_out,
@@ -543,6 +545,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     Map.take(turn, [
       :text,
       :model,
+      :provider,
+      :model_ms,
       :fell_back,
       :tokens_in,
       :tokens_out,
@@ -732,6 +736,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     %Answer{
       text: turn.text || "",
       model: turn.model || "",
+      provider: turn.provider,
+      ms: turn.model_ms,
       usage: %{
         tokens_in: turn.tokens_in,
         tokens_out: turn.tokens_out,

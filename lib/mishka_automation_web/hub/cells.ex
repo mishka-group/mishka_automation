@@ -14,8 +14,10 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   alias MishkaAutomation.Hub.{Catalog, Group}
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.{Routes, SidebarMenu}
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @doc """
@@ -286,20 +288,35 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text(_reason), do: gettext("refused")
 
   @doc """
-  A call's time on its line: "14:05:09" (UTC); an open MCP's minute row the minute it counts,
-  which it is written after.
+  A call's time on its line, in `zone`: "14:05:09" today, "24 Dec 14:05" on an earlier day; an
+  open MCP's minute row the minute it counts, which it is written after.
   """
-  @spec time_text(map()) :: String.t()
-  def time_text(%{reason: "minute", client_id: nil, args: %{"minute" => minute}})
+  @spec time_text(map(), String.t()) :: String.t()
+  def time_text(%{reason: "minute", client_id: nil, args: %{"minute" => minute}}, zone)
       when is_binary(minute) do
     case DateTime.from_iso8601(minute) do
-      {:ok, at, _offset} -> Calendar.strftime(at, "%H:%M:%S")
+      {:ok, at, _offset} -> line_time(at, zone)
       _bad -> ""
     end
   end
 
-  def time_text(%{inserted_at: %DateTime{} = at}), do: Calendar.strftime(at, "%H:%M:%S")
-  def time_text(_call), do: ""
+  def time_text(%{inserted_at: %DateTime{} = at}, zone), do: line_time(at, zone)
+  def time_text(_call, _zone), do: ""
+
+  defp line_time(at, zone) do
+    at = Words.local(at, zone)
+    today = DateTime.utc_now() |> Words.local(zone) |> DateTime.to_date()
+
+    (DateTime.to_date(at) == today && Calendar.strftime(at, "%H:%M:%S")) ||
+      Calendar.strftime(at, "%-d %b %H:%M")
+  end
+
+  @doc """
+  The time zone a list of calls is said in for its reader: their site's, the one for all sites for
+  a master on All sites (`MishkaAutomation.Run.List.zone/1`). No query.
+  """
+  @spec zone(map()) :: String.t()
+  def zone(%{current_user: user}), do: RunList.zone(user && user.site_id)
 
   @doc "How long a call took, or that it waits."
   @spec ms_text(map()) :: String.t()

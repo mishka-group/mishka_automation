@@ -37,10 +37,11 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
   end
 
   # A step whose call may cost $1: at most 100 tokens out at $10,000 a million.
-  defp run!(ctx, group \\ %{}) do
+  defp run!(ctx, group \\ %{}, limits \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Writes"},
       "triggers" => [%{"type" => "manual"}],
+      "limits" => limits,
       "groups" => [Map.merge(%{"key" => "main", "name" => "Main"}, group)],
       "steps" => [
         %{
@@ -158,6 +159,20 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
     refute run.error =~ "budget"
     assert %{group: "main", title: title} = Page.held_by(run, ctx.admin)
     assert unmarked(title) =~ ~s(the budget for the group "Letters")
+  end
+
+  test "the most a run may spend is named, with a link to the workflow", ctx do
+    run = run!(ctx, %{}, %{"max_cost" => 0.5})
+    assert run.error =~ "one run of this workflow"
+
+    {:ok, view, _html} = live(ctx.conn, "/admin/dashboard/automation/runs/#{run.id}")
+    assert has_element?(view, "[data-testid=run-held-by-group]", "one run of this workflow")
+
+    assert has_element?(
+             view,
+             "[data-testid=run-open-group][href$='#{run.workflow_id}/edit']",
+             "Open the workflow"
+           )
   end
 
   test "a provider's cap: one try, and a link to its Limits; none for who may not read it", ctx do

@@ -65,6 +65,35 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   @spec dot(atom()) :: String.t()
   def dot(health), do: Map.get(@dots, health, "bg-[#cfcdc6]")
 
+  @doc """
+  An outside server's health as its badges show it: `:failing` while its last answers failed but
+  the hub still calls it, as the band on its page says, else its own `health`.
+  """
+  @spec shown_health(map()) :: atom()
+  def shown_health(%{health: health, failures: failures})
+      when health in [:healthy, :slow] and is_integer(failures) and failures > 0,
+      do: :failing
+
+  def shown_health(%{health: health}), do: health
+
+  @doc "`shown_health/1` in words: how many answers failed in a row, or its health."
+  @spec shown_health_text(map()) :: String.t()
+  def shown_health_text(server) do
+    case shown_health(server) do
+      :failing -> failures_text(server.failures)
+      health -> health_text(health)
+    end
+  end
+
+  @doc ~s(How many times in a row a server failed: "2 failures in a row".)
+  @spec failures_text(integer()) :: String.t()
+  def failures_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 failure}}\n* {{{$count} failures in a row}}",
+        count: count
+      )
+
   @doc "A health in words."
   @spec health_text(atom()) :: String.t()
   def health_text(:healthy), do: gettext("Healthy")

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
   Takes a coding task out of the hands of its machine, and closes the requests its agent still had
   open and the checks that still run, since nobody waits for their answers any more:
 
-    * with no option the task is ready again, from its first stage, for any machine;
+    * with no option the task is ready again, from its first stage, for any machine, or for the one its
+      step named (`only_machine_id`);
     * `to: :stopped`: it is over. It keeps its machine, so that agent hears why at its next call;
     * `to: :handed`: its agent handed it in. With no repository there is nothing to check, so it is done;
       any other goes on in its stage;
@@ -36,7 +37,7 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
   @impl true
   def change(changeset, opts, context) do
     changeset
-    |> Changeset.force_change_attributes(moved(opts[:to], changeset.data, context.actor))
+    |> Changeset.force_change_attributes(moved(opts[:to], changeset, context.actor))
     |> Changeset.after_action(fn _changeset, task ->
       close(task)
       if opts[:to] != :handed, do: Checks.close(task)
@@ -44,8 +45,16 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
     end)
   end
 
-  defp moved(nil, _task, _actor),
-    do: Map.merge(@clear, %{state: :ready, stage: :reproduce, machine_id: nil, claimed_at: nil})
+  defp moved(nil, changeset, _actor),
+    do:
+      Map.merge(@clear, %{
+        state: :ready,
+        stage: :reproduce,
+        machine_id: Changeset.get_attribute(changeset, :only_machine_id),
+        claimed_at: nil
+      })
+
+  defp moved(to, %Changeset{data: task}, actor), do: moved(to, task, actor)
 
   defp moved(:stopped, task, actor),
     do: %{

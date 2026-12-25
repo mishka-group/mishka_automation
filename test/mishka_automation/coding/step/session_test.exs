@@ -153,6 +153,19 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
              Ash.read!(Usage, tenant: ctx.site.id, authorize?: false)
 
     assert Decimal.eq?(cost, 0)
+
+    # Its session is a line of the run, at its step: the trace's row and the log's (#79).
+    assert [%{run_id: run_id, meta: meta} = line] = sessions(ctx)
+    assert {line.kind, run_id, line.step_id} == {"agent_session", run.id, "ask"}
+    assert {meta["task_id"], meta["agent"]} == {task.task_id, "Claude Code"}
+    refute inspect(line) =~ "s3cret"
+  end
+
+  defp sessions(ctx) do
+    MishkaAutomation.RunEvent
+    |> Ash.Query.filter(string_starts_with(kind, "agent_"))
+    |> Ash.Query.load(:step_id)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
   test "a piece that runs twice makes one task", ctx do

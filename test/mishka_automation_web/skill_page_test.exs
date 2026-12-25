@@ -220,6 +220,16 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       assert words(view, "skill-compare") =~ "Write long sentences."
       assert has_element?(view, "[data-testid=skill-compare] [data-mark=del]", "short")
 
+      for number <- [1, 2],
+          do:
+            assert(
+              has_element?(
+                view,
+                "[data-testid=skill-compare-evals][data-number='#{number}']",
+                "none were asked"
+              )
+            )
+
       press(view, "skill-version-go-back")
       confirm(view, %{"reason" => "Too long"})
       assert versions(ctx) == [{3, :live}, {2, :replaced}, {1, :replaced}]
@@ -284,6 +294,11 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       confirm(view, %{"reason" => "Out of date"})
 
       assert words(view, "skill-off-why") =~ "Out of date"
+      render_async(view)
+      assert words(view, "skill-stat-loaded") =~ "0%"
+      assert words(view, "skill-lately-empty") =~ "It is off"
+      refute has_element?(view, "[data-testid=skill-use]")
+      assert words(page(ctx.conn, "used"), "skill-used-row") =~ "none, it is off"
       assert {:ok, [%{off?: true}]} = Skills.live(ctx.site.id, ["house-style"])
 
       library = open(ctx.conn, Routes.library_path())

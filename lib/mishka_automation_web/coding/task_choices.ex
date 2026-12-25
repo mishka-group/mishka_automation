@@ -16,6 +16,8 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   alias MishkaAutomation.Coding.{Checks, Tasks}
   alias MishkaAutomation.Coding.Template.IssueToPr
   alias MishkaAutomation.{CodingMachine, CodingTask, Plugins}
+  alias MishkaAutomation.Resources.Actions.Sign
+  alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
 
   @anyone "any"
@@ -148,6 +150,42 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
         |> Ash.Query.sort(name: :asc, id: :asc)
     end
   end
+
+  @doc """
+  The machines a step of the form's workflow may name (`MishkaAutomation.Coding.Machines.Named`), by name: the
+  paired ones of its site whose page lets the workflow's project send them work. The server runner has a
+  choice of its own. One read of the workflow.
+  """
+  @spec step_machines(Ash.Query.t(), map()) :: Ash.Query.t()
+  def step_machines(query, %{defaults: %{site_id: "" <> site_id, workflow_id: "" <> workflow_id}}) do
+    case Sign.workflow_of(site_id, workflow_id) do
+      %{project_id: "" <> project_id} ->
+        query
+        |> Ash.Query.filter(
+          site_id == ^site_id and kind != :server and ^project_id in project_ids
+        )
+        |> Ash.Query.sort(name: :asc, id: :asc)
+
+      _in_no_project ->
+        Ash.Query.filter(query, false)
+    end
+  end
+
+  def step_machines(query, _state), do: Ash.Query.filter(query, false)
+
+  @doc "A machine in the picker of a step: its name and its agent."
+  @spec machine_and_agent(CodingMachine.t(), map()) :: String.t()
+  def machine_and_agent(machine, _state),
+    do:
+      gettext("{$machine} · {$agent}", machine: machine.name, agent: MachineWords.agent(machine))
+
+  @doc "Whether the form of a step names a machine, as it stands."
+  @spec machine?(map()) :: boolean()
+  def machine?(state), do: FormState.value(state, :machine, nil) not in [nil, ""]
+
+  @doc "The one machine a picker sends, or nil."
+  @spec picked(term()) :: String.t() | nil
+  def picked(value), do: value |> List.wrap() |> Enum.find(&(&1 not in [nil, ""]))
 
   @doc "What an empty \"Where it runs\" means for a task that is given away: work from outside needs a machine by name."
   @spec where_text(map()) :: String.t()

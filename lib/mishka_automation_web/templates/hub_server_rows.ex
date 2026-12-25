@@ -127,8 +127,8 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
       auth={ServerCells.auth_text(@record.auth)}
       tools={length(@record.tools || [])}
       numbers={@numbers}
-      health={@record.health}
-      health_text={ServerCells.health_text(@record.health)}
+      health={ServerCells.shown_health(@record)}
+      health_text={ServerCells.shown_health_text(@record)}
       site={@site}
       retry={@retry}
       new?={@new?}

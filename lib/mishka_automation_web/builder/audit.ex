@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses: a publish is held and refused, a try is not (`MishkaAutomation.StepType.Net.Inside`) | warning | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
+  | `machine_off`: the machine a step names (`MishkaAutomation.Coding.Machines.Named`) takes no work of this project any more, where a publish is held unless an API model may do the step, or is off, paused, closed, busy or not ready now | warning | Steps | — |
   | `called_circle`: a "Run another workflow" step runs this workflow itself, or one whose live version leads back to it (`MishkaAutomation.Workflow.Circle`), so it starts itself until a condition or the site's limit ends it | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
@@ -103,6 +104,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias Ash.Resource.Info
   alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
+  alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Decisions.Notices
   alias MishkaAutomation.Engine.{Origin, Walk}
@@ -164,6 +166,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         no_connection(draft, Document.site_of(ctx), workflow) ++
         called_stopped(draft, Document.site_of(ctx), ctx[:id], workflow) ++
         called_circle(draft, Document.site_of(ctx), ctx[:id]) ++
+        machine_off(draft, Document.site_of(ctx), workflow) ++
         tool_rights(draft, document, Document.site_of(ctx), ctx, workflow) ++
         same_again(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
@@ -1398,6 +1401,24 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp called_detail(false, _workflow),
     do: gettext("It may be published. Every run waits at this step.")
+
+  # A step whose machine takes no work of this project, or none now: a run waits there, or does without it.
+  defp machine_off(draft, site_id, workflow) do
+    for found <- Named.steps(draft, site_id, workflow && workflow.project_id) do
+      %{
+        rule: "machine_off",
+        level: :warning,
+        holds: found.holds?,
+        group: steps_group(),
+        node: found.id,
+        message: found.message,
+        detail:
+          if(found.holds?, do: found.detail <> " " <> held_back(workflow), else: found.detail),
+        suggestion: found.suggestion,
+        fixes: []
+      }
+    end
+  end
 
   # A step that starts this workflow again: meant so behind a condition, else the site's limit ends it.
   defp called_circle(_draft, nil, _id), do: []

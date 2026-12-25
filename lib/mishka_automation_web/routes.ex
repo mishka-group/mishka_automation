@@ -466,6 +466,11 @@ defmodule MishkaAutomationWeb.Routes do
     end
   end
 
+  @doc "The versions and cases of the prompt of the step `step_id` of the workflow `id`, on Checks and learning (#25)."
+  @spec prompt_versions_path(String.t(), String.t()) :: String.t()
+  def prompt_versions_path(id, step_id),
+    do: checks_path(%{"prompt" => "#{id}:#{step_id}"}) <> "#prompt-versions"
+
   @doc "What the checks of the workflow `id` found, new and known, on Checks and learning (#41)."
   @spec findings_path(String.t()) :: String.t()
   def findings_path(id), do: checks_path(findings: "all", workflow: id) <> "#findings"
