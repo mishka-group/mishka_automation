@@ -12,12 +12,18 @@ defmodule MishkaAutomationWeb.Run.ReceiptLine do
   It opens the receipt's stages in the Control room, which whoever may open One run may open too
   (one area gates both). With no receipt (none kept, not saved yet, or one the reader may not
   read) nothing is drawn. No query: the page reads the receipts (`MishkaAutomation.Receipts.of/3`).
+
+  A step that ran once for each item says how all of them ended, "Receipts: 198 verified, 2 failed"
+  (`items/1`, of `MishkaAutomation.Receipts.of_items/3`), and each count opens those receipts of the
+  run in the Control room, while a window of its log still reaches the run.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Receipt
   alias MishkaAutomation.Receipts
+  alias MishkaAutomation.Run.Log
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.ReceiptTrace
 
@@ -48,6 +54,59 @@ defmodule MishkaAutomationWeb.Run.ReceiptLine do
     </.link>
     """
   end
+
+  @doc "How the receipts of a step's items ended, see the moduledoc; nothing for none."
+  attr(:counts, :map, required: true, doc: "by status, a status with none left out")
+  attr(:run, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  @spec items(map()) :: Phoenix.LiveView.Rendered.t()
+  def items(%{counts: counts} = assigns) when counts == %{}, do: ~H""
+
+  def items(assigns) do
+    assigns = assign(assigns, :window, Log.reaching(assigns.run.inserted_at))
+
+    ~H"""
+    <div
+      class={["flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] font-bold", @class]}
+      data-testid="run-items-receipts"
+    >
+      <span class="inline-flex items-center gap-1.5 text-[#6f6d68]">
+        <Components.glyph name="shield" size={12} />
+        {gettext("Receipts:")}
+      </span>
+      <%= for status <- Receipt.statuses(), count = @counts[status] do %>
+        <.link
+          :if={@window}
+          navigate={of_run(@run, status, @window)}
+          class={["hover:underline", tone(status)]}
+          title={gettext("Open them in the Control room")}
+          data-status={status}
+        >
+          {counted(status, count)}
+        </.link>
+        <span :if={!@window} class={tone(status)} data-status={status}>
+          {counted(status, count)}
+        </span>
+      <% end %>
+    </div>
+    """
+  end
+
+  defp of_run(run, status, window),
+    do:
+      Routes.control_path(
+        trace: run.id,
+        only: "1",
+        source: "receipt",
+        rstatus: status,
+        window: window
+      )
+
+  defp counted(:verified, count), do: gettext("{$count} verified", count: count)
+  defp counted(:partial, count), do: gettext("{$count} partly verified", count: count)
+  defp counted(:unverified, count), do: gettext("{$count} not verified", count: count)
+  defp counted(:failed, count), do: gettext("{$count} failed", count: count)
 
   defp tone(:verified), do: "text-[#2f7d4f]"
   defp tone(:failed), do: "text-[#b4232c]"
