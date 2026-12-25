@@ -17,3 +17,8 @@ SPDX-License-Identifier: Apache-2.0
 
 Tests: `scenarios/assistant_page_edit_test.exs`, `builder/assistant_page_tab_test.exs`. Docs: "In the page editor" in
 `docs/ai.md`.
+
+## Later the same day
+
+- What was taken back is kept on the answer (`taken_back`), since the undo history goes with the page. The page that edits writes it, whoever pressed Undo or Redo.
+- The answer of an apply names each new or moved element with what it is `in`, `after` and `before` (`PageChanged.placed/3`), and the person's line says the neighbour too. The index of `insert` and `move` counts blank text until the next mishka_cms_builder (TODO.md).

@@ -206,8 +206,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
           keys: [{"sk-test-spare", :spare}, "sk-test-refused", "sk-test-limited"]
         )
 
-      ref = :telemetry_test.attach_event_handlers(self(), [Call.key_refused_event()])
-      on_exit(fn -> :telemetry.detach(ref) end)
+      ref = watch_telemetry([Call.key_refused_event()])
 
       Req.Test.stub(@stub, fn conn ->
         case Plug.Conn.get_req_header(conn, "authorization") do

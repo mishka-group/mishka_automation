@@ -5,6 +5,7 @@
 defmodule MishkaAutomation.StepTypesTest do
   use ExUnit.Case, async: true
 
+  import MishkaAutomation.Test.Case, only: [watch_telemetry: 1]
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias MishkaAutomation.{Plugins, StepType}
@@ -490,8 +491,7 @@ defmodule MishkaAutomation.StepTypesTest do
     end
 
     test "each request is a telemetry span with its host and outcome, never its path" do
-      ref =
-        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_request, :stop]])
+      ref = watch_telemetry([[:mishka_cms, :automation_request, :stop]])
 
       Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 201, ""))
 

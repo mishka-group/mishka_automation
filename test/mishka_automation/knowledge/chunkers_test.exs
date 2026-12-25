@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Knowledge.ChunkersTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
+  import MishkaAutomation.Test.Case, only: [watch_telemetry: 1]
+
   alias MishkaAutomation.Knowledge.{Chunker, Tokens}
   alias MishkaAutomation.Knowledge.Chunker.{Fixed, Settings, Structure}
 
@@ -134,15 +136,11 @@ defmodule MishkaAutomation.Knowledge.ChunkersTest do
         ]
     end
 
-    ref =
-      :telemetry_test.attach_event_handlers(self(), [
-        MishkaAutomation.Knowledge.Parser.dropped_event()
-      ])
+    ref = watch_telemetry([MishkaAutomation.Knowledge.Parser.dropped_event()])
 
     assert [%{text: "kept", tokens: 2, overlap: 0}] = Chunker.pieces(Broken, [], @settings)
     assert_received {_event, ^ref, %{count: 1}, %{what: :piece}}
     assert_received {_event, ^ref, %{count: 1}, %{what: :piece}}
-    :telemetry.detach(ref)
   end
 
   defp own(piece), do: String.slice(piece.text, piece.overlap..-1//1)

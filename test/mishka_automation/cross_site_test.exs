@@ -2300,6 +2300,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.AssistantMessage, :say},
     {MishkaAutomation.AssistantMessage, :answer},
     {MishkaAutomation.AssistantMessage, :landed},
+    {MishkaAutomation.AssistantMessage, :stands},
     {Workflow, :create_ask},
     {MishkaAutomation.SkillVersion, :write},
     # What a call in flight may still cost is held by the budget gate alone.

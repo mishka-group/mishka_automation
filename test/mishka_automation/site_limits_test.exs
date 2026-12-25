@@ -346,6 +346,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "script_memory",
                "memory_at_once",
                "memory_per_second",
+               "answer_max_ms",
                "knowledge_candidates",
                "knowledge_ef_search",
                "knowledge_search_days",

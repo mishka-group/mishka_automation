@@ -100,7 +100,7 @@ defmodule MishkaAutomation.Receipts.PurgeTest do
     seed!(ctx, 70_000, 1)
     assert count(ctx.site) == 100_000
 
-    ref = :telemetry_test.attach_event_handlers(self(), [PurgeReceipts.purged_event()])
+    ref = watch_telemetry([PurgeReceipts.purged_event()])
     site_id = ctx.site.id
 
     assert purge!(ctx.site) == 50_000

@@ -2,6 +2,48 @@
 
 Any agent working here reports in these shapes. "The author" writes; "a separate reviewer" checks.
 
+## Landing (when a piece of work is done)
+
+Go through the list before you land. Each line is done, or named in the handoff as not needed, with why.
+
+- [ ] **The skill was followed**: `mishka-code-design` and its reference for what you touched, then the hard rules. Where
+  they disagreed, the row is in `FRICTION.md`.
+- [ ] **Shapes are guarded_struct**, each on its line of "Decide where a shape belongs" in
+  `docs/agents/guarded-struct.md`: one nested shape, no small struct modules beside it, no new plain map.
+- [ ] **The area's guide** in `docs/agents/` says what is true now. A new area has its guide.
+- [ ] **The usage rules** (`usage-rules/`) name each new event, place, setting or public function, with its payload and
+  its example, and say "now" where one that was "not yet" runs.
+- [ ] **`GLOSSARY.md`** has each new word, and only one word for each thing.
+- [ ] **An ADR** (from [adr/adr-template.md](adr/adr-template.md)) for a decision that is hard to reverse, surprising and had another option, in
+  `docs/adr/`.
+- [ ] **`FRICTION.md`** has each guess, and what catches it.
+- [ ] **`TODO.md`** has each gap, and lost the lines you closed.
+- [ ] **`CHANGELOG.md`** has the change a user sees.
+- [ ] **`docs/INDEX.md`** has each new page and the handoff, under its area.
+- [ ] **Shared files for agents** are in the setup repo too, as a PR: "A shared file changed", below.
+- [ ] **The handoff**, below.
+- [ ] **The gate** is green on the last commit.
+
+## A shared file changed
+
+[my-ai-project-setup](https://github.com/shahryarjb/my-ai-project-setup) is the source of truth for the files for agents in all our projects. What
+changes only here makes the projects drift apart.
+
+- **Shared**: what would be just as true in another of our projects. A skill, a hook, a Credo check, a page of `docs/principles/`,
+  the general part of a guide or of `AGENTS.md`.
+- **Only ours, so it stays here**: the rows of `FRICTION.md` and `TODO.md`, the glossary, ADRs, handoffs, and each line about
+  Mishka Automation itself.
+
+1. In a clone of the setup repo: a branch from the newest `master`, and the change under `project/`, or `optional/` when not every
+   project needs it. The names of this project become the placeholders its README lists.
+2. **That repo is public**: no private name, path, code or key goes there.
+3. A new file gets its line in `bin/files.tsv`, and its source in `SOURCES.md`. `bin/nothing-lost` shows no sentence without a place, and
+   `reuse lint` passes.
+4. Open the PR and link it in the PR here. The owner merges it. The other projects take it from there with `bin/check`, each in
+   its own PR.
+
+A shared file that is better in the setup repo than here is brought here the same way, never fixed a second time by hand.
+
 ## Task report (the message that ends a task)
 
 - A title line with ✅ and 3 or 4 lines: what it is, why, where (commit or PR).
