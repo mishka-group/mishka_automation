@@ -96,22 +96,26 @@ defmodule MishkaAutomation.Builder.AnswerFix.Reads do
   defp read(list, step, over?) when is_list(list), do: Enum.map(list, &read(&1, step, over?))
 
   defp read(text, step, over?) when is_binary(text) do
-    text = Regex.replace(answer(step), text, &cut/3)
-    if over?, do: String.replace(text, item(), "item"), else: text
+    text =
+      Regex.replace(
+        ~r/(?<![\w.])steps\.([\w-]+)\.output((?:\.[\p{L}\p{N}_-]+|\[[^\]\s]*\])+)/u,
+        text,
+        &cut(&1, &2, &3, step)
+      )
+
+    if over?,
+      do: Regex.replace(~r/(?<![\w.])item(?:\.[\p{L}\p{N}_-]+|\[[^\]\s]*\])+/u, text, "item"),
+      else: text
   end
 
   defp read(other, _step, _over?), do: other
 
-  @path ~S"((?:\.[\p{L}\p{N}_-]+|\[[^\]\s]*\])+)"
   # What an answer of a web address has beside its body.
   @beside [".status", ".headers"]
 
-  defp answer(step),
-    do: Regex.compile!("(?<![\\w.])(steps\\.#{Regex.escape(step)}\\.output)#{@path}", "u")
+  defp cut(_whole, step, path, step) do
+    output = "steps.#{step}.output"
 
-  defp item, do: Regex.compile!("(?<![\\w.])item#{@path}", "u")
-
-  defp cut(_whole, output, path) do
     cond do
       String.starts_with?(path, @beside) -> output <> path
       String.starts_with?(path, ".body") -> output <> ".body"
@@ -119,4 +123,6 @@ defmodule MishkaAutomation.Builder.AnswerFix.Reads do
       true -> output
     end
   end
+
+  defp cut(whole, _another, _path, _step), do: whole
 end
