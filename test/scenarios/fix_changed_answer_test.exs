@@ -132,7 +132,7 @@ defmodule MishkaAutomation.Scenarios.FixChangedAnswerTest do
     view = decisions(ctx, person)
     path = Routes.builder_path(ctx.workflow.id)
 
-    assert {:error, {:live_redirect, %{to: ^path}}} =
+    assert {:error, {:redirect, %{to: ^path}}} =
              view |> element("[data-testid=answer-fix-ask]") |> render_click()
 
     {:ok, builder, _html} = build_conn_for_host() |> log_in(person) |> live(path)
@@ -196,6 +196,11 @@ defmodule MishkaAutomation.Scenarios.FixChangedAnswerTest do
 
       assert answer.state == :done
       assert [_set_up] = answer.changed
+
+      # The button says that there is something to publish, without a reload.
+      render_async(builder)
+      assert builder |> element("#pb-kind-stage-main") |> render() |> unmarked() =~ "Publish v2"
+
       assert %{"state" => "succeeded", "run_id" => run_id} = answer.trial
 
       # The try read the changed answer and asked nobody outside.

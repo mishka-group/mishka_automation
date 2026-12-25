@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.Decisions.AnswerFixPanel do
   def handle_event("ask", _params, %{assigns: %{card: card, context: context}} = socket) do
     case AnswerFix.ask(card, context.actor) do
       {:ok, workflow_id} ->
-        {:noreply, push_navigate(socket, to: Routes.builder_path(workflow_id))}
+        {:noreply, redirect(socket, to: Routes.builder_path(workflow_id))}
 
       {:error, sentence} ->
         Toast.send_toast(:error, sentence)
