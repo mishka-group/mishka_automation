@@ -3,14 +3,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Coding.Agent.Codex do
-  @moduledoc "Codex, started by a person. A runner starts no agent yet (#24)."
+  @moduledoc "Codex, started by a person, or by a runner."
   use MishkaAutomation.Coding.Agent,
     key: "codex",
     label: "Codex",
     summary: "Good at small, exact changes.",
     icon: "code",
     tone: :b,
-    ways: [:pull]
+    ways: [:pull, :push],
+    maker: "openai",
+    least_version: "0.180.0"
 
   @impl true
   defdelegate connect(setup), to: MishkaAutomation.Hooks.HubConnect, as: :codex

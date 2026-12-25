@@ -677,6 +677,48 @@ defmodule MishkaAutomationWeb.RunPageTest do
     |> Map.fetch!(:id)
   end
 
+  test "what a step sent back made again is one line, as its last round says it, with its rounds",
+       ctx do
+    run = run!(ctx)
+
+    first =
+      Ash.get!(StepRun, step_run_id(ctx, run, "c"), tenant: ctx.site.id, authorize?: false)
+
+    said = fn text, link -> %{"text" => text, "detail" => "stand-in", "link" => link} end
+    other = said.("Another task", "/admin/jobs/2")
+
+    Ash.Seed.update!(first, %{output: %{"made" => [said.("The task", "/admin/jobs/1"), other]}})
+
+    Ash.Seed.seed!(StepRun, %{
+      site_id: ctx.site.id,
+      run_id: run.id,
+      step_id: "c",
+      type: first.type,
+      visit: 2,
+      key: first.key <> ":2",
+      execution_id: first.execution_id <> ":2",
+      state: first.state,
+      outcome: first.outcome,
+      output: %{"made" => [said.("The task, again", "/admin/jobs/1")]}
+    })
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    assert has_element?(view, "[data-testid=run-made-line]", "The task, again")
+
+    assert view |> element("[data-testid=run-made]") |> render() |> unmarked() =~
+             "stand-in · 2 rounds"
+
+    links =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=run-made-link]")
+      |> LazyHTML.attribute("href")
+
+    assert links == ["/admin/jobs/1", "/admin/jobs/2"]
+  end
+
   test "a finished run lists what its steps made, a link only to a path of the site", ctx do
     run = run!(ctx)
 

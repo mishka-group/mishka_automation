@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Coding do
   the site hands out, and `MishkaAutomation.Coding.Report`, what the machine tells back.
 
   The whole part is one plugin of Automation, `plugin/0`, that a site may switch off
-  (`MishkaAutomation.Settings.Installed`). Its three settings are `settings/1`.
+  (`MishkaAutomation.Settings.Installed`). Its four settings are `settings/1`.
   """
 
   alias MishkaAutomation.Settings.{Installed, PluginSettings}
@@ -38,16 +38,20 @@ defmodule MishkaAutomation.Coding do
 
   @doc """
   What `site_id` chose for its coding agents (`MishkaAutomation.Coding.Settings`): the `box` of a
-  new run, the fix `rounds` after a failed check, and the hours a step `wait`s for a machine.
+  new run, the fix `rounds` after a failed check, the hours a step `wait`s for a machine, and the US `dollars` a
+  task that names no limit may cost when a runner starts its agent.
   """
   @spec settings(String.t() | nil) :: %{
           box: String.t(),
           rounds: non_neg_integer(),
-          wait: non_neg_integer()
+          wait: non_neg_integer(),
+          dollars: pos_integer()
         }
   def settings(site_id) do
-    %{"box" => box, "rounds" => rounds, "wait" => wait} = PluginSettings.read(@plugin, site_id)
-    %{box: box, rounds: rounds, wait: wait}
+    %{"box" => box, "rounds" => rounds, "wait" => wait, "dollars" => dollars} =
+      PluginSettings.read(@plugin, site_id)
+
+    %{box: box, rounds: rounds, wait: wait, dollars: dollars}
   end
 
   @doc """
