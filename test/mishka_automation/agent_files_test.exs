@@ -64,6 +64,19 @@ defmodule MishkaAutomation.AgentFilesTest do
     assert naming_a_private_one() == []
   end
 
+  test "every decision record has a number of its own, the one its title says" do
+    records = Path.wildcard("docs/adr/[0-9]*.md")
+    numbers = Enum.map(records, &(&1 |> Path.basename() |> Integer.parse() |> elem(0)))
+    assert numbers -- Enum.uniq(numbers) == []
+
+    assert for(
+             {record, number} <- Enum.zip(records, numbers),
+             titled(record) != number,
+             do: record
+           ) ==
+             []
+  end
+
   test "the settings refuse what cannot be taken back, and run the hook" do
     settings = settings()
     deny = settings["permissions"]["deny"]
@@ -99,6 +112,11 @@ defmodule MishkaAutomation.AgentFilesTest do
         assert {2, "BLOCKED: " <> _why} = answer, command
       end
     end
+  end
+
+  defp titled(record) do
+    [_title, number] = Regex.run(~r/^# (?:ADR )?(\d+)[.:]/m, File.read!(record))
+    String.to_integer(number)
   end
 
   defp words(file), do: file |> File.read!() |> String.split() |> length()

@@ -220,7 +220,7 @@ What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, fail
 script_loop (a loop that goes round while a Lua expression says true), meet,
 or one an extension adds); its tone is the line's default colour and its outcomes say which way
 out of a group it takes. A pipe's kind changes in its **line menu** ("Pipe kind", each in its
-tone's colour) or in the Pipe tab. Its meaning is its kind's, never its colour (ADR 0032).
+tone's colour) or in the Pipe tab. Its meaning is its kind's, never its colour (ADR 0081).
 _Avoid_: edge type, link type, line type, connector
 
 **Path**:
