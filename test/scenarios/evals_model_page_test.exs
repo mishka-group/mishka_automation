@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Evals, only: [suite!: 3, tried!: 1]
+  import MishkaAutomation.Test.Evals, only: [examples: 1, suite!: 3, tried!: 1]
   import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
@@ -158,6 +158,74 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
              MishkaAutomation.get_workflow!(ctx.workflow.id, opts).draft["steps"]
 
     assert id == ctx.large
+  end
+
+  test "one case runs on another model, beside its own result and counted in none", ctx do
+    path = Routes.eval_suite_path(ctx.suite.id, "cases")
+    [%{id: case_id} | _more] = examples(ctx.suite)
+    view = open(ctx.conn, path <> "&case=" <> case_id)
+    refute has_element?(view, id("eval-case-models"))
+
+    press(view, id("eval-case-model"))
+
+    assert text(view, "#eval-case-model-window") =~
+             "It changes nothing about which model is in use."
+
+    answers!(ctx, 2)
+    list = "#eval-case-model-window [id^=search-select-][id$=-model]"
+    search = %{"filter" => "model", "value" => "large"}
+    view |> element(list) |> render_hook("relation_search", search)
+    view |> element(list <> " [role=option]", "stand-in-large") |> render_click()
+    view |> form("#eval-case-model-window form") |> render_submit()
+    _own = tried!(ctx.suite)
+    settled(view)
+
+    assert text(view, id("eval-case-tried")) =~ ~r/stand-in-large . Pass/u
+    runs = Ash.read!(EvalRun, tenant: ctx.site.id, authorize?: false)
+    assert %{state: :apart, cases: 1} = Enum.find(runs, &(&1.why == "model"))
+    assert Ash.load!(ctx.suite, :last_run, authorize?: false).last_run == nil
+
+    # One case says nothing of a model, so the Models tab still calls it not tried.
+    assert ctx.conn |> open(ctx.models) |> text(model("stand-in-large")) =~ "not tried"
+    assert live_models(ctx, ctx.workflow) == [nil]
+
+    Provide.missing(ctx.site.id)
+    suite = suite!(ctx.site, "automation.safety", tries: 1)
+
+    [%{id: held} | _more] = examples(suite)
+
+    safety = open(ctx.conn, Routes.eval_suite_path(suite.id, "cases") <> "&case=" <> held)
+    assert has_element?(safety, id("eval-case-run"))
+    refute has_element?(safety, id("eval-case-model"))
+  end
+
+  test "the settings say what is not saved, and Discard brings back what is", ctx do
+    view = open(ctx.conn, Routes.eval_suite_path(ctx.suite.id, "settings"))
+    settings = id("eval-settings") <> " form"
+    refute has_element?(view, id("eval-settings-dirty"))
+    press(view, id("eval-settings-discard"))
+    assert render(view) =~ "There is nothing to discard."
+
+    view |> form(settings, form: %{proves: "Titles are short."}) |> render_change()
+    assert text(view, id("eval-settings-dirty")) == "Changes not saved"
+    press(view, id("eval-settings-discard"))
+    refute has_element?(view, id("eval-settings-dirty"))
+    refute has_element?(view, settings <> " [value='Titles are short.']")
+    assert render(view) =~ "Your changes were discarded."
+
+    view |> form(settings) |> render_submit()
+    assert render(view) =~ "Nothing changed."
+
+    # Another tab asks first, since what was typed goes with the form.
+    view |> form(settings, form: %{proves: "Titles are short."}) |> render_change()
+    press(view, id("record-tabs-runs"))
+    assert text(view, "#admin-question") =~ "Discard your changes?"
+    assert has_element?(view, id("eval-settings-dirty"))
+
+    view |> form(settings, form: %{proves: "Titles are short."}) |> render_submit()
+    assert view |> render() |> unmarked() =~ ~s(The settings of "Titles" are saved.)
+    refute has_element?(view, id("eval-settings-dirty"))
+    assert %{proves: "Titles are short."} = Ash.reload!(ctx.suite, authorize?: false)
   end
 
   # The models the steps of the live version of `workflow` name.

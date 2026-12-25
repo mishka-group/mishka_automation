@@ -330,6 +330,21 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       refute has_element?(plain, "[data-testid=ai-step-leads]")
     end
 
+    test "Versions and tests leads to this prompt, for who may open that page", ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      path = Routes.prompt_versions_path(workflow.id, "ask")
+
+      for_each_person(ctx, fn conn ->
+        assert conn
+               |> open(workflow)
+               |> has_element?("[data-testid=ai-prompt-versions][href='#{path}']")
+      end)
+
+      {:ok, page, _html} = live(ctx.conns.admin, path)
+      for _read <- 1..3, do: render_async(page)
+      assert has_element?(page, "[data-testid=checks-versions-none]", "no version yet")
+    end
+
     test "typing in the prompt is one field's edit, named in the History", ctx do
       workflow = workflow!(ctx, "ai.generate")
       view = open(ctx.conns.admin, workflow)

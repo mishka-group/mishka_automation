@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   `automation-eval-suite-page`, `eval-suite-not-here`, `eval-suite-pick-site`, `eval-suite-pill`,
   `eval-suite-cases-count`, `eval-suite-stops`, `eval-suite-add`, `eval-suite-run`,
   `eval-suite-stop`, `eval-suite-progress`, `eval-suite-part`, `eval-suite-delete`,
-  `eval-suite-banner-<kind>`, `eval-suite-at-most`, `eval-suite-workflow`, `eval-case-window`,
+  `eval-case-model-window`, `eval-case-model-run`, `eval-suite-banner-<kind>`, `eval-suite-at-most`, `eval-suite-workflow`, `eval-case-window`,
   `eval-case-save`, `eval-case-drawer`, `eval-run-drawer`, `eval-suite-read`, `eval-read-drawer`,
   `eval-check-window`, `eval-check-save`, `eval-check-later`; the case drawer's own in
   `MishkaAutomationWeb.Evals.CaseDrawer`, the tabs' in
@@ -97,7 +97,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     UseModel
   }
 
-  alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm, WrongForm}
+  alias MishkaAutomation.Evals.Page.{
+    CaseModelForm,
+    CheckForm,
+    ImportForm,
+    MarkForm,
+    SettingsForm,
+    WrongForm
+  }
+
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
@@ -127,6 +135,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   @import_window "eval-import-window"
   @case_drawer "eval-case-drawer"
   @wrong_window "eval-wrong-window"
+  @model_window "eval-case-model-window"
   @run_drawer "eval-run-drawer"
   @read_drawer "eval-read-drawer"
   @check_window "eval-check-window"
@@ -150,8 +159,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(window: nil, form_round: 0, opened: nil, drawer: nil, cases_state: nil)
     |> assign(may_manage?: false, case_form: nil, at_most: nil, current?: nil)
     |> assign(waiting: 0, reading: @reading, proposals: [])
+    |> assign(settings_round: 0, safe_models: [])
     |> Ask.attach()
-    |> Windows.attach(start_over: :form_round)
+    |> Windows.attach(start_over: :form_round, inline: ["eval-settings-form"])
     |> Toast.attach()
     |> load()
     |> priced()
@@ -169,8 +179,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     end
   end
 
-  # The newest runs of the suite that are over, the whole one's and one case's.
-  defp ended(%{last_run: last, alone_run: alone}), do: {last && last.id, alone && alone.id}
+  # The newest runs of the suite that are over, the whole one's and one case's, and the one that runs now:
+  # a trial of a case on another model is neither of the first two.
+  defp ended(%{last_run: last, alone_run: alone, current_run: now}),
+    do: {last && last.id, alone && alone.id, now && now.id}
+
   defp ended(nil), do: nil
 
   defp results_read(socket) do
@@ -314,6 +327,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
     new_socket =
       socket
+      |> left_settings(params)
       |> assign(filters: filters)
       |> assign(cases_state: UrlNames.decode(Map.drop(filters, ["tab"]), uri, EvalCase, @cases))
       |> assign(tab: RecordPage.tab(socket.assigns.tabs, params))
@@ -321,6 +335,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
     {:noreply, new_socket}
   end
+
+  # Its form is gone with its tab, and what was typed in it.
+  defp left_settings(socket, %{"tab" => "settings"}), do: socket
+  defp left_settings(socket, _another_tab), do: assign(socket, :dirty_inline, MapSet.new())
 
   # An address that names a case or a run opens its drawer: a workflow's own page links to a case, its
   # publish drawer to the run that tried the draft.
@@ -489,6 +507,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
         {:error, _error} ->
           Toast.push(socket, :error, gettext("It could not start. Try again."))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(
+        "eval_case_model",
+        _params,
+        %{assigns: %{suite: %{current_run: %{}}, drawer: {:case, _kase}}} = socket
+      ) do
+    {:noreply, Toast.push(socket, :info, gettext("A run is on. Press it again when it is over."))}
+  end
+
+  def handle_event(
+        "eval_case_model",
+        _params,
+        %{assigns: %{suite: %{} = suite, may_manage?: true, drawer: {:case, kase}}} = socket
+      ) do
+    new_socket =
+      socket
+      |> assign(window: :model, opened: kase, safe_models: OnModel.safe_models(suite.site_id))
+      |> update(:form_round, &(&1 + 1))
+      |> Windows.open(@model_window)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("eval_settings_discard", _params, socket) do
+    new_socket =
+      case Windows.inline_dirty?(socket.assigns) do
+        true ->
+          socket
+          |> settings_again()
+          |> Toast.push(:info, gettext("Your changes were discarded."))
+
+        false ->
+          Toast.push(socket, :info, gettext("There is nothing to discard."))
       end
 
     {:noreply, new_socket}
@@ -1016,16 +1071,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   def handle_info({:form_cancelled, ImportForm}, socket),
     do: {:noreply, socket |> Windows.close(@import_window) |> assign(window: nil)}
 
-  def handle_info({:form_saved, :create, %SettingsForm{}}, socket) do
+  def handle_info(
+        {:form_saved, :create, %SettingsForm{kept: kept}},
+        %{assigns: %{suite: before}} = socket
+      ) do
+    new_socket = socket |> load() |> settings_again() |> priced()
+    {tone, text} = settings_said(before, kept, new_socket.assigns.suite)
+
+    {:noreply, Toast.push(new_socket, tone, text)}
+  end
+
+  def handle_info(
+        {:form_saved, :create, %CaseModelForm{model: id}},
+        %{assigns: %{opened: %{} = kase, safe_models: models}} = socket
+      ) do
+    model = Enum.find_value(models, id, fn {name, model_id} -> model_id == id && name end)
+
+    text =
+      gettext(~s("{$case}" runs on {$model}. The result shows here, under "On other models".),
+        case: kase.name,
+        model: model
+      )
+
     new_socket =
       socket
-      |> update(:form_round, &(&1 + 1))
+      |> Windows.close(@model_window)
+      |> assign(window: nil)
       |> load()
-      |> priced()
-      |> Toast.push(:ok, gettext("The settings are saved."))
+      |> Toast.push(:info, text)
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:form_cancelled, CaseModelForm}, socket),
+    do: {:noreply, socket |> Windows.close(@model_window) |> assign(window: nil)}
 
   def handle_info({:form_cancelled, form}, %{assigns: %{case_form: form}} = socket),
     do: {:noreply, socket |> Windows.close(@case_window) |> assign(window: nil)}
@@ -1037,6 +1116,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       do: {:noreply, LivePage.heard_row(socket, message, %{}, &heard/1)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The settings form drawn anew, with what the suite holds.
+  defp settings_again(socket),
+    do: socket |> update(:settings_round, &(&1 + 1)) |> assign(:dirty_inline, MapSet.new())
+
+  @kept ~w(name proves bar stops runs_on after_changes tries cap reader_id)a
+
+  defp settings_said(before, kept, suite) do
+    case Map.take(before, @kept) == Map.take(kept, @kept) do
+      true ->
+        {:info, gettext("Nothing changed.")}
+
+      false ->
+        {:ok, gettext("The settings of \"{$name}\" are saved.", name: suite.shown_name)}
+    end
+  end
 
   ## Drawing
 
@@ -1120,7 +1215,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           filters: assigns.filters,
           cases_state: assigns.cases_state,
           may_manage?: assigns.may_manage?,
-          form_round: assigns.form_round,
+          form_round: assigns.settings_round,
+          settings_dirty?: Windows.inline_dirty?(assigns),
           at: assigns.at,
           waiting: assigns.waiting
         })
@@ -1250,7 +1346,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           remedy={@remedy}
           may?={@may_manage?}
         />
-        <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
+        <RecordPage.tabs
+          tabs={@tab_links}
+          tab={@tab && @tab.key}
+          guard={Windows.inline_dirty?(assigns)}
+        />
         <PageParts.part
           :if={@tab}
           part={@tab}
@@ -1270,6 +1370,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       />
 
       <.wrong_window :if={@window == :wrong} round={@form_round} user={@reader} kase={@opened} />
+
+      <.model_window
+        :if={@window == :model}
+        round={@form_round}
+        user={@reader}
+        suite={@suite}
+        kase={@opened}
+        models={@safe_models}
+      />
 
       <.import_window :if={@window == :import} round={@form_round} user={@reader} suite={@suite} />
 
@@ -1560,6 +1669,66 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           data-testid="eval-wrong-save"
         >
           {gettext("Leave it out")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:suite, :map, required: true)
+  attr(:kase, :map, required: true)
+  attr(:models, :list, required: true)
+
+  defp model_window(assigns) do
+    assigns = assign(assigns, form_id: "eval-case-model-form-#{assigns.round}")
+
+    ~H"""
+    <UIAdapter.window
+      id="eval-case-model-window"
+      icon="beaker"
+      title={gettext("Run this case on another model")}
+      sub={gettext("One run, to compare. It changes nothing about which model is in use.")}
+      request_close={Windows.ask_close("eval-case-model-window")}
+      class="sm:w-[min(560px,calc(100vw-48px))]"
+    >
+      <p class="m-0 mb-3 text-[12.5px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+        {@kase.name}
+      </p>
+      <.live_component
+        :if={@models != []}
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={CaseModelForm}
+        current_user={@user}
+        submit={:external}
+        defaults={%{suite_id: @suite.id, site_id: @suite.site_id, case_id: @kase.id, models: @models}}
+      />
+      <Components.drawer_note :if={@models == []} tone={:info} testid="eval-case-model-none">
+        {gettext("No model passed Safety yet. Try Safety on one first, on its Models tab.")}
+      </Components.drawer_note>
+      <:footer>
+        <Components.action_button
+          :if={@models == []}
+          navigate={Routes.eval_suite_path("safety", "models")}
+          data-testid="eval-case-model-safety"
+        >
+          {gettext("Open Safety")}
+        </Components.action_button>
+        <span class="flex-auto"></span>
+        <Components.action_button phx-click={Windows.ask_close("eval-case-model-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@models != []}
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          phx-disable-with={gettext("Starting…")}
+          data-testid="eval-case-model-run"
+        >
+          {gettext("Run it")}
         </Components.action_button>
       </:footer>
     </UIAdapter.window>

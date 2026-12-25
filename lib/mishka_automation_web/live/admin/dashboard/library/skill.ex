@@ -265,7 +265,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         {:noreply, socket}
 
       {older, newer} = pair ->
-        changes = Page.compare(skill, pair, socket.assigns.current_user)
+        user = socket.assigns.current_user
+        changes = Page.compare(skill, pair, user)
+        versions = Page.pair(skill, pair, user)
 
         title =
           gettext("Version {$older :number} and version {$newer :number}",
@@ -273,7 +275,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
             newer: newer
           )
 
-        {:noreply, drawer(socket, {:changes, changes}, title)}
+        {:noreply, drawer(socket, {:changes, %{files: changes, versions: versions}}, title)}
     end
   end
 
@@ -789,6 +791,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
           used={@used}
           workflows={@shown}
           sites?={is_nil(@current_user.site_id)}
+          off?={@skill.off != nil}
         />
       </Components.read_state>
 
@@ -884,7 +887,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       >
         <SkillParts.file :if={match?({:file, _file}, @open)} file={elem(@open, 1)} />
         <SkillParts.version_files :if={match?({:version, _files}, @open)} files={elem(@open, 1)} />
-        <SkillParts.changes :if={match?({:changes, _changes}, @open)} changes={elem(@open, 1)} />
+        <SkillParts.changes
+          :if={match?({:changes, _changes}, @open)}
+          changes={elem(@open, 1).files}
+          versions={elem(@open, 1).versions}
+          tried={@tried}
+        />
         <SkillParts.trial :if={match?({:trial, _tried}, @open)} tried={elem(@open, 1)} />
       </Windows.drawer>
 

@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays
+  with the case, under "On other models", and counts in no result of the suite.
+- The settings of an eval suite say "Changes not saved" while they hold some, and "Discard" takes them back.
+- Compare of two versions of a skill shows what the examples said of each. A skill that is turned off says 0 % under
+  "Loaded in" and lists nothing.
+- "Versions and tests" under the prompt of an AI step leads to that prompt's versions and cases, and a prompt that
+  was never published says so there.
 - An eval suite runs by itself after a tool changes (its rule, its group, its description at its server) when its
   cases use that tool, and after a plugin changed its version when it tests or ships a part of it.
 - "New suite" makes a suite of one tool or skill, or of the prompt of one workflow step. A prompt's cases say what the
