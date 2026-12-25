@@ -146,7 +146,12 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
     assert {:error, error} = share.(%{})
     assert Exception.message(error) =~ "did not run in shadow yet"
 
-    assert {:ok, %{state: :running}} = share.(%{unshadowed: true})
+    assert {:ok, %{state: :running} = taken} = share.(%{unshadowed: true})
+
+    # The draft after it has the number after the one the share took.
+    MishkaAutomation.take_share_back!(taken, "Too long.", opts(ctx))
+    saved!(ctx, draft(@loose <> " Be brief."))
+    assert {:ok, %{number: 3}} = start(ctx)
   end
 
   test "the draft answers beside the runs that come, and the runs never see it", ctx do

@@ -935,10 +935,15 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       gettext("Taken back {$when}, by {$person}. {$found}",
         when: When.text(share.finished_at, site_id),
         person: if(share.by_itself, do: gettext("itself"), else: person(by)),
-        found: Share.says(counts)
+        found: found(counts)
       )
 
-  defp share_says(%{counts: counts}, _site_id), do: Share.says(counts)
+  defp share_says(%{share: %{state: :running}, counts: counts}, _site_id), do: Share.says(counts)
+  defp share_says(%{counts: counts}, _site_id), do: found(counts)
+
+  # What a share that is over came to.
+  defp found(%{its: %{ended: 0}}), do: gettext("No run of it ended.")
+  defp found(counts), do: Share.says(counts)
 
   # Each line of the version, with the same line of the live one after it.
   defp share_rows(%{share: share, counts: %{its: its, live: live}}) do
@@ -1041,7 +1046,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp stands(%{state: :share, counts: counts}, _site_id), do: Share.says(counts)
 
   defp stands(%{state: :taken_back, share: share} = version, site_id),
-    do: Enum.join([share_says(version, site_id) | List.wrap(share.why)], " ")
+    do: Enum.join([share_says(version, site_id) | closed(share.why)], " ")
 
   defp stands(%{state: :examples}, _site_id), do: gettext("Its examples are asked now.")
 
@@ -1054,6 +1059,10 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp stands(_tried, _site_id),
     do: gettext("Its examples are fine with it. A person publishes it.")
+
+  # A person's reason stands before another sentence, so it ends as one.
+  defp closed(nil), do: []
+  defp closed(why), do: [if(why =~ ~r/[[:punct:]]\s*$/u, do: why, else: why <> ".")]
 
   # A version that is or was live, then one that no publish made live yet.
   defp not_asked(state) when state in [:live, :replaced],
