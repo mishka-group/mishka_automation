@@ -453,6 +453,30 @@ defmodule MishkaAutomation.HubClientTest do
       assert {:ok, _revoked} = update(client, :revoke, %{why: "left the team"}, ctx.manager)
     end
 
+    test "a new key of someone who holds more, or of a master, comes back only to them", ctx do
+      wider = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+
+      {:ok, masters} =
+        HubClient
+        |> Ash.Changeset.for_create(
+          :master_issue,
+          %{name: "of-a-master", group: "read", site_id: ctx.site.id},
+          actor: ctx.master
+        )
+        |> Ash.create()
+
+      for client <- [issue!(wider, ctx.site), masters] do
+        assert {:error, %Ash.Error.Invalid{}} = update(client, :rotate, %{}, ctx.manager)
+        assert %HubClient{} = hub_key_client(client.__metadata__.token)
+        assert {:ok, _rotated} = update(client, :rotate, %{}, ctx.master)
+      end
+
+      assert {:ok, _rotated} =
+               ctx.maker
+               |> issue!(ctx.site, %{name: "theirs"})
+               |> update(:rotate, %{}, ctx.manager)
+    end
+
     test "a site's manager never touches another site's key; a master does", ctx do
       elsewhere = create_user_with_permissions!([@keys], site_id: ctx.other.id)
       client = issue!(elsewhere, ctx.other)

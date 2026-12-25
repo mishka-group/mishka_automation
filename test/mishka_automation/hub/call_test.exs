@@ -530,6 +530,37 @@ defmodule MishkaAutomation.Hub.CallTest do
       assert {:done, :refused} = Call.status(caller(ctx), call_id)
     end
 
+    test "an approved call whose kept arguments open no more runs nothing", ctx do
+      policy(ctx, "hub_test:project:read", :ask)
+
+      for name <- ["Shown", "Not shown"],
+          do:
+            MishkaAutomation.Test.Factory.create_project!([name: name],
+              actor: ctx.staff,
+              tenant: ctx.site.id
+            )
+
+      caller = caller(ctx, group: "content")
+      args = %{"filter" => %{"name" => %{"eq" => "Shown"}}}
+
+      assert {:asked, %{call: call_id, card: card_id}} =
+               Call.run(caller, "hub_test:project:read", args)
+
+      MishkaAutomation.Repo.query!(
+        "UPDATE mishka_automation_hub_calls SET pending = jsonb_set(pending, '{sealed}', '\"other\"') WHERE id = $1",
+        [Ecto.UUID.dump!(call_id)]
+      )
+
+      {:ok, _answered} =
+        MishkaAutomation.Wait
+        |> Ash.get!(card_id, authorize?: false, tenant: ctx.site.id)
+        |> Scope.update(:answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
+
+      assert {:refused, {:changed, said}} = Call.status(caller, call_id)
+      assert said =~ "nothing ran"
+      assert {:done, :refused} = Call.status(caller, call_id)
+    end
+
     test "a no ends the call refused and nothing runs", ctx do
       {call_id, card} = asked!(ctx, "Refused one")
 
