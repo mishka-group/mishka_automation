@@ -87,23 +87,26 @@ defmodule MishkaAutomationWeb.Needs do
 
   @doc """
   The design's entry of a workflow something waits in, for its pill: "Waits for a tool", or for
-  another reason "Waits: something is off"; nil when nothing waits, or when what it says is more: it
-  fails, or a person is asked. A live workflow whose version no longer builds "Starts nothing"
+  another reason "Waits: something is off", also before a start came; nil when nothing is missing, or
+  when what it says is more: it fails, or a person is asked. A live workflow whose version no longer builds "Starts nothing"
   (`MishkaAutomation.Workflow.Unreadable`), whatever its last run did.
   """
   @spec look(map()) :: Design.entry() | nil
   def look(%{state: :active, unreadable_since: %DateTime{}}),
     do: Design.workflow_state(:unreadable)
 
-  def look(%{needs_text: text, shown_state: state, waits_for: [_one | _more] = needs})
+  def look(%{needs_text: text, shown_state: state} = workflow)
       when is_binary(text) and state in [:running, :healthy] do
-    case Enum.all?(needs, &String.starts_with?(&1, "tool:")) do
+    case workflow |> waited() |> Enum.all?(&String.starts_with?(&1, "tool:")) do
       true -> Design.workflow_state(:needs)
       false -> Design.run_state(:needs)
     end
   end
 
   def look(_workflow), do: nil
+
+  defp waited(%{waits_for: [_one | _more] = needs}), do: needs
+  defp waited(workflow), do: Needs.all_of(workflow)
 
   @doc "What happens to what waits, for `workflow`: in order when it is back, or ended after its hours."
   @spec then(map()) :: String.t()
@@ -174,7 +177,7 @@ defmodule MishkaAutomationWeb.Needs do
         class="text-[12.5px] font-medium leading-[1.5]"
         data-testid="needs-said"
       >
-        <strong :if={@what?} class="font-bold text-[#17161a]">{told.what}.</strong>
+        <strong :if={@what?} class="font-bold text-[#17161a]">{capitalized(told.what)}.</strong>
         <span :if={told.since || told.by} data-testid="needs-who">{since(told, @zone)}</span>
         <span :if={told.why} data-testid="needs-why">{gettext("Why: \"{$why}\".", why: bare(told.why))}</span>
         <span :if={told.next} data-testid="needs-next">{told.next}</span>
@@ -215,16 +218,19 @@ defmodule MishkaAutomationWeb.Needs do
   end
 
   defp since(%{since: %DateTime{} = at, by: by}, zone) when is_binary(by),
-    do:
-      gettext("Since {$when}, by {$who}.",
-        when: Words.day_at(at, DateTime.utc_now(), zone),
-        who: by
-      )
+    do: gettext("Since {$when}, by {$who}.", when: moment(at, zone), who: by)
 
   defp since(%{since: %DateTime{} = at}, zone),
-    do: gettext("Since {$when}.", when: Words.day_at(at, DateTime.utc_now(), zone))
+    do: gettext("Since {$when}.", when: moment(at, zone))
 
   defp since(%{by: by}, _zone), do: gettext("By {$who}.", who: by)
+
+  defp moment(at, zone),
+    do: gettext("{$when} ({$zone})", when: Words.day_at(at, DateTime.utc_now(), zone), zone: zone)
+
+  # What is missing opens a sentence here, and stands inside one everywhere else.
+  defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
+  defp capitalized(what), do: what
 
   defp bare(why), do: String.trim_trailing(why, ".")
 end

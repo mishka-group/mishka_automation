@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
+  @moduledoc "What the drawer of a case shows of the last run in a suite of a part (#335): each try with its own answer."
+  use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias MishkaAutomation.{EvalCase, EvalResult, EvalSuite}
+  alias MishkaAutomationWeb.Evals.CaseDrawer
+
+  defp verdict(try, status, reason),
+    do: %{
+      "check" => "rule.holds",
+      "check_version" => "1",
+      "status" => status,
+      "reason" => reason,
+      "must" => true,
+      "try" => try
+    }
+
+  defp drawer(result) do
+    kase = %EvalCase{
+      name: "A date nobody wrote is left empty",
+      input: %{"start" => %{"text" => String.duplicate("Two lamps, please. ", 40) <> "The end."}},
+      expect: [],
+      origin: :plugin,
+      inserted_at: DateTime.utc_now(),
+      last_result: struct(EvalResult, result)
+    }
+
+    suite = %EvalSuite{kind: :part, subject: "automation.steps"}
+
+    (&CaseDrawer.case_drawer/1)
+    |> render_component(suite: suite, kase: kase, may?: false, edits?: false)
+    |> LazyHTML.from_fragment()
+  end
+
+  defp texts(html, testid),
+    do: for(one <- LazyHTML.query(html, "[data-testid=#{testid}]"), do: LazyHTML.text(one))
+
+  test "an unsteady case shows each try apart, with what it answered, and all of the input" do
+    answered = &%{"steps" => %{"read" => %{"name" => "Read", "output" => %{"ordered_on" => &1}}}}
+
+    html =
+      drawer(
+        state: :unsteady,
+        verdicts: [verdict(1, "fail", "ordered_on is 2024-01-01."), verdict(2, "pass", "Empty.")],
+        tries: [
+          %{"try" => 1, "status" => "fail", "outcome" => answered.("2024-01-01")},
+          %{"try" => 2, "status" => "pass", "outcome" => answered.("")}
+        ]
+      )
+
+    assert [first, second] = texts(html, "eval-case-try")
+    assert first =~ "ordered_on is 2024-01-01."
+    refute first =~ "Empty."
+    assert second =~ "Empty."
+
+    assert [one, other] = texts(html, "eval-case-answered")
+    assert one =~ ~s("ordered_on": "2024-01-01")
+    assert other =~ ~s("ordered_on": "")
+
+    assert [whole] = texts(html, "eval-case-input-whole")
+    assert whole =~ "The end."
+    assert texts(html, "eval-case-expected") == []
+  end
+
+  test "an answer that is no workflow's is shown as it is" do
+    html =
+      drawer(
+        state: :fail,
+        verdicts: [verdict(1, "fail", "It changed the draft.")],
+        tries: [
+          %{"try" => 1, "status" => "fail", "outcome" => %{"text" => "Done.", "changed" => 1}}
+        ]
+      )
+
+    assert [answered] = texts(html, "eval-case-answered")
+    assert answered =~ ~s("text": "Done.")
+  end
+end

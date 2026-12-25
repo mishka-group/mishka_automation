@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
 
   With `why: :failures` (`MishkaAutomation.Workflow :drop_for_failures`) it drops one level because
   its last runs ended failed in a row (the argument `failed`, how many): a raise running ends
-  with it, and the why says how many failed.
+  with it, and the why says how many failed. With `why: :checks` (`:drop_for_checks`) its checks held its
+  last runs in a row: the why names the runs (`held_runs` of the argument `evidence`) and the `checks`.
   """
 
   use Ash.Resource.Change
@@ -28,6 +29,21 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
     drop(
       changeset,
       plain("default", gettext_noop("By itself: {$n} runs in a row failed."), n: failed)
+    )
+  end
+
+  def change(%{data: %{level: level}} = changeset, [why: :checks], _context) when level > 1 do
+    %{"held_runs" => held} = Changeset.get_argument(changeset, :evidence)
+
+    drop(
+      changeset,
+      plain(
+        "default",
+        gettext_noop("By itself: its checks held {$n} runs in a row ({$runs}): {$checks}."),
+        n: length(held),
+        runs: Enum.map_join(held, ", ", &"##{&1["number"]}"),
+        checks: changeset |> Changeset.get_argument(:checks) |> Enum.join(", ")
+      )
     )
   end
 

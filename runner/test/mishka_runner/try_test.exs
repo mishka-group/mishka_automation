@@ -5,7 +5,7 @@
 defmodule MishkaRunner.TryTest do
   use ExUnit.Case, async: true
 
-  alias MishkaRunner.{Envelope, Try}
+  alias MishkaRunner.{Door.Sums, Envelope, Try}
   alias MishkaRunner.Test.StandInSite
 
   @fixture Path.expand("../../../test/fixtures/coding/report.json", __DIR__)
@@ -24,6 +24,24 @@ defmodule MishkaRunner.TryTest do
              (Map.keys(fixture) ++ ["ended", "why"]) |> Enum.uniq() |> Enum.sort()
 
     assert Map.keys(hd(report["lines"])) == Map.keys(hd(fixture["lines"]))
+  end
+
+  test "its sums are kept as the report names them, and a try without them is read", context do
+    %{try: try} = context
+    fixture = @fixture |> File.read!() |> JSON.decode!()
+    folder = Path.join(System.tmp_dir!(), "try-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf(folder) end)
+
+    Try.keep(try, folder)
+    assert {:ok, %{tokens: [], spent: nil, refused: []}} = Try.read(folder)
+
+    # What the door says is what a try takes.
+    said = Map.take(fixture, Map.keys(Sums.said(Sums.new())))
+    try |> Try.counted(said) |> Try.keep(folder)
+    {:ok, kept} = Try.read(folder)
+
+    assert kept |> Try.report() |> Map.take(~w(tokens spent refused)) ==
+             Map.take(fixture, ~w(tokens spent refused))
   end
 
   test "a long text is several lines and a blank one is none", %{try: try} do

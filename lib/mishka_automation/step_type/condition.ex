@@ -34,6 +34,10 @@ defmodule MishkaAutomation.StepType.Condition do
 
   alias MishkaAutomation.ScriptLanguages
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "if, else, when, branch, switch, compare, rule"
+
   defmodule Settings do
     @moduledoc "The rules of a condition step, at least one, or the expression of a loop's pipe in its language."
     use GuardedStruct

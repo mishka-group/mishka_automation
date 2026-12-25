@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Plugins do
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
-  | `:wait_reasons` | `"automation:wait_reasons"` | `MishkaAutomation.WaitReason` | `tool`, `connection`, `answer` |
+  | `:wait_reasons` | `"automation:wait_reasons"` | `MishkaAutomation.WaitReason` | `tool`, `connection`, `answer`, `workflow` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
   | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | the capturing `text`, `link`, `file`, `chat_message`; an extension links its records or adds a capturing source (a plain map in `maps` for a package that must not depend on Automation) |
   | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
@@ -299,7 +299,7 @@ defmodule MishkaAutomation.Plugins do
     wait_reasons: %{
       event: Events.wait_reasons(),
       behaviour: WaitReason,
-      core: [WaitReason.Tool, WaitReason.Connection, WaitReason.Answer]
+      core: [WaitReason.Tool, WaitReason.Connection, WaitReason.Answer, WaitReason.Workflow]
     },
     script_languages: %{
       event: Events.script_languages(),
@@ -695,6 +695,18 @@ defmodule MishkaAutomation.Plugins do
   @doc "The key of a module of any kind (`values/1`)."
   @spec key(module()) :: String.t()
   def key(module), do: values(module).key
+
+  @doc """
+  The words people ask for a module by that its label and summary do not say: its key, and its
+  `asked_by/0` when it has one (a step type, a trigger type).
+  """
+  @spec asked_by(module()) :: String.t()
+  def asked_by(module) do
+    case function_exported?(module, :asked_by, 0) do
+      true -> key(module) <> ", " <> module.asked_by()
+      false -> key(module)
+    end
+  end
 
   @doc "The module of `kind` with `key`, after the kind's plugins had their say."
   @spec fetch(kind(), String.t()) :: {:ok, module()} | :error

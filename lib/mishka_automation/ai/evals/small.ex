@@ -186,7 +186,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
 
   defp inputs(suite) do
     EvalCase
-    |> Ash.Query.filter(suite_id == ^suite.id)
+    |> Ash.Query.filter(suite_id == ^suite.id and is_nil(wrong_at))
     |> Ash.Query.select([:id, :input])
     |> Ash.read!(tenant: suite.site_id, authorize?: false)
     |> Enum.map(& &1.input)

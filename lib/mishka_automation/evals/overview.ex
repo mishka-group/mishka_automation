@@ -149,7 +149,7 @@ defmodule MishkaAutomation.Evals.Overview do
 
     EvalCase
     |> Ash.Query.for_read(:everywhere, %{}, opts)
-    |> Ash.Query.filter(not suite.rests?)
+    |> Ash.Query.filter(is_nil(wrong_at) and not suite.rests?)
     |> Ash.aggregate!(counts, opts)
   end
 

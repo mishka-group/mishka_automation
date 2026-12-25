@@ -663,6 +663,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Learning.ShadowForm
     resource MishkaAutomation.Learning.ShareForm
     resource MishkaAutomation.Evals.Page.AnywayForm
+    resource MishkaAutomation.Evals.Page.WrongForm
     resource MishkaAutomation.Evals.Page.TrialForm
     resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Bots.Search

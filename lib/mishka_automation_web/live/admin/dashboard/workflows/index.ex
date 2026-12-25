@@ -470,7 +470,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         ),
       body:
         gettext("New runs will not start. Runs that are going now finish.") <>
-          in_background_sentence(workflows),
+          Actions.run_by(socket, workflows) <> in_background_sentence(workflows),
       tone: :warn,
       confirm_label: gettext("Pause them")
     ]
@@ -496,7 +496,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       body:
         gettext(
           "They leave this list and start nothing. Their runs are kept, and you can restore them."
-        ) <> Actions.ended_with(workflows) <> in_background_sentence(workflows),
+        ) <>
+          Actions.ended_with(workflows) <>
+          Actions.run_by(socket, workflows) <> in_background_sentence(workflows),
       tone: :danger,
       confirm_label: gettext("Archive them"),
       reason: [label: gettext("Why"), placeholder: gettext("No longer needed"), required: true]

@@ -23,6 +23,10 @@ defmodule MishkaAutomation.StepType.ForEach do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.ForEach.Settings
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "loop, repeat, iterate, every item, each row, batch"
+
   defmodule Settings do
     @moduledoc "The list a for-each step goes through, by its path in the run, or how many times it runs."
     use GuardedStruct

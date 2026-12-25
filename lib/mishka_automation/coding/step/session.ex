@@ -70,6 +70,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomationWeb.Routes
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "Claude Code, Codex, OpenCode, programmer, repository, fix code"
+
   defmodule Settings do
     @moduledoc "What a Coding agent step gives its agent, and what it waits for."
     use GuardedStruct

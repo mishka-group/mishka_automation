@@ -265,15 +265,16 @@ defmodule MishkaRunner.CheckTest do
     assert report["ended"] == "no_result"
     assert report["why"] == "This machine does not have the box it asks for."
 
-    refute context.docker |> Path.join("asked") |> File.read!() =~ "create "
+    refute context.docker |> Path.join("asked") |> File.read!() =~ "mishka-work=check"
   end
 
-  test "an agent gets no box that has no way out", context do
-    start(context)
+  test "an agent gets no box that has no way out, or that does not have it", context do
+    File.touch!(Path.join(context.docker, "no-way"))
+    capture_log(fn -> start(context) end)
     work = StandInSite.work(context.site, base: context.base, box: "container")
     StandInSite.hand(context.site, [work])
     assert_receive {"report", %{"ended" => "failed", "why" => why}, _conn}
-    assert why == "An agent cannot reach its model from the box of this machine yet."
+    assert why == "An agent cannot reach its model from the box of this machine."
   end
 
   test "a stop of the site ends a round, and only an order for that round does", context do

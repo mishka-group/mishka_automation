@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Evals.Pill do
 
       <.live_component module={Pill} id="workflows-evals" user={@current_user} view={:workflows} />
 
-  `view` is `:workflows` for the suites of the workflows alone, or `:parts` for every one. It draws
+  `view` is `:workflows` for the suites of the workflows alone, which it says ("Workflow evals: 5 of 6
+  pass") since Evals counts more than these, or `:parts` for every one. It draws
   nothing while Evals is switched off (`MishkaAutomation.Settings.Features`) and for a person who may
   not open it. Its test id is its `id`; green is said only of cases that ran and all pass.
   """
@@ -77,7 +78,7 @@ defmodule MishkaAutomationWeb.Evals.Pill do
       >
         <Components.glyph name="beaker" size={14} />
         <span :if={@sums.loading} class="mk-skel h-3 w-20 rounded"></span>
-        <span :if={!@sums.loading}>{text(@sums.result)}</span>
+        <span :if={!@sums.loading}>{text(@view, @sums.result)}</span>
       </.link>
     </span>
     """
@@ -86,11 +87,16 @@ defmodule MishkaAutomationWeb.Evals.Pill do
   defp path(:workflows), do: Routes.evals_path(filter: "workflows")
   defp path(_every), do: Routes.evals_path()
 
-  defp text(%{counted: counted, passing: passing}) when counted > 0,
+  defp text(:workflows, %{counted: counted, passing: passing}) when counted > 0,
+    do: gettext("Workflow evals: {$passing} of {$cases} pass", passing: passing, cases: counted)
+
+  defp text(:workflows, %{counted: 0}), do: gettext("Workflow evals: not run yet")
+
+  defp text(_every, %{counted: counted, passing: passing}) when counted > 0,
     do: gettext("Evals: {$passing} of {$cases} pass", passing: passing, cases: counted)
 
-  defp text(%{counted: 0}), do: gettext("Evals: not run yet")
-  defp text(_failed), do: gettext("Evals")
+  defp text(_every, %{counted: 0}), do: gettext("Evals: not run yet")
+  defp text(_view, _failed), do: gettext("Evals")
 
   defp look(%{counted: counted, passing: counted}) when counted > 0,
     do: "border-[#cfe9db] bg-[#edf7f1] text-[#177a53]"

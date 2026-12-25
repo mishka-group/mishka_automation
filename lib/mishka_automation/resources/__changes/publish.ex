@@ -18,8 +18,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   A step that names a connection the site does not have is refused too, by the step's name
   (`MishkaAutomation.Connection.Missing`), and so is one whose tool no run may use here, such as one
-  turned off or set to Never, with the way to change it (`MishkaAutomation.Tools.Stopped`): both for
-  a draft and for a version published again. A version that is live already stays live.
+  turned off or set to Never, with the way to change it (`MishkaAutomation.Tools.Stopped`), and one that
+  runs a workflow that is archived, gone or was never published (`MishkaAutomation.Workflow.Called`): each
+  for a draft and for a version published again. A version that is live already stays live.
 
   The workflow's `run_mode` is written into the version's `limits.run_mode` (a restored version
   keeps its own and the workflow takes it), and `live_mode` follows, so a version keeps the mode
@@ -70,7 +71,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Tools.Stopped
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow
-  alias MishkaAutomation.Workflow.{Definition, PublishNotice}
+  alias MishkaAutomation.Workflow.{Called, Definition, PublishNotice}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @impl true
@@ -140,6 +141,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
          {:ok, definition} <- build(source, stored, changeset),
          :ok <- connections(stored, changeset),
          :ok <- tools(stored, changeset, context),
+         :ok <- called(stored, changeset),
          :ok <- memory(definition, stored, changeset),
          do: {:ok, definition, note}
   end
@@ -233,13 +235,22 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
         :ok
 
       found ->
-        said =
-          for step <- found,
-              do: finding(%{step | message: step.message <> ". " <> step.suggestion})
-
-        {:error, refused(changeset, said)}
+        {:error, refused(changeset, Enum.map(found, &with_way_out/1))}
     end
   end
+
+  # A step that runs a workflow that is archived, gone or was never published gets no run past it.
+  defp called(stored, changeset) do
+    site_id = changeset.tenant || changeset.data.site_id
+
+    case stored |> Called.steps(site_id, changeset.data.id) |> Enum.filter(& &1.holds?) do
+      [] -> :ok
+      found -> {:error, refused(changeset, Enum.map(found, &with_way_out/1))}
+    end
+  end
+
+  defp with_way_out(step),
+    do: finding(%{step | message: step.message <> ". " <> step.suggestion})
 
   # A memory version is published only on a site that runs them, and only when every step may
   # run in memory at the workflow's level (`MishkaAutomation.Memory.Plan.findings/3`, the

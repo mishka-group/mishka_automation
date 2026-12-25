@@ -99,7 +99,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       phx-click="job_stop"
       data-testid="job-stop"
     >
-      {gettext("Stop the job")}
+      {gettext("Stop the task")}
     </Components.action_button>
     <Components.action_button
       :if={web?(@task.pull_request)}

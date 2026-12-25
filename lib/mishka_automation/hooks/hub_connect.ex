@@ -214,6 +214,14 @@ defmodule MishkaAutomation.Hooks.HubConnect do
             {"oauth", false},
             {"headers", [{"Authorization", header}]}
           ])
+      },
+      %{
+        title: gettext("Good to know"),
+        note: true,
+        text:
+          gettext(
+            "Start it with opencode --standalone: its background service doesn't know a key that was set after it started, and answers with 401."
+          )
       }
     ]
   end

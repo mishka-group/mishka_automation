@@ -33,6 +33,10 @@ defmodule MishkaAutomation.StepType.Answer do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType.Helpers
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "respond, return, webhook response, reply"
+
   defmodule Settings do
     @moduledoc "The names and values the caller is answered with."
     use GuardedStruct

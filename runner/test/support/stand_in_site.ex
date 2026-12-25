@@ -38,6 +38,10 @@ defmodule MishkaRunner.Test.StandInSite do
   @doc "The options of Req that reach it."
   def http(site), do: [plug: &answer(&1, site)]
 
+  @doc "The options of `MishkaRunner.Loop.start/1` that reach it, also through a door."
+  def reached(site),
+    do: [http: http(site), find: fn _any -> {:ok, [{{127, 0, 0, 1}, 443}]} end]
+
   @doc """
   What it answers to the next `call`: a status and a body, once. The reference it returns comes back
   as `{ref, body, conn}` when the answer was given.
@@ -62,11 +66,11 @@ defmodule MishkaRunner.Test.StandInSite do
 
   @doc """
   Hands out `work` and waits until the runner dealt with it, since it asks again only after that.
-  Answers what it asked with then.
+  Answers what it asked with then. `orders` are sent both times, as a site does until it hears of them.
   """
-  def handed(site, work) do
-    wait_for(hand(site, work))
-    wait_for(hand(site, []))
+  def handed(site, work, orders \\ []) do
+    wait_for(hand(site, work, orders))
+    wait_for(hand(site, [], orders))
   end
 
   defp wait_for(ref) do
@@ -103,6 +107,9 @@ defmodule MishkaRunner.Test.StandInSite do
         dollars: 2.5,
         hosts: [],
         hub: "https://site.test/mcp/dev",
+        model: "small",
+        models: [],
+        prices: [%{model: "small", in: 1.0, out: 5.0, cache_read: 0.1, cache_write: 1.25}],
         number: id(),
         ends: System.os_time(:second) + 120
       }
@@ -156,7 +163,7 @@ defmodule MishkaRunner.Test.StandInSite do
 
   defp answer(conn, site) do
     {:ok, body, conn} = Plug.Conn.read_body(conn)
-    "/automation/runner/" <> call = conn.request_path
+    call = called(conn.request_path)
 
     {ref, status, answer} = Agent.get_and_update(site.queue, &next(&1, call))
     for name <- [call, ref], do: send(site.owner, {name, JSON.decode!(body), conn})
@@ -167,6 +174,11 @@ defmodule MishkaRunner.Test.StandInSite do
     end
   end
 
+  # Its hub and the makers of models stand here too, for what comes through a door.
+  defp called("/automation/runner/" <> call), do: call
+  defp called("/mcp/dev"), do: "hub"
+  defp called(_path_of_a_wire), do: "model"
+
   defp next(queue, call) do
     case queue[call] do
       [next | rest] -> {next, Map.put(queue, call, rest)}
@@ -175,5 +187,21 @@ defmodule MishkaRunner.Test.StandInSite do
   end
 
   defp usual("poll"), do: poll([], [])
+  defp usual("hub"), do: %{jsonrpc: "2.0", id: 1, result: %{content: [], isError: false}}
+  defp usual("model"), do: said(1_000, 200)
   defp usual(_report), do: %{orders: []}
+
+  @doc "An answer of a model that read `read` tokens and wrote `written`, whichever way it was asked."
+  def said(read, written) do
+    %{
+      type: "message",
+      object: "response",
+      usage: %{
+        input_tokens: read,
+        output_tokens: written,
+        prompt_tokens: read,
+        completion_tokens: written
+      }
+    }
+  end
 end

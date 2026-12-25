@@ -557,12 +557,14 @@ defmodule MishkaAutomation.Coding.TasksTest do
       also = task!(ctx, outside: true, title: "Another one")
       other = agent!(ctx)
 
-      # An agent alone is no machine, so nobody's yes.
-      {:ok, any} = CodingTask.change(task, :give, %{agent: "claude_code"}, ctx.admin)
-      assert {any.vouched_at, any.vouched_machine_id} == {nil, nil}
+      # An agent alone is no machine, so nobody's yes, and no machine could take it.
+      assert {:error, %{errors: [%{field: :machine_id}]}} =
+               CodingTask.change(task, :give, %{agent: "claude_code"}, ctx.admin)
+
+      assert %{vouched_at: nil, agent: nil} = read(task)
       assert %{ready: []} = call!(ctx.agent, "tasks.list")
 
-      {:ok, given} = CodingTask.change(any, :give, %{machine_id: ctx.machine.id}, ctx.admin)
+      {:ok, given} = CodingTask.change(task, :give, %{machine_id: ctx.machine.id}, ctx.admin)
       assert %{outside: true, vouched_at: %DateTime{}} = given
       assert {given.vouched_machine_id, given.vouched_by_id} == {ctx.machine.id, ctx.admin.id}
       assert %{ready: []} = call!(other.agent, "tasks.list")
@@ -572,8 +574,9 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert id == task.id
       assert {:error, _nobody_gave_it} = Tasks.claim(ctx.machine, also.id)
 
-      assert [_agent, %{text: text}] = lines(task)
+      assert [%{text: text}] = lines(task)
       assert text =~ "without a strict sandbox"
+      refute text =~ "takes it"
       refute text =~ to_string(ctx.admin.email)
 
       # The yes is for one machine: giving it to another one ends it.

@@ -12,6 +12,7 @@ defmodule MishkaRunner.Shape do
   | `:id` | a UUID |
   | `:word` | letters, digits, `_ . : -`, not beginning with a sign, so it is never read as an option |
   | `:text` | a text that says something |
+  | `:model` | the name of a model, as its maker or a gateway writes it |
   | `:host` | the full name of a host in small letters, no address and no port |
   | `:count`, `:money` | a whole number from 1, a number from 0 |
   | a list, a regex | one of these texts, a text of this pattern |
@@ -24,6 +25,7 @@ defmodule MishkaRunner.Shape do
           :id
           | :word
           | :text
+          | :model
           | :host
           | :count
           | :money
@@ -67,6 +69,10 @@ defmodule MishkaRunner.Shape do
   defp right?(:id, value), do: is_binary(value) and value =~ ~r/\A[0-9a-f-]{36}\z/
   defp right?(:word, value), do: is_binary(value) and value =~ ~r/\A\w[\w.:-]{0,199}\z/
   defp right?(:text, value), do: is_binary(value) and String.trim(value) != ""
+
+  defp right?(:model, value),
+    do: is_binary(value) and value =~ ~r/\A[A-Za-z0-9][\w.:\/@-]{0,199}\z/
+
   defp right?(:host, value), do: host?(value)
   defp right?(:count, value), do: is_integer(value) and value > 0
   defp right?(:money, value), do: is_number(value) and value >= 0

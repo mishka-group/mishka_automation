@@ -37,6 +37,10 @@ defmodule MishkaAutomation.StepType.KnowledgeReadFile do
   alias MishkaAutomation.Knowledge.{Capture, Reader, RunReaders}
   alias MishkaAutomation.StepType.Helpers
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "PDF, CSV, DOCX, document, extract text, transcribe, import"
+
   defmodule Settings do
     @moduledoc "What a Read a file step reads: the id of a file of the media library, or `{{path}}`."
     use GuardedStruct

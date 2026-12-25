@@ -367,7 +367,7 @@ defmodule MishkaAutomation.Evals do
 
   defp examples(suite) do
     EvalCase
-    |> Ash.Query.filter(suite_id == ^suite.id)
+    |> Ash.Query.filter(suite_id == ^suite.id and is_nil(wrong_at))
     |> Ash.read!(tenant: suite.site_id, authorize?: false)
     |> Enum.map(&Example.of/1)
   end

@@ -4,6 +4,24 @@
   "session": "7f0f5b1e-6c0e-4a7b-8d5e-2f8d3c1b9a10",
   "turn": 2,
   "cost": 0.18,
+  "tokens": [
+    {
+      "model": "claude-haiku-5-5",
+      "calls": 4,
+      "in": 2100,
+      "out": 3400,
+      "cache_read": 81000,
+      "cache_write": 12000
+    }
+  ],
+  "spent": 0.0422,
+  "refused": [
+    {
+      "what": "host",
+      "name": "paste.test",
+      "times": 2
+    }
+  ],
   "lines": [
     {
       "number": 1,

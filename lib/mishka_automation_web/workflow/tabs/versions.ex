@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Trust.When
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
@@ -177,9 +178,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
           <div class="text-[13.5px] font-bold text-[#17161a]">
             {@version.note || Map.get(@version, :tried) || gettext("No note was written.")}
           </div>
-          <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
-            {WorkflowParts.published_by_name(@version)} · {MishkaAutomationWeb.Run.Words.day_at(
-              @version.published_at
+          <div
+            class="mt-0.5 text-xs font-medium text-[#6f6d68]"
+            title={When.title(@version.published_at, @version.site_id)}
+          >
+            {WorkflowParts.published_by_name(@version)} · {When.text(
+              @version.published_at,
+              @version.site_id
             )}
           </div>
         </div>

@@ -177,10 +177,11 @@ defmodule MishkaAutomation.Evals.Subject do
                required(:name) => String.t(),
                optional(:proves) => String.t(),
                optional(:stops) => atom(),
-               optional(:runs_on) => :always | :change | :hand
+               optional(:runs_on) => :always | :change | :hand,
+               optional(:cap) => Decimal.t()
              },
              doc:
-               "The first settings of its suite on a site. One whose examples you ship runs `:hand` first, so no night spends on it before a person said so."
+               "The first settings of its suite on a site. `cap` is half a dollar a run when left out; it has to hold the dearest example at all its tries (`c:worst/2`), and what the others cost, or that example never runs. One whose examples you ship runs `:hand` first, so no night spends on it before a person said so."
 
     callback :prepare,
              [suite :: struct(), asked :: map()],

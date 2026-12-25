@@ -54,6 +54,10 @@ defmodule MishkaAutomation.StepType.SendMessage do
   alias MishkaAutomation.StepType.{Helpers, Http, Made}
   alias MishkaAutomation.Tools.Handed
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "Slack, Discord, Telegram, chat, post, SMS"
+
   @sent [:mishka_cms, :automation_channel, :sent]
 
   defmodule Settings do

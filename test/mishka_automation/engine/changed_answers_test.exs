@@ -15,9 +15,13 @@ defmodule MishkaAutomation.Engine.ChangedAnswersTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AnswerChange, Run, Wait}
+  alias MishkaAutomation.{AnswerChange, Run, Tools, Wait}
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Evals.AnswerShape
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.OutsideServer
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
 
   @url "http://93.184.215.14/prices"
   @good %{"items" => [%{"name" => "Blue mug", "price" => 12}]}
@@ -25,6 +29,13 @@ defmodule MishkaAutomation.Engine.ChangedAnswersTest do
   @emptied %{"items" => []}
 
   setup [:automation_site, :set_req_test_to_shared]
+
+  defp reads({:tool, name}) do
+    said = %{"answer" => %{"data" => @good}}
+    {"cms.tool_call", %{"tool" => name, "args" => %{}}, said}
+  end
+
+  defp reads(settings), do: {"http", Map.put(settings, "url", @url), @good}
 
   defp service(answer) do
     test = self()
@@ -36,15 +47,17 @@ defmodule MishkaAutomation.Engine.ChangedAnswersTest do
   end
 
   defp draft(ctx, settings) do
+    {type, settings, good} = reads(settings)
+
     check = %{
       "check" => "rule.answer_shape",
-      "options" => %{"shape" => AnswerShape.remember(nil, @good, ~D[2026-12-24])},
+      "options" => %{"shape" => AnswerShape.remember(nil, good, ~D[2026-12-24])},
       "when_fails" => "hold"
     }
 
     step = &%{"id" => &1, "group" => "main", "type" => &2, "name" => &3, "settings" => &4}
 
-    list = step.("list", "http", "Price list", Map.put(settings, "url", @url))
+    list = step.("list", type, "Price list", settings)
 
     %{
       project_id: ctx.project.id,
@@ -60,6 +73,37 @@ defmodule MishkaAutomation.Engine.ChangedAnswersTest do
       }
     }
   end
+
+  # A server with one tool that reads, which runs alone.
+  defp outside!(ctx, answer) do
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+    outside =
+      OutsideServer.start!(
+        tools: [OutsideServer.tool("prices", read: true)],
+        answer: fn _tool, _args, _headers -> {:ok, answer} end
+      )
+
+    MishkaAutomation.HubServer
+    |> Ash.Changeset.for_create(
+      :add,
+      %{name: "Shop", url: outside.url, auth: "none", prefix: "shop"},
+      opts(ctx)
+    )
+    |> Ash.create!()
+
+    drain()
+    :ok = OutsideServer.confirm!("outside:shop:prices", ctx.admin, ctx.site.id)
+    tool = Tools.of("outside:shop:prices", ctx.site.id)
+    {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, tool, :alone)
+    outside
+  end
+
+  defp person(:site_admin, ctx), do: ctx.admin
+
+  # A master's account has no site.
+  defp person(:master, ctx),
+    do: ["*"] |> create_user_with_permissions!() |> AdminSite.acting(ctx.site.id)
 
   # At level 4 a step that changes something runs with no card of its own.
   defp workflow!(ctx, settings \\ %{}),
@@ -174,6 +218,24 @@ defmodule MishkaAutomation.Engine.ChangedAnswersTest do
     assert state(ctx, second) == {:succeeded, nil}
     assert [%{run_id: run_id}] = cards(ctx)
     assert run_id == first.id, "its own answer is still the changed one"
+  end
+
+  for who <- [:site_admin, :master] do
+    test "a tool of an outside server is asked again as the run's person: #{who}", ctx do
+      outside = outside!(ctx, @good)
+      ctx = %{ctx | admin: person(unquote(who), ctx)}
+      workflow = workflow!(ctx, {:tool, "outside:shop:prices"})
+
+      :ok = OutsideServer.set!(outside, :answer, fn _, _, _ -> {:ok, @renamed} end)
+      [_first, second] = for _start <- 1..2, do: start!(ctx, workflow)
+      assert %{open: true, reads: true} = spell(ctx)
+      assert state(ctx, second) == {:held, :needs}
+
+      :ok = OutsideServer.set!(outside, :answer, fn _, _, _ -> {:ok, @good} end)
+      try_again(ctx)
+      refute spell(ctx).open
+      assert state(ctx, second) == {:succeeded, nil}
+    end
   end
 
   test "a no to a read asks nobody again; a run that was stopped with its card is asked anew",

@@ -76,7 +76,7 @@ defmodule MishkaRunner.DoorTest do
     door = door(context)
 
     for {line, says} <- [
-          {"CONNECT other.test:443", "does not let this box reach \"other.test\""},
+          {"CONNECT other.test:443", ~S(does not let this box reach \"other.test\")},
           {"CONNECT other.test:443", "does not let"},
           {"CONNECT sub.hex.test:443", "does not let"},
           {"CONNECT 127.0.0.1:443", "does not let"},
@@ -153,6 +153,16 @@ defmodule MishkaRunner.DoorTest do
     :ok = :gen_tcp.send(box, <<22, 3, 1, 0, 5, "hello", 13, 10, 13, 10>>)
     assert rest(box) == ""
     assert context |> ask("GET /") |> rest() =~ "403"
+  end
+
+  test "it closes with the process that opened it, also when that ends well", context do
+    opts = [folder: context.folder, hosts: []]
+    {:ok, door} = Task.await(Task.async(fn -> Door.start_link(opts) end))
+    ref = Process.monitor(door)
+    assert_receive {:DOWN, ^ref, :process, _pid, _why}
+
+    assert {:error, _gone} =
+             :gen_tcp.connect({:local, Path.join(context.folder, "s")}, 0, [:binary])
   end
 
   test "a path that is too long for a socket makes no door", context do

@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
+  alias MishkaAutomationWeb.Trust.When
   alias MishkaAutomationWeb.Workflow.{Proof, Sample, StepChecks}
 
   @doc """
@@ -818,7 +819,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
        ),
        gettext(
          "Test it or save a new secret. Until then each start of its triggers is kept as a skipped run, since {$when}.",
-         when: Words.clock(workflow.skipping_since)
+         when: Words.clock_of(workflow.skipping_since, workflow.site_id)
        )}
 
   defp refused_words(:wait, workflow),
@@ -828,7 +829,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
        ),
        gettext(
          "Test it or save a new secret. Until then the starts of its triggers wait and nothing of them runs, since {$when}.",
-         when: Words.clock(workflow.skipping_since)
+         when: Words.clock_of(workflow.skipping_since, workflow.site_id)
        )}
 
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
@@ -863,9 +864,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       title:
         gettext("Failing: stopped at \"{$step}\" · {$when}",
           step: step || run.current_step_name || gettext("a step"),
-          when: Words.clock(run.finished_at || run.updated_at)
+          when: Words.clock_of(run.finished_at || run.updated_at, workflow.site_id)
         ),
-      text: failing_text(call),
+      text: failing_text(call, workflow.site_id),
       error: error_line(step, Errors.readable(run.error)),
       detail: detail(failed),
       connection: call && call.connection,
@@ -1013,12 +1014,12 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   # The design's "The connection "Warehouse API" answers 401 since 12:45": the connection the
   # failed run's step could not use, else the plain sentence.
-  defp failing_text(nil),
+  defp failing_text(nil, _site_id),
     do: gettext("The latest run failed. Open it to see what the step read and what went wrong.")
 
-  defp failing_text(%{connection: connection} = call) do
+  defp failing_text(%{connection: connection} = call, site_id) do
     name = to_string(connection.name)
-    at = Words.clock(call.at)
+    at = Words.clock_of(call.at, site_id)
 
     said =
       case call do
@@ -1342,11 +1343,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         days: Trust.rule(site_id).days
       )
 
-  defp not_ready(:top, %{level_until: %DateTime{} = until}, _numbers),
+  defp not_ready(:top, %{level_until: %DateTime{} = until, site_id: site_id}, _numbers),
     do:
       gettext(
         "It stands on the highest level. Its raise ends on {$day}, then it drops one level by itself.",
-        day: Words.day(until)
+        day: When.text(until, site_id)
       )
 
   defp not_ready(:top, _workflow, _numbers),

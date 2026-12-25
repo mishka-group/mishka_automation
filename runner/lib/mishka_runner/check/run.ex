@@ -243,7 +243,7 @@ defmodule MishkaRunner.Check.Run do
         owner: job.shared.owner,
         work: Check.name(job.work.task),
         folders: folders(job),
-        closed: Keyword.get(opts, :closed, [".git"]),
+        closed: Keyword.get(opts, :closed, [{:work, ".git"}]),
         env: [],
         door: Keyword.get(opts, :door, job.door && door_folder(job))
       },
