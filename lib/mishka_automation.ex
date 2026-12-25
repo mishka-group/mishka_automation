@@ -641,6 +641,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.WhenForm
     resource MishkaAutomation.Evals.Page.WorkflowCaseForm
     resource MishkaAutomation.Evals.Page.ImportForm
+    resource MishkaAutomation.Evals.Page.JudgeForm
     resource MishkaAutomation.Evals.Page.MarkForm
     resource MishkaAutomation.Evals.Page.CheckForm
     resource MishkaAutomation.Evals.Page.PackCheckForm

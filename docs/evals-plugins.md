@@ -78,6 +78,21 @@ defmodule OutsideShop.Evals.InStockTest do
 end
 ```
 
+### A check that asks a model
+
+`kind: :judge` and `cost: :model` say that a check asks a model. It is read last, and only of an answer
+no rule failed. Automation's own is `judge.written` (#333, ADR 0072), a rule in a person's words. Four
+optional callbacks serve such a check:
+
+- `prepare(context)` makes ready once for a run what every reading needs, and is handed back as
+  `context.prepared`. `context` holds the `site_id` and `writers`, the ids of the models that write
+  what is read: a check must not ask one of them.
+- `version(options, prepared)` in place of `version:`, when the reading depends on the model it asks.
+- `worst(options, context)` is the most one reading may cost, in US dollars, for the run's "at most", and
+  `unpriced(prepared)` names the models whose price nobody knows.
+- `Verdict.fail(sentence, counts: false)` says what was found and decides nothing: the page shows it as a
+  warning, a publish goes on. Answer it until the model has shown that it agrees with people.
+
 ### On a live step
 
 `runs_on: [:example, :step]` offers the check on a step in the builder too (#336, ADR 0066): it reads

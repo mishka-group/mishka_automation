@@ -9,6 +9,11 @@
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
+- An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
+  model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
+  it about the answers your people marked. "Rules for a judge" on Checks and learning says how many good ones it
+  accepted, how many bad ones it caught, where it said something else than a person, and what it still needs. Until
+  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing.
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
   it for the step, the workflow, the project or the site, and the next run in its reach reads it. Before that

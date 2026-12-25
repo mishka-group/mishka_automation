@@ -7,8 +7,10 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   "Add a case" and "Edit the case" on the page of a workflow's eval suite (#330, design board Suite):
   its name, what the workflow is started with, asked as its own start asks it
   (`MishkaAutomationWeb.FieldTypes.RunInput`) or typed as data, the rules its answer is held to, one row
-  each (`MishkaAutomation.Evals.Page.RuleRows`), and whether it is held back. A verifier and a judge
-  decide in a later step, so their cards are pale.
+  each (`MishkaAutomation.Evals.Page.RuleRows`), the rules a judge reads, one a line
+  (`MishkaAutomation.Evals.Judged`), and whether it is held back. A verifier decides in a later step, so
+  its card is pale. A judge's rules must pass only once that judge has proven itself on them; until then
+  the form says what is missing.
 
   As data it is the example's whole input: `"start"`, `"start_key"` and `"given"`, the answers of steps
   it does not run (`MishkaAutomation.AI.Evals.Workflow`).
@@ -21,8 +23,9 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Evals.Check.Read
+  alias MishkaAutomation.Evals.{Judged, Trial}
   alias MishkaAutomation.Evals.Page.{RuleRows, WorkflowCaseForm}
-  alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Helpers.RunStart
   alias MishkaAutomation.{Schema, Workflow}
   alias MishkaAutomation.Workflow.{Definition, Draft}
@@ -46,7 +49,19 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
 
       groups do
         group :case do
-          fields [:name, :typed, :start_key, :input, :file_id, :data, :grader, :rules, :held]
+          fields [
+            :name,
+            :typed,
+            :start_key,
+            :input,
+            :file_id,
+            :data,
+            :grader,
+            :judged,
+            :judged_must,
+            :rules,
+            :held
+          ]
         end
       end
 
@@ -144,6 +159,41 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
           end
         end
 
+        field :judged, :textarea do
+          visible &WorkflowCaseForm.judge?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Rules for the judge") end
+            rows 3
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It does not promise a refund.\nIt asks for the order number again."
+              )
+            end
+
+            description &WorkflowCaseForm.judged_text/1
+          end
+        end
+
+        field :judged_must, :toggle do
+          visible &WorkflowCaseForm.proven?/1
+
+          ui do
+            label fn ->
+              dgettext("mishka_gervaz", "The case fails when it breaks one of these")
+            end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Off, the pass mark of the site decides how many of them it must meet."
+              )
+            end
+          end
+        end
+
         field :rules, :key_list do
           options &WorkflowCaseForm.rule_keys/1
           row_label fn _rule, index -> dgettext("mishka_gervaz", "Rule {$n}", n: index + 1) end
@@ -156,7 +206,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Whether an action would take what it is handed is always checked, with no rule for it."
+                "Plain code reads these. Whether an action would take what it is handed is always checked, with no rule for it."
               )
             end
           end
@@ -206,6 +256,8 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
         :file_id,
         :data,
         :grader,
+        :judged,
+        :judged_must,
         :rules,
         :held
       ]
@@ -234,7 +286,14 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     attribute :input, :map, public?: true, default: %{}
     attribute :file_id, :uuid, public?: true
     attribute :data, :map, public?: true
-    attribute :grader, :atom, public?: true, default: :rule, constraints: [one_of: [:rule]]
+
+    attribute :grader, :atom,
+      public?: true,
+      default: :rule,
+      constraints: [one_of: [:rule, :judge]]
+
+    attribute :judged, :string, public?: true, constraints: [max_length: 3000]
+    attribute :judged_must, :boolean, public?: true, default: false
     attribute :rules, {:array, :map}, public?: true, default: []
     attribute :held, :boolean, public?: true, default: false
 
@@ -260,6 +319,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     |> written()
     |> Map.merge(started(draft, (kase && kase.input) || %{}))
     |> Map.merge(ruled(draft, suite.site_id, (kase && kase.expect) || []))
+    |> Map.merge(judged(suite, (kase && kase.expect) || []))
   end
 
   defp written(nil), do: %{case_id: nil, name: nil, held: "false"}
@@ -288,11 +348,28 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     }
   end
 
+  # How far the judge may be trusted is read only for a case that has rules for it.
+  defp judged(suite, expect) do
+    case Judged.texts(expect) do
+      [] ->
+        %{grader: "rule", judged: nil, judged_must: false, standing: []}
+
+      rules ->
+        bench = Judged.bench(suite)
+
+        %{
+          grader: "judge",
+          judged: Enum.join(rules, "\n"),
+          judged_must: Enum.any?(expect, &(&1["check"] == Judged.check() and &1["must"] == true)),
+          standing: for(rule <- rules, said = Judged.standing(bench, rule), do: {rule, said})
+        }
+    end
+  end
+
   defp ruled(draft, site_id, expect) do
     picked = RuleRows.rows(expect)
 
     %{
-      grader: "rule",
       looks: draft["steps"] |> RuleRows.looks(site_id) |> with_picked(picked),
       rules: if(picked == [], do: [%{"rule" => "holds"}], else: picked)
     }
@@ -410,8 +487,48 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       {dgettext("mishka_gervaz", "Held back"), "true"}
     ]
 
-  # TODO: a verifier and a judge decide once the judge does (#333)
-  @doc "Who decides: a rule now; a verifier and a judge, pale, in a later step."
+  @doc "Whether a judge decides too, as the form stands."
+  @spec judge?(map()) :: boolean()
+  def judge?(state),
+    do: to_string(FormState.value(state, :grader, state.defaults[:grader] || "rule")) == "judge"
+
+  @doc "Whether the judge has proven itself on every rule the case has for it, so they may be set to must pass."
+  @spec proven?(map()) :: boolean()
+  def proven?(state) do
+    standing = state.defaults[:standing] || []
+    judge?(state) and standing != [] and Enum.all?(standing, fn {_rule, said} -> said.proven? end)
+  end
+
+  @doc "What the rules for the judge are, and what it still needs before its word may stop anything."
+  @spec judged_text(map()) :: String.t()
+  def judged_text(state) do
+    says =
+      dgettext(
+        "mishka_gervaz",
+        "One a line, {$most} at most. Another model than the writer reads the answer against each of them.",
+        most: Judged.most()
+      )
+
+    case for {rule, %{missing: missing}} <- state.defaults[:standing] || [],
+             is_binary(missing),
+             do: {rule, missing} do
+      [] ->
+        if proven?(state), do: says, else: says <> " " <> warns()
+
+      [{rule, missing} | _more] ->
+        Enum.join([says, warns(), "\"" <> Read.short(rule) <> "\": " <> missing], " ")
+    end
+  end
+
+  defp warns,
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "A new rule only warns: it counts once the judge agreed with enough answers your people marked."
+      )
+
+  # TODO: a verifier decides once Automation has the checks that run something real (#336)
+  @doc "Who decides: a rule, or a judge beside the rules; a verifier, pale, in a later step."
   @spec grader_options() :: [keyword()]
   def grader_options,
     do: [
@@ -430,8 +547,9 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       [
         value: "judge",
         label: dgettext("mishka_gervaz", "A judge"),
-        description: dgettext("mishka_gervaz", "Comes with the judges a person has checked."),
-        disabled: true
+        description:
+          dgettext("mishka_gervaz", "A model reads the answer against rules you write."),
+        disabled: not Judged.installed?()
       ]
     ]
 end
@@ -449,10 +567,11 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{EvalCase, EvalSuite}
+  alias MishkaAutomation.Evals.Judged
   alias MishkaAutomation.Evals.Page.{RuleRows, WorkflowCaseForm}
   alias MishkaAutomation.Helpers.RunStart
 
-  @fields ~w(suite_id site_id case_id name typed start_key input file_id data rules held)a
+  @fields ~w(suite_id site_id case_id name typed start_key input file_id data grader judged judged_must rules held)a
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -462,7 +581,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
     with {:ok, suite} <- Ash.get(EvalSuite, values.suite_id, actor: actor, tenant: site_id),
          {:ok, kase} <- kase(values.case_id, actor, site_id),
          {:ok, input} <- input(values, suite, kase, actor),
-         {:ok, expect} <- expect(values.rules || [], kase),
+         {:ok, expect} <- expect(values, suite, kase),
          fields = %{name: values.name, input: input, expect: expect, held: values.held || false},
          {:ok, kept} <- save(kase, fields, suite, actor) do
       {:ok, struct(changeset.resource, Map.merge(values, %{id: Ash.UUID.generate(), kept: kept}))}
@@ -487,9 +606,33 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
     end
   end
 
-  defp expect(rows, kase) do
+  defp expect(values, suite, kase) do
+    before = kase && kase.expect
+
+    with {:ok, judged} <- judged(values, suite, before),
+         {:ok, rows} <- rows(values.rules || [], judged != []) do
+      others = before |> RuleRows.others() |> Enum.reject(&(&1["check"] == Judged.check()))
+      {:ok, rows ++ judged ++ others}
+    end
+  end
+
+  defp judged(%{grader: :judge} = values, suite, before) do
+    bench = if values.judged_must, do: Judged.bench(suite)
+
+    case Judged.expect(values.judged, before, &Judged.proven?(bench, &1)) do
+      {:ok, judged} -> {:ok, judged}
+      {:error, why} -> {:error, InvalidAttribute.exception(field: :judged, message: why)}
+    end
+  end
+
+  defp judged(_values, _suite, _before), do: {:ok, []}
+
+  # A case a judge decides needs no row: one left as it opened is none.
+  defp rows(rows, judged?) do
+    rows = if judged?, do: Enum.reject(rows, &(&1["path"] in [nil, ""])), else: rows
+
     case RuleRows.expect(rows) do
-      {:ok, expect} -> {:ok, expect ++ RuleRows.others(kase && kase.expect)}
+      {:ok, expect} -> {:ok, expect}
       {:error, why} -> {:error, InvalidAttribute.exception(field: :rules, message: why)}
     end
   end

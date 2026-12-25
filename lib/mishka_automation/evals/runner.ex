@@ -101,6 +101,7 @@ defmodule MishkaAutomation.Evals.Runner do
     Gate,
     Gates,
     Grading,
+    JudgeRules,
     Kept,
     Month,
     Night,
@@ -301,7 +302,7 @@ defmodule MishkaAutomation.Evals.Runner do
   defp room(run), do: Decimal.sub(run.cap, run.cost || 0)
 
   defp begun(subject, suite, %{why: why} = ask, prepared, started) when is_tried(why) do
-    case unasked_live(subject, suite, ask) do
+    case unasked_live(subject, suite, ask, prepared) do
       [] ->
         suite
         |> begin(ask, prepared, count(suite, ask.for))
@@ -339,15 +340,18 @@ defmodule MishkaAutomation.Evals.Runner do
   end
 
   # The examples the live version has no answer of that can be put beside the draft's.
-  defp unasked_live(_subject, _suite, %{spent: _asked_already}), do: []
-  defp unasked_live(_subject, _suite, %{for: for}) when not is_map_key(for, "live"), do: []
-  defp unasked_live(_subject, _suite, %{for: %{"live" => nil}}), do: []
+  defp unasked_live(_subject, _suite, %{spent: _asked_already}, _prepared), do: []
 
-  defp unasked_live(subject, suite, ask) do
+  defp unasked_live(_subject, _suite, %{for: for}, _prepared) when not is_map_key(for, "live"),
+    do: []
+
+  defp unasked_live(_subject, _suite, %{for: %{"live" => nil}}, _prepared), do: []
+
+  defp unasked_live(subject, suite, ask, prepared) do
     {_newest, before} = Beside.answers(suite, ask.for["live"])
     tries = tries(suite, subject)
 
-    for item <- examples(suite, ask.for, always(subject)),
+    for item <- examples(suite, ask.for, subject, prepared),
         not comparable?(item, before[item.example.id], tries),
         do: item.example.id
   end
@@ -528,10 +532,11 @@ defmodule MishkaAutomation.Evals.Runner do
         run.why != "case" and not is_aside(run.why) and values.repeatable and against != nil and
           against.version == run.version,
       changed: changed(run),
+      mark: JudgeRules.of(suite.site_id).mark,
       started: started
     }
 
-    items = examples(suite, run.asked_for, always(subject))
+    items = examples(suite, run.asked_for, subject, prepared)
     job = Map.put(job, :still?, still?(run, against, items, before))
 
     {kept, fresh} =
@@ -626,19 +631,32 @@ defmodule MishkaAutomation.Evals.Runner do
   defp always(subject),
     do: if(function_exported?(subject, :checks, 0), do: subject.checks(), else: [])
 
-  defp examples(suite, asked_for, always) do
-    suite
-    |> cases(asked_for)
-    |> Ash.Query.sort(name: :asc)
-    |> Ash.read!(tenant: suite.site_id, authorize?: false)
-    |> Enum.map(fn kase ->
-      kase |> Example.of() |> measured_by(always) |> Map.put(:at, kase.inserted_at)
-    end)
+  defp examples(suite, asked_for, subject, prepared) do
+    always = always(subject)
+
+    cases =
+      suite
+      |> cases(asked_for)
+      |> Ash.Query.sort(name: :asc)
+      |> Ash.read!(tenant: suite.site_id, authorize?: false)
+      |> Enum.map(&{&1.inserted_at, Example.of(&1)})
+
+    ready =
+      cases
+      |> Enum.flat_map(fn {_at, example} -> example.expect end)
+      |> Kernel.++(always)
+      |> Grading.prepared(%{
+        site_id: suite.site_id,
+        suite_id: suite.id,
+        writers: Evals.writers(subject, prepared.state)
+      })
+
+    for {at, example} <- cases, do: example |> measured_by(always, ready) |> Map.put(:at, at)
   end
 
   # An example with its checks made ready once: their modules, options, versions and fingerprint.
-  defp measured_by(example, always) do
-    checks = Enum.map(example.expect ++ always, &Grading.ready/1)
+  defp measured_by(example, always, ready) do
+    checks = Enum.map(example.expect ++ always, &Grading.ready(&1, ready))
 
     %{
       example: example,
@@ -702,7 +720,11 @@ defmodule MishkaAutomation.Evals.Runner do
   end
 
   defp worst(item, job),
-    do: item.example |> job.subject.worst(job.state) |> Decimal.mult(job.run.tries)
+    do:
+      item.example
+      |> job.subject.worst(job.state)
+      |> Decimal.add(Grading.worst(item.checks))
+      |> Decimal.mult(job.run.tries)
 
   defp paid(%{cost: %Decimal{} = cost}, spent), do: Decimal.add(cost, spent)
   defp paid(_free, spent), do: spent
@@ -839,13 +861,14 @@ defmodule MishkaAutomation.Evals.Runner do
   defp cost?(cost), do: is_nil(cost) or is_struct(cost, Decimal)
 
   defp judged(item, try, outcome, started, job) do
-    verdicts = Enum.map(item.checks, &verdict(&1, item, try, outcome, job))
+    verdicts = graded(item, try, outcome, job)
+    {own, always} = Enum.split(verdicts, length(item.example.expect))
     {kept, cut?} = Kept.data(outcome.data)
 
     %{
       item: item,
       try: try,
-      status: status(verdicts),
+      status: status(own, job.mark, always),
       verdicts: verdicts,
       outcome: kept,
       cut: cut?,
@@ -854,6 +877,23 @@ defmodule MishkaAutomation.Evals.Runner do
       once: outcome.once,
       ms: since(started)
     }
+  end
+
+  # Plain code reads it first: a model is asked only of an outcome no rule failed.
+  defp graded(item, try, outcome, job) do
+    free =
+      for check <- item.checks,
+          not Grading.paid?(check),
+          into: %{},
+          do: {check, verdict(check, item, try, outcome, job)}
+
+    failed? = Enum.any?(free, fn {_check, verdict} -> verdict.status == :fail end)
+
+    Enum.map(item.checks, fn
+      check when is_map_key(free, check) -> free[check]
+      check when failed? -> Grading.spared(check, try)
+      check -> verdict(check, item, try, outcome, job)
+    end)
   end
 
   defp verdict(check, item, try, outcome, job) do
@@ -888,6 +928,11 @@ defmodule MishkaAutomation.Evals.Runner do
   How a try did, from its checks: it fails when one fails, has no result when one could not be
   judged or none read it, and passes otherwise.
 
+  The rules a judge reads are counted together: they fail when fewer of them than `mark`, a share, are
+  met, but for one that must pass. What a judge without a record says (`counts: false`) neither passes
+  nor fails, so an example with nothing else of its own to say has no result, whatever `always`, the
+  checks its subject adds to every example, say.
+
       iex> alias MishkaAutomation.Evals.Runner
       iex> Runner.status([%{status: :pass}, %{status: :no_result}, %{status: :fail}])
       :fail
@@ -895,16 +940,47 @@ defmodule MishkaAutomation.Evals.Runner do
       :pass
       iex> Runner.status([%{status: :skipped}])
       :no_result
+      iex> judged = &%{status: &1, source: :judge, must: false}
+      iex> Runner.status([judged.(:fail) | List.duplicate(judged.(:pass), 4)], 0.8)
+      :pass
+      iex> Runner.status([%{judged.(:fail) | must: true} | List.duplicate(judged.(:pass), 4)], 0.8)
+      :fail
+      iex> untested = Map.put(judged.(:fail), :counts, false)
+      iex> {Runner.status([%{status: :pass}, untested]), Runner.status([untested], 0.8, [%{status: :pass}])}
+      {:pass, :no_result}
   """
-  @spec status([%{status: atom()}]) :: :pass | :fail | :no_result
-  def status(verdicts) do
-    statuses = Enum.map(verdicts, & &1.status)
+  @spec status([map()], float(), [map()]) :: :pass | :fail | :no_result
+  def status(own, mark \\ 1.0, always \\ []) do
+    {judged, others} = own |> Enum.filter(&counts?/1) |> Enum.split_with(&judged?/1)
+    said = judged(judged, mark) ++ Enum.map(others, & &1.status)
+    statuses = said ++ Enum.map(always, & &1.status)
 
     cond do
       :fail in statuses -> :fail
       :no_result in statuses -> :no_result
+      :pass not in said and not Enum.all?(own, &counts?/1) -> :no_result
       :pass in statuses -> :pass
       true -> :no_result
+    end
+  end
+
+  defp counts?(verdict), do: Map.get(verdict, :counts, true) != false
+
+  defp judged?(verdict),
+    do: Map.get(verdict, :source) == :judge and Map.get(verdict, :must) != true
+
+  # What the ones without a result would say cannot change a share that is met, or missed, already.
+  defp judged(verdicts, mark) do
+    %{pass: pass, fail: fail, no_result: unsure} =
+      Map.merge(%{pass: 0, fail: 0, no_result: 0}, Enum.frequencies_by(verdicts, & &1.status))
+
+    of = pass + fail + unsure
+
+    cond do
+      of == 0 -> []
+      pass / of >= mark -> [:pass]
+      (pass + unsure) / of < mark -> [:fail]
+      true -> [:no_result]
     end
   end
 

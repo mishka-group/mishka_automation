@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Evals.Report.Publish do
   (`publish`, #332, #334): how many answers are as
   good, better, worse or new, which examples were asked again, and which that must pass fail on every
   try, each with the check's sentence. It also names the first that got worse (`worst`) and the first with no
-  result (`unanswered`), each with why. Any other run keeps nothing.
+  result (`unanswered`), each with why. What a judge without a record said (`counts` is false,
+  `MishkaAutomation.Evals.Record`) is counted apart (`untested`): it warns and stops nothing. Any other
+  run keeps nothing.
   """
 
   use MishkaAutomation.Evals.Report,
@@ -39,6 +41,7 @@ defmodule MishkaAutomation.Evals.Report.Publish do
       asked: length(asked),
       must: Enum.take(fallen, @shown),
       must_count: length(fallen),
+      untested: Enum.count(asked, &untested?/1),
       worst: results |> Enum.filter(&(&1.change == :broke)) |> first("fail"),
       unanswered: results |> Enum.filter(&(&1.state == :no_result)) |> first("no_result")
     }
@@ -57,7 +60,9 @@ defmodule MishkaAutomation.Evals.Report.Publish do
   # A check that must pass and fails on every try it judged, with what it said the first time.
   defp fallen(result) do
     result.verdicts
-    |> Enum.filter(&(&1["must"] == true and &1["status"] in ["pass", "fail"]))
+    |> Enum.filter(
+      &(&1["must"] == true and &1["counts"] != false and &1["status"] in ["pass", "fail"])
+    )
     |> Enum.chunk_by(& &1["try"])
     |> Enum.zip_with(& &1)
     |> Enum.find(fn said -> Enum.all?(said, &(&1["status"] == "fail")) end)
@@ -66,6 +71,9 @@ defmodule MishkaAutomation.Evals.Report.Publish do
       _held -> []
     end
   end
+
+  defp untested?(result),
+    do: Enum.any?(result.verdicts, &(&1["counts"] == false and &1["status"] == "fail"))
 
   @impl true
   def say(%{"asked" => asked} = kept, _context) do

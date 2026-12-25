@@ -318,6 +318,76 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     assert edited.input == kase.input
   end
 
+  test "rules for a judge are written one a line, warn until it is proven, and come back", ctx do
+    suite = workflow_suite!(ctx.workflow, ctx.admin)
+    view = open(ctx.conn, Routes.eval_suite_path(suite.id))
+    press(view, "eval-suite-add")
+    form = "#eval-case-window form"
+
+    judged =
+      &%{"name" => "The mugs", "input" => %{"url" => @url}, "grader" => "judge", "judged" => &1}
+
+    refute has_element?(view, "#{form} textarea[name='form[judged]']")
+    view |> element(form) |> render_change(%{"form" => %{"grader" => "judge"}})
+    assert has_element?(view, "#{form} textarea[name='form[judged]']")
+    assert text(view, form) =~ "A new rule only warns"
+    refute has_element?(view, "#{form} [name='form[judged_must]']")
+
+    view |> element(form) |> render_submit(%{"form" => judged.(" ")})
+    assert text(view, form) =~ "Write the rules for the judge, one a line."
+
+    nine = Enum.map_join(1..9, "\n", &"Rule #{&1}")
+    view |> element(form) |> render_submit(%{"form" => judged.(nine)})
+    assert text(view, form) =~ "A judge reads at most 8 rules of one case."
+
+    # A case with rules for the judge alone needs no row of its own.
+    view
+    |> element(form)
+    |> render_submit(%{"form" => judged.("It is kind\n\nIt is kind\nIt is short")})
+
+    [kase] = MishkaAutomation.Test.Evals.examples(suite)
+
+    assert [
+             %{
+               "check" => "judge.written",
+               "must" => false,
+               "options" => %{"rule" => "It is kind"}
+             },
+             %{
+               "check" => "judge.written",
+               "must" => false,
+               "options" => %{"rule" => "It is short"}
+             }
+           ] = kase.expect
+
+    # Without a judge the form says so; with one, what its record still needs.
+    edit = fn ->
+      view = open(ctx.conn, Routes.eval_suite_path(suite.id) <> "?case=" <> kase.id)
+      press(view, "eval-case-edit")
+      view
+    end
+
+    assert text(edit.(), form) =~ "The site has no judge that answers."
+
+    AI.provider!(AI.stand_in!(),
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      models: ["judge-model"],
+      job: "judge",
+      fallback: false
+    )
+
+    view = edit.()
+    assert text(view, "#{form} textarea[name='form[judged]']") == "It is kind It is short"
+
+    assert text(view, form) =~
+             "It needs at least 16 good and 16 bad marked answers; you have 0 and 0."
+
+    view |> element(form) |> render_submit(%{"form" => %{"grader" => "rule", "rules" => @rules}})
+    [kase] = MishkaAutomation.Test.Evals.examples(suite)
+    assert Enum.map(kase.expect, & &1["check"]) == ["rule.holds", "rule.length"]
+  end
+
   test "the cases go out as a file and come back in another workflow's suite", ctx do
     from = workflow_suite!(ctx.workflow, ctx.admin)
     view = open(ctx.conn, Routes.eval_suite_path(from.id))

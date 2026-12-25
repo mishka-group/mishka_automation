@@ -200,6 +200,15 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   end
 
   @impl true
+  def writers(%{steps: steps}) do
+    for %{answers: answers} <- steps,
+        %{model: model, fallback: fallback} <- answers,
+        %{model_id: id} <- [model, fallback],
+        uniq: true,
+        do: id
+  end
+
+  @impl true
   def first_alone?(example, state) do
     marks = Trial.marks(state.reads, example.input)
     map_size(Trial.answers(example.kept, marks)) < map_size(marks) or quiet?(example)

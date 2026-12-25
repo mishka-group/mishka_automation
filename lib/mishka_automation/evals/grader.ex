@@ -37,7 +37,14 @@ defmodule MishkaAutomation.Evals.Grader do
 
   `version` says which reading this is. Give it a new one when the same outcome could now get
   another answer: results read by two versions are never compared. A grader whose reading also
-  depends on its options in a way they do not show (a model, a prompt) answers it in `version/1`.
+  depends on its options in a way they do not show answers it in `version/1`.
+
+  A grader that asks a model (`kind: :judge`, `cost: :model`) has more to say. `prepare/1` makes ready,
+  once for a run, what every example of it needs: which model may judge what `context.writers` wrote. It
+  is handed back in `context.prepared`, and to `version/2`, for a reading that depends on it. `worst/2`
+  is the most one reading may cost, so a run with a cap makes room for it. Plain code reads an outcome
+  first: a model is asked only of one no rule failed. A verdict that must not count yet says so
+  (`counts: false`, `MishkaAutomation.Evals.Verdict`).
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -119,14 +126,34 @@ defmodule MishkaAutomation.Evals.Grader do
     callback :version, [options :: struct() | map()], String.t(),
       doc: "Which reading this is with these options; its `version` when not given.",
       optional: true
+
+    callback :version, [options :: struct() | map(), prepared :: term()], String.t(),
+      doc: "Which reading this is with these options and what it prepared for the run.",
+      optional: true
+
+    callback :prepare, [context :: map()], term(),
+      doc:
+        "Makes ready what every example of a run on `context.site_id` needs, once; `context.writers` are the ids of the models that wrote what it grades.",
+      optional: true
+
+    callback :worst, [options :: struct() | map(), context :: map()], Decimal.t(),
+      doc:
+        "The most one reading may cost, in US dollars, with what it prepared in `context.prepared`.",
+      optional: true
+
+    callback :unpriced, [prepared :: term()], [String.t()],
+      doc:
+        "The models it asks whose price nobody knows, out of what it prepared: `worst/2` counts them as nothing.",
+      optional: true
   end
 
-  @doc "Which reading `grader` is with `options`."
-  @spec version(module(), struct() | map()) :: String.t()
-  def version(grader, options) do
-    case function_exported?(grader, :version, 1) do
-      true -> grader.version(options)
-      false -> grader.__contract_values__().version
+  @doc "Which reading `grader` is with `options` and what it `prepared` for the run."
+  @spec version(module(), struct() | map(), term()) :: String.t()
+  def version(grader, options, prepared \\ nil) do
+    cond do
+      function_exported?(grader, :version, 2) -> grader.version(options, prepared)
+      function_exported?(grader, :version, 1) -> grader.version(options)
+      true -> grader.__contract_values__().version
     end
   end
 
