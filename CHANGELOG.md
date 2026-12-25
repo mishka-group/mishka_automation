@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A server of the MCP hub: its Calls tab shows all, answered, asked or refused and failed calls with the count of
+  each, and a call opens. "Change the limits" changes them without reading its tools again. A paused or removed
+  server says so, with why, on every tab. A program on your own machine is a kind of server, "A local program behind
+  a bridge". The CMS and each extension with tools have a page of their own too.
 - A rule for a judge is never filled in with what was wrong: the window says what you called wrong and asks what a good
   answer does, and a rule that only repeats the problem is refused. A problem left without a check is offered again in
   "Read your runs". A run says beside a judge's answer when it only warns, and "Rules for a judge" says how many

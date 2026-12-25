@@ -64,6 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   alias MishkaAutomationWeb.Hub.{
     Calls,
+    CallsBlock,
     Cells,
     ClientTabs,
     ClientTools,
@@ -126,7 +127,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   @spec topics(String.t() | nil) :: [String.t()]
   def topics(site_id), do: Topics.hub(site_id) ++ StandIns.topics(site_id)
 
-  defp reload(socket), do: load(socket)
+  defp reload(socket) do
+    new_socket = load(socket)
+    recount(new_socket.assigns[:tab])
+    new_socket
+  end
+
+  # The counts over the open Calls tab.
+  defp recount(%{key: "calls"}), do: send_update(CallsBlock, id: "hub-client-calls", reread: true)
+  defp recount(_other), do: :ok
 
   defp tools_changed(%{assigns: %{tab: %{key: "tools"}}} = socket) do
     send_update(ClientTools, id: "hub-client-tab-tools", reread: true)

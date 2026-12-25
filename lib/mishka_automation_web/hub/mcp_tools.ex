@@ -31,10 +31,9 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Numbers
-  alias MishkaAutomation.Hub.Page.McpPage
-  alias MishkaAutomation.Hub.{Rules, ToolVectors}
+  alias MishkaAutomation.Hub.Page.{Facts, McpPage}
+  alias MishkaAutomation.Hub.ToolVectors
   alias MishkaAutomation.People
-  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
@@ -98,12 +97,8 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
   defp pages(tools), do: max(1, ceil(length(tools) / @per))
 
-  defp choices(view), do: view.site_id |> policies() |> put_elem(3, view.group)
-
-  defp policies(nil), do: {%{}, MapSet.new(), nil, nil}
-
-  defp policies(site_id),
-    do: {StandIns.tool_policies(site_id), StandIns.tools_off(site_id), Rules.of(site_id), nil}
+  defp choices(%{site_id: nil} = view), do: {{%{}, MapSet.new(), nil}, view.group}
+  defp choices(view), do: {Facts.tool_choices(view.site_id), view.group}
 
   # What the picked person gets, read again after a pick or a change of the site's tool choices;
   # nothing while no one of the people read is picked.
@@ -417,16 +412,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp policy(%{open?: false}, _policies), do: :no_longer_open
   defp policy(%{here?: false}, _policies), do: :gone
 
-  # Off on the site, else the hub's verdict for an agent on this MCP (its own rules, the site's,
-  # the extensions' and the tool's action's, `MishkaAutomation.Hub.Rules.verdict/4`): the same
-  # answer the door gives. On All sites, with no site, the tool's own default.
-  defp policy(tool, {policies, off, set, group}) do
-    cond do
-      MapSet.member?(off, tool.name) -> :off
-      is_nil(set) -> Map.get(policies, tool.name, tool.default)
-      true -> Rules.verdict(set, tool, nil, group).cap
-    end
-  end
+  defp policy(tool, {choices, group}), do: Facts.tool_standing(tool, choices, group)
 
   defp policy_text(:alone), do: gettext("Runs alone")
   defp policy_text(:ask), do: gettext("Asks first")
