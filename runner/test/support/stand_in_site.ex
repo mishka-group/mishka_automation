@@ -62,11 +62,11 @@ defmodule MishkaRunner.Test.StandInSite do
 
   @doc """
   Hands out `work` and waits until the runner dealt with it, since it asks again only after that.
-  Answers what it asked with then.
+  Answers what it asked with then. `orders` are sent both times, as a site does until it hears of them.
   """
-  def handed(site, work) do
-    wait_for(hand(site, work))
-    wait_for(hand(site, []))
+  def handed(site, work, orders \\ []) do
+    wait_for(hand(site, work, orders))
+    wait_for(hand(site, [], orders))
   end
 
   defp wait_for(ref) do

@@ -19,6 +19,9 @@ defmodule MishkaRunner.Loop do
   start it removes the boxes the runner before it left, goes on with what was not over, and sweeps the
   folders of tasks that ended two weeks ago.
 
+  An order of the site (`MishkaRunner.Order`) is carried out once, and its id is said at every
+  heartbeat while the site still sends it.
+
   When the site says the key works no more, the pairing is removed and everything ends: the
   supervisor of `start/1` stops with `:shutdown`.
   """
@@ -34,6 +37,7 @@ defmodule MishkaRunner.Loop do
     Door,
     Envelope,
     Home,
+    Order,
     Pairing,
     Session,
     Site,
@@ -89,7 +93,8 @@ defmodule MishkaRunner.Loop do
       polling: nil,
       timer: nil,
       again?: false,
-      trouble: nil
+      trouble: nil,
+      done: []
     }
 
     {:ok, loop, {:continue, :begin}}
@@ -136,16 +141,21 @@ defmodule MishkaRunner.Loop do
 
   # Looking for the boxes asks their runtime, so it is not done in the loop.
   defp poll(%{shared: shared} = loop) do
-    polling = Task.async(fn -> Site.poll(shared.pairing, asks(), shared.http) end)
+    polling = Task.async(fn -> Site.poll(shared.pairing, asks(loop.done), shared.http) end)
     %{loop | polling: polling.ref}
   end
 
-  defp asks do
+  # What it says of itself, as the site's `MishkaAutomation.Coding.Machines.Hello` names it.
+  defp asks(done) do
+    boxes = Box.all()
+
     asks = %{
       "version" => MishkaRunner.version(),
       "agents" => Map.keys(Agent.all()),
-      "boxes" => Map.keys(Box.all()),
-      "sessions" => for(one <- Session.all(), do: Map.take(one, [:task, :attempt]))
+      "boxes" => Map.keys(boxes),
+      "reach" => for({key, box} <- boxes, do: %{"box" => key, "to" => to_string(box.reach())}),
+      "sessions" => for(one <- Session.all(), do: Map.take(one, [:task, :attempt])),
+      "done" => done
     }
 
     case Check.all() do
@@ -184,7 +194,11 @@ defmodule MishkaRunner.Loop do
       |> Map.get("work", [])
       |> Enum.reduce(%{loop | trouble: nil}, &take(&1, at_once, &2))
 
-    answer |> Map.get("orders", []) |> obey(new_loop) |> next(answer["every"])
+    orders = Map.get(answer, "orders", [])
+
+    # An id the site sends no more was heard there.
+    still = for %{"id" => id} <- orders, id in new_loop.done, do: id
+    orders |> obey(%{new_loop | done: still}) |> next(answer["every"])
   end
 
   defp answered({:error, :unpaired}, loop), do: unpaired(loop)
@@ -271,27 +285,46 @@ defmodule MishkaRunner.Loop do
 
   @stopped "It was stopped on the site."
 
-  defp obey(orders, loop) do
-    Enum.each(orders, &order/1)
-    loop
+  defp obey(orders, loop), do: Enum.reduce(orders, loop, &obeyed/2)
+
+  defp obeyed(given, loop) do
+    with {:ok, order} <- Order.read(given),
+         false <- order.id in loop.done,
+         :ok <- order(order) do
+      if order.id, do: %{loop | done: loop.done ++ [order.id]}, else: loop
+    else
+      true ->
+        loop
+
+      :error ->
+        Logger.warning("An order of the site is not known here.")
+        loop
+    end
   end
 
-  # An order with a round is for the checks of that round. One for work that is over here is nothing.
-  defp order(%{"order" => "stop", "round" => round} = given) when is_integer(round) do
-    if in_work?(given, Check.all(), [:task, :attempt, :round]),
-      do: Check.stop(given["task"], given["why"] || @stopped)
+  # An order with a round is for the checks of that round. One for work that is over here is done.
+  defp order(%{order: "stop", round: round} = order) when is_integer(round) do
+    if in_work?(order, Check.all(), [:task, :attempt, :round]),
+      do: Check.stop(order.task, order.why || @stopped)
+
+    :ok
   end
 
-  defp order(%{"order" => order} = given) do
-    if in_work?(given, Session.all(), [:task, :attempt]), do: order(order, given)
+  defp order(%{order: "restart", task: nil}),
+    do: Enum.each(Session.all(), &Session.restart(&1.task))
+
+  defp order(%{order: "push"}), do: :error
+
+  defp order(order) do
+    if in_work?(order, Session.all(), [:task, :attempt]), do: ordered(order)
+    :ok
   end
 
-  defp order("stop", given), do: Session.stop(given["task"], given["why"] || @stopped)
-  defp order("restart", given), do: Session.restart(given["task"])
-  defp order(order, _given), do: Logger.warning("The order #{inspect(order)} is not known here.")
+  defp ordered(%{order: "stop"} = order), do: Session.stop(order.task, order.why || @stopped)
+  defp ordered(%{order: "restart"} = order), do: Session.restart(order.task)
 
-  defp in_work?(given, all, names),
-    do: Enum.any?(all, fn one -> Enum.all?(names, &(one[&1] == given[to_string(&1)])) end)
+  defp in_work?(order, all, names),
+    do: Enum.any?(all, fn one -> Map.take(one, names) == Map.take(order, names) end)
 
   defp now, do: System.os_time(:second)
 end
