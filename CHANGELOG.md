@@ -103,7 +103,7 @@
 - The step "Use a CMS tool" lets you search the site's tools by name and pick one, in place of typing its key.
 - The work of a coding agent can be checked with Sobelow and, for JavaScript and TypeScript, with the project's own
   formatter, types, tests, linter and the size of its bundle. A line the change adds to switch a check off, such as
-  `# sobelow_skip`, does not let it pass.
+  `# sobelow_skip`, does not let it pass, nor does a test it skips.
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.
@@ -198,3 +198,6 @@
   when a workflow's own limit of step runs stops a shorter list.
 - On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
   words. Its answer and the MCP hub say how it finds.
+- A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
+  component drawn without that attribute failed to render there. Comparing the two sites offers such a component
+  again.

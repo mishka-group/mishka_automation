@@ -347,6 +347,32 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert Enum.any?(edges, &(&1["from"] == caught and &1["exhausted_to"] == "mend"))
     end
 
+    test "a pipe keeps its own number after a group that catches its errors itself" do
+      rules = %{"retry" => %{"times" => 1, "then" => "pipe"}}
+      groups = [group("check", "in_order", rules), group("fix"), group("ship")]
+      steps = [http("ask", "check"), http("mend", "fix"), http("send", "ship")]
+      met = %{"value" => "steps.ask.output.nope", "is" => "eq", "compared_with" => "yes"}
+
+      pipes = [
+        %{"from" => "check", "to" => "fix", "on" => "error"},
+        %{"from" => "check", "to" => "ship", "condition" => met},
+        %{"from" => "check", "to" => "fix"}
+      ]
+
+      attrs = groups |> draft(steps, pipes) |> compiled()
+
+      assert [%{"id" => "pipe__2", "pipe" => 2, "name" => name}] =
+               Enum.filter(attrs["steps"], &(&1["type"] == "condition"))
+
+      assert unmarked(name) =~ "Pipe 2 (the pipe to"
+
+      assert Enum.sort(for %{"pipe" => n} = edge <- attrs["edges"], do: {n, edge["to"]}) ==
+               [{2, "pipe__2"}, {2, "send"}, {3, "mend"}]
+
+      wrong = put_in(pipes, [Access.at(1), "condition", "value"], "steps.gone.output.x")
+      assert {:error, [%{pipe: 2}]} = groups |> draft(steps, wrong) |> Draft.definition()
+    end
+
     test "a pipe for every failure carries no condition and no rounds" do
       steps = [ask("ask", "check"), http("mend", "fix")]
 
