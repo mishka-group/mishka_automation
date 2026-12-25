@@ -15,6 +15,10 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   As data it is the example's whole input: `"start"`, `"start_key"` and `"given"`, the answers of steps
   it does not run (`MishkaAutomation.AI.Evals.Workflow`).
 
+  A suite that is of one tool or one prompt asks what the draft of its subject is started with
+  (`c:MishkaAutomation.Evals.Subject.of/2`) in the same way; the first rule of a tool's case is that it is
+  asked for.
+
   It is the `case_form` of `MishkaAutomation.AI.Evals.Workflow`: a suite's page opens it with `defaults/2`
   and saves it through `MishkaAutomation.EvalCase :add` or `:edit` (`:master_add`, `:master_edit` for a
   master), as the person on the page; the answer is the case, its `kept`.
@@ -23,11 +27,13 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Evals.{Judged, Trial}
   alias MishkaAutomation.Evals.Page.{RuleRows, WorkflowCaseForm}
   alias MishkaAutomation.Helpers.RunStart
   alias MishkaAutomation.{Schema, Workflow}
+  alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.FieldTypes.RunInput
   alias MishkaAutomationWeb.FormState
@@ -318,7 +324,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     kase
     |> written()
     |> Map.merge(started(draft, (kase && kase.input) || %{}))
-    |> Map.merge(ruled(draft, suite.site_id, (kase && kase.expect) || []))
+    |> Map.merge(ruled(draft, suite, (kase && kase.expect) || []))
     |> Map.merge(judged(suite, (kase && kase.expect) || []))
   end
 
@@ -366,17 +372,33 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     end
   end
 
-  defp ruled(draft, site_id, expect) do
+  defp ruled(draft, suite, expect) do
     picked = RuleRows.rows(expect)
 
     %{
-      looks: draft["steps"] |> RuleRows.looks(site_id) |> with_picked(picked),
-      rules: if(picked == [], do: [%{"rule" => "holds"}], else: picked)
+      looks: draft["steps"] |> RuleRows.looks(suite.site_id) |> with_picked(picked),
+      rules: if(picked == [], do: [first_rule(suite, draft)], else: picked)
     }
   end
 
+  defp first_rule(%{kind: :made}, %{"steps" => [%{"id" => id} = step]}) do
+    case Use.tools_of(step) do
+      [tool] -> %{"rule" => "uses", "path" => "steps.#{id}", "value" => tool}
+      _none_or_more -> %{"rule" => "holds", "path" => "steps.#{id}.output.text"}
+    end
+  end
+
+  defp first_rule(_suite, _draft), do: %{"rule" => "holds"}
+
   @doc "The draft of the workflow of `suite` its trials run, as `actor` may read it; empty without one."
   @spec draft(struct(), map()) :: map()
+  def draft(%{kind: :made} = suite, _actor) do
+    case Evals.of(suite) do
+      {:ok, draft} -> draft
+      _none -> %{}
+    end
+  end
+
   def draft(suite, actor) do
     case Ash.get(Workflow, suite.workflow_id,
            action: :read_any,

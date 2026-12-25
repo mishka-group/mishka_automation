@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Evals.AfterChange
   alias MishkaAutomation.Hub.{Catalog, Rule, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Rules.Kept
@@ -524,6 +525,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     Rules.told(site_id, place.source)
 
     UnionSource.changed(site_id)
+    :ok = AfterChange.tool(site_id, AfterChange.covered(rules, site_id))
 
     {:ok,
      line

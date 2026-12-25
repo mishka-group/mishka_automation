@@ -166,6 +166,7 @@ defmodule MishkaAutomation.Evals.OfRun do
     at = DateTime.to_iso8601(read.candidate.run.finished_at || DateTime.utc_now())
 
     for {id, mark} <- marks,
+        not Trial.told?(mark),
         %{"outcome" => outcome, "output" => output} when is_binary(outcome) <- [
           read.data["steps"][id]
         ],

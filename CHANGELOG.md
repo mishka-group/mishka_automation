@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- An eval suite runs by itself after a tool changes (its rule, its group, its description at its server) when its
+  cases use that tool, and after a plugin changed its version when it tests or ships a part of it.
+- "New suite" makes a suite of one tool or skill, or of the prompt of one workflow step. A prompt's cases say what the
+  step would have read of the steps before it, and only that step is asked.
+- What an agent reads with its tools is kept with an eval case, so each try and each model is told the same.
+- `mix automation.eval --suite my_plugin` runs a plugin's cases and ends with an error when a suite does not pass.
 - A suite set to warn only no longer holds a publish or a skill when its examples could not check it: "without the
   check" is asked only where a failure stops it. Where too few examples can be compared it says how many to add,
   and a suite with no case left says "No case" whatever its last run was.

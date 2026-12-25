@@ -227,11 +227,11 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
     data = %{
       "input" => example.input["start"],
-      "steps" => Map.merge(kept, example.input["given"])
+      "steps" => kept |> Trial.pages() |> Map.merge(example.input["given"])
     }
 
     Worst.of(state.steps, data,
-      unread: map_size(marks) - map_size(kept),
+      unread: Trial.unread(marks, kept),
       site_id: state.site_id
     )
   end
