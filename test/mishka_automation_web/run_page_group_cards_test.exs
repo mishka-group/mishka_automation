@@ -405,6 +405,17 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
         assert words_of(view, "[data-testid=run-log-none]") =~ whole
         assert words_of(view, "[data-testid=run-lane-step-#{step}]") =~ short
       end
+
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+      assert words_of(view, "[data-testid=run-made]") =~ whole
+      refute words_of(view, "[data-testid=run-made]") =~ "handed on its result"
+
+      {:ok, view, _html} =
+        live(ctx.conn, MishkaAutomationWeb.Routes.workflow_path(workflow.id, "overview"))
+
+      render_async(view)
+      assert words_of(view, "[data-testid=workflow-lane]") =~ "Skipped, " <> short
+      refute words_of(view, "[data-testid=workflow-lane]") =~ "Not reached"
     end
   end
 
