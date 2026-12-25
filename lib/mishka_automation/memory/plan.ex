@@ -109,7 +109,7 @@ defmodule MishkaAutomation.Memory.Plan do
   @spec findings(map(), String.t() | nil, keyword()) :: [finding()]
   def findings(definition, site_id, opts \\ []) do
     limits = Defaults.memory(site_id)
-    level = opts[:level] || get_in(definition, ["limits", "level"]) || 2
+    level = opts[:level] || get_in(definition, ["limits", "level"]) || 1
     steps = List.wrap(definition["steps"])
 
     triggers(definition) ++

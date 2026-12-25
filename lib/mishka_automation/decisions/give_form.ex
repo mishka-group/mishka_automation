@@ -117,7 +117,12 @@ defmodule MishkaAutomation.Decisions.GiveForm.Save do
 
     with {:ok, card} <- CardForm.card(card_id, actor),
          {:ok, _given} <-
-           MishkaAutomation.Scope.update(card, :give, %{to_id: to_id, note: note}, actor) do
+           MishkaAutomation.Scope.update(
+             card,
+             :give,
+             %{to_id: to_id, note: note},
+             CardForm.answering(actor, card)
+           ) do
       {:ok, struct(GiveForm, %{id: Ash.UUID.generate(), card_id: card_id, to_id: to_id})}
     else
       {:error, error} -> {:error, CardForm.refused(error, GiveForm)}

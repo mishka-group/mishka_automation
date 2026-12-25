@@ -53,9 +53,13 @@ defmodule MishkaAutomation.Template.GitHub do
     ]
   end
 
-  @doc "The key of the connection, under \"More options\"."
-  @spec connection_key(map()) :: keyword()
-  def connection_key(context), do: Questions.service_key(context, @connection)
+  @doc """
+  The key of the connection, under "More options". `kinds` narrows the ones it offers: a template with
+  a step of GitHub's own takes no other kind.
+  """
+  @spec connection_key(map(), [String.t()] | nil) :: keyword()
+  def connection_key(context, kinds \\ nil),
+    do: Questions.service_key(context, @connection, kinds)
 
   @doc "The start both take: GitHub's webhook, its secret in the address."
   @spec trigger() :: map()

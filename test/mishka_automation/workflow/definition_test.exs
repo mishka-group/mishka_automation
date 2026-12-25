@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
 
     assert %MishkaAutomation.StepType.Human{} = ask.settings
     assert [%Edge{on: "ok"}, %Edge{on: "true"}] = built.edges
-    assert built.limits.level == 2
+    assert built.limits.level == 1
     assert Definition.start(built).id == "fetch"
     assert Approval.check_settings(ask.settings) == :ok
   end

@@ -111,7 +111,7 @@ defmodule MishkaAutomation.Coding.Checks.Runner do
     []
   end
 
-  # Work of somebody nobody vouches for runs only in a strict box, and no work gets another box
+  # Work of somebody nobody vouches for runs only in a strict sandbox, and no work gets another box
   # than the one it names.
   defp box(task, boxes) do
     known = Plugins.infos(:coding_boxes)

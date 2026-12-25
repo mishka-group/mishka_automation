@@ -205,7 +205,7 @@ user of the same site) and hold at least that person's permissions
 - an agent never answers, whoever it acts as: `agent_rules` keeps `:answer` for a person.
 
 The card is still read by whoever read it before (the deck's filter is unchanged). Decisions shows
-it read only, with the sentence where its answers would be ("Only a master can answer this one."),
+it read only, with the sentence where its answers would be ("Only a master can answer this one: the agent asks as somebody who is not of this site."),
 "Who may answer" and Give count the same rule (`Decisions.People.may_answer/3`), and the builder's
 `"builder:agent:cards"` hands each card a `locked` sentence; `"builder:agent:answer"` refuses
 with it. A refused answer says the same sentence everywhere. Common practice: an approval never

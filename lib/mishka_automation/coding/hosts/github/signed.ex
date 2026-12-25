@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Repository}
+  alias MishkaAutomation.Coding.Hosts.GitHub.{Api, Repository, Token}
   alias MishkaAutomation.Coding.Repositories
   alias MishkaAutomation.Connection.{Calls, Skips}
 
@@ -26,13 +26,17 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
   @spec connections(map()) :: [{String.t(), String.t()}]
   def connections(context), do: Repositories.connections(context, ["github"])
 
-  @doc "The Setup's keys of `settings`, its Connection a choice of the site's GitHub connections."
+  @doc """
+  The Setup's keys of `settings`, its Connection a choice of the site's GitHub connections. The one the
+  step holds (`context`'s `:held`) stays in the list when none of them has its name, and says so: a
+  connection of another kind, such as the HTTP step takes, does not count.
+  """
   @spec setup_keys(module(), map()) :: [keyword()]
   def setup_keys(settings, context) do
     connection = [
       name: :connection,
       type: :select,
-      options: connections(context),
+      options: context |> connections() |> with_held(context[:held]["connection"]),
       label: gettext("Connection"),
       required: true
     ]
@@ -44,6 +48,18 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Signed do
 
     [connection | rest]
   end
+
+  defp with_held(offered, name) when is_binary(name) and name != "" do
+    gone =
+      gettext("{$name} (no connection of the kind \"{$kind}\" has this name here)",
+        name: name,
+        kind: Token.info().label
+      )
+
+    Enum.uniq_by(offered ++ [{gone, name}], &elem(&1, 1))
+  end
+
+  defp with_held(offered, _none), do: offered
 
   @doc "Why no step of the site asks GitHub now: the site switched its coding agents off."
   @spec cannot(map()) :: String.t() | nil

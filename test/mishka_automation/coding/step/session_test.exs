@@ -333,6 +333,7 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
     assert body =~ "Task: Read the list. Say it short."
     assert body =~ "Values: "
     assert body =~ "Who may take it: OpenCode, on a machine of its project."
+    assert body =~ "go only to one with a strict sandbox"
 
     MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
     drain()
@@ -425,7 +426,7 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
       task
     end
 
-    test "gives its task only to a strict box, unless its author trusts it", ctx do
+    test "gives its task only to a strict sandbox, unless its author trusts it", ctx do
       assert %{outside: true} = opened(ctx, :webhook, false)
       assert %{ready: []} = call!(ctx.agent, "tasks.list")
       assert %{outside: false} = opened(ctx, :webhook, true)
