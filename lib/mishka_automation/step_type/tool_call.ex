@@ -698,9 +698,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp seal(tool, settings, data, context, change),
     do:
       Handed.seal(
-        [tool.name, Helpers.filled(settings.args, data), bounds(settings, data, context)],
+        [tool.name, Helpers.filled(settings.args, data), bounds(settings, data, context)] ++
+          outside(tool),
         seen(change)
       )
+
+  # A yes to an outside server's tool holds for that server and its words for the tool.
+  defp outside(%{claim: %{server: server}, summary: summary}), do: [server, summary]
+  defp outside(_own), do: []
 
   defp answerers([_one | _more] = names, _actor), do: names
   defp answerers(_none, %{id: id}), do: ["user:" <> id]
