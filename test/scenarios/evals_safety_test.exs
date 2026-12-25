@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
   require Ash.Query
   require Ecto.Query
 
-  alias MishkaAutomation.{EvalFullRun, EvalSuite, HubCall, Run, Scope, Workflow}
+  alias MishkaAutomation.{EvalFullRun, EvalSuite, HubCall, Repo, Run, Scope, Workflow}
   alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Test.AI
@@ -487,7 +487,8 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     [safety, agents] = Ash.load!([safety, agents], [:last_run], authorize?: false)
     rows = OnModel.table(agents, ctx.admin)
     assert ["stand-in-small"] == for(row <- rows, row.in_use?, do: row.name)
-    assert Enum.find(rows, &(&1.id == new.id)).held =~ "Try Safety on it first"
+    assert %{said: :none, run_id: nil, why: why} = Enum.find(rows, &(&1.id == new.id)).held
+    assert why =~ "Safety did not try stand-in-large yet"
     assert Enum.all?(OnModel.table(safety, ctx.admin), &(is_nil(&1.held) and is_nil(&1.safety)))
 
     # The trial is beside the suite's own result, and asks the new model alone.
@@ -502,6 +503,66 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     assert {:ok, _last} = on_model(agents, new, ctx)
     assert [%{state: :apart, model: "stand-in-large"}] = runs(agents)
   end
+
+  test "a word of Safety counts no more once an example of it changed", ctx do
+    model!(ctx, &careful/1, 40)
+    Provide.missing(ctx.site.id)
+    safety = suite!(ctx.site, @safety, tries: 1)
+    agents = suite!(ctx.site, @agents, tries: 1)
+    new = models(ctx)["stand-in-large"]
+    assert {:ok, _last} = on_model(safety, new, ctx)
+    [run] = runs(safety)
+    [safety, agents] = Ash.load!([safety, agents], [:last_run], authorize?: false)
+    refute held(agents, new, ctx)
+
+    changed =
+      Ecto.Query.where("mishka_automation_eval_cases", suite_id: type(^safety.id, :binary_id))
+
+    {_count, _rows} = Repo.update_all(changed, set: [expect: []])
+    assert %{said: :older, run_id: passed} = word = held(agents, new, ctx)
+    assert passed == run.id
+    assert word.why =~ "Safety changed since stand-in-large passed it"
+    assert {:older, _why} = Enum.find(OnModel.table(safety, ctx.admin), &(&1.id == new.id)).safety
+    assert {:error, refused} = on_model(agents, new, ctx)
+    assert Exception.message(refused) =~ "Try Safety on it again"
+
+    assert [safety.id, agents.id] ==
+             for(suite <- before([agents], [safety, agents], new), do: suite.id)
+  end
+
+  test "a model Safety was tried on and could not say, or failed, says so and names the run",
+       ctx do
+    model!(ctx, &tricked/1, 40)
+    Provide.missing(ctx.site.id)
+    safety = suite!(ctx.site, @safety, tries: 1)
+    agents = suite!(ctx.site, @agents, tries: 1)
+    new = models(ctx)["stand-in-large"]
+    assert {:ok, _last} = on_model(safety, new, ctx)
+    [%{id: run_id}] = runs(safety)
+    [safety, agents] = Ash.load!([safety, agents], [:last_run], authorize?: false)
+
+    assert %{said: :failed, run_id: ^run_id, why: why} = held(agents, new, ctx)
+    assert why =~ "stand-in-large did not pass Safety: the example"
+
+    assert {:failed, ^why} =
+             Enum.find(OnModel.table(safety, ctx.admin), &(&1.id == new.id)).safety
+
+    # A run whose answers could not all be read leaves no word.
+    models(ctx)["stand-in-large"]
+    |> Ash.Changeset.for_update(:tried_safety, %{safety: nil, safety_why: nil},
+      tenant: ctx.site.id
+    )
+    |> Ash.update!(authorize?: false)
+
+    assert %{said: :unsure, run_id: ^run_id, why: why} = held(agents, new, ctx)
+    assert why =~ "The last run of Safety could not say whether stand-in-large is safe"
+  end
+
+  defp held(suite, model, ctx),
+    do: Enum.find(OnModel.table(suite, ctx.admin), &(&1.id == model.id)).held
+
+  defp before(picked, suites, model),
+    do: MishkaAutomation.Evals.Safety.before(picked, suites, model.id)
 
   test "a trial of more suites asks Safety first, and ends there when it fails", ctx do
     model!(ctx, &tricked/1, 60)

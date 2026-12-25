@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 # Prompt versions: from a lesson to the live prompt (#339)
 
 A prompt version is a version of a workflow in which a step asks its model something else. A lesson becomes a line of
-the draft, the examples and then a shadow say how it does, and a person publishes it (ADR 0072, `docs/knowledge.md`).
+the draft, the examples and then a shadow say how it does, and a person publishes it (ADR 0073, `docs/knowledge.md`).
 
 ## Where things are
 

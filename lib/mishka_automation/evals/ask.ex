@@ -125,7 +125,7 @@ defmodule MishkaAutomation.Evals.Ask do
 
   defp holds?(suite, id) do
     EvalCase
-    |> Ash.Query.filter(id == ^id and suite_id == ^suite.id)
+    |> Ash.Query.filter(id == ^id and suite_id == ^suite.id and is_nil(wrong_at))
     |> Ash.exists?(tenant: suite.site_id, authorize?: false)
   end
 

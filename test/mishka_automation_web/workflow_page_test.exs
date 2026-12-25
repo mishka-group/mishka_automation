@@ -671,8 +671,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-error-detail]", words(~s("status": 500)))
   end
 
-  test "failing: the list's line and the banner name the run's own failed step and when it ended",
+  test "failing: the list's line and the banner name the run's own failed step and when it ended, in the site's zone",
        ctx do
+    MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo", site_id: ctx.site.id)
+
+    on_exit(fn ->
+      MishkaCmsCore.Settings.put("automation.triggers.timezone", nil, site_id: ctx.site.id)
+    end)
+
     workflow = live!(ctx)
     now = DateTime.utc_now()
     finished = DateTime.add(now, -2, :hour)
@@ -698,11 +704,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       Ecto.UUID.dump!(step_run.id)
     ])
 
-    at = MishkaAutomationWeb.Run.Words.clock(finished)
+    at = MishkaAutomationWeb.Run.Words.clock(finished, now, "Asia/Tokyo")
 
     view = open(ctx.conn, workflow)
     banner = view |> element("[data-testid=workflow-banner]") |> render()
-    assert unmarked(banner) =~ "stopped at &quot;Ask&quot; · #{unmarked(at)}"
+    assert unmarked(banner) =~ "stopped at &quot;Ask&quot; · #{unmarked(at)} (Asia/Tokyo)"
 
     {:ok, list, _html} = live(ctx.conn, @root)
     render_async(list)

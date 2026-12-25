@@ -7,15 +7,18 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
   "Run another workflow": a step starts a child run of another workflow with its input filled
   from the run, waits for it, and goes on with how it ended; the child keeps its parent and its
   place in the chain, a child that only parks wakes nothing, a run again of the job starts no
-  second child, the sandbox starts nothing, and a chain stops at the site's depth.
+  second child, a child that starts nothing is waited for and refuses a publish, the sandbox starts nothing, and a chain stops at the site's depth.
   """
   # The job queue and the telemetry handlers are every test's.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Resources.Actions.StopChildren
   alias MishkaAutomation.{Run, StepRun, Wait}
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.Subflow
   alias MishkaAutomation.Test.Work
+  alias MishkaAutomation.Workflow.Called
   alias MishkaCmsCore.Settings
 
   require Ash.Query
@@ -30,15 +33,17 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
   end
 
   defp workflow!(ctx, name, steps) do
-    draft = %{
+    draft = draft(name, steps)
+    published_workflow!([name: name, project_id: ctx.project.id, draft: draft], ctx.opts)
+  end
+
+  defp draft(name, steps),
+    do: %{
       "meta" => %{"name" => name},
       "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "g", "name" => "g"}],
       "steps" => Enum.map(steps, &Map.put(&1, "group", "g"))
     }
-
-    published_workflow!([name: name, project_id: ctx.project.id, draft: draft], ctx.opts)
-  end
 
   defp subflow_step(workflow_id, input \\ %{}),
     do: %{
@@ -176,21 +181,122 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
     assert runs(ctx, child) == []
   end
 
-  test "a workflow that is not live fails the step with why, and starts nothing", ctx do
+  test "a start waits while the workflow it runs is paused, and goes on once that is on again",
+       ctx do
     child = workflow!(ctx, "Child", [work_step()])
-    {:ok, _paused} = MishkaAutomation.pause_workflow(child, ctx.opts)
+    {:ok, paused} = MishkaAutomation.pause_workflow(child, ctx.opts)
     parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
 
     run = start_run!(%{workflow_id: parent.id}, ctx.opts)
     drain()
 
-    assert run!(ctx, run).state == :failed
-
-    assert %{state: :failed, error: "A paused workflow starts nothing." <> _} =
-             step(ctx, run, "sub")
-
+    assert %{state: :held, held_for: :needs, needs: ["workflow:" <> _child]} = run!(ctx, run)
     assert runs(ctx, child) == []
-    assert Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts) == []
+
+    {:ok, _on} = MishkaAutomation.resume_workflow(paused, ctx.opts)
+    drain()
+
+    assert run!(ctx, run).state == :succeeded
+    assert [%{state: :succeeded}] = runs(ctx, child)
+  end
+
+  test "a run under way waits at the step for a child archived meanwhile", ctx do
+    child = workflow!(ctx, "Child", [work_step()])
+    parent = workflow!(ctx, "Parent", [wait_step(), subflow_step(child.id)])
+
+    run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+    drain()
+    {:ok, archived} = MishkaAutomation.archive_workflow(child, %{reason: "Old"}, ctx.opts)
+
+    [timer] = Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts)
+
+    timer
+    |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.update!()
+
+    drain()
+    assert run!(ctx, run).state == :waiting
+    assert runs(ctx, child) == []
+
+    {:ok, back} = MishkaAutomation.unarchive_workflow(archived, ctx.opts)
+    {:ok, _on} = MishkaAutomation.resume_workflow(back, ctx.opts)
+    drain()
+
+    assert run!(ctx, run).state == :succeeded
+    assert [%{state: :succeeded}] = runs(ctx, child)
+  end
+
+  describe "a publish" do
+    test "is refused while the workflow it runs is archived, never published or gone", ctx do
+      child = workflow!(ctx, "Child", [work_step()])
+      {:ok, _archived} = MishkaAutomation.archive_workflow(child, %{reason: "Old"}, ctx.opts)
+      assert refused(ctx, child.id) =~ ~s(The workflow "Child" it runs is archived. Restore it)
+
+      draft = create_workflow!([name: "Never", project_id: ctx.project.id], ctx.opts)
+      assert refused(ctx, draft.id) =~ ~s(The workflow "Never" it runs was never published)
+      assert refused(ctx, Ash.UUID.generate()) =~ "The workflow it runs is not on this site"
+
+      other = create_site!()
+      theirs = create_workflow!([name: "Theirs"], actor: admin!(other), tenant: other.id)
+      assert refused(ctx, theirs.id) =~ "The workflow it runs is not on this site"
+    end
+
+    test "is not refused for a paused one, nor for a workflow that runs itself", ctx do
+      child = workflow!(ctx, "Child", [work_step()])
+      {:ok, _paused} = MishkaAutomation.pause_workflow(child, ctx.opts)
+      assert [%{holds?: false, message: message}] = found(ctx, child.id)
+      assert unmarked(message) == ~s(The workflow "Child" it runs is paused)
+      assert %{state: :active} = workflow!(ctx, "Parent", [subflow_step(child.id)])
+
+      itself = create_workflow!([name: "Loop", project_id: ctx.project.id], ctx.opts)
+      draft = %{"steps" => [subflow_step(itself.id)]}
+      assert Called.steps(draft, ctx.site.id, itself.id) == []
+    end
+  end
+
+  defp admin!(site),
+    do: create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+
+  defp found(ctx, id),
+    do: Called.steps(%{"steps" => [subflow_step(id)]}, ctx.site.id, nil)
+
+  defp refused(ctx, id) do
+    assert {:error, error} =
+             [
+               name: "Parent",
+               project_id: ctx.project.id,
+               draft: draft("Parent", [subflow_step(id)])
+             ]
+             |> create_workflow!(ctx.opts)
+             |> MishkaAutomation.publish_workflow(ctx.opts)
+
+    error |> Exception.message() |> unmarked()
+  end
+
+  test "its picker keeps the chosen workflow by name once it starts nothing", ctx do
+    child = workflow!(ctx, "Child", [work_step()])
+    assert {"Child", child.id} in choices(ctx, child.id)
+
+    {:ok, archived} = MishkaAutomation.archive_workflow(child, %{reason: "Old"}, ctx.opts)
+    assert [{label, _id}] = choices(ctx, archived.id)
+    assert unmarked(label) == "Child (Archived)"
+    assert choices(ctx, nil) == []
+
+    gone = Ash.UUID.generate()
+    assert [{"A workflow that is gone, or that you may not see", ^gone}] = choices(ctx, gone)
+  end
+
+  defp choices(ctx, id) do
+    [picker | _input] =
+      Typed.setup_keys(%{
+        step_type: Subflow,
+        settings_module: Subflow.Settings,
+        settings: %{"workflow_id" => id},
+        site_id: ctx.site.id,
+        actor: ctx.admin
+      })
+
+    picker[:options]
   end
 
   test "a chain of workflows stops at the site's depth", ctx do

@@ -200,7 +200,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
       <div class="flex flex-wrap gap-2">
         <.press
-          :if={@look.state == :to_try or again?(@look)}
+          :if={@look.state == :to_try or Publish.again?(@look)}
           strong
           phx-click="try"
           phx-target={@myself}
@@ -325,7 +325,4 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   defp whys(%{state: :tried, why: why}), do: why
   defp whys(%{state: state, why: why}) when state in [:to_try, :unsafe], do: why
   defp whys(_look), do: []
-
-  defp again?(%{state: :tried, said: said}), do: said in [:not_checked, :warn]
-  defp again?(_look), do: false
 end

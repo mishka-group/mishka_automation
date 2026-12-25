@@ -43,6 +43,12 @@ tried again when the tool came back, and the owner read "This tool is off." once
 - **A memory run is skipped** with the reason: it has no row to wait in.
 - **An AI agent goes on without the tool**; its step's log says which one it did without, and why.
 
+## A workflow another one runs (2026-12-25)
+
+The reason `workflow` (`MishkaAutomation.WaitReason.Workflow`): the workflow a "Run another workflow" step runs is
+archived, paused, never published or gone. Its caller waits, where the step failed before, and goes on when it is
+published or on again. A publish is refused for the same, but not for a paused one, which was paused to come back.
+
 ## What still fails
 
 - A rule about the values a tool is given, and what one person may not do: nobody knows them before the

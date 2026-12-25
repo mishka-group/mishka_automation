@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
   import MishkaAutomation.Test.UrlToDraft, only: [models!: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
 
@@ -55,7 +56,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     }
   end
 
-  defp workflow!(ctx) do
+  defp workflow!(ctx, count \\ 6) do
     input = [
       name: "Titles",
       project_id: ctx.project.id,
@@ -65,7 +66,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     workflow = create_workflow!(input ++ opts(ctx))
     suite = workflow_suite!(workflow, ctx.admin, tries: 1)
 
-    for n <- 1..6 do
+    for n <- 1..count do
       example!(suite, "Post #{n}",
         input: %{"start" => %{"about" => "mug #{n}"}},
         expect: [
@@ -184,6 +185,47 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
 
     later = open(ctx.conn, Routes.eval_suite_path(suite.id, "runs"))
     assert has_element?(later, "[data-testid=eval-suite-out-of-date]")
+  end
+
+  test "a publish stopped by an example that is wrong is tried again once it is marked", ctx do
+    {workflow, suite} = workflow!(ctx, 7)
+    MishkaAutomation.publish_workflow!(workflow, %{unchecked: true}, opts(ctx))
+
+    workflow.id
+    |> MishkaAutomation.get_workflow!(opts(ctx))
+    |> MishkaAutomation.save_draft!(titles("Write freely"), opts(ctx))
+
+    answers!(ctx, 20)
+    view = open(ctx.conn, Routes.builder_path(workflow.id))
+    render_click(view, "stage_publish", %{})
+    press(view, "publish-examples-try")
+    tried!(suite)
+    render_async(view)
+
+    # The same examples again would only try their luck.
+    assert has_element?(view, "[data-testid=publish-examples][data-said=stop]")
+    refute has_element?(view, "[data-testid=publish-examples-try]")
+
+    suite
+    |> Ash.load!(:cases, opts(ctx))
+    |> Map.fetch!(:cases)
+    |> Enum.find(&(&1.name == "Post 3"))
+    |> Scope.update(:mark_wrong, %{wrong_why: "This post needs a long title."}, ctx.admin)
+
+    view = open(ctx.conn, Routes.builder_path(workflow.id))
+    render_click(view, "stage_publish", %{})
+    assert text(view, "publish-examples-try") =~ "Try them again"
+    press(view, "publish-examples-try")
+    tried!(suite)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=publish-examples][data-said=open]")
+
+    view
+    |> form("[data-testid=builder-publish-window] form", %{"form" => %{"note" => "Freely"}})
+    |> render_submit()
+
+    refute has_element?(view, "[data-testid=builder-publish-window]")
   end
 
   test "afterwards the version says why it went live, and its run puts both answers side by side",

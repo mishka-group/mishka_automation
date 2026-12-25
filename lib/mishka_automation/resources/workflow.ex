@@ -525,6 +525,7 @@ defmodule MishkaAutomation.Workflow do
       argument :anyway, :string, constraints: [max_length: 500]
       argument :tell, :boolean, default: false
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     update :master_publish do
@@ -538,6 +539,7 @@ defmodule MishkaAutomation.Workflow do
       argument :anyway, :string, constraints: [max_length: 500]
       argument :tell, :boolean, default: false
       change {Changes.Publish, source: :draft}
+      change Changes.CallersGoOn
     end
 
     update :restore do
@@ -547,6 +549,7 @@ defmodule MishkaAutomation.Workflow do
       argument :version_id, :uuid, allow_nil?: false
       argument :note, :string, constraints: [max_length: 500]
       change {Changes.Publish, source: :version}
+      change Changes.CallersGoOn
       change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
@@ -559,6 +562,7 @@ defmodule MishkaAutomation.Workflow do
       argument :version_id, :uuid, allow_nil?: false
       argument :note, :string, constraints: [max_length: 500]
       change {Changes.Publish, source: :version}
+      change Changes.CallersGoOn
       change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
@@ -602,6 +606,7 @@ defmodule MishkaAutomation.Workflow do
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
       change Changes.LetWaitingBegin
+      change Changes.CallersGoOn
     end
 
     update :master_resume do
@@ -614,6 +619,7 @@ defmodule MishkaAutomation.Workflow do
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
       change Changes.LetWaitingBegin
+      change Changes.CallersGoOn
     end
 
     update :archive do
@@ -779,6 +785,13 @@ defmodule MishkaAutomation.Workflow do
         :end_archived
       ]),
       AshOban.Checks.AshObanInteraction
+    ] do
+      authorize_if always()
+    end
+
+    bypass [
+      action(:drop_after_checks),
+      signal_in(MishkaAutomation.Engine.Signals, :check_held)
     ] do
       authorize_if always()
     end

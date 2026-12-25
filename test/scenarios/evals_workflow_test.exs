@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowTest do
 
   alias MishkaAutomation.{Effect, EvalCase, Evals, KnowledgeNote, Run, RunEvent, Usage}
   alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
+  alias MishkaAutomationWeb.Evals.Words
 
   @title "steps.write.output.title"
   @text "steps.write.output.text"
@@ -244,6 +245,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowTest do
 
     run = try!(ctx.suite, ctx.admin)
     assert run.unsteady == 1
+    assert [_once] = run |> Words.said(ctx.suite) |> Enum.filter(&(&1 =~ "unsteady"))
 
     assert_example(run, "Says when",
       state: :unsteady,

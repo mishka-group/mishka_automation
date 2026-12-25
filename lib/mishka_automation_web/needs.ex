@@ -87,23 +87,26 @@ defmodule MishkaAutomationWeb.Needs do
 
   @doc """
   The design's entry of a workflow something waits in, for its pill: "Waits for a tool", or for
-  another reason "Waits: something is off"; nil when nothing waits, or when what it says is more: it
-  fails, or a person is asked. A live workflow whose version no longer builds "Starts nothing"
+  another reason "Waits: something is off", also before a start came; nil when nothing is missing, or
+  when what it says is more: it fails, or a person is asked. A live workflow whose version no longer builds "Starts nothing"
   (`MishkaAutomation.Workflow.Unreadable`), whatever its last run did.
   """
   @spec look(map()) :: Design.entry() | nil
   def look(%{state: :active, unreadable_since: %DateTime{}}),
     do: Design.workflow_state(:unreadable)
 
-  def look(%{needs_text: text, shown_state: state, waits_for: [_one | _more] = needs})
+  def look(%{needs_text: text, shown_state: state} = workflow)
       when is_binary(text) and state in [:running, :healthy] do
-    case Enum.all?(needs, &String.starts_with?(&1, "tool:")) do
+    case workflow |> waited() |> Enum.all?(&String.starts_with?(&1, "tool:")) do
       true -> Design.workflow_state(:needs)
       false -> Design.run_state(:needs)
     end
   end
 
   def look(_workflow), do: nil
+
+  defp waited(%{waits_for: [_one | _more] = needs}), do: needs
+  defp waited(workflow), do: Needs.all_of(workflow)
 
   @doc "What happens to what waits, for `workflow`: in order when it is back, or ended after its hours."
   @spec then(map()) :: String.t()

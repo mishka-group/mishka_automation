@@ -255,14 +255,9 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   defp ran(run), do: run |> Sentences.ended_early() |> List.wrap()
 
-  # The luck of a model's answers, and what the run took: only for one that paid a model.
-  defp paid(%{cost: %Decimal{} = cost} = run) do
-    [
-      Sentences.unsteady(run.unsteady || 0),
-      gettext("It took {$time} and cost {$cost}.", time: time(run.ms), cost: cost(cost))
-    ]
-    |> Enum.reject(&is_nil/1)
-  end
+  # What the run took: only for one that paid a model.
+  defp paid(%{cost: %Decimal{} = cost} = run),
+    do: [gettext("It took {$time} and cost {$cost}.", time: time(run.ms), cost: cost(cost))]
 
   defp paid(_free), do: []
 

@@ -67,6 +67,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
                       binary_part(topic, 0, min(byte_size(topic), 16)) == "automation:eval_")
 
   alias MishkaAutomation.Decisions.RejectForm
+  alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
@@ -207,6 +208,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         Topics.eval(workflow.site_id) ++ ["setting:updated", "setting:destroyed"]
     end)
     |> subscribe(:followed_run, run_id, fn -> Topics.run(run_id) end)
+    |> follow_called(workflow)
+  end
+
+  # The workflows its steps run (`MishkaAutomation.WaitReason.Workflow`): one archived or turned on again
+  # changes what this one waits for. Each is followed once, also after a publish that no longer runs it.
+  defp follow_called(socket, workflow) do
+    followed = socket.assigns[:followed_called] || []
+    called = for "workflow:" <> id <- Needs.all_of(workflow), uniq: true, do: id
+
+    case {called -- followed, connected?(socket)} do
+      {[_one | _more] = new, true} ->
+        for id <- new, topic <- Topics.workflow(id), do: listen(topic)
+        assign(socket, :followed_called, followed ++ new)
+
+      _none_new ->
+        socket
+    end
   end
 
   defp subscribe(socket, _key, nil, _topics), do: socket
@@ -217,13 +235,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         socket
 
       {_other, true} ->
-        Enum.each(topics.(), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        Enum.each(topics.(), &listen/1)
         assign(socket, key, id)
 
       {_other, false} ->
         socket
     end
   end
+
+  defp listen(topic), do: Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
 
   # A change of another workflow's run on the site is not this page's. A signal is followed by the
   # Triggers tab for those that started nothing: a started one is heard as its run.

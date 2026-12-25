@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "agents": ["claude_code", "opencode"],
+  "boxes": ["container"],
+  "programs": [
+    { "agent": "claude_code", "version": "2.1.357", "model": "claude-haiku-5-5", "key": true },
+    { "agent": "opencode", "version": "2.6.7", "model": "deepseek/deepseek-v4.1-flash", "key": false }
+  ],
+  "reach": [{ "box": "container", "to": "listed" }],
+  "sessions": [{ "task": "019b4c1e-0a51-7c55-9d1e-4f1f5e0a1c02", "attempt": 1 }],
+  "checks": [{ "task": "019b4c1e-0a51-7c55-9d1e-4f1f5e0a1c02", "attempt": 1, "round": 2 }],
+  "done": ["order-0001"]
+}

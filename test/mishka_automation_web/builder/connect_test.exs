@@ -131,6 +131,24 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert shape(session(workflow)) == before
   end
 
+  test "another step chosen takes the question before a removal back", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    choose =
+      &(view |> element("#pb-graph") |> render_hook("select", %{"type" => "node", "id" => &1}))
+
+    choose.("wait")
+    view |> element("#step-remove") |> render_click()
+    assert has_element?(view, "[data-testid=step-remove-ask]")
+
+    choose.("fetch")
+    assert has_element?(view, "#step-remove")
+    refute has_element?(view, "[data-testid=step-remove-ask]")
+  end
+
   test "the Inspector's Remove on a group's last step takes the group too, as one undo step",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

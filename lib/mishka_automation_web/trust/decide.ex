@@ -1052,7 +1052,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       {gettext("Runs needed"), rule.runs},
       {gettext("Good runs in a row needed"), rule.in_a_row},
       {gettext("Days without a failure"), rule.days},
-      {gettext("Drops after failed runs in a row"), rule.drop_after}
+      {gettext("Drops after failed runs in a row"), rule.drop_after},
+      {gettext("Drops after runs in a row a check held"), rule.drop_checks}
     ]
   end
 

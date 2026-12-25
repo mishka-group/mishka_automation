@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
       request is approved or refused (`MishkaAutomation.Trust.AnswerNotice`);
+    * `automation:level:dropped`, what the person who raised a workflow hears when its checks took a level
+      back (`MishkaAutomation.Trust.DropNotice`);
     * `automation:budget:held` and `automation:budget:near`, what whoever set a budget and its
       workflow's owner hear when it is spent or near its line (`MishkaAutomation.Spend.Alert`);
     * `automation:provider:capped`, what those who set up the model providers and the stopped step's
@@ -170,6 +172,15 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       description:
         gettext_noop("When a request for the next level is approved or refused, with the reason."),
       own: gettext_noop("Answers to my requests to go up")
+    },
+    %{
+      type: "automation:level:dropped",
+      permission: @runs,
+      label:
+        gettext_noop("Tell the person who raised a workflow when its checks took a level back"),
+      description:
+        gettext_noop("When the checks of its steps held so many runs in a row, with the runs."),
+      own: gettext_noop("Workflows I raised that dropped a level")
     },
     %{
       type: "automation:budget:held",

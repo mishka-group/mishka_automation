@@ -706,7 +706,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
     %{
       n: "#{div(sums.passing * 100, sums.counted)}%",
-      sub: gettext("{$good} of {$count} suites pass", good: good, count: sums.suites),
+      sub: gettext("{$good} of {$count} suites", good: good, count: sums.suites),
       state: if(sums.under + sums.worse > 0, do: :warn, else: :ok),
       rows: [
         {gettext("Suites checked"), OverviewParts.number(sums.suites)},

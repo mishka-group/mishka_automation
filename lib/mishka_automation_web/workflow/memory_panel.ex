@@ -270,7 +270,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           </.link>
         </div>
         <p class="m-0 mt-1 text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("This server's, the newest first; lost when it stops.")}
+          {gettext("This server's, the newest first, in UTC; lost when it stops.")}
         </p>
         <.live_component
           module={MishkaGervaz.Table.Web.Live}

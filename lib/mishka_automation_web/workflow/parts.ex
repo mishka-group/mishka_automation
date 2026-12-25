@@ -726,7 +726,13 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   defp to_do_action(%{item: %{action: "go", href: "/" <> _path, verb: verb}} = assigns)
        when is_binary(verb) do
     ~H"""
-    <Components.action_button navigate={@item.href} data-testid={"workflow-to-do-#{@item.key}-action"}>
+    <Components.action_button
+      navigate={@item.href}
+      class={
+        String.starts_with?(@item.href, Routes.builder_path(@workflow.id)) && Components.wide_only()
+      }
+      data-testid={"workflow-to-do-#{@item.key}-action"}
+    >
       {Gettext.dgettext(MishkaCmsCore.Gettext, "default", @item.verb)}
     </Components.action_button>
     """

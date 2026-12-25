@@ -96,7 +96,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     Sentences
   }
 
-  alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm}
+  alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm, WrongForm}
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
@@ -116,6 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   @case_window "eval-case-window"
   @import_window "eval-import-window"
   @case_drawer "eval-case-drawer"
+  @wrong_window "eval-wrong-window"
   @run_drawer "eval-run-drawer"
   @read_drawer "eval-read-drawer"
   @check_window "eval-check-window"
@@ -591,6 +592,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
+  def handle_event("eval_case_wrong", _params, %{assigns: %{drawer: {:case, kase}}} = socket) do
+    new_socket =
+      socket
+      |> Windows.close(@case_drawer)
+      |> assign(window: :wrong, opened: kase)
+      |> update(:form_round, &(&1 + 1))
+      |> Windows.open(@wrong_window)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("eval_case_right", _params, %{assigns: %{drawer: {:case, kase}}} = socket) do
+    new_socket =
+      case Scope.update(kase, :mark_right, %{}, socket.assigns.reader) do
+        {:ok, _right} ->
+          socket
+          |> Windows.close(@case_drawer)
+          |> assign(drawer: nil)
+          |> load()
+          |> priced()
+          |> Toast.push(:ok, gettext("It counts again, from the next run on."))
+
+        {:error, _error} ->
+          Toast.push(socket, :error, gettext("It could not be changed. Try again."))
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("eval_case_remove", _params, %{assigns: %{drawer: {:case, kase}}} = socket) do
     confirm = [
       title: gettext("Remove this case?"),
@@ -886,6 +916,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   defp read_run(_socket, _id), do: nil
 
+  defp marked_tone({:ok, _marked}), do: :ok
+  defp marked_tone({:error, _error}), do: :error
+
+  defp marked_text({:ok, %{name: name}}),
+    do: gettext("\"{$name}\" is out of the count. The next run leaves it out.", name: name)
+
+  defp marked_text({:error, _error}), do: gettext("It could not be changed. Try again.")
+
   defp held_text(%{held: true}), do: gettext("Held back. It still runs and counts.")
   defp held_text(_case), do: gettext("It is used for training again.")
 
@@ -957,6 +995,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
     {:noreply, new_socket}
   end
+
+  def handle_info(
+        {:form_saved, :create, %WrongForm{reason: reason}},
+        %{assigns: %{opened: %{} = kase}} = socket
+      ) do
+    marked = Scope.update(kase, :mark_wrong, %{wrong_why: reason}, socket.assigns.reader)
+
+    new_socket =
+      socket
+      |> Windows.close(@wrong_window)
+      |> assign(window: nil)
+      |> load()
+      |> priced()
+      |> Toast.push(marked_tone(marked), marked_text(marked))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, WrongForm}, socket),
+    do: {:noreply, socket |> Windows.close(@wrong_window) |> assign(window: nil)}
 
   def handle_info({:form_cancelled, ImportForm}, socket),
     do: {:noreply, socket |> Windows.close(@import_window) |> assign(window: nil)}
@@ -1210,6 +1268,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         kase={@opened}
       />
 
+      <.wrong_window :if={@window == :wrong} round={@form_round} user={@reader} kase={@opened} />
+
       <.import_window :if={@window == :import} round={@form_round} user={@reader} suite={@suite} />
 
       <Windows.drawer
@@ -1446,6 +1506,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       gettext("Not checked: {$why}. It runs once that is there, and nothing here says it passes.",
         why: why
       )
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:kase, :map, required: true)
+
+  defp wrong_window(assigns) do
+    assigns = assign(assigns, form_id: "eval-wrong-form-#{assigns.round}")
+
+    ~H"""
+    <UIAdapter.window
+      id="eval-wrong-window"
+      icon="flag"
+      title={gettext("This example is wrong")}
+      sub={@kase.name}
+      request_close={Windows.ask_close("eval-wrong-window")}
+      class="sm:w-[min(520px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={WrongForm}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto"></span>
+        <Components.action_button phx-click={Windows.ask_close("eval-wrong-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          phx-disable-with={gettext("Saving…")}
+          data-testid="eval-wrong-save"
+        >
+          {gettext("Leave it out")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
 
   attr(:round, :integer, required: true)
   attr(:resource, :atom, required: true)

@@ -182,6 +182,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       template, a connection, a chat channel. A removal with no undo is permanent in the Library
       (it asks first, ADR 0030 point 1); the rule keeps it for a person, and the Library counts it
       as a person's.
+    * `:person`: marking an example of a suite as wrong (`EvalCase :mark_wrong`): an agent could take out the
+      one its own change does not pass.
     * `:ask`: starting a workflow for real (`Run :start` when `sandbox` is false, as a call that
       leaves it out runs, so a sandbox run of stand-ins runs alone; `:start_from` always) and
       every change to what runs on its own: a workflow paused, resumed, archived, brought back,
@@ -429,6 +431,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.MarkForm, "EvalCandidate :keep"},
     {MishkaAutomation.Evals.Page.CheckForm, "EvalSuite :take_check"},
     {MishkaAutomation.Evals.Page.AnywayForm, "Workflow :go_live with anyway"},
+    {MishkaAutomation.Evals.Page.WrongForm, "EvalCase :mark_wrong"},
     {MishkaAutomation.Evals.Page.TrialForm, "EvalFullRun :try_model"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
@@ -525,6 +528,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :hand_over,
              :drop_level,
              :drop_for_failures,
+             :drop_for_checks,
              :skip_runs,
              :stop_skipping,
              :start_waiting,
@@ -538,6 +542,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :reads_again
            ], @engine},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
+          {Workflow, [:drop_after_checks], "run by the :check_held signal, not by a person"},
           {Workflow, [:read_step_types], "the hand-written workflows.step_types"},
           {Workflow, [:create_ask],
            "the hidden draft of a question asked in code (`MishkaAutomation.ask/1`), made by the system"},
@@ -1009,7 +1014,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeSpace, [:start, :turn_off]},
     {WorkflowDraft, [:destroy]},
     {Alert, [:destroy]},
-    {SavedTemplate, [:destroy]}
+    {SavedTemplate, [:destroy]},
+    {EvalCase, [:mark_wrong, :master_mark_wrong]}
   ]
 
   @ask [

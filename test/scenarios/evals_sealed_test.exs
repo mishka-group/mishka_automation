@@ -83,6 +83,18 @@ defmodule MishkaAutomation.Scenarios.EvalsSealedTest do
     assert %{"Sealed 4" => 10, "Sealed 5" => 10} = decisions(ctx)
   end
 
+  test "a decision does not change the example, so no answer of the suite becomes old by it",
+       ctx do
+    changed = changed_at(ctx)
+    one = ctx.suite |> examples() |> Enum.find(& &1.held)
+
+    assert %{decisions: 1} = decided!(one, ctx)
+    assert changed_at(ctx) == changed
+
+    MishkaAutomation.hold_eval_case!(one, %{held: false}, opts(ctx))
+    assert DateTime.after?(changed_at(ctx), changed)
+  end
+
   # Tries a draft that prompts `prompt`; the model writes too long about the mugs `long`.
   defp try_draft!(ctx, prompt, long) do
     ctx.workflow.id
@@ -111,6 +123,10 @@ defmodule MishkaAutomation.Scenarios.EvalsSealedTest do
   end
 
   defp decisions(ctx), do: Map.new(examples(ctx.suite), &{&1.name, &1.decisions})
+
+  defp changed_at(ctx),
+    do:
+      Ash.get!(EvalSuite, ctx.suite.id, [load: [:cases_changed_at]] ++ opts(ctx)).cases_changed_at
 
   defp worn(ctx),
     do: Ash.get!(EvalSuite, ctx.suite.id, [load: [:worn_count]] ++ opts(ctx)).worn_count

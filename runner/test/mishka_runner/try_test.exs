@@ -26,6 +26,23 @@ defmodule MishkaRunner.TryTest do
     assert Map.keys(hd(report["lines"])) == Map.keys(hd(fixture["lines"]))
   end
 
+  test "its sums are kept as the report names them, and a try without them is read", context do
+    %{try: try} = context
+    fixture = @fixture |> File.read!() |> JSON.decode!()
+    folder = Path.join(System.tmp_dir!(), "try-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf(folder) end)
+
+    Try.keep(try, folder)
+    assert {:ok, %{tokens: [], spent: nil, refused: []}} = Try.read(folder)
+
+    sums = %{tokens: fixture["tokens"], spent: fixture["spent"], refused: fixture["refused"]}
+    try |> Map.merge(sums) |> Try.keep(folder)
+    {:ok, kept} = Try.read(folder)
+
+    assert kept |> Try.report() |> Map.take(~w(tokens spent refused)) ==
+             Map.take(fixture, ~w(tokens spent refused))
+  end
+
   test "a long text is several lines and a blank one is none", %{try: try} do
     try = try |> Try.say("  \n ") |> Try.say(String.duplicate("é", 4_001))
 
