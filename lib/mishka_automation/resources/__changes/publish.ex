@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   workflow active; a paused one stays paused.
 
   A step that names a connection the site does not have is refused too, by the step's name
-  (`MishkaAutomation.Connection.Missing`), and so is one whose tool no run may use here, such as one
+  (`MishkaAutomation.Connection.Missing`), and so is one that calls an address inside this network
+  (`MishkaAutomation.StepType.Net.Inside`), one whose tool no run may use here, such as one
   turned off or set to Never, with the way to change it (`MishkaAutomation.Tools.Stopped`), and one that
   runs a workflow that is archived, gone or was never published (`MishkaAutomation.Workflow.Called`): each
   for a draft and for a version published again. A version that is live already stays live.
@@ -70,6 +71,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
+  alias MishkaAutomation.StepType.Net.Inside
   alias MishkaAutomation.Tools.Stopped
   alias MishkaAutomation.Triggers.Answering
   alias MishkaAutomation.Version
@@ -143,6 +145,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     with {:ok, stored, note} <- source(source, changeset),
          {:ok, definition} <- build(source, stored, changeset),
          :ok <- connections(stored, changeset),
+         :ok <- addresses(stored, changeset),
          :ok <- tools(stored, changeset, context),
          :ok <- called(stored, changeset),
          :ok <- memory(definition, stored, changeset),
@@ -225,6 +228,14 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   # A step whose connection the site does not have would fail in every run, so it is not published.
   defp connections(stored, changeset) do
     case Missing.steps(stored, changeset.tenant || changeset.data.site_id) do
+      [] -> :ok
+      found -> {:error, refused(changeset, Enum.map(found, &finding/1))}
+    end
+  end
+
+  # Nor is one whose own address every run would refuse.
+  defp addresses(stored, changeset) do
+    case Inside.steps(stored) do
       [] -> :ok
       found -> {:error, refused(changeset, Enum.map(found, &finding/1))}
     end

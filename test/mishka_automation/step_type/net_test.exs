@@ -27,4 +27,44 @@ defmodule MishkaAutomation.StepType.NetTest do
       assert Net.private?(ip) == private?, address
     end
   end
+
+  describe "an address as it is written" do
+    test "inside this network is refused before a run, with the sentence the run gives" do
+      for url <- [
+            "http://localhost:8767",
+            "http://shop.localhost/x",
+            "http://localhost:8767/orders/{{input.id}}?q={{input.q}}",
+            "http://127.0.0.1/x",
+            "http://0x7f.1/x",
+            "http://10.0.0.5",
+            "http://192.168.1.20:8080/x",
+            "http://169.254.169.254/latest",
+            "http://[::1]:4000/x",
+            "http://[fe80::1]/x"
+          ] do
+        assert {:error, sentence} = Net.fixed_address(url), url
+        assert sentence =~ "The address points inside this network"
+        asked = String.replace(url, ~r/{{.*?}}/, "1")
+        assert Net.request(%{method: "GET", url: asked}) == {:refused, sentence}, url
+      end
+
+      assert {:error, _sentence} = Net.fixed_address(" https://LocalHost./x ")
+    end
+
+    test "that only a run can judge is left to it, no name looked up" do
+      for url <- [
+            "https://shop.example.com/x",
+            "https://intranet/x",
+            "https://localhost.example.com",
+            "http://93.184.215.14/x",
+            "http://{{input.host}}/x",
+            "http://10.0.0.{{input.n}}/x",
+            "http://localhost{{input.rest}}/x",
+            "{{input.url}}",
+            "/orders",
+            nil
+          ],
+          do: assert(Net.fixed_address(url) == :ok, inspect(url))
+    end
+  end
 end
