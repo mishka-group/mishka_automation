@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Learning.ShareForm do
   @moduledoc """
   "Try it on 5% of runs" on Checks and learning (#342) as mishka_gervaz declares it: on how many of a hundred
-  new runs the draft answers for real, a yes to its steps that cannot be undone, and one to a step that never
+  new runs the draft answers for real, a yes to its steps that cannot be taken back, and one to a step that never
   ran in shadow, each asked only when there is one (`acts` and `steps`, handed by the page). Saving starts a
   `MishkaAutomation.VersionShare` as the person, and the saved record carries it in `kept`.
   """
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Learning.ShareForm do
 
           ui do
             label fn ->
-              dgettext("mishka_gervaz", "Yes, its runs may do what cannot be undone")
+              dgettext("mishka_gervaz", "Yes, its runs may do what cannot be taken back")
             end
           end
         end
@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Learning.ShareForm do
         do: {dgettext("mishka_gervaz", "{$share}%", share: share), share}
       )
 
-  @doc "Whether the draft has a step that cannot be undone, so its yes is asked."
+  @doc "Whether the draft has a step that cannot be taken back, so its yes is asked."
   @spec acts?(map()) :: boolean()
   def acts?(state), do: yes?(FormState.value(state, :acts, false))
 

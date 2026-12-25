@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.HubClientEndTest do
         refute has_element?(view, "[data-testid=hub-client-head-revoke]")
         view |> element("[data-testid=hub-client-head-end_sign_in]") |> render_click()
         assert has_element?(view, "#admin-question", "signs in again")
-        refute has_element?(view, "#admin-question", "cannot be undone")
+        refute has_element?(view, "#admin-question", "cannot be taken back")
         assert reload(agent).revoked_at == nil
 
         render_submit(view, "question_confirm", %{})

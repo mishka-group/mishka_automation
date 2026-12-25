@@ -1518,12 +1518,13 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   # A call to the site's own address goes round through the site: a loop the guard sees only when
-  # it reaches a webhook (`MishkaAutomation.Engine.Origin`).
+  # it reaches a webhook (`MishkaAutomation.Engine.Origin`). One the step refuses goes nowhere.
   defp own_calls(_steps, nil), do: []
 
   defp own_calls(steps, site_id) do
     for %{type: "http", settings: %{url: url}} = step <- steps,
-        Origin.own_address?(url, site_id) and not Origin.keeps_chain?(url) do
+        Origin.own_address?(url, site_id) and not Origin.keeps_chain?(url) and
+          StepType.Net.fixed_address(url) == :ok do
       message =
         gettext(
           "{$step} calls an address of this site itself, outside its API. What that address changes starts a new chain of workflows, which only the per-minute limit slows.",

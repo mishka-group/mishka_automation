@@ -157,7 +157,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
             title: gettext("Delete \"{$name}\"?", name: project.name),
             body:
               gettext(
-                "It holds no workflow. Its people lose their role in it. This cannot be undone."
+                "It holds no workflow. Its people lose their role in it. This cannot be taken back."
               ),
             tone: :danger,
             confirm_label: gettext("Delete it")

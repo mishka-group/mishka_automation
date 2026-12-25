@@ -5,6 +5,9 @@
 - Initial version
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
   a name inside them is wrapped in invisible direction marks.
+- A workflow whose web step calls `localhost` or an address inside this network cannot be published, with the
+  sentence its runs would give. A try still works, and a master may save the settings of a workflow while looking at
+  one site, whoever owns it.
 - A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
   lesson or skill" under "When evals run".
 - "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays

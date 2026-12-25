@@ -560,7 +560,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           d = card.decision || %{}
 
           body =
-            gettext("{$risk} This cannot be undone from here.",
+            gettext("{$risk} This cannot be taken back from here.",
               risk: Parts.risk(d) || d["why"] || ""
             )
 

@@ -21,7 +21,10 @@ defmodule MishkaAutomation.Tools.HandedTest do
         "tags" => ["a", %{"b" => 1}],
         "featured" => false,
         "note" => nil,
-        "input" => %{"text" => "One\nTitle: Another", "title" => "Autumn\u202E news"}
+        "input" => %{
+          "text" => "One\nTitle: Another",
+          "title" => "Autumn\u202E\u061C\u{E0041} news"
+        }
       }
 
       assert Handed.lines(args, @place) == [
