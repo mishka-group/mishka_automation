@@ -12,16 +12,34 @@ defmodule MishkaAutomation.Learning.Week do
     * `rejected`: the cards of real runs a person refused or sent back;
     * `proposed`: the lessons that came, and `waiting`, those that still wait for a person, whatever
       their age;
-    * `approved`: the lessons a person let runs read.
+    * `approved`: the lessons a person let runs read;
+    * `promoted`: the versions a person published in which a step asks its model something else than in the
+      version before; the first version of a workflow is none;
+    * `tried`: the drafts whose examples were asked before a publish (`MishkaAutomation.Evals.Publish`),
+      one draft once however often it was asked, and `stopped`, those a gate stopped;
+    * `versions`: the prompt versions that came, the `promoted` ones and the tried drafts that are not
+      live.
 
   They are plain counts, as the Control room's are: whoever may open the page reads them, and a
   lesson's words are read apart, as the person (`MishkaAutomation.Resources.Checks.KnowledgeReach`).
-  Three aggregate reads, whatever the site holds.
+  Four aggregate reads and one of the week's tried drafts, whatever the site holds.
   """
+
+  import Ash.Expr, only: [expr: 1]
 
   require Ash.Query
 
-  alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, StepCheck, StepRun, Wait}
+  alias MishkaAutomation.{
+    EvalRun,
+    KnowledgeNote,
+    KnowledgeShareRequest,
+    StepCheck,
+    StepRun,
+    Version,
+    Wait
+  }
+
+  alias MishkaAutomation.Evals.Provide
 
   @typedoc "What `numbers/1` answers."
   @type t :: %{
@@ -30,7 +48,11 @@ defmodule MishkaAutomation.Learning.Week do
           rejected: non_neg_integer(),
           proposed: non_neg_integer(),
           waiting: non_neg_integer(),
-          approved: non_neg_integer()
+          approved: non_neg_integer(),
+          versions: non_neg_integer(),
+          tried: non_neg_integer(),
+          stopped: non_neg_integer(),
+          promoted: non_neg_integer()
         }
 
   @doc "The numbers for the page of `user`: their site's, or every site's for a master on All sites."
@@ -53,6 +75,62 @@ defmodule MishkaAutomation.Learning.Week do
     lessons
     |> Map.merge(steps(site_id, opts))
     |> Map.merge(%{rejected: rejected(opts), approved: approved(opts)})
+    |> Map.merge(prompts(promoted(site_id, opts), tried(opts)))
+  end
+
+  defp prompts(promoted, tried) do
+    %{
+      versions: promoted + Enum.count(tried, &(&1.state != :done)),
+      tried: length(tried),
+      stopped: Enum.count(tried, & &1.calculations.stopped),
+      promoted: promoted
+    }
+  end
+
+  # A step that asks a model and is not in the version before as it is now, but was there.
+  defp promoted(site_id, opts) do
+    types = Provide.step_types()
+
+    Version
+    |> Ash.Query.for_read(if(site_id, do: :read, else: :read_any), %{}, opts)
+    |> Ash.Query.filter(
+      published_at > ago(7, :day) and ai_step_count > 0 and
+        fragment(
+          """
+          EXISTS (
+            SELECT 1
+            FROM mishka_automation_versions AS before,
+              jsonb_array_elements(?->'steps') AS now,
+              jsonb_array_elements(before.definition->'steps') AS was
+            WHERE before.workflow_id = ? AND before.number = ? - 1 AND now->>'type' = ANY(?)
+              AND was->>'id' = now->>'id'
+              AND (was->>'type', was->'settings') IS DISTINCT FROM (now->>'type', now->'settings')
+          )
+          """,
+          definition,
+          workflow_id,
+          number,
+          type(^types, {:array, :string})
+        )
+    )
+    |> Ash.count!(opts)
+  end
+
+  # The newest run of each draft, by the fingerprint of what its models are sent.
+  defp tried(opts) do
+    EvalRun
+    |> Ash.Query.for_read(:everywhere, %{}, opts)
+    |> Ash.Query.filter(why == "publish" and state != :failed and inserted_at > ago(7, :day))
+    |> Ash.Query.select([:id, :suite_id, :state])
+    |> Ash.Query.calculate(:mark, :string, expr(fragment("?->>'mark'", about)))
+    |> Ash.Query.calculate(
+      :stopped,
+      :boolean,
+      expr(fragment("jsonb_path_exists(?, '$.*.said \\? (@ == \"stop\")')", gates))
+    )
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.read!(opts)
+    |> Enum.uniq_by(&{&1.suite_id, &1.calculations.mark})
   end
 
   defp steps(site_id, opts) do

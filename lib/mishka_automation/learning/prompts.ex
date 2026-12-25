@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Learning.Prompts do
   require Ash.Sort
 
   alias MishkaAutomation.Evals.{Provide, Publish}
-  alias MishkaAutomation.{Plugins, Run, Version, Workflow}
+  alias MishkaAutomation.{EvalSuite, Plugins, Run, Version, Workflow}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaCmsCore.Accounts.User
 
@@ -111,7 +111,20 @@ defmodule MishkaAutomation.Learning.Prompts do
     end
   end
 
-  @doc "The workflow of a prompt with its live version, read as `actor`,."
+  @doc "The suite with the examples of a prompt's workflow, with how many it has and how many are held back, for an `actor` who may read Evals; nil without one."
+  @spec suite(prompt(), map()) :: EvalSuite.t() | nil
+  def suite(%{workflow_id: id}, %{site_id: site_id} = actor) do
+    EvalSuite
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(workflow_id == ^id and kind == :workflow)
+    |> Ash.Query.select([:id, :runs_on])
+    |> Ash.Query.load(:cases_count)
+    |> Ash.Query.aggregate(:held, :count, :cases, query: [filter: expr(held)])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!()
+  end
+
+  @doc "The workflow of a prompt with its live version, read as `actor`."
   @spec workflow(prompt(), map()) :: Workflow.t() | nil
   def workflow(%{workflow_id: id}, %{site_id: site_id} = actor) do
     Workflow

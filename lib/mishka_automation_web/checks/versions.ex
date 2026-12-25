@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   "Prompt versions" (#41, #339, design board Checks): the versions of one step's prompt
   (`MishkaAutomation.Learning.Prompts`), each with how many of its workflow's examples passed, a dark
   mark where the live version stands, and how far it came: its examples, in shadow, on a share of runs, live. A press
-  opens what it changed. Nothing goes live here: a publish is a person's, on the workflow's own page.
+  opens what it changed. Under them stands what its eval set holds, with a link to it. Nothing goes live here: a publish is a person's, on the workflow's own page.
 
   A version that went live without running in shadow or on a share of runs shows those two as passed
   over.
@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   ## Test ids
 
-  `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot>`, each
+  `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot|set|suite>`, each
   `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
   drawer `checks-version-<drawer|lines|others|evals>`.
   """
@@ -30,10 +30,14 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   alias MishkaAutomation.{People, Topics}
   alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Windows
+
+  # The version, its count and its track, as the board has them; on a phone the track goes under them.
+  @row "grid grid-cols-[46px_minmax(0,1fr)_150px] gap-3 max-[640px]:grid-cols-[46px_minmax(0,1fr)]"
 
   @drawer "checks-version-drawer"
   @few 4
@@ -66,17 +70,19 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   def update(%{context: context} = assigns, socket) do
     new_socket =
       socket
-      |> assign(id: assigns.id, context: context, reads?: reads?(context.actor))
+      |> assign(
+        id: assigns.id,
+        context: context,
+        reads?: opens?(context.actor, "automation.workflows"),
+        evals?: opens?(context.actor, "automation.evals")
+      )
       |> first()
 
     {:ok, new_socket}
   end
 
-  defp reads?(actor),
-    do:
-      AccessPermissions.match?(actor, %{},
-        permissions: SidebarMenu.permissions("automation.workflows")
-      )
+  defp opens?(actor, page),
+    do: AccessPermissions.match?(actor, %{}, permissions: SidebarMenu.permissions(page))
 
   # The first read, and one more when the address names another prompt or asks for every version.
   defp first(%{assigns: %{reads?: true, context: %{site_id: id} = context}} = socket)
@@ -94,13 +100,14 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp first(socket), do: socket
 
-  defp read(%{assigns: %{context: %{actor: actor, params: params}}}) do
+  defp read(%{assigns: %{context: %{actor: actor, params: params}, evals?: evals?}}) do
     limit = if params["versions"] == "all", do: @all, else: @few
 
     fn ->
       prompts = Prompts.prompts(actor)
       picked = Enum.find(prompts, &(&1.id == params["prompt"])) || List.first(prompts)
-      Map.merge(%{prompts: prompts, picked: picked}, versions(picked, actor, limit))
+      suite = if evals? && picked, do: Prompts.suite(picked, actor)
+      Map.merge(%{prompts: prompts, picked: picked, suite: suite}, versions(picked, actor, limit))
     end
   end
 
@@ -173,7 +180,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
         <Section.head title={gettext("Prompt versions")}>
           <:sub>
             {gettext(
-              "Each time a step's prompt changed, with what its examples said. A person publishes it."
+              "A stable lesson becomes a new version. It must win on the eval set, and a person publishes it."
             )}
           </:sub>
           <div
@@ -219,6 +226,21 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           <.line :if={@read && !@picked} testid="checks-versions-empty">
             {gettext("No live workflow has a step that asks a model yet.")}
           </.line>
+          <div
+            :if={@picked}
+            class={[row(), "px-3 pb-[7px] text-[10.5px] font-bold text-[#6f6d68]"]}
+            aria-hidden="true"
+          >
+            <span>{gettext("Version")}</span>
+            <span>{gettext("Passed on the eval set")}</span>
+            <span class="flex justify-between max-[640px]:hidden">
+              <span :for={
+                name <- [gettext("Eval"), gettext("Shadow"), gettext("5%"), gettext("Live")]
+              }>
+                {name}
+              </span>
+            </span>
+          </div>
           <ul :if={@picked} class="m-0 flex list-none flex-col gap-2 p-0">
             <li :for={version <- @read.versions}>
               <.version version={version} live={@live} site_id={@context.site_id} myself={@myself} />
@@ -234,15 +256,17 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           </.link>
           <p
             :if={@live && @live.evals}
-            class="m-0 mt-3 flex items-center gap-2 text-[11.5px] font-medium text-[#6f6d68]"
+            class="m-0 mt-2 flex items-center gap-[7px] text-[11px] font-medium text-[#6f6d68]"
             data-testid="checks-versions-foot"
           >
-            <span class="h-3 w-[3px] flex-none rounded-full bg-[#17161a]"></span>
-            {gettext("where the live version stands: {$passing} of {$of}",
+            <span class="h-3 w-0.5 flex-none bg-[#17161a]"></span>
+            {gettext(
+              "where the live version stands, {$passing} of {$of}. A version that is proven worse is not promoted.",
               passing: @live.evals["passing"],
               of: @live.evals["cases"]
             )}
           </p>
+          <.set :if={@picked && @evals?} suite={@read.suite} workflow_id={@picked.workflow_id} />
         </div>
       </Section.card>
 
@@ -282,6 +306,65 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     """
   end
 
+  attr(:suite, :map, default: nil)
+  attr(:workflow_id, :string, required: true)
+
+  defp set(%{suite: %{cases_count: count}} = assigns) when count > 0 do
+    ~H"""
+    <dl
+      class="m-0 mt-3.5 grid grid-cols-2 gap-2 max-[400px]:grid-cols-1"
+      data-testid="checks-versions-set"
+    >
+      <div
+        :for={{value, says} <- boxes(@suite)}
+        class="flex flex-col rounded-xl bg-[#faf9f6] px-3 py-2.5"
+      >
+        <dt class="order-last text-[11.5px] font-medium text-[#6f6d68]">{says}</dt>
+        <dd class={[
+          "m-0 text-[17px] font-semibold tracking-[-0.02em] text-[#17161a]",
+          Components.space_font()
+        ]}>
+          {value}
+        </dd>
+      </div>
+    </dl>
+    <.link
+      navigate={Routes.eval_suite_path(@suite.id)}
+      class="mt-3 inline-block text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
+      data-testid="checks-versions-suite"
+    >
+      {gettext("Open its eval set")}
+    </.link>
+    """
+  end
+
+  defp set(assigns) do
+    ~H"""
+    <.line testid="checks-versions-set">
+      {gettext("Its workflow has no example yet, so nothing says whether a new version is better.")}
+      <.link
+        navigate={Routes.workflow_path(@workflow_id)}
+        class="font-bold text-[#4f4bcc] no-underline hover:underline"
+      >
+        {gettext("Open the workflow")}
+      </.link>
+    </.line>
+    """
+  end
+
+  defp boxes(%{cases_count: count, aggregates: %{held: held}} = suite) do
+    [
+      {gettext(
+         ".input {$count :number}\n.match $count\none {{1 example}}\n* {{{$count} examples}}",
+         count: count
+       ), gettext("with a known answer")},
+      {gettext("{$training} + {$held}", training: count - held, held: held),
+       gettext("for training, and held back")},
+      {Words.runs_on(suite.runs_on), gettext("and before a publish")},
+      {gettext("Training only"), gettext("is all a proposal may see")}
+    ]
+  end
+
   attr(:version, :map, required: true)
   attr(:live, :map, default: nil)
   attr(:site_id, :string, required: true)
@@ -295,68 +378,74 @@ defmodule MishkaAutomationWeb.Checks.Versions do
       phx-value-number={@version.number}
       phx-target={@myself}
       class={[
-        "mk-card flex w-full cursor-pointer flex-col gap-2 rounded-xl border bg-white px-3.5 py-3 text-start",
-        (@version.state == :examples && "border-[#c3c1f0]") || "border-[#ecebe6]"
+        "mk-card block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-start",
+        (@version.state == :examples && "border-[#c3c1f0] bg-[#faf9ff]") ||
+          "border-[#ecebe6] bg-white"
       ]}
       data-testid="checks-version"
       data-number={@version.number}
       data-state={@version.state}
     >
-      <span class="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span class="text-[13px] font-bold text-[#17161a]">v{@version.number}</span>
+      <span class={[row(), "items-center"]}>
+        <span class={["text-[13px] font-bold text-[#17161a]", Components.mono_font()]}>
+          v{@version.number}
+        </span>
         <.count version={@version} live={@live} />
         <.track state={@version.state} tried?={is_map(@version.evals)} />
-        <Components.pill entry={pill(@version)} class="ms-auto" />
       </span>
-      <span
-        class="text-[12px] font-medium leading-[1.5] text-[#5c5a54] [overflow-wrap:anywhere]"
-        data-testid="checks-version-says"
-      >
-        {says(@version, @site_id)}
+      <span class="mt-[7px] flex flex-wrap items-center justify-between gap-2">
+        <span
+          class="flex-[1_1_240px] text-[11.5px] font-medium leading-[1.5] text-[#6f6d68] [overflow-wrap:anywhere]"
+          data-testid="checks-version-says"
+        >
+          {says(@version, @site_id)}
+        </span>
+        <Components.pill entry={pill(@version)} />
       </span>
     </button>
     """
   end
 
+  defp row, do: @row
+
   attr(:version, :map, required: true)
   attr(:live, :map, default: nil)
 
-  defp count(%{version: %{evals: nil}} = assigns) do
-    ~H"""
-    <span class="text-[11.5px] font-medium text-[#8a877f]" data-testid="checks-version-count">
-      {gettext("no example asked")}
-    </span>
-    """
-  end
-
   defp count(assigns) do
     ~H"""
-    <span class="flex min-w-[150px] flex-1 items-center gap-2 max-[640px]:order-last max-[640px]:w-full max-[640px]:flex-none">
-      <span class="relative h-1.5 flex-1 rounded-full bg-[#f2f1ec]">
+    <span class="flex items-center gap-[9px]">
+      <span class="relative h-2.5 flex-1 rounded-[5px] bg-[#f0efea]">
         <span
-          class={[
-            "absolute inset-y-0 start-0 rounded-full",
-            (@version.state == :stopped && "bg-[#c8455f]") || "bg-[#5b57d6]"
-          ]}
+          :if={@version.evals}
+          class={["absolute inset-y-0 start-0 rounded-[5px]", bar(@version.state)]}
           style={"width: #{share(@version.evals)}%"}
         ></span>
         <span
           :if={@live && @live.evals}
-          class="absolute -top-[3px] h-3 w-[3px] rounded-full bg-[#17161a]"
-          style={"inset-inline-start: calc(#{share(@live.evals)}% - 3px)"}
+          class="absolute -inset-y-[3px] w-0.5 bg-[#17161a]"
+          style={"inset-inline-start: calc(#{share(@live.evals)}% - 2px)"}
           title={gettext("where the live version stands")}
           data-testid="checks-version-mark"
         ></span>
       </span>
       <span
-        class="whitespace-nowrap text-[12px] font-bold text-[#3a382f]"
+        class={[
+          "whitespace-nowrap font-semibold tracking-[-0.02em]",
+          (@version.evals && "text-[14px] text-[#17161a]") || "text-[11.5px] text-[#8a877f]",
+          Components.space_font()
+        ]}
         data-testid="checks-version-count"
       >
-        {passed(@version.evals)}
+        {(@version.evals && passed(@version.evals)) || gettext("not asked")}
       </span>
     </span>
     """
   end
+
+  defp bar(:stopped), do: "bg-[#c8546d]"
+  defp bar(:live), do: "bg-[#2f9e68]"
+  defp bar(:replaced), do: "bg-[#cfccc3]"
+  defp bar(_moving), do: "bg-[#5b57d6]"
 
   attr(:state, :atom, required: true)
   attr(:tried?, :boolean, required: true)
@@ -365,12 +454,17 @@ defmodule MishkaAutomationWeb.Checks.Versions do
     assigns = assign(assigns, :dots, dots(assigns.state, assigns.tried?))
 
     ~H"""
-    <span class="flex items-center gap-1" data-testid="checks-version-track">
+    <span
+      class="flex items-center max-[640px]:col-span-2"
+      data-testid="checks-version-track"
+    >
       <span
-        :for={{name, class, said} <- @dots}
-        class={["h-2 w-2 rounded-full", class]}
+        :for={{{name, line, dot, said}, at} <- Enum.with_index(@dots)}
+        class={["flex items-center", at > 0 && "flex-1"]}
         title={"#{name}: #{said}"}
       >
+        <span :if={at > 0} class={["h-0.5 flex-1", line]}></span>
+        <span class={["box-border h-3.5 w-3.5 flex-none rounded-full border-2", dot]}></span>
         <span class="sr-only">{name}: {said}.</span>
       </span>
     </span>
@@ -379,9 +473,9 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
   defp dots(state, tried?) do
     [
-      dot(gettext("Examples"), examples(state, tried?)),
+      dot(gettext("Eval"), examples(state, tried?)),
       dot(gettext("Shadow"), later(state)),
-      dot(gettext("A share of runs"), later(state)),
+      dot(gettext("5%"), later(state)),
       dot(gettext("Live"), if(state in [:live, :replaced], do: :reached, else: :ahead))
     ]
   end
@@ -396,11 +490,21 @@ defmodule MishkaAutomationWeb.Checks.Versions do
   defp later(state) when state in [:live, :replaced], do: :over
   defp later(_not_live), do: :ahead
 
-  defp dot(name, :reached), do: {name, "bg-[#2f9e68]", gettext("reached")}
-  defp dot(name, :now), do: {name, "mk-pulse-i bg-[#5b57d6]", gettext("now")}
-  defp dot(name, :stopped), do: {name, "bg-[#c8455f]", gettext("stopped here")}
-  defp dot(name, :over), do: {name, "border border-[#cfccc3] bg-white", gettext("passed over")}
-  defp dot(name, :ahead), do: {name, "bg-[#e4e2db]", gettext("not yet")}
+  # Its name, the line to it, its dot and what a reader hears.
+  defp dot(name, :reached),
+    do: {name, "bg-[#2f9e68]", "border-[#2f9e68] bg-[#2f9e68]", gettext("reached")}
+
+  defp dot(name, :now),
+    do: {name, "bg-[#2f9e68]", "mk-pulse-i border-[#5b57d6] bg-[#5b57d6]", gettext("now")}
+
+  defp dot(name, :stopped),
+    do: {name, "bg-[#e4e2dc]", "border-[#c8546d] bg-[#c8546d]", gettext("stopped here")}
+
+  defp dot(name, :over),
+    do: {name, "bg-[#e4e2dc]", "border-dashed border-[#b9b6ad] bg-white", gettext("passed over")}
+
+  defp dot(name, :ahead),
+    do: {name, "bg-[#e4e2dc]", "border-[#dcdbf5] bg-white", gettext("not yet")}
 
   attr(:version, :map, required: true)
   attr(:live, :map, default: nil)

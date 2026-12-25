@@ -47,6 +47,25 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     view
   end
 
+  defp loop(view, key), do: element(view, "[data-testid=checks-loop-#{key}]")
+
+  defp count(view, key),
+    do:
+      view
+      |> element("[data-testid=checks-loop-#{key}] [data-role=value]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.trim()
+
+  defp week(view), do: Enum.map(~w(versions evals shadow promoted), &count(view, &1))
+
+  defp publish!(workflow, ctx, params),
+    do:
+      workflow
+      |> Ash.Changeset.for_update(:publish, params, mine(ctx))
+      |> Ash.update!()
+
   defp version(number, part \\ ""),
     do: "[data-testid=checks-version][data-number='#{number}']#{part}"
 
@@ -55,7 +74,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     view = ctx.admin |> as() |> open()
     said = view |> element(version(2, "[data-state=draft]")) |> render() |> unmarked()
     assert said =~ "Adds: Two words at most."
-    assert has_element?(view, version(2), "no example asked")
+    assert has_element?(view, version(2), "not asked")
     assert has_element?(view, version(1, "[data-state=live]"), "Live since")
 
     answers!(ctx, 24, &(&1 =~ "Two words at most"))
@@ -67,7 +86,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
     assert said =~ "Not promoted"
     assert said =~ "0 of 12"
     assert said =~ "12 got worse"
-    assert said =~ "Examples: stopped here."
+    assert said =~ "Eval: stopped here."
     assert said =~ "Shadow: not yet."
 
     view |> element(version(2)) |> render_click()
@@ -81,8 +100,7 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
 
     ctx
     |> saved!(%{"prompt" => @second, "effort" => "low"})
-    |> Ash.Changeset.for_update(:publish, %{unchecked: true}, mine(ctx))
-    |> Ash.update!()
+    |> publish!(ctx, %{unchecked: true})
 
     view = view |> settled() |> then(fn _held -> ctx.admin |> as() |> open() end)
     assert has_element?(view, version(2, "[data-state=live]"), "Shadow: passed over.")
@@ -96,6 +114,60 @@ defmodule MishkaAutomationWeb.ChecksVersionsTest do
              "[data-testid=checks-version-drawer]",
              MishkaAutomation.People.display(ctx.admin)
            )
+  end
+
+  test "the loop counts the week's new prompts, those their examples stopped and those a person published",
+       ctx do
+    view = ctx.admin |> as() |> open()
+    assert week(view) == ~w(0 0 – 0)
+    assert view |> loop("evals") |> render() =~ "no draft was asked"
+
+    assert has_element?(
+             view,
+             "div[data-testid=checks-loop-shadow][data-kind=later]",
+             "not here yet"
+           )
+
+    workflow = saved!(ctx, %{"prompt" => @second})
+    answers!(ctx, 24, &(&1 =~ "Two words at most"))
+    {:ok, _asked} = Scope.update(ctx.suite, :ask, %{draft: true}, ctx.admin)
+    tried!(ctx.suite)
+
+    view = ctx.admin |> as() |> open()
+    assert week(view) == ~w(1 1 – 0)
+    assert view |> loop("evals") |> render() |> unmarked() =~ "1 did worse, stopped"
+
+    publish!(workflow, ctx, %{anyway: "The shop needs it today."})
+    view = ctx.admin |> as() |> open()
+    assert week(view) == ~w(1 1 – 1)
+
+    AdminSite.keep(ctx.master, AdminSite.all())
+    assert ctx.master |> as() |> open() |> week() == ~w(1 1 – 1)
+  end
+
+  test "under the versions stands what the eval set holds, to a reader of Evals", ctx do
+    kase = ctx.suite |> Ash.load!(:cases, mine(ctx)) |> Map.fetch!(:cases) |> hd()
+    {:ok, _held} = MishkaAutomation.hold_eval_case(kase, %{held: true}, mine(ctx))
+
+    view = ctx.admin |> as() |> open()
+    set = view |> element("[data-testid=checks-versions-set]") |> render() |> unmarked()
+    assert set =~ "12 examples"
+    assert set =~ "11 + 1"
+
+    link = Routes.eval_suite_path(ctx.suite.id)
+    assert has_element?(view, "a[data-testid=checks-versions-suite][href='#{link}']")
+
+    {_bare, _suite} = titles!(ctx, "Bare", 0)
+
+    assert ctx.admin
+           |> as()
+           |> open()
+           |> has_element?("p[data-testid=checks-versions-set]", "no example yet")
+
+    reads = ["admin:dashboard:automation:workflow"]
+    view = reads |> create_user_with_permissions!(site_id: ctx.site.id) |> as() |> open()
+    refute has_element?(view, "[data-testid=checks-versions-set]")
+    refute has_element?(view, "[data-testid=checks-versions-error]")
   end
 
   test "another prompt is picked by its address, and one that is gone falls back", ctx do

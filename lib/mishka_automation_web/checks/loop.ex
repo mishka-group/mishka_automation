@@ -4,18 +4,20 @@
 
 defmodule MishkaAutomationWeb.Checks.Loop do
   @moduledoc """
-  "The learning loop, this week" (#41, design board Checks): what the runs did, what people
-  refused, the lessons that came of it and the ones a person approved, in a row that closes on
-  itself, each with its number of the last seven days (`MishkaAutomation.Learning.Week`) and a
-  press that opens where it is seen. A step a person takes is amber, one that happens by itself is
-  grey. A place the person may not open is drawn with no link.
+  "The learning loop, this week" (#41, #339, design board Checks): what the runs did, what people
+  refused, the lessons that came of it, the ones a person approved, the prompts written since, what
+  their examples said and the ones a person published, in a row that closes on itself, each with its
+  number of the last seven days (`MishkaAutomation.Learning.Week`) and a press that opens where it is
+  seen. A step a person takes is amber, one that happens by itself is grey. A step nothing does yet is
+  drawn pale, with a dash and why. A place the person may not open is drawn with no link.
 
   It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`) and reads the
-  address's nothing; its links to the lessons set `lessons`.
+  address's nothing; its links to the lessons set `lessons`, those of a prompt open Prompt versions.
 
   ## Test ids
 
-  `checks-loop`, each `checks-loop-<steps|rejected|proposed|approved>` (`data-role="value"`),
+  `checks-loop`, each `checks-loop-<steps|rejected|proposed|approved|versions|evals|shadow|promoted>`
+  (`data-role="value"` and `"note"`, `data-kind`),
   `checks-loop-loading`, `checks-loop-error`.
   """
 
@@ -24,7 +26,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
 
   alias MishkaAutomation.Learning.Week
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.Checks.{Section, Versions}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Settings.Frame
@@ -32,8 +34,14 @@ defmodule MishkaAutomationWeb.Checks.Loop do
 
   @kinds %{
     auto: "border-[#dcdbf5] bg-white text-[#5c5a54]",
-    human: "border-[#e0a23a] bg-[#fdf3dc] text-[#8a5a00]"
+    human: "border-[#e0a23a] bg-[#fdf3dc] text-[#8a5a00]",
+    later: "border-dashed border-[#dcdbf5] bg-white text-[#b9b6ad]"
   }
+
+  @none Map.from_keys(
+          ~w(steps checked rejected proposed waiting approved versions tried stopped promoted)a,
+          0
+        )
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, numbers: nil, failed?: false, refresh_due: nil)}
@@ -60,18 +68,20 @@ defmodule MishkaAutomationWeb.Checks.Loop do
 
   defp read(%{assigns: %{context: %{actor: actor}}}), do: fn -> Week.numbers(actor) end
 
+  defp topics(site_id), do: Topics.checks(site_id) ++ Versions.topics(site_id)
+
   # A person let the held page go and looks now.
   defp heard(socket, {:moved, :all}), do: Refresh.refresh(socket, &read/1, now: true)
 
-  # What moved is one of the page's own topics or another section's; only the page's own move
-  # these numbers. On All sites every site's do.
+  # What moved is one of the page's own topics or another section's; only the page's own and those of
+  # the prompts move these numbers. On All sites every site's do.
   defp heard(socket, {:moved, topics}) do
     case socket.assigns.context.site_id do
       nil ->
         Refresh.refresh(socket, &read/1)
 
       site_id ->
-        if(Section.moved?(topics, Topics.checks(site_id)), do: refresh(socket), else: socket)
+        if(Section.moved?(topics, topics(site_id)), do: refresh(socket), else: socket)
     end
   end
 
@@ -121,7 +131,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         <Section.head title={gettext("The learning loop, this week")}>
           <:sub>
             {gettext(
-              "What people reject becomes a lesson. A person approves it, and nothing passes them by itself."
+              "What people reject becomes a lesson, and a lesson that holds a new prompt. A person stands at two places in the loop, and nothing passes them by itself."
             )}
           </:sub>
           <div class="flex flex-wrap gap-2">
@@ -142,7 +152,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         />
         <div
           :if={!@failed?}
-          class="mt-5 flex items-start max-[640px]:grid max-[640px]:grid-cols-2 max-[640px]:gap-y-4"
+          class="mt-5 flex items-start max-[900px]:grid max-[900px]:grid-cols-4 max-[900px]:gap-y-4 max-[640px]:grid-cols-2"
           aria-busy={is_nil(@numbers) && "true"}
         >
           <.step :for={step <- @steps} step={step} read?={not is_nil(@numbers)} />
@@ -174,6 +184,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         @step.to && "mk-card"
       ]}
       data-testid={"checks-loop-" <> @step.key}
+      data-kind={@step.kind}
     >
       <span class="flex w-full items-center">
         <span class={["h-0.5 flex-1", (@step.first? && "bg-transparent") || "bg-[#dcdbf5]"]}></span>
@@ -188,7 +199,8 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       <span
         :if={@read?}
         class={[
-          "text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
+          "text-[19px] font-semibold tracking-[-0.02em]",
+          (@step.kind == :later && "text-[#b9b6ad]") || "text-[#17161a]",
           Components.space_font()
         ]}
         data-role="value"
@@ -196,7 +208,12 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         {@step.value}
       </span>
       <span :if={!@read?} class="mk-skel my-1 h-5 w-10 rounded" data-testid="checks-loop-loading"></span>
-      <span class="px-1 text-center text-[11.5px] font-bold text-[#17161a]">{@step.name}</span>
+      <span class={[
+        "px-1 text-center text-[11.5px] font-bold",
+        (@step.kind == :later && "text-[#8a877f]") || "text-[#17161a]"
+      ]}>
+        {@step.name}
+      </span>
       <span class="px-1 text-center text-[10.5px] font-medium text-[#6f6d68]" data-role="note">
         {@step.sub}
       </span>
@@ -212,10 +229,9 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     do: [href: to, "data-phx-link": kind, "data-phx-link-state": "push"]
 
   defp steps(numbers, may, context) do
-    numbers =
-      numbers || %{steps: 0, checked: 0, rejected: 0, proposed: 0, waiting: 0, approved: 0}
-
+    numbers = numbers || @none
     decisions = "#{Routes.decisions_path()}?tab=answered"
+    versions = {"patch", Section.path(context, %{}) <> "#prompt-versions"}
 
     [
       %{
@@ -253,6 +269,42 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         icon: "user",
         kind: :human,
         to: {"patch", Section.path(context, %{"lessons" => "active"}) <> "#lessons"}
+      },
+      %{
+        key: "versions",
+        value: Frame.number(numbers.versions),
+        name: gettext("New prompt version"),
+        sub: gettext("a step asks its model something else"),
+        icon: "doc",
+        kind: :auto,
+        to: versions
+      },
+      %{
+        key: "evals",
+        value: Frame.number(numbers.tried),
+        name: gettext("Eval set"),
+        sub: stopped(numbers),
+        icon: "beaker",
+        kind: :auto,
+        to: versions
+      },
+      %{
+        key: "shadow",
+        value: "–",
+        name: gettext("Shadow, then 5%"),
+        sub: gettext("not here yet: a version goes from its examples to a person"),
+        icon: "eye",
+        kind: :later,
+        to: nil
+      },
+      %{
+        key: "promoted",
+        value: Frame.number(numbers.promoted),
+        name: gettext("Promoted"),
+        sub: gettext("a person says yes"),
+        icon: "checkc",
+        kind: :human,
+        to: versions
       }
     ]
     |> Enum.map(&Map.merge(&1, %{first?: false, last?: false, to: &1.to || nil}))
@@ -267,6 +319,16 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       gettext(
         ".input {$count :number}\n.match $count\none {{1 was checked}}\n* {{{$count} were checked}}",
         count: checked
+      )
+
+  defp stopped(%{tried: 0}), do: gettext("no draft was asked")
+  defp stopped(%{stopped: 0}), do: gettext("none was stopped")
+
+  defp stopped(%{stopped: count}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 did worse, stopped}}\n* {{{$count} did worse, stopped}}",
+        count: count
       )
 
   defp waiting(0), do: gettext("none waits for you")
