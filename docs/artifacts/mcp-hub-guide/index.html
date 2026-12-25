@@ -355,7 +355,7 @@ claude mcp login mishka-all</code></pre>
 <p>The drawer says "Shown once. Copy it now." and, in a warning box, "This is the only time the key is readable. Put it where your agent keeps its secrets, never in a repository." Below it, a chip for each agent shows the ready command for that agent with the key already in it, and "What it is" lists the MCP, what it may do and when it ends. Press <strong>Copy the key</strong>, put it where your agent reads it, then press <strong>I saved it</strong>. After that the key can never be shown again. If you lose it, make a new one.</p>
 
 <h3>Revoking a key</h3>
-<p>A key you no longer want is revoked on its client page (section 10). Press <strong>Revoke</strong>. The question reads: "It ends for good and cannot be undone. Its next call is refused. Its calls stay in the log." You give a reason, then press <strong>Revoke it</strong>.</p>
+<p>A key you no longer want is revoked on its client page (section 10). Press <strong>Revoke</strong>. The question reads: "It ends for good and cannot be taken back. Its next call is refused. Its calls stay in the log." You give a reason, then press <strong>Revoke it</strong>.</p>
 <figure>
   <img src="images/200-revoke-confirm.webp" loading="lazy" alt="Revoking a key asks why. Its calls stay in the log.">
   <figcaption>Revoking a key asks why. Its calls stay in the log.</figcaption>
@@ -492,7 +492,7 @@ claude mcp login mishka-all</code></pre>
 </figure>
 
 <h4>Delete permanently</h4>
-<p>The bin on the Archived tab is <strong>Delete permanently</strong>. It asks "Permanently delete this rule?" and says "This cannot be undone. It is archived, so no agent reads it now; the activity log keeps its lines." Only a rule taken away first can be deleted.</p>
+<p>The bin on the Archived tab is <strong>Delete permanently</strong>. It asks "Permanently delete this rule?" and says "This cannot be taken back. It is archived, so no agent reads it now; the activity log keeps its lines." Only a rule taken away first can be deleted.</p>
 <figure>
   <img src="images/210-rule-delete-permanently.webp" loading="lazy" alt="The last step: the log keeps what was done, the rule is gone.">
   <figcaption>The last step: the log keeps what was done, the rule is gone.</figcaption>
@@ -715,7 +715,7 @@ claude mcp login mishka-all</code></pre>
   <figcaption>Restored, and paused.</figcaption>
 </figure>
 <h4>Delete permanently</h4>
-<p>On the Archived segment, the bin is <strong>Delete permanently</strong>. It asks "Permanently delete &ldquo;&lt;name&gt;&rdquo;?" and says "This cannot be undone. Its list of people goes with it; its calls stay in the log."</p>
+<p>On the Archived segment, the bin is <strong>Delete permanently</strong>. It asks "Permanently delete &ldquo;&lt;name&gt;&rdquo;?" and says "This cannot be taken back. Its list of people goes with it; its calls stay in the log."</p>
 <figure>
   <img src="images/211-mcp-delete-permanently.webp" loading="lazy" alt="The last question. The calls stay in the log.">
   <figcaption>The last question. The calls stay in the log.</figcaption>
@@ -904,7 +904,7 @@ claude mcp login mishka-all</code></pre>
 <dl class="facts">
   <dt>Tool</dt><dd>Its name and what it does. Press the name to open its page.</dd>
   <dt>From</dt><dd>The extension that declares it.</dd>
-  <dt>Risk</dt><dd><strong>Read</strong>, <strong>Change</strong>, or <strong>Permanent</strong> for a change that cannot be undone.</dd>
+  <dt>Risk</dt><dd><strong>Read</strong>, <strong>Change</strong>, or <strong>Permanent</strong> for a change that cannot be taken back.</dd>
   <dt>What it may do by default</dt><dd>One control with the choices <strong>Runs alone</strong>, <strong>Asks first</strong>, <strong>Never</strong>, or <strong>A person</strong> for a tool that only a person runs. See below.</dd>
   <dt>Used by</dt><dd>"N workflows" whose steps call the tool, "N agents" that called it through the hub in the last 30 days, "Not used yet", or a dash when you look at All sites.</dd>
   <dt>Calls today</dt><dd>How many times it was called today.</dd>

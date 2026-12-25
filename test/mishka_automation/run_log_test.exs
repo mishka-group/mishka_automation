@@ -10,7 +10,7 @@ defmodule MishkaAutomation.RunLogTest do
   or about neither, which only who holds all of Automation reads.
   """
 
-  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.Run.{Log, SiteLines}

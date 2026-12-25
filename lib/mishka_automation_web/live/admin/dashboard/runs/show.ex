@@ -793,7 +793,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     confirm = [
       title: title,
       body:
-        gettext("{$risk} This cannot be undone from here.",
+        gettext("{$risk} This cannot be taken back from here.",
           risk: (card.decision || %{})["why"] || ""
         ),
       tone: :danger,

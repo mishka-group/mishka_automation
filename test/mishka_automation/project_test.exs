@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.ProjectTest do
-  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.Case, async: true
 
   require Ash.Query
 

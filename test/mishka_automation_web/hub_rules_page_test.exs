@@ -169,7 +169,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
       assert has_element?(view, act(rule.id, "hub_rule_ask_permanent_destroy"))
 
       view |> element(act(rule.id, "hub_rule_ask_permanent_destroy")) |> render_click()
-      assert render(view) =~ "This cannot be undone"
+      assert render(view) =~ "This cannot be taken back"
       render_submit(view, "question_confirm", %{})
       assert render(view) =~ "deleted permanently"
 

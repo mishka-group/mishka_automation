@@ -131,6 +131,16 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     def call(data), do: {:reply, data}
   end
 
+  defmodule AsksEach do
+    @moduledoc "A test plugin that has a person asked before every agent tool call."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(data), do: {:reply, %{data | decision: :ask}}
+  end
+
   defmodule BareRefuse do
     @moduledoc "A test plugin that refuses every agent tool call with no sentence."
     use MishkaInstaller.Event.Hook,
@@ -1446,12 +1456,12 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       refute_received {:ai_stand_in, ^port, _more}
     end
 
-    for {level, words} <- [{4, "only reads run"}, {2, "nobody is asked"}] do
+    for {plugins, words} <- [{[], "only reads run"}, {[AsksEach], "nobody is asked"}] do
       test "a call a sandbox try refuses since #{words} has one line in the run's log", ctx do
+        for plugin <- unquote(plugins), do: :ok = plug_in(Events.ai_tool_before_call(), plugin)
         asks_to_create(ctx)
         AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
-        steps = %{"tools" => [@create]}
-        workflow = workflow!(ctx, steps, unquote(level), @pipes, %{"mode" => "run"})
+        workflow = workflow!(ctx, %{"tools" => [@create]}, 4, @pipes, %{"mode" => "run"})
         input = %{workflow_id: workflow.id, input: %{"name" => "Launch"}, sandbox: true}
         run = start_run!(input, opts(ctx))
         drain()
