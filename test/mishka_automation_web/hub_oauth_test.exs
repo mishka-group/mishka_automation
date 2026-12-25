@@ -233,6 +233,15 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     end
   end
 
+  test "the addresses that take a token, a code or a tool's arguments write no line of them" do
+    quiet =
+      for {:post, path, _controller, _action, opts} <- MishkaAutomationWeb.Routes.routes(:api),
+          opts[:log] == false,
+          do: path
+
+    assert Enum.all?(["/mcp/:group", "/oauth/token", "/oauth/revoke"], &(&1 in quiet))
+  end
+
   describe "calls a minute from one address" do
     setup do
       before = Application.get_env(:mishka_automation, Request)
