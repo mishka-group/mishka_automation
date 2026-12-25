@@ -47,7 +47,11 @@ defmodule MishkaAutomation.Test.StandInAgent do
     # "Etc/GMT-3" is three hours ahead of UTC.
     ahead = Integer.mod(hour - DateTime.utc_now().hour + 11, 24) - 11
     zone = "Etc/GMT" <> if(ahead > 0, do: "-", else: "+") <> to_string(abs(ahead))
-    MishkaCmsCore.Settings.put(Defaults.key("timezone"), zone, site_id: ctx.site.id)
+
+    {:ok, _saved} =
+      MishkaCmsCore.Settings.put(Defaults.key("timezone"), zone, site_id: ctx.site.id)
+
+    :ok
   end
 
   @doc "What `tool` answers the agent, its names as atoms."

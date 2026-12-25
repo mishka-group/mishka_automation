@@ -16,6 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 - A step looks again when its task is freed, given or handed back, and when a machine's limits or pause change
   (`CodingTask :look_again`, an AshOban trigger; `Machines.LookAgain`).
 - The run's page and the task's page say when the machine works again.
+- `Coding.Tasks` asks `Open.now?/2` before it gives a machine a task: the hours stand in one place.
 
 **Decided** (rows in `FRICTION.md`)
 
@@ -24,6 +25,4 @@ SPDX-License-Identifier: Apache-2.0
 
 **Open**
 
-- `Coding.Tasks.room/2` still has its own copy of the hours. It moves to `Open.now?/2` once the work that also
-  changes that file is on master.
 - There is no setting for days of the week: the board has none.
