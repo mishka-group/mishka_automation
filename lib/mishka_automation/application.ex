@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubMcpPage,
     MishkaAutomation.Hooks.HubConnect,
     MishkaAutomation.Hooks.HubKeySignIn,
+    MishkaAutomation.Hooks.CodingTaskSignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,
     MishkaAutomation.Hooks.HubSecretShapes,
     MishkaAutomation.Hooks.HubLimits,

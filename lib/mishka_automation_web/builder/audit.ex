@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
+  | `called_circle`: a "Run another workflow" step runs this workflow itself, or one whose live version leads back to it (`MishkaAutomation.Workflow.Circle`), so it starts itself until a condition or the site's limit ends it | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
@@ -101,7 +102,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Decisions.Notices
-  alias MishkaAutomation.Engine.Walk
+  alias MishkaAutomation.Engine.{Origin, Walk}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.PipeKind.Always
@@ -114,7 +115,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Stopped, Use}
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomation.Workflow.{Called, Draft, StarterPermission}
+  alias MishkaAutomation.Workflow.{Called, Circle, Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -156,6 +157,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         never_allowed(draft, Document.site_of(ctx)) ++
         no_connection(draft, Document.site_of(ctx), workflow) ++
         called_stopped(draft, Document.site_of(ctx), ctx[:id], workflow) ++
+        called_circle(draft, Document.site_of(ctx), ctx[:id]) ++
         tool_rights(draft, document, Document.site_of(ctx), ctx, workflow) ++
         same_again(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
@@ -1331,6 +1333,34 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp called_detail(false, _workflow),
     do: gettext("It may be published. Every run waits at this step.")
+
+  # A step that starts this workflow again: meant so behind a condition, else the site's limit ends it.
+  defp called_circle(_draft, nil, _id), do: []
+
+  defp called_circle(draft, site_id, id) do
+    for found <- Circle.steps(draft, site_id, id) do
+      %{
+        rule: "called_circle",
+        level: :warning,
+        group: steps_group(),
+        node: found.id,
+        message: circle_said(found.straight?),
+        detail:
+          gettext(
+            "Each run starts the next one. After {$limit} in a chain the step fails, so without a condition that ends it no run finishes well.",
+            limit: Origin.limit(site_id)
+          ),
+        suggestion:
+          gettext(
+            "Put the step behind an If that ends it, or pick another workflow in its Setup."
+          ),
+        fixes: []
+      }
+    end
+  end
+
+  defp circle_said(true), do: gettext("It runs this workflow itself")
+  defp circle_said(false), do: gettext("The workflow it runs leads back to this one")
 
   # What a finding that holds the publish means for the workflow: a version that is live stays so.
   defp held_back(%{live_version_id: "" <> _id}),

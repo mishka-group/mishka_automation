@@ -417,6 +417,17 @@ defmodule MishkaAutomation.StepType do
       they fill them in, such as who sees what the step hands on.
       """
 
+    callback :setup_need,
+             [context :: map()],
+             {field :: String.t(), sentence :: String.t()} | nil,
+             optional: true,
+             doc: """
+             What the site lacks for a field of its Setup, as the field and a sentence that names what is
+             there instead and what the step takes. It stands under the fields until the field holds
+             another value. `context` is that of `setup_keys/1`: the `:site_id`, the `:actor` and the
+             settings as `:held`. Asked once, when the Setup opens.
+             """
+
     callback :setup_form, [], module(),
       optional: true,
       doc: """

@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
         label: gettext_noop("Versions"),
         order: 30,
         component: Tabs.Versions,
-        count: {__MODULE__, :live_number}
+        count: {__MODULE__, :version_count}
       },
       %{key: "trust", label: gettext_noop("Trust and budget"), order: 50, component: Tabs.Trust},
       %{
@@ -95,10 +95,10 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
   def run_count(%{run_count: count}) when is_integer(count) and count > 0, do: count
   def run_count(_workflow), do: nil
 
-  @doc "The Versions tab's count: the live version's number, none before the first publish."
-  @spec live_number(map()) :: pos_integer() | nil
-  def live_number(%{live_version: %{number: number}}), do: number
-  def live_number(_workflow), do: nil
+  @doc "The Versions tab's count: its versions in all, numbered without a gap, none before the first."
+  @spec version_count(map()) :: pos_integer() | nil
+  def version_count(%{last_number: number}) when is_integer(number), do: number
+  def version_count(_workflow), do: nil
 
   @doc "Whether the context's person may change the workflow's draft: an editor of its project."
   @spec editor?(map()) :: boolean()

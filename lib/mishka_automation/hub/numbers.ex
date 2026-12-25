@@ -329,7 +329,7 @@ defmodule MishkaAutomation.Hub.Numbers do
       {:ok,
        Map.new(pairs, fn pair ->
          mine = Map.get(clients, pair, [])
-         {agents, keys} = Enum.split_with(mine, &(&1.kind == :agent))
+         {agents, keys} = Enum.split_with(mine, &(&1.kind != :key))
 
          {pair,
           %{

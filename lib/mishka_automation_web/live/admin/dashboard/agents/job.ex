@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
 
   @page MishkaAutomation.Events.job_page()
   # The presses after which the page shows something else; the others open a window or ask first.
-  @changing ~w(job_more job_stopped job_freed job_taken ask_approve ask_refused)
+  @changing ~w(job_push_again job_more job_stopped job_freed job_taken ask_approve ask_refused)
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -265,6 +265,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
           lines={@job.lines}
           round={@round}
           push={@job.push}
+          pusher={@job.pusher}
           may_write?={@may_write?}
         />
         <section class="rounded-2xl border border-[#ecebe6] bg-white px-5 py-4">

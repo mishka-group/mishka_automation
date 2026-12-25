@@ -33,7 +33,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Editor
 
-- [ ] **"Saved" says the browser's time, every other page the site's:** the topbar's `PbLocalTime` hook is mishka_cms_builder's, so one rule for a time belongs there and in the core. Issue: [#360](https://github.com/mishka-group/mishka_automation/issues/360). `mishka_cms_builder` `kind_topbar.ex`
+- [ ] **"Saved" says the browser's time until mishka_cms_builder is released:** the workflow names its site's zone (`builder/document.ex` `load/1`) and the builder writes "Saved" and History in it since [mishka_cms_builder#98](https://github.com/mishka-group/mishka_cms_builder/pull/98). Issue: [#360](https://github.com/mishka-group/mishka_automation/issues/360).
 - [ ] **A Recent row in the workflow editor opens History with no change marked:** builder#87 gives the page editor's Recent rows their History entry id, but the workflow editor's steps (and other editor kinds) carry none, so pressing one opens the whole History. Give each editor kind's agent step its History entry id, like `AgentPresence.did/6` with `%{label, entry}` (mishka_cms_builder#87).
 - [ ] **A chat message start reads "By hand"** (the Library tile's tooltip and the trigger card's subtitle): no chat trigger type is registered, so `Design.trigger_text` falls back to "By hand" and no workflow starts from a chat message. The Audit now warns "No installed trigger type runs this start: it will not fire." Real once the channels plugin registers its chat trigger type. `design.ex` `trigger_text/1`, `triggers/words.ex` (#46)
 - [ ] **A hand-made event of an extension has no field list or label of its own:** the picker reads every event from the compiled code (`MishkaInstaller.Event.Discovery`) and the core notifier's resource events (`Hooks.ResourceEvents`), so an event fired with a plain map (`blog:post:published`, the File seller's `order:paid`) shows words read from its key and no fields under "Only when" or Publish's `input.*` check, unless its extension describes it on `automation:trigger_events`. Real once the installer's catalog (mishka-group/mishka_installer#130) and the core's declared events (mishka-group/mishka_cms_core#182) ship; then `Hooks.ResourceEvents` goes too, and `Triggers.Taps` moves to the installer's own taps (mishka-group/mishka_installer#131). `triggers/events.ex`, `hooks/resource_events.ex`, `triggers/taps.ex` (#144; the File seller's part mishka-group/mishka_file_seller#83)
@@ -57,13 +57,11 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
-- [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 
 ## Checks and learning
 
 - [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`
-- [ ] **Links that open one finding or one check**: "Its checks" on a decision card, "Open Checks and learning" on a workflow's tab Checks, and the address of one finding ([#41](https://github.com/mishka-group/mishka_automation/issues/41)). `checks/findings.ex`
 
 ## Autonomy levels
 
@@ -96,8 +94,9 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **The steps set to run on a machine** are pale on its page with their number, and so is "Restart the runner": they come with the steps an own agent does and with a runner that starts agents. Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
-- [ ] **A runner starts no agent yet:** it checks what an agent handed in, and Codex and OpenCode say that a person starts them. The runner can, and the site sends it no such work. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/`, `coding/agent/`
+- [ ] **The steps set to run on a machine** are pale on its page with their number, and so is "Restart the runner", whose action is there (`CodingMachine :restart`). Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
+- [ ] **A runner starts the agents of its machine, and the pages do not say so yet:** Codex, OpenCode and the page of a machine still say that a person starts them, and what a machine lacks (`Dispatch.Ready.of/1`) stands on no page. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/ready.ex`, `coding/parts.ex`
+- [ ] **A machine whose model has no known price gets no work from the site,** such as a local model, since its limit in dollars could not be kept. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
 - [ ] **"New task" without a workflow takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. A task of the workflow "Issue to pull request" has both. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`
 - [ ] **The runner's way to a step** is pale on the page Coding agents until a runner starts agents. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/ways_card.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
@@ -136,8 +135,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **The Tools, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line (the Models chip counts every `model_*` line, the AI steps' own). `run/log.ex` (#79)
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell, a decision card or a target a plugin adds; no channel plugin adds a chat yet, so the form offers none until one delivers on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 - [ ] **A page on another node that saw a change does not reach the saved receipt**, so "Seen by a page" stays "still waiting" when every open page is on another node: the core there finds no receipt and announces nothing. A job that ended on another node does reach it. Issue: [#350](https://github.com/mishka-group/mishka_automation/issues/350). `receipts/far_jobs.ex`
-- [ ] **A step of a "For each item" shows no line of its items' receipts** in One run: each item keeps its own (`receipt_id`), and the page draws the step once. Issue: [#359](https://github.com/mishka-group/mishka_automation/issues/359). `run/page.ex`
-- [ ] **The receipt of a blog post opens the posts list, and of a document's section nothing**: a list has no address for one record, so Blog and Document must answer `automation:receipt:links` (`receipts/links.ex`) for their own; the core's tables of media, stylesheets and JS hooks name a `route` that is no page. Issue: [#361](https://github.com/mishka-group/mishka_automation/issues/361).
+- [ ] **The receipt of a blog post opens the posts list until the releases:** Blog and Document answer `automation:receipt:links` for a post, a page and a note, and the core's tables name their pages, once their pull requests are merged and released. Issue: [#361](https://github.com/mishka-group/mishka_automation/issues/361).
 
 ## MCP hub
 
@@ -153,8 +151,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **No API or bridge kind of outside server.** Only `mcp` is on `"hub:server_kinds"`; a REST API or a local program behind a bridge is a plugin still to write. `hooks/hub_server_kinds.ex`. Issue: [#183](https://github.com/mishka-group/mishka_automation/issues/183)
 - [ ] **A per-person server cannot be used by a run with no person.** A workflow step on a server where each person signs in runs as the run's person; a run started by a schedule with a person who never signed in gets "Sign in first", and there is no switch to let a bot use the owner's sign-in. `StepType.ToolCall`. Issue: [#183](https://github.com/mishka-group/mishka_automation/issues/183)
 - [ ] **A full group's tools are added to Ash AI's `tools/list` after it answers.** Ash AI takes `tools:` as a fixed list (`server.ex:1796`), so `Hub.Protocol.Full` adds the caller's tools in a `register_before_send` and rewrites a call by wire name to `call_tool`; the change to Ash AI (`tools:` as a function of the request) is drafted upstream. Real once Ash AI releases it: the `register_before_send` goes. Issue: [#185](https://github.com/mishka-group/mishka_automation/issues/185). `hub/protocol/full.ex`
-- [ ] **A copied theme has no page in the admin.** The five `themes.*` tools and their cards are all there is; no board draws a page for imports. `MishkaAutomation.Theme`. Issue: [#215](https://github.com/mishka-group/mishka_automation/issues/215)
-- [ ] **The undo of a theme does not see a page made later that calls one of its components by name.** Core keeps no list of who calls a component, so such a component is removed and the page shows its place empty. `Theme.Write`. Issue: [#215](https://github.com/mishka-group/mishka_automation/issues/215)
 - [ ] **A made MCP is of one site: there is no "Copy to other sites".** #188's stage 8 (an MCP for all sites) was dropped from the plan; a master who wants the same MCP on several sites makes it on each. Real once a "Copy to other sites" action makes the same row on the sites a master picks. Issue: [#188](https://github.com/mishka-group/mishka_automation/issues/188). `resources/hub_mcp.ex`
 - [ ] **An open MCP's counts and limits live in one node's memory.** On two nodes each limit is doubled and each node writes its own minute rows; the last minute of counts is lost on a restart. Real once the counters move to a store the nodes share. Issue: [#188](https://github.com/mishka-group/mishka_automation/issues/188). `hub/open_limits.ex`, `hub/open_log.ex`
 - [ ] **An open MCP's own protocol answers only `initialize`, `ping`, `tools/list` and `tools/call`.** One JSON message per POST, no batch, no SSE stream, no resources or prompts. Issue: [#188](https://github.com/mishka-group/mishka_automation/issues/188). `hub/protocol/open.ex`
@@ -201,3 +197,5 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 ## Later version
 
 - [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, the Jizoku engine, Python and C++ script steps (#129, #130). The design boards show them; the pages show them as Sample rows or leave them out. (#157)
+- [ ] **A copied theme has no page in the admin.** The five `themes.*` tools and their cards are all there is; no board draws a page for imports. `MishkaAutomation.Theme`. Issue: [#364](https://github.com/mishka-group/mishka_automation/issues/364)
+- [ ] **The undo of a theme does not see a page made later that calls one of its components by name.** Core keeps no list of who calls a component, so such a component is removed and the page shows its place empty. `Theme.Write`. Issue: [#364](https://github.com/mishka-group/mishka_automation/issues/364)

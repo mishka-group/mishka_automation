@@ -11,13 +11,14 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
   |---|---|---|
   | `POST /automation/runner/pair` | `code` and `MishkaAutomation.Coding.Machines.Hello` | `200` with `machine`, `name`, `key`, `public_key` and `hub` |
   | `POST /automation/runner/poll` | the same without a code | `200` with `machine`, `work`, `orders` and `every` |
+  | `POST /automation/runner/report` | `MishkaAutomation.Coding.Report`, or `MishkaAutomation.Coding.Push.Told` | `200` with `orders` |
   | `POST /automation/runner/patch` | `task`, `attempt` and `round` | `200` with the bytes an agent handed in |
   | `POST /automation/runner/checked` | `MishkaAutomation.Coding.Checks.Told` | `200` with `orders` |
   | `POST /automation/coding/submits/:token` | what `git format-patch` wrote | `200` with what arrived |
 
   All but the first and the last need `authorization: Bearer <key>`; `poll` is asked every `every`
-  seconds. `work` holds signed rounds of checks, for the server runner alone
-  (`MishkaAutomation.Coding.Checks.Runner`); tasks are not sent to runners yet. The last one is where an
+  seconds. `work` holds signed work: tasks (`MishkaAutomation.Coding.Dispatch`), each with the token of its
+  agent, and rounds of checks for the server runner alone (`MishkaAutomation.Coding.Checks.Runner`). The last one is where an
   agent sends its commits, with the address `tasks.submit` made for it (`MishkaAutomation.Coding.Checks`):
   no key, one use, ten minutes. No answer may be kept (`cache-control: no-store`).
 
@@ -26,7 +27,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
   | `400` | the body is not the shape |
   | `401` | the key does not work, or not any more: the runner stops and has to be paired again |
   | `404` | the code or the address is wrong, used or late, which all read the same; or the plugin is off |
-  | `413` | the body is over #{64} KiB, #{3} MB for `checked`, 2 MB for commits |
+  | `413` | the body is over #{64} KiB, #{3} MB for `checked` and `report`, 2 MB for commits |
   | `415` | commits that do not come as `application/octet-stream` |
   | `422` | what was sent is not what git writes, with `error` as a sentence |
   | `429` | too many calls, with `retry-after` |
@@ -40,7 +41,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
   import Plug.Conn
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.{Checks, Machines}
+  alias MishkaAutomation.Coding.{Checks, Dispatch, Machines, Push, Report}
   alias MishkaAutomation.Coding.Checks.{Patch, Round}
   alias MishkaAutomation.Coding.Machines.Hello
   alias MishkaAutomation.Hub.Auth
@@ -83,7 +84,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
          :ok <- left("coding:poll:" <> machine.id, @polls),
          {:ok, hello} <- hello(conn.body_params),
          {:ok, machine} <- Machines.heard(machine, hello) do
-      %{work: work, orders: orders} = Checks.Runner.todo(machine, hello)
+      %{work: work, orders: orders} = Dispatch.todo(machine, hello)
 
       reply(conn, 200, %{
         machine: %{
@@ -100,14 +101,39 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
     end
   end
 
-  @doc "Hands the server runner what an agent handed in, for the round it checks."
+  @doc "Hears how far the agent of a task is."
+  def report(conn, _params) do
+    with {:ok, site_id} <- site(conn),
+         :ok <- small(conn, @checked_bytes),
+         {:ok, machine} <- machine(conn, site_id),
+         :ok <- left("coding:report:" <> machine.id, @reports * machine.at_once),
+         {:ok, orders} <- told(machine, conn.body_params) do
+      reply(conn, 200, %{orders: orders})
+    else
+      problem -> refuse(conn, problem)
+    end
+  end
+
+  defp told(machine, %{"kind" => "push"} = said) do
+    with {:ok, told} <- Push.Told.builder(said) do
+      Dispatch.Pushes.told(machine, told)
+      {:ok, []}
+    end
+  end
+
+  defp told(machine, said) do
+    with {:ok, report} <- Report.builder(said),
+         do: {:ok, Dispatch.Told.report(machine, report)}
+  end
+
+  @doc "Hands out what an agent handed in: to the server runner that checks it, and to the machine that pushes it."
   def patch(conn, _params) do
     with {:ok, site_id} <- site(conn),
          :ok <- small(conn),
          {:ok, machine} <- machine(conn, site_id),
          :ok <- left("coding:patch:" <> machine.id, @polls),
          {:ok, asks} <- Round.builder(conn.body_params),
-         {:ok, bytes} <- Checks.Runner.patch(machine, asks) do
+         {:ok, bytes} <- bytes(machine, asks) do
       conn
       |> put_resp_header("cache-control", "no-store")
       |> put_resp_content_type("application/octet-stream", nil)
@@ -116,6 +142,9 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
       problem -> refuse(conn, problem)
     end
   end
+
+  defp bytes(%{kind: :server} = machine, asks), do: Checks.Runner.patch(machine, asks)
+  defp bytes(machine, asks), do: Dispatch.Pushes.patch(machine, asks)
 
   @doc "Hears what the checks of a round said."
   def checked(conn, _params) do

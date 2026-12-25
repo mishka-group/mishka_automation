@@ -32,7 +32,7 @@ defmodule MishkaAutomation.CodingSeamTest do
 
   alias MishkaAutomation.{Coding, Plugins}
   alias MishkaAutomation.Coding.Checks.{Told, Work}
-  alias MishkaAutomation.Coding.{Envelope, Order, Report}
+  alias MishkaAutomation.Coding.{Envelope, Order, Push, Report}
   alias MishkaAutomation.Coding.Machines.Hello
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Test.Hooks.{CodeShelf, JailBox, LintCheck, ScriptAgent}
@@ -133,14 +133,27 @@ defmodule MishkaAutomation.CodingSeamTest do
       assert Coding.on?(site.id)
     end
 
-    test "has three settings, with the design's defaults, and an extension's box to choose",
+    test "has four settings, with the design's defaults, and an extension's box to choose",
          %{site: site} do
-      assert Coding.settings(site.id) == %{box: "container", rounds: 2, wait: 2}
+      assert Coding.settings(site.id) == %{box: "container", rounds: 2, wait: 2, dollars: 5}
 
       :ok = plug_in(:coding_boxes, JailBox)
       assert %{core?: false, settings: [box | _rest]} = Installed.fetch(Coding.plugin(), site.id)
       assert {"Jail", "probe.jail"} in box[:options]
     end
+  end
+
+  test "a runner is paired only with an agent it can start" do
+    %{admin: admin, site: site} = automation_site(%{})
+    :ok = plug_in(:coding_agents, ScriptAgent)
+    params = %{name: "One", kind: :runner, agent: "probe.agent", project_ids: []}
+
+    assert {:error, refused} =
+             MishkaAutomation.CodingMachine
+             |> Ash.Changeset.for_create(:pair, params, actor: admin, tenant: site.id)
+             |> Ash.create()
+
+    assert Exception.message(refused) =~ "does not start this agent"
   end
 
   describe "the envelope" do
@@ -217,6 +230,34 @@ defmodule MishkaAutomation.CodingSeamTest do
     end
   end
 
+  describe "the push" do
+    test "of the fixture is signed, and is one the site makes" do
+      %{"public_key" => key, "body" => body, "signature" => signature} = fixture("push")
+
+      assert signed?(body, signature, key)
+      assert {:ok, %Push{kind: "push"}} = body |> JSON.decode!() |> Push.builder()
+    end
+
+    test "names only a branch of the site, a safe address and full hashes" do
+      given = "push" |> fixture() |> Map.fetch!("body") |> JSON.decode!()
+
+      for {field, bad} <- [
+            branch: "main",
+            branch: "auto/../main",
+            branch: "auto/-f",
+            branch: "auto/x:main",
+            repository: "https://me:secret@github.com/acme/shop",
+            repository: "git@github.com:acme/shop",
+            base: "main",
+            tree: "4b825dc"
+          ] do
+        assert [field] == given |> Map.put(to_string(field), bad) |> Push.builder() |> fields()
+      end
+
+      assert {:error, _unknown} = given |> Map.put("force", true) |> Push.builder()
+    end
+  end
+
   describe "the hello" do
     test "of the fixture says which model and way out a machine has, and what it carried out" do
       assert {:ok, hello} = "hello" |> fixture() |> Hello.builder()
@@ -226,12 +267,13 @@ defmodule MishkaAutomation.CodingSeamTest do
 
       assert [%{box: "container", to: "listed"}] = hello.reach
       assert hello.done == ["order-0001"]
+      assert hello.pushes == ["https://github.com/acme/shop"]
     end
 
     test "of a runner older than these fields is heard as before" do
       old = %{"version" => "0.0.1", "agents" => ["codex"], "boxes" => ["container"]}
 
-      assert {:ok, %Hello{agents: ["codex"], programs: [], reach: [], done: [], sessions: []}} =
+      assert {:ok, %Hello{agents: ["codex"], programs: [], reach: [], done: [], pushes: []}} =
                Hello.builder(old)
     end
 

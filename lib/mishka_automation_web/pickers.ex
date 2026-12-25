@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Pickers do
   require Ash.Query
 
   alias MishkaAutomation.Bots.Account
-  alias MishkaAutomation.{CodingMachine, ProjectMember}
+  alias MishkaAutomation.{CodingMachine, People, ProjectMember}
   alias MishkaAutomation.Decisions.Audience
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -196,12 +196,21 @@ defmodule MishkaAutomationWeb.Pickers do
   alert's "Tell"): `Name - email - site name`, and `Name - email - master` for a master, so two
   accounts of one name can be told apart. The site's name is read from the sites the node keeps
   in memory (`MishkaCmsCore.Runtime.States.SiteState`), no query; the name from the account
-  (`MishkaAutomation.People.display/1`).
+  (`MishkaAutomation.People.display/1`). A master a site's form already names is "A master" to
+  the site's own people: a picker reads whom it holds whatever its options are.
   """
   @spec person_label(map(), map()) :: String.t()
-  def person_label(%{email: email} = person, _state) do
-    Enum.join([MishkaAutomation.People.display(person), to_string(email), where(person)], " - ")
+  def person_label(%{email: email} = person, state) do
+    case named?(person, Map.get(state, :current_user)) do
+      true -> Enum.join([People.display(person), to_string(email), where(person)], " - ")
+      false -> People.a_master()
+    end
   end
+
+  defp named?(%{site_id: nil, id: id}, viewer),
+    do: match?(%{id: ^id}, viewer) or MishkaCmsCore.Accounts.AdminSite.master?(viewer)
+
+  defp named?(_person, _viewer), do: true
 
   defp where(%{site_id: nil}), do: gettext("master")
 
@@ -492,22 +501,38 @@ defmodule MishkaAutomationWeb.Pickers do
   """
   @spec templates(map()) :: [{String.t(), [{String.t(), String.t()}]}]
   def templates(state) do
-    context = %{actor: Map.get(state, :current_user), site_id: site_id(state)}
-
-    context
+    state
     |> offered()
     |> Enum.group_by(&(&1.group || ""), &{&1.name, &1.key})
     |> Enum.sort_by(fn {group, _options} -> group end)
   end
 
-  # The templates of the gallery that may be used here: one whose extension is missing is left out.
-  defp offered(context),
-    do: context |> MishkaAutomation.Template.list() |> Enum.filter(&is_nil(&1.refused))
+  @doc """
+  The templates of the gallery `person` may use on `site_id`: one whose extension is missing is left
+  out. A page reads it as its "New workflow" form opens and hands it in the form's `defaults`
+  (`gallery`), so no change of the form reads it again.
+  """
+  @spec gallery(map() | nil, String.t() | nil) :: [MishkaAutomation.Template.Page.Entry.t()]
+  def gallery(person, site_id),
+    do:
+      %{actor: person, site_id: site_id}
+      |> MishkaAutomation.Template.list()
+      |> Enum.filter(&is_nil(&1.refused))
+
+  defp offered(state) do
+    site_id = site_id(state)
+    defaults = Map.get(state, :defaults) || %{}
+
+    case {defaults[:site_id], defaults} do
+      {^site_id, %{gallery: gallery}} -> gallery
+      _of_another_site -> gallery(Map.get(state, :current_user), site_id)
+    end
+  end
 
   @doc """
   The template cards under the "New workflow" form's template search
   (`MishkaAutomationWeb.FieldTypes.TemplateCards`), from the templates the person may use on the
-  form's site, in one list read:
+  form's site (`gallery/2`):
 
     * `{:featured, entries}`: the newest `count` featured on that site
       (`MishkaAutomation.TemplateFeature`), the newest featured first;
@@ -517,7 +542,7 @@ defmodule MishkaAutomationWeb.Pickers do
   @spec start_templates(map(), pos_integer()) ::
           {:featured | :newest, [MishkaAutomation.Template.Page.Entry.t()]}
   def start_templates(state, count \\ 3) do
-    entries = offered(%{actor: Map.get(state, :current_user), site_id: site_id(state)})
+    entries = offered(state)
 
     case entries
          |> Enum.filter(& &1.featured_at)

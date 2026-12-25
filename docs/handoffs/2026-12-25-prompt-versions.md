@@ -33,4 +33,6 @@ the draft, the examples, a shadow and then a share of the runs say how it does, 
 - A shadow finds the runs through the live step's check results, so a step with no check cannot run in shadow.
 - The evals' limit of a month counts what shadows cost too (`evals/month.ex`, one read).
 - The answers of a shadow are not kept, only what the checks said.
+- An open page counts a share again after the minute's look, and only when a run ended or a card was answered
+  (`VersionShare :moved`). The number of a draft is `Learning.Share.next/1` everywhere, never live + 1.
 - A test that needs one look of a shadow calls `MishkaAutomation.Test.Evals.shadowed!/1`.

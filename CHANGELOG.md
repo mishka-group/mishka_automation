@@ -10,6 +10,33 @@
   its bar gets it, a workflow goes live with it when its draft holds nothing else, and what fell, was only looked at
   or changed since keeps its model and says why. "Use it" is there for "Workflow steps" and "Agents and tools" too: it
   gives the model the job their cases ask. A part that is somebody else's is asked of its owner in Decisions.
+||||||| 842397c11
+- A decision card about a coding job opens that job, whether an agent asks or a step after its work does.
+- "Give access" asks the site's owner and the masters for the person's budget a month too: 10 US dollars unless they
+  say otherwise, and 0 for somebody who may not start a run that costs. Its Undo takes the budget back with the role.
+- The window before a publish names what is still open and stops nothing, a line each with the way to it: eval cases,
+  a check on each AI step, a monthly budget.
+- An open finding or lesson on Checks and learning has its own address, and the findings can be kept to one workflow:
+  "Its checks" on a decision card and a step's checks on the workflow's page lead there.
+- The card of a copied theme says what no theme brings: design settings, builder pages, UI kit components, drafts and
+  the files of its pictures. The question before a level is raised says when it drops by itself.
+- The builder's Audit warns of a step that runs its own workflow, or one that leads back to it. A workflow's Runs tab
+  has "Waits for a person".
+- In a window with tabs, a tab pressed right after something was typed opens at once.
+- A paired runner starts agents by itself: it gets the ready tasks of its projects, with the price of its model and
+  a limit in dollars for the whole task, and the task's page shows the agent's lines, turns and cost. The setting "A
+  task may cost at most" is for tasks that name no limit. A task is still done only when the site's checks passed.
+- After a person said yes to a pull request, the runner of the machine that did the work pushes the branch, when its
+  owner named the repository in its settings. The task's page says who pushes, and why one could not.
+- `tasks.submit` answers work it did not take as an error with the reasons.
+- A GitHub step whose site has a connection to GitHub of another kind names it in a line under its fields, with the
+  kind it takes. The reason stood in the box and was cut off.
+- What a step made in more than one round, such as a coding task a person sent back, is one line under the run's
+  result, with its rounds.
+- Every picker of people says the name, the address and the site, so two masters are told apart. A site's own people
+  read a master there as "A master".
+- The builder's Audit names a path that goes on inside a text, a number or a yes or no, which holds nothing: it
+  reads nothing.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
   workflow whose step runs an archived, never published or missing one is not published. The question before a
