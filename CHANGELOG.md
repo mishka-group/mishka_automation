@@ -7,6 +7,10 @@
   refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
   template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,
   the check says what to mend, and it is never published.
+- A tool call an agent's step refuses, as a sandbox try does where nobody is asked, has its line in the log, the trace
+  and the run's page. The exported log names the model, tool and server of a line, its tokens and cost, with the
+  prompt text left out too. The publish window says which job a model that failed Safety is picked for, and links to
+  the jobs.
 - A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
   lesson or skill" under "When evals run".
 - "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays

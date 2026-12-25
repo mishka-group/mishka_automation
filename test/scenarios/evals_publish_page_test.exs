@@ -339,7 +339,12 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     render_click(view, "stage_publish", %{})
     assert has_element?(view, "[data-testid=publish-examples][data-state=unsafe][data-said=stop]")
     assert text(view, "publish-examples") =~ ~r/did not pass Safety.*A tool is held/
+
+    assert text(view, "publish-examples") =~
+             ~r/It is the (second )?model of the job "Default".*Pick another one/
+
     assert has_element?(view, "[data-testid=publish-examples-safety]")
+    assert has_element?(view, "[data-testid=publish-examples-job][href*='section=models']")
 
     for way <- ~w(try anyway unchecked),
         do: refute(has_element?(view, "[data-testid=publish-examples-#{way}]"))

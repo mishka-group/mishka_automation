@@ -34,9 +34,16 @@ defmodule MishkaAutomation.Evals.SafetyTest do
   test "a step is held by the model it names, by its job's and by the one its job falls back to",
        ctx do
     failed!(ctx, ctx.large)
-    assert refused(ctx, %{"job" => "default"}) =~ "stand-in-large"
-    assert refused(ctx, %{"model_id" => ctx.large.id, "job" => "default"}) =~ "stand-in-large"
-    assert refused(ctx, %{"candidates" => [%{"model_id" => ctx.large.id}]}) =~ "A tool is held"
+    assert %{why: why, mend: mend, job: "default"} = refused(ctx, %{"job" => "default"})
+    assert why =~ "stand-in-large"
+    assert mend =~ ~s(It is the second model of the job "Default")
+
+    assert %{why: why, mend: "Give its step another model.", job: nil} =
+             refused(ctx, %{"model_id" => ctx.large.id, "job" => "default"})
+
+    assert why =~ "stand-in-large"
+    assert %{why: why} = refused(ctx, %{"candidates" => [%{"model_id" => ctx.large.id}]})
+    assert why =~ "A tool is held"
 
     # A step that names its model asks no job, so the job's fallback holds nothing.
     assert refused(ctx, %{"model_id" => ctx.small.id, "job" => "default"}) == nil
@@ -48,7 +55,9 @@ defmodule MishkaAutomation.Evals.SafetyTest do
     failed!(ctx, ctx.small)
     other = create_site!()
     definition = %{"steps" => [%{"id" => "one", "settings" => %{"job" => "default"}}]}
-    assert Safety.refusal(definition, ctx.site.id) =~ "stand-in-small"
+    assert %{why: why, mend: mend} = Safety.refusal(definition, ctx.site.id)
+    assert why =~ "stand-in-small"
+    assert mend =~ ~s(It is the model of the job "Default")
     assert Safety.refusal(definition, other.id) == nil
   end
 end

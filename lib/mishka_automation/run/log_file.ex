@@ -23,6 +23,9 @@ defmodule MishkaAutomation.Run.LogFile do
   | `by` | `engine`, `person`, `agent` or `system` (`MishkaAutomation.Run.Log.by_of/1`) |
   | `took` | how long the step took, in milliseconds, when it says |
   | `trace` | the run's trace id as the page shows it (`tr-` and the end of its id) |
+  | `model`, `tokens_in`, `tokens_out`, `cost` | the model a model's line asked, and what the call took |
+  | `tool`, `server` | the tool a tool's line called and the server it is on |
+  | `connection`, `machine`, `agent` | what a line of a connection or of a coding agent is about |
 
   JSON lines add `trace_id` (the run's id as 32 hex digits) and `span_id` (16 hex digits: the
   step run's for a step's line, the run's own for a run's line). OpenTelemetry writes one OTLP
@@ -33,7 +36,7 @@ defmodule MishkaAutomation.Run.LogFile do
   An export of receipts (`holds: :receipts`) is written by `MishkaAutomation.Receipts.LogFile`, which
   shares the reading in pages, the OTLP document and the names of the file with this module.
 
-  A line's `meta` is never written, so nothing a step keeps leaves. CSV cells are written as a
+  Of a line's `meta` only those names and numbers are written (`@facts`), so nothing a step keeps leaves. CSV cells are written as a
   runs file's are (`MishkaAutomation.Run.Export.csv/2`).
   """
 
@@ -59,6 +62,7 @@ defmodule MishkaAutomation.Run.LogFile do
     :project_id,
     :started_by
   ]
+  @facts ~w(model tokens_in tokens_out cost tool server connection machine agent)
   @severity %{debug: {5, "DEBUG"}, info: {9, "INFO"}, warn: {13, "WARN"}, error: {17, "ERROR"}}
   @files %{
     csv: {"csv", "text/csv"},
@@ -192,7 +196,7 @@ defmodule MishkaAutomation.Run.LogFile do
   defp write(:csv, events, every_site?, text?) do
     header =
       ~w(when level source kind workflow run step) ++
-        if(text?, do: ["message"], else: []) ++ ~w(by took trace)
+        if(text?, do: ["message"], else: []) ++ ~w(by took trace) ++ @facts
 
     header = if every_site?, do: ["site" | header], else: header
     Export.csv(header, Enum.map(events, &row(&1, every_site?, text?)))
@@ -233,7 +237,8 @@ defmodule MishkaAutomation.Run.LogFile do
         event.step_id
       ] ++
         if(text?, do: [event.message], else: []) ++
-        [by(event), took(event.meta), Log.trace_id(event.run_id)]
+        [by(event), took(event.meta), Log.trace_id(event.run_id)] ++
+        Enum.map(@facts, &fact(event, &1))
 
     if every_site?, do: [site_name(event) | own], else: own
   end
@@ -253,11 +258,14 @@ defmodule MishkaAutomation.Run.LogFile do
       "trace_id" => hex(event.run_id),
       "span_id" => span_id(event)
     }
+    |> Map.merge(for key <- @facts, value = fact(event, key), into: %{}, do: {key, value})
     |> put_if(text?, "message", event.message)
     |> put_if(every_site?, "site", site_name(event))
   end
 
   defp otel(event, every_site?, text?) do
+    facts = for key <- @facts, do: attribute("mishka." <> key, fact(event, key))
+
     attributes = [
       text("event.name", event.kind),
       text("mishka.source", to_string(Log.source_of(event.kind))),
@@ -267,6 +275,7 @@ defmodule MishkaAutomation.Run.LogFile do
       text("mishka.by", by(event)),
       integer("mishka.took_ms", took(event.meta)),
       if(every_site?, do: text("mishka.site", site_name(event)))
+      | facts
     ]
 
     event.at
@@ -317,6 +326,21 @@ defmodule MishkaAutomation.Run.LogFile do
 
   defp took(%{"ms" => ms}) when is_integer(ms) and ms >= 0, do: ms
   defp took(_meta), do: nil
+
+  # A step's own line (`log_<level>`) may hold anything under any name, so nothing of it is a fact.
+  defp fact(%{kind: "log_" <> _level}, _key), do: nil
+
+  defp fact(%{meta: %{} = meta}, key) do
+    case meta[key] do
+      value when (is_binary(value) and value != "") or is_number(value) -> value
+      _none -> nil
+    end
+  end
+
+  defp fact(_event, _key), do: nil
+
+  defp attribute(key, value) when is_integer(value), do: integer(key, value)
+  defp attribute(key, value), do: text(key, value)
 
   @doc false
   def site_name(%{site: %{name: name}}), do: name

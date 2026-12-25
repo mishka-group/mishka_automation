@@ -375,11 +375,15 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case Call.verdict(plan.caller, name, arguments(call.arguments), opts) do
       {:refused, reason} ->
         state(call.id, refused_state(reason))
-        keep(%{refused: refusal(reason)})
+        keep(%{id: call.id, refused: refusal(reason)})
 
       _open_again ->
         state(call.id, "refused")
-        keep(%{refused: gettext("This tool was not offered in this turn. Ask for it again.")})
+
+        keep(%{
+          id: call.id,
+          refused: gettext("This tool was not offered in this turn. Ask for it again.")
+        })
     end
   end
 
@@ -462,7 +466,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case Call.verdict(plan.caller, entry.name, args) do
       {:refused, reason} ->
         state(call.id, refused_state(reason))
-        keep(%{refused: refusal(reason)})
+        keep(%{id: call.id, refused: refusal(reason)})
 
       {:alone, tool} ->
         call
@@ -484,7 +488,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
       {:refused, reason} ->
         state(call.id, "refused")
-        keep(%{refused: refusal(reason)})
+        keep(%{id: call.id, refused: refusal(reason)})
     end
   end
 
@@ -520,11 +524,15 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
       {:refuse, sentence} ->
         state(call.id, "refused")
         Call.not_let(plan.caller, entry.name, args, "check")
-        keep(%{refused: sentence})
+        keep(%{id: call.id, refused: sentence})
 
       :ask when plan.sandbox ->
         state(call.id, "refused")
-        keep(%{refused: gettext("In a sandbox try nobody is asked, so this tool does not run.")})
+
+        keep(%{
+          id: call.id,
+          refused: gettext("In a sandbox try nobody is asked, so this tool does not run.")
+        })
 
       :ask ->
         state(call.id, "asked")
@@ -598,7 +606,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @spec run(plan(), map(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def run(plan, entry, args) do
     case Process.delete(@call) do
-      %{refused: sentence} -> {:error, error(sentence)}
+      %{refused: sentence, id: id} -> not_let(plan, entry, id, sentence)
       %{asked: _asked?} = call -> ran(plan, entry, args, call)
       _undecided -> {:error, error(gettext("This tool call was not decided."))}
     end
@@ -611,7 +619,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         through(plan, entry, args, call)
 
       false ->
-        {:error, error(gettext("In a sandbox try only reads run; this tool changes something."))}
+        not_let(
+          plan,
+          entry,
+          call.id,
+          gettext("In a sandbox try only reads run; this tool changes something.")
+        )
     end
   end
 
@@ -623,6 +636,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   end
 
   defp ran(plan, entry, args, call), do: through(plan, entry, args, call)
+
+  # It never reached the door, so its line in the step's log is written here.
+  defp not_let(plan, entry, id, sentence) do
+    call = %{key: "#{plan.key}:#{id}", ms: 0, outcome: :refused, why: sentence}
+    Lines.tool_called(plan.about, entry.tool, call)
+    {:error, error(sentence)}
+  end
 
   @on_a_workflow ["workflows.apply", "workflows.try"]
   @on_a_document ["builder:document:apply"]

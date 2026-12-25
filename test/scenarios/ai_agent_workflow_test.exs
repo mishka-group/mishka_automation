@@ -1446,6 +1446,31 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       refute_received {:ai_stand_in, ^port, _more}
     end
 
+    test "a call a sandbox try refuses has its line in the log and the run's trace, once", ctx do
+      asks_to_create(ctx)
+      AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+      workflow = workflow!(ctx, %{"tools" => [@create]}, 4, @pipes, %{"mode" => "run"})
+
+      run =
+        start_run!(
+          %{workflow_id: workflow.id, input: %{"name" => "Launch"}, sandbox: true},
+          opts(ctx)
+        )
+
+      drain()
+      assert reload(ctx, run).state == :succeeded
+      assert projects(ctx, "Launch") == []
+
+      assert [line] =
+               MishkaAutomation.RunEvent
+               |> Ash.Query.filter(run_id == ^run.id and kind == "tool_refused")
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert unmarked(line.message) =~ "#{@create} was refused: In a sandbox try nobody is asked"
+      assert %{"tool" => @create, "server" => _named} = line.meta
+      refute inspect(line) =~ "Launch"
+    end
+
     @tag :capture_log
     test "added after the engine stopped before the tool, holds when the call is run again",
          ctx do

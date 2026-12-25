@@ -187,6 +187,68 @@ defmodule MishkaAutomation.Scenarios.ControlRoomLogTest do
     end
   end
 
+  test "an export without the text still names the model, the tool and its server", ctx do
+    {_workflow, run} = run!(ctx)
+
+    [step_run | _tries] =
+      Ash.read!(Ash.Query.filter(StepRun, run_id == ^run.id),
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+
+    {:ok, _lines} =
+      Journal.write_many(run, [
+        {"model_call",
+         message: "PROMPT-TEXT",
+         meta: %{
+           "model" => "small-1",
+           "tokens_in" => 7,
+           "tokens_out" => 3,
+           "prompt" => "PROMPT-TEXT"
+         },
+         step_run: step_run,
+         key: "a"},
+        {"tool_called",
+         message: "PROMPT-TEXT",
+         meta: %{
+           "tool" => "posts.read",
+           "server" => "Docs",
+           "ms" => 9,
+           "arguments" => "PROMPT-TEXT"
+         },
+         step_run: step_run,
+         key: "b"},
+        {"log_info",
+         message: "PROMPT-TEXT",
+         meta: %{"level" => "info", "tool" => "PROMPT-TEXT"},
+         step_run: step_run,
+         key: "c"}
+      ])
+
+    [csv, jsonl, otel] =
+      for format <- [:csv, :jsonl, :otel] do
+        levels = [:debug, :info, :warn, :error]
+        export = MishkaAutomation.make_log_export!(%{levels: levels, format: format}, opts(ctx))
+        drain()
+        {:ok, %{body: body}} = LogExport |> Ash.get!(export.id, opts(ctx)) |> LogFile.file()
+        refute body =~ "PROMPT-TEXT"
+        body
+      end
+
+    lines = jsonl |> String.split("\n", trim: true) |> Enum.map(&JSON.decode!/1)
+
+    assert %{"model" => "small-1", "tokens_in" => 7, "tokens_out" => 3} =
+             Enum.find(lines, &(&1["model"] == "small-1"))
+
+    assert %{"tool" => "posts.read", "server" => "Docs", "took" => 9} =
+             Enum.find(lines, &(&1["tool"] == "posts.read"))
+
+    assert csv =~ "small-1,7,3,"
+    assert csv =~ "posts.read,Docs,"
+    assert otel =~ ~s("mishka.model")
+    assert otel =~ ~s("mishka.tool")
+  end
+
   test "a connection refused outside every run is a line that says no run", ctx do
     connection =
       MishkaAutomation.create_connection!(
