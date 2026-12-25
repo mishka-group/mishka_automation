@@ -269,7 +269,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
       assert Extract.schema(settings) == :error
       refute Invoice in Extract.shapes()
       assert Output.entries(Extract, settings) == nil
-      assert Output.gives?(Extract, settings, "anything")
+      assert Output.missing(Extract, settings, ["anything", "in", "it"]) == nil
     end
 
     test "extract: the values of a shape are those a later step may read" do
@@ -278,8 +278,8 @@ defmodule MishkaAutomation.AI.StepTypesTest do
 
       kinds = Map.new(Output.entries(Extract, settings), &{&1.name, &1.kind})
       assert %{"number" => "text", "paid" => "true | false", "model" => "text"} = kinds
-      assert Output.gives?(Extract, settings, "paid")
-      refute Output.gives?(Extract, settings, "payed")
+      assert Output.missing(Extract, settings, ["paid"]) == nil
+      assert Output.missing(Extract, settings, ["payed"]) == "payed"
     end
 
     test "a label list becomes the step's outcomes, stored or built" do

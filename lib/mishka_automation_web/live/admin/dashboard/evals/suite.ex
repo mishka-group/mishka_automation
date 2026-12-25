@@ -1203,10 +1203,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           >
             {gettext("Open the workflow")}
           </Components.action_button>
-          <span
-            :if={@may_manage?}
-            title={is_nil(@case_form) && gettext("Its cases are not written by hand")}
-          >
+          <span :if={@may_manage?} class="flex flex-col items-start gap-1">
             <Components.action_button
               class="h-10!"
               icon="plus"
@@ -1216,6 +1213,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
             >
               {gettext("Add a case")}
             </Components.action_button>
+            <span
+              :if={is_nil(@case_form)}
+              class="text-[11.5px] font-medium text-[#6f6d68]"
+              data-testid="eval-suite-add-why"
+            >
+              {gettext("Its cases are not written by hand")}
+            </span>
           </span>
           <Components.action_button
             :if={@may_manage? and @suite.kind == :workflow}
@@ -1340,11 +1344,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
         is_nil(last) and is_map(trial) -> {:mute, gettext("Model in use not tried")}
         is_nil(last) -> {:mute, gettext("Not run yet")}
-        true -> {Words.tone(last), Words.result(last)}
+        true -> ran(suite, last)
       end
 
     tone |> Design.tone() |> Map.merge(%{label: label, pulse: nil})
   end
+
+  defp ran(%{cases_count: 0}, _last), do: {:mute, gettext("No case")}
+  defp ran(_suite, last), do: {Words.tone(last), Words.result(last)}
 
   # Why its Run cannot be pressed, nil when it can.
   defp cannot(%{current_run: %EvalRun{}}), do: gettext("It is running")
@@ -1441,6 +1448,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       {gettext(
         "No case yet, so nothing is checked. A case is one example: something you ask, and what a good answer has. Add a few, then run them."
       )}
+    </Components.banner>
+    """
+  end
+
+  defp banner(%{suite: %{cases_count: 0}} = assigns) do
+    ~H"""
+    <Components.banner tone={:mute} icon="info" testid="eval-suite-banner-empty">
+      {gettext("It has no case left, so nothing is checked. What its past runs said is kept.")}
     </Components.banner>
     """
   end

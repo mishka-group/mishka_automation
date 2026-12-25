@@ -61,6 +61,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Builder.{
     KnowledgeSetup,
     SetupForm,
+    SetupNeed,
     StepChecks,
     Typed,
     WorkflowKnowledge
@@ -267,7 +268,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         |> Map.merge(%{round: round, starts: starts(step, session)})
         |> Map.merge(readable(step, session))
         |> completing(step.type)
-        |> remembering(step.type, data),
+        |> remembering(step.type, data)
+        |> SetupNeed.put(),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
