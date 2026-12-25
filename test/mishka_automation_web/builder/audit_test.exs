@@ -1826,6 +1826,51 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     refute "mishka_automation_block_rules" in read
   end
 
+  test "a step that runs its own workflow, or one that leads back to it, is a warning", ctx do
+    calls = fn id ->
+      %{
+        "meta" => %{"name" => "Calls"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "collect", "name" => "Collect"}],
+        "steps" => [typed("sub", "flow.subflow", %{"workflow_id" => id})]
+      }
+    end
+
+    publish = fn id ->
+      published_workflow!(%{project_id: ctx.workflow.project_id, draft: calls.(id)}, opts(ctx))
+    end
+
+    letter = %{
+      "meta" => %{"name" => "Send the letter"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "collect", "name" => "Collect"}],
+      "steps" => [typed("log", "flow.log", %{"message" => "Sent"})]
+    }
+
+    [home, other] =
+      for _each <- 1..2,
+          do:
+            published_workflow!(%{project_id: ctx.workflow.project_id, draft: letter}, opts(ctx))
+
+    seen = Map.merge(ctx(ctx), %{site_id: ctx.site.id, id: home.id})
+
+    found = fn id ->
+      calls.(id) |> document() |> Audit.findings(seen) |> ruled("called_circle")
+    end
+
+    assert [%{level: :warning, node: "sub", message: "It runs this workflow itself"} = own] =
+             found.(home.id)
+
+    refute own[:holds]
+    assert unmarked(own.detail) =~ "After 3 in a chain the step fails"
+
+    back = publish.(home.id)
+    said = "The workflow it runs leads back to this one"
+    assert [%{node: "sub", message: ^said}] = found.(back.id)
+    assert [%{node: "sub", message: ^said}] = found.(publish.(back.id).id)
+    assert found.(other.id) == []
+  end
+
   test "a step whose workflow starts nothing is a warning that names it, and holds the publish unless it is paused",
        ctx do
     letter = %{
