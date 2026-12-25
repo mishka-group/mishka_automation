@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Evals do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Events, Plugins}
-  alias MishkaAutomation.Evals.{Example, Findings, Grader, OnModel, Subject, Verdict}
+  alias MishkaAutomation.Evals.{Example, Findings, Grader, Grading, OnModel, Subject, Verdict}
   alias MishkaAutomation.Evals.Example.Expected
   alias MishkaAutomation.Helpers.Chain
 
@@ -354,9 +354,16 @@ defmodule MishkaAutomation.Evals do
          true <- function_exported?(subject, :rehearsed, 2),
          [_first | _rest] = examples <- examples(suite),
          {:ok, state} <- subject.rehearsed(suite, %{}),
-         [] <- Map.get(state, :unpriced, []) do
+         ready = ready(suite, subject, state, examples),
+         [] <- Map.get(state, :unpriced, []) ++ Grading.unpriced(ready) do
       examples
-      |> Enum.reduce(Decimal.new(0), &Decimal.add(&2, subject.worst(&1, state)))
+      |> Enum.reduce(Decimal.new(0), fn example, sum ->
+        example.expect
+        |> Enum.map(&Grading.ready(&1, ready))
+        |> Grading.worst()
+        |> Decimal.add(subject.worst(example, state))
+        |> Decimal.add(sum)
+      end)
       |> Decimal.mult(suite.tries || Plugins.values(subject).tries)
       |> capped(suite.cap)
     else
@@ -364,6 +371,21 @@ defmodule MishkaAutomation.Evals do
       _none -> nil
     end
   end
+
+  defp ready(suite, subject, state, examples) do
+    examples
+    |> Enum.flat_map(& &1.expect)
+    |> Grading.prepared(%{
+      site_id: suite.site_id,
+      suite_id: suite.id,
+      writers: writers(subject, state)
+    })
+  end
+
+  @doc "The ids of the models that write what `subject` hands its checks, out of its prepared `state`."
+  @spec writers(module(), term()) :: [String.t()]
+  def writers(subject, state),
+    do: if(function_exported?(subject, :writers, 1), do: subject.writers(state), else: [])
 
   defp examples(suite) do
     EvalCase

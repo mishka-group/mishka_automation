@@ -78,11 +78,28 @@ defmodule OutsideShop.Evals.InStockTest do
 end
 ```
 
+### A check that asks a model
+
+`kind: :judge` and `cost: :model` say that a check asks a model. It is read last, and only of an answer
+no rule failed. Automation's own is `judge.written` (#333, ADR 0075), a rule in a person's words. Four
+optional callbacks serve such a check:
+
+- `prepare(context)` makes ready once for a run what every reading needs, and is handed back as
+  `context.prepared`. `context` holds the `site_id` and `writers`, the ids of the models that write
+  what is read: a check must not ask one of them.
+- `version(options, prepared)` in place of `version:`, when the reading depends on the model it asks.
+- `worst(options, context)` is the most one reading may cost, in US dollars, for the run's "at most", and
+  `unpriced(prepared)` names the models whose price nobody knows.
+- `Verdict.fail(sentence, counts: false)` says what was found and decides nothing: the page shows it as a
+  warning, a publish goes on. Answer it until the model has shown that it agrees with people.
+
 ### On a live step
 
 `runs_on: [:example, :step]` offers the check on a step in the builder too (#336, ADR 0066): it reads
 the run as it stands right after its step, `data["output"]` the step's own output, and what it says
-keeps the run from going on, asks a person or is written down, as the step says.
+keeps the run from going on, asks a person or is written down, as the step says. A judge may not keep the
+step, and one whose verdict does not count (`counts: false`) only writes down what it found. `context.run` is
+the live run, for a check that asks a model to name on its usage row; it is absent for an example.
 
 - `pack: "content"` puts it into a pack of checks, and `profiles: [:standard, :strict]` says from which
   profile on it is on there (ADR 0069). Its options must build with nothing given then.

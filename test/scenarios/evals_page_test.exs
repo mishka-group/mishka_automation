@@ -82,7 +82,9 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
        ctx do
     name = ctx.workflow.name
     assert %{"Knowledge search" => search, ^name => workflow} = first = rows(ctx)
-    assert map_size(first) == 7
+    assert map_size(first) == 8
+    # Its examples are what people mark, so it starts with none.
+    assert first["Checks and judges"].says =~ "Cases none"
     assert %{"Safety" => safety, "Agents and tools" => agents, "Workflow steps" => steps} = first
     assert safety.says =~ "Cases 6"
     assert agents.says =~ "Cases 5"

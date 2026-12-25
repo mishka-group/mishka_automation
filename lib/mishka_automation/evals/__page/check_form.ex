@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Evals.Page.CheckForm do
   @moduledoc """
   A check for one kind of problem a person named while reading runs (#331): one gervaz form over a
   resource with no table. It offers the rules the runs themselves show
-  (`MishkaAutomation.Evals.Proposals`), a rule in the person's own words, which waits for a judge, and no
+  (`MishkaAutomation.Evals.Proposals`), a rule in the person's own words, which a judge reads, and no
   check. Saving goes through `MishkaAutomation.EvalSuite :take_check` (`:master_take_check` for a master),
   which adds it to the examples made of the suite's runs.
   """
@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Evals.Page.CheckForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Evals
+  alias MishkaAutomation.Evals.Judged
   alias MishkaAutomation.Evals.Page.CheckForm
-  alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.FormState
 
   @words "words"
@@ -129,8 +129,8 @@ defmodule MishkaAutomation.Evals.Page.CheckForm do
   defp shown(_check, _names), do: nil
 
   defp words do
-    case Plugins.fetch(:checks, "judge.written") do
-      {:ok, _judge} ->
+    case Judged.installed?() do
+      true ->
         [
           [
             value: @words,
@@ -138,12 +138,12 @@ defmodule MishkaAutomation.Evals.Page.CheckForm do
             description:
               dgettext(
                 "mishka_gervaz",
-                "A judge reads it. Until a judge is set it waits, and stops nothing."
+                "A judge reads it, another model than the writer. It only warns until it agreed with enough of your marked answers."
               )
           ]
         ]
 
-      :error ->
+      false ->
         []
     end
   end
@@ -166,7 +166,7 @@ defmodule MishkaAutomation.Evals.Page.CheckForm.Save do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.Evals.Proposals
+  alias MishkaAutomation.Evals.{Judged, Proposals}
   alias MishkaAutomation.EvalSuite
 
   @fields ~w(suite_id site_id problem pick words)a
@@ -185,7 +185,7 @@ defmodule MishkaAutomation.Evals.Page.CheckForm.Save do
 
   defp check(%{pick: "none"}, _suite), do: {:ok, nil}
 
-  defp check(%{pick: "words", words: words}, _suite) do
+  defp check(%{pick: "words", words: words, problem: problem}, _suite) do
     case String.trim(words || "") do
       "" ->
         {:error,
@@ -195,7 +195,7 @@ defmodule MishkaAutomation.Evals.Page.CheckForm.Save do
          )}
 
       rule ->
-        {:ok, %{"check" => "judge.written", "options" => %{"rule" => rule}, "must" => false}}
+        {:ok, Judged.rule(rule, problem)}
     end
   end
 

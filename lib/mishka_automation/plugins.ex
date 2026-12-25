@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
-  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `automation.shipped`, `workflow.runs`, `workflow.answers` |
+  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `automation.shipped`, `workflow.runs`, `workflow.answers`, `judge.marked` |
   | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, `text.links`, `text.spelling`, `text.alt_text`, `text.secrets`, the `rule.*` ones |
   | `:check_packs` | `"automation:checks:packs"` | `MishkaAutomation.Evals.Pack` | `content`, `cms`, `elixir`, `js` |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |

@@ -9,6 +9,13 @@
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
+- An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
+  model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
+  it about the answers your people marked. "Rules for a judge" on Checks and learning says how many good ones it
+  accepted, how many bad ones it caught, where it said something else than a person, and what it still needs. Until
+  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing. A step of a live run can have
+  such a rule too, from the builder or as "A judge" in New check: it asks a person or writes down what it found, and
+  its cost is the run's.
 - An agent on your own machine starts only with a limit in dollars and a key for the site's tools. It reaches the
   hosts of its list by their own names, and its work ends once its folder holds more than 10 GB (`docs/coding.md`).
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
@@ -17,6 +24,8 @@
   from outside says so, on the run, the workflow's page and the canvas; both said "Waits for its time".
 - What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
   master started the run: every 15 minutes the service is asked as the run's own person.
+- The card of a step that its checks hold counts the checks that had no answer too, and marks each "(unknown)". On a
+  run, what a check read has the same round as its line in the list of steps.
 - An example made of a run names none of the people of that run, a master neither.
 - The builder's Library knows steps and triggers by their other names: "http", "webhook" or "api" for "Call a web
   address", "loop" for "For each", "if" for "Choose a path", "cron" for a schedule. A plugin's step or trigger adds
@@ -39,6 +48,9 @@
 - A changed prompt can run in shadow: after each run of the live version the draft's step is asked the same, its
   checks read both answers, and Prompt versions says how often each passed. The run never sees the other
   answer, and evals' monthly limit pays for it.
+- A draft can answer 5, 10, 25 or 50% of the new runs beside the live version. Checks and learning counts what the runs
+  of both came to, and takes it back by itself when a check that must hold fails, when people refuse two of its cards
+  as wrong, when only its runs fail, or when it is worse and that is unlikely to be luck. A person makes it live.
 - Before a publish, the held-back examples that fail or got worse are told as one count, never by name, so no
   prompt is written for them. After ten such decisions the suite asks to hold new ones back.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its
@@ -87,7 +99,7 @@
 - The step "Use a CMS tool" lets you search the site's tools by name and pick one, in place of typing its key.
 - The work of a coding agent can be checked with Sobelow and, for JavaScript and TypeScript, with the project's own
   formatter, types, tests, linter and the size of its bundle. A line the change adds to switch a check off, such as
-  `# sobelow_skip`, does not let it pass.
+  `# sobelow_skip`, does not let it pass, nor does a test it skips.
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.

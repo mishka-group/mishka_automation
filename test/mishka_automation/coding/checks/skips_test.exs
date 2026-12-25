@@ -78,6 +78,71 @@ defmodule MishkaAutomation.Coding.Checks.SkipsTest do
            }
   end
 
+  test "a test the change skips is found, whatever runs it", %{tmp_dir: dir} do
+    change!(dir, %{
+      "test/shop_test.exs" => """
+      defmodule ShopTest do
+        use ExUnit.Case
+        @moduletag :skip
+        @describetag skip: "later"
+
+        @tag skip:
+               "a long reason"
+        test "adds", do: assert(true)
+
+        @tag skip: true,
+             slow: true
+        test "@tag :skip", do: assert(true)
+
+        # @tag :skip
+        @tag skip: false
+        @tag timeout: 5
+        test "takes", do: assert(true)
+      end
+      """,
+      "src/shop.test.ts" => """
+      it.skip("adds", async () => {
+        rows.skip(5);
+      });
+      test.concurrent.skip<Row>("takes", (row: Row): void => {
+      });
+      describe.skip.each([1, 2])("both", () => {
+        // it.skip("a comment")
+        expect("it.skip('a text')").toBe(1);
+      });
+      """,
+      "src/shop.test.js" => """
+      xit("adds", function (done) { // later
+      });
+      test.skip(
+        "takes", () => {});
+      it.skip.each`
+        a | b
+      `("both", () => {});
+      """,
+      "docs/tests.md" => "@tag :skip\nit.skip('adds')\n"
+    })
+
+    assert skips(dir, ~w(test js.test credo js.lint)) == %{
+             "test" => for(line <- [3, 4, 6, 10], do: {"test/shop_test.exs", line}),
+             "js.test" =>
+               for(line <- [1, 3, 5], do: {"src/shop.test.js", line}) ++
+                 for(line <- [1, 4, 6], do: {"src/shop.test.ts", line})
+           }
+  end
+
+  test "a skip that was there before, or that the change takes out, is none", %{tmp_dir: dir} do
+    skipped = "defmodule OldTest do\n  @tag :skip\n  test \"old\", do: assert(true)\nend\n"
+    HandedIn.repository!(dir, %{"test/old_test.exs" => skipped, "a.test.js" => "xit('a');\n"})
+
+    change!(dir, %{
+      "test/old_test.exs" => String.replace(skipped, "assert(true)", "refute(false)"),
+      "a.test.js" => "it('a');\n"
+    })
+
+    assert skips(dir, ~w(test js.test)) == %{}
+  end
+
   test "without a patch there is nothing to say" do
     assert Skips.of(nil, ["sobelow"]) == %{}
   end

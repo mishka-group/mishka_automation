@@ -15,7 +15,9 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
   network. A recording run (`mix mishka_automation.ai.record`) forwards the calls, 8 a wish at most
   as the site here lets one message make, and writes them again, scrubbed; it stops at $0.05. The committed
   files leave out the model's thinking, which nothing reads. The workflow
-  has the same id in every run, since the model's calls name it.
+  has the same id in every run, since the model's calls name it; the person of a recording whom they
+  name has a row of their own (`recorded_person!/2`). A recording takes longer than a test may:
+  give it `--timeout 600000`.
   """
   # Recording runs share one budget of real calls; editor sessions and plugins are the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -38,6 +40,7 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
     WorkflowAgent
   }
 
+  alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Install.Extensions
 
   @fixtures "test/fixtures/ai/opencode_go/openai_chat/assistant"
@@ -60,6 +63,7 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
         ["admin:dashboard:automation:*", "admin:dashboard:blog:post", "admin:dashboard:media"],
         site_id: site.id
       )
+      |> Ash.Seed.update!(%{confirmed_at: DateTime.utc_now()})
 
     setting!(site.id, "automation.assistant.max_calls", @most)
     BlogDesk.install!()
@@ -121,6 +125,7 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
   defp wished!(ctx, wish, text) do
     key = (AI.recording?() && AI.real_env()["OPENCODE_API_KEY"]) || "sk-test-recorded"
     wish |> turns() |> provided!(key, ctx)
+    if !AI.recording?(), do: recorded_person!(ctx, wish)
     workflow = workflow!(ctx)
     page = AssistantPage.open!(workflow, ctx.admin)
     assert {:ok, %{run_id: run_id}} = Assistant.ask(page, text, ctx.admin)
@@ -231,6 +236,7 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
   # What the model sent, given to the hub's own tools as an agent outside sends it, one recorded
   # answer after the other: the draft they leave.
   defp built!(ctx, wish) do
+    recorded_person!(ctx, wish)
     workflow = workflow!(ctx)
     :ok = WorkflowAgent.open!(workflow, ctx.admin)
 
@@ -240,6 +246,20 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
         do: WorkflowAgent.call(ctx.admin, ctx.site.id, String.replace(tool, "-", "."), input)
 
     Ash.get!(Workflow, workflow.id, action: :read_any, authorize?: false).draft
+  end
+
+  # Whom the recorded calls name was the one who asked then: a person of the site, whom an email reaches.
+  defp recorded_person!(ctx, wish) do
+    named = for body <- bodies(wish), {_tool, input} <- calls(body), do: JSON.encode!(input)
+
+    for [_all, id] <- ~r/user:([0-9a-f-]{36})/ |> Regex.scan(Enum.join(named)) |> Enum.uniq() do
+      Ash.Seed.seed!(User, %{
+        id: id,
+        site_id: ctx.site.id,
+        email: "#{id}@example.com",
+        confirmed_at: DateTime.utc_now()
+      })
+    end
   end
 
   defp bodies(wish) do

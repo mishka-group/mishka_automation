@@ -219,6 +219,16 @@ defmodule MishkaAutomation.Evals.OfRun do
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
   end
 
+  @doc "The ids of the models that answered the steps of `data`, each once."
+  @spec writers(map()) :: [String.t()]
+  def writers(%{"steps" => steps}) do
+    for {_id, %{"output" => %{"model" => model}}} <- steps,
+        id <- List.wrap(model),
+        is_binary(id),
+        uniq: true,
+        do: id
+  end
+
   @doc "The steps of `data` a model answered, in the order they are written: `{id, step}`."
   @spec answered(map(), Definition.t() | nil) :: [{String.t(), map()}]
   def answered(data, definition) do

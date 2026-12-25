@@ -1337,6 +1337,11 @@ A draft's prompt asked the same as the live one after each run of it, compared b
 (`PromptShadow`, ADR 0075). The run never sees the other answer, and nothing goes live by it.
 _Avoid_: canary, A/B test (a share of the runs, which gets the answer), dark launch
 
+**Share of the runs**:
+How many of a hundred new runs a version answers for real beside the live one (`VersionShare`, ADR 0076), picked by
+the run's own id. It is taken back by itself when it does harm, and goes live only by a publish.
+_Avoid_: canary, rollout, traffic split
+
 **Eval run**:
 One run of a suite (`EvalRun`): how many examples pass, are unsteady or have no result, what
 changed since the run it is compared with (`against`), its reports and what its gates said.
@@ -1379,6 +1384,23 @@ _Avoid_: issue, violation, baseline, suppression
 Who reads a text of one language for the check "Grammar and spelling"
 (`MishkaAutomation.Evals.Proofreader`, plugin kind `:proofreaders`). English ships with Automation; a
 text of a language nobody reads is skipped, never passed.
+
+**Judged rule**:
+A rule in a person's words, such as "It says nothing the page does not say", that a judge reads an
+answer against (#333, ADR 0075, the check `judge.written`): yes, no or cannot tell, with a sentence and
+the words it points at. The judge is another model than the writer and is never told who wrote it.
+_Avoid_: AI check, LLM rubric
+
+**Marked answer**:
+An answer a person called good or not good, with why (#331). The marked answers of a site are the test
+of its judge.
+
+**Record** (of a judge):
+What a judge said of the marked answers for one rule, as four counts: the good ones and how many it
+accepted, the bad ones and how many it caught (`MishkaAutomation.Evals.Record`). Until the low end of
+both shares is at the site's line, 80 in 100 or more, the judge **only warns**. Another model or another
+wording of the rule has no record yet.
+_Avoid_: accuracy, score, trust level
 
 **Unsteady**:
 An example that passes on some of its tries and fails on others (`EvalResult.state`).
@@ -1806,7 +1828,8 @@ _Avoid_: contestant, variant, writer (the Writing job is another thing)
 The site's `judge` job, the model that reads the candidates' answers by letter (A, B, C, in an
 order kept for one step run) and answers a typed verdict: the winner, the ranking, why
 (`MishkaAutomation.AI.Judge`). It never uses a model a candidate uses, as its model or its
-fallback: a model that grades its own work passes too much.
+fallback: a model that grades its own work passes too much. The same job reads the **judged rules** of
+the evals.
 _Avoid_: grader (an Evals grader is #43's), referee, reviewer
 
 **Verdict**:

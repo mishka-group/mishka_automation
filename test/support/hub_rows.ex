@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Test.HubRows do
 
   @marker "hub-secret"
   @texts [:text, :string, :citext, :ci_string]
+  @whole [:integer, :bigint]
+  @numbers [:float, :decimal | @whole]
 
   @doc "What every sensitive attribute of a row starts with."
   @spec marker() :: String.t()
@@ -76,8 +78,25 @@ defmodule MishkaAutomation.Test.HubRows do
         name <- Info.primary_key(resource),
         attribute = Info.attribute(resource, name),
         into: %{},
-        do: {name, value(attribute.type, attribute.constraints)}
+        do: {name, value(attribute.type, apart(resource, attribute))}
       )
+
+  # A whole number of a key or an identity tells rows apart: its least is another one for each row.
+  defp apart(resource, %{name: name, constraints: constraints} = attribute) do
+    unique? =
+      attribute.primary_key? or Enum.any?(Info.identities(resource), &(name in &1.keys))
+
+    case unique? and Ash.Type.storage_type(attribute.type, constraints) in @whole do
+      true ->
+        least = constraints[:min] || 1
+        most = constraints[:max] || least + 999_999
+        nth = rem(System.unique_integer([:positive]), most - least + 1)
+        Keyword.put(constraints, :min, least + nth)
+
+      false ->
+        constraints
+    end
+  end
 
   defp seeded(resource, site, key, linked) do
     references =
@@ -94,8 +113,9 @@ defmodule MishkaAutomation.Test.HubRows do
     attributes =
       for attribute <- Info.attributes(resource),
           not is_map_key(key, attribute.name),
+          made = %{attribute | constraints: apart(resource, attribute)},
           into: %{},
-          do: {attribute.name, attribute(attribute, references, site)}
+          do: {attribute.name, attribute(made, references, site)}
 
     # A row of a table with its own rule about its values may refuse the made ones: said by name.
     try do
@@ -140,7 +160,8 @@ defmodule MishkaAutomation.Test.HubRows do
   defp attribute(attribute, _references, _site), do: value(attribute.type, attribute.constraints)
 
   # One value a type takes: a short one where the type names a simple kind, else the first its own
-  # generator gives.
+  # generator gives. A number is always the same one: a random one now and then met a rule of its table,
+  # such as an index for vectors of 3072 dimensions.
   defp value({:array, _type}, _constraints), do: []
   defp value(Ash.Type.UUID, _constraints), do: Ash.UUID.generate()
   defp value(Ash.Type.UUIDv7, _constraints), do: Ash.UUIDv7.generate()
@@ -170,14 +191,18 @@ defmodule MishkaAutomation.Test.HubRows do
       Ash.Type.NewType.new_type?(type) ->
         value(Ash.Type.NewType.subtype_of(type), Ash.Type.NewType.constraints(type, constraints))
 
-      storage in @texts ->
-        Enum.find(texts(constraints), &taken?(type, &1, constraints)) ||
-          generated(type, constraints)
-
       true ->
-        generated(type, constraints)
+        Enum.find(likely(storage, constraints), &taken?(type, &1, constraints)) ||
+          generated(type, constraints)
     end
   end
+
+  defp likely(storage, constraints) when storage in @texts, do: texts(constraints)
+
+  defp likely(storage, constraints) when storage in @numbers,
+    do: [constraints[:min], 1, constraints[:max]]
+
+  defp likely(_storage, _constraints), do: []
 
   # Short texts of the shapes the CMS's own patterns take: a name, a prefixed id, an address.
   defp texts(constraints) do

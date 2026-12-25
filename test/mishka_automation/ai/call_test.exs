@@ -298,6 +298,103 @@ defmodule MishkaAutomation.AI.CallTest do
       assert_in_delta usage.cost, expected, 1.0e-9
     end
 
+    test "a cached token is counted and paid once, on both wires, streamed or not", ctx do
+      used = %{in: 100_000, out: 100_000, cache_read: 400_000}
+
+      whole = &Call.text/1
+      streamed = &Call.stream(&1, on_chunk: fn _piece -> :ok end)
+
+      for wire <- [:anthropic, :openai_chat], asked <- [whole, streamed] do
+        stand_in = AI.stand_in!([{:text, "Hi", usage: used}])
+
+        AI.provider!(stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          wire: wire,
+          prices: %{"stand-in-small" => %{price_in: 1, price_out: 4, price_cache_read: "0.1"}}
+        )
+
+        assert {:ok, %{usage: usage}} = asked.(ask(ctx))
+        assert %{tokens_in: 100_000, tokens_out: 100_000, cache_read: 400_000} = usage
+        assert_in_delta usage.cost, 0.1 + 0.4 + 0.04, 1.0e-9
+      end
+    end
+
+    @tag :tmp_dir
+    test "an answer that says nothing of its tokens counts none, on both wires, streamed or not",
+         %{tmp_dir: tmp_dir} = ctx do
+      whole = &Call.text/1
+      streamed = &Call.stream(&1, on_chunk: fn _piece -> :ok end)
+
+      for wire <- [:anthropic, :openai_chat],
+          {asked, type} <- [{whole, "application/json"}, {streamed, "text/event-stream"}] do
+        path = Path.join(tmp_dir, "silent.json")
+        body = silent(wire, type)
+        File.write!(path, JSON.encode!(%{status: 200, content_type: type, body: body}))
+
+        AI.provider!(AI.stand_in!([{:recorded, path}]),
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          wire: wire
+        )
+
+        assert {:ok, %{text: "Hi", usage: usage}} = asked.(ask(ctx))
+        assert %{tokens_in: 0, tokens_out: 0, cache_read: 0, cache_write: 0} = usage
+      end
+    end
+
+    # An answer "Hi" without a word about its tokens.
+    defp silent(:anthropic, "application/json"),
+      do:
+        JSON.encode!(%{
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: "stand-in-small",
+          content: [%{type: "text", text: "Hi"}],
+          stop_reason: "end_turn"
+        })
+
+    defp silent(:anthropic, _stream) do
+      message = %{id: "msg_1", type: "message", role: "assistant", content: []}
+
+      events([
+        %{type: "message_start", message: Map.put(message, :model, "stand-in-small")},
+        %{type: "content_block_start", index: 0, content_block: %{type: "text", text: ""}},
+        %{type: "content_block_delta", index: 0, delta: %{type: "text_delta", text: "Hi"}},
+        %{type: "content_block_stop", index: 0},
+        %{type: "message_delta", delta: %{stop_reason: "end_turn"}},
+        %{type: "message_stop"}
+      ])
+    end
+
+    defp silent(:openai_chat, "application/json") do
+      message = %{role: "assistant", content: "Hi"}
+
+      JSON.encode!(%{
+        id: "chatcmpl-1",
+        object: "chat.completion",
+        model: "stand-in-small",
+        choices: [%{index: 0, message: message, finish_reason: "stop"}]
+      })
+    end
+
+    defp silent(:openai_chat, _stream) do
+      chunk = %{id: "chatcmpl-1", object: "chat.completion.chunk", model: "stand-in-small"}
+      said = %{index: 0, delta: %{role: "assistant", content: "Hi"}}
+      done = %{index: 0, delta: %{}, finish_reason: "stop"}
+
+      events([Map.put(chunk, :choices, [said]), Map.put(chunk, :choices, [done])]) <>
+        "data: [DONE]\n\n"
+    end
+
+    defp events(all) do
+      Enum.map_join(all, fn event ->
+        named = if event[:type], do: "event: #{event.type}\n", else: ""
+        named <> "data: #{JSON.encode!(event)}\n\n"
+      end)
+    end
+
     test "a row with only a price for cached tokens is priced by it, and the rest is not", ctx do
       usage = million_at(ctx, %{price_cache_write: 3})
       assert usage.cost_from == :partial

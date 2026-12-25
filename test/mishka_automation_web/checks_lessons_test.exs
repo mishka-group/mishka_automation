@@ -261,7 +261,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
       MishkaAutomation.get_workflow!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id).draft
 
     assert [%{"settings" => %{"instructions" => "Write for buyers.\n" <> @text}}] = draft["steps"]
-    assert view |> render() |> unmarked() =~ "has it. Its examples say next"
+    assert view |> render() |> unmarked() =~ "has it. It has no examples to try it on"
 
     view = ctx.admin |> as() |> open("active")
     card = "[data-testid=checks-version][data-number='2'][data-state=draft]"

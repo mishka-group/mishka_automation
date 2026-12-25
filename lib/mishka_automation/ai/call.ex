@@ -869,7 +869,7 @@ defmodule MishkaAutomation.AI.Call do
   defp answered({:ok, %ReqLLM.Response{} = response}, asked, _secret) do
     refused? = refused?(response)
     sent = served(asked, response.provider_meta["iterations"])
-    usage = response.usage |> usage() |> recorded(sent, refused?)
+    usage = response.usage |> read_usage() |> recorded(sent, refused?)
 
     case {refused?, thought_only?(response), sent.kind} do
       {true, _thought, _kind} -> {:refused, refusal(sent)}
@@ -1074,8 +1074,6 @@ defmodule MishkaAutomation.AI.Call do
   ## Usage
 
   defp read_usage(used), do: used |> ReqLLM.Usage.normalize() |> usage()
-
-  defp usage(nil), do: usage(%{})
 
   defp usage(usage) do
     read = usage[:cache_read_tokens] || usage[:cached_tokens] || 0

@@ -138,6 +138,17 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
     Exception.message(error)
   end
 
+  test "the draft takes a share of the runs after its shadow, or once a person goes on without one",
+       ctx do
+    saved!(ctx, draft(@loose))
+    share = &MishkaAutomation.start_share(ctx.workflow.id, Map.put(&1, :share, 5), opts(ctx))
+
+    assert {:error, error} = share.(%{})
+    assert Exception.message(error) =~ "did not run in shadow yet"
+
+    assert {:ok, %{state: :running}} = share.(%{unshadowed: true})
+  end
+
   test "the draft answers beside the runs that come, and the runs never see it", ctx do
     live_runs!(ctx, [1])
     saved!(ctx, draft(@loose))
