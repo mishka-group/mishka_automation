@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
+  site gives tasks to runner 0.3.0 and later.
+- A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
+  that has them, and a round without a result names the check that said nothing and why.
+- A machine without Docker or without its image says that it has no sandbox to start.
 - A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
   lesson or skill" under "When evals run".
 - "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays
