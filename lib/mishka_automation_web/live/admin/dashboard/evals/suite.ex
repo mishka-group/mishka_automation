@@ -1343,13 +1343,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   defp standing(suite, last, trial) do
     cond do
-      suite.cases_count == 0 and not gone?(suite) -> {:mute, gettext("No case")}
+      emptied?(suite, last) -> {:mute, gettext("No case")}
       is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
       is_map(last) -> {Words.tone(last), Words.result(last)}
       is_map(trial) -> {:mute, gettext("Model in use not tried")}
       true -> {:mute, gettext("Not run yet")}
     end
   end
+
+  # It ran, or could not, and every case was taken away since. One that never ran is a new one.
+  defp emptied?(%{cases_count: 0} = suite, last),
+    do: not gone?(suite) and (is_map(last) or is_binary(suite.could_not))
+
+  defp emptied?(_suite, _last), do: false
 
   defp gone?(%{unready: %{gone?: gone?}}), do: gone?
   defp gone?(_ready), do: false
