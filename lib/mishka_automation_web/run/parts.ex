@@ -755,6 +755,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           :if={@builder}
           icon="edit"
           href={@builder}
+          class={MishkaAutomationWeb.Components.wide_only()}
           data-testid="run-change-step"
         >
           {gettext("Change this step in the builder")}

@@ -173,6 +173,24 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
         do: assert(has_element?(view, "[data-testid=workflows-filter-#{name}]"))
   end
 
+  test "no link to the builder is there on a phone, on a card or on a run's page", ctx do
+    workflow = workflow(ctx, "Lane 1")
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+    for path <- [@path, MishkaAutomationWeb.Routes.run_path(run.id)] do
+      links =
+        ctx.conn
+        |> open(path)
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("main a[href*='/#{workflow.id}/edit']")
+        |> LazyHTML.attribute("class")
+
+      assert links != []
+      assert Enum.all?(links, &(&1 =~ "max-[640px]:hidden"))
+    end
+  end
+
   test "a phone keeps all filters but the search under one button that says how many are on",
        ctx do
     workflow(ctx, "Narrowing")
