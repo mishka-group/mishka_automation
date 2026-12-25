@@ -73,13 +73,15 @@ defmodule MishkaAutomationWeb.AI.ToDoTest do
 
     for {key, label, to} <- [
           {"evals", "eval case", "/automation/evals/"},
-          {"checks", "Every AI step has a check", "step="},
+          {"checks", "Every AI step has a check", "chip=checks"},
           {"budget", "Give it a monthly budget", "tab=trust"}
         ] do
       line = "[data-testid=publish-advice-#{key}]"
       assert has_element?(view, line, label)
       assert has_element?(view, "#{line} a[href*='#{to}']")
     end
+
+    assert has_element?(view, "#workflow-publish-drawer [data-role=gervaz-panel-tile] svg path")
   end
 
   defp item(ctx, workflow),

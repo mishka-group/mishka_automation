@@ -83,6 +83,20 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
     assert line(view, "two") =~ "not set up yet"
   end
 
+  test "an address that names a chip opens the step on it, once",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} =
+      live(conn, Routes.builder_path(workflow.id, step: "one", chip: "guard"))
+
+    assert has_element?(view, "#step-chip-guard[aria-selected=true]")
+
+    view |> element("#step-chip-setup") |> render_click()
+    assert has_element?(view, "#step-chip-setup[aria-selected=true]")
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "one", chip: "none"))
+    assert has_element?(view, "#step-chip-setup[aria-selected=true]")
+  end
+
   test "an Audit row's press on a step not set up opens its Setup, whatever chip was open",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "one"))

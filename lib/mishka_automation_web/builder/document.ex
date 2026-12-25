@@ -140,7 +140,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
-  alias MishkaAutomationWeb.Builder.{Library, Live, Parts, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Library, Live, Parts, StepRail, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
@@ -153,7 +153,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @base "/admin/dashboard/automation"
 
   @impl true
-  def load(%{id: id, actor: actor}) when is_binary(id) do
+  def load(%{id: id, actor: actor} = ctx) when is_binary(id) do
     case Ash.get(Workflow, id,
            action: :read_any,
            actor: actor,
@@ -173,6 +173,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
               MishkaAutomation.Hooks.WorkflowPage.publisher?(%{record: workflow, actor: actor})
             )
 
+          open_chip(ctx[:params])
           {:ok, new_opened}
         end
 
@@ -182,6 +183,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   def load(_ctx), do: {:error, closed()}
+
+  # The chip of the step's tab the address names (`MishkaAutomationWeb.Routes.builder_path/2`), opened
+  # by the page once it has drawn the tab. A session outlives its page, so it does not hold this.
+  defp open_chip(%{"step" => _chosen, "chip" => chip}) when is_binary(chip),
+    do: StepRail.open_chip(chip)
+
+  defp open_chip(_no_chip), do: :ok
 
   defp closed,
     do: {gettext("This workflow is not one you may open here."), @base <> "/workflows"}
