@@ -35,7 +35,6 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{GroupSetup, Typed}
-  alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Workflow.RunsOn
   alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
@@ -445,46 +444,39 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     ]
   end
 
-  @doc "What stands under \"Runs on\": what the choice does, and what the server runner lacks when it is chosen."
+  @doc """
+  What stands under "Runs on": what the choice does. That a machine or the server agent does not take the work now
+  is the Audit's to say, which reads it once.
+  """
   @spec runs_on_words(map()) :: String.t()
   def runs_on_words(state) do
-    who = FormState.value(state, :runs_on, "")
+    case {FormState.value(state, :runs_on, ""), state.defaults[:around]} do
+      {"server", _around} ->
+        dgettext(
+          "mishka_gervaz",
+          "A coding agent on the server does each AI step in here that does not say itself who does its work."
+        )
 
-    case who do
-      "server" ->
-        words =
-          dgettext(
-            "mishka_gervaz",
-            "A coding agent on the server does each AI step in here that does not say itself who does its work."
-          )
-
-        case lacks(state) do
-          nil -> words
-          why -> words <> " " <> dgettext("mishka_gervaz", "Not ready: {$why}", why: why)
-        end
-
-      "machine" ->
+      {"machine", _around} ->
         dgettext(
           "mishka_gervaz",
           "This machine does each AI step and Coding agent step in here that does not say itself where it runs."
         )
 
-      _nobody ->
+      {_nobody, nil} ->
         dgettext(
           "mishka_gervaz",
           "The AI steps in here ask a model of the site, unless a step says otherwise."
         )
+
+      {_nobody, {_who, group}} ->
+        dgettext(
+          "mishka_gervaz",
+          "The steps in here run where the group \"{$group}\" says, unless a step says otherwise.",
+          group: group
+        )
     end
   end
-
-  defp lacks(%{defaults: %{site_id: "" <> site_id}}) do
-    case Ready.kinds(site_id)[:server] do
-      {:error, why} -> why
-      _ready -> nil
-    end
-  end
-
-  defp lacks(_no_site), do: nil
 
   @doc "The choice of \"Runs on\" a group's `runs_on` stands for."
   @spec who(String.t() | nil) :: String.t()

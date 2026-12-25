@@ -595,6 +595,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
         runs_on.("server")
         assert group(tab, workflow)["runs_on"] == "server"
+        assert unmarked(render(tab)) =~ "A coding agent on the server does each AI step in here"
 
         runs_on.("machine")
         # Nothing is named until one is picked.
