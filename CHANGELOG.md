@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A rule for a judge is never filled in with what was wrong: the window says what you called wrong and asks what a good
+  answer does, and a rule that only repeats the problem is refused. A problem left without a check is offered again in
+  "Read your runs". A run says beside a judge's answer when it only warns, and "Rules for a judge" says how many
+  marked answers the judge could not read, and why.
 - "When it is off, a step waits" and "Then" of a coding machine count: a step waits that long for it, from when the
   machine opens again when it is outside its hours, and the site's model takes over only when the machine allows it.
   The page of the run says when it works again.
