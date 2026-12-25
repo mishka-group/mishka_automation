@@ -36,6 +36,14 @@ end
     sweep: ["Elixir.MishkaAutomation.Test.Hooks.", "Elixir.OutsideNotes."]
   )
 
+# The permission names this extension declares (`MishkaAutomation.Provision.permissions/0`), stored
+# as setting it up on a site stores them: committed and outside every test's sandbox, as
+# `Boot.start!/1` stores the core's. A name is unique in the whole table, so a test that wrote one
+# itself held up every other test that granted it. A name nobody declared is stored by no one here,
+# and `MishkaAutomation.PermissionNamesTest` finds it.
+{:ok, _catalogue} =
+  MishkaCmsCore.Install.Bootstrap.ensure_permissions(MishkaAutomation.Provision.permissions())
+
 # The test embedder (`MishkaAutomation.Test.KnowledgeStubEmbedder`) is installed for the whole
 # suite, as a host installs a plugin, so the tests that embed stay async.
 {:ok, _embedder} =
