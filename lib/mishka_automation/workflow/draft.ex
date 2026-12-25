@@ -111,6 +111,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomation.Tools.{Arguments, Use}
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
 
@@ -1787,28 +1788,33 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp lowest(level, nil), do: level
   defp lowest(level, own), do: min(level, own)
 
-  # A step carries the budget of each group on its way up that has one, the nearest first, so the
-  # engine asks no other step or row for them (`MishkaAutomation.Spend.GroupCap`).
+  # A step carries the budget of each group on its way up that has one, the nearest first, and the
+  # whole run's last (`max_cost`), so the engine asks no other step or row for them
+  # (`MishkaAutomation.Spend.GroupCap`).
   defp group_budgets(steps, draft) do
     by_key = Map.new(draft.groups, &{&1.key, &1})
-    Enum.map(steps, &group_budget(&1, by_key))
+    run = draft.limits |> limits_value(:max_cost) |> run_budget()
+    Enum.map(steps, &group_budget(&1, by_key, run))
   end
 
-  defp group_budget(%{"group" => group} = step, by_key) do
-    case budgets_up(group, by_key, []) do
+  defp run_budget(nil), do: []
+  defp run_budget(cap), do: [GroupCap.run(cap)]
+
+  defp group_budget(%{"group" => group} = step, by_key, run) do
+    case budgets_up(group, by_key, []) ++ run do
       [] -> step
       budgets -> Map.put(step, "group_budgets", budgets)
     end
   end
 
-  defp group_budget(%{group: group} = step, by_key) do
-    case budgets_up(group, by_key, []) do
+  defp group_budget(%{group: group} = step, by_key, run) do
+    case budgets_up(group, by_key, []) ++ run do
       [] -> Map.replace(step, :group_budgets, nil)
       budgets -> Map.put(step, :group_budgets, budgets)
     end
   end
 
-  defp group_budget(step, _by_key), do: step
+  defp group_budget(step, _by_key, _run), do: step
 
   defp budgets_up(key, by_key, seen) do
     case {key in seen, by_key[key]} do

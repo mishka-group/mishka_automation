@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Knowledge.Reranker do
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.{Eval, Parser}
+  alias MishkaAutomation.Knowledge.{Eval, Helpers, Parser}
   alias MishkaAutomation.Settings.Store
 
   @span [:mishka_cms, :automation_knowledge, :rerank]
@@ -221,8 +221,8 @@ defmodule MishkaAutomation.Knowledge.Reranker do
 
     :telemetry.span(@span, start, fn ->
       {places, outcome} =
-        question
-        |> module.rerank(documents, %{model: picked.model}, context)
+        fn -> module.rerank(question, documents, %{model: picked.model}, context) end
+        |> Helpers.apart()
         |> checked(module, count)
 
       {{places, outcome}, %{count: count}, Map.put(start, :outcome, named(outcome))}

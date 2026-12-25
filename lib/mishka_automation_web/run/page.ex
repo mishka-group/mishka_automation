@@ -1208,15 +1208,16 @@ defmodule MishkaAutomationWeb.Run.Page do
   it: its `title`, `goes_on` (when the run goes on) and its `path`, where it is set. nil for any
   other run, and for someone who may not read budgets or providers: the panel then says it in
   general words. One query for a budget, two for a provider's cap, none for the budget of a group of
-  the workflow (its `group` is the group's key and its `path` the group in the builder) or for any
-  other run.
+  the workflow (its `group` is the group's key, its `path` the group in the builder and `open` the
+  words of its button) or for any other run.
   """
   @spec held_by(Run.t(), map()) ::
           %{
             required(:title) => String.t(),
             required(:goes_on) => String.t(),
             required(:path) => String.t(),
-            optional(:group) => String.t()
+            optional(:group) => String.t(),
+            optional(:open) => String.t()
           }
           | nil
   def held_by(%{shown_state: :budget, waits: waits} = run, person) when is_list(waits) do
@@ -1272,17 +1273,32 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp group_of(run, %{error: refusal, step_id: step_id}) do
     budgets = Enum.find_value(steps(run), [], &(&1["id"] == step_id && &1["group_budgets"])) || []
 
-    case Enum.find(budgets, &String.contains?(refusal, GroupCap.named(&1["name"]))) do
-      %{"group" => key, "name" => name} ->
-        %{
-          title: gettext("Stopped by {$budget}", budget: GroupCap.named(name)),
+    case Enum.find(budgets, &String.contains?(refusal, GroupCap.named(&1))) do
+      %{"group" => key} = budget ->
+        run
+        |> opens(key)
+        |> Map.merge(%{
+          title: gettext("Stopped by {$budget}", budget: GroupCap.named(budget)),
           goes_on: gettext("The run ended here. A new run starts with the whole budget again."),
-          path: MishkaAutomationWeb.Routes.builder_path(run.workflow_id, group: key),
           group: key
-        }
+        })
 
       nil ->
         nil
+    end
+  end
+
+  # Where a run's own budget is set: the group's tab, or the workflow for the whole run's.
+  defp opens(%{workflow_id: id}, key) do
+    case GroupCap.run?(key) do
+      true ->
+        %{path: MishkaAutomationWeb.Routes.builder_path(id), open: gettext("Open the workflow")}
+
+      false ->
+        %{
+          path: MishkaAutomationWeb.Routes.builder_path(id, group: key),
+          open: gettext("Open the group's budget")
+        }
     end
   end
 
