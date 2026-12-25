@@ -154,9 +154,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
-        no_connection(draft, Document.site_of(ctx)) ++
-        called_stopped(draft, Document.site_of(ctx), ctx[:id]) ++
-        tool_rights(draft, document, Document.site_of(ctx), ctx) ++
+        no_connection(draft, Document.site_of(ctx), workflow) ++
+        called_stopped(draft, Document.site_of(ctx), ctx[:id], workflow) ++
+        tool_rights(draft, document, Document.site_of(ctx), ctx, workflow) ++
         same_again(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
@@ -1282,7 +1282,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   # A step whose connection was never made, was removed or renamed, or came with a draft from another
   # site. It holds a publish and is no error, since an error would stop the try, which needs none.
-  defp no_connection(draft, site_id) do
+  defp no_connection(draft, site_id, workflow) do
     for %{id: id, message: message} <- Missing.steps(draft, site_id) do
       %{
         rule: "no_connection",
@@ -1293,8 +1293,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         message: message,
         detail:
           gettext(
-            "A try in the sandbox works without it. Every real run would fail at this step, so the workflow is not published yet."
-          ),
+            "A try in the sandbox works without it. Every real run would fail at this step."
+          ) <>
+            " " <> held_back(workflow),
         suggestion:
           gettext(
             "Pick a connection of this site in the step's Setup, or add one with this name in Settings, Connections."
@@ -1305,9 +1306,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   # A step that runs a workflow that starts nothing: a run waits there, and a start before it.
-  defp called_stopped(_draft, nil, _id), do: []
+  defp called_stopped(_draft, nil, _id, _workflow), do: []
 
-  defp called_stopped(draft, site_id, id) do
+  defp called_stopped(draft, site_id, id, workflow) do
     for found <- Called.steps(draft, site_id, id) do
       %{
         rule: "called_stopped",
@@ -1316,26 +1317,36 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         group: steps_group(),
         node: found.id,
         message: found.message,
-        detail: called_detail(found.holds?),
+        detail: called_detail(found.holds?, workflow),
         suggestion: found.suggestion,
         fixes: []
       }
     end
   end
 
-  defp called_detail(true),
+  defp called_detail(true, workflow),
+    do:
+      gettext("No run gets past this step as the site stands now.") <>
+        " " <> held_back(workflow)
+
+  defp called_detail(false, _workflow),
+    do: gettext("It may be published. Every run waits at this step.")
+
+  # What a finding that holds the publish means for the workflow: a version that is live stays so.
+  defp held_back(%{live_version_id: "" <> _id}),
     do:
       gettext(
-        "No run gets past this step as the site stands now, so the workflow is not published."
+        "The version that is live stays live, and a new one is not published until this is solved."
       )
 
-  defp called_detail(false), do: gettext("It may be published. Every run waits at this step.")
+  defp held_back(_never_published),
+    do: gettext("The workflow is not published until this is solved.")
 
   # A tool step whose tool no run may use here, or the person the workflow runs as may not: the
   # person and their rights are read once.
-  defp tool_rights(_draft, _document, nil, _ctx), do: []
+  defp tool_rights(_draft, _document, nil, _ctx, _workflow), do: []
 
-  defp tool_rights(draft, document, site_id, ctx) do
+  defp tool_rights(draft, document, site_id, ctx, workflow) do
     case Stopped.calls(draft) do
       [] ->
         []
@@ -1348,7 +1359,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           |> Rights.runs_as(site_id, ctx[:actor])
           |> AccessPermissions.with_permissions()
 
-        tool_stopped(steps, site_id, owner) ++
+        tool_stopped(steps, site_id, owner, workflow) ++
           tool_values(steps, places(document), site_id, owner) ++ no_right(calls, site_id, owner)
     end
   end
@@ -1432,7 +1443,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       end)
 
   # What a rule of Never allowed stops is `never_allowed`'s, and one about its values `tool_values`'.
-  defp tool_stopped(calls, site_id, owner) do
+  defp tool_stopped(calls, site_id, owner, workflow) do
     for %{by: :tool} = found <- Stopped.steps(calls, site_id, owner) do
       %{
         rule: "tool_stopped",
@@ -1442,9 +1453,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         node: found.id,
         message: found.message,
         detail:
-          gettext(
-            "Every run fails at this step as the site stands now, so the workflow is not published."
-          ),
+          gettext("Every run fails at this step as the site stands now.") <>
+            " " <> held_back(workflow),
         suggestion: found.suggestion,
         fixes: []
       }

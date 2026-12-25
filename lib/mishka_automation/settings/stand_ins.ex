@@ -40,20 +40,27 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   @doc """
   `values` checked against the gervaz `:key_map` keys `keys`: a switch on or off, a choice among
-  its options (else its default), a whole number in its range, or `{:error, sentence}` naming the
-  first one that is not.
+  its options (else its default), a whole number in its range, or `{:error, refused}` with a sentence for
+  each one that is not, by its name.
   """
-  @spec checked_values([map() | keyword()], map()) :: {:ok, map()} | {:error, String.t()}
+  @spec checked_values([map() | keyword()], map()) ::
+          {:ok, map()} | {:error, %{String.t() => String.t()}}
   def checked_values(keys, values) do
-    Enum.reduce_while(keys, {:ok, %{}}, fn key, {:ok, acc} ->
-      key = Map.new(key)
+    {kept, refused} =
+      keys
+      |> Enum.map(fn key ->
+        key = Map.new(key)
+        {key.name, checked_value(key, Map.get(values, key.name))}
+      end)
+      |> Enum.split_with(&match?({_name, {:ok, _value}}, &1))
 
-      case checked_value(key, Map.get(values, key.name)) do
-        {:ok, value} -> {:cont, {:ok, Map.put(acc, key.name, value)}}
-        {:error, _sentence} = refused -> {:halt, refused}
-      end
-    end)
+    case refused do
+      [] -> {:ok, by_name(kept)}
+      _some -> {:error, by_name(refused)}
+    end
   end
+
+  defp by_name(answers), do: Map.new(answers, fn {name, {_how, answer}} -> {name, answer} end)
 
   defp checked_value(%{type: type}, value) when type in [:toggle, :checkbox],
     do: {:ok, value in [true, "true", "on"]}
@@ -65,18 +72,13 @@ defmodule MishkaAutomation.Settings.StandIns do
     end
   end
 
-  defp checked_value(%{type: :number, label: label, min: low, max: high}, value) do
+  defp checked_value(%{type: :number, min: low, max: high}, value) do
     case Integer.parse(to_string(value)) do
       {number, ""} when number >= low and number <= high ->
         {:ok, number}
 
       _other ->
-        {:error,
-         gettext("{$label}: a whole number between {$low} and {$high}.",
-           label: label,
-           low: low,
-           high: high
-         )}
+        {:error, gettext("Use a whole number between {$low} and {$high}.", low: low, high: high)}
     end
   end
 
@@ -105,8 +107,8 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   @doc """
   Saves the plugin `id`'s own settings `values` for `site_id` as `actor`: a switch on or off, a
-  choice among its options, a whole number in its range, or `{:error, sentence}` with nothing
-  saved.
+  choice among its options, a whole number in its range, or `{:error, refused}` with a sentence for each
+  refused key by its name and nothing saved.
   """
   @spec save_plugin_settings(map(), String.t() | nil, String.t(), map()) ::
           {:ok, map()} | {:error, term()}
