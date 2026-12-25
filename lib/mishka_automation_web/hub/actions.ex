@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   never deleted: it is code, and would be back after a restart. The page hears the change on the
   settings topics (`{:automation_settings, site_id, key}`).
 
-  One client (#67): `change_scope/2` opens the "Change its access" window
+  One client (#67): `change_scope/2` opens the "Change what it may call" window
   (`MishkaAutomation.Hub.Page.ScopeForm`), `ask_rotate/2` asks before it gives the key a new one
   (the page's `hub_do_rotate`), `ask_end_agent/2` asks before an agent's sign-in ends
   (`hub_do_end_sign_in`), `connect_again/2` opens a key made afresh from a revoked one,

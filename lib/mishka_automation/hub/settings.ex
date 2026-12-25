@@ -19,6 +19,8 @@ defmodule MishkaAutomation.Hub.Settings do
   | A new key's calls a minute, at most (1 to 600) | `automation.hub.key_calls_a_minute` | 60 |
   | A new key's tool group | `automation.hub.key_group` | `read` |
   | A rotated key's old key keeps working for, in minutes (0 to 10080) | `automation.hub.rotate_overlap_minutes` | 0 |
+  | An answer is shortened over, in tokens (500 to 50000) | `automation.hub.answer_tokens` | the host's `:hub_answer` `bytes`, 10000 |
+  | A long text keeps its end too | `automation.hub.answer_ends` | off (its start alone) |
   | The built-in MCP `<key>` is turned off | `automation.hub.group_off.<key>` | off (it is on) |
 
   A rotate that names no overlap keeps the old key working for the site's minutes
@@ -60,6 +62,8 @@ defmodule MishkaAutomation.Hub.Settings do
   @rotate_overlap "automation.hub.rotate_overlap_minutes"
   @longest_overlap 10_080
   @group_off "automation.hub.group_off."
+  @answer_tokens "automation.hub.answer_tokens"
+  @answer_ends "automation.hub.answer_ends"
   @shipped_key %{ends_in_days: 90, calls_a_minute: 60, group: "read"}
 
   @typedoc "A site's hub settings, as `get/1` reads them."
@@ -78,7 +82,9 @@ defmodule MishkaAutomation.Hub.Settings do
       key_days: @key_days,
       key_calls: @key_calls,
       key_group: @key_group,
-      rotate_overlap: @rotate_overlap
+      rotate_overlap: @rotate_overlap,
+      answer_tokens: @answer_tokens,
+      answer_ends: @answer_ends
     }
 
   @doc "The settings key of whether site users may use the group `key`."
@@ -157,6 +163,26 @@ defmodule MishkaAutomation.Hub.Settings do
   @doc "The most minutes a rotated key's old key may keep working: #{@longest_overlap} (7 days)."
   @spec longest_overlap() :: pos_integer()
   def longest_overlap, do: @longest_overlap
+
+  @doc """
+  How `site_id` has a long answer shortened (`MishkaAutomation.Hub.AnswerSize.of/1`): the `tokens` an
+  answer may hold, the site's own (or every site's) when set and in `answer_range/0`, else nil for
+  what the host set; and whether a long text keeps its end too (`ends?`). No query.
+  """
+  @spec answer(String.t() | nil) :: %{tokens: pos_integer() | nil, ends?: boolean()}
+  def answer(site_id) do
+    tokens = Settings.get(@answer_tokens, nil, site_id)
+    held? = is_integer(tokens) and tokens in answer_range()
+
+    %{
+      tokens: if(held?, do: tokens),
+      ends?: Settings.get(@answer_ends, false, site_id) == true
+    }
+  end
+
+  @doc "The tokens a site may let one answer hold: 500 to 50000."
+  @spec answer_range() :: Range.t()
+  def answer_range, do: 500..50_000
 
   @doc "Every hub setting of `site_id`, each its default unless set."
   @spec get(String.t() | nil) :: t()

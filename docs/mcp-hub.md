@@ -294,6 +294,11 @@ less, send a smaller `limit`, or send **`text_from`**, the letter to go on from 
 one record. The next page goes on from the last record shown. A call of a script answers up to
 `script` bytes, and a workflow's tool step gets its page whole.
 
+Who may change the site's limits sets the size in tokens under Settings, Limits, or in "Long results"
+of the hub page (`automation.hub.answer_tokens`, 500 to 50,000), and whether a long text keeps its
+start alone or its start and its end (`automation.hub.answer_ends`). A site that set nothing has the
+master's value, then the developer's `bytes`. Reading on with `text_from` gives every letter either way.
+
 A developer sets the caps in `config.exs` (`related` of `:hub_answer` is the most related records
 one page may load, so a page with many paths is shorter):
 
