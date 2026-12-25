@@ -220,8 +220,8 @@ defmodule MishkaAutomation.Builder.PageChanged do
       {same, same} ->
         {old, text} = {String.split(old), String.split(text)}
 
-        alike =
-          old |> Enum.zip(text) |> Enum.take_while(fn {was, is} -> was == is end) |> length()
+        pairs = Enum.zip(old, text)
+        alike = Enum.find_index(pairs, fn {was, is} -> was != is end) || length(pairs)
 
         from = &("…" <> (&1 |> Enum.drop(max(alike - 3, 0)) |> Enum.join(" ") |> cut()))
         {from.(old), from.(text)}
