@@ -272,6 +272,21 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
       refute token_from(stranger_address(), client).status == 429
     end
 
+    test "a token taken back counts with the token address", ctx do
+      client = oauth_client!(ctx.site.id)
+      back = %{"token" => "nope", "client_id" => client_id(client)}
+      ip = stranger_address()
+
+      for _try <- 1..Request.a_minute(:token),
+          do: refute((ip |> from() |> post("/oauth/revoke", back)).status == 429)
+
+      assert %{"error" => "slow_down"} =
+               ip |> from() |> post("/oauth/revoke", back) |> json_response(429)
+
+      assert token_from(ip, client).status == 429
+      refute (stranger_address() |> from() |> post("/oauth/revoke", back)).status == 429
+    end
+
     test "the consent page answers 429 past its asks, its answer too; another address still passes",
          ctx do
       client = oauth_client!(ctx.site.id)
