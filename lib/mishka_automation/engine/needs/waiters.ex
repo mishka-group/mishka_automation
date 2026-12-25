@@ -59,6 +59,14 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
     none() |> Map.merge(counts) |> with_waiting(need, opts)
   end
 
+  @doc "Whether a workflow of `site_id`, an archived one too, waits for `need` now. One read."
+  @spec any?(Needs.need(), String.t()) :: boolean()
+  def any?(need, site_id) do
+    Workflow
+    |> Ash.Query.filter(fragment("? @> ARRAY[?::text]", waits_for, ^need))
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
   defp with_waiting(%{waiting: 0} = found, _need, _opts), do: found
 
   defp with_waiting(found, need, opts) do

@@ -200,6 +200,13 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
     assert [%{state: :succeeded}] = runs(ctx, child)
   end
 
+  test "a workflow nobody waits for goes live with no job", ctx do
+    child = workflow!(ctx, "Child", [work_step()])
+    _parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+
+    assert %{success: 0, failure: 0} = Oban.drain_queue(queue: :automation)
+  end
+
   test "a run under way waits at the step for a child archived meanwhile", ctx do
     child = workflow!(ctx, "Child", [work_step()])
     parent = workflow!(ctx, "Parent", [wait_step(), subflow_step(child.id)])
