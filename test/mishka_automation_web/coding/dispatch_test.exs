@@ -1,0 +1,497 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.DispatchTest do
+  @moduledoc """
+  The tasks a runner does (#24, ADR 0077), over its door and the hub's: signed work with a price and a limit,
+  a token that opens one task, and what the runner tells back, which never finishes a task.
+
+  The runner is this test, speaking the door's HTTP; no agent and no model runs.
+  """
+
+  # `serve_localhost!/1` caches the master site for the whole node, and the hub counts its calls there.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Dev.Generator,
+    only: [generate: 1, coding_machine: 1, coding_task: 1]
+
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.Hub
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Coding.Dispatch.Tried
+  alias MishkaAutomation.{CodingLine, CodingMachine, CodingTask, HubClient, Usage}
+  alias MishkaAutomation.Test.{CodeShelf, HandedIn}
+  alias MishkaCmsCore.Install.Extensions
+
+  require Ash.Query
+
+  @moduletag :tmp_dir
+  @model "claude-haiku-5-5"
+  @shape %{
+    "fields" => [
+      %{"name" => "count", "type" => "integer", "label" => "Count", "required" => true}
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = create_project!([name: "Shop"], actor: admin, tenant: site.id)
+    ctx = %{site: site, admin: admin, project: project, from: stranger_address()}
+    Map.put(ctx, :runner, runner!(ctx))
+  end
+
+  ## The runner
+
+  defp runner!(ctx, opts \\ []) do
+    machine =
+      [kind: :runner, at_once: 2, project_ids: [ctx.project.id], agent: "claude_code"]
+      |> Keyword.merge([actor: ctx.admin, tenant: ctx.site.id] ++ opts)
+      |> coding_machine()
+      |> generate()
+
+    %{"key" => key, "public_key" => public} =
+      ctx
+      |> door("pair", Map.put(hello(), "code", machine.__metadata__.code), nil)
+      |> json_response(200)
+
+    %{id: machine.id, key: key, public: Base.decode64!(public)}
+  end
+
+  defp hello(more \\ %{}) do
+    Map.merge(
+      %{
+        "version" => "0.1.0",
+        "agents" => ["claude_code"],
+        "boxes" => ["container"],
+        "reach" => [%{"box" => "container", "to" => "listed"}],
+        "programs" => [
+          %{"agent" => "claude_code", "version" => "2.1.352", "model" => @model, "key" => true}
+        ]
+      },
+      more
+    )
+  end
+
+  defp door(ctx, path, body, key) do
+    conn =
+      %{build_conn_for_host() | remote_ip: ctx.from}
+      |> put_req_header("content-type", "application/json")
+
+    conn = if key, do: put_req_header(conn, "authorization", "Bearer " <> key), else: conn
+    post(conn, "/automation/runner/" <> path, JSON.encode!(body))
+  end
+
+  # One poll: the work, opened with the key the runner was given, each with its token, and the orders.
+  defp poll(ctx, runner, more \\ %{}) do
+    %{"work" => work, "orders" => orders} =
+      ctx |> door("poll", hello(more), runner.key) |> json_response(200)
+
+    opened =
+      for %{"body" => body, "signature" => signature, "token" => token} <- work do
+        assert :crypto.verify(:eddsa, :none, body, Base.decode64!(signature), [
+                 runner.public,
+                 :ed25519
+               ])
+
+        refute body =~ token
+        body |> JSON.decode!() |> Map.put("token", token)
+      end
+
+    {opened, orders}
+  end
+
+  defp busy(work), do: %{"sessions" => [Map.take(work, ~w(task attempt))]}
+
+  defp report(ctx, runner, work, more) do
+    said = work |> Map.take(~w(task attempt)) |> Map.merge(more)
+    ctx |> door("report", said, runner.key) |> json_response(200) |> Map.fetch!("orders")
+  end
+
+  defp tokens(calls, given \\ %{}),
+    do: [Map.merge(%{"model" => @model, "calls" => calls, "in" => 1_000_000}, given)]
+
+  ## The agent
+
+  defp tool(work, tool, arguments \\ %{}) do
+    build_conn_for_host()
+    |> call_hub(work["token"], "dev", "tools/call", %{
+      "name" => String.replace(tool, ".", "-"),
+      "arguments" => Map.put_new(arguments, "task_id", work["task"])
+    })
+    |> hub_answer()
+  end
+
+  # By the tool itself, or by the hub that knows no such tool here.
+  defp refused?({200, %{"isError" => true}}), do: true
+  defp refused?({200, %{"error" => _no_such_tool}}), do: true
+  defp refused?(_answered), do: false
+
+  defp listed(work),
+    do: build_conn_for_host() |> call_hub(work["token"], "dev", "tools/list") |> hub_answer()
+
+  ## The task
+
+  defp task!(ctx, opts \\ []) do
+    [project_id: ctx.project.id, repository: nil, title: "Write the page"]
+    |> Keyword.merge([actor: ctx.admin, tenant: ctx.site.id] ++ opts)
+    |> coding_task()
+    |> generate()
+  end
+
+  defp read(task), do: Ash.get!(CodingTask, task.id, tenant: task.site_id, authorize?: false)
+
+  defp machine(ctx, runner),
+    do: Ash.get!(CodingMachine, runner.id, tenant: ctx.site.id, authorize?: false)
+
+  defp lines(task) do
+    CodingLine
+    |> Ash.Query.filter(task_id == ^task.id and tag in [:turn, :git])
+    |> Ash.Query.sort(number: :asc)
+    |> Ash.read!(tenant: task.site_id, authorize?: false)
+    |> Enum.map(& &1.text)
+  end
+
+  defp spend(task) do
+    Usage
+    |> Ash.Query.filter(contains(key, ^task.id))
+    |> Ash.read!(tenant: task.site_id, authorize?: false)
+  end
+
+  # The attempt was sent long ago, as when the work was lost on its way.
+  defp long_ago!(task) do
+    tried = %{Tried.of(task) | sent: System.os_time(:second) - 1000}
+
+    task
+    |> Ash.Changeset.for_update(:told, %{tried: Tried.kept(tried)},
+      tenant: task.site_id,
+      authorize?: false
+    )
+    |> Ash.update!()
+  end
+
+  describe "the work" do
+    test "is one task, signed, with the price of its model, a limit and a token", ctx do
+      task = task!(ctx, budget: Decimal.new(3))
+      assert {[work], []} = poll(ctx, ctx.runner)
+
+      assert %{"kind" => "start", "attempt" => 1, "agent" => "claude_code", "box" => "container"} =
+               work
+
+      assert work["task"] == task.id
+      assert work["model"] == @model
+      assert work["models"] == []
+      assert work["dollars"] == 3.0
+
+      assert [%{"model" => @model, "in" => read, "out" => written} = price] = work["prices"]
+      assert read > 0 and written > read
+      assert price["cache_read"] > 0
+      assert price["cache_write"] >= read * 2
+
+      assert work["prompt"] =~ task.id
+      refute work["prompt"] =~ "Write the page"
+      assert (work["ends"] - System.os_time(:second)) in 1..120
+
+      assert %{state: :claimed, attempt: 1, starts: 1, machine_id: machine_id} = read(task)
+      assert machine_id == ctx.runner.id
+
+      # The poll that says it runs is a call of its agent, and gets no work twice.
+      assert {[], []} = poll(ctx, ctx.runner, busy(work))
+      assert {[], []} = poll(ctx, ctx.runner)
+    end
+
+    test "goes to one of two machines", ctx do
+      other = runner!(ctx, name: "The other one")
+      task!(ctx)
+
+      assert {[_work], []} = poll(ctx, other)
+      assert {[], []} = poll(ctx, ctx.runner)
+    end
+
+    test "takes the site's limit for a task that names none", ctx do
+      task!(ctx)
+      assert {[%{"dollars" => 5.0}], []} = poll(ctx, ctx.runner)
+    end
+
+    test "is no more than the free places of the machine", ctx do
+      for _ <- 1..3, do: task!(ctx)
+      assert {[one, two], []} = poll(ctx, ctx.runner)
+      sessions = Enum.map([one, two], &Map.take(&1, ~w(task attempt)))
+      assert {[], []} = poll(ctx, ctx.runner, %{"sessions" => sessions})
+    end
+
+    test "is none for a machine that is not ready, and the task waits", ctx do
+      task = task!(ctx)
+      [program] = hello()["programs"]
+
+      for more <- [
+            %{"version" => "0.0.1"},
+            %{"reach" => [%{"box" => "container", "to" => "nothing"}]},
+            %{"programs" => []},
+            %{"programs" => [%{program | "version" => "2.0.0"}]},
+            %{"programs" => [%{program | "key" => false}]},
+            %{"programs" => [Map.delete(program, "model")]},
+            %{"programs" => [%{program | "model" => "made-up-model-1"}]}
+          ] do
+        assert {more, {[], []}} == {more, poll(ctx, ctx.runner, more)}
+      end
+
+      assert %{state: :ready, attempt: 0} = read(task)
+    end
+
+    test "from outside waits for a strict sandbox", ctx do
+      task = task!(ctx, outside: true)
+      assert {[], []} = poll(ctx, ctx.runner)
+      assert %{state: :ready} = read(task)
+
+      strict = %{"boxes" => ["gvisor"], "reach" => [%{"box" => "gvisor", "to" => "listed"}]}
+      assert {[%{"box" => "gvisor"}], []} = poll(ctx, ctx.runner, strict)
+    end
+
+    test "is not started by a paused machine", ctx do
+      task!(ctx)
+      {:ok, _paused} = CodingMachine.change(machine(ctx, ctx.runner), :pause, %{}, ctx.admin)
+      assert {[], []} = poll(ctx, ctx.runner)
+    end
+
+    test "names the repository at the commit it starts from, and no credential",
+         %{tmp_dir: dir} = ctx do
+      CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      HandedIn.repository!(dir, %{"lib/feed.ex" => "drafts\n"})
+      base = HandedIn.base(dir)
+      runner!(ctx, kind: :server, name: "Server runner")
+      task = task!(ctx, repository: CodeShelf.key(), base: base)
+
+      assert {[work], []} = poll(ctx, ctx.runner)
+      assert %{"base" => ^base, "repository" => "https://" <> _place} = work
+      assert work["branch"] == read(task).branch
+      refute JSON.encode!(work) =~ CodeShelf.token()
+    end
+  end
+
+  describe "the work goes out again" do
+    test "when it was lost on its way, with a new attempt that ends the token before", ctx do
+      task = task!(ctx)
+      {[first], []} = poll(ctx, ctx.runner)
+      assert {200, _context} = tool(first, "tasks.context")
+
+      task |> read() |> long_ago!()
+      assert {[%{"attempt" => 2, "kind" => "start"} = second], []} = poll(ctx, ctx.runner)
+      assert {401, _refused} = tool(first, "tasks.context")
+      assert {200, _context} = tool(second, "tasks.context")
+    end
+
+    test "in the same conversation, three times at most", ctx do
+      task = task!(ctx)
+
+      for attempt <- 1..3 do
+        assert {[%{"attempt" => ^attempt} = work], []} = poll(ctx, ctx.runner)
+        assert work["kind"] == if(attempt == 1, do: "start", else: "resume")
+        report(ctx, ctx.runner, work, %{"session" => "s-1", "turn" => 2, "ended" => "done"})
+        assert %{state: :claimed, turn: turn} = read(task)
+        assert turn == attempt * 2
+      end
+
+      assert {[], []} = poll(ctx, ctx.runner)
+      assert %{state: :failed, stopped_why: "Its agent was started" <> _why} = read(task)
+    end
+
+    test "with what is left of the limit over all its attempts", ctx do
+      task = task!(ctx, budget: Decimal.new(3))
+      {[work], []} = poll(ctx, ctx.runner)
+
+      report(ctx, ctx.runner, work, %{
+        "turn" => 1,
+        "session" => "s-1",
+        "spent" => 2.5,
+        "tokens" => tokens(1, %{"in" => 10}),
+        "ended" => "done"
+      })
+
+      assert {[%{"dollars" => 0.5} = work], []} = poll(ctx, ctx.runner)
+      report(ctx, ctx.runner, work, %{"turn" => 1, "spent" => 0.6, "ended" => "done"})
+
+      assert {[], []} = poll(ctx, ctx.runner)
+      assert %{state: :failed} = read(task)
+    end
+  end
+
+  describe "the token" do
+    test "opens the tools of its one task and nothing else", ctx do
+      task = task!(ctx)
+      other = task!(ctx)
+      {[one | _two], []} = poll(ctx, ctx.runner)
+      not_mine = if one["task"] == task.id, do: other.id, else: task.id
+
+      assert {200, %{"tools" => tools}} = listed(one)
+
+      assert tools |> Enum.map(& &1["name"]) |> Enum.sort() ==
+               ~w(call_tool tasks-ask tasks-context tasks-progress tasks-release tasks-submit)
+
+      assert {200, %{"isError" => true}} = tool(one, "tasks.context", %{"task_id" => not_mine})
+
+      for closed <- [
+            "tasks.list",
+            "tasks.claim",
+            "machines.pair",
+            "automation:workflow:create",
+            "find_tools",
+            "lua_eval"
+          ],
+          do: assert(refused?(tool(one, closed)), closed)
+
+      assert {401, _refused} =
+               build_conn_for_host()
+               |> call_hub(one["token"], "content", "tools/list")
+               |> hub_answer()
+    end
+
+    test "ends when the attempt ended, the task is freed or the machine is unpaired", ctx do
+      task = task!(ctx)
+      {[work], []} = poll(ctx, ctx.runner)
+      assert {200, _tools} = listed(work)
+
+      report(ctx, ctx.runner, work, %{"turn" => 1, "session" => "s-1", "ended" => "stopped"})
+      assert {401, _refused} = listed(work)
+
+      {[work], []} = poll(ctx, ctx.runner)
+      assert {200, _tools} = listed(work)
+      {:ok, _free} = CodingTask.change(read(task), :free, %{}, ctx.admin)
+      assert {401, _refused} = listed(work)
+
+      {[work], []} = poll(ctx, ctx.runner)
+
+      {:ok, _gone} =
+        CodingMachine.change(machine(ctx, ctx.runner), :unpair, %{why: "Sold"}, ctx.admin)
+
+      assert {401, _refused} = listed(work)
+    end
+
+    test "is nothing on another site, nor with one letter changed", ctx do
+      task!(ctx)
+      {[work], []} = poll(ctx, ctx.runner)
+      other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+      cache_site(other)
+      :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      assert {401, _refused} =
+               other.host
+               |> build_conn_for_host()
+               |> call_hub(work["token"], "dev", "tools/list")
+               |> hub_answer()
+
+      assert {401, _refused} = listed(Map.update!(work, "token", &(&1 <> "A")))
+    end
+
+    test "acts as the owner of the machine, through one client with no key", ctx do
+      task!(ctx)
+      {[work], []} = poll(ctx, ctx.runner)
+      %{hub_client_id: id} = machine(ctx, ctx.runner)
+      client = Ash.get!(HubClient, id, tenant: ctx.site.id, authorize?: false)
+      assert %{kind: :runner, group: "dev"} = client
+      assert client.user_id == ctx.admin.id
+
+      # A person who revokes it stops the agents of the machine.
+      client
+      |> Ash.Changeset.for_update(:revoke, %{why: "Lost"}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      assert {401, _refused} = listed(work)
+      report(ctx, ctx.runner, work, %{"turn" => 1, "ended" => "done"})
+      assert {[], []} = poll(ctx, ctx.runner)
+    end
+  end
+
+  describe "the report" do
+    test "keeps its lines once and cleaned, its turns and its cost", ctx do
+      task = task!(ctx)
+      {[work], []} = poll(ctx, ctx.runner)
+
+      said = %{
+        "turn" => 2,
+        "session" => "s-1",
+        "tokens" => tokens(10),
+        "lines" => [
+          %{"number" => 1, "turn" => 1, "text" => "Reads the page"},
+          %{"number" => 2, "turn" => 2, "text" => "api_key=abcdef123456"}
+        ]
+      }
+
+      assert [] = report(ctx, ctx.runner, work, said)
+      assert [] = report(ctx, ctx.runner, work, said)
+
+      assert ["Reads the page", hidden] = lines(task)
+      refute hidden =~ "abcdef123456"
+
+      assert %{turn: 2, session: "s-1", cost: cost, state: :claimed} = read(task)
+      assert Decimal.gt?(cost, 0)
+      assert [%{tokens_in: 1_000_000, kind: :agent, cost: spent}] = spend(task)
+      assert Decimal.equal?(spent, cost)
+
+      # The sums go on, so only what is new is spent.
+      report(ctx, ctx.runner, work, %{said | "tokens" => tokens(20, %{"in" => 1_500_000})})
+      assert task |> spend() |> Enum.map(& &1.tokens_in) |> Enum.sort() == [500_000, 1_000_000]
+    end
+
+    test "that says done finishes no task", ctx do
+      task = task!(ctx)
+      {[work], []} = poll(ctx, ctx.runner)
+      report(ctx, ctx.runner, work, %{"turn" => 5, "session" => "s-1", "ended" => "done"})
+      assert %{state: :claimed, ended_at: nil} = read(task)
+    end
+
+    test "of an agent that failed says why; one that never began gives the task back", ctx do
+      task = task!(ctx)
+      {[work], []} = poll(ctx, ctx.runner)
+      report(ctx, ctx.runner, work, %{"ended" => "failed", "why" => "The image is gone."})
+      assert %{state: :ready, machine_id: nil} = read(task)
+
+      other = runner!(ctx, name: "The other one")
+      {[work], []} = poll(ctx, other)
+      report(ctx, other, work, %{"turn" => 3, "ended" => "limit", "why" => "It cost 5 dollars."})
+      assert %{state: :failed, stopped_why: "It cost 5 dollars."} = read(task)
+    end
+
+    test "of an attempt that is not its own changes nothing and hears stop", ctx do
+      task = task!(ctx)
+      other = runner!(ctx, name: "The other one")
+      {[work], []} = poll(ctx, ctx.runner)
+
+      told = %{"turn" => 9, "lines" => [%{"number" => 1, "text" => "Not mine"}]}
+      assert [%{"order" => "stop", "task" => id}] = report(ctx, other, work, told)
+      assert id == task.id
+      assert %{turn: 0} = read(task)
+      assert [] = lines(task)
+
+      late = %{work | "attempt" => 7}
+      assert [%{"order" => "stop"}] = report(ctx, ctx.runner, late, told)
+      assert %{turn: 0} = read(task)
+    end
+  end
+
+  test "a session whose task a person stopped is stopped, with the reason", ctx do
+    task = task!(ctx)
+    {[work], []} = poll(ctx, ctx.runner)
+    {:ok, _stopped} = CodingTask.change(read(task), :stop, %{why: "Not needed"}, ctx.admin)
+
+    assert {[], [%{"order" => "stop", "attempt" => 1, "why" => why}]} =
+             poll(ctx, ctx.runner, busy(work))
+
+    assert why =~ "Not needed"
+  end
+
+  test "tasks.submit answers what it did not take as an error", ctx do
+    task = task!(ctx, output_shape: @shape)
+    {[work], []} = poll(ctx, ctx.runner)
+
+    assert {200, %{"isError" => true, "content" => [%{"text" => text} | _more]}} =
+             tool(work, "tasks.submit", %{"summary" => "Done", "output" => %{}})
+
+    assert text =~ "count"
+    assert %{fix_round: 1} = read(task)
+  end
+end

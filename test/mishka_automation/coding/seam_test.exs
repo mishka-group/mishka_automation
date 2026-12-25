@@ -133,14 +133,27 @@ defmodule MishkaAutomation.CodingSeamTest do
       assert Coding.on?(site.id)
     end
 
-    test "has three settings, with the design's defaults, and an extension's box to choose",
+    test "has four settings, with the design's defaults, and an extension's box to choose",
          %{site: site} do
-      assert Coding.settings(site.id) == %{box: "container", rounds: 2, wait: 2}
+      assert Coding.settings(site.id) == %{box: "container", rounds: 2, wait: 2, dollars: 5}
 
       :ok = plug_in(:coding_boxes, JailBox)
       assert %{core?: false, settings: [box | _rest]} = Installed.fetch(Coding.plugin(), site.id)
       assert {"Jail", "probe.jail"} in box[:options]
     end
+  end
+
+  test "a runner is paired only with an agent it can start" do
+    %{admin: admin, site: site} = automation_site(%{})
+    :ok = plug_in(:coding_agents, ScriptAgent)
+    params = %{name: "One", kind: :runner, agent: "probe.agent", project_ids: []}
+
+    assert {:error, refused} =
+             MishkaAutomation.CodingMachine
+             |> Ash.Changeset.for_create(:pair, params, actor: admin, tenant: site.id)
+             |> Ash.create()
+
+    assert Exception.message(refused) =~ "does not start this agent"
   end
 
   describe "the envelope" do

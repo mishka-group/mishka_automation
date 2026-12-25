@@ -183,8 +183,8 @@ what is pushed.
 ## The settings
 
 On the page of the plugin, Settings, Plugins, Coding agents, for each site; `Coding.settings/1` reads them:
-the sandbox by default (container), the fix rounds after a failed check (2, at most 5) and the hours a step
-waits for a machine (2, at most 72). Off, the three pages say so and nothing takes work.
+the sandbox by default (container), the fix rounds after a failed check (2, at most 5), the dollars a task that
+names no limit may cost when a runner starts its agent (5) and the hours a step waits for a machine (2, at most 72). Off, the three pages say so and nothing takes work.
 
 ### Workspace rules
 
@@ -233,11 +233,26 @@ A master changes any site's machine on that site; its owner may unpair it withou
 |---|---|---|
 | `POST /automation/runner/pair` | `Hello` and the code | the machine's id and name, its key, the public key its work is signed with, the hub's address |
 | `POST /automation/runner/poll` | `Hello`, with the key as a bearer | whether it is paused, its limit, its work and orders, when to call again |
+| `POST /automation/runner/report` | `Coding.Report`: how far the agent of a task is | an order to stop when the machine has the task no more |
 | `POST /automation/runner/patch` | which round | the bytes an agent handed in, for the server runner that checks them |
 | `POST /automation/runner/checked` | `Coding.Checks.Told`: what each check said so far | an order to stop when nobody waits for the round |
 
 `401` is a key that no longer works, `404` a code that is not valid or a site that switched the plugin off,
 `429` too many calls, with `retry-after`.
+
+### What a runner is sent
+
+`Coding.Dispatch` answers a poll ([ADR 0077](adr/0077-the-site-sends-a-task-to-a-runner.md)):
+
+- **Whom:** a machine that is ready (`Dispatch.Ready.of/1`, which says in one sentence what is missing), has a free
+  place and may take the task. It is claimed for it as `tasks.claim` does.
+- **What:** signed work with the model and its price (`Dispatch.Prices`), what is left of the limit of the task,
+  the hosts the agent may reach, and words that name the task by its id (`Dispatch.Prompt`).
+- **The token** (`Dispatch.Token`) stands beside the work. It opens the five `tasks.` tools of that one task and
+  ends with the attempt. The machine has one hub client for it, of the kind `runner`, which a person can revoke.
+- **Again:** while the machine holds the task and nothing works on it, as the next attempt, in the same
+  conversation when there is one. After three starts in a row the task has failed.
+- **The report** (`Dispatch.Told`) adds the lines of the agent, its turns and its cost. It never finishes a task.
 
 ## Tasks
 
@@ -431,8 +446,8 @@ Four shapes name each field, and both sides are tested against the same file of 
 | `Coding.Machines.Hello` | the machine: its agents with version, model and whether there is a key, its boxes and what they reach, the orders it carried out | `hello.json` |
 | `Coding.Report` | the machine: the lines, the tokens of each model, what they cost and what was refused | `report.json` |
 
-The site sends no agent's work and no order with an id yet; the runner reads both. A runner carries out `stop` and
-`restart`; a `push` it does not know yet and does not name as done.
+The site sends the order `stop`, and no `restart` and no `push` yet. A runner carries out `stop` and `restart`; a
+`push` it does not know yet and does not name as done.
 
 ## The pages
 

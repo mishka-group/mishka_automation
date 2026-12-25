@@ -142,6 +142,10 @@ defmodule MishkaAutomation.Coding.Scenarios.PushTest do
     do: shelf(ctx.dir, [{branch, HandedIn.head(ctx.dir), tree || HandedIn.tree(ctx.dir)}])
 
   defp submit!(ctx, id), do: hand_in!(ctx.agent, id)
+
+  defp not_taken(ctx, id),
+    do: refused(ctx.agent, "tasks.submit", %{"task_id" => id, "summary" => "Done"})
+
   defp run_of(ctx, run), do: MishkaAutomation.get_run!(run.id, [load: :ended_on] ++ opts(ctx))
   defp task(ctx, id), do: Ash.get!(CodingTask, id, tenant: ctx.site.id, authorize?: false)
   defp output(run), do: run.data["steps"]["open"]["output"]
@@ -193,11 +197,10 @@ defmodule MishkaAutomation.Coding.Scenarios.PushTest do
        ctx do
     %{run: run, id: id, branch: branch} = approved!(ctx)
 
-    assert %{result: "not_pushed", command: "git push " <> _rest} = submit!(ctx, id)
+    assert not_taken(ctx, id) =~ "git push "
 
     pushed!(ctx, branch, String.duplicate("c", 40))
-    assert %{result: "wrong", why: why} = submit!(ctx, id)
-    assert why =~ "something else"
+    assert not_taken(ctx, id) =~ "something else"
     looks!(ctx, run)
 
     assert run_of(ctx, run).state == :waiting

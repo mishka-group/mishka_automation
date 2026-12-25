@@ -64,7 +64,18 @@ defmodule MishkaAutomation.CodingMachine do
   @writers ["admin:dashboard:automation:agents:write", "admin:api:automation:agents:write"]
   @readers ["admin:dashboard:automation:agents", "admin:api:automation:agents"] ++ @writers
   @limits [:at_once, :hours, :wait_hours, :when_off, :project_ids]
-  @system [:bind, :exchange, :hear, :burn, :close, :forget, :by_key, :engine_read]
+  @system [
+    :bind,
+    :sign_in_as,
+    :exchange,
+    :hear,
+    :burn,
+    :close,
+    :forget,
+    :by_key,
+    :engine_read
+  ]
+  @said [:version, :agents, :boxes, :programs, :reach]
   @undo_minutes 10
   @connected_minutes 5
 
@@ -305,9 +316,16 @@ defmodule MishkaAutomation.CodingMachine do
       change set_attribute(:code_ends_at, nil)
     end
 
+    update :sign_in_as do
+      description "Ties a runner to the hub client the agents it starts sign in as (`MishkaAutomation.Coding.Dispatch.Ready.client/1`), and ends the one before."
+      require_atomic? false
+      accept [:hub_client_id]
+      change {Client, to: :replace}
+    end
+
     update :exchange do
       description "Gives a runner its key for its code (`MishkaAutomation.Coding.Machines.pair_runner/3`)."
-      accept [:key_hash, :version, :agents, :boxes]
+      accept [:key_hash | @said]
       change set_attribute(:paired_at, &DateTime.utc_now/0)
       change set_attribute(:last_seen_at, &DateTime.utc_now/0)
       change set_attribute(:code_hash, nil)
@@ -316,7 +334,7 @@ defmodule MishkaAutomation.CodingMachine do
 
     update :hear do
       description "Notes that a runner called, and what its machine has now."
-      accept [:version, :agents, :boxes]
+      accept @said
       change set_attribute(:last_seen_at, &DateTime.utc_now/0)
     end
 
@@ -475,6 +493,7 @@ defmodule MishkaAutomation.CodingMachine do
 
     attribute :paired_at, :utc_datetime_usec, public?: true
     attribute :paused_at, :utc_datetime_usec, public?: true
+
     attribute :unpaired_at, :utc_datetime_usec, public?: true
     attribute :unpaired_why, :string, public?: true, constraints: [max_length: 300]
 
@@ -504,6 +523,17 @@ defmodule MishkaAutomation.CodingMachine do
       public?: true,
       default: [],
       description: "The boxes its runner can start."
+
+    attribute :programs, {:array, :map},
+      allow_nil?: false,
+      default: [],
+      description:
+        "For each agent its `version` in the sandbox, the `model` the machine names, and whether it has that model's `key`: yes or no, never the key."
+
+    attribute :reach, {:array, :map},
+      allow_nil?: false,
+      default: [],
+      description: "What an agent reaches from each `box`: `nothing` or `listed`."
 
     attribute :last_seen_at, :utc_datetime_usec, public?: true
 
@@ -604,6 +634,10 @@ defmodule MishkaAutomation.CodingMachine do
   @doc "The permission names that read machines, on both surfaces."
   @spec readers() :: [String.t()]
   def readers, do: @readers
+
+  @doc "What a runner says of its machine and the site keeps (`MishkaAutomation.Coding.Machines.Hello`)."
+  @spec said() :: [atom()]
+  def said, do: @said
 
   @doc "How many minutes an unpaired machine can be brought back."
   @spec undo_minutes() :: pos_integer()
