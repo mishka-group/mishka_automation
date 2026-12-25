@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
   end
 
   test "one worse answer is shown before and now, and the draft goes live after a look", ctx do
-    # A suite that only warns: a rule that must pass would stop it.
+    # A suite that only warns holds nothing, so the version may go live with no try as well.
     assert {:ok, _suite} = Scope.update(ctx.suite, :configure, %{stops: :nothing}, ctx.admin)
     view = open(ctx.conn, "versions")
     assert text(view, "skill-version-examples") =~ "Examples: not tried yet"
@@ -97,7 +97,8 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
     settled(view)
     assert text(view, "skill-examples") =~ "The examples did not try this version yet"
     assert text(view, "skill-examples-line") =~ ~r/12 examples are asked.*\$\d.*at most/
-    assert has_element?(view, "[data-testid=skill-live-go][disabled]")
+    assert has_element?(view, "[data-testid=skill-live-go]:not([disabled])")
+    refute has_element?(view, "[data-testid=skill-examples-unchecked]")
 
     try!(view, ctx, [7])
     assert text(view, "skill-examples") =~ "Look before you make it live"
