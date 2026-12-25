@@ -16,6 +16,9 @@
 - A changed prompt can run in shadow: after each run of the live version the draft's step is asked the same, its
   checks read both answers, and Prompt versions says how often each passed. The run never sees the other
   answer, and evals' monthly limit pays for it.
+- A draft can answer 5, 10, 25 or 50% of the new runs beside the live version. Checks and learning counts what the runs
+  of both came to, and takes it back by itself when a check that must hold fails, when people refuse two of its cards
+  as wrong, when only its runs fail, or when it is worse and that is unlikely to be luck. A person makes it live.
 - Before a publish, the held-back examples that fail or got worse are told as one count, never by name, so no
   prompt is written for them. After ten such decisions the suite asks to hold new ones back.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its

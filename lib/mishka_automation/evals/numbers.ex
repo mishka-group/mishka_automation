@@ -87,6 +87,58 @@ defmodule MishkaAutomation.Evals.Numbers do
   end
 
   @doc """
+  What two separate groups of runs say of the first: `good` of its `of` against `other_good` of `other_of`
+  (#342). The two-sided exact test of Fisher, in whole numbers: "proven" is said only when two versions as
+  good as each other would come out so far apart less than 1 time in 20.
+
+      iex> alias MishkaAutomation.Evals.Numbers
+      iex> Numbers.apart(10, 20, 380, 400)
+      :worse
+      iex> Numbers.apart(30, 31, 340, 400)
+      :looks_better
+      iex> {Numbers.apart(10, 20, 200, 400), Numbers.apart(20, 20, 0, 0)}
+      {:same, :too_few}
+  """
+  @spec apart(non_neg_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer()) ::
+          compared()
+  def apart(_good, of, _other_good, other_of) when of < @least or other_of < @least, do: :too_few
+
+  def apart(good, of, other_good, other_of) do
+    proven? = unlikely?(good, of, other_good, other_of)
+
+    case good * other_of - other_good * of do
+      0 -> :same
+      ahead when ahead > 0 -> if(proven?, do: :better, else: :looks_better)
+      _behind -> if(proven?, do: :worse, else: :looks_worse)
+    end
+  end
+
+  # Of all the ways the good runs could fall into the two groups, those as rare as this one or rarer.
+  # `ways` of one split follow from those of the split before, so many runs stay cheap.
+  defp unlikely?(good, of, other_good, other_of) do
+    all_good = good + other_good
+    fewest = max(0, all_good - other_of)
+    first = choose(of, fewest) * choose(other_of, all_good - fewest)
+
+    ways =
+      Enum.scan(fewest..min(of, all_good)//1, first, fn
+        ^fewest, ways ->
+          ways
+
+        k, ways ->
+          div(ways * (of - k + 1) * (all_good - k + 1), k * (other_of - all_good + k))
+      end)
+
+    this = Enum.at(ways, good - fewest)
+    20 * Enum.sum_by(ways, &if(&1 <= this, do: &1, else: 0)) < choose(of + other_of, all_good)
+  end
+
+  defp choose(of, some) do
+    some = min(some, of - some)
+    Enum.reduce(1..some//1, 1, fn k, ways -> div(ways * (of - some + k), k) end)
+  end
+
+  @doc """
   Whether a split of `broke` against `fixed` is unlikely to be luck: two versions as good as each
   other would give one this uneven less than 1 time in 20.
 

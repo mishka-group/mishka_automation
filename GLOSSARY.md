@@ -1331,6 +1331,11 @@ A draft's prompt asked the same as the live one after each run of it, compared b
 (`PromptShadow`, ADR 0072). The run never sees the other answer, and nothing goes live by it.
 _Avoid_: canary, A/B test (a share of the runs, which gets the answer), dark launch
 
+**Share of the runs**:
+How many of a hundred new runs a version answers for real beside the live one (`VersionShare`, ADR 0076), picked by
+the run's own id. It is taken back by itself when it does harm, and goes live only by a publish.
+_Avoid_: canary, rollout, traffic split
+
 **Eval run**:
 One run of a suite (`EvalRun`): how many examples pass, are unsteady or have no result, what
 changed since the run it is compared with (`against`), its reports and what its gates said.

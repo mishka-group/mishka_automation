@@ -82,6 +82,19 @@ defmodule MishkaAutomation.Learning.Shadow do
     end
   end
 
+  @doc "Whether the step `step_id` of the draft of `workflow` can run in shadow, whatever its examples say. No query."
+  @spec possible?(Workflow.t(), String.t()) :: boolean()
+  def possible?(workflow, step_id) do
+    with {:ok, live, step} <- changed(workflow, step_id),
+         :ok <- only_asks(step, workflow.site_id),
+         :ok <- only_asks(live, workflow.site_id),
+         :ok <- checked(live) do
+      true
+    else
+      _why_not -> false
+    end
+  end
+
   defp workflow(id, site_id) do
     Workflow
     |> Ash.Query.filter(id == ^id and state != :archived and not is_nil(live_version_id))

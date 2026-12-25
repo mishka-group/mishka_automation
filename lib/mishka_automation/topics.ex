@@ -454,6 +454,13 @@ defmodule MishkaAutomation.Topics do
   def shadows(site_id), do: site(site_id, "automation:prompt_shadow", ~w(changed))
 
   @doc """
+  The versions that take a share of a site's runs beside the live one (#342), begun and ended:
+  `automation:version_share:<site>:changed`. `nil` is every site's.
+  """
+  @spec shares(String.t() | nil) :: [String.t()]
+  def shares(site_id), do: site(site_id, "automation:version_share", ~w(changed))
+
+  @doc """
   What the checks found on the runs of a site (#337), new, marked or gone:
   `automation:finding:<site>:changed`. `nil` is every site's.
   """

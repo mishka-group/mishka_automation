@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       (`snapshot_look` `"version:<id>"`, `MishkaAutomationWeb.Builder.Snapshot`);
     * **Use it as the draft** ("Use"): its picture takes the working draft's place, one undo step
       (`snapshot_use`);
-    * **Roll back** (not on the live one): asks why (`MishkaAutomation.Builder.RollBack`), then
+    * **Roll back** (not on the live one, nor on one that never was): asks why (`MishkaAutomation.Builder.RollBack`), then
       the version is live again as a new version, with that reason, and becomes the draft, which
       the open editor takes as one undo step; the publish button and the version pill are read
       again, and the table again with the new version on top.
@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   alias MishkaAutomationWeb.Builder.{Parts, Snapshot}
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Live.Admin.UrlNames
@@ -310,6 +311,13 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         >
           {gettext("Live")}
         </span>
+        <span
+          :if={@record.candidate}
+          data-testid="builder-version-share"
+          class="flex-none rounded-full bg-(--pb-hover) px-2 py-0.5 text-[10.5px] font-bold text-(--pb-text-2)"
+        >
+          {Page.share_word(@record.shares)}
+        </span>
       </span>
       <span :if={@record.note} class="text-[11.5px] font-medium break-words text-(--pb-text-2)">
         {@record.note}
@@ -357,13 +365,13 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     """
   end
 
-  @doc "Roll back, on every version but the live one: the tab asks why first."
+  @doc "Roll back, on every version that was live but is not: the tab asks why first."
   def roll_back_button(record) do
     assigns = %{record: record}
 
     ~H"""
     <button
-      :if={not @record.live?}
+      :if={not @record.live? and not @record.candidate}
       type="button"
       phx-click={
         JS.push("ask_why", value: %{id: @record.id}, target: "[data-role=automation-versions-tab]")

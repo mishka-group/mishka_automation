@@ -942,8 +942,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       navigate: MishkaAutomationWeb.Routes.knowledge_path(run: run_id) <> "#notes"
     }
 
+  # A run that its id picked for a version on a share of the runs says so.
+  defp version(%{version: %{number: number, share: %{} = share}} = run) do
+    case before?(share.inserted_at, run) and not before?(share.finished_at, run) do
+      true -> gettext("v{$n}, picked: {$share}% of runs", n: number, share: share.share)
+      false -> gettext("v{$n}", n: number)
+    end
+  end
+
   defp version(%{version: %{number: number}}), do: gettext("v{$n}", n: number)
   defp version(_run), do: gettext("the draft, in the sandbox")
+
+  defp before?(nil, _run), do: false
+  defp before?(at, run), do: DateTime.compare(at, run.inserted_at) == :lt
 
   defp why(%{reason: reason}) when reason not in [nil, ""],
     do: %{key: "why", label: gettext("Why"), value: reason}

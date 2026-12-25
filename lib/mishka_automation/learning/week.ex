@@ -20,11 +20,13 @@ defmodule MishkaAutomation.Learning.Week do
     * `versions`: the prompt versions that came, the `promoted` ones and the tried drafts that are not
       live;
     * `shadows`: the prompts that ran beside the live version (`MishkaAutomation.PromptShadow`), and
-      `shadowing`, those that do now.
+      `shadowing`, those that do now;
+    * `shares`: the versions that took a share of the runs (`MishkaAutomation.VersionShare`), and
+      `sharing`, those that do now.
 
   They are plain counts, as the Control room's are: whoever may open the page reads them, and a
   lesson's words are read apart, as the person (`MishkaAutomation.Resources.Checks.KnowledgeReach`).
-  Five aggregate reads and one of the week's tried drafts, whatever the site holds.
+  Six aggregate reads and one of the week's tried drafts, whatever the site holds.
   """
 
   import Ash.Expr, only: [expr: 1]
@@ -39,6 +41,7 @@ defmodule MishkaAutomation.Learning.Week do
     StepCheck,
     StepRun,
     Version,
+    VersionShare,
     Wait
   }
 
@@ -57,6 +60,8 @@ defmodule MishkaAutomation.Learning.Week do
           stopped: non_neg_integer(),
           shadows: non_neg_integer(),
           shadowing: non_neg_integer(),
+          shares: non_neg_integer(),
+          sharing: non_neg_integer(),
           promoted: non_neg_integer()
         }
 
@@ -81,7 +86,10 @@ defmodule MishkaAutomation.Learning.Week do
     |> Map.merge(steps(site_id, opts))
     |> Map.merge(%{rejected: rejected(opts), approved: approved(opts)})
     |> Map.merge(prompts(promoted(site_id, opts), tried(opts)))
-    |> Map.merge(shadows(site_id, opts))
+    |> Map.merge(beside(PromptShadow, {:shadows, :shadowing}, opts))
+    |> Map.merge(
+      beside(Ash.Query.filter(VersionShare, not is_nil(version_id)), {:shares, :sharing}, opts)
+    )
   end
 
   defp prompts(promoted, tried) do
@@ -93,16 +101,26 @@ defmodule MishkaAutomation.Learning.Week do
     }
   end
 
+  # A workflow whose prompts Prompt versions lists (`MishkaAutomation.Learning.Prompts.prompts/1`), so a number
+  # leads to what it counts.
+  defp listed(query),
+    do:
+      Ash.Query.filter(
+        query,
+        workflow.listed and workflow.state != :archived and
+          workflow.live_version.ai_step_count > 0
+      )
+
   # Those of the week, and those that run now.
-  defp shadows(site_id, opts) do
-    PromptShadow
-    |> Ash.Query.for_read(if(site_id, do: :read, else: :engine_read), %{}, opts)
+  defp beside(of, {all, now}, opts) do
+    %{resource: resource} = query = Ash.Query.new(of)
+
+    query
+    |> Ash.Query.for_read(if(opts[:tenant], do: :read, else: :engine_read), %{}, opts)
     |> Ash.Query.filter(state == :running or inserted_at > ago(7, :day))
+    |> listed()
     |> Ash.aggregate!(
-      [
-        {:shadows, :count},
-        {:shadowing, :count, query: Ash.Query.filter(PromptShadow, state == :running)}
-      ],
+      [{all, :count}, {now, :count, query: Ash.Query.filter(resource, state == :running)}],
       opts
     )
   end
@@ -114,7 +132,7 @@ defmodule MishkaAutomation.Learning.Week do
     Version
     |> Ash.Query.for_read(if(site_id, do: :read, else: :read_any), %{}, opts)
     |> Ash.Query.filter(
-      published_at > ago(7, :day) and ai_step_count > 0 and
+      published_at > ago(7, :day) and ai_step_count > 0 and not candidate and
         fragment(
           """
           EXISTS (
@@ -122,7 +140,10 @@ defmodule MishkaAutomation.Learning.Week do
             FROM mishka_automation_versions AS before,
               jsonb_array_elements(?->'steps') AS now,
               jsonb_array_elements(before.definition->'steps') AS was
-            WHERE before.workflow_id = ? AND before.number = ? - 1 AND now->>'type' = ANY(?)
+            WHERE before.workflow_id = ? AND before.number = (
+              SELECT max(live.number) FROM mishka_automation_versions AS live
+              WHERE live.workflow_id = before.workflow_id AND live.number < ? AND NOT live.candidate
+            ) AND now->>'type' = ANY(?)
               AND was->>'id' = now->>'id'
               AND (was->>'type', was->'settings') IS DISTINCT FROM (now->>'type', now->'settings')
           )
@@ -133,6 +154,7 @@ defmodule MishkaAutomation.Learning.Week do
           type(^types, {:array, :string})
         )
     )
+    |> listed()
     |> Ash.count!(opts)
   end
 
@@ -141,6 +163,10 @@ defmodule MishkaAutomation.Learning.Week do
     EvalRun
     |> Ash.Query.for_read(:everywhere, %{}, opts)
     |> Ash.Query.filter(why == "publish" and state != :failed and inserted_at > ago(7, :day))
+    |> Ash.Query.filter(
+      suite.workflow.listed and suite.workflow.state != :archived and
+        suite.workflow.live_version.ai_step_count > 0
+    )
     |> Ash.Query.select([:id, :suite_id, :state])
     |> Ash.Query.calculate(:mark, :string, expr(fragment("?->>'mark'", about)))
     |> Ash.Query.calculate(

@@ -160,7 +160,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       raising a level or taking a raise back (`Workflow :raise_level`, `:undo_raise`);
       setting, changing or deleting a budget (`Budget :set`, `:change`, `:remove`), which may raise
       what a site spends;
-      publishing (`Workflow :publish`, `:restore`, `:go_live`).
+      publishing (`Workflow :publish`, `:restore`, `:go_live`), and letting a version answer a share of the runs
+      (`VersionShare`).
     * `:person`: settings that loosen a limit. The site's limits (`Settings.LimitsForm`), what a
       role may do and a provider's limits (`Settings.StandInForm`), the triggers' defaults, which
       hold whether a webhook must be signed (`Triggers.DefaultsForm`), the sites that may write a
@@ -314,6 +315,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     Usage,
     UsageDay,
     Version,
+    VersionShare,
     Wait,
     Workflow,
     WorkflowDraft
@@ -423,6 +425,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.PackForm, "CheckPack :make"},
     {MishkaAutomation.Learning.PromptForm, "Workflow :save_draft"},
     {MishkaAutomation.Learning.ShadowForm, "PromptShadow :start"},
+    {MishkaAutomation.Learning.ShareForm, "VersionShare :start"},
     {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
     {MishkaAutomation.Evals.Page.WorkflowCaseForm, "EvalCase :add and :edit"},
     {MishkaAutomation.Evals.Page.ImportForm, "EvalCase :add and :edit, once a case"},
@@ -537,6 +540,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :cannot_read,
              :reads_again
            ], @engine},
+          {Workflow, [:set_candidate], "run by a share of the runs (`VersionShare`)"},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
           {Workflow, [:read_step_types], "the hand-written workflows.step_types"},
           {Workflow, [:create_ask],
@@ -626,7 +630,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Version, [:read], @primary},
           {Version, [:read_any], @every_site},
           {Version, [:master_get], @one_row},
-          {Version, [:create], "made only by a workflow's publish or restore"},
+          {Version, [:create, :go_live], "made only by a workflow's publish or restore"},
+          {Version, [:create_candidate],
+           "made only by a share of the runs (`VersionShare :start`)"},
+          {VersionShare, [:read], @primary},
+          {VersionShare, [:engine_read, :look, :taken_back], @engine},
+          {VersionShare, [:ended], "run by a workflow's publish"},
           {Version, [:in_builder],
            "the builder's Versions tab, a page at a time; for_workflow reads the same"},
           {WorkflowDraft, [:read], @primary},
@@ -964,6 +973,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
     {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
+    {VersionShare,
+     [:start, :master_start, :pass_over, :master_pass_over, :take_back, :master_take_back]},
     {Skill,
      [
        :go_live,

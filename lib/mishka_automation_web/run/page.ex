@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       :tokens,
       :fell_back_calls,
       workflow: [:actor_role, :trigger_kind, :live_version],
-      version: [:number],
+      version: [:number, share: [:share, :inserted_at, :finished_at]],
       site: [:name],
       restarted_from: [:number],
       parent_run: [:number, workflow: [:name]],
