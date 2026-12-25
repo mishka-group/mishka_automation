@@ -96,8 +96,14 @@ defmodule MishkaAutomation.Test.Case do
   @tests __MODULE__.Tests
 
   @doc """
-  The sandbox of a test (`MishkaCmsCore.DataCase.setup_sandbox/1`), whose process is kept as a
-  test's, so `watch_telemetry/1` tells what it leaves running from what the watching test started.
+  The sandbox of a test (`MishkaCmsCore.DataCase.setup_sandbox/1`), with two things more:
+
+    * its process is kept as a test's, so `watch_telemetry/1` tells what it leaves running from what
+      the watching test started;
+    * a connection it shared with the node is nobody's before the next test starts. The pool learns
+      a moment after the owner stopped that it did, and until then a process of the node, such as
+      the settings' cache, is handed the closing connection and exits: a next test that shares none
+      of its own (one of committed rows) would meet that.
   """
   @spec setup_sandbox(map()) :: term()
   def setup_sandbox(tags) do
@@ -105,7 +111,16 @@ defmodule MishkaAutomation.Test.Case do
 
     with nil <- Process.whereis(@tests), do: Agent.start(fn -> MapSet.new() end, name: @tests)
     Agent.update(@tests, &MapSet.put(&1, test))
+    if !tags[:async] and !tags[:module_sandbox], do: on_exit(&share_nothing/0)
     MishkaCmsCore.DataCase.setup_sandbox(tags)
+  end
+
+  # Runs after the core's own `on_exit`, which stops the owner: the pool answers once it shares none.
+  defp share_nothing do
+    :ok =
+      :mishka_cms_core
+      |> Application.fetch_env!(:repo)
+      |> Ecto.Adapters.SQL.Sandbox.mode(:manual)
   end
 
   @doc """
