@@ -140,7 +140,13 @@ defmodule MishkaAutomation.Coding.Machines.EditForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Then") end
-            description fn -> dgettext("mishka_gervaz", "What a step does after the wait.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "What an AI step does after the wait. A Coding agent step ends as late: no model does its work."
+              )
+            end
           end
         end
 

@@ -393,10 +393,20 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def origin(%{origin: :plugin, input: %{"source" => source}}) when is_binary(source),
     do: gettext("A plugin, for {$source}", source: source)
 
+  def origin(%{origin: :plugin, source: key}) when is_binary(key), do: source(key)
   def origin(%{origin: :plugin}), do: gettext("A plugin")
   def origin(%{origin: :run}), do: gettext("From a run")
   def origin(%{source: "workflow.template"}), do: gettext("Its template")
   def origin(_case), do: gettext("By hand")
+
+  @doc "The name of the source `key` of cases (`MishkaAutomation.Evals.Source`), or the key when it is not installed."
+  @spec source(String.t()) :: String.t()
+  def source(key) do
+    case Plugins.fetch(:eval_sources, key) do
+      {:ok, source} -> Plugins.values(source).label
+      :error -> key
+    end
+  end
 
   @doc "Why a run waits to be read (`MishkaAutomation.EvalCandidate`)."
   @spec waits(map()) :: String.t()

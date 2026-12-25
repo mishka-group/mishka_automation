@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   @read_drawer "eval-read-drawer"
   @check_window "eval-check-window"
   @a_sitting 10
-  @reading %{read: nil, done: 0, form: nil, round: 0, shipped: 0}
+  @reading %{read: nil, done: 0, form: nil, round: 0, shipped: 0, named?: false}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -779,6 +779,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> Windows.open(@read_drawer, :drawer)
   end
 
+  # What was called wrong is offered as a check again, when the reading was left before it was.
+  defp opened_reading(%{assigns: %{reading: %{read: nil}, suite: suite}} = socket) do
+    socket
+    |> waiting()
+    |> update(:reading, &%{&1 | named?: Proposals.any?(suite)})
+    |> Windows.open(@read_drawer, :drawer)
+  end
+
   defp opened_reading(socket),
     do: socket |> waiting() |> Windows.open(@read_drawer, :drawer)
 
@@ -1343,13 +1351,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   defp standing(suite, last, trial) do
     cond do
-      suite.cases_count == 0 and not gone?(suite) -> {:mute, gettext("No case")}
+      emptied?(suite, last) -> {:mute, gettext("No case")}
       is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
       is_map(last) -> {Words.tone(last), Words.result(last)}
       is_map(trial) -> {:mute, gettext("Model in use not tried")}
       true -> {:mute, gettext("Not run yet")}
     end
   end
+
+  # It ran, or could not, and every case was taken away since. One that never ran is a new one.
+  defp emptied?(%{cases_count: 0} = suite, last),
+    do: not gone?(suite) and (is_map(last) or is_binary(suite.could_not))
+
+  defp emptied?(_suite, _last), do: false
 
   defp gone?(%{unready: %{gone?: gone?}}), do: gone?
   defp gone?(_ready), do: false

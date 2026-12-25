@@ -256,13 +256,17 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert row_text(view, "ci-read") =~ "1 call today"
     end
 
-    test "an inside server's row says See its tools and opens the Library; its name is no link",
+    test "an inside server's name opens its page, and See its tools opens the Library",
          ctx do
       tool = Catalog.tools() |> Enum.find(&(&1.source != nil))
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       row = "[data-testid=hub-server-row][data-server='#{tool.source}']"
 
-      refute has_element?(view, row <> " a[data-testid=hub-server-name]")
+      assert has_element?(
+               view,
+               row <>
+                 ~s( a[data-testid=hub-server-name][href="#{MishkaAutomationWeb.Routes.hub_site_server_path(tool.source)}"])
+             )
 
       assert has_element?(
                view,

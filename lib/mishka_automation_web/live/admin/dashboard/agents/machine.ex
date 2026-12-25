@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
+  alias MishkaAutomation.Coding.Dispatch.Ready
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{EditForm, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
@@ -173,6 +174,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       :resume,
       %{},
       gettext("\"{$name}\" takes work again.", name: machine.name)
+    )
+  end
+
+  defp press("machine_restart", _params, machine, socket) do
+    confirm = [
+      title: gettext("Restart the runner of \"{$name}\"?", name: machine.name),
+      body:
+        gettext(
+          "It ends the program of each agent it has and starts it again in the same conversation. No task is lost."
+        ),
+      confirm_label: gettext("Restart it")
+    ]
+
+    Ask.ask(socket, confirm, machine, "machine_restarted")
+  end
+
+  defp press("machine_restarted", _params, machine, socket) do
+    did(
+      socket,
+      machine,
+      :restart,
+      %{},
+      gettext("The runner of \"{$name}\" restarts its agents at its next call.",
+        name: machine.name
+      )
     )
   end
 
@@ -507,13 +533,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       {gettext("Unpair")}
     </Components.action_button>
     <Components.action_button
-      :if={
-        @may_write? and @machine.kind == :server and @machine.state in [:connected, :idle, :paused]
-      }
+      :if={@may_write? and @machine.kind != :mcp and @machine.state in [:connected, :idle, :paused]}
       icon="refresh"
       class="h-10!"
-      disabled
-      title={gettext("A runner starts no agent yet.")}
+      disabled={@machine.restart_at != nil}
+      title={@machine.restart_at && gettext("It is asked to. It hears it at its next call.")}
+      phx-click="machine_restart"
       data-testid="machine-restart"
     >
       {gettext("Restart the runner")}
@@ -670,6 +695,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       text: gettext("Start it again on the machine. Its key still works.")
     }
 
+  defp says(%{state: :connected, kind: kind} = machine) when kind != :mcp do
+    case Ready.of(machine) do
+      {:ok, _ready} ->
+        nil
+
+      {:error, why} ->
+        %{
+          tone: :warn,
+          icon: "warn",
+          title: gettext("It gets no tasks yet"),
+          text: why
+        }
+    end
+  end
+
   defp says(_machine), do: nil
 
   attr(:machine, :map, required: true)
@@ -699,14 +739,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         testid="machine-stat-tasks"
       />
       <Components.stat_tile
-        :if={@machine.kind == :server}
+        :if={@machine.kind != :mcp}
         label={gettext("Cost on the site key")}
         value="$0.00"
-        note={gettext("a runner starts no agent yet")}
+        note={gettext("the key on this machine pays")}
         testid="machine-stat-cost"
       />
       <Components.stat_tile
-        :if={@machine.kind != :server}
+        :if={@machine.kind == :mcp}
         label={gettext("Cost on the site key")}
         value="$0.00"
         note={gettext("it uses its own login or key")}

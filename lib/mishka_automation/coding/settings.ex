@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Coding.Settings do
         label: gettext("A task may cost at most"),
         note:
           gettext(
-            "For a task that names no limit, when a runner starts its agent: over all its attempts, and at most one question to the model more."
+            "For a task that names no limit, when a runner starts its agent: over all its attempts, and at most one question to the model more. The key on that machine pays."
           ),
         unit: gettext("US dollars"),
         min: 1,

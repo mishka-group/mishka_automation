@@ -74,7 +74,12 @@ defmodule MishkaAutomation.Evals.Bench do
     |> Enum.group_by(& &1["evidence"]["rule"])
     |> Enum.map(fn {rule, verdicts} ->
       standing = Judged.standing(judge, rule)
-      Map.merge(standing, %{rule: rule, disagreed: Record.disagreed(verdicts, standing.version)})
+
+      Map.merge(standing, %{
+        rule: rule,
+        disagreed: Record.disagreed(verdicts, standing.version),
+        unread: if(standing.counts == Record.none(), do: Record.unread(verdicts))
+      })
     end)
     |> Enum.sort_by(&{is_nil(&1.missing), &1.rule})
   end

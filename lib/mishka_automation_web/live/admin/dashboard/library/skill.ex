@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&skill_topics/1)
+      |> MishkaAutomationWeb.Live.follow(&skill_topics/1)
 
     {:ok, new_socket}
   end
