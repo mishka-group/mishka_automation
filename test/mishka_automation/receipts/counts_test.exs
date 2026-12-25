@@ -148,7 +148,7 @@ defmodule MishkaAutomation.Receipts.CountsTest do
     old = save!(ctx, 24 * 31, failed: true)
     fine = save!(ctx, 24 * 31)
     new = save!(ctx, 24 * 29, failed: true)
-    ref = :telemetry_test.attach_event_handlers(self(), [PurgeReceipts.size_event()])
+    ref = watch_telemetry([PurgeReceipts.size_event()])
     site_id = ctx.site.id
 
     assert purge!(ctx.site) == 0
