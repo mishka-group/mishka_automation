@@ -193,6 +193,21 @@ defmodule MishkaAutomationWeb.Run.Page do
     do: for(%{receipt_id: id} when is_binary(id) <- step_runs(run), uniq: true, do: id)
 
   @doc """
+  The tool `step` of the lane calls once for each item of a "For each item", nil for any other step:
+  the run holds none of its items' step runs, so their receipts are counted
+  (`MishkaAutomation.Receipts.of_items/3`).
+  """
+  @spec items_tool(Run.t(), map() | nil) :: String.t() | nil
+  def items_tool(run, %{id: id, type: "cms.tool_call", attempts: []}) do
+    steps = steps(run)
+
+    if Enum.any?(steps, &(&1["type"] == "for_each")),
+      do: Enum.find_value(steps, &(&1["id"] == id && &1["settings"]["tool"]))
+  end
+
+  def items_tool(_run, _step), do: nil
+
+  @doc """
   `lane` with the receipt of each step (`:receipt`, nil for none), from `receipts`, by id, those the
   reader may read. A step whose receipt failed says so in its meta line, whatever its own state.
   """

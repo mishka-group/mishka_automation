@@ -15,8 +15,10 @@ defmodule MishkaAutomation.Receipts.LinksTest do
 
   alias MishkaAutomation.Events
   alias MishkaAutomation.Receipts.Links
+  alias MishkaAutomation.Test.Hooks.RecordMenu
   alias MishkaCmsCore.Runtime.Authoring.Section
   alias MishkaCmsCore.Runtime.{Layout, Page, Redirect}
+  alias MishkaCmsCore.Sidebar
 
   @list "/admin/dashboard/runtime/redirects"
   @areas [
@@ -70,6 +72,16 @@ defmodule MishkaAutomation.Receipts.LinksTest do
     test "is dropped when it leaves the site, or there is no record to open", ctx do
       assert Links.link(%{ctx.asked | subject_id: "off-site"}, ctx.admin) == nil
       assert Links.link(%{ctx.asked | subject_id: nil}, ctx.admin) == nil
+    end
+
+    test "is for who may open the page of one record, not for who may open the page above", ctx do
+      :ok = plug_in(Sidebar.event(), RecordMenu)
+
+      reader =
+        create_user_with_permissions!([RecordMenu.permission() | @areas], site_id: ctx.site.id)
+
+      assert %{path: "/admin/dashboard/test/records/a1"} = Links.link(ctx.asked, reader)
+      assert Links.link(ctx.asked, ctx.admin) == nil
     end
 
     test "comes before the CMS's own, and a record that is gone still says so", ctx do
