@@ -259,7 +259,9 @@ model call, Knowledge's embeds, reranks and recordings among them, is checked be
    `budget`): `MishkaAutomation.Spend.GroupCap`, asked here too. A step carries the budgets of the
    groups around it (`group_budgets`), a usage row, a hold and a coding task the groups' keys
    (`groups`), and the calls of one run ask one after another (an advisory lock), so steps side by
-   side never pass it together. Two queries more, none for a step in no such group.
+   side never pass it together. Two queries more, none for a step in no such group. The most one run
+   of a workflow may spend (`limits.max_cost`, set in the workflow's code or by an agent, which never
+   raises it) is held the same way, as a group that holds every step.
 
 Calls sent at once near a cap never pass it together, on any number of nodes: the lock of their
 budget (`FOR NO KEY UPDATE`, always taken in the order of the budgets' ids) lets them read and hold

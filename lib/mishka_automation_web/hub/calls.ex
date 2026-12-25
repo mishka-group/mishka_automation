@@ -320,7 +320,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   defp kept_words(_script),
     do:
       gettext(
-        "The script is kept sealed, with keys and addresses written over. It is kept {$days} days.",
+        "The script is kept sealed, with keys, phone numbers and real email addresses written over. It is kept {$days} days.",
         days: HubCall.keep_days()
       )
 

@@ -13,6 +13,12 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
 
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
 
+  test "a phone number is written over once, with its country's code or without, and what was written over stays" do
+    once = PrivateShapes.written_over("Call +44 20 7946 0958, or 020 7946 0958 in the city.")
+    assert once == "Call +1 555 010 0100, or +1 555 010 0100 in the city."
+    assert PrivateShapes.written_over(once) == once
+  end
+
   @facts %{title: nil, summary: nil, language: nil, tags: [], private: []}
 
   test "finds a key by the leads the hub refuses to keep, a Bearer value and a web token" do

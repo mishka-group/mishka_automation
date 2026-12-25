@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.Workflow.StepChecks do
 
   @doc """
   The line "Every AI step has a check" of a draft with an AI step, done once each has one, with a
-  link to the first that has none; none without an AI step. It never stops a publish.
+  link to the Checks of the first that has none; none without an AI step. It never stops a publish.
   """
   @spec item(map()) :: [map()]
   def item(workflow) do
@@ -201,7 +201,7 @@ defmodule MishkaAutomationWeb.Workflow.StepChecks do
             label: gettext("Every AI step has a check"),
             done: is_nil(bare),
             action: "go",
-            href: Routes.builder_path(workflow.id, step: bare["id"]),
+            href: Routes.builder_path(workflow.id, step: bare["id"], chip: "checks"),
             verb: gettext("Add one")
           }
         ]

@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Spend.Told do
 
   `mark/2` writes the period on the budget (`MishkaAutomation.Budget :told`, one query) and answers
   whether it was the first to; a cap changed in between is not marked. `tell/2` then says it: the
-  telemetry below, the bell or the card (`MishkaAutomation.Spend.Alert`), and the event
+  telemetry below, a line of the site's log (`MishkaAutomation.Run.SiteLines`), the bell or the card (`MishkaAutomation.Spend.Alert`), and the event
   `"automation:budget:held"` or `"automation:budget:near"` (`MishkaAutomation.Events`) with
   `%{budget:, site_id:, spent:, share:}`. A changed cap is told of again.
 
@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Spend.Told do
   alias Ash.Error.Changes.StaleRecord
   alias Ash.Error.Invalid
   alias MishkaAutomation.{Budget, Events, Spend}
+  alias MishkaAutomation.Run.SiteLines
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.{Alert, State}
   alias MishkaInstaller.Event.Hook
@@ -89,6 +90,9 @@ defmodule MishkaAutomation.Spend.Told do
           share: integer()
         }) :: :ok
   def tell(moment, %{budget: budget, site_id: site_id, share: share} = data) do
+    budget = Ash.load!(budget, [:name, :workflow, :project], tenant: site_id, authorize?: false)
+    data = %{data | budget: budget}
+
     :telemetry.execute(event(moment), %{share: share}, %{
       site_id: site_id,
       budget_id: budget.id,
@@ -96,6 +100,7 @@ defmodule MishkaAutomation.Spend.Told do
       period: budget.period
     })
 
+    SiteLines.budget(moment, data)
     Alert.tell(moment, data)
     fire(moment, data)
     :ok

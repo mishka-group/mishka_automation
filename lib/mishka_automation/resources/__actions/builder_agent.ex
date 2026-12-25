@@ -496,16 +496,32 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       {:ok, op} ->
         {:ok, op}
 
-      {:error, [%{action: :authorized_fields, field: key} | _rest]} when key != :op ->
-        {:error, {key, raw |> given(:op) |> to_string() |> AgentOp.not_taken(to_string(key))}}
-
-      {:error, [%{} = error | _rest]} ->
-        {:error, {error[:field] || :op, to_string(error[:message])}}
-
-      {:error, _errors} ->
-        {:error, {:op, plain("default", gettext_noop("This op is not valid."), [])}}
+      {:error, errors} ->
+        {:error, not_built(raw, errors)}
     end
   end
+
+  defp not_built(%{} = raw, errors) do
+    op = given(raw, :op)
+
+    case {AgentOp.op?(op), errors} do
+      {false, _errors} ->
+        {:op, AgentOp.offered_ops()}
+
+      {true, [%{action: :authorized_fields, field: key} | _rest]} when key != :op ->
+        {key, AgentOp.not_taken(op, to_string(key))}
+
+      {true, [%{} = error | _rest]} ->
+        {error[:field] || :op, to_string(error[:message])}
+
+      {true, _errors} ->
+        {:op, not_valid()}
+    end
+  end
+
+  defp not_built(_no_map, _errors), do: {:op, not_valid()}
+
+  defp not_valid, do: plain("default", gettext_noop("This op is not valid."), [])
 
   defp landed(graph_ops, graph) do
     Enum.reduce_while(graph_ops, {:ok, graph}, fn params, {:ok, acc} ->
@@ -517,7 +533,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
           {:halt, {:error, {:op, sentence}}}
 
         _refused ->
-          {:halt, {:error, {:op, plain("default", gettext_noop("This op is not valid."), [])}}}
+          {:halt, {:error, {:op, not_valid()}}}
       end
     end)
   end

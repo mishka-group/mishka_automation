@@ -1,4 +1,4 @@
-# 32. A pipe's colour is the person's, its meaning is its kind's; a group's paths are tried in order
+# 81. A pipe's colour is the person's, its meaning is its kind's; a group's paths are tried in order
 
 2026-12-18. Owner item 17: "When I draw a connection line from the first box to another box, I
 say it is success; then from the box to another one I say reject, or another name; and I change

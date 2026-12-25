@@ -126,6 +126,20 @@ defmodule MishkaAutomation.Coding.Machines.Open do
     end
   end
 
+  @doc """
+  The names of the machines that may take the ready `task`, when every one of them is paused; none
+  when one of them is not, or there is none. One query.
+  """
+  @spec paused(CodingTask.t()) :: [String.t()]
+  def paused(task) do
+    able = task.site_id |> machines() |> Enum.filter(&may?(&1, task))
+
+    case Enum.all?(able, &(&1.state == :paused)) do
+      true -> Enum.map(able, & &1.name)
+      false -> []
+    end
+  end
+
   # The machine that waits longest, and until when.
   defp patient(task, now) do
     site = max(Coding.settings(task.site_id).wait, 1)

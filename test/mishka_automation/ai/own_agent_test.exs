@@ -170,7 +170,15 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
         |> Ash.update!()
 
         run = run!(ctx, "ai.generate", %{"prompt" => "Greet."})
-        assert reload(ctx, run).state == unquote(state)
+        run = reload(ctx, run)
+        assert run.state == unquote(state)
+
+        if run.state == :failed,
+          do:
+            assert(
+              unmarked(run.error) =~
+                "No agent took it in time: the machine #{ctx.machine.name} is paused."
+            )
       end
     end
 
@@ -180,7 +188,7 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
       nobody!(ctx)
       run = reload(ctx, run)
       assert run.state == :failed
-      assert unmarked(run.error) =~ "No agent took it in time"
+      assert unmarked(run.error) =~ "No agent took it in time."
     end
   end
 end

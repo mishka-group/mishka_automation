@@ -55,7 +55,9 @@ defmodule MishkaAutomation.Knowledge.Embedder do
       sent: the batch waits, and a search goes on by its words;
     * `{:error, sentence}`, a sentence a person reads under the space.
 
-  It calls its service and nothing else: no row, no cache, no retry (the embed job retries).
+  It calls its service and nothing else: no row, no cache, no retry (the embed job retries). In a
+  memory run it is called in a process of its own, so what it builds does not count against the
+  run's memory (`MishkaAutomation.Knowledge.Helpers.apart/1`).
 
   **What a call costs** is counted by `MishkaAutomation.AI.OnProvider.call/4`: an embedder that
   calls one of the site's model providers through it, handing on the context's `who`, passes the
@@ -78,7 +80,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Parser
+  alias MishkaAutomation.Knowledge.{Helpers, Parser}
 
   @span [:mishka_cms, :automation_knowledge, :embed]
 
@@ -225,7 +227,8 @@ defmodule MishkaAutomation.Knowledge.Embedder do
         who: who
       }
 
-      embedder.embed(texts, ask, context)
+      fn -> embedder.embed(texts, ask, context) end
+      |> Helpers.apart()
       |> checked(embedder, count, space.dimensions)
       |> told(start)
     end)
