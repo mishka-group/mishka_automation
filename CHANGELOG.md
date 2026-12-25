@@ -11,6 +11,8 @@
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
   have a strict sandbox. The log no longer says that a machine takes a task before it did.
+- A step that runs another workflow says "Waits for the workflow it runs to end", and one that waits for an answer
+  from outside says so, on the run, the workflow's page and the canvas; both said "Waits for its time".
 - What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
   master started the run: every 15 minutes the service is asked as the run's own person.
 - An example made of a run is without the names of every person of the run, a master's too.

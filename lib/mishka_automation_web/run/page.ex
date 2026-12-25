@@ -547,6 +547,8 @@ defmodule MishkaAutomationWeb.Run.Page do
       asks?: asks?(step_run, run),
       held?: held?(step_run, run),
       needs?: waits?(run, step_run, :needs),
+      called?: waits?(run, step_run, :subflow),
+      outside?: waits?(run, step_run, :outside),
       try: next_try(step_run, step["retry"], run)
     }
   end
@@ -596,9 +598,10 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp held?(step_run, run), do: waits?(run, step_run, :budget)
 
-  # Whether an open wait of the run holds the step for `purpose`.
+  # Whether an open wait of the run holds the step for `purpose`, or for the run it started
+  # (`:subflow`, the wait's kind).
   defp waits?(%{waits: waits}, %{step_id: id}, purpose) when is_list(waits),
-    do: Enum.any?(waits, &(&1.purpose == purpose and &1.step_id == id))
+    do: Enum.any?(waits, &(purpose in [&1.purpose, &1.kind] and &1.step_id == id))
 
   defp waits?(_run, _step_run, _purpose), do: false
 
