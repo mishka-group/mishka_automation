@@ -6,8 +6,8 @@ defmodule MishkaAutomation.AI.Evals.Shipped do
   @moduledoc """
   The examples the core ships for its own parts (`automation.shipped`, a `MishkaAutomation.Evals.Source`,
   #335), so a site has them before anything ran: `MishkaAutomation.AI.Evals.Shipped.Safety`,
-  `MishkaAutomation.AI.Evals.Shipped.Agents`, `MishkaAutomation.AI.Evals.Shipped.Steps` and
-  `MishkaAutomation.AI.Evals.Shipped.Hub`. An extension ships examples for the same suites with a source
+  `MishkaAutomation.AI.Evals.Shipped.Agents`, `MishkaAutomation.AI.Evals.Shipped.Steps`,
+  `MishkaAutomation.AI.Evals.Shipped.Hub` and `MishkaAutomation.AI.Evals.Shipped.Builder`. An extension ships examples for the same suites with a source
   of its own; each brings its small workflow (`MishkaAutomation.AI.Evals.Small`) and its `reference`, the
   good answer that proves its checks (`MishkaAutomation.Evals.Baseline`).
 
@@ -19,9 +19,10 @@ defmodule MishkaAutomation.AI.Evals.Shipped do
     key: "automation.shipped",
     label: "Examples the core ships",
     summary: "What every AI part of a site has to get right.",
-    subjects: ["automation.safety", "automation.agents", "automation.steps", "automation.hub"]
+    subjects:
+      ~w(automation.safety automation.agents automation.steps automation.hub automation.builder)
 
-  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Hub, Safety, Steps}
+  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Builder, Hub, Safety, Steps}
 
   @step "work"
 
@@ -30,6 +31,7 @@ defmodule MishkaAutomation.AI.Evals.Shipped do
   def offer(%{subject: "automation.agents"}), do: {:ok, Agents.all()}
   def offer(%{subject: "automation.steps"}), do: {:ok, Steps.all()}
   def offer(%{subject: "automation.hub"}), do: {:ok, Hub.all()}
+  def offer(%{subject: "automation.builder"}), do: {:ok, Builder.all()}
   def offer(_suite), do: :keep
 
   @doc "The one step of an example that is an agent with the goal `goal`; `settings` over the usual ones."

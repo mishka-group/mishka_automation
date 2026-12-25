@@ -96,10 +96,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
   @spec prepare(struct(), map()) ::
           {:ok, MishkaAutomation.Evals.Subject.prepared()} | {:error, String.t()}
   def prepare(suite, asked) do
-    with nil <- suite |> shipped() |> Baseline.broken(%{site_id: suite.site_id}),
-         :ok <- Shipped.in_step(suite),
-         {:ok, reader} <- reader(suite),
-         {:ok, project} <- project(suite.site_id),
+    with {:ok, %{reader: reader, project: project}} <- standing(suite),
          {:ok, small, asking} <- read(suite, asked),
          {:ok, copies} <- copies(small, project, suite) do
       {:ok,
@@ -110,6 +107,20 @@ defmodule MishkaAutomation.AI.Evals.Small do
          model: asking |> Worst.models() |> Enum.join(", ") |> String.slice(0, 200),
          about: %{models: Worst.models(asking), model_ids: Worst.model_ids(asking)}
        }}
+    end
+  end
+
+  @doc """
+  What a run of `suite` stands on: its shipped examples proven and in step, the person it acts as and the
+  project its hidden workflows are in.
+  """
+  @spec standing(struct()) :: {:ok, %{reader: map(), project: Project.t()}} | {:error, String.t()}
+  def standing(suite) do
+    with nil <- suite |> shipped() |> Baseline.broken(%{site_id: suite.site_id}),
+         :ok <- Shipped.in_step(suite),
+         {:ok, reader} <- reader(suite),
+         {:ok, project} <- project(suite.site_id) do
+      {:ok, %{reader: reader, project: project}}
     else
       {:error, sentence} -> {:error, sentence}
       broken when is_binary(broken) -> {:error, broken}

@@ -2,6 +2,15 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+defmodule MishkaAutomationWeb.EvalsPageTest.NoBuilder do
+  @moduledoc "A site whose builder assistant has no suite: its subject is taken out."
+  use MishkaInstaller.Event.Hook, event: "automation:eval:subjects", initial: %{priority: 90}
+
+  @impl true
+  def call(data),
+    do: {:reply, %{data | modules: data.modules -- [MishkaAutomation.AI.Evals.Builder]}}
+end
+
 defmodule MishkaAutomationWeb.EvalsPageTest do
   @moduledoc """
   The Evals page (#329) in a browser's shoes: who sees which suites and numbers, what a site with
@@ -26,7 +35,6 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
   @evals "admin:dashboard:automation:evals"
   @writes [@evals <> ":write"]
-  @later ~w(builder)
 
   setup do
     :ok = plug_in(:eval_subjects, ProbeEvals.Subjects)
@@ -195,11 +203,12 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       refute has_element?(view, "[data-testid=evals-row][data-tone=ok]")
     end
 
-    test "the parts with no suite yet are pale rows with why and no number", ctx do
-      view = open(admin(ctx))
+    test "a part with no suite is a pale row with why and no number", ctx do
+      refute has_element?(open(admin(ctx)), "[data-testid=evals-later]")
 
-      for part <- @later,
-          do: assert(has_element?(view, "[data-testid=evals-later][data-part=#{part}]"))
+      :ok = plug_in(:eval_subjects, __MODULE__.NoBuilder)
+      view = open(admin(ctx))
+      assert has_element?(view, "[data-testid=evals-later][data-part=builder]")
 
       assert text(view, "[data-testid=evals-not-built]") =~ "Bots and Coding agents"
 

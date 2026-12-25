@@ -8,8 +8,9 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
 
   import MishkaAutomation.Test.Evals, only: [assert_baselines: 1]
 
+  alias MishkaAutomation.AI.Evals.Builder, as: Wishes
   alias MishkaAutomation.AI.Evals.Hub, as: Subject
-  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Hub, Safety, Steps}
+  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Builder, Hub, Safety, Steps}
   alias MishkaAutomation.AI.Evals.Small
   alias MishkaAutomation.AI.Template.UrlToDraft
   alias MishkaAutomation.Evals.{Baseline, Example}
@@ -31,6 +32,11 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
     assert_baselines(Hub.all())
     for %{input: input} <- Hub.all(), do: assert({:ok, _whole} = Subject.input(input, %{}))
     assert {:error, "Say who asks: " <> _names} = Subject.input(%{"as" => "a stranger"}, %{})
+  end
+
+  test "Builder assistant: each example is proven" do
+    assert_baselines(Builder.all())
+    assert {:error, "Write what you want" <> _first} = Wishes.input(%{"text" => " "}, %{})
   end
 
   test "the long list holds the line it is asked for once, far from both ends" do

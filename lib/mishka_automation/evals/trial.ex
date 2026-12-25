@@ -149,17 +149,26 @@ defmodule MishkaAutomation.Evals.Trial do
 
     case start(copy, input, opts) do
       {:ok, run} ->
-        :telemetry.execute(@event, %{count: 1}, %{
-          site_id: run.site_id,
-          workflow_id: run.trial_of_id,
-          run_id: run.id
-        })
-
-        run |> awaited(opts[:seconds]) |> read(opts)
+        run.id |> follow(run.trial_of_id, run.site_id, opts[:seconds]) |> read(opts)
 
       {:error, error} ->
         {:no_result, said(error)}
     end
+  end
+
+  @doc """
+  Says that a trial of the workflow `tested_id` started as the run `run_id` of `site_id`, waits at most
+  `seconds` for its end and answers the run as it is then.
+  """
+  @spec follow(String.t(), String.t() | nil, String.t(), pos_integer()) :: Run.t()
+  def follow(run_id, tested_id, site_id, seconds) do
+    :telemetry.execute(@event, %{count: 1}, %{
+      site_id: site_id,
+      workflow_id: tested_id,
+      run_id: run_id
+    })
+
+    awaited(%{id: run_id, site_id: site_id}, seconds)
   end
 
   defp start(copy, input, opts) do
