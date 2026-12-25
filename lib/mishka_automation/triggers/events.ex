@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Triggers.Events do
   (`mishka_installer:*`), which are its plugin points, not things that happen on a site. Each
   entry has a `kind` read from its last part: `:before` (`before_publish`, `before`), `:after`
   (`after_create`) or `:info` (`published`, `paid`). A `:before` event asks "may this happen?" and
-  is not offered to a trigger that runs in the background (#146). Nor is a name that does not
+  is offered only when a workflow can answer it ("An event that waits for an answer"). Nor is a name that does not
   read `app:thing:what` in lower case: a plugin point that collects parts (`agent:operations`) or
   one named after a module. Nor is an event another one stands for: a described event names those in
   its `instead_of`, so a person does not choose between two that read the same. A trigger that
@@ -88,6 +88,27 @@ defmodule MishkaAutomation.Triggers.Events do
   the resource's actions, and `MishkaAutomation.Triggers.Taps` taps each of them for it. A write
   runs one action, which fires one of them, so it starts one run. Its fields are the resource's,
   as for one action.
+
+  ## An event that waits for an answer
+
+  The code that fires some events reads what comes back, so a workflow can answer them inside the
+  action that asks (`MishkaAutomation.Triggers.Answer`, #146). An entry's `answer` says how the
+  answer goes back into the event's data (`MishkaAutomation.Triggers.Answer.Shape`):
+
+    * `:changeset`: the data is an `Ash.Changeset`; the answer lets it pass or refuses it with a
+      sentence. Every `before_<action>` event of the core's
+      `MishkaCmsCore.Runtime.Resources.Changes.PluginBeforeHook` is one, an action and its master's
+      (`:create` and `:master_create`) one choice;
+    * `{:key, name}`: the data is a map; the answer's value `name` is put under its key `name`;
+    * `{module, function}`: the extension puts it in itself.
+
+  An extension describes one of its own events as answering beside its label:
+
+      %{key: "shop:price:asked", label: "Shop: a price is asked",
+        fields: ["product_id", "price"], answer: {:key, :price}}
+
+  An event with none (`nil`), every `after_*` one among them, has nobody who reads an answer, so it
+  only ever starts a run in the background.
 
   ## The payload
 
@@ -125,8 +146,12 @@ defmodule MishkaAutomation.Triggers.Events do
           fields: [String.t()],
           id: [atom()] | nil,
           covers: [String.t()],
-          instead_of: [String.t()]
+          instead_of: [String.t()],
+          answer: answer() | nil
         }
+
+  @typedoc "How the answer of a workflow goes back into an event's data, see the moduledoc."
+  @type answer :: :changeset | {:key, atom() | String.t()} | {module(), atom()}
 
   @doc "The event another extension describes its events on."
   @spec event() :: String.t()
@@ -228,9 +253,9 @@ defmodule MishkaAutomation.Triggers.Events do
   end
 
   @doc """
-  The events a trigger running in the background may start on, for `site_id` (`nil`: every
-  site's), as a picker's grouped options: `[{group, [{label, key}]}]`. A `:before` event is left
-  out. `kept`, a key a trigger keeps that is no longer offered, stays among them under its key.
+  The events a trigger may start on, for `site_id` (`nil`: every
+  site's), as a picker's grouped options: `[{group, [{label, key}]}]`. A `:before` event nobody can
+  answer is left out. `kept`, a key a trigger keeps that is no longer offered, stays among them under its key.
   """
   @spec options(String.t() | nil, String.t() | nil) :: [{String.t(), [{String.t(), String.t()}]}]
   def options(site_id, kept \\ nil) do
@@ -240,7 +265,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
     offered =
       for entry <- all,
-          entry.kind != :before,
+          entry.kind != :before or entry.answer != nil,
           entry.key not in stood_for,
           event_shaped?(entry.key),
           not second_name?(entry) or entry.key == kept,
@@ -299,6 +324,19 @@ defmodule MishkaAutomation.Triggers.Events do
       :error -> []
     end
   end
+
+  @doc "How event `key` is answered (`t:answer/0`), nil for one nobody waits for an answer of, or no event."
+  @spec answer(String.t() | nil) :: answer() | nil
+  def answer(key) do
+    case fetch(key) do
+      {:ok, %{answer: answer}} -> answer
+      :error -> nil
+    end
+  end
+
+  @doc "Whether a workflow answers event `key` inside the action that asks (see the moduledoc)."
+  @spec answering?(String.t() | nil) :: boolean()
+  def answering?(key), do: answer(key) != nil
 
   @doc """
   What the fields of event `key` hold, by name: the values a field may have and the one a new record
@@ -403,9 +441,22 @@ defmodule MishkaAutomation.Triggers.Events do
       fields: fields_of(given, resource, kind),
       id: given && Map.get(given, :id),
       covers: covers,
-      instead_of: given |> Kernel.||(%{}) |> Map.get(:instead_of, []) |> List.wrap()
+      instead_of: given |> Kernel.||(%{}) |> Map.get(:instead_of, []) |> List.wrap(),
+      answer: answer(key, given, resource)
     }
   end
+
+  defp answer(_key, %{answer: :changeset}, _resource), do: :changeset
+  defp answer(_key, %{answer: {part, name}}, _resource) when is_atom(part), do: {part, name}
+
+  defp answer(key, _given, resource) when not is_nil(resource) do
+    case key in ResourceEvents.asks(resource) do
+      true -> :changeset
+      false -> nil
+    end
+  end
+
+  defp answer(_key, _given, _resource), do: nil
 
   defp any_way(resource, type, covers) do
     key = ResourceEvents.named(resource, "any_#{type}")
@@ -427,7 +478,8 @@ defmodule MishkaAutomation.Triggers.Events do
       fields: fields_of(nil, resource, :after),
       id: nil,
       covers: covers,
-      instead_of: []
+      instead_of: [],
+      answer: nil
     }
   end
 
@@ -457,6 +509,13 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
+  defp label([_app, thing, "before_" <> action], nil, resource) when not is_nil(resource),
+    do:
+      gettext("{$thing}: before {$action} (waits for an answer)",
+        thing: humanise(thing),
+        action: action
+      )
+
   defp label([_app, thing, what | _rest], nil, _resource),
     do: "#{humanise(thing)}: #{humanise(what)}"
 
@@ -480,7 +539,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
   defp fields_of(_given, nil, _kind), do: []
 
-  defp fields_of(_given, resource, :after), do: names(resource)
+  defp fields_of(_given, resource, kind) when kind in [:after, :before], do: names(resource)
 
   defp fields_of(_given, _resource, _kind), do: []
 
@@ -522,6 +581,11 @@ defmodule MishkaAutomation.Triggers.Events do
       _none -> record_site(record)
     end
   end
+
+  defp record_site(%Ash.Changeset{tenant: site_id}) when is_binary(site_id), do: site_id
+
+  defp record_site(%Ash.Changeset{attributes: attributes, data: data}),
+    do: record_site(attributes) || record_site(Map.take(data, [:site_id]))
 
   defp record_site(%{site_id: site_id}) when is_binary(site_id), do: site_id
   defp record_site(%{"site_id" => site_id}) when is_binary(site_id), do: site_id

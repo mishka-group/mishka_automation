@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Application do
   (`MishkaAutomation.Receipts.Writer`), the run supervisors, admission and caches of memory runs
   (`MishkaAutomation.Memory.Supervisor`), the owner of Knowledge's memory of each site's live
   embedding space and of the questions' vectors (`MishkaAutomation.Knowledge.Spaces`), the taps on the CMS events a trigger listens on
-  (`MishkaAutomation.Triggers.Taps`), and the bridges that turn listed telemetry events and PubSub messages into signals
+  (`MishkaAutomation.Triggers.Taps`), the helpers of the workflows that answer one
+  (`MishkaAutomation.Triggers.Answer`), and the bridges that turn listed telemetry events and PubSub messages into signals
   (`MishkaAutomation.Triggers.Bridges`). It also attaches the telemetry handler that reports how
   long each job of an Automation queue waited (`MishkaAutomation.Engine.QueueTime`).
   """
@@ -300,6 +301,7 @@ defmodule MishkaAutomation.Application do
         {AshAuthentication.Oauth2Server.Supervisor,
          otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}
       ] ++
+        MishkaAutomation.Triggers.Answer.children() ++
         MishkaAutomation.Triggers.Taps.children() ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 

@@ -576,6 +576,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           {Words.deep_stops(trigger, @today)}
         </p>
         <p
+          :if={note = Words.not_asked(trigger)}
+          class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"
+          data-testid="trigger-not-asked"
+        >
+          {note}
+        </p>
+        <p
           :if={Words.unmatched(trigger)}
           class="m-0 mt-2 text-xs font-medium text-[#6f6d68]"
           data-testid="trigger-unmatched"
@@ -766,7 +773,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         resource={TriggerForm}
         current_user={@context.actor}
         submit={:external}
-        defaults={TriggerForm.defaults(@record.id, @trigger, @record.site_id)}
+        defaults={
+          @record.id
+          |> TriggerForm.defaults(@trigger, @record.site_id)
+          |> Map.put(:run_mode, @record.live_mode || @record.run_mode)
+        }
         notify_dirty
       />
       <:footer>

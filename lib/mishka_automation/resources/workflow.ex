@@ -617,6 +617,7 @@ defmodule MishkaAutomation.Workflow do
       change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
+      change Changes.MayAnswer
       change Changes.LetWaitingBegin
       change Changes.CallersGoOn
     end
@@ -630,6 +631,7 @@ defmodule MishkaAutomation.Workflow do
       change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
+      change Changes.MayAnswer
       change Changes.LetWaitingBegin
       change Changes.CallersGoOn
     end

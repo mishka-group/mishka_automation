@@ -775,6 +775,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         order: 170
       },
       %Row{
+        name: "answer_max_ms",
+        key: keys.answer_max_ms,
+        type: :integer,
+        label: gettext_noop("Longest wait for a workflow's answer"),
+        note:
+          gettext_noop(
+            "how long a save or a publish may wait for a workflow that answers it; then what its trigger says for that case happens"
+          ),
+        unit: gettext_noop("milliseconds"),
+        min: 50,
+        max: answer_ceiling(site_id, shipped),
+        default: shipped.memory.answer_max_ms,
+        order: 175
+      },
+      %Row{
         name: "knowledge_candidates",
         key: @candidates,
         type: :integer,
@@ -851,6 +866,12 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       }
     ]
   end
+
+  # A site raises its own up to what every site has; past that is a master's, for every site.
+  defp answer_ceiling(nil, shipped), do: Map.get(shipped.ceilings, :answer_ms, 5_000)
+
+  defp answer_ceiling(_site_id, shipped),
+    do: max(shipped.memory.answer_max_ms, Defaults.answer_max_ms(nil))
 
   defp memory_at_once_label(nil), do: gettext_noop("Memory runs at once on each site")
   defp memory_at_once_label(_site_id), do: gettext_noop("Memory runs at once on this site")

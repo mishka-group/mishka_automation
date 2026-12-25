@@ -57,13 +57,23 @@ defmodule MishkaAutomation.Triggers.Taps do
 
   ## Hearing an event
 
-  `heard/3` runs in the process that fired the event and answers its data unchanged. It costs one
+  `heard/3` runs in the process that fired the event and answers its data unchanged, unless a
+  workflow of the site answers the event (below). It costs one
   ETS lookup for a site with no trigger on the event, and reads nothing. For a listening site it
   checks the site's switch (`MishkaAutomation.Settings.Switch.on?/1`, the settings cache), then
   hands the event to a task (`MishkaAutomation.Triggers.Events.heard/3`, the `:listening` read and
   one `:hear` job per trigger whose "Only when" holds), so the caller never waits. The tasks run
   under one `Task.Supervisor` with at most `:tasks` children (500); over that the event is dropped
   with a warning.
+
+  ## An event that is answered
+
+  A site's row says when one of its triggers answers the event (`MishkaAutomation.Triggers.Events`,
+  "An event that waits for an answer"). `heard/3` then waits for that workflow's answer, in the
+  process that fired the event, and gives back the data as it was answered
+  (`MishkaAutomation.Triggers.Answer`, with its own time, fallback and telemetry event). When two
+  triggers answer one event the older one is asked (`answering/2`). A site whose switch is off is
+  not asked, and a run's depth stops nothing here, since an answering run changes nothing.
 
   ## Linked memories
 
@@ -116,7 +126,7 @@ defmodule MishkaAutomation.Triggers.Taps do
   alias MishkaAutomation.Knowledge.Follow
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Trigger
-  alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Triggers.{Answer, Events}
   alias MishkaInstaller.Event.{Event, EventHandler}
 
   @table __MODULE__
@@ -130,8 +140,11 @@ defmodule MishkaAutomation.Triggers.Taps do
   @tapped [:mishka_cms, :automation_tap, :tapped]
   @untapped [:mishka_cms, :automation_tap, :untapped]
 
-  @typedoc "The events one site listens on, each with how its triggers take it."
-  @type events :: %{String.t() => :background}
+  @typedoc """
+  The events one site listens on, each with how its triggers take it: in the background, or
+  answered by one of them inside the action that asks (`MishkaAutomation.Triggers.Answer`).
+  """
+  @type events :: %{String.t() => :background | {:answer, Answer.spec()}}
 
   @doc "The telemetry event of an event a tap heard, see the moduledoc."
   @spec heard_event() :: [atom()]
@@ -174,9 +187,21 @@ defmodule MishkaAutomation.Triggers.Taps do
   """
   @spec reaches(String.t(), String.t()) :: [String.t()]
   def reaches(event, site_id) do
+    {keys, _answering} = listeners(event, site_id)
+    keys
+  end
+
+  @doc "The trigger of `site_id` that answers `event`, on this node, or nil. One ETS lookup."
+  @spec answering(String.t(), String.t()) :: Answer.spec() | nil
+  def answering(event, site_id) do
+    {_keys, answering} = listeners(event, site_id)
+    answering
+  end
+
+  defp listeners(event, site_id) do
     case :ets.lookup(@table, {event, site_id}) do
-      [{_key, keys}] -> keys
-      [] -> []
+      [{_key, keys, answering}] -> {keys, answering}
+      [] -> {[], nil}
     end
   end
 
@@ -207,9 +232,29 @@ defmodule MishkaAutomation.Triggers.Taps do
     Trigger
     |> Ash.Query.for_read(:listened)
     |> Ash.read!(tenant: site_id, context: @engine)
-    |> Map.new(&{&1.settings["event"], :background})
+    |> taken()
     |> Map.merge(Follow.listened(site_id))
   end
+
+  # How the triggers `rows` take each event they name; the oldest of two that answer one.
+  defp taken(rows) do
+    Enum.reduce(rows, %{}, fn row, taken ->
+      Map.update(taken, row.settings["event"], how(row), &either(&1, how(row)))
+    end)
+  end
+
+  defp either({:answer, one}, {:answer, other}), do: {:answer, older(one, other)}
+  defp either({:answer, _spec} = answers, :background), do: answers
+  defp either(:background, how), do: how
+
+  defp how(%{settings: %{"delivery" => "answer", "event" => event}} = trigger) do
+    case Events.answer(event) do
+      nil -> :background
+      answer -> {:answer, Answer.spec(trigger, answer)}
+    end
+  end
+
+  defp how(_trigger), do: :background
 
   @doc """
   Reads `site_id`'s set (`listened/1`) and hands it to every node, which add and remove their taps
@@ -234,9 +279,7 @@ defmodule MishkaAutomation.Triggers.Taps do
       |> Ash.Query.for_read(:listened)
       |> Ash.read!(context: @engine)
       |> Enum.group_by(& &1.site_id)
-      |> Map.new(fn {site_id, rows} ->
-        {site_id, Map.new(rows, &{&1.settings["event"], :background})}
-      end)
+      |> Map.new(fn {site_id, rows} -> {site_id, taken(rows)} end)
       |> Map.merge(Follow.listened_all(), fn _site_id, triggers, linked ->
         Map.merge(triggers, linked)
       end)
@@ -246,25 +289,39 @@ defmodule MishkaAutomation.Triggers.Taps do
 
   @doc """
   What a tap runs when its event fires (see "Hearing an event"): answers `{:reply, data}` with the
-  data unchanged, whatever happens.
+  data unchanged, whatever happens, or as a workflow of the site answered it.
   """
   @spec heard(String.t(), term(), map() | nil) :: {:reply, term()}
   def heard(event, data, meta) do
-    site_id = Events.site_id(data, meta)
-    hear(event, site_id, data, Origin.of_meta(meta))
-    {:reply, data}
+    case Events.site_id(data, meta) do
+      nil ->
+        told(event, nil, :no_site, 0)
+        {:reply, data}
+
+      site_id ->
+        {keys, answering} = listeners(event, site_id)
+        hear(keys, answering, event, site_id, data, Origin.of_meta(meta))
+        {:reply, answered(answering, event, site_id, data, meta)}
+    end
   end
 
-  defp hear(event, nil, _data, _origin), do: told(event, nil, :no_site, 0)
+  defp hear([], nil, event, site_id, _data, _origin),
+    do: told(event, site_id, :not_listening, 0)
 
-  defp hear(event, site_id, data, origin) do
-    case event |> reaches(site_id) |> Enum.split_with(&Follow.key?/1) do
-      {[], []} ->
-        told(event, site_id, :not_listening, 0)
+  defp hear([], _answering, _event, _site_id, _data, _origin), do: :ok
 
-      {linked, keys} ->
-        followed(linked, event, site_id, data)
-        switched_on(keys, event, site_id, data, origin)
+  defp hear(keys, _answering, event, site_id, data, origin) do
+    {linked, own} = Enum.split_with(keys, &Follow.key?/1)
+    followed(linked, event, site_id, data)
+    switched_on(own, event, site_id, data, origin)
+  end
+
+  defp answered(nil, _event, _site_id, data, _meta), do: data
+
+  defp answered(answering, event, site_id, data, meta) do
+    case Switch.on?(site_id) do
+      false -> data
+      true -> Answer.ask(event, site_id, answering, data, meta)
     end
   end
 
@@ -447,9 +504,10 @@ defmodule MishkaAutomation.Triggers.Taps do
     old = Map.get(state.covered, site_id, %{})
     covered = cover(events)
 
-    for {event, keys} <- covered, do: :ets.insert(@table, {{event, site_id}, keys})
+    for {event, {keys, answering}} <- covered,
+        do: :ets.insert(@table, {{event, site_id}, keys, answering})
 
-    for {event, _keys} <- old,
+    for {event, _listeners} <- old,
         not is_map_key(covered, event),
         do: :ets.delete(@table, {event, site_id})
 
@@ -491,10 +549,22 @@ defmodule MishkaAutomation.Triggers.Taps do
   end
 
   defp cover(events) do
-    for key <- events |> Map.keys() |> Enum.sort(),
+    for {key, how} <- Enum.sort_by(events, &elem(&1, 0)),
         event <- covers(key),
         reduce: %{} do
-      covered -> Map.update(covered, event, [key], &(&1 ++ [key]))
+      covered -> Map.put(covered, event, covered |> Map.get(event, {[], nil}) |> also(key, how))
+    end
+  end
+
+  defp also({keys, answering}, key, :background), do: {keys ++ [key], answering}
+  defp also({keys, nil}, _key, {:answer, spec}), do: {keys, spec}
+  defp also({keys, spec}, _key, {:answer, other}), do: {keys, older(spec, other)}
+
+  defp older(one, other) do
+    case DateTime.compare(one.since, other.since) do
+      :eq -> Enum.min_by([one, other], & &1.trigger_id)
+      :lt -> one
+      :gt -> other
     end
   end
 

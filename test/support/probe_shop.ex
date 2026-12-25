@@ -27,6 +27,16 @@ defmodule MishkaAutomation.Test.ProbeShop do
     do: Hook.call("probe_shop:order:before_place", %{order: order, site_id: site_id})
 
   @doc """
+  What does a thing cost? The shop goes on with the price that comes back, `price` when nobody says
+  another. `MishkaAutomation.Test.AnswerDesk.Prices` tells Automation that this event is answered.
+  """
+  @spec price(String.t(), number(), String.t()) :: number()
+  def price(thing, price, site_id) do
+    asked = %{thing: thing, price: price, site_id: site_id}
+    Hook.call("probe_shop:price:asked", asked).price
+  end
+
+  @doc """
   May an order be saved? Asked as the core asks before an account is saved
   (`"cms_core:user:before_save"`): while a plugin of the event cannot run, or when one raises, the
   save is refused.
