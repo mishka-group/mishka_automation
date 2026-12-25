@@ -8,12 +8,13 @@ defmodule MishkaAutomation.Coding.Machines.Client do
 
     * `to: :hold`: the client ends now, and the machine keeps when it would have ended;
     * `to: :release`: the client has that time back;
-    * `to: :revoke`: the client is revoked for good.
+    * `to: :revoke`: the client is revoked for good;
+    * `to: :replace`: so is the one before, when the machine gets another.
 
   A machine unpaired with its key kept (`key_kept`) leaves the client as it is.
 
   The hub's own door reads the client on every call, so each is felt at the next one, with no
-  query of ours there. A machine with no hub client, such as a runner, changes nothing.
+  query of ours there. A machine with no hub client changes nothing.
   """
 
   use Ash.Resource.Change
@@ -26,9 +27,9 @@ defmodule MishkaAutomation.Coding.Machines.Client do
 
   @impl true
   def init(opts) do
-    case opts[:to] in [:hold, :release, :revoke] do
+    case opts[:to] in [:hold, :release, :revoke, :replace] do
       true -> {:ok, opts}
-      false -> {:error, "to must be :hold, :release or :revoke"}
+      false -> {:error, "to must be :hold, :release, :revoke or :replace"}
     end
   end
 
@@ -66,6 +67,12 @@ defmodule MishkaAutomation.Coding.Machines.Client do
     do:
       write(client, :revoke, %{
         why: Localized.plain("default", gettext_noop("Its machine was unpaired."))
+      })
+
+  defp done(client, :replace, _machine),
+    do:
+      write(client, :revoke, %{
+        why: Localized.plain("default", gettext_noop("Its machine signs in anew."))
       })
 
   defp ends(client, ends_at), do: write(client, :end_at, %{ends_at: ends_at})

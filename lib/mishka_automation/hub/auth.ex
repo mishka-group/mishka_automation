@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Hub.Auth do
   `SiteLookupPlug`). The token is handed to the ways of signing in on `"hub:sign_ins"`, as
   `%{token: token, site_id: site_id, group: %MishkaAutomation.Hub.Group{}, client: nil}`; the
   first that knows the token's shape sets `client` to its `MishkaAutomation.HubClient`, loaded with
-  `loads/0`, or leaves it nil to refuse it, and halts. Automation ships two:
-  `MishkaAutomation.Hooks.HubKeySignIn` (an access key, priority 10) and
+  `loads/0`, or leaves it nil to refuse it, and halts. Automation ships three:
+  `MishkaAutomation.Hooks.HubKeySignIn` (an access key, priority 10),
+  `MishkaAutomation.Hooks.CodingTaskSignIn` (the token of one coding task, #24, priority 12) and
   `MishkaAutomation.Hooks.HubOAuthSignIn` (an agent's OAuth token, #175, priority 20).
 
   Whichever way it came, the client must then be live, of that site, for the group the address
@@ -88,6 +89,7 @@ defmodule MishkaAutomation.Hub.Auth do
   require Ash.Query
 
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Hooks.CodingTaskSignIn
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Settings}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubClient, HubMcpPerson}
@@ -482,14 +484,19 @@ defmodule MishkaAutomation.Hub.Auth do
       client_id: client.id,
       client_name: client.name,
       client_kind: client.kind,
+      coding_task: client.__metadata__[:coding_task],
       client_app: client.app,
       group: group.key,
-      tool_group: Group.listed_as(group, client.list_mode),
+      tool_group: group |> Group.listed_as(client.list_mode) |> kept_to(client),
       read_only: client.read_only,
       rules: Kept.of_row({:key, client.id}),
       calls_a_minute: client.calls_a_minute
     })
   end
+
+  # The agent of a runner has the tools of its one task, whatever else the group holds.
+  defp kept_to(group, %{kind: :runner}), do: Group.only(group, CodingTaskSignIn.tools())
+  defp kept_to(group, _client), do: group
 
   defp touch(%{last_used_at: last} = client) do
     case is_nil(last) or DateTime.diff(DateTime.utc_now(), last) >= @touch_every do

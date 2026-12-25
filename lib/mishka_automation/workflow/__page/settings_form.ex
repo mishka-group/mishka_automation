@@ -26,7 +26,6 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
   alias MishkaAutomationWeb.Pickers
-  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
   alias MishkaCmsCore.Localized
 
@@ -140,7 +139,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
         field :owner_id, :relation do
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.person_name/1
+          display_field &Pickers.person_label/2
           search_field :email
           mode :search
           load_action :picker_read

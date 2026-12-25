@@ -131,6 +131,37 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  for type <- ~w(github.pull_news github.pull_request) do
+    test "a #{type} step says under its fields which connection the site has instead", ctx do
+      type = unquote(type)
+      "github." <> id = type
+
+      MishkaAutomation.create_connection!(
+        %{
+          name: "GitHub bearer",
+          kind: "bearer",
+          secret: "a-plain-token-of-the-test",
+          base_url: "https://api.github.com"
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:" <> type, "container" => "main"})
+
+      view |> element("#pb-graph-node-#{id}") |> render_click()
+      said = view |> element("#step-setup-#{id}-form") |> render() |> LazyHTML.from_fragment()
+      said = said |> LazyHTML.text() |> unmarked()
+
+      assert said =~ ~s|"GitHub bearer" is a connection of the kind "A bearer token".|
+      assert said =~ ~s|This step takes only the kind "A GitHub token"|
+    end
+  end
+
   test "a tool's values that are no JSON are refused in words, with an example" do
     settings = %{"tool" => "automation:project:read", "args" => ~s({"title": )}
     step = %{"id" => "read", "group" => "main", "type" => "cms.tool_call", "name" => "Read"}
@@ -275,7 +306,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: type))
       assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
-      assert has_element?(view, "#step-setup-#{type}-form", "Mate One")
+      assert has_element?(view, "#step-setup-#{type}-form", "mate.one@site.test")
     end
   end
 

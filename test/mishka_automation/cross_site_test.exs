@@ -2307,6 +2307,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
     {HubClient, :sign_in},
     {CodingMachine, :bind},
+    # Whom the agents of a runner act as is made by the site for that machine and its owner.
+    {HubClient, :for_runner},
+    {CodingMachine, :sign_in_as},
     # A task's lines, hints and requests are the site's and its agent's own.
     {CodingFile, :write},
     {CodingLine, :write},

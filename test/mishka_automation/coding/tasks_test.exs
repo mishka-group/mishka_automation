@@ -223,7 +223,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
       context = call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
 
       assert context |> Map.keys() |> Enum.sort() ==
-               ~w(attempt base body branch checks clone fix_rounds_left how input level number output_shape problem repository source state task_id title)a
+               ~w(attempt base body branch checks clone fix_rounds_left how input last_checks level number output_shape problem repository source state task_id title)a
 
       assert %{body: "GET /blog lists drafts.", checks: ["tests"], attempt: 1} = context
       assert context.branch == task.branch
@@ -287,22 +287,21 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert next =~ "tasks.release"
       assert [_claimed, %{tag: :server, text: "Nothing can pass here yet: " <> _}] = lines(task)
 
-      assert %{result: "no_result", why: why} =
-               call!(ctx.agent, "tasks.submit", %{"task_id" => task.id, "summary" => "Filters"})
+      assert refused(ctx.agent, "tasks.submit", %{"task_id" => task.id, "summary" => "Filters"}) =~
+               "no server runner"
 
-      assert why =~ "no server runner"
       assert last_line(task) =~ "The checks have no result: This site has no server"
-      assert %{state: :failed, answer: "Filters", fix_round: 0, stopped_why: ^why} = read(task)
+      assert %{state: :failed, answer: "Filters", fix_round: 0, stopped_why: why} = read(task)
+      assert why =~ "no server runner"
       assert %{yours: [], why: nil} = call!(ctx.agent, "tasks.list")
 
       with_file = claimed!(ctx)
 
-      assert %{result: "no_result"} =
-               call!(ctx.agent, "tasks.submit", %{
-                 "task_id" => with_file.id,
-                 "summary" => "Filters",
-                 "files" => [%{"name" => "a.md", "text" => "x"}]
-               })
+      assert refused(ctx.agent, "tasks.submit", %{
+               "task_id" => with_file.id,
+               "summary" => "Filters",
+               "files" => [%{"name" => "a.md", "text" => "x"}]
+             }) =~ "Nothing can pass"
 
       assert read(with_file).state == :failed
     end
@@ -350,6 +349,11 @@ defmodule MishkaAutomation.Coding.TasksTest do
       call!(ctx.agent, "tasks.submit", given)
     end
 
+    defp not_taken(ctx, given) do
+      given = Map.merge(%{"task_id" => ctx.task.id, "summary" => "Counted them"}, given)
+      refused(ctx.agent, "tasks.submit", given)
+    end
+
     test "gives its agent the input and the shape, and no branch", ctx do
       assert %{branch: nil, repository: nil, input: %{rows: [1, 2]}, output_shape: shape} =
                context = call!(ctx.agent, "tasks.context", %{"task_id" => ctx.task.id})
@@ -380,24 +384,19 @@ defmodule MishkaAutomation.Coding.TasksTest do
     end
 
     test "stays with its agent while what it hands in is wrong, and says each reason", ctx do
-      assert %{result: "wrong", wrong: ["count: " <> _why]} = submit!(ctx, %{})
+      assert not_taken(ctx, %{}) =~ ~r/count: .* Round 1 of 5\. Put it right/
 
       for name <- ["../out.md", ".env", "a/.b/c"] do
-        assert %{result: "wrong", wrong: [why]} =
-                 submit!(ctx, %{
-                   "output" => %{"count" => 1},
-                   "files" => [%{"name" => name, "text" => "x"}]
-                 })
-
-        assert why =~ "plain path"
+        given = %{"output" => %{"count" => 1}, "files" => [%{"name" => name, "text" => "x"}]}
+        assert not_taken(ctx, given) =~ "plain path"
       end
 
       twice = List.duplicate(%{"name" => "a.md", "text" => "x"}, 2)
 
-      assert %{result: "wrong", wrong: ["Two of your files" <> _more]} =
-               submit!(ctx, %{"output" => %{"count" => 1}, "files" => twice})
+      assert not_taken(ctx, %{"output" => %{"count" => 1}, "files" => twice}) =~
+               "Two of your files"
 
-      assert read(ctx.task).state == :claimed
+      assert %{state: :claimed, fix_round: 5} = read(ctx.task)
       assert files(ctx.task) == []
     end
 

@@ -49,19 +49,55 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.SignedTest do
     |> Enum.map(fn {label, value} -> {unmarked(label), value} end)
   end
 
-  test "a connection of another kind is no choice, and the held name says why", ctx do
+  defp need(ctx, person, held) do
+    with {"connection", said} <-
+           PullNews.setup_need(%{site_id: ctx.site.id, actor: person, held: held}),
+         do: unmarked(said)
+  end
+
+  test "a connection of another kind is no choice, and a line names it with the kind it takes",
+       ctx do
     for person <- ctx.people do
       assert offered(ctx, person, PullNews, %{"connection" => "Code"}) == [{"Code", "Code"}]
 
-      for name <- ["GitHub", "GitHub · a token"] do
-        said = ~s|#{name} (no connection of the kind "A GitHub token" has this name here)|
+      assert need(ctx, person, %{"connection" => "Code"}) == nil
+      assert need(ctx, person, %{}) == nil
+      takes = ~s|This step takes only the kind "A GitHub token"|
 
+      for {name, said} <- [
+            {"GitHub", ~s|This site has no connection "GitHub". #{takes}|},
+            {"GitHub · a token",
+             ~s|"GitHub · a token" is a connection of the kind "A bearer token". #{takes}|}
+          ] do
         assert offered(ctx, person, PullNews, %{"connection" => name}) ==
-                 [{"Code", "Code"}, {said, name}]
+                 [{"Code", "Code"}, {name, name}]
+
+        assert need(ctx, person, %{"connection" => name}) =~ said
       end
 
       assert {"GitHub · a token", "GitHub · a token"} in offered(ctx, person, Http, %{})
     end
+  end
+
+  test "a site with a connection to GitHub of another kind alone hears of it before anything is held",
+       ctx do
+    site = automation_site(%{})
+    opts = [actor: site.admin, tenant: site.site.id]
+
+    assert need(site, site.admin, %{}) =~ "This site has no connection to GitHub."
+
+    for {name, base} <- [
+          {"Another", "https://api.example.com"},
+          {"Ours", "https://api.github.com"}
+        ] do
+      MishkaAutomation.create_connection!(
+        %{name: name, kind: "bearer", secret: "a-plain-token-of-the-test", base_url: base},
+        opts
+      )
+    end
+
+    assert need(site, site.admin, %{}) =~ ~s|"Ours" is a connection of the kind "A bearer token".|
+    refute need(ctx, ctx.admin, %{})
   end
 
   test "a template of GitHub's own steps offers no other kind either", ctx do
