@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.AskField do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
+  @workflow MishkaAutomationWeb.Builder.WorkflowKind.key()
 
   @impl true
   def render(assigns, _field) do
@@ -33,7 +34,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.AskField do
         maxlength="4000"
         disabled={@disabled}
         phx-debounce="300"
-        placeholder={placeholder(@answers?)}
+        placeholder={placeholder(@answers?, @state.defaults[:document])}
         data-testid="assistant-box"
         class="mt-1.5 box-border w-full resize-none border-none bg-transparent p-0 text-[12.5px] font-medium leading-[1.5] text-(--pb-ink) outline-none focus:ring-0 placeholder:text-(--pb-text-hint) max-md:text-[16px]"
       >{"\n" <> @text}</textarea>
@@ -50,10 +51,17 @@ defmodule MishkaAutomationWeb.AI.Assistant.AskField do
     """
   end
 
-  defp placeholder(true), do: gettext("Answer in your own words")
+  defp placeholder(true, _document), do: gettext("Answer in your own words")
 
-  defp placeholder(false),
-    do: gettext("Describe a change, or ask it to build a whole workflow from one sentence")
+  defp placeholder(false, document) do
+    case document do
+      %{kind: kind} when kind != @workflow ->
+        gettext("Describe what should be different")
+
+      _workflow ->
+        gettext("Describe a change, or ask it to build a whole workflow from one sentence")
+    end
+  end
 
   @impl true
   def default_ui, do: %{type: :textarea}

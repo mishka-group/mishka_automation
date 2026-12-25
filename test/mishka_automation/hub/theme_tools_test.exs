@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Activity
   alias MishkaCmsCore.Install.Extensions
-  alias MishkaCmsCore.Runtime.{Layout, Page}
+  alias MishkaCmsCore.Runtime.{Layout, Page, Stylesheet}
 
   defmodule RaisingCard do
     @moduledoc "A `\"hub:card\"` plugin with a bug of its own."
@@ -321,6 +321,65 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
       assert {:refused, _why} = Call.status(key, call_id)
       assert row(Layout, ctx.there, "main") == nil
       assert %{state: :held} = Ash.get!(ThemeImport, id, authorize?: false, tenant: ctx.there.id)
+    end
+  end
+
+  describe "an import that cannot be published any more" do
+    setup ctx do
+      key = caller_of(ctx, ctx.admin)
+      %{key: key, id: held!(ctx, ctx.admin)}
+    end
+
+    test "is not offered to a person once a row of it changed on the site", ctx do
+      stylesheet!(ctx)
+      assert {:refused, why} = call(ctx.key, "themes.publish", %{"import_id" => ctx.id})
+      assert inspect(why) =~ "Changed on this site since the theme was imported"
+      assert inspect(why) =~ "brand"
+      assert Ash.count!(Wait, authorize?: false, tenant: ctx.there.id) == 0
+    end
+
+    test "tells the person at their yes when the row changed while the card waited", ctx do
+      {:asked, %{call: call_id}} = call(ctx.key, "themes.publish", %{"import_id" => ctx.id})
+      stylesheet!(ctx)
+      card = card!(ctx, call_id)
+
+      assert {:error, error} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      assert Exception.message(error) =~ "Nothing was approved"
+      assert Exception.message(error) =~ "Changed on this site since the theme was imported"
+      assert %{state: :open} = card!(ctx, call_id)
+      assert row(Layout, ctx.there, "main") == nil
+
+      no = %{answer: %{"answer" => "rejected", "note" => "Import it again"}}
+      assert {:ok, _ended} = Scope.update(card, :answer, no, ctx.admin)
+    end
+
+    test "says that it was undone, not that it is published", ctx do
+      for tool <- ["themes.publish", "themes.undo"] do
+        {:asked, %{call: call_id}} = call(ctx.key, tool, %{"import_id" => ctx.id})
+        assert {:ok, _done} = approved(ctx, ctx.key, call_id, card!(ctx, call_id))
+      end
+
+      assert {:refused, why} = call(ctx.key, "themes.publish", %{"import_id" => ctx.id})
+      assert inspect(why) =~ "was undone, so it cannot be published again"
+
+      more = %{"bundle" => bundle!(ctx), "import_id" => ctx.id}
+      assert {:failed, why} = call(ctx.key, "themes.import", more)
+      assert why =~ "was undone"
+
+      assert {:refused, why} = call(ctx.key, "themes.undo", %{"import_id" => ctx.id})
+      assert inspect(why) =~ "was undone already"
+    end
+
+    # A stylesheet of the import's name, made on the site by a person in the meantime.
+    defp stylesheet!(ctx) do
+      Ash.create!(
+        Stylesheet,
+        %{name: "brand", kind: :theme, content: ":root{--brand:teal}"},
+        authorize?: false,
+        tenant: ctx.there.id
+      )
     end
   end
 

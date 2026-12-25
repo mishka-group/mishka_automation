@@ -4,8 +4,10 @@
 
 defmodule MishkaAutomation.AI.Assistant do
   @moduledoc """
-  The assistant of the workflow builder (#323): a person says what they want on the page of a
-  workflow's draft, and one message changes that draft as that person, inside fixed limits.
+  The assistant of the workflow builder (#323) and of the page editor (#327): a person says what they
+  want on the page of a draft they have open, and one message changes that draft as that person, inside
+  fixed limits. What is said below of a workflow holds for a page, a layout, an error page and a
+  component too; what differs is in "In the page editor".
 
       {:ok, answer} =
         Assistant.ask(
@@ -37,6 +39,15 @@ defmodule MishkaAutomation.AI.Assistant do
   starts a real run, raises a level or a limit, reads a secret, or makes a connection or a key: it has
   no tool for the first, and the builder refuses the rest of every agent. A site that keeps
   `workflows.apply` for a person, asks first or never allows it is answered so, and no model is asked.
+
+  ## In the page editor
+
+  What it works on is a `MishkaAutomation.Builder.Subject`, by the key of the editor. For a document of
+  the page editor its tools are two of the hub's, `builder:document:read` and `builder:document:apply`,
+  its skill is `editing-a-page`, and "this" is the element the person has chosen. A person who may open
+  that editor may ask there, whatever they may do in Automation. The document's "agents on" switch
+  stays as it is: a call goes through the page's ask (`MishkaAutomation.Builder.AskedDocument`), and an
+  agent outside still needs the switch. A page is in no project, so its cost counts in the site's oldest.
 
   ## The limits of one message
 
@@ -80,11 +91,11 @@ defmodule MishkaAutomation.AI.Assistant do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.AI.Ask
-  alias MishkaAutomation.AI.Skill.BuildingWorkflow
+  alias MishkaAutomation.AI.Skill.{BuildingWorkflow, EditingPage}
   alias MishkaAutomation.AI.StepType.Agent
   alias MishkaAutomation.AI.StepType.Agent.LeftOut
   alias MishkaAutomation.{AssistantMessage, People, Run, Scope, Shapes, Workflow}
-  alias MishkaAutomation.Builder.Door
+  alias MishkaAutomation.Builder.{Door, Subject}
   alias MishkaAutomation.Hub.{Caller, Catalog}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.SiteLimits
@@ -93,11 +104,25 @@ defmodule MishkaAutomation.AI.Assistant do
   @key "automation"
   @job "assistant"
   @asked [:mishka_cms, :automation_assistant, :asked]
-  @tools ~w(workflows.read_graph workflows.step_types workflows.apply workflows.check workflows.try)
   @page 20
   @talk 6
   @talk_letters 2_000
   @seconds 180
+
+  # What a model is told and handed, by what it works on: `:workflow`, or a document of the page editor.
+  @words %{
+    workflow: %{
+      tools:
+        ~w(workflows.read_graph workflows.step_types workflows.apply workflows.check workflows.try),
+      changes: "workflows.apply",
+      skill: BuildingWorkflow
+    },
+    document: %{
+      tools: ~w(builder:document:read builder:document:apply),
+      changes: "builder:document:apply",
+      skill: EditingPage
+    }
+  }
 
   @instructions """
   You are the assistant of a workflow builder. The person has the draft open and asks you to change it or to explain it.
@@ -132,6 +157,36 @@ defmodule MishkaAutomation.AI.Assistant do
   {{input.text}}
   """
 
+  @document_instructions """
+  You are the assistant of a page editor. The person has the page, layout, error page or component open and asks you to change it or to explain it.
+  You change only what they have open, and a person publishes it. You cannot publish, upload a picture, or change another page, a menu, a title or an address: say so when it is needed.
+  Work in few calls: read it once, then send all the ops in one builder:document:apply.
+  Say only what the tools answered. Never say a change is there when builder:document:apply did not take it.
+  End in one to four short sentences for the person: what is different now, and what they still have to do. No ids, no HTML, no JSON, no headings.
+  When you need to know something first, change nothing and let your last sentence be the question.
+  """
+
+  @document_prompt """
+  What the person has open has the source {{input.source}} and the id {{input.document}}. Give both to every tool.
+  Its name is on the next line.
+  <<<name
+  {{input.name}}
+  name>>>
+  The element they have chosen in the editor, which "this" means, is on the next line, what it is and then its data-node-id.
+  <<<chosen
+  {{input.about}}
+  chosen>>>
+
+  What was said before, the oldest first.
+  <<<talk
+  {{input.talk}}
+  talk>>>
+
+  The person now asks:
+
+  {{input.text}}
+  """
+
   @typedoc "A document a person has open: its editor kind's key, its id and the token of the page's session."
   @type document :: %{kind: String.t(), id: String.t(), token: String.t()}
 
@@ -150,9 +205,22 @@ defmodule MishkaAutomation.AI.Assistant do
   @spec job() :: String.t()
   def job, do: @job
 
-  @doc "The hub's tools it has, and no other."
-  @spec tools() :: [String.t()]
-  def tools, do: @tools
+  @doc "The hub's tools it has in the editor `kind`, the workflow builder unless named, and no other."
+  @spec tools(String.t()) :: [String.t()]
+  def tools(kind \\ WorkflowKind.key()), do: words(kind).tools
+
+  defp words(kind) do
+    case kind == WorkflowKind.key() do
+      true ->
+        Map.merge(@words.workflow, %{prompt: @prompt, instructions: @instructions})
+
+      false ->
+        Map.merge(@words.document, %{
+          prompt: @document_prompt,
+          instructions: @document_instructions
+        })
+    end
+  end
 
   @doc "The telemetry event of a message kept."
   @spec asked_event() :: [atom()]
@@ -211,14 +279,14 @@ defmodule MishkaAutomation.AI.Assistant do
            }}
           | {:error, String.t()}
   def talk(%{kind: kind, id: id}, person, before \\ nil) do
-    with {:ok, workflow} <- editable(kind, id, person) do
+    with {:ok, subject} <- Subject.open(kind, id, person) do
       older = if before, do: [after: before.__metadata__.keyset], else: []
 
       page =
         AssistantMessage
         |> Ash.Query.for_read(:of_document, %{document_kind: kind, document_id: id},
-          tenant: workflow.site_id,
-          actor: person
+          tenant: subject.site_id,
+          authorize?: false
         )
         |> Ash.read!(page: [limit: @page] ++ older)
 
@@ -227,7 +295,7 @@ defmodule MishkaAutomation.AI.Assistant do
          messages: page.results,
          more?: page.more?,
          names: page.results |> Enum.map(& &1.person_id) |> People.by_id(person),
-         site_id: workflow.site_id
+         site_id: subject.site_id
        }}
     end
   end
@@ -252,12 +320,12 @@ defmodule MishkaAutomation.AI.Assistant do
           {:ok, AssistantMessage.t()} | {:error, :not_available | String.t()}
   def ask(%{kind: kind, id: id, token: token}, text, person, opts \\ []) do
     with {:ok, text} <- AssistantMessage.words(text),
-         {:ok, workflow} <- editable(kind, id, person),
-         {:ok, job} <- job(workflow.site_id),
-         {:ok, talk} <- free(workflow) do
+         {:ok, subject} <- Subject.open(kind, id, person),
+         {:ok, job} <- job(subject.site_id),
+         {:ok, talk} <- free(subject) do
       answered(
         %{
-          workflow: workflow,
+          subject: subject,
           person: person,
           text: text,
           talk: talk,
@@ -278,12 +346,12 @@ defmodule MishkaAutomation.AI.Assistant do
   @spec ask_kept(document(), map()) ::
           {:ok, AssistantMessage.t()} | :none | {:error, :not_available | String.t()}
   def ask_kept(%{kind: kind, id: id, token: token}, %{id: person_id} = person) do
-    with {:ok, workflow} <- editable(kind, id, person),
-         {:ok, [%{role: :person, person_id: ^person_id} = said | before]} <- free(workflow),
-         {:ok, job} <- job(workflow.site_id) do
+    with {:ok, subject} <- Subject.open(kind, id, person),
+         {:ok, [%{role: :person, person_id: ^person_id} = said | before]} <- free(subject),
+         {:ok, job} <- job(subject.site_id) do
       answered(
         %{
-          workflow: workflow,
+          subject: subject,
           person: person,
           text: said.text,
           talk: before,
@@ -299,8 +367,8 @@ defmodule MishkaAutomation.AI.Assistant do
     end
   end
 
-  defp answered(%{workflow: workflow, person: person} = asked, token) do
-    case rule(workflow.site_id, person) do
+  defp answered(%{subject: subject, person: person} = asked, token) do
+    case rule(subject, person) do
       :ok -> started(asked, token)
       {:error, sentence} -> asked |> kept(%{state: :failed, note: sentence}) |> told()
     end
@@ -310,28 +378,10 @@ defmodule MishkaAutomation.AI.Assistant do
     with {:error, _why} <- ready(site_id), do: {:error, :not_available}
   end
 
-  # The kind is one this version serves, and the workflow one the person may edit, as the builder
-  # asks before it opens it.
-  defp editable(kind, id, person) do
-    with true <- kind == WorkflowKind.key(),
-         {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: person),
-         true <- workflow.state != :archived and may_edit?(workflow, person) do
-      {:ok, workflow}
-    else
-      _gone_or_refused -> {:error, gettext("This workflow is not one you may change here.")}
-    end
-  end
-
-  defp may_edit?(workflow, person),
-    do:
-      Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, person,
-        tenant: workflow.site_id
-      )
-
   # The last messages, newest first, and whether the answer before this one ended. One whose run
   # ended while its end was not told yet is ended here.
-  defp free(workflow) do
-    talk = recent(workflow)
+  defp free(subject) do
+    talk = recent(subject)
 
     case Enum.find(talk, &(&1.state == :working)) do
       nil ->
@@ -340,7 +390,7 @@ defmodule MishkaAutomation.AI.Assistant do
       working ->
         case EndAnswer.settle(working) do
           %{state: :working} -> {:error, busy()}
-          _ended -> {:ok, recent(workflow)}
+          _ended -> {:ok, recent(subject)}
         end
     end
   end
@@ -348,19 +398,21 @@ defmodule MishkaAutomation.AI.Assistant do
   defp busy,
     do: gettext("The assistant still works on the message before. Wait for it, or stop it.")
 
-  defp recent(workflow) do
+  defp recent(subject) do
     AssistantMessage
     |> Ash.Query.for_read(:of_document, %{
-      document_kind: WorkflowKind.key(),
-      document_id: workflow.id
+      document_kind: subject.kind,
+      document_id: subject.id
     })
     |> Ash.Query.limit(@talk)
-    |> Ash.read!(tenant: workflow.site_id, authorize?: false, page: false)
+    |> Ash.read!(tenant: subject.site_id, authorize?: false, page: false)
   end
 
   # What the site lets an agent do as this person, asked before a model is: a draft it may not
   # change is told now, for nothing.
-  defp rule(site_id, person) do
+  defp rule(%{kind: kind, site_id: site_id}, person) do
+    %{tools: tools, changes: changes} = words(kind)
+
     {:ok, caller} =
       Caller.builder(%{
         user: person,
@@ -370,13 +422,14 @@ defmodule MishkaAutomation.AI.Assistant do
         origin: nil
       })
 
-    answers = Catalog.verdicts(caller, "all", @tools)
+    answers = Catalog.verdicts(caller, "all", tools)
 
-    case {answers["workflows.apply"], Catalog.kept_from(answers, @tools, site_id)} do
+    case {answers[changes], Catalog.kept_from(answers, tools, site_id)} do
       {{:ok, _tool, %{cap: :ask}}, _left_out} ->
         {:error,
          gettext(
-           "This site asks a person before an agent changes a workflow's draft. So change it yourself, or have the rule of workflows.apply changed."
+           "This site asks a person before an agent changes a draft. So change it yourself, or have the rule of {$tool} changed.",
+           tool: changes
          )}
 
       {_apply, [_one | _more] = left_out} ->
@@ -413,19 +466,19 @@ defmodule MishkaAutomation.AI.Assistant do
 
   defp said_before(%{said: said}), do: {:ok, said}
 
-  defp said_before(%{workflow: workflow, person: person} = asked),
-    do: AssistantMessage.said(workflow, person.id, Map.take(asked, [:text, :about]))
+  defp said_before(%{subject: subject, person: person} = asked),
+    do: AssistantMessage.said(subject, person.id, Map.take(asked, [:text, :about]))
 
-  defp write(action, params, %{workflow: workflow, person: person}) do
+  defp write(action, params, %{subject: subject, person: person}) do
     about = %{
-      document_kind: WorkflowKind.key(),
-      document_id: workflow.id,
+      document_kind: subject.kind,
+      document_id: subject.id,
       person_id: person.id
     }
 
     AssistantMessage
     |> Ash.Changeset.for_create(action, Map.merge(params, about),
-      tenant: workflow.site_id,
+      tenant: subject.site_id,
       actor: person,
       authorize?: false
     )
@@ -434,26 +487,26 @@ defmodule MishkaAutomation.AI.Assistant do
 
   defp run(%{state: :failed}, _asked), do: {:ok, nil}
 
-  defp run(_working, %{workflow: workflow, person: person} = asked) do
+  defp run(_working, %{subject: subject, person: person} = asked) do
     with {:ok, hidden} <- hidden(asked) do
       input = %{
         workflow_id: hidden.id,
         sandbox: true,
-        input: %{
-          "workflow" => workflow.id,
-          "name" => workflow.name,
-          "talk" => said(asked.talk),
-          "text" => asked.text,
-          "about" => about(asked[:about]),
-          "person" => "user:" <> person.id
-        }
+        input:
+          Map.merge(named(subject), %{
+            "name" => subject.name,
+            "talk" => said(asked.talk),
+            "text" => asked.text,
+            "about" => about(asked[:about]),
+            "person" => "user:" <> person.id
+          })
       }
 
       Run
       |> Ash.Changeset.for_create(
         Scope.action(person, :start),
-        if(Scope.master?(person), do: Map.put(input, :site_id, workflow.site_id), else: input),
-        [authorize?: false] ++ Scope.opts(person, workflow.site_id)
+        if(Scope.master?(person), do: Map.put(input, :site_id, subject.site_id), else: input),
+        [authorize?: false] ++ Scope.opts(person, subject.site_id)
       )
       |> Ash.create()
       |> case do
@@ -463,11 +516,20 @@ defmodule MishkaAutomation.AI.Assistant do
     end
   end
 
+  # What the prompt names the record by, and what a page's tools take as its source.
+  defp named(%{kind: kind, id: id}) do
+    case kind == WorkflowKind.key() do
+      true -> %{"workflow" => id}
+      # The tools spell a section with an underscore, an editor's key with a dash.
+      false -> %{"document" => id, "source" => String.replace(kind, "-", "_")}
+    end
+  end
+
   defp about(%{"step" => step, "name" => name}), do: "#{name} (#{step})"
   defp about(_none), do: "-"
 
-  defp hidden(%{workflow: workflow} = asked) do
-    name = plain("default", gettext_noop("The assistant on {$workflow}"), workflow: workflow.name)
+  defp hidden(%{subject: subject} = asked) do
+    name = plain("default", gettext_noop("The assistant on {$workflow}"), workflow: subject.name)
     name = String.slice(name, 0, 100)
 
     draft = %{
@@ -488,11 +550,14 @@ defmodule MishkaAutomation.AI.Assistant do
       ]
     }
 
+    params = %{name: name, draft: draft, project_id: subject.project_id}
+
+    # A page is in no project: its cost counts in the site's oldest, as a question of a plugin does.
     Workflow
     |> Ash.Changeset.for_create(
       :create_ask,
-      %{name: name, draft: draft, project_id: workflow.project_id},
-      tenant: workflow.site_id,
+      Map.reject(params, fn {_key, value} -> is_nil(value) end),
+      tenant: subject.site_id,
       authorize?: false
     )
     |> Ash.create()
@@ -504,18 +569,24 @@ defmodule MishkaAutomation.AI.Assistant do
   `job`.
   """
   @spec settings(%{
-          required(:workflow) => map(),
+          required(:subject) => %{
+            required(:kind) => String.t(),
+            required(:site_id) => String.t(),
+            optional(atom()) => term()
+          },
           required(:job) => String.t(),
           optional(atom()) => term()
         }) :: map()
-  def settings(%{workflow: %{site_id: site_id}, job: job}) do
+  def settings(%{subject: %{kind: kind, site_id: site_id}, job: job}) do
+    words = words(kind)
+
     {:ok, settings} =
       Agent.Settings.builder(%{
         job: job,
-        prompt: @prompt,
-        instructions: @instructions,
-        skills: [BuildingWorkflow.slug()],
-        tools: @tools,
+        prompt: words.prompt,
+        instructions: words.instructions,
+        skills: [words.skill.slug()],
+        tools: words.tools,
         # A model that thinks spends its answer on it; what a message may cost is the cap below.
         max_tokens: 16_384,
         rounds: SiteLimits.assistant_calls(site_id),
@@ -588,23 +659,23 @@ defmodule MishkaAutomation.AI.Assistant do
   """
   @spec stop(subject(), map()) :: :ok | {:error, String.t()}
   def stop(%{kind: kind, id: id}, person) do
-    with {:ok, workflow} <- editable(kind, id, person),
+    with {:ok, subject} <- Subject.open(kind, id, person),
          %{run_id: run_id} when is_binary(run_id) <-
-           workflow |> recent() |> Enum.find(&(&1.state == :working)) do
-      run_id |> stopped(workflow, person) |> ended()
+           subject |> recent() |> Enum.find(&(&1.state == :working)) do
+      run_id |> stopped(subject, person) |> ended()
     else
       {:error, sentence} -> {:error, sentence}
       _nothing_works -> :ok
     end
   end
 
-  defp stopped(run_id, workflow, person) do
+  defp stopped(run_id, subject, person) do
     Run
-    |> Ash.get!(run_id, action: :engine_read, tenant: workflow.site_id, authorize?: false)
+    |> Ash.get!(run_id, action: :engine_read, tenant: subject.site_id, authorize?: false)
     |> Ash.Changeset.for_update(
       Scope.action(person, :cancel),
       %{reason: plain("default", gettext_noop("A person stopped it."), [])},
-      [authorize?: false] ++ Scope.opts(person, workflow.site_id)
+      [authorize?: false] ++ Scope.opts(person, subject.site_id)
     )
     |> Ash.update()
   end
@@ -615,14 +686,15 @@ defmodule MishkaAutomation.AI.Assistant do
   @doc "Clears the talk about the document as `person`, but not an answer that still works."
   @spec clear(subject(), map()) :: :ok | {:error, String.t()}
   def clear(%{kind: kind, id: id}, person) do
-    with {:ok, workflow} <- editable(kind, id, person) do
+    with {:ok, subject} <- Subject.open(kind, id, person) do
       AssistantMessage
       |> Ash.Query.for_read(:of_document, %{document_kind: kind, document_id: id},
-        tenant: workflow.site_id
+        tenant: subject.site_id
       )
       |> Ash.bulk_destroy!(:clear, %{},
-        tenant: workflow.site_id,
+        tenant: subject.site_id,
         actor: person,
+        authorize?: false,
         strategy: [:atomic, :stream],
         notify?: true
       )

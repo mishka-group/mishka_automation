@@ -94,18 +94,26 @@ defmodule MishkaAutomation.AssistantMessage do
     end)
   end
 
-  @doc "Keeps what the person `person_id` says about `workflow`: its `text` (`words/1`) and the step it is `about`."
-  @spec said(map(), String.t(), map()) :: {:ok, t()} | {:error, term()}
-  def said(workflow, person_id, words) do
-    about = %{
-      document_kind: MishkaAutomationWeb.Builder.WorkflowKind.key(),
-      document_id: workflow.id,
-      person_id: person_id
-    }
+  @doc """
+  Keeps what the person `person_id` says about `subject` (its `kind`, `id` and `site_id`): its `text`
+  (`words/1`) and the step or the element it is `about`.
+  """
+  @spec said(
+          %{
+            required(:kind) => String.t(),
+            required(:id) => String.t(),
+            required(:site_id) => String.t(),
+            optional(atom()) => term()
+          },
+          String.t(),
+          map()
+        ) :: {:ok, t()} | {:error, term()}
+  def said(subject, person_id, words) do
+    about = %{document_kind: subject.kind, document_id: subject.id, person_id: person_id}
 
     __MODULE__
     |> Ash.Changeset.for_create(:say, Map.merge(words, about),
-      tenant: workflow.site_id,
+      tenant: subject.site_id,
       authorize?: false
     )
     |> Ash.create()
@@ -353,7 +361,7 @@ defmodule MishkaAutomation.AssistantMessage do
     attribute :about, :map do
       public? true
 
-      description "The step the person had chosen when they asked: its `step` and its `name` then."
+      description "The step, or a page's element, the person had chosen when they asked: its id as `step` and its `name` then."
     end
 
     attribute :note, :string do
@@ -394,7 +402,7 @@ defmodule MishkaAutomation.AssistantMessage do
       public? true
       default []
 
-      description "The part of the draft each sentence of `changed` is about, in its order: its `step`, `group` or `pipe`, or nothing for one about none that is left."
+      description "The part of the draft each sentence of `changed` is about, in its order: its `step`, `group` or `pipe`, or a page's `element`, or nothing for one about none that is left."
     end
 
     attribute :to_do, {:array, :map} do
