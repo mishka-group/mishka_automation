@@ -394,7 +394,8 @@ defmodule MishkaAutomation.HubCall do
     do: %{notification | data: %{call | pending: nil, script: nil}, changeset: nil}
 
   @doc """
-  The script `code` as its row keeps it: sealed, with what looks like a key or an address written
+  The script `code` as its row keeps it: sealed, with what looks like a key, a phone number or a
+  real email address (never one of example.com) written
   over (`MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over/1`). nil for a call that
   ran none.
   """

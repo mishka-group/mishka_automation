@@ -1044,6 +1044,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             gettext("{$open} of {$total} things are still open", open: @open, total: length(@items))
       }
       icon="upload"
+      ui={UIAdapter}
     >
       <ul class="m-0 flex list-none flex-col gap-2 p-0" data-testid="publish-items">
         <li
@@ -1182,6 +1183,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           )
       }
       icon={(@it && Design.step_kind(@it.kind).icon) || "flow"}
+      ui={UIAdapter}
     >
       <div :if={@it} class="flex flex-col gap-4" data-testid="step-drawer">
         <div class="flex flex-wrap gap-1.5">
@@ -1306,6 +1308,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       title={version_title(@open, @workflow)}
       sub={version_sub(@open)}
       icon="history"
+      ui={UIAdapter}
     >
       <div :if={@open} class="flex flex-col gap-4" data-testid="version-drawer">
         <section :if={@open.version}>

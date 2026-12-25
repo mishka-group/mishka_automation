@@ -1859,7 +1859,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       render_async(view)
       assert has_element?(view, "[data-testid=proof-evals]", "no case yet")
       assert has_element?(view, "[data-testid=proof-step-checks]", "None")
-      add = "[href='#{@root}/#{workflow.id}/edit?step=write']"
+      add = "[href='#{@root}/#{workflow.id}/edit?step=write&chip=checks']"
       assert has_element?(view, add, "Add one")
 
       view = open(ctx.conn, workflow, "?tab=checks")

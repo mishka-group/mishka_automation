@@ -360,7 +360,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
         :why
       ]
 
-      validate present(:amount), message: dgettext_noop("mishka_gervaz", "This is needed.")
+      validate MishkaAutomation.Trust.BudgetForm.Amount
 
       validate compare(:amount, greater_than_or_equal_to: 1),
         where: [attribute_does_not_equal(:scope, :person)],
@@ -597,6 +597,25 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   """
   @spec remove(String.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
   defdelegate remove(id, actor), to: MishkaAutomation.Trust.BudgetForm.Save
+
+  defmodule Amount do
+    @moduledoc "Refuses an empty amount. One that is no number is refused by its type alone."
+    use Ash.Resource.Validation
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    @impl true
+    def validate(changeset, _opts, _context) do
+      typed? = :amount in changeset.invalid_keys
+
+      case Ash.Changeset.get_attribute(changeset, :amount) do
+        nil when not typed? ->
+          {:error, field: :amount, message: dgettext("mishka_gervaz", "This is needed.")}
+
+        _given ->
+          :ok
+      end
+    end
+  end
 
   defmodule Picked do
     @moduledoc "Holds a new budget to the thing it is for: a project, one or more workflows, or a person."

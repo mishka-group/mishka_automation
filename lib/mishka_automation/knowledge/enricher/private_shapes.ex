@@ -61,6 +61,8 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
 
       iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over("Write to desk@shop.co")
       "Write to person@example.com"
+      iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over("Call +1 555 010 9999")
+      "Call +1 555 010 0100"
       iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over("Refunds take 14 days.")
       "Refunds take 14 days."
   """
@@ -108,11 +110,8 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
 
   @doc "`text` with `word` in place of each phone number."
   @spec without_phones(String.t(), String.t()) :: String.t()
-  def without_phones(text, word) do
-    Enum.reduce(phones(), text, fn shape, text ->
-      String.replace(text, shape, &if(digits(&1) in 9..15, do: word, else: &1))
-    end)
-  end
+  def without_phones(text, word),
+    do: String.replace(text, phone(), &if(digits(&1) in 9..15, do: word, else: &1))
 
   defp mailbox?(address),
     do: not Regex.match?(reserved(), address |> String.split("@") |> List.last())
@@ -129,11 +128,11 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
 
   defp email, do: ~r/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/u
 
-  defp phones,
-    do: [
-      ~r/(?<![\w+])\+\d[\d\s().-]{7,18}\d(?![\w-])/u,
-      ~r/(?<![\w.-])\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}(?![\w-])/u
-    ]
+  # A number with its country's code, or without. One shape for both, so the number written over
+  # another is never read as a number again.
+  defp phone,
+    do:
+      ~r/(?<![\w+])\+\d[\d\s().-]{7,18}\d(?![\w-])|(?<![\w.-])\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}(?![\w-])/u
 
   defp key?(text) do
     Enum.any?([private_key(), bearer(), web_token()], &Regex.match?(&1, text)) or
@@ -151,11 +150,9 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
   defp reserved, do: ~r/(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/i
 
   defp phone?(text) do
-    Enum.any?(phones(), fn pattern ->
-      pattern
-      |> Regex.scan(text)
-      |> Enum.any?(fn [found | _groups] -> digits(found) in 9..15 end)
-    end)
+    phone()
+    |> Regex.scan(text)
+    |> Enum.any?(fn [found] -> digits(found) in 9..15 end)
   end
 
   defp digits(found), do: found |> String.replace(~r/\D/, "") |> String.length()
