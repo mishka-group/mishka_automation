@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Checks.Section do
     * `{:head, key, params}`: a head button with no `handle` was pressed;
     * `{:answer, event, params}`: the person said yes to what the section asked (`ask/4`), with
       their `"reason"` when it asked for one;
+    * `{:closed, id}`: a window or drawer of the page closed, however it did;
     * any other message the page got: a gervaz form's `{:form_saved, …}`, `{:toast_undo, …}`,
       `:refresh_due` (`MishkaAutomationWeb.Live.Refresh`). A message reaches every section, so one
       takes only what it knows is its own.
@@ -110,6 +111,10 @@ defmodule MishkaAutomationWeb.Checks.Section do
   @spec go(Socket.t(), map()) :: Socket.t()
   def go(%{assigns: %{context: context}} = socket, changes),
     do: Phoenix.LiveView.push_patch(socket, to: path(context, changes))
+
+  @doc "`go/2` from what a section hears."
+  @spec go_page(map()) :: :ok
+  def go_page(changes) when is_map(changes), do: tell({:checks_go, changes})
 
   defp tell(message) do
     send(self(), message)
