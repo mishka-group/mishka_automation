@@ -64,7 +64,8 @@ defmodule MishkaAutomationWeb.Run.ReceiptLine do
   def items(%{counts: counts} = assigns) when counts == %{}, do: ~H""
 
   def items(assigns) do
-    assigns = assign(assigns, :window, Log.reaching(assigns.run.inserted_at))
+    rows = for status <- Receipt.statuses(), count = assigns.counts[status], do: {status, count}
+    assigns = assign(assigns, rows: rows, window: Log.reaching(assigns.run.inserted_at))
 
     ~H"""
     <div
@@ -75,7 +76,7 @@ defmodule MishkaAutomationWeb.Run.ReceiptLine do
         <Components.glyph name="shield" size={12} />
         {gettext("Receipts:")}
       </span>
-      <%= for status <- Receipt.statuses(), count = @counts[status] do %>
+      <%= for {status, count} <- @rows do %>
         <.link
           :if={@window}
           navigate={of_run(@run, status, @window)}
