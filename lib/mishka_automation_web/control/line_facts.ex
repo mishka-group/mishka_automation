@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Control.LineFacts do
 
   defp tool(_meta), do: []
 
-  # A judge says yes or no, never a score (ADR 0075).
+  # A judge says yes or no, never a score (ADR 0078).
   defp judges(%{"judges" => asked, "judges_passed" => passed}),
     do: [
       {gettext("Judge"), gettext("{$passed} of {$asked} said yes", passed: passed, asked: asked)}

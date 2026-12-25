@@ -633,7 +633,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     end)
   end
 
-  # A judge says yes or no, never a score (ADR 0075): how many of them said yes.
+  # A judge says yes or no, never a score (ADR 0078): how many of them said yes.
   defp judged(read) do
     case for {_check, %{source: :judge} = verdict} <- read, do: verdict.status do
       [] ->
