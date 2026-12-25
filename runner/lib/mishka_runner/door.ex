@@ -17,24 +17,27 @@ defmodule MishkaRunner.Door do
   program that starts again goes on from it.
 
   A name is looked up here, not in the box, and the tunnel goes to the address that was looked at: one
-  of this machine or of its own network is refused, whatever name leads to it. What is said in a tunnel
-  is between the box and the host. The door closes with the process that opened it, and its list is the
-  one of that work until then.
+  of this machine or of its own network is refused, whatever name leads to it. A tunnel carries TLS for
+  the name it was asked for and closes for another (`MishkaRunner.Door.Hello`); what is said after that is
+  between the box and the host. The door closes with the process that opened it, and its list is the one of
+  that work until then.
 
-  Limits: 100 tunnels at once, and one where nobody says anything for five minutes is closed.
+  Limits: 100 tunnels at once, one where nobody says anything for five minutes is closed, and the questions to
+  `/model` and `/hub` that are read at once have 128 MB together.
   """
 
   use GenServer
 
   require Logger
 
-  alias MishkaRunner.{Door.Route, Door.Sums, Home, Shape}
+  alias MishkaRunner.{Door.Hello, Door.Route, Door.Sums, Home, Shape}
 
   @tunnels 100
   @headers 100
   @wait 15_000
   @quiet 300_000
   @port 443
+  @held 128_000_000
   # A side that said all it had to say still hears the other one to its end.
   @socket [active: false, exit_on_close: false, send_timeout: @quiet, send_timeout_close: true]
 
@@ -80,6 +83,10 @@ defmodule MishkaRunner.Door do
   @spec close(pid(), reference(), map() | :nothing) :: :ok
   def close(door, ref, used), do: GenServer.call(door, {:close, ref, used})
 
+  @doc "Whether there is room for a question of `bytes`. The process that asks has it until it ends."
+  @spec hold(pid(), non_neg_integer()) :: :ok | :full
+  def hold(door, bytes), do: GenServer.call(door, {:hold, bytes})
+
   @doc "Counts that the task was handed in, by a call of the site's tools."
   @spec hand_in(pid()) :: :ok
   def hand_in(door), do: GenServer.call(door, :hand_in)
@@ -94,14 +101,20 @@ defmodule MishkaRunner.Door do
 
   @doc "The addresses of `host` that are out in the world."
   @spec find(String.t()) :: found()
-  def find(host) do
+  def find(host), do: addresses(host, &public?/1)
+
+  @doc "The addresses of `host` that are of this machine or of its own network."
+  @spec near(String.t()) :: found()
+  def near(host), do: addresses(host, &(not public?(&1)))
+
+  defp addresses(host, wanted?) do
     name = String.to_charlist(host)
 
     addresses =
       for family <- [:inet, :inet6],
           {:ok, found} <- [:inet.getaddrs(name, family, @wait)],
           address <- found,
-          public?(address),
+          wanted?.(address),
           do: {address, @port}
 
     if addresses == [], do: {:error, :nothing_found}, else: {:ok, addresses}
@@ -165,6 +178,7 @@ defmodule MishkaRunner.Door do
            keep: opts[:keep],
            tell: opts[:tell],
            waiting: [],
+           held: %{},
            handed_in?: false
          })}
 
@@ -200,6 +214,12 @@ defmodule MishkaRunner.Door do
 
   def handle_call(:handed_in?, _from, state), do: {:reply, state.handed_in?, state}
 
+  def handle_call({:hold, bytes}, {pid, _tag}, %{held: held} = state) do
+    if (held |> Map.values() |> Enum.sum()) + bytes > @held,
+      do: {:reply, :full, state},
+      else: {:reply, :ok, %{state | held: Map.put(held, Process.monitor(pid), bytes)}}
+  end
+
   def handle_call({:open, model, most}, {pid, _tag} = from, state) do
     call = %{ref: Process.monitor(pid), from: from, model: model, most: most}
     {:noreply, admitted(%{state | waiting: state.waiting ++ [call]})}
@@ -217,6 +237,10 @@ defmodule MishkaRunner.Door do
   @impl true
   def handle_info({:DOWN, _ref, :process, opener, _why}, %{opener: opener} = state),
     do: {:stop, :shutdown, state}
+
+  def handle_info({:DOWN, ref, :process, _pid, _why}, %{held: held} = state)
+      when is_map_key(held, ref),
+      do: {:noreply, %{state | held: Map.delete(held, ref)}}
 
   def handle_info({:DOWN, ref, :process, _pid, _why}, state) do
     waiting = Enum.reject(state.waiting, &(&1.ref == ref))
@@ -293,7 +317,7 @@ defmodule MishkaRunner.Door do
     with :ok <- listed(host, door),
          {:ok, server} <- reach(host, door),
          :ok <- :gen_tcp.send(client, "HTTP/1.1 200 Connection established\r\n\r\n") do
-      tunnel(client, server, door.quiet)
+      tunnel(client, server, host, door)
     else
       refused -> over(refused, client)
     end
@@ -391,14 +415,91 @@ defmodule MishkaRunner.Door do
     end)
   end
 
+  # Nothing the box says reaches the host before it named it.
+  defp tunnel(client, server, host, door) do
+    case greeting(client, "", min(@wait, door.quiet)) do
+      {:hello, ^host, hello, rest} ->
+        :gen_tcp.send(server, hello)
+        both_ways(client, server, rest, host, door)
+
+      :gone ->
+        :ok
+
+      other ->
+        wrong(other, client, host, door)
+    end
+
+    :gen_tcp.shutdown(client, :write)
+    :gen_tcp.close(server)
+  end
+
   # Each side has a process of its own, so one that does not listen holds only what is meant for it.
   # `said` counts what came from either, since a long download is one side saying nothing.
-  defp tunnel(client, server, quiet) do
+  defp both_ways(client, server, rest, host, door) do
     said = :counters.new(1, [])
-    back = Task.async(fn -> pour(server, client, said, quiet) end)
-    pour(client, server, said, quiet)
-    Task.await(back, :infinity)
-    :gen_tcp.close(server)
+    back = Task.async(fn -> pour(server, client, said, door.quiet) end)
+
+    case again(client, server, rest, host, door) do
+      :ok ->
+        pour(client, server, said, door.quiet)
+        Task.await(back, :infinity)
+
+      other ->
+        Task.shutdown(back, :brutal_kill)
+        wrong(other, client, host, door)
+    end
+  end
+
+  # A host may ask for the hello once more, which is in clear too. From the first word on that is no hello,
+  # the rest is between the two.
+  defp again(client, server, said, host, door) do
+    case greeting(client, said, door.quiet) do
+      {:hello, ^host, hello, rest} ->
+        :gen_tcp.send(server, hello)
+        again(client, server, rest, host, door)
+
+      {:change, word, rest} ->
+        :gen_tcp.send(server, word)
+        again(client, server, rest, host, door)
+
+      {:over, said} ->
+        :gen_tcp.send(server, said)
+        :ok
+
+      :gone ->
+        :ok
+
+      other ->
+        other
+    end
+  end
+
+  defp greeting(client, said, wait) do
+    case Hello.next(said) do
+      :more ->
+        case :gen_tcp.recv(client, 0, wait) do
+          {:ok, more} -> greeting(client, said <> more, wait)
+          {:error, _quiet_or_closed} -> :gone
+        end
+
+      :over ->
+        {:over, said}
+
+      other ->
+        other
+    end
+  end
+
+  # The alert of TLS for a name that is not known, so the program says more than that it was cut off.
+  defp wrong(greeting, client, host, door) do
+    with {:hello, name, _hello, _rest} <- greeting,
+         true <- Shape.host?(name),
+         do: turned_away(door.asked, "host", name)
+
+    Logger.warning("A tunnel to #{host} was closed, since it was not opened for that name.")
+    :gen_tcp.send(client, <<21, 3, 3, 2::16, 2, 112>>)
+    :gen_tcp.shutdown(client, :write)
+    unread(client, 100)
   end
 
   defp pour(from, to, said, quiet) do

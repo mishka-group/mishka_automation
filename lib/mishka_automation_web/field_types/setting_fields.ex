@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.FieldTypes.SettingFields do
   alias Phoenix.LiveView.JS
 
   @doc "Moves the focus to the first refused key inside the element `within`, a CSS selector."
-  @spec focus_refused(String.t()) :: JS.t()
+  @spec focus_refused(String.t()) :: struct()
   def focus_refused(within), do: JS.focus_first(to: within <> " [data-refused]")
 
   @impl true

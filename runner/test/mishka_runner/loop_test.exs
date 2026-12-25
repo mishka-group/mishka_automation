@@ -8,7 +8,7 @@ defmodule MishkaRunner.LoopTest do
   import ExUnit.CaptureLog
   import MishkaRunner.Test.Repository
 
-  alias MishkaRunner.{Envelope, Loop, Pairing, Session, Try}
+  alias MishkaRunner.{Envelope, Home, Loop, Pairing, Session, Try}
   alias MishkaRunner.Test.{OpenBox, StandInSite}
 
   @moduletag :tmp_dir
@@ -385,6 +385,7 @@ defmodule MishkaRunner.LoopTest do
     late = work(context, prompt: "wait")
     {:ok, envelope} = Envelope.read(late.body)
     Try.keep(Try.new(late.body, envelope, 0), Session.folder(home, envelope.task))
+    Home.write!(Path.join(Session.folder(home, envelope.task), "token"), late.token)
 
     start(context)
     assert %{"ended" => "limit", "why" => why} = envelope.task |> told() |> List.last()
@@ -400,16 +401,43 @@ defmodule MishkaRunner.LoopTest do
     refute_received {"model", _second, _conn}
   end
 
+  test "the room on the disk is a limit", context do
+    Application.put_env(:mishka_runner, :folder, bytes: 5_000_000, look: 0.1)
+    on_exit(fn -> Application.delete_env(:mishka_runner, :folder) end)
+    start(context, grace: 1)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    StandInSite.hand(context.site, [work])
+    until_it_says(task, "I wait.")
+    big = context.home |> Session.folder(task) |> Path.join("work/big")
+    File.write!(big, :binary.copy("x", 6_000_000))
+
+    last = task |> told() |> List.last()
+
+    assert {last["ended"], last["why"]} ==
+             {"limit", "It wrote more than this machine keeps for one task."}
+  end
+
   test "an agent whose model cannot be asked does not start, and says what is missing", context do
     start(context)
     unnamed = work(context, model: nil)
     unpriced = work(context, model: "other")
-    StandInSite.hand(context.site, [unnamed, unpriced])
+    unlimited = work(context, dollars: nil)
+    without_tools = Map.delete(work(context, []), :token)
 
-    for {work, says} <- [{unnamed, "names a model"}, {unpriced, "No price is known for other"}] do
-      last = work |> StandInSite.task() |> told() |> List.last()
-      assert {last["ended"], last["turn"]} == {"failed", 0}
-      assert last["why"] =~ says
+    # Two at once is all this machine does.
+    for {one, two} <- [
+          {{unnamed, "names a model"}, {unpriced, "No price is known for other"}},
+          {{unlimited, "The site named no limit in dollars"},
+           {without_tools, "The site gave no key for its tools"}}
+        ] do
+      StandInSite.hand(context.site, [elem(one, 0), elem(two, 0)])
+
+      for {work, says} <- [one, two] do
+        last = work |> StandInSite.task() |> told() |> List.last()
+        assert {last["ended"], last["turn"]} == {"failed", 0}
+        assert last["why"] =~ says
+      end
     end
 
     env(%{"ANTHROPIC_API_KEY" => nil})

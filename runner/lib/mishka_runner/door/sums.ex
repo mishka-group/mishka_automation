@@ -19,6 +19,10 @@ defmodule MishkaRunner.Door.Sums do
   @listed 20
   @million 1_000_000
 
+  # What makers take for writing into a cache, in prices of a token that is read: 1.25 for minutes, 2 for an
+  # hour (Anthropic), 2.5 for twelve (OpenAI). Their pages, read 2026-12-25.
+  @dearest_write 2.5
+
   defstruct prices: %{}, dollars: nil, tokens: %{}, refused: %{}, open: %{}
 
   @typedoc "Tokens of one call. `in` are those the model read anew, beside the two kinds of cached ones."
@@ -57,20 +61,24 @@ defmodule MishkaRunner.Door.Sums do
     do: {:refuse, "No price is known for #{model}, so its limit in dollars could not be kept."}
 
   def room(sums, model, most) do
-    spent = spent(sums) || 0
     open = for {_ref, {model, most}} <- sums.open, do: price(sums, model, most)
 
     cond do
       over?(sums) -> {:refuse, "It reached the most it may cost."}
-      open == [] or spent + Enum.sum(open) + price(sums, model, most) <= sums.dollars -> :go
+      open == [] -> :go
+      spent(sums) + Enum.sum(open) + price(sums, model, most) <= sums.dollars -> :go
       true -> :wait
     end
   end
 
-  @doc "Whether the limit in dollars is reached."
+  @doc "Whether the limit in dollars is reached. It is, too, once a model without a price was asked."
   @spec over?(t()) :: boolean()
   def over?(%{dollars: nil}), do: false
-  def over?(sums), do: (spent(sums) || 0) >= sums.dollars
+
+  def over?(sums) do
+    spent = spent(sums)
+    spent == nil or spent >= sums.dollars
+  end
 
   @doc "The sums with the call `ref` of `model` open, which costs `most` at the most."
   @spec open(t(), term(), String.t(), used()) :: t()
@@ -121,7 +129,7 @@ defmodule MishkaRunner.Door.Sums do
     %{in: read, out: written} = price = sums.prices[model]
 
     (used.in * read + used.out * written + used.cache_read * (price[:cache_read] || read) +
-       used.cache_write * (price[:cache_write] || read)) / @million
+       used.cache_write * (price[:cache_write] || @dearest_write * read)) / @million
   end
 
   @doc "What the report to the site says of them (`test/fixtures/coding/report.json`)."

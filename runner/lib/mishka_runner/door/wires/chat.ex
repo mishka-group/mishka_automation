@@ -9,9 +9,13 @@ defmodule MishkaRunner.Door.Wires.Chat do
 
   alias MishkaRunner.Door.Wire
 
-  # Several answers at once, another tier, another model or a search of a gateway would cost more than
-  # the price of the one model says.
-  @dearer ~w(n best_of service_tier models route provider plugins web_search_options)
+  # Every gateway has words of its own, which may search, ask another model or cost more than the price says.
+  # So only what is known goes on. A machine that needs another word adds a wire.
+  @known ~w(model messages tools tool_choice parallel_tool_calls stream stream_options) ++
+           ~w(max_tokens max_completion_tokens temperature top_p top_k min_p stop seed) ++
+           ~w(frequency_penalty presence_penalty repetition_penalty logit_bias logprobs top_logprobs) ++
+           ~w(response_format reasoning reasoning_effort thinking enable_thinking verbosity) ++
+           ~w(prompt_cache_key user)
 
   @impl true
   def key, do: "openai_chat"
@@ -29,7 +33,7 @@ defmodule MishkaRunner.Door.Wires.Chat do
   def ask(body) do
     with :ok <- Wire.own_tools(body, &(&1 in ["function", "custom"])),
          :ok <- held(body["messages"]) do
-      asked = body |> Map.drop(@dearer) |> counted()
+      asked = body |> Map.take(@known) |> counted()
       {:ok, asked, Wire.most([body["max_completion_tokens"], body["max_tokens"]])}
     end
   end

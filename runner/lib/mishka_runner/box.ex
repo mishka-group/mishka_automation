@@ -34,7 +34,7 @@ defmodule MishkaRunner.Box do
   @typedoc "The program and its arguments."
   @type command :: {String.t(), [String.t()]}
 
-  @typedoc "Folders by name. `work` is where the program starts; `home`, when given, is its home."
+  @typedoc "Folders by name. The box starts the program in `work`; `home`, when given, is its home."
   @type folders :: %{required(:work) => String.t(), optional(atom()) => String.t()}
 
   @typedoc """

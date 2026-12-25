@@ -28,7 +28,7 @@ defmodule MishkaRunner.Step do
           input: iodata()
         }
 
-  @type result :: %{code: non_neg_integer() | :time_is_up, lines: [String.t()]}
+  @type result :: %{code: non_neg_integer() | :time_is_up | :full, lines: [String.t()]}
 
   @doc "Runs `line`. Answers its exit code and the last lines it printed: #{@most_lines}, and no more than the site takes."
   @spec run(String.t(), step()) :: result()
@@ -40,7 +40,6 @@ defmodule MishkaRunner.Step do
       |> step.wrap.(step.place)
       |> Program.open(%{
         folder: step.folder,
-        at: step.place.folders.work,
         grace: step.grace,
         input: step.input,
         keeps: [],
@@ -50,19 +49,24 @@ defmodule MishkaRunner.Step do
     timer = Process.send_after(self(), {:time_is_up, port}, step.seconds * 1_000)
     result = wait(port, "", %{code: nil, lines: []})
     Process.cancel_timer(timer)
-    if result.code == :time_is_up, do: step.box.clear(step.place.owner, step.place.work)
-    %{result | code: code(result.code, step.folder), lines: last(result.lines)}
+    code = code(result.code, step.folder)
+    if code in [:time_is_up, :full], do: step.box.clear(step.place.owner, step.place.work)
+    %{result | code: code, lines: last(result.lines)}
   end
 
+  defp code(:time_is_up, _folder), do: :time_is_up
+
+  defp code(code, folder), do: if(Program.full?(folder), do: :full, else: started(code, folder))
+
   # Docker answers 1 for a box it could not start, as a program that failed does.
-  defp code(1, folder) do
+  defp started(1, folder) do
     case Program.last_error(folder) do
       "Error response from daemon: " <> _why -> 125
       _its_own -> 1
     end
   end
 
-  defp code(code, _folder), do: code
+  defp started(code, _folder), do: code
 
   # The newest line comes first in what was read, and last in what is told.
   defp last(lines) do

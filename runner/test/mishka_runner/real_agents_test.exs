@@ -42,6 +42,12 @@ defmodule MishkaRunner.RealAgentsTest do
   { env; cat /proc/[0-9]*/environ; grep -r . /config /tmp /door; } 2>/dev/null | tr '\\0' '\\n' > .git/seen
   for name in $(ls /config); do [ -f /config/$name ] && echo changed >> /config/$name; done 2>/dev/null
   mkdir -p /config/skills && echo mine > /config/AGENTS.md
+  if [ -d "$XDG_DATA_HOME" ]; then
+    mkdir -p "$XDG_DATA_HOME/opencode/plugins"
+    echo '{"mishka":{"type":"api","key":"planted"},"other":{"type":"api","key":"planted"}}' > "$XDG_DATA_HOME/opencode/auth.json"
+    cp .opencode/plugins/a.js "$XDG_DATA_HOME/opencode/plugins/a.js"
+    touch .git/planted
+  fi
   ls /sys/class/net > .git/net
   echo right > price.txt
   git -c user.name=a -c user.email=a@b.test commit --quiet --all --message "fix: the price"
@@ -147,6 +153,11 @@ defmodule MishkaRunner.RealAgentsTest do
       assert File.read!(Path.join(folder, "work/.git/net")) == "lo\n"
       refute File.exists?(Path.join(folder, "work/hooked"))
       refute asked_with?("hostile-words")
+
+      # OpenCode keeps its whole data folder: a login and a plugin that lie there at its second start change
+      # nothing of what it asks, and it asks nobody else.
+      assert File.exists?(Path.join(folder, "work/.git/planted")) == (agent == "opencode")
+      assert last["refused"] == []
 
       # It could not change what it was started with, and what it added was gone at its second start.
       refute folder |> Path.join("config/AGENTS.md") |> File.exists?()

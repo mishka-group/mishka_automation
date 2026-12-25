@@ -17,15 +17,15 @@ defmodule MishkaRunner.Door.SumsTest do
   defp called(sums, model, used),
     do: sums |> Sums.open(:one, model, Sums.most(10, 10)) |> Sums.close(:one, used(used))
 
-  test "each kind of token has its price, a cached one without a price costs as one read anew" do
+  test "each kind of token has its price, and one without a price counts at the dearest there is" do
     sums = Sums.new([@small, @plain])
     million = 1_000_000
 
     for {kind, dollars} <- [in: 1.0, out: 5.0, cache_read: 0.1, cache_write: 1.25],
         do: assert(sums |> called("small", [{kind, million}]) |> Sums.spent() == dollars)
 
-    assert sums |> called("plain", cache_read: million, cache_write: million) |> Sums.spent() ==
-             4.0
+    assert sums |> called("plain", cache_read: million) |> Sums.spent() == 2.0
+    assert sums |> called("plain", cache_write: million) |> Sums.spent() == 5.0
   end
 
   test "they are told as the report names them, and go on from what was kept" do
@@ -90,6 +90,13 @@ defmodule MishkaRunner.Door.SumsTest do
 
     assert Sums.room(Sums.new(), "other", most) == :go
     assert Sums.new() |> called("other", in: 5) |> Sums.said() |> Map.fetch!("spent") == nil
+  end
+
+  test "once what was spent is not known, nothing more goes out under a limit" do
+    sums = [@small] |> Sums.new(1) |> called("other", in: 5)
+    assert Sums.spent(sums) == nil
+    assert Sums.over?(sums)
+    assert {:refuse, "It reached the most" <> _rest} = Sums.room(sums, "small", Sums.most(1, 1))
   end
 
   test "no more than twenty names are told" do
