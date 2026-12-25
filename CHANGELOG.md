@@ -3,6 +3,18 @@
 ## 0.0.1
 
 - Initial version
+- A decision card about a coding job opens that job, whether an agent asks or a step after its work does.
+- "Give access" asks the site's owner and the masters for the person's budget a month too: 10 US dollars unless they
+  say otherwise, and 0 for somebody who may not start a run that costs. Its Undo takes the budget back with the role.
+- The window before a publish names what is still open and stops nothing, a line each with the way to it: eval cases,
+  a check on each AI step, a monthly budget.
+- An open finding or lesson on Checks and learning has its own address, and the findings can be kept to one workflow:
+  "Its checks" on a decision card and a step's checks on the workflow's page lead there.
+- The card of a copied theme says what no theme brings: design settings, builder pages, UI kit components, drafts and
+  the files of its pictures. The question before a level is raised says when it drops by itself.
+- The builder's Audit warns of a step that runs its own workflow, or one that leads back to it. A workflow's Runs tab
+  has "Waits for a person".
+- In a window with tabs, a tab pressed right after something was typed opens at once.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
   workflow whose step runs an archived, never published or missing one is not published. The question before a
