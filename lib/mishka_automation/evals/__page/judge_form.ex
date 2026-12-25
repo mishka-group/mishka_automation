@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "This model judges instead, also when the judge does not answer."
+                "This model judges instead, also when the judge's model is off or has no key."
               )
             end
           end
