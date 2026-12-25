@@ -68,6 +68,23 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
     drain()
   end
 
+  test "each choice makes a task for its kind of machine, and no other takes it", ctx do
+    for {settings, kind} <- [
+          {%{"work" => "server"}, :server},
+          {%{"reach" => "push"}, :runner},
+          {%{}, :mcp}
+        ] do
+      run = run!(ctx, "ai.generate", Map.put(settings, "prompt", "Greet Ana."))
+
+      assert %{runs_on: ^kind} =
+               CodingTask
+               |> Ash.Query.filter(run_id == ^run.id)
+               |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    assert %{ready: [%{title: "Greet Ana."}]} = call!(ctx.agent, "tasks.list")
+  end
+
   test "Generate goes on with the agent's words, and the site pays nothing", ctx do
     settings = %{"prompt" => "Greet {{input.name}}.", "instructions" => "Be short."}
     run = run!(ctx, "ai.generate", settings, %{"name" => "Ana"})
@@ -80,7 +97,7 @@ defmodule MishkaAutomation.AI.OwnAgentTest do
     assert run.state == :succeeded
     assert %{"text" => "Hi Ana", "model" => "Claude Code"} = output(run, "ask")
 
-    assert ["Own agent", "Cost on the site key"] =
+    assert ["Coding agent", "Cost on the site key"] =
              output(run, "ask")["card"]["proof"] |> Enum.map(& &1["text"])
 
     admin = ctx.admin.id

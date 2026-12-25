@@ -8,6 +8,8 @@
   task may cost at most" is for tasks that name no limit. A task is still done only when the site's checks passed.
 - After a person said yes to a pull request, the runner of the machine that did the work pushes the branch, when its
   owner named the repository in its settings. The task's page says who pushes, and why one could not.
+- "Server agent" and "Send it to my machine" can be picked in an AI step once a machine starts agents. The page of a
+  machine says what it lacks, and "Restart the runner" starts its agents again.
 - `tasks.submit` answers work it did not take as an error with the reasons.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A

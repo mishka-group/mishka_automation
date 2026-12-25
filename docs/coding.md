@@ -6,7 +6,7 @@ Claude Code, Codex and OpenCode take work from a site and do it on a machine tha
 machines with their pairing and pages, the tasks with the tools of an agent, GitHub as a code host, the
 runner with its three agents, its container and its checks, the page Coding agents with its factory floor, what
 a site makes of the checks, with the page of a task, the step "Coding agent" of a workflow, and the AI steps a
-person's own agent does. **Not built yet:** work sent to a runner (#24).
+person's own agent or the server runner does.
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -429,10 +429,21 @@ outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), an
 ### An AI step your own agent does
 
 Generate, Extract, Classify and Answer from notes have "Who does the work" (`AI.OwnAgent`,
-`AI.StepType.OwnAgentFields`). With "My own agent" the step makes a task of what the model would have been
-sent, with the JSON schema of the answer in its input, and reads what the agent hands in as a model's answer.
+`AI.StepType.OwnAgentFields`). With "My own agent" or "Server agent" the step makes a task of what the model
+would have been sent, with the JSON schema of the answer in its input, and reads what the agent hands in as a
+model's answer.
 No machine took it within the hours: the model of its job answers, or the step stops, as its author chose. The
 site pays nothing for it, and a usage row counts it for the owner of the machine.
+
+| Choice | `work`, `reach` | Which machine may take it (`runs_on` of the task) |
+|---|---|---|
+| My own agent, "My agent pulls it" | `mine`, `pull` | one whose agent a person starts |
+| My own agent, "Send it to my machine" | `mine`, `push` | one with a runner |
+| Server agent | `server` | the server runner |
+
+The last two can be picked once such a machine is ready to start agents; else the form says what is missing
+(`Coding.Dispatch.Ready.kinds/1`), and so do the page of the machine and the card on the page Coding agents. The
+key on that machine pays, up to the limit of the task and at most one question to the model more.
 
 ### Who answers `tasks.ask`
 
