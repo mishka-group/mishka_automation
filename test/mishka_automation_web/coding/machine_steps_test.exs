@@ -12,21 +12,25 @@ defmodule MishkaAutomationWeb.Coding.MachineStepsTest do
   # Step types are plugged in on a global event, and the page's host is the node's.
   use MishkaAutomation.ConnCase, async: false
 
-  import MishkaAutomation.Test.Ready, only: [site!: 0]
   import MishkaAutomation.Test.StandInAgent
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  require Ash.Query
-
   alias MishkaAutomation.{CodingTask, Workflow}
+  alias MishkaAutomation.Test.UrlToDraft
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Test.Text
 
   setup :serve_localhost!
   setup :set_req_test_to_shared
-  setup do: site!()
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = create_project!([name: "Shop"], actor: admin, tenant: site.id)
+    Map.merge(UrlToDraft.models!(site, admin), %{admin: admin, project: project})
+  end
+
   setup ctx, do: agent!(ctx, name: "Desk", at_once: 5, owner_id: ctx.admin.id)
 
   defp step(id, name, settings),

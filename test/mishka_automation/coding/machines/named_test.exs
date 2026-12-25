@@ -157,6 +157,7 @@ defmodule MishkaAutomation.Coding.Machines.NamedTest do
       assert %{state: :stopped} = task(ctx, run)
 
       # The published version names the old machine still: nobody else gets the next run either.
+      answers!(ctx, "Hello again from the model")
       run = run!(ctx, reload_workflow(ctx, run))
       assert %{state: :succeeded} = run = reload(ctx, run)
       assert task(ctx, run) == nil
