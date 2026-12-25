@@ -1446,29 +1446,29 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       refute_received {:ai_stand_in, ^port, _more}
     end
 
-    test "a call a sandbox try refuses has its line in the log and the run's trace, once", ctx do
-      asks_to_create(ctx)
-      AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
-      workflow = workflow!(ctx, %{"tools" => [@create]}, 4, @pipes, %{"mode" => "run"})
+    for {level, words} <- [{4, "only reads run"}, {2, "nobody is asked"}] do
+      test "a call a sandbox try refuses since #{words} has one line in the run's log", ctx do
+        asks_to_create(ctx)
+        AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+        steps = %{"tools" => [@create]}
+        workflow = workflow!(ctx, steps, unquote(level), @pipes, %{"mode" => "run"})
+        input = %{workflow_id: workflow.id, input: %{"name" => "Launch"}, sandbox: true}
+        run = start_run!(input, opts(ctx))
+        drain()
 
-      run =
-        start_run!(
-          %{workflow_id: workflow.id, input: %{"name" => "Launch"}, sandbox: true},
-          opts(ctx)
-        )
+        assert reload(ctx, run).state == :succeeded
+        assert projects(ctx, "Launch") == []
 
-      drain()
-      assert reload(ctx, run).state == :succeeded
-      assert projects(ctx, "Launch") == []
+        assert [line] =
+                 MishkaAutomation.RunEvent
+                 |> Ash.Query.filter(run_id == ^run.id and kind == "tool_refused")
+                 |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
-      assert [line] =
-               MishkaAutomation.RunEvent
-               |> Ash.Query.filter(run_id == ^run.id and kind == "tool_refused")
-               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
-
-      assert unmarked(line.message) =~ "#{@create} was refused: In a sandbox try nobody is asked"
-      assert %{"tool" => @create, "server" => _named} = line.meta
-      refute inspect(line) =~ "Launch"
+        assert unmarked(line.message) =~ "#{@create} was refused: In a sandbox try "
+        assert line.message =~ unquote(words)
+        assert %{"tool" => @create, "server" => _named} = line.meta
+        refute inspect(line) =~ "Launch"
+      end
     end
 
     @tag :capture_log

@@ -120,7 +120,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
     do: %{error | errors: inner |> once() |> Enum.map(&worded(&1, %{}, %{}, %{}))}
 
   defp worded(%{action: action, field: field} = error, ops, labels, _rows)
-       when action in [:min_len, :max_len | @kinds] and not is_map_key(error, :__index__) do
+       when action in [:min_len, :max_len, :regex | @kinds] and not is_map_key(error, :__index__) do
     [%{message: message}] = refusal(error, ops)
     %{error | message: sentence(labels[field] || Draft.label(field), message)}
   end

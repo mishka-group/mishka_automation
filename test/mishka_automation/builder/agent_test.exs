@@ -757,6 +757,29 @@ defmodule MishkaAutomation.Builder.AgentTest do
 
       assert step(ctx.workflow, "wait")["name"] == "Kept"
     end
+
+    test "one with the settings it read before a person changed them leaves the new ones, and says so",
+         ctx do
+      stamp = saved(ctx.workflow).draft_revision
+      Ash.Seed.update!(ctx.workflow, %{run_mode: :memory, max_run_seconds: 900})
+
+      older =
+        @draft
+        |> put_in(["steps", Access.at(0), "name"], "Agent's")
+        |> put_in(["limits"], %{"run_mode" => "durable", "max_run_seconds" => 600})
+
+      {:ok, %{saved: true, left_out: left_out}} =
+        agent(
+          :draft,
+          %{id: ctx.workflow.id, draft: older, stamp: stamp},
+          ctx.admin,
+          ctx.site.id
+        )
+
+      assert %{run_mode: :memory, max_run_seconds: 900} = saved(ctx.workflow)
+      assert step(ctx.workflow, "wait")["name"] == "Agent's"
+      assert Enum.map(left_out, &(&1 =~ "limits.")) == [true, true]
+    end
   end
 
   describe "sites" do

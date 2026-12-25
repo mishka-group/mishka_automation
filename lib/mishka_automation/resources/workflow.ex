@@ -487,7 +487,6 @@ defmodule MishkaAutomation.Workflow do
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.SaveDraft
-      validate MishkaAutomation.Resources.Validations.MemoryOn
 
       argument :stamp, :integer do
         description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
@@ -495,6 +494,10 @@ defmodule MishkaAutomation.Workflow do
 
       argument :memory_mark, :integer do
         description "The mark of the memory limits the saving session read (`MishkaAutomation.Resources.Changes.SaveDraft.memory_mark/1`): it tells an untouched copy, which keeps the workflow's, from a person's change (#163)."
+      end
+
+      argument :run_limit_mark, :integer do
+        description "The mark of the run limit the saving session read (`MishkaAutomation.Resources.Changes.SaveDraft.run_limit_mark/1`): a draft that still holds it leaves the workflow's, which its Settings tab may have changed since."
       end
 
       change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)
@@ -512,7 +515,6 @@ defmodule MishkaAutomation.Workflow do
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.SaveDraft
-      validate MishkaAutomation.Resources.Validations.MemoryOn
 
       argument :stamp, :integer do
         description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
@@ -520,6 +522,10 @@ defmodule MishkaAutomation.Workflow do
 
       argument :memory_mark, :integer do
         description "The mark of the memory limits the saving session read (`MishkaAutomation.Resources.Changes.SaveDraft.memory_mark/1`): it tells an untouched copy, which keeps the workflow's, from a person's change (#163)."
+      end
+
+      argument :run_limit_mark, :integer do
+        description "The mark of the run limit the saving session read (`MishkaAutomation.Resources.Changes.SaveDraft.run_limit_mark/1`): a draft that still holds it leaves the workflow's, which its Settings tab may have changed since."
       end
 
       change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)

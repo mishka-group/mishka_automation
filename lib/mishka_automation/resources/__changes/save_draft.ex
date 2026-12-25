@@ -6,12 +6,17 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   @moduledoc """
   Keeps the Builder's draft as it is, with what is still wrong with it.
 
-  The workflow's own run limit is kept on the workflow (`max_run_seconds`), where its Settings tab
-  reads it too: a draft that carries `limits.max_run_seconds` (the builder sets it beside the
-  trigger, empty for the site's) sets it there and is kept without it, so the two never differ.
-  A draft without the key leaves the limit as it is. Its run mode (`limits.run_mode`, ADR 0017)
-  is moved to the workflow's `run_mode` the same way: `"memory"` or `"durable"`. A workflow's first draft
-  (`MishkaAutomation.Resources.Changes.StartDraft`) is put the same way, with `put/2`.
+  What the Settings tab sets lives on the workflow alone, and the stored draft never holds it:
+
+  | Setting | A saved draft that carries it |
+  |---|---|
+  | the run mode (`limits.run_mode`, ADR 0017) | is kept without it, and the workflow's `run_mode` stays: only its Settings tab changes it |
+  | the run limit (`limits.max_run_seconds`) | is kept without it, and sets the workflow's `max_run_seconds`: the builder sets it beside the trigger, empty for the site's |
+
+  A builder save says which run limit its session read with `run_limit_mark` (`run_limit_mark/1`, in
+  the builder's draft stamp): a draft that still holds that one leaves the workflow's alone, which the
+  Settings tab may have changed since. A draft without the key, too. A workflow's first draft
+  (`MishkaAutomation.Resources.Changes.StartDraft`) sets both on it, with `put/2`.
 
   A workflow's memory limits (`limits.memory`, #163) are also written by its "How it runs" form
   (`MishkaAutomation.Resources.Changes.MemoryControlled`) without moving `draft_revision`, so a
@@ -43,12 +48,25 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   defp save(changeset, nil), do: changeset
 
   defp save(changeset, draft) do
+    {lifted, kept} = lift(draft)
+
     changeset
     |> Draft.refuse_kinds(draft, changeset.data.draft)
-    |> put(draft)
+    |> Changeset.force_change_attributes(run_limit(lifted, changeset))
+    |> Draft.put(kept)
     |> keep_level(changeset.data.level)
     |> keep_memory(changeset.data.draft)
   end
+
+  # The run limit the save writes, when the session changed it: see the moduledoc.
+  defp run_limit(%{max_run_seconds: seconds}, changeset) do
+    case Changeset.get_argument(changeset, :run_limit_mark) == run_limit_mark(seconds) do
+      true -> %{}
+      false -> %{max_run_seconds: seconds}
+    end
+  end
+
+  defp run_limit(_none, _changeset), do: %{}
 
   # The memory limits the save writes: see the moduledoc.
   defp keep_memory(changeset, held) do
@@ -90,6 +108,10 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   """
   @spec memory_mark(map() | nil) :: non_neg_integer()
   def memory_mark(draft), do: :erlang.phash2(held_memory(draft))
+
+  @doc "The mark of a run limit (`max_run_seconds`), beside `memory_mark/1` in the builder's draft stamp."
+  @spec run_limit_mark(integer() | nil) :: non_neg_integer()
+  def run_limit_mark(seconds), do: :erlang.phash2({:run_limit, seconds})
 
   defp memory_put(%{"limits" => %{}} = draft, nil),
     do: Map.update!(draft, "limits", &Map.delete(&1, "memory"))

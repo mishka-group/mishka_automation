@@ -36,6 +36,8 @@ each time. A service that calls back later is the same case.
   is paired, and its own page lets the project of the workflow send it work. A master is held to the same.
 - **It is asked at the save, before the publish and at the run**, since the owner of the machine may change their mind in
   between. At the run a machine that is gone ends the wait at once, and the step goes on as its author set it.
+- **A group may name one for its steps** ("Runs on"). It is filled into the steps that say nothing themselves as the
+  definition is built, so a run and a machine's page read one place, the step, and a version keeps what it had.
 - **The task keeps the name** (`only_machine_id`), so letting it go gives it to nobody else. A person who gives or
   frees it by hand takes the name off that one task.
 - **The id is kept, not the name.** A machine paired again under the same name is another machine.

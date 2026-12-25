@@ -245,8 +245,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           |> Windows.open(@key_drawer, :drawer)
           |> load()
 
-        {:error, _error} ->
-          Toast.push(socket, :error, gettext("The key could not be rotated."))
+        {:error, error} ->
+          Toast.push(socket, :error, rotate_refusal(error))
       end
 
     {:noreply, new_socket}
@@ -348,6 +348,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     do: {:noreply, Calls.open(socket, id)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp rotate_refusal(%Ash.Error.Invalid{errors: [%{message: message} = error | _rest]})
+       when is_binary(message),
+       do: MishkaGervaz.Errors.extract_error_message(error)
+
+  defp rotate_refusal(_error), do: gettext("The key could not be rotated.")
 
   defp row_target(%{assigns: %{client: %HubClient{} = client}}), do: RowRules.target(client)
   defp row_target(_socket), do: nil

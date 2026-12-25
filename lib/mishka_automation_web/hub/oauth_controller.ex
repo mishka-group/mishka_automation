@@ -25,8 +25,9 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
   it, logged once. A parameter the server does not read passes, as RFC 6749 and RFC 7591 ask.
 
   Registration is limited per address too: #{5} an hour (`MishkaCmsCore.Runtime.States.RateLimitState`,
-  under `"hub:register:<site id>:<address>"`), then `429`; so is a token request, a number a minute
-  a developer sets (`MishkaAutomation.Hub.OAuth.Request.left/3`), then `429` with `retry-after`.
+  under `"hub:register:<site id>:<address>"`), then `429`; so are a token request and a
+  revocation, together a number a minute a developer sets
+  (`MishkaAutomation.Hub.OAuth.Request.left/3`), then `429` with `retry-after`.
   """
 
   use Phoenix.Controller, formats: [:json]
@@ -65,7 +66,10 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
 
   @doc "`POST /oauth/revoke`: ends a refresh token's family."
   def revoke(conn, _params) do
-    with :ok <- checked(conn, :revoke), do: forwarded(conn, "revoke")
+    with {:ok, site_id} <- site(conn),
+         :ok <- tokens_left(conn, site_id),
+         :ok <- checked(conn, :revoke),
+         do: forwarded(conn, "revoke")
   end
 
   @doc "`POST /oauth/register`: an agent registers itself, on a site that opened registration."

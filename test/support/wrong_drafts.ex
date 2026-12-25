@@ -126,6 +126,7 @@ defmodule MishkaAutomation.Test.WrongDrafts do
           {["rules", "failure_options"], ["run"], "Failure options must be a JSON object"},
           {["budget"], "ten", "Budget must be a number"},
           {["level"], "high", "Level must be a whole number"},
+          {["runs_on"], ["server"], "Runs on must be text"},
           {["x"], "left", "X must be a whole number"},
           {["note"], 7, "Note must be text"}
         ],
@@ -181,6 +182,8 @@ defmodule MishkaAutomation.Test.WrongDrafts do
       {["groups", 0, "rules"], %{"join" => "nope"}, @group, "There is no rule nope"},
       {["groups", 0, "budget"], -1, @group, "Budget must be from 0"},
       {["groups", 0, "level"], 9, @group, "Level must be from 1 to 4"},
+      {["groups", 0, "runs_on"], "my laptop", @group,
+       "Runs on is not written the way it should be"},
       {["groups", 0, "mode"], "nope", @group, "nope"},
       {["pipes", 0, "at_cap"], "nope", @pipe, "At cap must be one of its choices"},
       {["pipes", 0, "condition"], %{"value" => "input.a", "is" => "nope"}, @pipe, "Is"},

@@ -199,7 +199,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     end
 
     read :holding_machine do
-      description "The workflows with a step that names the machine (in their draft or their live version), or that the site's server runner does when `server` is true, archived ones and tries left out, newest change first."
+      description "The workflows with a step or a group that names the machine (in their draft or their live version), or that the site's server runner does when `server` is true, archived ones and tries left out, newest change first."
       multitenancy :allow_global
       pagination offset?: true, countable: true, default_limit: 20, required?: false
 
@@ -218,12 +218,22 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
                       live_version.definition,
                       ^arg(:machine)
                     ) or
+                    fragment(
+                      "? @> jsonb_build_object('groups', jsonb_build_array(jsonb_build_object('runs_on', ?::text)))",
+                      draft,
+                      ^arg(:machine)
+                    ) or
                     (^arg(:server) and
                        (fragment(
-                          "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('work', ?::text))))",
+                          "? @> jsonb_build_object('groups', jsonb_build_array(jsonb_build_object('runs_on', ?::text)))",
                           draft,
                           "server"
                         ) or
+                          fragment(
+                            "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('work', ?::text))))",
+                            draft,
+                            "server"
+                          ) or
                           fragment(
                             "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('work', ?::text))))",
                             live_version.definition,
