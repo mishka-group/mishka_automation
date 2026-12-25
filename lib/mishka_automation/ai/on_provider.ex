@@ -69,7 +69,7 @@ defmodule MishkaAutomation.AI.OnProvider do
   alias MishkaAutomation.AI.Call.{Answer, Request}
   alias MishkaAutomation.Knowledge.Tokens
   alias MishkaAutomation.{Model, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.{Cut, InFlight}
+  alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight}
 
   @zero Decimal.new(0)
   @who [
@@ -82,7 +82,8 @@ defmodule MishkaAutomation.AI.OnProvider do
     :visit,
     :attempt,
     :actor_id,
-    :started_by_kind
+    :started_by_kind,
+    :group_budgets
   ]
 
   @typedoc "What a call is made for: vectors, the order of a search's hits, or a recording's words."
@@ -108,7 +109,8 @@ defmodule MishkaAutomation.AI.OnProvider do
   @typedoc """
   Who and what a call is for, as `MishkaAutomation.AI.Call.Request` names it: the person
   (`:actor_id`, `:started_by_kind`), the run and its step (`:run_id`, `:step_id`, `:step_run_id`,
-  `:scope`, `:visit`, `:attempt`), its workflow and project; and `:key`, its usage row's key.
+  `:scope`, `:visit`, `:attempt`), its workflow and project, the budgets of its groups
+  (`:group_budgets`); and `:key`, its usage row's key.
   """
   @type who :: map()
 
@@ -398,6 +400,7 @@ defmodule MishkaAutomation.AI.OnProvider do
       step_run_id: request.step_run_id,
       workflow_id: request.workflow_id,
       project_id: request.project_id,
+      groups: GroupCap.keys(request.group_budgets),
       started_by_id: request.actor_id,
       started_by_kind: request.started_by_kind,
       provider: provider.kind,

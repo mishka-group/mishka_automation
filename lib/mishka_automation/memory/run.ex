@@ -73,6 +73,7 @@ defmodule MishkaAutomation.Memory.Run do
         "steps" => %{},
         "trigger" => %{"start" => ctx.start_key, "type" => ctx[:start_type]}
       },
+      spends_as: Ecto.UUID.generate(),
       visits: %{},
       edges: %{},
       steps_done: 0,
@@ -128,6 +129,8 @@ defmodule MishkaAutomation.Memory.Run do
       origin: origin,
       deadline: state.ctx.deadline,
       started_by_kind: state.ctx[:started_by_kind],
+      group_budgets: step.step["group_budgets"],
+      spends_as: state.spends_as,
       sample_every: state.plan.memory.sample_every,
       knowledge: state.plan.knowledge,
       script_ms: state.ctx[:script_ms],

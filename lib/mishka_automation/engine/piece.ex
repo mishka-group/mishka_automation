@@ -284,6 +284,7 @@ defmodule MishkaAutomation.Engine.Piece do
         step_run_id: Map.get(piece, :step_run_id),
         started_by_kind: Map.get(piece, :started_by_kind),
         level: Map.get(piece, :level),
+        group_budgets: step["group_budgets"],
         piece_id: durable_id(piece),
         resume: Map.get(piece, :resume),
         let: Map.get(piece, :let),
