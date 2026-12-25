@@ -9,6 +9,13 @@
 - A run that went on because nobody answered in time says so, with the path it took, and never that nobody had to be
   asked. The time a run waited for an answer or its time is told apart from the time it worked.
 - A tool's page and the builder name what a call of it needs, as Try it does: publishing a post takes its id.
+- A suite set to warn only no longer holds a publish or a skill when its examples could not check it: "without the
+  check" is asked only where a failure stops it. Where too few examples can be compared it says how many to add,
+  and a suite whose cases were all taken away says "No case".
+- A model that was tried is put to use with one press, "Use it where it passes" on Evals: each suite that stays at
+  its bar gets it, a workflow goes live with it when its draft holds nothing else, and what fell, was only looked at
+  or changed since keeps its model and says why. "Use it" is there for "Workflow steps" and "Agents and tools" too: it
+  gives the model the job their cases ask. A part that is somebody else's is asked of its owner in Decisions.
 - A server of the MCP hub: its Calls tab shows all, answered, asked or refused and failed calls with the count of
   each, and a call opens. "Change the limits" changes them without reading its tools again. A paused or removed
   server says so, with why, on every tab. A program on your own machine is a kind of server, "A local program behind

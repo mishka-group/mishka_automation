@@ -257,6 +257,11 @@ defmodule MishkaAutomation.Evals.Subject do
                "A workflow's `draft` with what a person tries in it: another model (`asked[\"model\"]`, a model's row id, of one `\"job\"` when named) or skills at a version (`\"skills\"`). A suite of a subject without it is tried on neither.",
              optional: true
 
+    callback :jobs, [suite :: struct()], [String.t()],
+      doc:
+        "The jobs of the site (`MishkaAutomation.ModelJob`) its examples ask, for a suite with no workflow: \"Use it\" gives them the model that was tried (`MishkaAutomation.Evals.UseModel`). Without it nobody puts a model to use from its page.",
+      optional: true
+
     callback :unready, [site_ids :: [String.t()]], %{optional(String.t()) => String.t()},
       doc:
         "The sites its examples cannot be checked on now, each with why in two or three words (\"no model\"), read for all of them at once.",

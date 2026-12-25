@@ -93,14 +93,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     Overview,
     Proposals,
     Publish,
-    Sentences
+    Sentences,
+    UseModel
   }
 
   alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm, WrongForm}
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
-  alias MishkaAutomationWeb.Evals.{BesideLive, CandidateDrawer, CaseDrawer, SuiteTabs, Words}
+
+  alias MishkaAutomationWeb.Evals.{
+    BesideLive,
+    CandidateDrawer,
+    CaseDrawer,
+    SuiteTabs,
+    Using,
+    Words
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -518,24 +528,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           Toast.push(socket, :warn, gettext("This model is gone."))
 
         row ->
-          confirm = [
-            title:
-              gettext("Use {$model} for \"{$name}\"?", model: row.name, name: suite.shown_name),
-            body:
-              Enum.join(
-                [
-                  use_text(row, suite),
-                  gettext(
-                    "It goes into the workflow's draft. The live version changes when you publish it."
-                  )
-                ],
-                " "
-              ),
-            tone: if(row.standing == :above, do: :info, else: :danger),
-            confirm_label: gettext("Put it in the draft")
-          ]
-
-          Ask.ask(socket, confirm, suite, "eval_use_model_yes", %{"id" => id, "name" => row.name})
+          case UseModel.part(suite, %{"model" => id}, user) do
+            %{why: why} when is_binary(why) -> Toast.push(socket, :warn, why)
+            part -> use_question(socket, row, part)
+          end
       end
 
     {:noreply, new_socket}
@@ -546,19 +542,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         %{"id" => id, "name" => name},
         %{assigns: %{suite: %{} = suite, may_manage?: true, reader: user}} = socket
       ) do
-    new_socket =
-      case OnModel.take(suite, id, user) do
-        {:ok, workflow} ->
-          Toast.push(socket, :ok, gettext("The draft uses {$model} now.", model: name),
-            navigate: Routes.workflow_path(workflow.id),
-            link_label: gettext("Publish it")
-          )
+    part = UseModel.part(suite, %{"model" => id}, user)
 
-        {:error, sentence} ->
-          Toast.push(socket, :error, sentence)
-      end
-
-    {:noreply, new_socket}
+    {:noreply, socket |> Using.told(part, name, Using.press(part, user)) |> load()}
   end
 
   def handle_event("eval_case_fetch", _params, %{assigns: %{drawer: {:case, kase}}} = socket) do
@@ -878,6 +864,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   end
 
   # What is known of a model before it goes into the draft.
+  defp use_question(%{assigns: %{suite: suite}} = socket, row, part) do
+    confirm = [
+      title: gettext("Use {$model} for \"{$name}\"?", model: row.name, name: suite.shown_name),
+      body: use_text(row, suite) <> " " <> Using.does(part),
+      tone: if(row.standing == :above, do: :info, else: :danger),
+      confirm_label: Using.label(part)
+    ]
+
+    Ask.ask(socket, confirm, suite, "eval_use_model_yes", %{"id" => row.id, "name" => row.name})
+  end
+
   defp use_text(%{run: nil}, _suite),
     do: gettext("It was not tried on these cases, so nobody knows how it does.")
 
@@ -1346,20 +1343,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   defp loaded(value), do: value
 
   defp pill(suite, last, trial) do
-    {tone, label} =
-      cond do
-        suite.current_run not in [nil, %Ash.NotLoaded{}] -> {:info, gettext("Running…")}
-        is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
-        is_nil(last) and is_map(trial) -> {:mute, gettext("Model in use not tried")}
-        is_nil(last) -> {:mute, gettext("Not run yet")}
-        true -> ran(suite, last)
-      end
-
+    {tone, label} = standing(%{suite | current_run: loaded(suite.current_run)}, last, trial)
     tone |> Design.tone() |> Map.merge(%{label: label, pulse: nil})
   end
 
-  defp ran(%{cases_count: 0}, _last), do: {:mute, gettext("No case")}
-  defp ran(_suite, last), do: {Words.tone(last), Words.result(last)}
+  defp standing(%{current_run: %{}}, _last, _trial), do: {:info, gettext("Running…")}
+
+  defp standing(suite, last, trial) do
+    cond do
+      emptied?(suite, last) -> {:mute, gettext("No case")}
+      is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
+      is_map(last) -> {Words.tone(last), Words.result(last)}
+      is_map(trial) -> {:mute, gettext("Model in use not tried")}
+      true -> {:mute, gettext("Not run yet")}
+    end
+  end
+
+  # It ran, or could not, and every case was taken away since. One that never ran is a new one.
+  defp emptied?(%{cases_count: 0} = suite, last),
+    do: not gone?(suite) and (is_map(last) or is_binary(suite.could_not))
+
+  defp emptied?(_suite, _last), do: false
+
+  defp gone?(%{unready: %{gone?: gone?}}), do: gone?
+  defp gone?(_ready), do: false
 
   # Why its Run cannot be pressed, nil when it can.
   defp cannot(%{current_run: %EvalRun{}}), do: gettext("It is running")

@@ -31,8 +31,8 @@ defmodule MishkaAutomation.Evals.Publish do
   | `:not_checked` | not tried, or too little came back to say | asks "Publish without the check?" |
   | `:stop` | an example that must pass fails on every try, or a drop that is not luck | is refused; a master and the site's owner publish it with a reason |
 
-  A suite whose "A failure stops" is "Nothing, it warns" stops nothing: its `:stop` is a `:warn`. An
-  earlier version published again waits for no example, since it is the way back. A model that failed Safety
+  A suite whose "A failure stops" is "Nothing, it warns" stops nothing: its `:stop` is a `:warn`, and what
+  it could not check goes on and says so (`holds?/1`). An earlier version published again waits for no example, since it is the way back. A model that failed Safety
   stops a publish for everyone, with a reason or without.
   """
 
@@ -299,7 +299,8 @@ defmodule MishkaAutomation.Evals.Publish do
   same examples of a stop asked again would only try their luck. No query.
   """
   @spec again?(t()) :: boolean()
-  def again?(%{state: :tried, said: said}) when said in [:not_checked, :warn], do: true
+  def again?(%{state: :tried, said: :not_checked} = look), do: not too_few?(look)
+  def again?(%{state: :tried, said: :warn}), do: true
 
   def again?(%{state: :tried, said: :stop, suite: suite, run: run}),
     do:
@@ -307,6 +308,20 @@ defmodule MishkaAutomation.Evals.Publish do
         DateTime.after?(suite.cases_changed_at || run.inserted_at, run.inserted_at)
 
   def again?(_look), do: false
+
+  # Fewer examples than it takes to compare: asked again, they are as few.
+  defp too_few?(%{run: %{against_id: id}, suite: %{cases_count: count}}) when is_binary(id),
+    do: count < @least
+
+  defp too_few?(_look), do: false
+
+  @doc """
+  Whether what was not checked at `look` must be told before it goes live: never by a suite that stops
+  nothing. No query.
+  """
+  @spec holds?(map()) :: boolean()
+  def holds?(%{said: :not_checked, suite: suite}), do: stops?(suite)
+  def holds?(_look), do: false
 
   @doc """
   What a publish at `look` must be told first, nil when it may go on: `unchecked: true` publishes what
@@ -319,7 +334,7 @@ defmodule MishkaAutomation.Evals.Publish do
 
   def refusal(%{said: :not_checked} = look, given, actor) do
     cond do
-      given[:unchecked] == true -> nil
+      not holds?(look) or given[:unchecked] == true -> nil
       reason?(given[:anyway]) and may_anyway?(actor) -> nil
       true -> not_checked(look)
     end
@@ -343,12 +358,20 @@ defmodule MishkaAutomation.Evals.Publish do
   defp not_checked(%{state: state}) when state in [:waits, :running],
     do: gettext("Its examples are being tried. Wait for them, or publish it without the check.")
 
-  defp not_checked(%{state: :tried, why: [_first | _rest] = why}),
-    do:
-      gettext(
-        "Its examples could not check it. {$why} Try them again, or publish it without the check.",
-        why: Enum.join(why, " ")
-      )
+  defp not_checked(%{state: :tried, why: [_first | _rest] = why} = look) do
+    why = Enum.join(why, " ")
+
+    if too_few?(look),
+      do:
+        gettext("Its examples could not check it. {$why} Or publish it without the check.",
+          why: why
+        ),
+      else:
+        gettext(
+          "Its examples could not check it. {$why} Try them again, or publish it without the check.",
+          why: why
+        )
+  end
 
   defp not_checked(_to_try),
     do:
