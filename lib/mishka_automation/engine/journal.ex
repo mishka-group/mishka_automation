@@ -28,6 +28,10 @@ defmodule MishkaAutomation.Engine.Journal do
   line, `MishkaAutomation.Engine.Lines`): each is kept once by its key as above, and each new one
   is broadcast and counted as if written alone.
 
+  `outside/3` writes a line of a site that belongs to no run, with what it is about:
+
+      Journal.outside(site_id, "level_dropped", message: text, about: %{workflow_id: id})
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_journal, :written]` after a line is written, with the measurement
@@ -88,14 +92,28 @@ defmodule MishkaAutomation.Engine.Journal do
     |> written()
   end
 
+  @doc """
+  Writes a line of the site `site_id` that belongs to no run, `opts` as `write/3` takes them. `:about`
+  names whose it is: `%{workflow_id:}` or `%{project_id:}`, whose members read it, or neither.
+  """
+  @spec outside(String.t(), String.t(), keyword()) :: {:ok, RunEvent.t()} | {:error, term()}
+  def outside(site_id, kind, opts) when is_binary(site_id) and is_binary(kind) do
+    with {:ok, [event]} <- write_many(%{id: nil, site_id: site_id}, [{kind, opts}]),
+         do: {:ok, event}
+  end
+
   defp attributes(run_id, {kind, opts}) when is_binary(kind) do
+    about = Keyword.get(opts, :about, %{})
+
     line = %{
       run_id: run_id,
       step_run_id: opts |> Keyword.get(:step_run) |> step_run_id(),
       kind: kind,
       message: Keyword.fetch!(opts, :message),
       meta: Keyword.get(opts, :meta, %{}),
-      key: Keyword.get(opts, :key)
+      key: Keyword.get(opts, :key),
+      about_workflow_id: if(is_nil(run_id), do: about[:workflow_id]),
+      about_project_id: if(is_nil(run_id), do: about[:project_id])
     }
 
     case opts[:at] do

@@ -69,6 +69,7 @@ defmodule MishkaAutomation.CodingTask do
   alias MishkaAutomation.Coding.Tasks.{Branch, ForMachine, LetGo, Log, Shape, Trim, Vouch}
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Resources.Calculations.PersonText
+  alias MishkaAutomation.Resources.Changes.TellLog
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -306,6 +307,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:stopped_why, arg(:why))
       change {LetGo, to: :stopped}
       change {Log, tag: :stopped, say: :stopped}
+      change {TellLog, line: :session}
       change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
     end
 
@@ -318,6 +320,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:taken_over, true)
       change {LetGo, to: :stopped}
       change {Log, tag: :stopped, say: :taken_over}
+      change {TellLog, line: :session}
       change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
     end
 
@@ -388,6 +391,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:stage, :checks)
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
       change {Log, tag: :git, say: :text}
+      change {TellLog, line: :session}
     end
 
     update :judge do
@@ -486,6 +490,7 @@ defmodule MishkaAutomation.CodingTask do
              )
 
       change {Log, tag: :turn, say: :text}
+      change {TellLog, line: :session}
       change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
     end
 
@@ -500,6 +505,7 @@ defmodule MishkaAutomation.CodingTask do
 
       change {LetGo, to: :failed}, where: argument_equals(:last, true)
       change {Log, tag: :server, say: :text}
+      change {TellLog, line: :session}
       change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
     end
 
@@ -536,6 +542,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:stopped_why, arg(:why))
       change {LetGo, to: :stopped}
       change {Log, tag: :stopped, say: :dropped}
+      change {TellLog, line: :session}
     end
 
     update :given do
