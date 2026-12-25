@@ -744,11 +744,16 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp took_ms(_step_run), do: nil
 
-  @doc ~s(Milliseconds as the pages say them: "640 ms", "2.4 s", "3m 5s".)
+  @doc ~s(Milliseconds as the pages say them: "640 ms", "2.4 s", "3m 5s", "1h 2m".)
   @spec ms(non_neg_integer()) :: String.t()
   def ms(ms) when ms < 1000, do: gettext("{$n} ms", n: ms)
   def ms(ms) when ms < 60_000, do: gettext("{$n} s", n: Float.round(ms / 1000, 1))
-  def ms(ms), do: gettext("{$m}m {$s}s", m: div(ms, 60_000), s: div(rem(ms, 60_000), 1000))
+
+  def ms(ms) when ms < 3_600_000,
+    do: gettext("{$m}m {$s}s", m: div(ms, 60_000), s: div(rem(ms, 60_000), 1000))
+
+  def ms(ms),
+    do: gettext("{$h}h {$m}m", h: div(ms, 3_600_000), m: div(rem(ms, 3_600_000), 60_000))
 
   ## The step the record shows
 
@@ -851,7 +856,8 @@ defmodule MishkaAutomationWeb.Run.Page do
   could not. One that ended on an outcome that did not go well, or that no path follows
   (`ended_on`), names the step and the outcome, says why (its type's
   `c:MishkaAutomation.StepType.ended_text/2`, or a refusal's own sentence) and how many steps after
-  it did not run. Then each step that went on over a check that did not pass, and each group with branches
+  it did not run. Then each step nobody answered in time, whose own path the run went on by
+  (`no_answer/1`), each step that went on over a check that did not pass, and each group with branches
   that ended so: which ones, or how many items and the first few. Nil for any other end, and for a run that
   has not finished.
   """
@@ -860,11 +866,45 @@ defmodule MishkaAutomationWeb.Run.Page do
       when is_binary(outcome) do
     last = run |> own_step_runs() |> Enum.reverse() |> Enum.find(&(&1.step_id == id))
 
-    said([named_end(run, outcome), why_ended(last, outcome), not_run(run) | left_open(run)])
+    said([
+      named_end(run, outcome),
+      why_ended(last, outcome),
+      not_run(run) | no_answer(run) ++ left_open(run)
+    ])
   end
 
-  def ended_on(%{state: :succeeded} = run), do: said([warned(run) | left_open(run)])
+  def ended_on(%{state: :succeeded} = run),
+    do: said([warned(run) | no_answer(run) ++ left_open(run)])
+
   def ended_on(_run), do: nil
+
+  @doc """
+  A sentence for each step of a finished run that nobody answered in time and whose own path the run
+  went on by: a coding agent's task nobody took ("late"), a card that ended with no answer. The step a
+  run ended on is told by `ended_on/1`.
+  """
+  @spec no_answer(Run.t()) :: [String.t()]
+  def no_answer(run) do
+    names = Map.new(steps(run), &{&1["id"], &1["name"] || &1["id"]})
+    last = Map.get(run, :ended_on) && run.current_step_id
+
+    for %{step_id: id} = step_run <- own_step_runs(run),
+        id != last,
+        no_answer?(step_run),
+        uniq: true do
+      gettext(
+        ~s(Nobody answered "{$step}" in time, so the run went on by the {$path} path.),
+        step: names[id] || id,
+        path: PipeKind.name(step_run.outcome)
+      )
+    end
+  end
+
+  defp no_answer?(%{state: :succeeded, outcome: outcome}) when outcome in ["late", "timed_out"],
+    do: true
+
+  defp no_answer?(%{state: :succeeded, outcome: "" <> _, output: %{"timeout" => true}}), do: true
+  defp no_answer?(_step_run), do: false
 
   defp said(sentences) do
     case Enum.reject(sentences, &is_nil/1) do
@@ -991,14 +1031,38 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   @doc """
+  How long the run waited beside its work (`took_all/1`): for an answer, for a task of a coding agent, or
+  for its time, each step from its first try to the one that woke it. Nil under a second.
+  """
+  @spec waited_all(Run.t()) :: String.t() | nil
+  def waited_all(run) do
+    waited =
+      run
+      |> own_step_runs()
+      |> Enum.reject(&(&1.state == :kept or is_nil(&1.finished_at)))
+      |> Enum.group_by(& &1.key)
+      |> Enum.sum_by(fn {_key, tries} -> waited_ms(tries) end)
+
+    if waited >= 1000, do: ms(waited)
+  end
+
+  defp waited_ms(tries) do
+    from = tries |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime)
+    to = tries |> Enum.map(& &1.finished_at) |> Enum.max(DateTime)
+    worked = Enum.sum_by(tries, &(took_ms(&1) || 0))
+    max(DateTime.diff(to, from, :millisecond) - worked, 0)
+  end
+
+  @doc """
   What its people did, in the finished sentence: how many approvals, answers and rejections there
   were, how many cards ended with no answer and how often it was sent back, in every branch
   (`card_ends`, the level's gates too: one step may ask before it runs and again on its result, so
   the cards are counted, never told as steps), then how often they let its agents use a tool (`tool_card_ends`) and how
   many of those calls were refused after it (`allowed_refused`);
-  "A person was asked." when it asked one with none of those, or "Nobody had to be asked."
+  "A person was asked." when it asked one with none of those, or "Nobody had to be asked.". Nil for a run
+  that waited for somebody who never came, which `ended_on/1` tells.
   """
-  @spec asked_text(Run.t()) :: String.t()
+  @spec asked_text(Run.t()) :: String.t() | nil
   def asked_text(run) do
     said =
       said(ends(run, :card_ends), &card_end/2) ++
@@ -1006,10 +1070,12 @@ defmodule MishkaAutomationWeb.Run.Page do
 
     case {said, asked?(run)} do
       {[], true} -> gettext("A person was asked.")
-      {[], false} -> gettext("Nobody had to be asked.")
+      {[], false} -> if not came_late?(run), do: gettext("Nobody had to be asked.")
       {said, _asked?} -> Enum.join(said, " ")
     end
   end
+
+  defp came_late?(run), do: run |> own_step_runs() |> Enum.any?(&no_answer?/1)
 
   defp refused_after(%{allowed_refused: count}) when is_integer(count) and count > 0,
     do: [

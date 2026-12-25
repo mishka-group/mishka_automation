@@ -517,12 +517,25 @@ defmodule MishkaAutomationWeb.Run.Parts do
     do: gettext("Finished well {$ago}", ago: Page.ago(at))
 
   defp finished_text(run) do
-    gettext("It took {$took} and {$cost}. {$asked}",
-      took: Page.took_all(run),
-      cost: Costs.cost_words(run),
-      asked: Page.asked_text(run)
-    )
+    [took_text(Page.waited_all(run), run), Page.asked_text(run)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
   end
+
+  defp took_text(nil, run),
+    do:
+      gettext("It took {$took} and {$cost}.",
+        took: Page.took_all(run),
+        cost: Costs.cost_words(run)
+      )
+
+  defp took_text(waited, run),
+    do:
+      gettext("It took {$took} of work and {$waited} of waiting, and {$cost}.",
+        took: Page.took_all(run),
+        waited: waited,
+        cost: Costs.cost_words(run)
+      )
 
   @doc """
   Why a held run waits, as its panel says it: the site's "Runs at once on this site", or its

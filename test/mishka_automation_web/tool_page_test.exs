@@ -97,7 +97,14 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     render_async(view)
     view |> element("[data-testid=tool-call-line][phx-value-id='#{call.id}']") |> render_click()
 
-    drawer = unmarked(text(view, "[data-testid=tool-call]"))
+    drawer =
+      view
+      |> element("[data-testid=tool-call]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> unmarked()
+
     assert drawer =~ ~r/Result\s*Asked a person/
     assert drawer =~ ~r/Asked a person\s*Yes/
   end

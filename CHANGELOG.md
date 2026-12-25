@@ -6,6 +6,8 @@
 - A run that went on over a check says one thing everywhere: "Finished with a warning", with the step it went on
   over, and the step says "Went on, its checks still open" once a person let it. A for each with an empty list reads
   "Skipped, the list was empty" on the workflow's page too, and its run says that nothing was done.
+- A run that went on because nobody answered in time says so, with the path it took, and never that nobody had to be
+  asked. The time a run waited for an answer or its time is told apart from the time it worked.
 - A tool's page and the builder name what a call of it needs, as Try it does: publishing a post takes its id.
 - "When it is off, a step waits" and "Then" of a coding machine count: a step waits that long for it, from when the
   machine opens again when it is outside its hours, and the site's model takes over only when the machine allows it.
