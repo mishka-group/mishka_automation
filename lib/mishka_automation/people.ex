@@ -189,7 +189,11 @@ defmodule MishkaAutomation.People do
 
       ids ->
         names = names_of(ids, actor)
-        Enum.map(lines, &named(&1, names[master_of(&1, actor)]))
+
+        Enum.map(lines, fn line ->
+          name = names[master_of(line, actor)]
+          line |> named(name) |> person_named(name)
+        end)
     end
   end
 
@@ -226,6 +230,12 @@ defmodule MishkaAutomation.People do
 
   defp names_of(ids, _actor),
     do: ids |> masters() |> Map.new(fn {id, master} -> {id, display(master)} end)
+
+  # The person a card's line keeps beside its sentence (`"person"`) goes by the same name.
+  defp person_named(%{meta: %{"person" => _kept} = meta} = line, name) when is_binary(name),
+    do: %{line | meta: %{meta | "person" => name}}
+
+  defp person_named(line, _name), do: line
 
   defp named(line, nil), do: line
 

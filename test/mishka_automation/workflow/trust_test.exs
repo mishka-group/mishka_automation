@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
+  alias MishkaAutomation.{LevelChange, RunEvent, Scope, Wait, Workflow}
   alias MishkaAutomation.Test.Receipts
   alias MishkaAutomation.Trust.AnswerNotice
   alias MishkaAutomation.Workflow.Trust
@@ -664,6 +664,15 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       dropped = fresh(ctx)
       assert dropped.level == 2
       assert unmarked(dropped.level_reason) == "By itself: the raise ended on 11 Dec."
+
+      # The Control room's log says so too, outside every run (#79).
+      assert %{run_id: nil, about_workflow_id: about, message: message} =
+               RunEvent
+               |> Ash.Query.filter(kind == "level_dropped")
+               |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+      assert about == ctx.workflow.id
+      assert unmarked(message) =~ ~r/went from level 3 to level 2. By itself: the raise ended on/
     end
   end
 

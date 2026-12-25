@@ -84,6 +84,8 @@ defmodule MishkaAutomation.ConnectionCall do
         :message,
         :at
       ]
+
+      change {MishkaAutomation.Resources.Changes.TellLog, line: :connection}
     end
 
     read :of_connection do

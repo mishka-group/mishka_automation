@@ -14,8 +14,8 @@ defmodule MishkaAutomation.Run.Log do
 
   | Level | Kinds |
   |---|---|
-  | error | `run_failed`, `step_failed`, `log_error` |
-  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn`, `check_warn`, `starts_turned_away`, `starts_waiting` |
+  | error | `run_failed`, `step_failed`, `log_error`, `tool_failed`, `agent_failed`, `connection_refused` |
+  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn`, `check_warn`, `starts_turned_away`, `starts_waiting`, `tool_slow`, `tool_refused`, `agent_stopped`, `connection_failed`, `connection_slow`, `level_dropped`, `budget_held`, `budget_near` |
   | debug | `step_started`, `step_done`, `step_kept`, `chunk_step`, `gate_opened`, `log_debug` |
   | info | every other kind |
 
@@ -23,19 +23,24 @@ defmodule MishkaAutomation.Run.Log do
   |---|---|
   | run | `run_*` |
   | model | `model_*`: an AI step's line for each model call (`model_call`: its model, tokens and cost) |
+  | tool | `tool_*`: a tool a step called, when it answered (`MishkaAutomation.Engine.Lines.tool_called/3`) |
+  | agent | `agent_*`: a coding agent whose task is over (`MishkaAutomation.Run.SiteLines`) |
   | check | `check_*`: what the checks of a step said (`MishkaAutomation.Engine.StepChecks`) |
   | decision | `wait_opened`, `card_passed`, `card_answered` |
   | step | `step_*`, `gate_*`, `chunk_step`, `log`, `log_*` |
-  | system | an extension's kind (`name.kind`) |
+  | system | `connection_*`, `level_*`, `budget_*` (`MishkaAutomation.Run.SiteLines`), and an extension's kind (`name.kind`) |
   | an extension's own | its kinds, once it names the source (`MishkaAutomation.Run.LogSources`) |
 
-  The other sources an AI step may write (tools, channels, coding agents) are listed so the
-  page draws their chips, and count nothing until a plugin writes their kinds.
+  The channels are listed so the page draws their chip, and count nothing until a plugin writes
+  their kinds.
+
+  Who wrote a line (`by_of/1`): a person, a coding agent, the engine for a run's line, or the
+  system for a line of no run.
 
   `filter/2` keeps the lines the read's arguments name; each adds up: `since` and `until` (the
   window), `level` (this level and up), `levels` (only these levels, an export's choice), `source` (one or more), `q` (the message, the workflow's name, the run's number
   with or without `#` and its thousands comma, or a trace id, `tr-` and the end of the run's id),
-  `by` (`"engine"` or `"person"`), `site_id` (one site of a master's All sites), and the entity a
+  `by` (`"engine"`, `"person"`, `"agent"` or `"system"`), `site_id` (one site of a master's All sites), and the entity a
   box of the map names: `run_id`, `workflow_id`, `project_id` or `started_by` (a run's
   `started_by_kind`).
   """
@@ -48,11 +53,13 @@ defmodule MishkaAutomation.Run.Log do
   alias MishkaAutomation.Run.Helpers
   alias MishkaAutomation.Run.LogSources
 
-  @errors ~w(run_failed step_failed log_error)
-  @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn check_warn starts_turned_away starts_waiting)
+  @errors ~w(run_failed step_failed log_error tool_failed agent_failed connection_refused)
+  @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn check_warn starts_turned_away starts_waiting
+            tool_slow tool_refused agent_stopped connection_failed connection_slow level_dropped budget_held budget_near)
   @debugs ~w(step_started step_done step_kept chunk_step gate_opened log_debug)
   @decision_kinds ~w(wait_opened card_passed card_answered)
   @step_kinds ~w(step_started step_done step_retried step_failed step_late step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)
+  @system_kinds ~w(connection_refused connection_failed connection_slow level_dropped budget_held budget_near)
   @person_kinds ~w(run_resumed run_restarted)
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
 
@@ -79,6 +86,10 @@ defmodule MishkaAutomation.Run.Log do
   @doc "The kinds a step writes."
   @spec step_kinds() :: [String.t()]
   def step_kinds, do: @step_kinds
+
+  @doc "The kinds a site's log says of what happens outside its runs (`MishkaAutomation.Run.SiteLines`)."
+  @spec system_kinds() :: [String.t()]
+  def system_kinds, do: @system_kinds
 
   @doc "The kinds a person's act writes, beside a run they started by hand."
   @spec person_kinds() :: [String.t()]
@@ -141,7 +152,10 @@ defmodule MishkaAutomation.Run.Log do
   @spec source_of(String.t()) :: atom()
   def source_of("run_" <> _rest), do: :run
   def source_of("model_" <> _rest), do: :model
+  def source_of("tool_" <> _rest), do: :tool
+  def source_of("agent_" <> _rest), do: :agent
   def source_of("check_" <> _rest), do: :check
+  def source_of(kind) when kind in @system_kinds, do: :system
   def source_of(kind) when kind in @decision_kinds, do: :decision
   def source_of(kind) when kind in @step_kinds, do: :step
 
@@ -151,6 +165,13 @@ defmodule MishkaAutomation.Run.Log do
       [_kind] -> :step
     end
   end
+
+  @doc "Who wrote `line`, its `by_person` read: `:person`, `:agent`, `:engine` or `:system` (see the moduledoc)."
+  @spec by_of(map()) :: :person | :agent | :engine | :system
+  def by_of(%{by_person: true}), do: :person
+  def by_of(%{kind: "agent_" <> _rest}), do: :agent
+  def by_of(%{run_id: nil}), do: :system
+  def by_of(_line), do: :engine
 
   @doc "The levels a pick of `level` keeps: it and every one above it."
   @spec from_level(atom() | String.t() | nil) :: [atom()]
@@ -269,7 +290,14 @@ defmodule MishkaAutomation.Run.Log do
   end
 
   defp by(query, "person"), do: Ash.Query.filter(query, by_person)
-  defp by(query, "engine"), do: Ash.Query.filter(query, not by_person)
+  defp by(query, "agent"), do: Ash.Query.filter(query, source == :agent)
+
+  defp by(query, "system"),
+    do: Ash.Query.filter(query, is_nil(run_id) and source != :agent)
+
+  defp by(query, "engine"),
+    do: Ash.Query.filter(query, not by_person and not is_nil(run_id) and source != :agent)
+
   defp by(query, _anyone), do: query
 
   defp one_site(query, site_id) when is_binary(site_id) and site_id != "",
