@@ -98,7 +98,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **The steps set to run on a machine** are pale on its page with their number: they come with the steps an own agent does. Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
 - [ ] **A machine whose model has no known price gets no work from the site,** such as a local model, since its limit in dollars could not be kept. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
 - [ ] **"New task" without a workflow takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. A task of the workflow "Issue to pull request" has both. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`

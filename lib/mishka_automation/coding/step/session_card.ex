@@ -47,6 +47,9 @@ defmodule MishkaAutomation.Coding.Step.SessionCard do
         do: {name, value}
   end
 
+  defp who(%{machine: "" <> _id}),
+    do: gettext("The one machine the step names, and no other.")
+
   defp who(%{agent: key, trusted: true}),
     do:
       plain("default", gettext_noop("{$agent}, on any machine of its project."),

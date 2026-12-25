@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   @moduledoc """
   What a template saved from a workflow keeps (`MishkaAutomation.SavedTemplate`): the workflow's
   draft, read as the person who saves it (a workflow they may not read is refused), with every
-  value under a name that reads like a secret dropped, who may use it (`who`: the workflow's
+  value under a name that reads like a secret dropped, and the machine a step names, who may use it (`who`: the workflow's
   project, or its whole site), and the input of its newest run as the sample its sandbox try uses.
   The workflow must be of the site the template is saved on (the tenant: the person's own, or the
   site a master names); one of another site is not one they may read.
@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Resources.Changes.Helpers
 
@@ -82,15 +83,21 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
     end
   end
 
-  @doc "`draft` with every value under a name that reads like a secret dropped from its steps."
+  @doc """
+  `draft` with every value under a name that reads like a secret dropped from its steps, and the machines they
+  name (`MishkaAutomation.Coding.Machines.Named.without/1`).
+  """
   @spec clean(map()) :: map()
   def clean(draft) do
     steps =
       draft
       |> Map.get("steps", [])
       |> Enum.map(fn
-        %{"settings" => %{} = settings} = step -> Map.put(step, "settings", clean_map(settings))
-        step -> step
+        %{"settings" => %{} = settings} = step ->
+          step |> Map.put("settings", clean_map(settings)) |> Named.without()
+
+        step ->
+          step
       end)
 
     draft

@@ -289,3 +289,9 @@
 - A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
   component drawn without that attribute failed to render there. Comparing the two sites offers such a component
   again.
+- A step names one machine: "Machine and agent" of an AI step your own agent does, and "Where it runs" of a Coding
+  agent step. Only a machine whose page lets the workflow's project send it work can be picked, and no other one takes
+  the step then. The Audit says when that machine is off, paused, closed or takes no work of the project any more, and
+  so does the run, which goes on at once with what its author set instead of waiting for nobody.
+- "Steps here" on a machine's page lists the steps set to run on it. "Use the API model" and "Run it here again" change
+  one with a press, with Undo; where the workflow's draft holds other changes, it waits there and says so.

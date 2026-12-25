@@ -19,8 +19,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   A step that names a connection the site does not have is refused too, by the step's name
   (`MishkaAutomation.Connection.Missing`), and so is one whose tool no run may use here, such as one
   turned off or set to Never, with the way to change it (`MishkaAutomation.Tools.Stopped`), and one that
-  runs a workflow that is archived, gone or was never published (`MishkaAutomation.Workflow.Called`): each
-  for a draft and for a version published again. A version that is live already stays live.
+  runs a workflow that is archived, gone or was never published (`MishkaAutomation.Workflow.Called`), and one
+  that names a machine that takes no work of the workflow's project, where no API model may do the step
+  instead (`MishkaAutomation.Coding.Machines.Named`): each for a draft and for a version published again. A version that is live already stays live.
 
   The workflow's `run_mode` is written into the version's `limits.run_mode` (a restored version
   keeps its own and the workflow takes it), and `live_mode` follows, so a version keeps the mode
@@ -63,6 +64,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.ChangedAnswers
   alias MishkaAutomation.Evals.{Provide, Publish}
@@ -145,6 +147,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
          :ok <- connections(stored, changeset),
          :ok <- tools(stored, changeset, context),
          :ok <- called(stored, changeset),
+         :ok <- machines(stored, changeset),
          :ok <- memory(definition, stored, changeset),
          :ok <- answering(definition, changeset),
          do: {:ok, definition, note}
@@ -250,6 +253,18 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     case stored |> Called.steps(site_id, changeset.data.id) |> Enum.filter(& &1.holds?) do
       [] -> :ok
       found -> {:error, refused(changeset, Enum.map(found, &with_way_out/1))}
+    end
+  end
+
+  # A step whose machine takes no work of this project any more gets nothing done, unless an API model may.
+  defp machines(stored, changeset) do
+    site_id = changeset.tenant || changeset.data.site_id
+
+    case stored
+         |> Named.steps(site_id, Changeset.get_attribute(changeset, :project_id))
+         |> Enum.filter(& &1.holds?) do
+      [] -> :ok
+      found -> {:error, refused(changeset, Enum.map(found, &finding/1))}
     end
   end
 
