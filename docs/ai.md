@@ -702,6 +702,35 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
   five slots later, so no two calls share a key. The log has a `model_call` line per call; the
   output's `usage` adds every call up.
 
+## A judge for rules in your words (#333)
+
+"It says nothing the page does not say" is no pattern plain code can read. A model reads it: the site's
+judge, on an example of a workflow (the check `judge.written`, `AI.Evals.Written`) and on a step of a live run.
+
+**Pick it** on Checks and learning, "Rules for a judge": one model, and one that judges in its place when the
+first wrote the answer itself, is off or has no key. It is the site's job `judge`, the one of Compare models. A
+small model is often enough: its record says whether it is.
+
+**It warns first.** Mark answers of your runs as Good or Not good with the reason. The judge reads them again,
+in the suite "Checks and judges", and the card counts how many good ones it accepted and how many bad ones it
+caught. Its word counts for a rule from about 16 right of 16 on both sides (24 of 25, 47 of 50): from then on it
+may fail an example, stop a publish or ask a person on a live step. Another model, other words of the rule or a
+higher line start its record again. The step reads the record of the same words on an example, so a rule that is
+on no example only writes down what it found.
+
+**What it costs.** One model call for each rule and each answer, at most eight rules an example. A call sends at
+most 60,000 bytes of texts and asks for at most 1,000 tokens back. An answer that a plain rule failed already is
+not sent. On an example the call is under "Evals" of Spend and in the run's "at most"; on a live step it is the
+run's, and the run's budgets hold it.
+
+**Without a judge** nothing breaks and nothing passes by itself. The rule says "no result" with the reason and
+counts nowhere: the plain rules of the example decide, an example with no other rule has no result, and a live
+step goes on. It is the same when no model may judge, because it would grade its own work.
+
+**When it does not answer**, or cannot tell, the rule has no result either. The other model is not asked then,
+since it has a record of its own. If the judge's word counts, the example has no result, and a live step whose
+check asks a person asks one.
+
 ## The agent step (#260)
 
 `ai.agent` ("Agent") gives a model a goal (`prompt`) and a list of the MCP hub's tools (`tools`, by their hub names) and lets it call them for up to `rounds` turns. ADR 0043 holds

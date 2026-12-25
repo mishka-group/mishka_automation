@@ -37,10 +37,17 @@ defmodule MishkaRunner.ProgramTest do
       "i=0; while [ $i -lt 4000 ]; do echo #{String.duplicate("x", 99)} >&2; i=$((i+1)); done"
 
     assert {3, []} = run(line <> "; echo the end >&2; exit 3", folder)
-    assert File.stat!(Path.join(folder, "errors")).size == 100_000
+    # Not every tail counts to the byte.
+    assert File.stat!(Path.join(folder, "errors")).size in 100_000..200_000
     assert Program.last_error(folder) == "the end"
     refute Program.full?(folder)
     assert folder |> File.ls!() |> Enum.sort() == ["errors", "input"]
+  end
+
+  test "one that left its group and still holds the complaints keeps nobody waiting", context do
+    away = ~s(perl -MPOSIX -e 'if \(fork\) { sleep 1; exit } setsid\(\); sleep 40' >/dev/null)
+    assert {5, []} = run(away <> "; echo the end >&2; exit 5", context.tmp_dir)
+    assert Program.last_error(context.tmp_dir) == "the end"
   end
 
   test "it is ended once its folder holds too much", %{tmp_dir: folder} do

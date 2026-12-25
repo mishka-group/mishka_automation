@@ -298,6 +298,28 @@ defmodule MishkaAutomation.AI.CallTest do
       assert_in_delta usage.cost, expected, 1.0e-9
     end
 
+    test "a cached token is counted and paid once, on both wires, streamed or not", ctx do
+      used = %{in: 100_000, out: 100_000, cache_read: 400_000}
+
+      whole = &Call.text/1
+      streamed = &Call.stream(&1, on_chunk: fn _piece -> :ok end)
+
+      for wire <- [:anthropic, :openai_chat], asked <- [whole, streamed] do
+        stand_in = AI.stand_in!([{:text, "Hi", usage: used}])
+
+        AI.provider!(stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          wire: wire,
+          prices: %{"stand-in-small" => %{price_in: 1, price_out: 4, price_cache_read: "0.1"}}
+        )
+
+        assert {:ok, %{usage: usage}} = asked.(ask(ctx))
+        assert %{tokens_in: 100_000, tokens_out: 100_000, cache_read: 400_000} = usage
+        assert_in_delta usage.cost, 0.1 + 0.4 + 0.04, 1.0e-9
+      end
+    end
+
     test "a row with only a price for cached tokens is priced by it, and the rest is not", ctx do
       usage = million_at(ctx, %{price_cache_write: 3})
       assert usage.cost_from == :partial
