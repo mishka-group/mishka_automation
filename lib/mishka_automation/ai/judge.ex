@@ -147,13 +147,19 @@ defmodule MishkaAutomation.AI.Judge do
     |> Ash.Query.calculate(:kind, :string, Ash.Expr.expr(provider.kind))
     |> Ash.Query.calculate(:wire, :atom, Ash.Expr.expr(provider.wire))
     |> Ash.read!(authorize?: false, tenant: site_id, page: false)
-    |> Map.new(&{&1.id, %{model_id: &1.model_id, name: &1.name, canonical: canonical(&1)}})
+    |> Map.new(
+      &{&1.id,
+       %{model_id: &1.model_id, name: &1.name, canonical: canonical(&1.model_id, &1.calculations)}}
+    )
   end
 
-  # The model llm_db knows a row as, by the lookup a call's price takes (`Spend.listing/1`): the
-  # provider plugin's spec, then ReqLLM's model, then llm_db's row, whose id is the canonical one
-  # of an alias or a dated snapshot. Nil when llm_db does not know it.
-  defp canonical(%{model_id: id, calculations: %{kind: kind, wire: wire}}) do
+  @doc """
+  The model llm_db knows `id` at `provider` (its `kind` and `wire`) as, by the lookup a call's price takes
+  (`Spend.listing/1`): the canonical one of an alias or a dated snapshot, or nil when llm_db does not
+  know it. Two rows with the same one are one model.
+  """
+  @spec canonical(String.t(), map()) :: {atom(), String.t()} | nil
+  def canonical(id, %{kind: kind, wire: wire}) do
     with {:ok, plugin} <- Provider.fetch(kind),
          {:ok, %{provider: provider, id: id}} <- ReqLLM.model(plugin.spec(%{wire: wire}, id)),
          {:ok, %{provider: provider, id: canonical}} <- LLMDB.model(provider, id) do

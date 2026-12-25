@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Changes.StartRun do
   @moduledoc """
   What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
-  one, or for a sandbox run of a never-published draft the draft compiled with `MishkaAutomation.Workflow.Draft.definition/1`, which must build), the
+  one, the one that takes a share of the runs when this run is picked for it by its id,
+  `MishkaAutomation.Learning.Share`, or for a sandbox run of a never-published draft the draft compiled with `MishkaAutomation.Workflow.Draft.definition/1`, which must build), the
   workflow's level, the number of steps, its time limit (the shorter of the workflow's own
   `max_run_seconds` and the site's, `MishkaAutomation.Settings.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
@@ -62,11 +63,13 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   alias Ash.Changeset
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Needs
+  alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow.{Definition, Draft, Trigger, Unreadable}
 
   @impl true
@@ -95,7 +98,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     sandbox = Changeset.get_attribute(changeset, :sandbox) == true
     draft? = Changeset.get_argument(changeset, :draft) == true
 
-    with {:ok, workflow} <- workflow(workflow_id, changeset, context),
+    with {:ok, found} <- workflow(workflow_id, changeset, context),
+         {workflow, changeset} = shared(found, changeset, sandbox or draft?),
          {:ok, stored, version_id} <- pinned(changeset, workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
          {:ok, definition} <-
@@ -278,6 +282,33 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp found({:error, _error}),
     do: {:error, :workflow_id, gettext("This workflow is not one you may run.")}
+
+  # A run picked for the version with a share of them starts as if that one were live. One that this release
+  # cannot build any more takes no run.
+  defp shared(%{state: :active, candidate_version_id: id} = workflow, changeset, false)
+       when is_binary(id) do
+    changeset = numbered(changeset)
+
+    with false <- given_up?(changeset),
+         true <-
+           changeset |> Changeset.get_attribute(:id) |> Share.picked?(workflow.candidate_share),
+         {:ok, version} <- Ash.get(Version, id, tenant: workflow.site_id, authorize?: false),
+         {:ok, _definition} <- Definition.builder(version.definition) do
+      {%{workflow | live_version_id: id, live_version: version}, changeset}
+    else
+      _live -> {workflow, changeset}
+    end
+  end
+
+  defp shared(workflow, changeset, _sandbox), do: {workflow, changeset}
+
+  # Its id says which version it runs on, so it has one before it is written.
+  defp numbered(changeset) do
+    case Changeset.get_attribute(changeset, :id) do
+      nil -> Changeset.force_change_attribute(changeset, :id, Ash.UUIDv7.generate())
+      _id -> changeset
+    end
+  end
 
   defp pinned(changeset, workflow, sandbox, draft?) do
     case {given_up?(changeset), workflow.live_version} do

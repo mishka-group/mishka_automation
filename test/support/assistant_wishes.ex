@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Test.AssistantWishes do
   @film %{"name" => "film.mov", "size" => 6_000_000}
   @done "is done, and nothing in it stops publishing"
   @runs "a run of it does what was asked"
+  @mails_me "mails the person who wished it, by who they are and by no address"
   @two_lines [{:text, "Line 1"}, {:text, "Line 2"}]
 
   @typedoc """
@@ -52,7 +53,8 @@ defmodule MishkaAutomation.Test.AssistantWishes do
 
   @doc "Every wish."
   @spec all() :: [t()]
-  def all, do: tuned() ++ unseen() ++ unseen_again() ++ unseen_third() ++ unseen_last()
+  def all,
+    do: tuned() ++ unseen() ++ unseen_again() ++ unseen_third() ++ unseen_last() ++ unseen_mail()
 
   @doc "What of `wish` the `answer` and the `draft` it left do not hold, in words."
   @spec missing(t(), AssistantMessage.t() | nil, map()) :: [String.t()]
@@ -471,6 +473,41 @@ defmodule MishkaAutomation.Test.AssistantWishes do
     ]
   end
 
+  # Written once "Send an email" took people (#353): no wish before it could be mailed to a person.
+  defp unseen_mail do
+    [
+      wish(
+        :unseen,
+        "news_by_mail",
+        {:run, %{turns: [{:text, "Line 1"}], ends: :succeeded}},
+        "Every morning at 8 read https://example.com/news, write three sentences about it, and send it to me by e-mail.",
+        [
+          ready(),
+          reads_what_ran(),
+          {"starts each morning at 8", &starts_at?(&1, ~r/^0 8 \* \* \*$/)},
+          {"reads the page, a model writes, then an email goes out",
+           &in_order?(&1, ["http", "ai.generate", "cms.send_email"])},
+          {@mails_me, &mails_me?/1}
+        ]
+      ),
+      # Written after what "news_by_mail" showed was mended: "me" is not whoever starts the run.
+      wish(
+        :unseen,
+        "form_copy",
+        {:run, %{input: @form, ends: :succeeded}},
+        "When somebody sends the contact form, e-mail me a copy of what they wrote.",
+        [
+          ready(),
+          reads_what_ran(),
+          {"starts when a form is sent", &(event(&1) == "page:form:submitted")},
+          {"the email holds what the form holds",
+           &(settings_of(&1, ["cms.send_email"]) =~ "input.values")},
+          {@mails_me, &mails_me?/1}
+        ]
+      )
+    ]
+  end
+
   defp wish(set, key, text, holds) when is_binary(text),
     do: %{key: key, set: set, wish: text, holds: holds, run: nil, misses: misses(key)}
 
@@ -512,6 +549,8 @@ defmodule MishkaAutomation.Test.AssistantWishes do
       @runs
     ]
 
+  # "starter": who starts the run, the owner on a schedule, who need not be the person who wished it.
+  defp misses("news_by_mail"), do: [@mails_me]
   defp misses("evening_teasers"), do: ["reads a post by the fields it has"]
   defp misses("three_addresses"), do: ["every step reads what ran before it", @runs]
 
@@ -632,6 +671,11 @@ defmodule MishkaAutomation.Test.AssistantWishes do
   # What a replayed call names is the person of the recording, never this run's.
   defp person?([<<"user:", _id::binary-size(36)>>]), do: true
   defp person?(_other), do: false
+
+  defp mails_me?(draft),
+    do:
+      person?([setting(draft, "cms.send_email", "to")]) and
+        not (settings_of(draft, ["cms.send_email"]) =~ "@")
 
   defp reached_by?(draft, type, outcome) do
     groups = for %{"type" => ^type, "group" => group} <- draft["steps"], do: group

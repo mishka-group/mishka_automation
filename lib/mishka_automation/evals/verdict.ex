@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Evals.Verdict do
   | `source` | `:code`, `:judge` (a model) or `:person` | the runner |
   | `cost`, `ms` | what it cost and how long it took | the grader, the runner |
   | `must` | whether the example says this check must pass | the runner |
+  | `counts` | whether it passes or fails the example; false for a judge with no record yet (#333) | the grader |
   | `try` | which try of the example it reads, from 1 | the runner |
 
   A grader answers with `pass/2`, `fail/2`, `no_result/2` or `skipped/2`:
@@ -59,6 +60,7 @@ defmodule MishkaAutomation.Evals.Verdict do
     field :cost, struct()
     field :ms, integer()
     field :must, boolean(), default: false, derives: "validate(boolean)"
+    field :counts, boolean(), default: true, derives: "validate(boolean)"
     field :try, integer(), default: 1, derives: "validate(integer, min_len=1)"
   end
 
@@ -68,6 +70,7 @@ defmodule MishkaAutomation.Evals.Verdict do
           required(:reason) => String.t(),
           optional(:evidence) => map(),
           optional(:measure) => number() | nil,
+          optional(:counts) => boolean(),
           optional(:cost) => Decimal.t() | number() | nil
         }
 
@@ -80,7 +83,7 @@ defmodule MishkaAutomation.Evals.Verdict do
   def dollars(cost) when is_float(cost), do: Decimal.from_float(cost)
   def dollars(cost), do: cost
 
-  @doc "The outcome does what the check asks: `opts` are `evidence:`, `measure:` and `cost:`."
+  @doc "The outcome does what the check asks: `opts` are `evidence:`, `measure:`, `cost:` and `counts:`."
   @spec pass(String.t(), keyword()) :: answer()
   def pass(reason, opts \\ []), do: answer(:pass, reason, opts)
 
@@ -120,6 +123,7 @@ defmodule MishkaAutomation.Evals.Verdict do
         |> String.slice(0, @reason),
       evidence: evidence,
       measure: number(Map.get(answer, :measure)),
+      counts: Map.get(answer, :counts, true) != false,
       cost: dollars(Map.get(answer, :cost))
     })
     |> Map.reject(fn {_field, value} -> is_nil(value) end)
@@ -161,6 +165,7 @@ defmodule MishkaAutomation.Evals.Verdict do
       cost: kept["cost"] && Decimal.new(kept["cost"]),
       ms: kept["ms"],
       must: kept["must"] == true,
+      counts: kept["counts"] != false,
       try: kept["try"] || 1
     )
   end

@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   require Logger
 
   alias MishkaAutomation.Knowledge.{Capture, StepNotes}
-  alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Rewrite, Wording}
+  alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Prompts, Rewrite, Wording}
   alias MishkaAutomation.{LessonRow, Topics}
   alias MishkaAutomationWeb.Checks.{FormWindow, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
@@ -170,9 +170,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
     Toast.send_toast(
       :ok,
-      gettext("The draft of \"{$workflow}\" has it. Its examples say next whether it is better.",
-        workflow: saved.kept.name
-      ),
+      in_draft(saved.kept, Prompts.examples?(saved.workflow_id, saved.kept.site_id)),
       navigate: prompt_path(socket, saved),
       link_label: gettext("Prompt versions")
     )
@@ -181,6 +179,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   end
 
   defp heard(socket, _message), do: socket
+
+  defp in_draft(%{name: name}, true),
+    do:
+      gettext("The draft of \"{$workflow}\" has it. Its examples say next whether it is better.",
+        workflow: name
+      )
+
+  defp in_draft(%{name: name}, false),
+    do:
+      gettext(
+        "The draft of \"{$workflow}\" has it. It has no examples to try it on, so read it before you publish it.",
+        workflow: name
+      )
 
   defp prompt_path(%{assigns: %{context: context}}, %{workflow_id: id, step_id: step_id}),
     do: Section.path(context, %{"prompt" => "#{id}:#{step_id}"}) <> "#prompt-versions"

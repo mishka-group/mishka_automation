@@ -74,7 +74,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
         enforce: true,
         derives: "sanitize(trim) validate(string, not_empty, max_len=5000)",
         doc:
-          "Who gets it: an address, `user:<id>`, `role:<name>` (the project's members with that role) or `starter` (who started the run). A comma between two."
+          "Who gets it: an address, `user:<id>`, `role:<name>` (the project's members with that role) or `starter` (whoever starts the run, and the workflow's owner when a schedule or an event starts it). A comma between two."
 
       field :subject, String.t(),
         enforce: true,

@@ -38,8 +38,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
+  alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.{Scope, Version, Workflow}
   alias MishkaAutomation.Workflow.{Draft, ToDo}
@@ -329,13 +328,13 @@ defmodule MishkaAutomation.Builder.Publishing do
           workflow: Workflow.t() | nil
         }
   def read(%{id: id, actor: actor}) when is_binary(id) do
-    case workflow(id, actor, [:live_version]) do
+    case workflow(id, actor, [:live_version, :candidate_version, :last_number]) do
       {:ok, workflow} ->
         live = workflow.live_version
 
         %{
           live: live && live.number,
-          next: newest(workflow) + 1,
+          next: Share.next(workflow),
           changed?: changed?(workflow, live),
           workflow: workflow
         }
@@ -353,16 +352,6 @@ defmodule MishkaAutomation.Builder.Publishing do
     case Ash.get(Workflow, id, action: :read_any, actor: actor, load: load) do
       {:ok, workflow} -> {:ok, workflow}
       {:error, _refused} -> {:error, gettext("This workflow could not be read.")}
-    end
-  end
-
-  defp newest(workflow) do
-    Version
-    |> Ash.Query.filter(workflow_id == ^workflow.id)
-    |> Ash.max(:number, tenant: workflow.site_id, authorize?: false)
-    |> case do
-      {:ok, number} when is_integer(number) -> number
-      _none -> 0
     end
   end
 

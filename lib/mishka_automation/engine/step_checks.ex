@@ -22,6 +22,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
     * `:wait`: every check that holds the step says that a person is asked about the same already
       (`held/3` of `MishkaAutomation.Evals.Grader`): the run waits at the step, with no card of its own.
 
+  A judge (`MishkaAutomation.Evals.Judged`) only writes down what it found until its record with the
+  site's people says that its word counts, and what it costs is the run's.
+
   A line that names a pack is opened first (`MishkaAutomation.Evals.Packs.expand/2`, #337), and a pack
   that is switched off says so in the log. What the checks found is kept
   (`MishkaAutomation.Evals.Findings.note/4`): a check whose every finding is known keeps nothing, is not
@@ -54,7 +57,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.Evals.{Findings, Grader, Grading, Packs, Runner, Trial, Verdict}
+  alias MishkaAutomation.Evals.{Findings, Grader, Grading, OfRun, Packs, Runner, Trial, Verdict}
   alias MishkaAutomation.{Plugins, StepCheck, StepType}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Tools.Handed
@@ -105,6 +108,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
       |> Enum.zip(
         verdicts(checks, data(state.owner.given(state), step, done), of_run(state, step, round))
       )
+      |> Enum.map(&warns/1)
       |> Kernel.++(Enum.map(beside, &stamped(&1, round)))
       |> then(&Findings.note(state, step, &1, done))
 
@@ -141,6 +145,12 @@ defmodule MishkaAutomation.Engine.StepChecks do
     {:ok, verdict} = Verdict.stamped(answer, Map.put(stamp, :ms, answer[:ms]))
     {Map.put(check, "when_fails", "note"), verdict}
   end
+
+  # A judge with no record yet stops nothing, whatever the step asked of it.
+  defp warns({check, %{counts: false} = verdict}),
+    do: {Map.put(check, "when_fails", "note"), verdict}
+
+  defp warns(counted), do: counted
 
   defp round(state, %{"id" => id}), do: get_in(state.data, ["fixing", id]) || 1
 
@@ -200,20 +210,29 @@ defmodule MishkaAutomation.Engine.StepChecks do
       site_id: state.run.site_id,
       run_id: state.run.id,
       workflow_id: state.run.workflow_id,
+      run: state.run,
       actor: Map.get(state, :run_actor),
       example: nil,
       try: round
     }
 
   defp verdicts(checks, data, %{try: round} = context) do
+    prepared =
+      checks
+      |> Enum.map(&%{check: &1["check"]})
+      |> Grading.prepared(Map.put(context, :writers, OfRun.writers(data)))
+
     checks
-    |> Enum.map(&start(&1, data, context, round))
+    |> Enum.map(&start(&1, data, context, prepared))
     |> Enum.map(&answered(&1, round))
   end
 
-  defp start(check, data, context, round) do
+  defp start(check, data, %{try: round} = context, prepared) do
     ready =
-      Grading.ready(%{check: check["check"], options: options(check, context.step), must: true})
+      Grading.ready(
+        %{check: check["check"], options: options(check, context.step), must: true},
+        prepared
+      )
 
     task =
       Task.Supervisor.async_nolink(Runner.tasks(), fn ->
@@ -418,21 +437,24 @@ defmodule MishkaAutomation.Engine.StepChecks do
   @doc """
   What the checks that did not pass found, one line each, for a person or for the model that is
   asked again: the check's name, its sentence, and the places it names. One that is only written
-  down says that it is only a warning. What is known is left out.
+  down says that it is only a warning, one with no answer that it is unknown. What is known is left out.
   """
   @spec found([{map(), Verdict.t()}]) :: [String.t()]
   def found(read) do
     for {check, %{status: status} = verdict} <- read,
         status in [:fail, :no_result],
         check["known"] != true do
-      [named(check), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
+      [named(check, status), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
     end
   end
 
-  defp named(%{"when_fails" => "note"} = check),
+  defp named(%{"when_fails" => "note"} = check, _status),
     do: plain("default", gettext_noop("{$check} (only a warning)"), check: label(check))
 
-  defp named(check), do: label(check)
+  defp named(check, :no_result),
+    do: plain("default", gettext_noop("{$check} (unknown)"), check: label(check))
+
+  defp named(check, :fail), do: label(check)
 
   # A check that names each place it found something says them, at most ten.
   defp places(%{evidence: %{"problems" => [_one | _more] = problems}}) do
@@ -552,7 +574,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     ]
 
   @doc """
-  How many checks keep the step, in one sentence: those that failed, and those nobody knows about.
+  How many checks keep the step: those that failed, and those nobody knows about, a sentence each.
   """
   @spec keeps([{map(), Verdict.t()}]) :: String.t()
   def keeps(read) do
@@ -568,16 +590,32 @@ defmodule MishkaAutomation.Engine.StepChecks do
           count: unknown
         )
 
-      {failed, _unknown} ->
-        plain(
-          "default",
-          gettext_noop(
-            ".input {$count :number}\n.match $count\none {{1 check keeps this step from going on.}}\n* {{{$count} checks keep this step from going on.}}"
-          ),
-          count: failed
-        )
+      {failed, 0} ->
+        failed(failed)
+
+      {failed, unknown} ->
+        more =
+          plain(
+            "default",
+            gettext_noop(
+              ".input {$count :number}\n.match $count\none {{1 more is unknown: it had no answer.}}\n* {{{$count} more are unknown: they had no answer.}}"
+            ),
+            count: unknown
+          )
+
+        failed(failed) <> " " <> more
     end
   end
+
+  defp failed(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 check keeps this step from going on.}}\n* {{{$count} checks keep this step from going on.}}"
+        ),
+        count: count
+      )
 
   # One line for each check that did not pass, one for all that did and one for all that is known.
   defp lines(read, off, step, round) do

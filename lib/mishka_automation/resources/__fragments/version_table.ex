@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
         end
 
         preload do
-          always [:live?]
+          always [:live?, :shares]
           tenant [:published_by_text]
         end
       end
@@ -86,7 +86,18 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
       columns do
         column :number do
           static true
-          requires [:id, :number, :note, :published_at, :published_by_text, :live?]
+
+          requires [
+            :id,
+            :number,
+            :note,
+            :published_at,
+            :published_by_text,
+            :live?,
+            :candidate,
+            :shares
+          ]
+
           label fn -> dgettext("mishka_gervaz", "Version") end
           render &VersionsTab.version_cell/1
 
@@ -168,21 +179,18 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
   end
 
   @doc """
-  The versions whose Live chip a workflow's update moves: the one that was live and the one that
-  is now, and none when its live version stays, so a rename or a pause reads no row.
+  The versions whose chip a workflow's update moves: the one that was live and the one that is now, and those
+  that took a share of the runs, and none when both stay, so a rename or a pause reads no row.
   """
   @spec live_versions(Ash.Notifier.Notification.t()) :: [String.t()] | nil
-  def live_versions(%{
-        data: %{live_version_id: version_id},
-        changeset: %{data: %{live_version_id: version_id}}
-      }),
-      do: nil
-
-  def live_versions(%{
-        data: %{live_version_id: now},
-        changeset: %{data: %{live_version_id: was}}
-      }),
-      do: Enum.reject([was, now], &is_nil/1)
+  def live_versions(%{data: %{live_version_id: _live} = now, changeset: %{data: was}}) do
+    case {stands(was), stands(now)} do
+      {same, same} -> nil
+      {before, after_it} -> (before ++ after_it) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    end
+  end
 
   def live_versions(_notification), do: nil
+
+  defp stands(workflow), do: [workflow.live_version_id, workflow.candidate_version_id]
 end

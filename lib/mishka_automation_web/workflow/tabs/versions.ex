@@ -7,18 +7,21 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   The Versions tab of One workflow (#56): one card per version, newest first, six at a time with
   "Show older versions": its label, Live or Older, the note it was published with, who and when,
   what it changed against the one before (`MishkaAutomation.Version`'s `changes`), and its
-  buttons. "What is in it" and "Compare with live" open the page's version drawer; "Roll back to
+  buttons. A version that was never live says on how many of the runs it is, or that it is on none, with what
+  its runs came to (`MishkaAutomation.Learning.Share`), and cannot be rolled back to. "What is in it" and "Compare with live" open the page's version drawer; "Roll back to
   it" asks the page why first. A workflow never published shows its draft as the one card.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.When
+  alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @page 6
@@ -68,9 +71,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
          {:ok, versions} <-
            query
            |> Ash.Query.limit(limit)
-           |> Ash.Query.load([:changes, :published_by_text])
+           |> Ash.Query.load([:changes, :published_by_text, :shares, :share])
            |> Ash.read(opts) do
-      {:ok, %{versions: versions, total: total}}
+      {:ok, %{versions: Enum.map(versions, &Map.put(&1, :tried, tried(&1))), total: total}}
     end
   end
 
@@ -156,7 +159,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
 
   defp card(assigns) do
     live? = assigns.version.id == assigns.workflow.live_version_id
-    assigns = assign(assigns, :live?, live?)
+    assigns = assign(assigns, live?: live?, kind: kind(assigns.version, live?))
 
     ~H"""
     <section
@@ -170,10 +173,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
         ]}>
           v{@version.number}
         </span>
-        <.tag kind={if @live?, do: :live, else: :older} />
+        <.tag kind={@kind} share={@version.shares} />
         <div class="min-w-0 flex-[1_1_320px]">
           <div class="text-[13.5px] font-bold text-[#17161a]">
-            {@version.note || gettext("No note was written.")}
+            {@version.note || Map.get(@version, :tried) || gettext("No note was written.")}
           </div>
           <div
             class="mt-0.5 text-xs font-medium text-[#6f6d68]"
@@ -209,7 +212,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             {if @live?, do: gettext("What is in it"), else: gettext("Compare with live")}
           </Components.action_button>
           <Components.action_button
-            :if={!@live? and @publisher?}
+            :if={@kind == :older and @publisher?}
             phx-click="roll_back"
             phx-value-id={@version.id}
             data-testid={"version-#{@version.number}-back"}
@@ -243,21 +246,41 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   defp evals_class("stop"), do: "border-[#f0c9d3] bg-[#fdf1f4] text-[#a5294a]"
   defp evals_class(_not_checked), do: "border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54]"
 
+  defp kind(_version, true), do: :live
+  defp kind(%{candidate: true}, _live?), do: :tried
+  defp kind(_version, _live?), do: :older
+
+  # What a version that was never live came to, or why it has no share any more.
+  defp tried(%{candidate: true, share: %{state: :running} = share}),
+    do: share |> Share.counts() |> Share.says()
+
+  defp tried(%{candidate: true, share: %{why: why}}), do: why
+  defp tried(_version), do: nil
+
   attr(:kind, :atom, required: true)
+  attr(:share, :integer, default: nil)
 
   defp tag(assigns) do
     ~H"""
-    <Components.pill entry={tag_entry(@kind)} testid="version-tag" />
+    <Components.pill entry={tag_entry(@kind, @share)} testid="version-tag" />
     """
   end
 
-  defp tag_entry(:live),
+  defp tag_entry(:tried, share),
+    do: %{
+      label: Page.share_word(share),
+      bg: "bg-[#f2f1fc]",
+      fg: "text-[#4f4bcc]",
+      dot: "bg-[#5b57d6]"
+    }
+
+  defp tag_entry(:live, _share),
     do: %{label: gettext("Live"), bg: "bg-[#e9f6ef]", fg: "text-[#177a53]", dot: "bg-[#1f9d6b]"}
 
-  defp tag_entry(:older),
+  defp tag_entry(:older, _share),
     do: %{label: gettext("Older"), bg: "bg-[#f2f1ec]", fg: "text-[#5c5a54]", dot: "bg-[#a8a5a0]"}
 
-  defp tag_entry(:draft),
+  defp tag_entry(:draft, _share),
     do: %{label: gettext("Draft"), bg: "bg-[#f2f1ec]", fg: "text-[#5c5a54]", dot: "bg-[#d6d3cb]"}
 
   attr(:changes, :list, required: true)
