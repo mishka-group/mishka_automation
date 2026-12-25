@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   """
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.Hub.Connect
 
   @address "https://shop.example/mcp/shop"
@@ -177,7 +179,12 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   end
 
   test "an agent whose lines fail shows none" do
-    agent = %Connect{key: "broken", label: "Broken", order: 1, lines: fn _setup -> :nope end}
-    assert Connect.lines(agent, %{address: @address, name: "mishka-shop", way: :key}) == []
+    agent = %Connect{key: "broken", label: "Broken", order: 1, lines: & &1.token}
+    setup = %{address: @address, name: "mishka-shop", way: :key, token: "the-shown-key"}
+
+    log = capture_log(fn -> assert Connect.lines(agent, setup) == [] end)
+
+    assert log =~ "agent broken answered no lines"
+    refute log =~ "the-shown-key"
   end
 end
