@@ -140,8 +140,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     flagged = MapSet.new(empty, & &1.container)
 
     found =
-      draft
-      |> problems(Document.site_of(ctx))
+      document
+      |> Document.saved_draft()
+      |> problems(draft, Document.site_of(ctx))
       |> pinned(document, false)
       |> Enum.reject(&(&1.rule == "empty_group" and MapSet.member?(flagged, &1[:container])))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
@@ -187,8 +188,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # The draft's problems with the rule each error names (`Draft`'s and `Definition`'s errors carry
   # it where they can); its warnings when it builds, and
   # those of its starts beside its errors when it does not.
-  defp problems(draft, site_id) do
-    case Draft.definition(draft) do
+  defp problems(saved, draft, site_id) do
+    case Draft.definition(saved) do
       {:ok, definition} ->
         draft |> Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
 

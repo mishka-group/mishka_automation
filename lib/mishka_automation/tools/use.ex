@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Tools.Use do
   alias MishkaAutomation.{Bot, HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.StepType.Page.Numbers.Median
+  alias MishkaAutomation.Workflow.Readable
 
   @step "cms.tool_call"
   @agent_days 30
@@ -397,7 +398,7 @@ defmodule MishkaAutomation.Tools.Use do
       id: workflow.id,
       name: workflow.name,
       state: workflow.state,
-      steps: steps(workflow.draft, name),
+      steps: steps(Readable.of(workflow), name),
       calls:
         (workflow.aggregates[:tool_calls_today] || 0) +
           (workflow.aggregates[:hub_calls_today] || 0)

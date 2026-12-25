@@ -67,6 +67,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
   require Logger
 
   alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Workflow.Readable
 
   @event MishkaAutomation.Events.workflow_to_do()
   @listed [:mishka_cms, :automation_to_do, :listed]
@@ -183,7 +184,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
   end
 
   defp own(workflow) do
-    draft = workflow.draft || %{}
+    draft = Readable.of(workflow)
     steps = Draft.get(draft, ["steps"]) || []
 
     [

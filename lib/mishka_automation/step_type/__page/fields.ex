@@ -18,6 +18,8 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Resources.Changes.Draft
 
+  @kinds [:integer, :float, :number, :boolean, :string, :list]
+
   @typedoc "One field of the form."
   @type row :: %{
           name: atom(),
@@ -83,7 +85,15 @@ defmodule MishkaAutomation.StepType.Page.Fields do
     ops = ops(settings)
     labels = asked(module, :labels)
     rows = asked(module, :row_words)
-    Enum.map(errors, &worded(&1, ops, labels, rows))
+    errors |> once() |> Enum.map(&worded(&1, ops, labels, rows))
+  end
+
+  # A value of the wrong kind fails the checks before its kind's too, each with a sentence of its
+  # own; the kind's is the one that says what to write.
+  defp once(errors) do
+    kinds = for %{field: field, action: action} <- errors, action in @kinds, do: field
+
+    Enum.reject(errors, &(&1[:field] in kinds and &1[:action] in [:type, :each, :not_empty]))
   end
 
   defp asked(module, fun) do
@@ -97,11 +107,20 @@ defmodule MishkaAutomation.StepType.Page.Fields do
        when is_map_key(rows, field),
        do: %{field: field, action: :row, message: rows[field]}
 
+  defp worded(%{action: :enum, field: field} = error, _ops, labels, _rows) do
+    message = gettext("must be one of its choices")
+    %{error | message: sentence(labels[field] || Draft.label(field), message)}
+  end
+
+  # A part a definition built with a module of its own, in that module's words already.
+  defp worded(%{action: :sub_field, errors: [_one | _more]} = error, _ops, _labels, _rows),
+    do: error
+
   defp worded(%{errors: [_one | _more] = inner} = error, _ops, _labels, _rows),
-    do: %{error | errors: Enum.map(inner, &worded(&1, %{}, %{}, %{}))}
+    do: %{error | errors: inner |> once() |> Enum.map(&worded(&1, %{}, %{}, %{}))}
 
   defp worded(%{action: action, field: field} = error, ops, labels, _rows)
-       when action in [:min_len, :max_len, :integer, :float, :number] do
+       when action in [:min_len, :max_len | @kinds] and not is_map_key(error, :__index__) do
     [%{message: message}] = refusal(error, ops)
     %{error | message: sentence(labels[field] || Draft.label(field), message)}
   end
@@ -161,6 +180,9 @@ defmodule MishkaAutomation.StepType.Page.Fields do
 
   defp refusal(%{action: :list, field: field}, _ops),
     do: [%{field: field, message: gettext("must be a list")}]
+
+  defp refusal(%{action: :boolean, field: field}, _ops),
+    do: [%{field: field, message: gettext("must be true or false")}]
 
   defp refusal(%{action: :string, field: field}, _ops),
     do: [%{field: field, message: gettext("must be text")}]

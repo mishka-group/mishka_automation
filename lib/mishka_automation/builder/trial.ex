@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Builder.Trial do
   alias MishkaAutomation.Template.Page.Try
   alias MishkaAutomation.Tools.{Rights, Use}
   alias MishkaAutomation.Workflow
+  alias MishkaAutomation.Workflow.Readable
 
   @most_letters 400
 
@@ -52,7 +53,7 @@ defmodule MishkaAutomation.Builder.Trial do
   def run(workflow, started, person, context) do
     params = Map.merge(started, %{workflow_id: workflow.id, sandbox: true, draft: true})
 
-    with :ok <- nothing_real(workflow.draft),
+    with :ok <- nothing_real(Readable.of(workflow)),
          {:ok, run} <-
            Scope.create(Run, :start, params, person, workflow.site_id, context: context),
          {:ok, _word} <- Answer.wait(workflow.site_id, run.id, Answer.most(), :ended) do

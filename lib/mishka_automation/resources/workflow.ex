@@ -1166,7 +1166,11 @@ defmodule MishkaAutomation.Workflow do
               :integer,
               expr(
                 if is_nil(live_version_id) do
-                  fragment("jsonb_array_length(COALESCE(? -> 'triggers', '[]'::jsonb))", draft)
+                  fragment(
+                    "jsonb_array_length(CASE WHEN jsonb_typeof(? -> 'triggers') = 'array' THEN ? -> 'triggers' ELSE '[]'::jsonb END)",
+                    draft,
+                    draft
+                  )
                 else
                   fragment(
                     "jsonb_array_length(COALESCE(? -> 'triggers', '[]'::jsonb))",
@@ -1183,7 +1187,11 @@ defmodule MishkaAutomation.Workflow do
               :integer,
               expr(
                 if is_nil(live_version_id) do
-                  fragment("jsonb_array_length(COALESCE(? -> 'steps', '[]'::jsonb))", draft)
+                  fragment(
+                    "jsonb_array_length(CASE WHEN jsonb_typeof(? -> 'steps') = 'array' THEN ? -> 'steps' ELSE '[]'::jsonb END)",
+                    draft,
+                    draft
+                  )
                 else
                   live_version.step_count
                 end

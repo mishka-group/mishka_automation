@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.{Trust, Unreadable}
+  alias MishkaAutomation.Workflow.{Readable, Trust, Unreadable}
   alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -422,8 +422,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
     %{
       version: nil,
-      changes: VersionChanges.diff(nil, workflow.draft),
-      against_live: if(live, do: VersionChanges.diff(live, workflow.draft), else: nil)
+      changes: VersionChanges.diff(nil, Readable.of(workflow)),
+      against_live: if(live, do: VersionChanges.diff(live, Readable.of(workflow)), else: nil)
     }
   end
 
@@ -453,7 +453,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "The steps the lane draws: the live version's, or the draft's before the first publish."
   @spec steps(Workflow.t()) :: [map()]
   def steps(%{live_version: %{definition: %{"steps" => steps}}}) when is_list(steps), do: steps
-  def steps(%{draft: %{"steps" => steps}}) when is_list(steps), do: steps
+  def steps(%{draft: %{}} = workflow), do: Readable.of(workflow)["steps"] || []
   def steps(_workflow), do: []
 
   @doc """
@@ -691,7 +691,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp knowledge(%{live_version: %{definition: %{"knowledge" => %{} = knowledge}}}), do: knowledge
   defp knowledge(%{live_version: %{definition: %{}}}), do: %{}
-  defp knowledge(%{draft: %{"knowledge" => %{} = knowledge}}), do: knowledge
+  defp knowledge(%{draft: %{}} = workflow), do: Readable.of(workflow)["knowledge"] || %{}
   defp knowledge(_workflow), do: %{}
 
   defp memories(reads, %{site_id: site_id, project_id: project_id}, actor) do
@@ -720,8 +720,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   is named.
   """
   @spec answerers(Workflow.t(), map()) :: [%{id: String.t(), name: String.t()}]
-  def answerers(%{draft: draft}, actor) do
-    draft = draft || %{}
+  def answerers(workflow, actor) do
+    draft = Readable.of(workflow)
     steps = draft |> Draft.get(["steps"]) |> List.wrap()
 
     ids =

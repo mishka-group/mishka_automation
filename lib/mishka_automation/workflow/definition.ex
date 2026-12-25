@@ -167,6 +167,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         doc: "The cap a new loop of this workflow starts with; the app's when empty."
 
       field :group_defaults, map(),
+        derives: "validate(optional=[map])",
         doc:
           "Rules every group of this workflow takes when it sets none (`MishkaAutomation.Workflow.GroupRules`)."
 
@@ -463,16 +464,17 @@ defmodule MishkaAutomation.Workflow.Definition do
     value
     |> Kernel.||(%{})
     |> module.builder()
-    |> part_errors(key)
+    |> part_errors(key, module)
   end
 
-  defp build_part(_value, key, _module), do: error(key, gettext("This part must be a map."))
+  defp build_part(_value, key, _module),
+    do: error(key, gettext("This part must be a map."), action: :map)
 
-  defp part_errors({:ok, built}, _key), do: {:ok, built}
+  defp part_errors({:ok, built}, _key, _module), do: {:ok, built}
 
-  defp part_errors({:error, [first | _] = errors}, key) do
-    wrapped = [%{field: key, action: :sub_field, errors: errors, message: first[:message]}]
-    {:error, wrapped}
+  defp part_errors({:error, errors}, key, module) do
+    [first | _] = errors = errors |> List.wrap() |> Fields.plain(module, module)
+    {:error, [%{field: key, action: :sub_field, errors: errors, message: first[:message]}]}
   end
 
   defp build_triggers(triggers) when is_list(triggers) and length(triggers) in 1..@max_triggers do
@@ -621,15 +623,29 @@ defmodule MishkaAutomation.Workflow.Definition do
         {:ok, built}
 
       {:error, errors} ->
-        {:error,
-         for({_place, found} <- errors, error <- found, do: Map.put(error, :step, attrs[:id]))}
+        {:error, for({_place, found} <- errors, error <- found, do: on_check(error, attrs[:id]))}
     end
   end
+
+  def checks(%{checks: checks}) when not is_list(checks) and not is_nil(checks),
+    do: error(:checks, gettext("This part must be a list."), action: :list)
 
   def checks(%{checks: checks}) when checks not in [nil, []],
     do: error(:checks, gettext("A step has at most {$count} checks.", count: @max_checks))
 
   def checks(_attrs), do: {:ok, []}
+
+  # What a check's own shape refuses is said on the step's `checks`.
+  defp on_check(%{field: :checks} = error, step), do: Map.put(error, :step, step)
+
+  defp on_check(error, step),
+    do: %{
+      field: :checks,
+      action: :sub_field,
+      errors: [error],
+      message: error[:message],
+      step: step
+    }
 
   defp check(%Step.Check{} = built, _step_id), do: {:ok, built}
 
@@ -638,7 +654,7 @@ defmodule MishkaAutomation.Workflow.Definition do
          do: check |> pack() |> check(check, step_id)
   end
 
-  defp check(_raw, _step_id), do: error(:checks, gettext("A check must be a map."))
+  defp check(_raw, _step_id), do: error(:checks, gettext("A check must be a map."), action: :type)
 
   # A pack that checks only code says nothing of a step that has no place for code.
   defp has_place(check, %{type: type} = attrs) when is_binary(type) do

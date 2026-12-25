@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Resources.Changes.LowerLevel do
   @impl true
   def change(changeset, _opts, _context) do
     level = min(changeset.data.level, Changeset.get_argument(changeset, :level))
-    draft = put_in(changeset.data.draft, [Access.key("limits", %{}), "level"], level)
+    draft = Draft.in_block(changeset.data.draft, "limits", "level", level)
 
     changeset
     |> Draft.put(draft)

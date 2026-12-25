@@ -35,7 +35,16 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   alias MishkaAutomation.{Schema, Scope, Workflow}
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Triggers.Waiting
-  alias MishkaAutomation.Workflow.{Archived, Called, Definition, PutBack, StarterPermission}
+
+  alias MishkaAutomation.Workflow.{
+    Archived,
+    Called,
+    Definition,
+    PutBack,
+    Readable,
+    StarterPermission
+  }
+
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
@@ -372,7 +381,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   """
   @spec run_defaults(Workflow.t(), boolean(), map(), map()) :: map()
   def run_defaults(workflow, sandbox? \\ false, input \\ %{}, stand_ins \\ %{}) do
-    %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
+    %{definition: definition} = workflow.live_version || %{definition: Readable.of(workflow)}
     definition = definition || %{}
     {hidden, shown} = Map.split_with(input, &Lines.hides?(Map.new([&1])))
     rows = input_rows(definition, input)
@@ -417,7 +426,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   """
   @spec ready(Workflow.t(), map()) :: [MishkaAutomation.Engine.Sandbox.Ready.line()]
   def ready(workflow, stand_ins \\ %{}) do
-    %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
+    %{definition: definition} = workflow.live_version || %{definition: Readable.of(workflow)}
 
     MishkaAutomation.Engine.Sandbox.Ready.lines(definition || %{},
       stand_ins: stand_ins,
@@ -433,7 +442,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   """
   @spec models_note(Workflow.t()) :: String.t() | nil
   def models_note(workflow) do
-    %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
+    %{definition: definition} = workflow.live_version || %{definition: Readable.of(workflow)}
 
     asks =
       for %{"type" => type} = step <- (definition || %{})["steps"] || [],

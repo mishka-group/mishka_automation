@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.{Scope, Version, Workflow}
-  alias MishkaAutomation.Workflow.{Draft, ToDo}
+  alias MishkaAutomation.Workflow.{Draft, Readable, ToDo}
 
   @impl true
   def create(changeset, opts, %{actor: actor}) do
@@ -367,7 +367,7 @@ defmodule MishkaAutomation.Builder.Publishing do
 
     case definition(workflow) do
       {:ok, definition} -> VersionChanges.named(live, definition)
-      :error -> VersionChanges.named(live, workflow.draft, built?: false)
+      :error -> VersionChanges.named(live, Readable.of(workflow), built?: false)
     end
   end
 
@@ -383,7 +383,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   defp built(workflow) do
     case definition(workflow) do
       {:ok, definition} -> definition
-      :error -> workflow.draft
+      :error -> Readable.of(workflow)
     end
   end
 

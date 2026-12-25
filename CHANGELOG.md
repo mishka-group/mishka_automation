@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A value of the wrong kind in a workflow (`"sandbox": "run"`), or one that is not allowed (`"max_cost": -1`), is
+  refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
+  template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,
+  the check says what to mend, and it is never published.
 - A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
   lesson or skill" under "When evals run".
 - "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays

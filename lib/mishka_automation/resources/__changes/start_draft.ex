@@ -24,14 +24,21 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
 
   alias Ash.Changeset
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.Resources.Changes.SaveDraft
+  alias MishkaAutomation.Resources.Changes.{Draft, SaveDraft}
 
   @impl true
   def change(changeset, _opts, _context) do
+    draft = changeset |> Changeset.get_argument(:draft) |> first_draft()
+
+    case Draft.refuse_kinds(changeset, draft) do
+      ^changeset -> started(changeset, draft)
+      refused -> refused
+    end
+  end
+
+  defp started(changeset, draft) do
     draft =
-      changeset
-      |> Changeset.get_argument(:draft)
-      |> first_draft()
+      draft
       |> answered(Changeset.get_argument(changeset, :draft), changeset.arguments)
       |> named(Changeset.get_attribute(changeset, :name))
 

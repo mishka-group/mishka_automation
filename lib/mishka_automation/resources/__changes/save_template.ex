@@ -89,21 +89,22 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   """
   @spec clean(map()) :: map()
   def clean(draft) do
-    steps =
-      draft
-      |> Map.get("steps", [])
-      |> Enum.map(fn
-        %{"settings" => %{} = settings} = step ->
-          step |> Map.put("settings", clean_map(settings)) |> Named.without()
-
-        step ->
-          step
-      end)
-
     draft
-    |> Map.put("steps", steps)
+    |> Map.update("steps", [], &clean_steps/1)
     |> Map.update("triggers", nil, &clean_triggers/1)
   end
+
+  defp clean_steps(steps) when is_list(steps) do
+    Enum.map(steps, fn
+      %{"settings" => %{} = settings} = step ->
+        step |> Map.put("settings", clean_map(settings)) |> Named.without()
+
+      step ->
+        step
+    end)
+  end
+
+  defp clean_steps(steps), do: steps
 
   defp clean_triggers(triggers) when is_list(triggers), do: Enum.map(triggers, &clean_trigger/1)
   defp clean_triggers(triggers), do: triggers

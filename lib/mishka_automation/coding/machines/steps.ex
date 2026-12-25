@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.{CodingMachine, Plugins, Scope, Workflow}
-  alias MishkaAutomation.Workflow.States
+  alias MishkaAutomation.Workflow.{Readable, States}
 
   @per 20
 
@@ -76,10 +76,10 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   end
 
   defp rows(workflow, machine) do
-    draft = by_id(workflow.draft)
+    draft = by_id(Readable.of(workflow))
     live = by_id(workflow.live_version && workflow.live_version.definition)
 
-    for id <- Enum.uniq(ids(workflow.draft) ++ Map.keys(live)),
+    for id <- Enum.uniq(ids(Readable.of(workflow)) ++ Map.keys(live)),
         state = state(draft[id], live[id], machine),
         step = draft[id] || live[id] do
       %{

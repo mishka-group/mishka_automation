@@ -219,7 +219,7 @@ defmodule MishkaAutomation.Schema.Field do
   """
   @spec build_list(term()) :: {:ok, [t()]} | {:error, [map()]}
   def build_list(fields) when not is_list(fields),
-    do: error(:fields, gettext("The fields must be a list."))
+    do: wrong_kind(:list, gettext("The fields must be a list."))
 
   def build_list(fields) do
     with {:ok, built} <- fields |> Shapes.build_each(&build_child/1) |> numbered() do
@@ -231,7 +231,10 @@ defmodule MishkaAutomation.Schema.Field do
   defp build_child(item) when is_map(item), do: builder(item)
 
   defp build_child(_item),
-    do: error(:fields, gettext("Each field of a group or a list must be a map."))
+    do: wrong_kind(:type, gettext("Each field of a group or a list must be a map."))
+
+  defp wrong_kind(action, message),
+    do: {:error, [%{field: :fields, action: action, message: message}]}
 
   defp depth(_fields, level) when level > @max_depth, do: level
 

@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
   alias MishkaAutomation.{Memory, MemoryFailure}
   alias MishkaAutomation.Memory.{Admission, Control, Plan, Stats}
   alias MishkaAutomation.Workflow.Page.MemoryLimitsForm
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.MemoryNumbers
   alias MishkaAutomationWeb.Run.Parts
@@ -74,7 +75,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         in_flight: (assigns.numbers && assigns.numbers[:in_flight]) || in_flight(workflow),
         counts: (assigns.numbers && assigns.numbers[:counts]) || Stats.counts(workflow.id),
         cap_form: "memory-cap-#{workflow.id}-#{assigns.round}-#{workflow.memory_at_once}",
-        limits: MemoryLimitsForm.defaults(workflow.draft),
+        limits: MemoryLimitsForm.defaults(Readable.of(workflow)),
         limits_form: "memory-limits-#{workflow.id}-#{assigns.round}",
         live_limits: live_limits(workflow.live_version_id),
         runs_path:
