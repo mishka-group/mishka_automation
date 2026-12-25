@@ -525,7 +525,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
             "mode" => mode,
             "rules" => group["rules"] || %{},
             "note" => group["note"],
-            "level" => group["level"]
+            "level" => group["level"],
+            "budget" => group["budget"]
           },
           fn {_key, value} -> is_nil(value) end
         )
@@ -1510,7 +1511,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "parent" => parent,
       "place" => parent && shifted(Helpers.field(container, :place), -(leads[parent] || 0)),
       "rules" => data["rules"] || %{},
-      "level" => data["level"]
+      "level" => data["level"],
+      "budget" => data["budget"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
@@ -1755,7 +1757,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
            &raised?(&1["level"] || top, Map.get(was, &1["key"], top))
          ) do
       nil ->
-        :ok
+        group_budgets_rule(before, next)
 
       group ->
         {:error,
@@ -1764,6 +1766,26 @@ defmodule MishkaAutomationWeb.Builder.Document do
          )}
     end
   end
+
+  # A group's budget, once a person set one, is never raised or taken away by an agent.
+  defp group_budgets_rule(before, next) do
+    was = Map.new(before["groups"] || [], &{&1["key"], &1["budget"]})
+
+    case Enum.find(next["groups"] || [], &spends_more?(&1["budget"], was[&1["key"]])) do
+      nil ->
+        :ok
+
+      group ->
+        {:error,
+         gettext("An agent does not raise or clear the budget for the group {$group}.",
+           group: group["name"] || group["key"]
+         )}
+    end
+  end
+
+  defp spends_more?(_now, nil), do: false
+  defp spends_more?(nil, _was), do: true
+  defp spends_more?(now, was), do: now > was
 
   defp raised?(level, was) when is_integer(level) and is_integer(was), do: level > was
   defp raised?(level, nil), do: is_integer(level)

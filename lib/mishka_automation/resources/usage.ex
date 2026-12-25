@@ -126,6 +126,7 @@ defmodule MishkaAutomation.Usage do
         :turn,
         :workflow_id,
         :project_id,
+        :groups,
         :started_by_id,
         :started_by_kind,
         :person_id,
@@ -214,6 +215,15 @@ defmodule MishkaAutomation.Usage do
 
     attribute :workflow_id, :uuid, public?: true
     attribute :project_id, :uuid, public?: true
+
+    attribute :groups, {:array, :string} do
+      allow_nil? false
+      default []
+      public? true
+
+      description "The keys of the workflow's groups with a budget of their own it counts against, in its run (`MishkaAutomation.Spend.GroupCap`)."
+    end
+
     attribute :started_by_id, :uuid, public?: true
 
     attribute :started_by_kind, :atom do

@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
 
   import MishkaAutomation.Test.Knowledge
   import MishkaAutomation.Test.KnowledgeEval, only: [suite!: 2, case!: 3, run!: 1]
+  import MishkaAutomation.Test.Memory, only: [gate_heard: 0, plan!: 3]
   import MishkaAutomation.Test.Spend
 
   require Ash.Query
@@ -28,6 +29,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
     Knowledge,
     KnowledgeSpace,
     KnowledgeVector,
+    Memory,
     Model,
     ModelProvider,
     Repo,
@@ -36,6 +38,9 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
     SpendHold,
     Usage
   }
+
+  alias MishkaAutomation.Test.Receipts
+  alias MishkaCmsCore.Settings
 
   @spent "Held: the site's budget of the month is spent."
   @text "A refund takes fourteen days from the day the desk hears of it."
@@ -682,6 +687,57 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       assert %{"output" => output} = run.data["steps"]["find"]
       assert %{"count" => 1, "said" => ^said} = output["result"] || output
       assert sent() == []
+    end
+
+    test "counts against the budget of its group, in a durable run and in a memory run", ctx do
+      # A question costs its two words and may cost $4, so a second one could pass $5.
+      budgets = [%{"group" => "g", "name" => "Find", "cap" => 5}]
+
+      steps = fn word ->
+        for {id, query} <- [{"one", "refund #{word}"}, {"two", "refund #{word}s"}],
+            do: %{"id" => id, "type" => "knowledge.search", "settings" => %{"query" => query}}
+      end
+
+      draft = %{
+        "meta" => %{"name" => "Asks twice"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "g", "name" => "Find", "budget" => 5}],
+        "steps" =>
+          Enum.map(steps.("first"), &Map.merge(&1, %{"group" => "g", "name" => &1["id"]}))
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      drain()
+      run = Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+      said = ~s(the budget for the group "Find" is reached)
+
+      assert [{["refund first"], _transaction?}] = sent()
+      assert run.data["steps"]["one"]["output"]["said"] in [nil, ""]
+      assert run.data["steps"]["two"]["output"]["said"] =~ said
+
+      # ReqLLM reads its whole catalogue of models before it embeds, some 10 to 20 MB of the run's own
+      # process (TODO.md, Knowledge).
+      Receipts.setting!(ctx.site.id, "automation.scripts.max_mb", 64)
+      {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
+      gate_heard()
+
+      for word <- ["third", "fifth"] do
+        plan =
+          plan!(
+            Enum.map(steps.(word), &Map.put(&1, "group_budgets", budgets)),
+            [%{"from" => "one", "on" => "found", "to" => "two"}],
+            site_id: ctx.site.id,
+            workflow_id: workflow.id
+          )
+
+        assert {:ok, %{output: %{"said" => second}}} =
+                 Memory.call(plan, %{}, actor: ctx.admin, key: "an event of the shop")
+
+        question = "refund " <> word
+        assert [{[^question], _transaction?}] = sent()
+        assert second =~ said, "each run has the whole budget"
+      end
     end
 
     test "through the hub names its run and workflow", ctx do

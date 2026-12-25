@@ -287,14 +287,20 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   def banner(assigns), do: ~H""
 
+  @doc """
+  The band over a record's tabs that says how it stands: `:paused`, `:removed` and
+  `:ended` in grey, `:failing` and `:slow` in amber, anything else in rose, with `why` under its text and its way out inside. One
+  client's page draws it too (`MishkaAutomationWeb.Hub.ClientTabs.banner/1`).
+  """
   attr(:tone, :atom, required: true)
   attr(:title, :string, required: true)
   attr(:text, :string, required: true)
   attr(:why, :string, default: nil)
+  attr(:testid, :string, default: "hub-server-banner")
   slot(:more)
   slot(:inner_block)
 
-  defp band(assigns) do
+  def band(assigns) do
     ~H"""
     <section
       class={[
@@ -302,7 +308,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         banner_class(@tone)
       ]}
       role="status"
-      data-testid="hub-server-banner"
+      data-testid={@testid}
       data-tone={@tone}
     >
       <span class={[
@@ -321,7 +327,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         <div
           :if={@why}
           class="mt-[3px] text-[12.5px] font-bold leading-[1.55] text-[#3a382f] [overflow-wrap:anywhere]"
-          data-testid="hub-server-banner-why"
+          data-testid={@testid <> "-why"}
         >
           {@why}
         </div>
@@ -342,14 +348,20 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp waiting(_unread), do: nil
 
   defp banner_class(tone) when tone in [:slow, :failing], do: "border-[#f0e1b8] bg-[#fffdf6]"
-  defp banner_class(tone) when tone in [:paused, :removed], do: "border-[#e4e2dc] bg-[#f6f5f2]"
+
+  defp banner_class(tone) when tone in [:paused, :removed, :ended],
+    do: "border-[#e4e2dc] bg-[#f6f5f2]"
+
   defp banner_class(_unreachable), do: "border-[#f0d5dc] bg-[#fdf4f6]"
 
   defp banner_tile(tone) when tone in [:slow, :failing], do: "bg-[#fbf0e3] text-[#8a5a00]"
-  defp banner_tile(tone) when tone in [:paused, :removed], do: "bg-[#eceae4] text-[#5c5a54]"
+
+  defp banner_tile(tone) when tone in [:paused, :removed, :ended],
+    do: "bg-[#eceae4] text-[#5c5a54]"
+
   defp banner_tile(_unreachable), do: "bg-[#fbe3e8] text-[#a23a52]"
 
-  defp banner_icon(:slow), do: "clock"
+  defp banner_icon(tone) when tone in [:slow, :ended], do: "clock"
   defp banner_icon(:paused), do: "pause"
   defp banner_icon(:removed), do: "trash"
   defp banner_icon(_unreachable), do: "warn"

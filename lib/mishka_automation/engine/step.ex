@@ -307,6 +307,7 @@ defmodule MishkaAutomation.Engine.Step do
               :step_run_id,
               :started_by_kind,
               :level,
+              :group_budgets,
               :piece_id
             ],
        do: key
@@ -323,6 +324,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("step_run_id"), do: :step_run_id
   defp context_key("started_by_kind"), do: :started_by_kind
   defp context_key("level"), do: :level
+  defp context_key("group_budgets"), do: :group_budgets
   defp context_key("piece_id"), do: :piece_id
 
   defp context_key("checkpoint"), do: :checkpoint

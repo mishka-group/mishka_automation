@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Resources.Validations.HubGroup do
 
   defp person_may_use(_changeset, _group, _site_id, _context), do: :ok
 
-  # A key's person never changes, so "Change its access" shows the cause under its MCP.
+  # A key's person never changes, so "Change what it may call" shows the cause under its MCP.
   defp asked_at(%{action_type: :update}), do: :group
   defp asked_at(_new), do: :user_id
 

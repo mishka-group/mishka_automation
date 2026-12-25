@@ -171,7 +171,14 @@ defmodule MishkaAutomation.StepType.Script do
       step_id: context[:step_id],
       given:
         context
-        |> Map.take([:step_run_id, :scope, :visit, :attempt, :started_by_kind])
+        |> Map.take([
+          :step_run_id,
+          :scope,
+          :visit,
+          :attempt,
+          :started_by_kind,
+          :group_budgets
+        ])
         |> Map.put(:sandbox, context[:sandbox] == true)
     ]
 

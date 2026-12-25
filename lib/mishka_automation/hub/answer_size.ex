@@ -26,6 +26,9 @@ defmodule MishkaAutomation.Hub.AnswerSize do
 
       config :mishka_automation, :hub_answer, bytes: 30_000, script: 200_000, related: 5_000
 
+  A site may choose its own `bytes`, in tokens of about three letters, and that a cut text keeps its end
+  too ("Long results" on the hub page, `MishkaAutomation.Hub.Settings.answer/1`): `of/1` answers both.
+
   `bytes` is what an agent reads well: Claude Code warns of an answer over 10,000 tokens, and keeps
   one over 50,000 letters in a file in place of showing it. A script (`MishkaAutomation.Hub.Lua`)
   works on what a call answers and hands on only what it returns, so its calls answer up to `script`.
@@ -37,7 +40,7 @@ defmodule MishkaAutomation.Hub.AnswerSize do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.Tool
+  alias MishkaAutomation.Hub.{Settings, Tool}
 
   @bytes 30_000
   @script 200_000
@@ -46,6 +49,9 @@ defmodule MishkaAutomation.Hub.AnswerSize do
   # The shortest a long text is cut to, and what it may be longer than that before it is.
   @least_text 500
   @spare 100
+
+  # How many letters a token is in JSON, about.
+  @token 3
 
   @typedoc "What was cut: the records kept of how many, the related paths left out, and those whose list goes on."
   @type cut() :: %{
@@ -67,6 +73,26 @@ defmodule MishkaAutomation.Hub.AnswerSize do
 
     for {name, default} <- [bytes: @bytes, script: @script, related: @related],
         do: {name, Keyword.get(given, name, default)}
+  end
+
+  @doc """
+  How big an answer of `site_id` may be (`bytes`), and whether a long text it cuts keeps its end too
+  (`ends`), see the moduledoc: the site's own choice, else the host's. No query.
+
+      AnswerSize.of(site.id)
+      #=> [bytes: 30_000, ends: false]
+  """
+  @spec of(String.t() | nil) :: [bytes: pos_integer(), ends: boolean()]
+  def of(site_id) do
+    %{tokens: tokens, ends?: ends?} = Settings.answer(site_id)
+    [bytes: (tokens && tokens * @token) || limits()[:bytes], ends: ends?]
+  end
+
+  @doc "The tokens an answer may hold when no site chose: the host's `bytes`, about three letters each."
+  @spec shipped_tokens() :: pos_integer()
+  def shipped_tokens do
+    least..most//_step = Settings.answer_range()
+    limits()[:bytes] |> div(@token) |> max(least) |> min(most)
   end
 
   @doc """
@@ -121,8 +147,10 @@ defmodule MishkaAutomation.Hub.AnswerSize do
   @doc """
   The records of `records` (their JSON data, `paths` the top relationships a call included) that
   fit in `bytes`, with what was cut: `{records, %{}}` when all do. See the moduledoc. Of `opts`,
-  `named: true` says the call named its `fields`, so no object of a list is left out, and
-  `text_from` where its texts were read on from (`from/2`).
+  `named: true` says the call named its `fields`, so no object of a list is left out,
+  `text_from` where its texts were read on from (`from/2`), and `ends: true` that a cut text keeps
+  its last letters too: three quarters of the length from its start, the rest from its end, with
+  the cut said between them, so reading on from where the start ended misses nothing.
   """
   @spec fitted([map()], pos_integer() | :infinity, [String.t()], keyword()) :: {[map()], cut()}
   def fitted(records, bytes, paths, opts \\ [])
@@ -145,7 +173,7 @@ defmodule MishkaAutomation.Hub.AnswerSize do
       |> Enum.filter(&(&1 >= @least_text and &1 <= bytes))
       |> Enum.sort(:desc)
 
-    tried = Enum.map(lengths, &{&1, cut_texts(records, &1)})
+    tried = Enum.map(lengths, &{&1, cut_texts(records, &1, opts)})
 
     {length, short} =
       Enum.find(tried, List.last(tried) || {nil, records}, &(size(elem(&1, 1)) <= bytes))
@@ -162,22 +190,29 @@ defmodule MishkaAutomation.Hub.AnswerSize do
   defp said(cut, _what, none) when none in [nil, []], do: cut
   defp said(cut, what, names), do: Map.put(cut, what, names)
 
-  defp cut_texts(records, length), do: texts(records, &cut_text(&1, length))
+  defp cut_texts(records, length, opts),
+    do: texts(records, &cut_text(&1, length, opts[:ends] == true))
+
+  # How much of a cut text is its start, and how much its end.
+  defp start_and_end(length, false), do: {length, 0}
+  defp start_and_end(length, true), do: {length - div(length, 4), div(length, 4)}
 
   # A text a little over the length stays: the words that say it was cut are as long.
-  defp cut_text(text, length) when byte_size(text) <= length + @spare, do: text
+  defp cut_text(text, length, _ends?) when byte_size(text) <= length + @spare, do: text
 
-  defp cut_text(text, length) do
+  defp cut_text(text, length, ends?) do
     case String.length(text) do
       all when all <= length + @spare ->
         text
 
       all ->
-        String.slice(text, 0, length) <>
+        {first, last} = start_and_end(length, ends?)
+
+        String.slice(text, 0, first) <>
           plain("default", gettext_noop("… [cut: {$shown} of {$all} letters]"),
             shown: Integer.to_string(length),
             all: Integer.to_string(all)
-          )
+          ) <> String.slice(text, all - last, last)
     end
   end
 
@@ -193,9 +228,11 @@ defmodule MishkaAutomation.Hub.AnswerSize do
   defp texts_cut(_records, nil, _opts), do: nil
 
   defp texts_cut(records, length, opts) do
-    case names(records, &(cut_texts(&1, length) != &1)) do
+    {first, _last} = start_and_end(length, opts[:ends] == true)
+
+    case names(records, &(cut_texts(&1, length, opts) != &1)) do
       [] -> nil
-      names -> {names, length, length + (opts[:text_from] || 0)}
+      names -> {names, first, first + (opts[:text_from] || 0)}
     end
   end
 

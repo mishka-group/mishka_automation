@@ -430,7 +430,7 @@ defmodule MishkaAutomation.Evals.Publish do
   of why there is nothing to try.
   """
   @spec asking(EvalSuite.t()) :: {:ok, map()} | {:error, String.t()}
-  def asking(%{workflow_id: nil}),
+  def asking(%{kind: kind}) when kind != :workflow,
     do: {:error, gettext("Only the suite of a workflow tries a draft.")}
 
   def asking(suite) do

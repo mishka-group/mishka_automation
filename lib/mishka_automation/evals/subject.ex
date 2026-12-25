@@ -208,6 +208,29 @@ defmodule MishkaAutomation.Evals.Subject do
         "The most one try of `example` may cost, in US dollars: what a run with a cap makes room for before it asks.",
       optional: true
 
+    callback :tools, [suite :: struct()], [String.t()] | :all,
+      doc:
+        "The tools the work of its examples may call, or `:all`: a change of one of them, or of a rule that covers it, asks a run of `suite` (`MishkaAutomation.Evals.AfterChange`). A suite of a workflow needs none: its live steps name them.",
+      optional: true
+
+    callback :things,
+             [site_id :: String.t(), actor :: map()],
+             [
+               %{
+                 required(:value) => String.t(),
+                 required(:label) => String.t(),
+                 optional(:workflow_id) => String.t()
+               }
+             ],
+             doc:
+               "What a suite someone makes of it is of, as New suite offers it to `actor`: a tool, a prompt. The one picked is the suite's `tests`; one of a workflow names it, and is then read by who may read the workflow. A subject without it has nothing to pick.",
+             optional: true
+
+    callback :of, [suite :: struct(), asked :: map()], {:ok, map()} | {:error, String.t()},
+      doc:
+        "The workflow draft each example of `suite` runs, from what the suite is of (`tests`): its form asks what this draft is started with. Without it each example brings its own.",
+      optional: true
+
     callback :rehearsed,
              [suite :: struct(), asked :: map()],
              {:ok, state :: term()} | {:error, String.t()},

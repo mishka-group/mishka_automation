@@ -140,7 +140,7 @@ defmodule MishkaAutomation.Hub.Lua do
 
       told = drained(ref, [])
       calls = Enum.map(told, &elem(&1, 0))
-      answer = answered(ran, calls, told)
+      answer = answered(ran, calls, told, caller.site_id)
 
       Call.log(
         caller,
@@ -166,37 +166,37 @@ defmodule MishkaAutomation.Hub.Lua do
     end
   end
 
-  defp answered(ran, calls, told) do
+  defp answered(ran, calls, told, site_id) do
     case Enum.find(calls, &(&1["status"] == "asked")) do
       %{"call" => call, "card" => card, "tool" => tool} ->
         {:asked, %{call: call, card: card, tool: tool, calls: calls}}
 
       nil ->
-        finished(ran, calls, told)
+        finished(ran, calls, told, site_id)
     end
   end
 
-  defp finished({:ok, %{result: result, log: log}}, calls, _told),
+  defp finished({:ok, %{result: result, log: log}}, calls, _told, _site_id),
     do: {:ok, %{result: result, log: log, calls: calls}}
 
   # A script a limit stopped returned nothing, so what its calls answered is handed on, from the
   # first, as much of it as one answer holds (`MishkaAutomation.Hub.AnswerSize`).
-  defp finished({:error, %{reason: reason, message: message} = failure}, calls, told),
+  defp finished({:error, %{reason: reason, message: message} = failure}, calls, told, site_id),
     do:
       {:failed,
-       %{reason: reason, message: message, calls: calls, partial: partial(failure, told)}}
+       %{reason: reason, message: message, calls: calls, partial: partial(failure, told, site_id)}}
 
-  defp partial(%{limit: limit}, told) when not is_nil(limit) do
+  defp partial(%{limit: limit}, told, site_id) when not is_nil(limit) do
     answers =
       for {%{"tool" => tool}, result} <- told,
           not is_nil(result),
           do: %{"tool" => tool, "result" => result}
 
-    {kept, _cut} = AnswerSize.fitted(answers, AnswerSize.limits()[:bytes], [])
+    {kept, _cut} = AnswerSize.fitted(answers, AnswerSize.of(site_id)[:bytes], [])
     %{answers: kept, of: length(answers)}
   end
 
-  defp partial(_failure, _told), do: %{answers: [], of: 0}
+  defp partial(_failure, _told, _site_id), do: %{answers: [], of: 0}
 
   defp logged({:ok, _done}), do: :ok
   defp logged({outcome, _facts}), do: outcome

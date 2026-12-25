@@ -167,8 +167,9 @@ defmodule MishkaAutomation.Scenarios.AnswerTheCallerTest do
     test "from a step that raises, or a run that finds no place", ctx do
       ctx = desk(ctx, @refuse)
 
-      {raised, _log} = with_log(fn -> publish(ctx, "It raises") end)
+      {raised, log} = with_log(fn -> publish(ctx, "It raises") end)
       assert said(raised) == [@refusal]
+      assert log =~ "(failed), so its fallback did: refuse"
       assert outcome(ctx) == {:failed, "refuse"}
 
       waiting =

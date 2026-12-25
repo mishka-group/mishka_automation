@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   alias MishkaAutomation.Coding.Checks.Found
   alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.Routes
 
@@ -87,6 +88,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
         run_id: context.run_id,
         step_id: context.step_id,
         step_key: key,
+        groups: GroupCap.keys(context[:group_budgets]),
         visit: context.visit,
         made_by_id: context[:actor] && context.actor.id,
         level: context[:level] || 1,
@@ -493,6 +495,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
         kind: :agent,
         run_id: task.run_id,
         project_id: task.project_id,
+        groups: task.groups,
         person_id: machine.owner_id,
         own_agent: is_binary(machine.owner_id),
         cost: 0

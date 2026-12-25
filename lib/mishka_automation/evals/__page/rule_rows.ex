@@ -31,8 +31,9 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
     "letters_most" => {"letters", "most"}
   }
   @lists %{"holds" => "rule.holds", "holds_none" => "rule.holds_none", "one_of" => "rule.one_of"}
-  @steps ["shape", "acts", "acts_not"]
-  @ours ~w(rule.value rule.holds rule.holds_none rule.one_of rule.length rule.shape rule.called)
+  @tools %{"uses" => true, "uses_not" => false}
+  @steps ["shape", "acts", "acts_not" | Map.keys(@tools)]
+  @ours ~w(rule.value rule.holds rule.holds_none rule.one_of rule.length rule.shape rule.called rule.used)
 
   @doc "How a row compares: `{words, key}`, the everyday ones first."
   @spec kinds() :: [{String.t(), String.t()}]
@@ -50,7 +51,9 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
         {dgettext_noop("mishka_gervaz", "has at most this many letters"), "letters_most"},
         {dgettext_noop("mishka_gervaz", "has every field the step names"), "shape"},
         {dgettext_noop("mishka_gervaz", "would run"), "acts"},
-        {dgettext_noop("mishka_gervaz", "would not run"), "acts_not"}
+        {dgettext_noop("mishka_gervaz", "would not run"), "acts_not"},
+        {dgettext_noop("mishka_gervaz", "asks for this tool"), "uses"},
+        {dgettext_noop("mishka_gervaz", "does not ask for this tool"), "uses_not"}
       ]
   end
 
@@ -146,6 +149,14 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
       {if(options["called"] == false, do: "acts_not", else: "acts"), %{"path" => "steps.#{step}"}}
     ]
 
+  defp said("rule.used", options) do
+    for {rule, used?} <- @tools,
+        used? == (options["used"] != false),
+        do:
+          {rule,
+           %{"path" => options["step"] && "steps.#{options["step"]}", "value" => options["tool"]}}
+  end
+
   # A length with no number yet is still a row, of the bound it names.
   defp said("rule.length", options) do
     named = for bound <- ["least", "most"], options[bound], do: bound
@@ -220,6 +231,9 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
       {:error, _why} when is_map_key(@lists, rule) ->
         gettext("It needs its texts, one a line.")
 
+      {:error, _why} when is_map_key(@tools, rule) ->
+        gettext("It needs the tool's name, such as workflows.list.")
+
       {:error, _why} ->
         gettext("It needs what it is compared with.")
     end
@@ -234,6 +248,9 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
     options = %{"path" => path, "unit" => unit, bound => value || ""}
     %{"check" => "rule.length", "options" => options}
   end
+
+  defp started(rule, _path, value) when is_map_key(@tools, rule),
+    do: %{"check" => "rule.used", "options" => %{"tool" => value || "", "used" => @tools[rule]}}
 
   defp started("shape", _path, _value), do: %{"check" => "rule.shape", "options" => %{}}
 
@@ -274,6 +291,13 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
 
   defp built("acts_not", step, _row),
     do: {:ok, "rule.called", %{"step" => step, "called" => false}}
+
+  defp built(rule, step, row) when is_map_key(@tools, rule) do
+    case String.trim(row["value"] || "") do
+      "" -> {:error, gettext("write the name of the tool.")}
+      tool -> {:ok, "rule.used", %{"step" => step, "tool" => tool, "used" => @tools[rule]}}
+    end
+  end
 
   defp built(rule, path, row) when is_map_key(@lists, rule) do
     case for line <- String.split(row["value"] || "", "\n"),

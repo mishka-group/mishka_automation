@@ -141,6 +141,14 @@ defmodule MishkaAutomation.Hub.Group do
   def only(%__MODULE__{} = group, names),
     do: %{listed_as(group, :full) | holds: :picked, tools: names}
 
+  @doc """
+  Whether `group` holds no tool that changes something, so a key on it only reads whatever its own
+  Read only says. No query.
+  """
+  @spec only_reads?(t()) :: boolean()
+  def only_reads?(%__MODULE__{holds: holds, reads_only: reads_only}),
+    do: reads_only or holds == :reads
+
   @doc "Whether `group` is an open MCP: anyone may call it, with no sign-in."
   @spec open?(t()) :: boolean()
   def open?(%__MODULE__{access: :open}), do: true

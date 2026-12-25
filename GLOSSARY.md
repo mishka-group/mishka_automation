@@ -736,6 +736,12 @@ A group's own autonomy level ("Level for this group"), the workflow's or lower; 
 steps of the groups inside it take the lower of it and the run's level.
 _Avoid_: group trust, sub-level
 
+**Budget for the group**:
+What the steps of a group, and of the groups inside it, may cost in one run, in US dollars: empty is no
+limit, 0 lets nothing that costs run. It is a limit of the run, as a budget's "At most, for one run" is,
+and the budgets of the workflow, the project and the site still count everything the group spends.
+_Avoid_: group limit, stage budget
+
 **Drop after failures**:
 A workflow's level going down one by itself after its site's count of runs in a row ended failed
 at it (3 unless the Autonomy levels plugin says another); a cancelled run counts for neither side,
@@ -1298,7 +1304,7 @@ The examples that measure one thing a site relies on (`EvalSuite`, its `subject`
 "Knowledge search", one per site (#242, #328). It passes when its bar (a share of examples)
 passes, and says what a failure stops (a new space, a model going live). Its `kind` says where it
 comes from: a part's own, a workflow's (one for each workflow with an AI step) or one a person made
-with "New suite" (#329).
+with "New suite" (#329). One a person made may be about one thing (`tests`): a tool, a skill or a step's prompt.
 _Avoid_: test suite, benchmark
 
 **Reference**:

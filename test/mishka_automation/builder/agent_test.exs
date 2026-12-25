@@ -659,6 +659,15 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert Exception.message(error) =~ "does not raise the level"
     end
 
+    test "a group's budget is lowered, never raised or cleared", ctx do
+      budget = &apply!(ctx, [%{"op" => "set_up_group", "group" => "main", "setup" => &1}])
+
+      {:ok, _set} = budget.(%{"budget" => 2})
+      {:ok, _lowered} = budget.(%{"budget" => 0.5})
+      assert refusal(budget.(%{"budget" => 1})) =~ "does not raise or clear the budget"
+      assert refusal(budget.(%{"budget" => nil})) =~ "does not raise or clear the budget"
+    end
+
     test "a whole draft that raises a limit is refused; one that lowers it is kept", ctx do
       stamp = saved(ctx.workflow).draft_revision
       raised = put_in(@draft, ["limits"], %{"max_steps" => 5000})

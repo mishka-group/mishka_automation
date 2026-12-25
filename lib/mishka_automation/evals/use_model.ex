@@ -164,7 +164,7 @@ defmodule MishkaAutomation.Evals.UseModel do
   @doc "Whether a model can be put to use in `suite`: a workflow's, or one whose subject names its jobs. No query."
   @spec takes?(EvalSuite.t()) :: boolean()
   def takes?(suite),
-    do: OnModel.tries?(suite) and (suite.workflow_id != nil or named(suite) != nil)
+    do: OnModel.tries?(suite) and (suite.kind == :workflow or named(suite) != nil)
 
   defp named(suite) do
     with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),

@@ -398,7 +398,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   defp cannot_use(%{id: id}, _suite, asked) when is_map_key(asked, id),
     do: gettext("It waits for its owner's yes")
 
-  defp cannot_use(%{standing: :none}, %{workflow_id: nil}, _asked),
+  defp cannot_use(%{standing: :none}, %{kind: kind}, _asked) when kind != :workflow,
     do: gettext("Try it on these cases first")
 
   defp cannot_use(_row, _suite, _asked), do: nil

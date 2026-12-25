@@ -76,11 +76,12 @@ defmodule MishkaAutomation.Evals.Overview do
 
   @doc """
   How many cases pass of those checked, over the newest run of each suite `user` may read: every
-  suite for `:parts`, the workflows' alone for `:workflows` (`MishkaAutomationWeb.Evals.Pill`),
+  suite for `:parts`, the workflows' alone for `:workflows`, those of one part for `{:part, part}`
+  (`MishkaAutomationWeb.Evals.Pill`),
   with how many `suites` were checked, how many of them are `under` their bar and how many cases
   got `worse`. One read.
   """
-  @spec sums(map(), :parts | :workflows) :: %{
+  @spec sums(map(), :parts | :workflows | {:part, atom()}) :: %{
           passing: non_neg_integer(),
           counted: non_neg_integer(),
           suites: non_neg_integer(),
@@ -100,6 +101,7 @@ defmodule MishkaAutomation.Evals.Overview do
   end
 
   defp of_view(:workflows), do: Ash.Query.filter(EvalRun, suite.kind == :workflow)
+  defp of_view({:part, part}), do: Ash.Query.filter(EvalRun, suite.part == ^part)
   defp of_view(_every), do: Ash.Query.new(EvalRun)
 
   defp checked(runs),
