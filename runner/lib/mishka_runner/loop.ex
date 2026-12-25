@@ -52,6 +52,9 @@ defmodule MishkaRunner.Loop do
   @day 86_400
   @kept_days 14
 
+  # The site takes no more in one heartbeat. A push to any other named one works all the same.
+  @most_places 50
+
   @doc """
   Starts it with its sessions. `opts`: `:home`, `:pairing`, and for a test `:http` (the options of
   Req), `:find` (`MishkaRunner.Door.find/1`), `:grace`, `:report_ms` and `:retry_ms`.
@@ -166,11 +169,15 @@ defmodule MishkaRunner.Loop do
       "done" => done
     }
 
-    case Check.all() do
-      [] -> asks
-      checks -> Map.put(asks, "checks", for(one <- checks, do: Map.delete(one, :ended?)))
-    end
+    {places, _wrong} = Push.Places.read()
+
+    asks
+    |> some("checks", for(one <- Check.all(), do: Map.delete(one, :ended?)))
+    |> some("pushes", Enum.take(places, @most_places))
   end
+
+  defp some(asks, _name, []), do: asks
+  defp some(asks, name, list), do: Map.put(asks, name, list)
 
   # Of each agent that is in a box: its version, and the model this machine asks when the site names none.
   defp programs(found) do

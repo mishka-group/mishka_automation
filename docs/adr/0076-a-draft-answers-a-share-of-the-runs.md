@@ -32,4 +32,5 @@ answer. Neither says what people make of it. For that some runs have to use it.
 ## What it costs
 
 - A start that is picked reads the version, and nothing else does.
-- One read a minute for each share that runs, over the runs of its two versions since it began.
+- Two reads a minute for each share that runs: over the runs of its two versions since it began, and whether one of
+  them ended or had a card answered since the look before. Only then the pages that show it count again.

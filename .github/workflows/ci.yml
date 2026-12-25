@@ -31,7 +31,9 @@ jobs:
       # it reaches, the core's included; the migrations are generated here, never committed.
       postgres: true
       postgres-image: pgvector/pgvector:1.0.0-pg18
-      pre-test: mix ash.codegen ci
+      # A checkout makes mix.exs newer than the build it is restored with, so Mix would compile the
+      # modules that read the project again, on each machine: this build is of the same commit.
+      pre-test: touch -d 2000-01-01 mix.exs && mix ash.codegen ci
       # The suite builds a theme's CSS with Tailwind's own program (#215).
       tailwind-cache: true
       # Four machines, each with its own Postgres, share the test files.
