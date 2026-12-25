@@ -22,9 +22,21 @@ defmodule MishkaAutomation.Coding.RepositoryPickerHandler do
   alias MishkaGervaz.Messages
 
   @impl true
-  def handle("focus", params, state, socket), do: read(params, state, socket, "", [], 1)
+  def handle(action, params, state, socket) when action in ["focus", "search", "load_more"] do
+    case RelationHandler.get_field(params, state) do
+      {:ok, _name, %{resource: resource}} when not is_nil(resource) ->
+        super(action, params, state, socket)
 
-  def handle("search", %{} = params, state, socket) do
+      _of_a_code_host ->
+        asked(action, params, state, socket)
+    end
+  end
+
+  def handle(action, params, state, socket), do: super(action, params, state, socket)
+
+  defp asked("focus", params, state, socket), do: read(params, state, socket, "", [], 1)
+
+  defp asked("search", params, state, socket) do
     case RelationHandler.get_field(params, state) do
       {:ok, name, _field} ->
         {:ok, text} = RelationHandler.get_search_term(params, name)
@@ -35,7 +47,7 @@ defmodule MishkaAutomation.Coding.RepositoryPickerHandler do
     end
   end
 
-  def handle("load_more", params, state, socket) do
+  defp asked("load_more", params, state, socket) do
     case RelationHandler.get_field(params, state) do
       {:ok, name, _field} ->
         list = RelationHandler.get_current_opts(state, name)
@@ -46,8 +58,6 @@ defmodule MishkaAutomation.Coding.RepositoryPickerHandler do
         {:noreply, socket}
     end
   end
-
-  def handle(action, params, state, socket), do: super(action, params, state, socket)
 
   # `:read_page` is the last page that was asked for: gervaz's own `:page` is 1 again after each read.
   defp read(params, state, socket, text, listed, page) do

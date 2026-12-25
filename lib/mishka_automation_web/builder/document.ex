@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   import MishkaCmsCore.Localized, only: [plain: 3, unmark: 1]
 
   alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Topics, Workflow}
@@ -1682,7 +1683,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @impl true
   def check(op, document, ctx) do
-    with :ok <- lua_rule(op, document, ctx),
+    with :ok <- written_rule(op, document, ctx),
          :ok <- agent_rule(op, document, ctx),
          do: op_rule(op, document, ctx)
   end
@@ -1874,37 +1875,63 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # removing one is anyone's who edits the workflow. A catch-up (`ctx.catch_up`) puts in place a
   # draft the workflow already holds, another person's saved one, so its scripts are not this
   # person's writing; the workflow's `:save_draft` still refuses a script that differs from it.
-  defp lua_rule(_op, _document, %{catch_up: true}), do: :ok
+  # A machine a step names for the first time is asked about the same way
+  # (`MishkaAutomation.Coding.Machines.Named.refused/4`).
+  defp written_rule(_op, _document, %{catch_up: true}), do: :ok
 
-  defp lua_rule(op, document, ctx) do
-    {before, after_op} = lua(op, document)
+  defp written_rule(op, document, ctx) do
+    {before, after_op} = parts(op, document)
+    code = &ScriptWriter.scripts/1
 
-    case ScriptWriter.refused(after_op, before, ctx[:actor], %{}, site_of(ctx)) do
+    case ScriptWriter.refused(code.(after_op), code.(before), ctx[:actor], %{}, site_of(ctx)) ||
+           machine_refused(after_op, before, ctx) do
       nil -> :ok
       sentence -> {:error, sentence}
     end
   end
 
-  # The Lua the parts an op adds, changes or puts in place hold, before it and after it.
-  defp lua(%{kind: :add_node, item: item}, _document), do: {%{}, part_lua(:node, item)}
-  defp lua(%{kind: :add_container, item: item}, _document), do: {%{}, part_lua(:container, item)}
-  defp lua(%{kind: :add_edge, item: item}, _document), do: {%{}, part_lua(:edge, item)}
+  defp machine_refused(after_op, before, ctx) do
+    case Named.ids(after_op) -- Named.ids(before) do
+      [] ->
+        nil
 
-  defp lua(%{kind: :set_data, id: id, path: [_ | _] = path, value: value}, document) do
+      _named ->
+        Named.refused(after_op, before, placed(ctx), ctx[:actor])
+    end
+  end
+
+  defp placed(%{id: "" <> id, actor: actor}) do
+    case Ash.get(Workflow, id, action: :read_any, actor: actor) do
+      {:ok, workflow} -> Map.take(workflow, [:site_id, :project_id])
+      {:error, _gone} -> %{site_id: nil, project_id: nil}
+    end
+  end
+
+  defp placed(ctx), do: %{site_id: site_of(ctx), project_id: nil}
+
+  # What the parts an op adds, changes or puts in place are, before it and after it, as a draft of them alone.
+  defp parts(%{kind: :add_node, item: item}, _document), do: {%{}, part_draft(:node, item)}
+
+  defp parts(%{kind: :add_container, item: item}, _document),
+    do: {%{}, part_draft(:container, item)}
+
+  defp parts(%{kind: :add_edge, item: item}, _document), do: {%{}, part_draft(:edge, item)}
+
+  defp parts(%{kind: :set_data, id: id, path: [_ | _] = path, value: value}, document) do
     case part(document, id) do
       nil ->
         {%{}, %{}}
 
       {kind, item} ->
         data = item |> Helpers.field(:data) |> stored() |> data_at(path, Shapes.to_data(value))
-        {part_lua(kind, item), part_lua(kind, Map.put(plain(item), "data", data))}
+        {part_draft(kind, item), part_draft(kind, Map.put(plain(item), "data", data))}
     end
   end
 
-  defp lua(%{kind: :replace, graph: graph}, document),
-    do: {graph_lua(document), graph_lua(graph)}
+  defp parts(%{kind: :replace, graph: graph}, document),
+    do: {graph_draft(document), graph_draft(graph)}
 
-  defp lua(_op, _document), do: {%{}, %{}}
+  defp parts(_op, _document), do: {%{}, %{}}
 
   defp part(document, id) do
     case Enum.find(document.nodes, &(Helpers.field(&1, :id) == id)) do
@@ -1926,16 +1953,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp part_lua(:node, node), do: ScriptWriter.scripts(%{"steps" => [step(node)]})
-  defp part_lua(:container, group), do: ScriptWriter.scripts(%{"groups" => [group(group, %{})]})
-  defp part_lua(:edge, edge), do: ScriptWriter.scripts(%{"pipes" => [pipe(edge)]})
+  defp part_draft(:node, node), do: %{"steps" => [step(node)]}
+  defp part_draft(:container, group), do: %{"groups" => [group(group, %{})]}
+  defp part_draft(:edge, edge), do: %{"pipes" => [pipe(edge)]}
 
-  defp graph_lua(graph) do
-    ScriptWriter.scripts(%{
+  defp graph_draft(graph) do
+    %{
       "steps" => graph |> Helpers.field(:nodes) |> List.wrap() |> Enum.map(&step/1),
       "groups" => graph |> Helpers.field(:containers) |> List.wrap() |> Enum.map(&group(&1, %{})),
       "pipes" => graph |> Helpers.field(:edges) |> List.wrap() |> Enum.map(&pipe/1)
-    })
+    }
   end
 
   # `MishkaCmsBuilder.Graph.Op`'s `:set_data`: `value` at `path` in an item's data, `nil` taking

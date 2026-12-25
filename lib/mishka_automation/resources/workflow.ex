@@ -375,6 +375,7 @@ defmodule MishkaAutomation.Workflow do
 
       validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
       change Changes.KeepWish
       validate MishkaAutomation.Resources.Validations.MemoryOn
@@ -464,6 +465,7 @@ defmodule MishkaAutomation.Workflow do
 
       validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.StartDraft
       change Changes.KeepWish
       validate MishkaAutomation.Resources.Validations.MemoryOn
@@ -483,6 +485,7 @@ defmodule MishkaAutomation.Workflow do
       argument :draft, :map, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.SaveDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
 
@@ -507,6 +510,7 @@ defmodule MishkaAutomation.Workflow do
       argument :draft, :map, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived), message: @archived
       validate MishkaAutomation.Resources.Validations.ScriptWriter
+      validate MishkaAutomation.Resources.Validations.MachinePicker
       change Changes.SaveDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
 

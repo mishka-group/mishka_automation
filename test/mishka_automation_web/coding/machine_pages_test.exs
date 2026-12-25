@@ -405,7 +405,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
 
     for {tab, testid} <- [
           {"tasks", "machine-tasks"},
-          {"steps", "machine-later-steps"},
+          {"steps", "machine-steps"},
           {"activity", "machine-activity"}
         ],
         do:

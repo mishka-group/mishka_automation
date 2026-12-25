@@ -145,13 +145,19 @@ defmodule MishkaAutomation.AI.Step do
   defp own_agent(request, %{work: work} = settings, context) when work in ["mine", "server"] do
     own =
       settings
-      |> Map.take([:agent, :hours, :if_off, :trusted])
+      |> Map.take([:agent, :machine, :hours, :if_off, :trusted])
       |> Map.merge(%{context: context, runs_on: runs_on(settings)})
+      |> on_machine()
 
     Map.put(request, :own_agent, own)
   end
 
   defp own_agent(request, _settings, _context), do: request
+
+  # A machine by name is the choice of how the step gets there and of whose agent it is too.
+  defp on_machine(%{runs_on: :server} = own), do: %{own | machine: nil}
+  defp on_machine(%{machine: none} = own) when none in [nil, ""], do: %{own | machine: nil}
+  defp on_machine(own), do: %{own | agent: nil, runs_on: nil}
 
   defp runs_on(%{work: "server"}), do: :server
   defp runs_on(%{reach: "push"}), do: :runner
@@ -382,8 +388,13 @@ defmodule MishkaAutomation.AI.Step do
   @spec ask(map(), (map() -> Call.result()), kept(), [Answer.t()]) ::
           Call.result() | snoozed() | {:outside, map()} | {:error, map()}
   def ask(%{own_agent: _own} = request, call, kept, before) do
-    with :model <- OwnAgent.ask(request, before),
-         do: request |> Map.delete(:own_agent) |> ask(call, kept, before)
+    case OwnAgent.ask(request, before) do
+      {:model, instead_of} ->
+        request |> Map.delete(:own_agent) |> ask(call, kept, before) |> instead(instead_of)
+
+      told ->
+        told
+    end
   end
 
   def ask(_request, _call, %{answers: [answer | _later]}, []), do: {:ok, answer}
@@ -402,6 +413,12 @@ defmodule MishkaAutomation.AI.Step do
         result
     end
   end
+
+  # The answer of the model says for which agent it answers, and why.
+  defp instead({:ok, %{fell_back: nil} = answer}, %{} = instead_of),
+    do: {:ok, %{answer | fell_back: instead_of}}
+
+  defp instead(result, _nobody), do: result
 
   @doc """
   The same request asked once more, as its next turn: the model's answer and `said` (what was

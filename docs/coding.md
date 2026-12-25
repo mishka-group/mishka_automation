@@ -473,6 +473,30 @@ The last two can be picked once such a machine is ready to start agents; else th
 (`Coding.Dispatch.Ready.kinds/1`), and so do the page of the machine and the card on the page Coding agents. The
 key on that machine pays, up to the limit of the task and at most one question to the model more.
 
+### One machine by name
+
+An AI step with "My own agent" and a Coding agent step may name one machine (`machine` in the settings of the step,
+`Coding.Machines.Named`). Its task goes to that one alone, also after that one let it go, and the machine is the
+choice of the agent and of pull or push too. A start of the workflow that picks an agent or a machine comes first.
+
+Naming a machine reaches no further than giving it one task does: it has to be paired on the site, and its page has to
+let the workflow's project send it work, whoever writes the draft. That is asked three times, since its owner may
+change it in between:
+
+| When | What happens |
+|---|---|
+| A draft names it for the first time (the builder, a save, a tool of the hub) | the save is refused with the reason. What was named before stays, so the rest of the draft can be changed |
+| Before a publish | a step that could never go on holds it; where an API model may do the step, or the machine is only off, paused, closed, busy or not ready, it is a warning in the Audit |
+| When the task is made, and while it waits | the step ends at once: the API model does it where its author allowed that, else the step stops, or a Coding agent step goes its way for `late`. The run says why |
+
+A machine that is unpaired is gone for its steps: another one paired later under the same name is another machine. A
+template keeps no machine.
+
+"Steps here" on the machine's page (`Coding.Machines.Steps`) lists the steps that name it, in the workflows the person
+may read. "Use the API model" and "Run it here again" write the draft of the workflow as that person. It goes live at once
+only when the draft held nothing else and the person may publish it; else it waits in the draft and the page says why.
+A run that goes on keeps its version, and a finished one is never run again.
+
 ### Who answers `tasks.ask`
 
 Whoever holds `automation:agents:write` and whoever made the task, by the one rule of Decisions. The card is
@@ -506,7 +530,7 @@ pull request), each until the runner names it as done. A runner carries out `sto
 |---|---|---|
 | `/agents` | Coding agents (#40) | `automation:agents` |
 | `/agents/jobs/:id` | One task (#70): what happens now, its log, its changes and checks, the conversation, what its agent asked | `automation:agents` |
-| `/agents/machines/:id` | One machine (#71): what is on it now, the tasks it took, its calls and its settings | `automation:agents` |
+| `/agents/machines/:id` | One machine (#71): what is on it now, the tasks it took, the steps set to run on it, its calls and its settings | `automation:agents` |
 
 The list reads the floor once and splits it in memory (`Coding.Floor`): the tasks, who works now with the last
 lines, and what the agents ask. An answer given there answers the card of Decisions.
