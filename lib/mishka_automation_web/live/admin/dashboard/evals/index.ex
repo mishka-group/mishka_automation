@@ -584,7 +584,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, socket |> closed(@trial_window) |> Toast.push(:info, text) |> refresh(now: true)}
   end
 
-  def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour} = saved}, socket) do
+  def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour}}, socket) do
     text =
       case on? do
         true -> gettext("Saved. The night run starts at {$hour}.", hour: Night.clock(hour))
@@ -594,7 +594,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     new_socket =
       socket
       |> closed(@when_window)
-      |> assign(:night, %{on?: on?, hour: hour, cap: saved.cap, tell: saved.tell})
+      |> assign(:night, Night.of(socket.assigns.reader.site_id))
       |> Toast.push(:ok, text)
 
     {:noreply, new_socket}
@@ -836,7 +836,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
             night: @night.on?,
             hour: to_string(@night.hour),
             cap: Decimal.to_string(@night.cap, :normal),
-            tell: to_string(@night.tell)
+            tell: to_string(@night.tell),
+            tool: @night.on_tool?,
+            plugin: @night.on_plugin?
           }
         }
       />
@@ -899,7 +901,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   # A site admin's own site, or the one a master picked; on All sites the form asks for it.
   defp new_defaults(user) do
     subject = user |> SuiteForm.subjects() |> hd() |> Plugins.key()
-    %{site_id: user.site_id, subject: subject, from: "empty", bar: "95", runs_on: "always"}
+
+    %{
+      site_id: user.site_id,
+      subject: subject,
+      things: SuiteForm.things(user),
+      from: "empty",
+      bar: "95",
+      runs_on: "always"
+    }
   end
 
   defp trial_defaults(user, tries) do

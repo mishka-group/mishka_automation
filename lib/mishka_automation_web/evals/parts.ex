@@ -1280,7 +1280,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       <div class="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 max-[640px]:grid-cols-1">
         <div
           :for={line <- @lines}
-          class={["flex items-start gap-2.5", line.how in [:later, :off] && "opacity-70"]}
+          class={["flex items-start gap-2.5", line.how == :off && "opacity-70"]}
           data-testid={"evals-when-" <> line.key}
           data-how={line.how}
         >
@@ -1314,7 +1314,6 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   defp how_text(:always), do: gettext("always")
   defp how_text(:off), do: gettext("off")
-  defp how_text(:later), do: gettext("not yet")
 
   defp when_lines(night, cases) do
     [
@@ -1363,22 +1362,24 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       %{
         key: "tool",
         title: gettext("When a tool or its policy changes"),
-        text: gettext("Until then the suite Agents and tools runs in the night."),
+        text:
+          gettext("The suites whose work may call it. One set to run only by hand waits for you."),
         icon: "plug",
         tone: :g,
-        how: :later
+        how: how(night.on_tool?)
       },
       %{
         key: "plugin",
         title: gettext("When a plugin is updated"),
-        text:
-          gettext("Comes with the cases a release must pass. Until then they run in the night."),
+        text: gettext("The suites with its cases, steps or tools, once the CMS starts with it."),
         icon: "git",
         tone: :r,
-        how: :later
+        how: how(night.on_plugin?)
       }
     ]
   end
+
+  defp how(on?), do: if(on?, do: :on, else: :off)
 
   defp night_line(%{on?: true, hour: hour}, cases) when cases > 0,
     do: %{
@@ -1417,13 +1418,13 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       how: :off
     }
 
-  @source "use MishkaAutomation.Evals.Source, subjects: [\"knowledge.search\"]"
+  @command "mix automation.eval --suite my_plugin"
 
   @doc "The dark card for a plugin developer, with where the examples of the site come from."
   attr(:cases, :map, required: true)
 
   def developer(assigns) do
-    assigns = assign(assigns, :source, @source)
+    assigns = assign(assigns, :command, @command)
 
     ~H"""
     <Components.dark_block
@@ -1436,7 +1437,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       </div>
       <div class="mt-2 text-xs font-medium leading-[1.6] text-[#b3b0a8]">
         {gettext(
-          "Ship your cases as data with your plugin. You write no model code. They show here and run with their suite, and a part of your own brings its own suite. The guide is docs/evals-plugins.md."
+          "Ship your cases as data with your plugin. You write no model code. They show here and run with their suite, and a part of your own brings its own suite. In your CI this stops a release whose cases do not pass. The guide is docs/evals-plugins.md."
         )}
       </div>
       <div class="mt-2.5 flex items-center gap-2 rounded-[10px] border border-[#2c2a31] bg-[#1f1e24] py-2 ps-3 pe-2">
@@ -1447,11 +1448,11 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           ]}
           dir="ltr"
         >
-          {@source}
+          {@command}
         </span>
         <button
           type="button"
-          phx-click={LivePage.copy(@source)}
+          phx-click={LivePage.copy(@command)}
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-white/15 bg-transparent px-[9px] py-[3px] text-[10.5px] font-bold text-white"
           data-testid="evals-copy"
         >

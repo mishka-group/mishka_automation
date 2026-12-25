@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.HubGroupSwitched do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Evals.AfterChange
   alias MishkaAutomation.Hub.{Catalog, Group}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.Store
@@ -82,6 +83,7 @@ defmodule MishkaAutomation.Resources.Changes.HubGroupSwitched do
   defp committed(changeset, {:ok, line}, actor, {key, off}) do
     :ok = Store.written(actor, changeset.to_tenant, HubSettings.group_off_key(key), {:ok, off})
     UnionSource.changed(line.site_id)
+    :ok = AfterChange.offered(line.site_id)
     {:ok, line}
   end
 

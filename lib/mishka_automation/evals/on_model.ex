@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   @doc "Whether the examples of `suite` can be tried on another model."
   @spec tries?(EvalSuite.t()) :: boolean()
-  def tries?(%{workflow_id: id} = suite) when is_binary(id), do: subject(suite) != nil
+  def tries?(%{kind: :workflow} = suite), do: subject(suite) != nil
 
   def tries?(suite) do
     case Plugins.fetch(:eval_subjects, suite.subject) do
@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   @spec asking(EvalSuite.t(), String.t(), keyword()) :: {:ok, map()} | {:error, String.t()}
   def asking(suite, id, opts \\ [])
 
-  def asking(%{workflow_id: nil} = suite, id, opts) do
+  def asking(%{kind: kind} = suite, id, opts) when kind != :workflow do
     with true <- tries?(suite), :ok <- known(suite, id) do
       {:ok, only(%{"model" => id}, suite, opts[:share])}
     else
@@ -233,7 +233,7 @@ defmodule MishkaAutomation.Evals.OnModel do
     end
   end
 
-  defp workflow(%{workflow_id: nil}), do: nil
+  defp workflow(%{kind: kind}) when kind != :workflow, do: nil
 
   defp workflow(suite) do
     if tries?(suite),
@@ -465,7 +465,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
     EvalSuite
     |> Ash.Query.for_read(:to_run, %{subjects: subjects}, actor: user, tenant: user.site_id)
-    |> Ash.Query.ensure_selected([:bar, :workflow_id, :subject])
+    |> Ash.Query.ensure_selected([:bar, :kind, :workflow_id, :subject])
     |> Ash.Query.load([:shown_name, :cases_count, :last_run])
     |> Ash.read!(actor: user, tenant: user.site_id)
     |> Enum.sort_by(& &1.shown_name)
