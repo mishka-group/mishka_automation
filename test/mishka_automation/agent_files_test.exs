@@ -42,11 +42,11 @@ defmodule MishkaAutomation.AgentFilesTest do
 
   test "every session loads AGENTS.md, and it stays short enough to be read" do
     assert File.read!("CLAUDE.md") == "@AGENTS.md\n"
-    assert words("AGENTS.md") < 3_300
+    assert words("AGENTS.md") < 3_400
   end
 
   test "the hard rules keep their numbers" do
-    assert rule_numbers() == Enum.to_list(1..29)
+    assert rule_numbers() == Enum.to_list(1..33)
   end
 
   test "a path the agent files name is there" do

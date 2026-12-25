@@ -15,6 +15,8 @@ behind the pointers below: read the page when its row matches what you are about
 - The skill `mishka-code-design` (`.claude/skills/mishka-code-design/`) before any Elixir (rule 19).
 - The platform this runs on, before designing anything: `AGENTS.md`, `FRICTION.md`, `docs/` and
   `.claude/skills/` of `mishka-group/mishka_cms`. Where they and this file disagree, ask.
+- When the skill `mishka-code-design` and this file disagree, follow the skill and write the two lines
+  in `FRICTION.md`, so one of them is put right.
 
 | Before you | Read |
 |---|---|
@@ -103,7 +105,8 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
    sections, options, master and site handling, names. Read theirs first (`docs/agents/working.md`,
    "Learn from the existing code"). When a list needs a shape the stock template cannot draw, write a
    custom template (`use MishkaGervaz.Table.Behaviours.Template`), as
-   `MishkaBlogWeb.Templates.PostCard` does, not a hand-written page.
+   `MishkaBlogWeb.Templates.PostCard` does, not a hand-written page. The same for a look: a custom
+   adapter, template or field type **inside this repo**, still run by gervaz.
 7. **Performance and safety first**: no `rescue`, `try` or `catch` on a path many users hit unless
    nothing else works; count the queries a change adds.
 8. **Local-only stays local**: an extension linked for development, and its config lines, are never
@@ -116,16 +119,21 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
     `__extensions/` that is not public on GitHub (check with `gh repo view`) is private: take its
     patterns, never its names, code, text, data or details, into this repo, its issues or commits.
 11. **No secrets** in files, issues, commits or chat. API keys live in the site's connections.
+    **Nothing of a person is written down when code fails**: never log `Exception.format`,
+    `Exception.message` or an `inspect` of a value; the same goes for telemetry.
 12. **Generate with Igniter, never by hand or with plain mix**: every project, dependency, resource,
     domain, migration and install step comes from an Igniter task, because the task also does the
     wiring a hand edit forgets. Never `mix new`, `mix phx.new` alone or a hand edit of `mix.exs` for
-    these. Which task, and what to read before writing one: `docs/agents/generators.md`.
+    these. **Every mix command we ship is an `Igniter.Mix.Task`**; only a check that writes no file may
+    be a plain one, and it says why. Which task, and what to read before writing one:
+    `docs/agents/generators.md`.
 13. **guarded_struct for every shape, in its advanced form**: every struct and map-shaped value, inside
     an Ash resource (`GuardedStruct.AshResource`, `auto_wire true`) or outside it, is a
     guarded_struct; never `defstruct`, a hand-made `new/1` or several small modules for one shape.
     Nest with `sub_field`, `structs: true` and `conditional_field` instead of two or four related
     structs; use `derives:`, `auto:`, `from:`, `on:`, `domain:`, `authorized_fields:`,
-    `dynamic_field` and `main_validator` before writing code. Read `docs/agents/guarded-struct.md`
+    `dynamic_field` and `main_validator` before writing code. One nested shape made through `builder/1`
+    takes the place of several small struct modules. Read `docs/agents/guarded-struct.md`
     and the package's usage rules before declaring data.
 14. **Read the newest docs first**: before writing Elixir, Phoenix, LiveView, Ash or any extension
     code, read the docs of the version in `mix.lock` (the package's usage rules in
@@ -147,7 +155,8 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
     literal string in a template, a flash or a notice, and never `inspect/1` or an exception's text
     in a refusal. This repo is private, so never pass its path to
     `mix mishka_cms_core.gettext.extensions`: it writes our messages into the core's public `.pot`
-    files. Placeholders, plurals, stored text, permission names and other processes:
+    files. **An extension brings English alone**: no text in another language in `lib` or `priv`; the
+    site translates it. Placeholders, plurals, stored text, permission names and other processes:
     `docs/agents/words.md`.
 19. **The code style is the `mishka-code-design` skill, always**: load it (its `SKILL.md` and the
     reference for the area) before writing or changing any Elixir here, even a small fix. This copy
@@ -215,6 +224,13 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
     the frozen reference in `test/support/audience_reference.ex`. A read of many people asks
     `waited_by/2`, not `waits_for` for each person; the benchmark `people/scale_test.exs` shows what
     it costs.
+30. **What a visitor is not shown, no answer tells**: a filter, a sort, a relationship or a count gives
+    a hidden value away too.
+31. **Event names follow one rule**: `automation:<record>:before_<verb>` asks, a past tense tells. A
+    `before_` point that fails refuses the action.
+32. **A final action has no Undo.** Its confirm says "This cannot be taken back."
+33. **Use what the CMS has**: Activity, `MishkaCmsCore.Notify`, `MishkaCmsCore.Mail`, dashboard
+    widgets. A public page is made of kit components on a CMS page.
 
 ## The loop
 
@@ -242,6 +258,9 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
 - A fresh clone has no migrations: `MIX_ENV=test mix ash.codegen setup` first. Each clone runs with its
   own `MIX_TEST_PARTITION`, since two suites on one database break each other.
 - Every control has a `data-testid`.
+- **"e2e" means the owner's Chrome, not Playwright** (`docs/agents/working.md`).
+- **The truth test**: a stage that talks to an outside service is done only after it ran once against
+  that service's test side.
 
 ## Commits and pull requests
 
@@ -258,6 +277,7 @@ The exact shapes are in `docs/contracts.md`; read it before the first commit.
   deploys. What refuses what: `docs/guardrails.md`.
 - Once per clone: `git config core.hooksPath .githooks` (format and credo on staged Elixir files).
 - Links given to the owner say `http://localhost:<port>`, never `127.0.0.1`.
+- The commit that leaves a gap adds its `TODO.md` line; the one that fixes it removes the line.
 
 ## Task end
 
