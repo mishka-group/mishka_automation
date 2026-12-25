@@ -557,6 +557,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   end
 
   # Runner, the role offered first, answers the cards sent to them, so its cards start on.
-  defp defaults(%{site_id: nil}, true), do: %{role: "runner", may_answer: true}
-  defp defaults(user, _all_sites), do: %{site_id: user.site_id, role: "runner", may_answer: true}
+  # The month budget only for who may set one: the form asks nobody else.
+  defp defaults(user, all_sites) do
+    %{
+      site_id: if(!all_sites, do: user.site_id),
+      role: "runner",
+      may_answer: true,
+      budget: if(AccessForm.sets_budget?(user, user.site_id), do: "10")
+    }
+    |> Map.reject(fn {_name, value} -> is_nil(value) end)
+  end
 end

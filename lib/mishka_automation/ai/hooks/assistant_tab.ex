@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.AI.Hooks.AssistantTab do
   @moduledoc """
-  Brings the assistant (`MishkaAutomation.AI.Assistant`) to the workflow builder, on its
-  `builder:rails` registry, for the workflow kind only (#324): it draws the Assistant tab
+  Brings the assistant (`MishkaAutomation.AI.Assistant`) to the workflow builder (#324) and to the page
+  editor, for a page, a layout, an error page and a component (#327), on the builder's
+  `builder:rails` registry: it draws the Assistant tab
   (`MishkaAutomationWeb.AI.AssistantTab`), and its key is what an ask is opened under.
 
   It is there on a site that has no model yet too, because the tab itself says what is missing and
@@ -16,9 +17,13 @@ defmodule MishkaAutomation.AI.Hooks.AssistantTab do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.AI.Assistant
+  alias MishkaAutomation.Builder.Subject
+  alias MishkaAutomation.Settings.Switch
   alias MishkaAutomationWeb.AI.AssistantTab
-  alias MishkaAutomationWeb.Builder.WorkflowKind
   alias MishkaCmsCore.Builder.Descriptor
+  alias MishkaCmsCore.Install.Extensions
+
+  @app :mishka_automation
 
   @impl true
   def call(%{tabs: tabs} = payload), do: {:reply, %{payload | tabs: tabs ++ [assistant()]}}
@@ -32,12 +37,26 @@ defmodule MishkaAutomation.AI.Hooks.AssistantTab do
         key: Assistant.key(),
         kind: :ai_backend,
         label: gettext_noop("Assistant"),
-        editors: [WorkflowKind.key()],
+        editors: Subject.kinds(),
         render: AssistantTab,
         # Drawn with the builder's colour tokens, as the kind's own parts are.
-        config: %{own: true}
+        config: %{own: true, available?: {__MODULE__, :available?}}
       })
 
     assistant
   end
+
+  @doc """
+  Whether it is in the editor `editor` on the site `site_id`, asked by the builder each time a tab is
+  drawn: always in the workflow builder, and in the page editor for a document of a site that has
+  Automation on. Reads memory.
+  """
+  @spec available?(String.t() | nil, String.t()) :: boolean()
+  def available?(site_id, editor),
+    do: editor not in Subject.Section.kinds() or (is_binary(site_id) and on?(site_id))
+
+  defp on?(site_id),
+    do:
+      Extensions.installed?(site_id, @app) and Extensions.active?(site_id, @app) and
+        Switch.on?(site_id)
 end

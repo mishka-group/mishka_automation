@@ -13,13 +13,16 @@ defmodule MishkaAutomation.Hooks.BuilderEditCheck do
       Edit 2 of 3 (set_style): bucket is required for set_style. bucket is one of base, hover, …
 
   At most five are named. An edit that is well formed and still does not fit the document (an
-  element that is gone, a place that takes no such element) is the builder's to refuse. No query.
+  element that is gone, a place that takes no such element) is the builder's to refuse. No query, but
+  for the site's assistant, whose answer keeps what was refused
+  (`MishkaAutomation.Builder.AskedDocument.refused/3`).
   """
   use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 40}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Builder.AskedDocument
   alias MishkaCmsCore.Runtime.Authoring.Op
 
   @tool "builder:document:apply"
@@ -32,8 +35,11 @@ defmodule MishkaAutomation.Hooks.BuilderEditCheck do
           args: %{"input" => %{"ops" => [_one | _more] = ops}},
           refused: nil
         } = data
-      ),
-      do: {:reply, %{data | refused: refused(ops)}}
+      ) do
+    why = refused(ops)
+    if why, do: AskedDocument.refused(data.caller, data.args, why)
+    {:reply, %{data | refused: why}}
+  end
 
   def call(data), do: {:reply, data}
 

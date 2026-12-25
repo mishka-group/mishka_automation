@@ -9,9 +9,11 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   new ones keep how many runs from going on. A finding opens a drawer, where a person marks it as known
   with a reason, makes a known one block again, or asks a second person about one of a security check.
 
-  A section of the page (`MishkaAutomationWeb.Checks.Section`). It reads two parameters of the address:
-  `findings` (`new`, `known` or `all`; `new` for any other word) and `check` (a check's name), whose
-  chip takes it away. A master on All sites sees every site's, each with its site.
+  A section of the page (`MishkaAutomationWeb.Checks.Section`). It reads four parameters of the address:
+  `findings` (`new`, `known` or `all`; `new` for any other word), `check` (a check's name) and
+  `workflow` (its id), whose chips take them away, and `finding` (its id), the one whose drawer is
+  open: a press puts it there, and the address opens it again. A master on All sites sees every
+  site's, each with its site.
 
   The counts are read off the paint, one query, again when a finding moves; the rows follow by
   themselves.
@@ -19,7 +21,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   ## Test ids
 
   `checks-findings`, `checks-findings-view-<new|known|all>`, `checks-findings-gate` (`data-state`),
-  `checks-findings-check`, `checks-findings-closed`; the drawer's `checks-finding-drawer`,
+  `checks-findings-check`, `checks-findings-workflow`, `checks-findings-closed`; the drawer's `checks-finding-drawer`,
   `checks-finding-know`, `checks-finding-ask`, `checks-finding-block`, `checks-finding-run`.
   """
 
@@ -29,9 +31,10 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   require Ash.Query
 
   alias MishkaAutomation.Evals.Findings, as: FindingRows
-  alias MishkaAutomation.{Finding, People, Scope, Topics}
+  alias MishkaAutomation.{Finding, People, Scope, Topics, Workflow}
   alias MishkaAutomationWeb.Checks.{FindingDrawer, FormWindow, Section}
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaGervaz.Table.Web.Live, as: Table
@@ -53,7 +56,16 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   def mount(socket),
     do:
       {:ok,
-       assign(socket, counts: nil, failed?: false, refresh_due: nil, open: nil, finding: nil)}
+       assign(socket,
+         counts: nil,
+         failed?: false,
+         refresh_due: nil,
+         open: nil,
+         finding: nil,
+         address: nil,
+         workflow: nil,
+         workflow_name: nil
+       )}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -64,7 +76,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
       |> assign(id: assigns.id, context: context)
       |> assign(view: view(params["findings"]), check: check(params["check"]))
       |> assign(may?: AccessPermissions.match?(context.actor, %{}, permissions: @reads))
+      |> of_workflow(Helpers.uuid(params["workflow"]))
       |> first()
+      |> opened(Helpers.uuid(params["finding"]))
 
     {:ok, new_socket}
   end
@@ -73,6 +87,51 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   defp check(name) when is_binary(name) and name != "", do: String.slice(name, 0, 160)
   defp check(_none), do: nil
+
+  # The name of the workflow it is kept to, as the person may read it.
+  defp of_workflow(%{assigns: %{workflow: id}} = socket, id), do: socket
+
+  defp of_workflow(socket, nil), do: assign(socket, workflow: nil, workflow_name: nil)
+
+  defp of_workflow(%{assigns: %{context: %{actor: actor, site_id: site_id}}} = socket, id) do
+    socket
+    |> assign(workflow: id, workflow_name: nil)
+    |> MishkaGervaz.Messages.start_async(:workflow, fn -> {id, name(id, actor, site_id)} end)
+  end
+
+  defp name(id, actor, site_id) do
+    Workflow
+    |> Ash.Query.for_read(Scope.action(actor, :read), %{}, Scope.opts(actor, site_id))
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.read_one!()
+    |> then(&(&1 && &1.name))
+  end
+
+  # The address names another finding than before: its drawer opens, once the page is connected, and
+  # closes when it names none (the browser's Back).
+  defp opened(%{assigns: %{address: id}} = socket, id), do: socket
+
+  defp opened(%{assigns: %{may?: may?, open: open}} = socket, id) do
+    case connected?(socket) and may? do
+      true -> socket |> assign(:address, id) |> follow(open, id)
+      false -> socket
+    end
+  end
+
+  defp follow(socket, open, open), do: socket
+
+  defp follow(socket, _open, nil) do
+    Section.window(:close, @drawer)
+    assign(socket, :open, nil)
+  end
+
+  defp follow(socket, _open, id), do: open(socket, id)
+
+  defp open(socket, id) do
+    Section.drawer(@drawer)
+    socket |> assign(open: id, finding: nil) |> finding(id)
+  end
 
   defp first(%{assigns: %{may?: false}} = socket), do: socket
 
@@ -96,6 +155,12 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   defp heard(%{assigns: %{refresh_due: due}} = socket, :refresh_due) when is_reference(due),
     do: Refresh.due(socket, &read/1)
+
+  # The drawer closed, so the address names no finding any more.
+  defp heard(%{assigns: %{open: id}} = socket, {:closed, @drawer}) when is_binary(id) do
+    Section.go_page(%{"finding" => nil})
+    assign(socket, :open, nil)
+  end
 
   defp heard(socket, {:answer, "finding_know", %{"id" => id, "reason" => why}}),
     do: changed(socket, id, :know, %{why: why})
@@ -191,8 +256,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
 
   @impl true
   def handle_event("finding_open", %{"id" => id}, socket) do
-    Section.drawer(@drawer)
-    {:noreply, socket |> assign(open: id, finding: nil) |> finding(id)}
+    {:noreply, socket |> open(id) |> Section.go(%{"finding" => id})}
   end
 
   def handle_event("findings", %{"view" => view}, socket),
@@ -228,6 +292,11 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   def handle_async(:finding, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :finding, :gone)}
 
+  def handle_async(:workflow, {:ok, {id, name}}, %{assigns: %{workflow: id}} = socket),
+    do: {:noreply, assign(socket, :workflow_name, name)}
+
+  def handle_async(:workflow, _of_another, socket), do: {:noreply, socket}
+
   ## What it shows
 
   @impl true
@@ -248,6 +317,18 @@ defmodule MishkaAutomationWeb.Checks.Findings do
               data-testid="checks-findings-check"
             >
               <span class="truncate">{gettext("Only: {$check}", check: @check)}</span>
+              <Components.glyph name="x" size={10} stroke="2.4" />
+            </.link>
+            <.link
+              :if={@workflow}
+              patch={Section.path(@context, %{"workflow" => nil})}
+              title={gettext("Show every workflow again")}
+              class="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-[#c3c1f0] bg-[#f2f1fc] px-2 py-1 text-[11.5px] font-bold text-[#4f4bcc] no-underline"
+              data-testid="checks-findings-workflow"
+            >
+              <span class="truncate">
+                {gettext("Only: {$check}", check: @workflow_name || gettext("one workflow"))}
+              </span>
               <Components.glyph name="x" size={10} stroke="2.4" />
             </.link>
             <Components.segmented
@@ -280,7 +361,7 @@ defmodule MishkaAutomationWeb.Checks.Findings do
             id="check-findings"
             resource={Finding}
             current_user={@context.actor}
-            url_state={filters(@view, @check)}
+            url_state={filters(@view, @check, @workflow)}
           />
         </div>
       </Section.card>
@@ -294,8 +375,8 @@ defmodule MishkaAutomationWeb.Checks.Findings do
     """
   end
 
-  defp filters(view, check),
-    do: %{filters: %{seen: if(view != "all", do: view), check: check}}
+  defp filters(view, check, workflow),
+    do: %{filters: %{seen: if(view != "all", do: view), check: check, workflow: workflow}}
 
   defp views(counts, context) do
     for {name, label, count} <- [

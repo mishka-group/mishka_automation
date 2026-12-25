@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomationWeb.AI.AssistantTab do
   @moduledoc """
-  The Assistant tab of the workflow builder (#324), as the board Editor draws it: the talk about this
-  workflow, what each answer did to the draft, and the box to ask in. The engine is
+  The Assistant tab of the workflow builder (#324) and of the page editor (#327), as the board Editor
+  draws it: the talk about what is open, what each answer did to the draft, and the box to ask in. The engine is
   `MishkaAutomation.AI.Assistant`; the pieces it draws are `MishkaAutomationWeb.AI.Assistant.Talk`.
 
   ## The talk
@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   so a page loaded again sends nothing.
 
   An answer that changed the draft has one Undo, which takes back all it made
-  (`MishkaCmsBuilder.DocumentSession.go_to/2`). When something was changed after it, that goes too, so
+  (`MishkaAutomationWeb.AI.Assistant.Open.take_back/2`). When something was changed after it, that goes too, so
   the tab says how much and asks first.
 
   ## What it follows
@@ -33,6 +33,10 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   (`{:automation_listens, {module, id}}`, `MishkaAutomationWeb.Builder.Live.overlay/3`), which hands
   it each such message, so a second person's page shows the talk and the work live. A message heard
   reads nothing, but a name the tab has not read yet.
+
+  In the page editor the tab hears the same: it subscribes itself, and the page hands it what it hears
+  (`MishkaAutomationWeb.AI.Assistant.Open.listens/3`). A page that goes on to another document shows
+  that one's talk.
 
   ## Queries
 
@@ -56,37 +60,36 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Spend.Gate
-  alias MishkaAutomationWeb.AI.Assistant.Talk
-  alias MishkaAutomationWeb.Builder.{Parts, WorkflowKind}
+  alias MishkaAutomationWeb.AI.Assistant.{Open, Talk}
+  alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Run.Page
-  alias MishkaCmsBuilder.{DocumentSession, Graph}
-  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaGervaz.Messages
   alias Phoenix.Socket.Broadcast
 
   # An answer that takes longer than most says so, and that it ends by itself.
   @slow_after 30_000
 
+  # A talk not read yet.
+  @fresh [
+    read: :loading,
+    standing: nil,
+    site_id: nil,
+    messages: [],
+    more?: false,
+    names: %{},
+    turns: %{},
+    writes: nil,
+    follows: nil,
+    slow: nil,
+    budgets: %{},
+    sure: nil,
+    whole: nil,
+    round: 0
+  ]
+
   @impl true
-  def mount(socket) do
-    {:ok,
-     assign(socket,
-       read: :loading,
-       standing: nil,
-       site_id: nil,
-       messages: [],
-       more?: false,
-       names: %{},
-       turns: %{},
-       writes: nil,
-       follows: nil,
-       slow: nil,
-       budgets: %{},
-       sure: nil,
-       whole: nil,
-       round: 0
-     )}
-  end
+  # The page editor does not hand on `editable?`: whoever has it open may change the document.
+  def mount(socket), do: {:ok, socket |> assign(@fresh) |> assign(:editable?, true)}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -101,23 +104,33 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   def update(assigns, socket) do
     new_socket =
       socket
+      |> another(assigns.session)
       |> assign(Map.take(assigns, [:id, :session, :current_user, :editable?]))
       |> open()
 
     {:ok, new_socket}
   end
 
+  # The page editor goes from one document to another in one page: each has its own talk.
+  defp another(%{assigns: %{session: %{resource_id: was}}} = socket, %{resource_id: now})
+       when was != now do
+    if socket.assigns.follows, do: unfollow(socket.assigns.follows)
+    assign(socket, @fresh)
+  end
+
+  defp another(socket, _session), do: socket
+
   ## Reading
 
   defp open(%{assigns: %{read: :loading}} = socket) do
     case connected?(socket) do
       true ->
-        send(self(), {:automation_listens, {__MODULE__, socket.assigns.id}})
-        %{session: session, current_user: person} = socket.assigns
+        %{id: id, session: session, current_user: person} = socket.assigns
+        :ok = Open.listens(session, __MODULE__, id)
 
         socket
         |> assign(:read, :reading)
-        |> Messages.start_async(:open, fn -> opened(document(session), person) end)
+        |> Messages.start_async(:open, fn -> opened(Open.document(session), person) end)
 
       false ->
         socket
@@ -125,9 +138,6 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   end
 
   defp open(socket), do: socket
-
-  defp document(session),
-    do: %{kind: WorkflowKind.key(), id: session.resource_id, token: session.token}
 
   defp opened(document, person) do
     with {:ok, talk} <- Assistant.talk(document, person) do
@@ -223,9 +233,9 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
     with %{role: :person, person_id: ^me} <- List.last(messages),
          {:ok, _model} <- assigns.standing,
-         nil <- DocumentSession.locked(session.token),
+         nil <- Open.locked(session),
          {:error, sentence} when is_binary(sentence) <-
-           Assistant.ask_kept(document(session), person) do
+           Assistant.ask_kept(Open.document(session), person) do
       Parts.say(socket, :error, sentence)
     else
       _sent_or_not_to_send -> socket
@@ -291,7 +301,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   defp why_held(%{assigns: assigns} = socket, %{id: id, state: :failed, note: note} = message) do
     case Gate.refusal?(note) do
       true ->
-        document = document(assigns.session)
+        document = Open.document(assigns.session)
         person = assigns.current_user
         Messages.start_async(socket, {:budget, id}, fn -> held(message, document, person) end)
 
@@ -331,7 +341,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     do: {:noreply, socket |> assign(:read, :loading) |> open()}
 
   def handle_event("earlier", _params, %{assigns: assigns} = socket) do
-    document = document(assigns.session)
+    document = Open.document(assigns.session)
     [oldest | _newer] = assigns.messages
     person = assigns.current_user
 
@@ -343,7 +353,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     do: {:noreply, shown(socket, part, id)}
 
   def handle_event("stop", _params, %{assigns: assigns} = socket) do
-    case Assistant.stop(document(assigns.session), assigns.current_user) do
+    case Assistant.stop(Open.document(assigns.session), assigns.current_user) do
       :ok -> {:noreply, socket}
       {:error, sentence} -> {:noreply, Parts.say(socket, :error, sentence)}
     end
@@ -384,7 +394,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   def handle_event("clear", _params, %{assigns: assigns} = socket) do
     socket = assign(socket, :sure, nil)
 
-    case Assistant.clear(document(assigns.session), assigns.current_user) do
+    case Assistant.clear(Open.document(assigns.session), assigns.current_user) do
       :ok -> {:noreply, assign(socket, :more?, false)}
       {:error, sentence} -> {:noreply, Parts.say(socket, :error, sentence)}
     end
@@ -394,7 +404,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     do: {:noreply, socket |> assign(:whole, step) |> update(:round, &(&1 + 1))}
 
   defp asked(%{assigns: %{session: session, current_user: me}} = socket, text, about) do
-    case Assistant.ask(document(session), text, me, about: about) do
+    case Assistant.ask(Open.document(session), text, me, about: about) do
       {:ok, _answer} -> socket
       {:error, :not_available} -> Parts.say(socket, :error, no_model())
       {:error, sentence} -> Parts.say(socket, :error, sentence)
@@ -404,16 +414,9 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   defp no_model, do: gettext("The assistant can't answer on this site now.")
 
   defp shown(%{assigns: %{session: session}} = socket, part, id) do
-    type = %{"step" => :node, "group" => :container, "pipe" => :edge}[part]
-
-    case type && Graph.get(session.document, id) do
-      nil ->
-        Parts.say(socket, :error, gettext("This part is not in the draft any more."))
-
-      _there ->
-        {:ok, _session} = DocumentSession.select(session.token, {type, id}, :canvas)
-        KindHost.reveal(id)
-        socket
+    case Open.show(session, part, id) do
+      :ok -> socket
+      :gone -> Parts.say(socket, :error, gettext("This part is not in the draft any more."))
     end
   end
 
@@ -430,9 +433,8 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   defp undone(%{assigns: %{messages: messages, session: session}} = socket, id) do
     %{step_ids: [first | _rest]} = Enum.find(messages, &(&1.id == id))
-    older = session.past |> Enum.drop_while(&(&1.id != first)) |> length()
 
-    case older > 0 and DocumentSession.go_to(session.token, older - 1) do
+    case Open.take_back(session, first) do
       {:ok, _session} ->
         Parts.say(socket, :info, gettext("What the assistant made is taken back."))
 
@@ -460,14 +462,14 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       data-testid="assistant-tab"
       class="flex min-h-full flex-col gap-[11px] p-4 [&_p]:m-0"
     >
-      <Talk.head model={model(@standing)} />
+      <Talk.head model={model(@standing)} page?={@page?} />
 
       <div
         :if={@read in [:loading, :reading]}
         data-testid="assistant-loading"
         class="flex flex-col gap-2"
       >
-        <span class="sr-only">{gettext("Reading the talk about this workflow.")}</span>
+        <span class="sr-only">{gettext("Reading the talk.")}</span>
         <span class="h-14 w-4/5 animate-pulse self-end rounded-[12px] bg-(--pb-subtle)" />
         <span class="h-20 w-11/12 animate-pulse rounded-[12px] bg-(--pb-subtle)" />
       </div>
@@ -497,13 +499,13 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
           {gettext("Show earlier")}
         </button>
 
-        <Talk.empty :if={@messages == [] and match?({:ok, _model}, @standing)} />
+        <Talk.empty :if={@messages == [] and match?({:ok, _model}, @standing)} page?={@page?} />
 
         <ol
           id={"#{@id}-talk"}
           class="m-0 flex list-none flex-col gap-[11px] p-0"
           aria-live="polite"
-          aria-label={gettext("The talk about this workflow")}
+          aria-label={gettext("The talk with the assistant")}
         >
           <Talk.message
             :for={message <- @messages}
@@ -512,7 +514,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
             writer={writer(message, @names, @current_user)}
             newest?={message.id == @newest}
             undo={undo(message, @session)}
-            may_undo?={@editable? != false}
+            may_undo?={@editable? and not (@page? and is_binary(@locked))}
             may_ask?={@form?}
             sure={@sure}
             budget={@budgets[message.id]}
@@ -520,6 +522,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
             writes={@writes}
             slow?={@slow != nil}
             may_stop?={@locked == nil}
+            page?={@page?}
             target={@myself}
           >
             <:answer :if={message.id == @question and @form?}>
@@ -545,6 +548,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
         <Talk.clear
           :if={@clearable? and is_nil(@locked)}
           sure?={@sure == :clear}
+          page?={@page?}
           target={@myself}
         />
       <% end %>
@@ -555,7 +559,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   defp box(assigns) do
     ~H"""
     <div class="flex flex-col gap-1.5">
-      <Talk.about :if={@about} about={@about} target={@myself} />
+      <Talk.about :if={@about} about={@about} page?={@page?} target={@myself} />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={"#{@id}-ask-#{@round}"}
@@ -564,7 +568,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
         submit={:external}
         defaults={
           %{
-            document: Map.put(document(@session), :site_id, @site_id),
+            document: Map.put(Open.document(@session), :site_id, @site_id),
             about: @about,
             answers?: @question != nil,
             notify: {__MODULE__, @id}
@@ -576,7 +580,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   end
 
   defp drawn(%{messages: messages, session: session} = assigns) do
-    locked = DocumentSession.locked(session.token)
+    locked = Open.locked(session)
     newest = Enum.find(Enum.reverse(messages), &(&1.role == :assistant))
     working? = Enum.any?(messages, &(&1.state == :working))
 
@@ -585,21 +589,11 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       newest: newest && newest.id,
       question: if(match?(%{state: :asks}, newest), do: newest.id),
       form?: is_nil(locked) and not working? and match?({:ok, _model}, assigns.standing),
-      about: about(session, assigns.whole),
+      about: Open.about(session, assigns.whole),
+      page?: Open.page?(session),
       clearable?: messages != [] and not working?
     }
   end
-
-  # The step chosen on the canvas, unless the person said that they mean the whole workflow.
-  defp about(%{selection: {:node, id}, document: document}, whole) when id != whole do
-    case Graph.get(document, id) do
-      %Graph.Node{type: "trigger"} -> nil
-      %Graph.Node{label: label} -> %{"step" => id, "name" => label || id}
-      _gone -> nil
-    end
-  end
-
-  defp about(_session, _whole), do: nil
 
   defp model({:ok, model}), do: model
   defp model(_none), do: nil

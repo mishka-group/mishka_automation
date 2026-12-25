@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Errors
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
@@ -1014,7 +1015,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   The publish drawer (#56): every to-do item, done or still open; while one is open only Close,
-  and when all are done "Publish version <n>".
+  and when all are done "Publish version <n>". What is open and never stops a publish
+  (`MishkaAutomationWeb.Workflow.Page.advice/1`: eval cases, checks, a budget) stands under them, a
+  line each with the way to it.
   """
   attr(:workflow, :map, required: true)
   attr(:user, :map, required: true)
@@ -1025,7 +1028,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     items = assigns.workflow.to_do || []
     open = Enum.count(items, &(not &1.done))
     next = Page.next_version(assigns.workflow)
-    assigns = assign(assigns, items: items, open: open, next: next, id: @publish_drawer)
+    advice = assigns.workflow |> Page.advice() |> Enum.reject(& &1.done)
+
+    assigns =
+      assign(assigns, items: items, open: open, next: next, advice: advice, id: @publish_drawer)
 
     ~H"""
     <Windows.drawer
@@ -1077,6 +1083,27 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
               "Finish the open things from the box on its page. A workflow without a first try or someone who answers its cards cannot go live."
             )}
       </p>
+      <section :if={@advice != []} class="mt-4" data-testid="publish-advice">
+        <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
+          {gettext("Still open, and it can go live without them")}
+        </h3>
+        <ul class="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+          <li
+            :for={item <- @advice}
+            class="flex items-center justify-between gap-3 text-[12.5px] font-semibold text-[#17161a]"
+            data-testid={"publish-advice-#{item.key}"}
+          >
+            <span class="min-w-0">{item.label}</span>
+            <.link
+              navigate={item.href}
+              class="flex-none font-bold text-[#4f4bcc] no-underline hover:underline"
+              data-testid={"publish-advice-#{item.key}-open"}
+            >
+              {item.verb}
+            </.link>
+          </li>
+        </ul>
+      </section>
       <div :if={@open == 0} class="mt-3">
         <.live_component
           module={MishkaAutomationWeb.Evals.PublishCheck}
@@ -1190,6 +1217,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
             {gettext("When one fails: {$fail}.", fail: @checks.fail)}
           </p>
+          <.link
+            :if={Features.on?(:checks)}
+            navigate={Routes.findings_path(@workflow.id)}
+            class="mt-1.5 inline-block text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
+            data-testid="step-drawer-findings"
+          >
+            {gettext("Open Checks and learning")}
+          </.link>
         </section>
         <section data-testid="step-drawer-numbers">
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">

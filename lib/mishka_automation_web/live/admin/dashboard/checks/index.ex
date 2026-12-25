@@ -77,8 +77,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     |> assign(head: PageParts.all(@page, :header_action, context), moved: MapSet.new())
     |> Ask.attach()
     |> Windows.attach()
+    |> assign(:shown_windows, [])
+    |> attach_hook(:checks_windows, :after_render, &closed/1)
     |> Toast.attach()
     |> MishkaAutomationWeb.Live.tables(&topics(&1, sections), &moved/1, halt: false)
+  end
+
+  # A window or drawer that closed, however it did: its section hears `{:closed, id}`.
+  defp closed(%{assigns: %{open_windows: open, shown_windows: shown}} = socket) do
+    for id <- shown, id not in open, do: send(self(), {:closed, id})
+    assign(socket, :shown_windows, Enum.to_list(open))
   end
 
   @doc """
