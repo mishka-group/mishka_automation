@@ -201,3 +201,6 @@
   when a workflow's own limit of step runs stops a shorter list.
 - On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
   words. Its answer and the MCP hub say how it finds.
+- A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
+  component drawn without that attribute failed to render there. Comparing the two sites offers such a component
+  again.
