@@ -874,9 +874,9 @@ defmodule MishkaAutomation.Engine.Branches do
   def waiting(state) do
     state.branch
     |> Ash.Changeset.for_update(:park, cursor(state), state.opts)
+    |> Ash.Changeset.after_action(fn _changeset, branch -> parked(branch, state) end)
     |> Ash.update()
     |> moved()
-    |> parked(state)
     |> answer(:waiting)
   end
 
@@ -924,26 +924,17 @@ defmodule MishkaAutomation.Engine.Branches do
   defp wrap(output) when is_map(output), do: output
   defp wrap(output), do: %{"value" => output}
 
-  # a branch that opened a gate of its own queues its children only once it waits
-  defp parked({:ok, branch}, state) do
-    EnqueueBranch.enqueue(Map.get(state, :branches, []), state.opts[:actor])
+  # A branch that opened a gate of its own queues its children only as it waits, and a child run that
+  # ended while its job walked wakes it (`MishkaAutomation.Engine.Subflow.wake_ended/3`): in the
+  # transaction that parks it, so a server killed here leaves no branch that nobody wakes.
+  defp parked(branch, state) do
+    :ok = EnqueueBranch.enqueue(Map.get(state, :branches, []), state.opts[:actor])
 
-    branch.site_id
-    |> MishkaAutomation.Engine.Subflow.wake_ended(branch.run_id, branch.id)
-    |> woke(state)
+    :ok =
+      MishkaAutomation.Engine.Subflow.wake_ended(branch.site_id, branch.run_id, branch.id)
 
     {:ok, branch}
   end
-
-  defp parked(other, _state), do: other
-
-  # A child run that ended while this branch's job walked woke it as it parked
-  # (`MishkaAutomation.Engine.Subflow.wake_ended/3`); its job still runs, so the next is queued as
-  # its successor.
-  defp woke(:woke, state),
-    do: EnqueueBranch.enqueue([state.branch], state.opts[:actor], successor: true)
-
-  defp woke(:parked, _state), do: :ok
 
   defp answer({:ok, _branch}, answer), do: answer
   defp answer(:stale, _answer), do: :skipped

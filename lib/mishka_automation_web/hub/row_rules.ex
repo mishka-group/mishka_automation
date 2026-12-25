@@ -325,7 +325,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
       title: gettext("Permanently delete this rule?"),
       body:
         gettext(
-          "This cannot be undone. It is archived, so no agent reads it now; the activity log keeps its lines."
+          "This cannot be taken back. It is archived, so no agent reads it now; the activity log keeps its lines."
         ),
       tone: :danger,
       confirm_label: gettext("Delete permanently")

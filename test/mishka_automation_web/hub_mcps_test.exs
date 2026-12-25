@@ -250,7 +250,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       view |> element("[data-testid=hub-mcp-segment-archived]") |> render_click()
       render_async(view)
       view |> element(row("shop") <> " [data-testid=hub-mcp-permanent-destroy]") |> render_click()
-      assert render(view) =~ "This cannot be undone"
+      assert render(view) =~ "This cannot be taken back"
       render_submit(view, "question_confirm", %{})
       assert render(view) =~ "deleted permanently"
 
@@ -292,7 +292,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       render_click(view, "hub_mcp_ask_permanent_destroy", %{"id" => theirs.id})
-      refute render(view) =~ "This cannot be undone"
+      refute render(view) =~ "This cannot be taken back"
       render_click(view, "hub_mcp_permanent_destroy", %{"id" => theirs.id})
       assert render(view) =~ "It could not be deleted permanently."
 
