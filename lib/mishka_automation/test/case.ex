@@ -89,8 +89,23 @@ defmodule MishkaAutomation.Test.Case do
   end
 
   setup tags do
-    MishkaCmsCore.DataCase.setup_sandbox(tags)
+    setup_sandbox(tags)
     :ok
+  end
+
+  @tests __MODULE__.Tests
+
+  @doc """
+  The sandbox of a test (`MishkaCmsCore.DataCase.setup_sandbox/1`), whose process is kept as a
+  test's, so `watch_telemetry/1` tells what it leaves running from what the watching test started.
+  """
+  @spec setup_sandbox(map()) :: term()
+  def setup_sandbox(tags) do
+    test = self()
+
+    with nil <- Process.whereis(@tests), do: Agent.start(fn -> MapSet.new() end, name: @tests)
+    Agent.update(@tests, &MapSet.put(&1, test))
+    MishkaCmsCore.DataCase.setup_sandbox(tags)
   end
 
   @doc """
@@ -141,7 +156,7 @@ defmodule MishkaAutomation.Test.Case do
   @doc """
   Sends the test `{event, ref, measurements, metadata}` for each of `events` emitted from then on,
   until it exits; answers the `ref` to match on, as `:telemetry_test` does. It hears every process
-  but another running test and what that test started (its tasks, its pages: `$callers`), beside
+  but another test and what that test started (its tasks, its pages: `$callers`), beside
   an async test, so an async test watches with this and never attaches a handler of its own.
   """
   @spec watch_telemetry([[atom()]]) :: reference()
@@ -160,9 +175,17 @@ defmodule MishkaAutomation.Test.Case do
       do: send(test, {event, ref, measurements, metadata})
   end
 
-  # ExUnit keeps the process of each test that runs. One that ended is any process, such as an
-  # engine's that this test stopped, so what it started is heard.
-  defp another_test?(pid), do: ExUnit.OnExitHandler.get_supervisor(pid) != :error
+  # ExUnit keeps the process of a test while it runs, and `setup_sandbox/1` past its end. Any other
+  # process that is gone may be this test's own, such as a task it killed.
+  defp another_test?(pid),
+    do: ExUnit.OnExitHandler.get_supervisor(pid) != :error or ended_test?(pid)
+
+  defp ended_test?(pid) when node(pid) == node(),
+    do:
+      not Process.alive?(pid) and Process.whereis(@tests) != nil and
+        Agent.get(@tests, &MapSet.member?(&1, pid))
+
+  defp ended_test?(_pid), do: false
 
   @doc """
   Runs `fun` and answers what it answered with the table of each database query this process made

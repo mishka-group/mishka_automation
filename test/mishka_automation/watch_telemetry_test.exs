@@ -5,12 +5,12 @@
 defmodule MishkaAutomation.WatchTelemetryTest do
   @moduledoc """
   Whom an async test's `watch_telemetry/1` hears: itself, what it started, a process of the node
-  and what one that has ended started, never another running test or what that one started. A handler of its own would hear them all, so
-  no async test attaches one.
+  and what one it killed started, never another test, running or ended, or what that one started.
+  A handler of its own would hear them all, so no async test attaches one.
   """
   use ExUnit.Case, async: true
 
-  import MishkaAutomation.Test.Case, only: [watch_telemetry: 1]
+  import MishkaAutomation.Test.Case, only: [setup_sandbox: 1, watch_telemetry: 1]
 
   @event [:mishka_automation, :watch_telemetry_test]
 
@@ -36,21 +36,54 @@ defmodule MishkaAutomation.WatchTelemetryTest do
     pid
   end
 
-  test "it hears itself, its tasks and a server, not another test and what that started" do
-    other = another_test!()
+  # The process of a test that went through the setup and ended.
+  defp ended_test! do
+    {pid, ref} =
+      spawn_monitor(fn ->
+        ExUnit.OnExitHandler.register(self())
+        setup_sandbox(%{async: true})
+      end)
+
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+    ExUnit.OnExitHandler.run(pid, 5_000)
+    pid
+  end
+
+  defp assert_heard(ref, from),
+    do: assert_received({@event, ^ref, %{count: 1}, %{from: ^from}})
+
+  test "it hears itself, its tasks and a server of the node" do
     ref = watch_telemetry([@event])
 
     emit(:itself)
     Task.await(Task.async(fn -> emit(:its_task) end))
-    gone = apart(:a_server)
+    apart(:a_server)
+
+    for from <- [:itself, :its_task, :a_server], do: assert_heard(ref, from)
+  end
+
+  test "it hears what a task it killed started, and what a server that stopped did" do
+    ref = watch_telemetry([@event])
+
+    killed = Task.async(fn -> Process.sleep(:infinity) end)
+    Task.shutdown(killed, :brutal_kill)
+    apart(:after_its_killed_task, [killed.pid, self()])
+    apart(:after_a_killed_process, [killed.pid])
+    stopped = apart(:a_server)
+    apart(:after_a_stopped_server, [stopped])
+
+    for from <- [:after_its_killed_task, :after_a_killed_process, :after_a_stopped_server],
+        do: assert_heard(ref, from)
+  end
+
+  test "it does not hear another test, its tasks or what it left when it ended" do
+    [other, ended] = [another_test!(), ended_test!()]
+    ref = watch_telemetry([@event])
 
     Agent.get(other, fn _state -> emit(:another_test) end)
-    apart(:its_page, [other])
-    apart(:its_page_too, [self(), other])
-    apart(:started_by_one_that_ended, [gone])
-
-    for from <- [:itself, :its_task, :a_server, :started_by_one_that_ended],
-        do: assert_received({@event, ^ref, %{count: 1}, %{from: ^from}})
+    apart(:its_task, [other])
+    apart(:a_task_of_its_task, [self(), other])
+    apart(:left_by_an_ended_test, [ended])
 
     refute_received {@event, ^ref, _measurements, _metadata}
   end
