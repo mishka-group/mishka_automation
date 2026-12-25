@@ -213,9 +213,11 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   defp own_run_limit(draft, graph) do
     draft = Shapes.to_data(draft)
     held = Document.to_draft(graph)["limits"]["max_run_seconds"]
-    limits = if is_map(draft["limits"]), do: draft["limits"], else: %{}
 
-    Map.put(draft, "limits", Map.put(limits, "max_run_seconds", held))
+    case draft["limits"] || %{} do
+      %{} = limits -> Map.put(draft, "limits", Map.put(limits, "max_run_seconds", held))
+      _wrong_kind -> draft
+    end
   end
 
   # The agent reads what of its draft was not taken over, as a person does in the Code view.

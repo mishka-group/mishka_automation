@@ -66,7 +66,8 @@ defmodule MishkaAutomation.StepType.Net do
   @typedoc """
   What `request/1` asks. `site_id` is whose ceiling on an answer's size holds; `follow: false`
   answers a redirect as it is; `most` is the most bytes an answer may have, in place of the
-  site's ceiling (a list Automation itself reads).
+  site's ceiling (a list Automation itself reads); `raw: true` answers the body as it came, with no
+  JSON read out of it.
   """
   @type request :: %{
           required(:method) => String.t(),
@@ -77,6 +78,7 @@ defmodule MishkaAutomation.StepType.Net do
           optional(:attach) => (Req.Request.t() -> Req.Request.t()),
           optional(:site_id) => String.t() | nil,
           optional(:most) => pos_integer(),
+          optional(:raw) => boolean(),
           optional(:follow) => boolean()
         }
 
@@ -234,7 +236,7 @@ defmodule MishkaAutomation.StepType.Net do
       connect_options: [timeout: left],
       retry: false,
       redirect: false,
-      decode_body: true,
+      decode_body: request[:raw] != true,
       adapter: Pinned,
       into: &read(&1, &2, request.most)
     ]

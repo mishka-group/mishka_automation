@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Workflow.RunsOn do
   def put(%{} = draft) when not is_struct(draft) do
     data = Shapes.to_data(draft)
 
-    case says?(data) do
+    case says?(data) and whole?(data) do
       true ->
         steps = steps(data)
 
@@ -109,13 +109,17 @@ defmodule MishkaAutomation.Workflow.RunsOn do
 
   defp says?(draft), do: choices(draft) != []
 
+  # A draft with a block of the wrong kind is built as it is, for its own error says which.
+  defp whole?(data), do: is_list(data["steps"]) and is_map(data["metadata"] || %{})
+
   defp by_key(draft),
     do: for(%{"key" => key} = group <- List.wrap(draft["groups"]), into: %{}, do: {key, group})
 
   defp of_group(%{"group" => group, "type" => type} = step, by_key) do
     settings = step["settings"] || %{}
 
-    with {choice, _name} <- up(by_key, group, []),
+    with true <- is_map(settings),
+         {choice, _name} <- up(by_key, group, []),
          %{} = said <- said(choice, type, settings) do
       Map.put(step, "settings", Map.merge(settings, said))
     else

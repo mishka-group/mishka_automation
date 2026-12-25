@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
   alias MishkaCmsCore.Localized
@@ -694,7 +695,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
     current = %{
       name: workflow.name,
-      description: get_in(workflow.draft, ["meta", "description"]),
+      description: get_in(Readable.of(workflow), ["meta", "description"]),
       owner_id: workflow.owner_id
     }
 

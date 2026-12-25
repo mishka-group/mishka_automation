@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
   ## The forms
 
   "Add a server" runs `:master_add` for a master on All sites (who picks the site) and `:add` for
-  everyone else; "Edit" runs `:edit`. Four tabs: Address (name, kind, address), Sign-in (how
+  everyone else; "Edit" runs `:edit`. Four tabs: Address (name, kind, address, and an API's
+  description), Sign-in (how
   callers sign in, the shared key and its header), Tools (the names' prefix, the group, what its
   tools may do at first, when an answer is shortened) and Limits. The key is sealed when it is
   saved and never shown again: an empty key on Edit keeps it. "Limits" runs `:limits`.
@@ -110,7 +111,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
 
       groups do
         group :address do
-          fields [:site_id, :name, :kind, :url]
+          fields [:site_id, :name, :kind, :url, :spec]
 
           ui do
             columns 2
@@ -239,9 +240,28 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
           end
         end
 
+        field :spec, :text do
+          required true
+          max_length 2000
+          visible &Facts.api_kind?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Address of the OpenAPI file") end
+            placeholder "https://api.example.com/openapi.json"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "OpenAPI 3, as JSON or YAML. The hub reads its tools from this file. Calls go only to the address above, whatever the file says."
+              )
+            end
+          end
+        end
+
         field :auth, :choice_cards do
           default "oauth"
-          options &Facts.auth_options/0
+          options &Facts.auth_options/1
 
           ui do
             span 2

@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Workflow.MemoryPanel
   alias MishkaCmsCoreWeb.Live.Admin.Panel
@@ -339,7 +340,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       workflow_id: workflow.id,
       site_id: workflow.site_id,
       name: workflow.name,
-      description: get_in(workflow.draft, ["meta", "description"]),
+      description: get_in(Readable.of(workflow), ["meta", "description"]),
       project_id: workflow.project_id,
       owner_id: workflow.owner_id,
       remind_after_minutes: value(workflow.remind_after_minutes),

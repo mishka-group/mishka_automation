@@ -108,12 +108,15 @@ defmodule MishkaAutomation.Workflow.Draft do
   import MishkaCmsCore.Localized, only: [plain: 3]
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins, StepType}
+  alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Spend.GroupCap
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Tools.{Arguments, Use}
-  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, RunsOn, Step, Trigger}
+  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Readable, RunsOn, Step, Trigger}
 
   @made "__"
   @tried "tries_from_workflow"
@@ -229,8 +232,13 @@ defmodule MishkaAutomation.Workflow.Draft do
             doc: "The key of the fallback once the tries are used up; `pipe` when empty."
         end
 
-        field :join_options, map(), doc: "The join rule's own options."
-        field :failure_options, map(), doc: "The failure rule's own options."
+        field :join_options, map(),
+          derives: "validate(optional=[map])",
+          doc: "The join rule's own options."
+
+        field :failure_options, map(),
+          derives: "validate(optional=[map])",
+          doc: "The failure rule's own options."
       end
     end
   end
@@ -279,6 +287,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           "For a loop: keep every round of the steps it runs again, so a later step reads `steps.<id>.rounds` (one entry per round with `round`, `outcome` and `output`) beside the last round's `outcome` and `output`."
 
       field :route, map(),
+        derives: "validate(optional=[map])",
         doc:
           "Where the builder draws it, when an admin set that by hand: the side it leaves (`from`) and enters (`to`) by, and how far its bend was moved (`bend`, px). Drawing only; a run never reads it."
 
@@ -352,16 +361,38 @@ defmodule MishkaAutomation.Workflow.Draft do
   # rules that compare them only run once all three built.
   defp build_parts(attrs) do
     built = [
-      groups: build_list(Map.get(attrs, :groups), &Group.builder/1, :group),
-      steps: build_list(Map.get(attrs, :steps), &Step.builder/1, :step),
-      pipes: build_list(Map.get(attrs, :pipes), &Pipe.builder/1, :pipe)
+      groups: build_list(Map.get(attrs, :groups), Group, :group),
+      steps: build_list(Map.get(attrs, :steps), Step, :step),
+      pipes: build_list(Map.get(attrs, :pipes), Pipe, :pipe)
     ]
 
-    case Enum.flat_map(built, &failed/1) do
+    case block_errors(attrs) ++ Enum.flat_map(built, &failed/1) do
       [] -> {:ok, Map.new(built, fn {key, {:ok, items}} -> {key, items} end)}
       errors -> {:error, errors}
     end
   end
+
+  # The workflow's own blocks, each held to the shape the Definition builds it with. What a draft
+  # may still leave out, its name and a start's settings, is asked when it is published.
+  defp block_errors(attrs) do
+    [
+      Definition.part(%{meta: named(attrs[:meta])}, :meta, Definition.Meta),
+      Definition.part(attrs, :limits, Definition.Limits),
+      Definition.part(attrs, :knowledge, Definition.Knowledge),
+      Definition.part(attrs, :inputs, Schema),
+      build_list(attrs[:triggers], Trigger, :trigger)
+    ]
+    |> Enum.flat_map(&found/1)
+  end
+
+  defp named(%{} = meta) when not is_struct(meta) do
+    meta
+    |> Value.string_keys()
+    |> Map.update("name", "-", &if(&1 in [nil, ""], do: "-", else: &1))
+  end
+
+  defp named(nil), do: named(%{})
+  defp named(meta), do: meta
 
   defp failed({_key, {:error, errors}}), do: errors
   defp failed(_built), do: []
@@ -371,13 +402,15 @@ defmodule MishkaAutomation.Workflow.Draft do
   and edges, so a version gives the Builder its picture back.
   """
   @spec build_kept(term(), :groups | :pipes) :: {:ok, list()} | {:error, [map()]}
-  def build_kept(items, :groups), do: build_list(items, &Group.builder/1, :group)
-  def build_kept(items, :pipes), do: build_list(items, &Pipe.builder/1, :pipe)
+  def build_kept(items, :groups), do: build_list(items, Group, :group)
+  def build_kept(items, :pipes), do: build_list(items, Pipe, :pipe)
 
-  defp build_list(nil, _build, _key), do: {:ok, []}
+  @lists %{group: :groups, step: :steps, pipe: :pipes, trigger: :triggers}
 
-  defp build_list(items, build, key) when is_list(items) do
-    case Shapes.build_all(items, &build_item(&1, build, key)) do
+  defp build_list(nil, _module, _key), do: {:ok, []}
+
+  defp build_list(items, module, key) when is_list(items) do
+    case Shapes.build_all(items, &build_item(&1, module, key)) do
       {:ok, built} ->
         {:ok, built}
 
@@ -389,12 +422,19 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp build_list(_items, _build, key), do: error(key, gettext("This part must be a list."))
+  defp build_list(_items, _module, key),
+    do: error(@lists[key], gettext("This part must be a list."), action: :list)
 
   defp placed(error, key, n), do: Map.put_new(error, key, n)
 
-  defp build_item(raw, build, _key) when is_map(raw), do: build.(raw)
-  defp build_item(_raw, _build, key), do: error(key, gettext("Each item must be a map."))
+  defp build_item(%module{} = built, module, _key), do: {:ok, built}
+
+  defp build_item(raw, module, _key) when is_map(raw) do
+    with {:error, errors} <- module.builder(raw),
+         do: {:error, errors |> List.wrap() |> Fields.plain(module, module)}
+  end
+
+  defp build_item(_raw, _module, key), do: error(key, gettext("Each item must be a map."))
 
   defp unique_keys(groups) do
     keys = Enum.map(groups, & &1.key)
@@ -1204,7 +1244,10 @@ defmodule MishkaAutomation.Workflow.Draft do
   @spec compile(map() | t(), String.t() | nil) :: {:ok, map()} | {:error, [map()]}
   def compile(draft, site_id \\ nil)
 
-  def compile(%__MODULE__{} = draft, site_id), do: {:ok, compiled(draft, site_id)}
+  def compile(%__MODULE__{} = draft, site_id) do
+    with {:ok, limits} <- Definition.part(draft, :limits, Definition.Limits),
+         do: {:ok, compiled(draft, limits, site_id)}
+  end
 
   def compile(draft, site_id) when is_map(draft) do
     with {:ok, built} <- builder(draft), do: compile(built, site_id)
@@ -1233,20 +1276,45 @@ defmodule MishkaAutomation.Workflow.Draft do
   def definition(draft, site_id \\ nil, opts \\ []) do
     draft = draft |> RunsOn.put() |> tried(opts[:step_retries]) |> moded(opts[:run_mode])
 
-    case {compile(draft, site_id), starts_errors(draft, site_id) ++ tool_errors(draft, site_id)} do
-      {{:ok, attrs}, over} ->
+    case compile(draft, site_id) do
+      {:ok, attrs} ->
         attrs
         |> Definition.builder()
         |> on_site(site_id)
         |> built(attrs)
-        |> beside(over)
+        |> beside(starts_errors(draft, site_id) ++ tool_errors(draft, site_id))
 
-      {{:error, errors}, over} ->
+      {:error, errors} ->
+        errors = draft |> on_parts(errors)
+        {read, _unread} = Readable.split(draft)
+
         {:error,
          errors ++
-           over ++ settings_errors(draft, errors) ++ join_errors(draft) ++ path_errors(draft)}
+           starts_errors(read, site_id) ++
+           tool_errors(read, site_id) ++
+           settings_errors(read, errors) ++ join_errors(read) ++ path_errors(read)}
     end
   end
+
+  # A part of a stored draft is named by its own name where it has one, and by its place where not.
+  defp on_parts(draft, errors) do
+    data = Shapes.to_data(draft)
+
+    for error <- errors do
+      error |> on_part(:step, data["steps"], "id") |> on_part(:group, data["groups"], "key")
+    end
+  end
+
+  defp on_part(error, key, items, name) when is_map_key(error, key) and is_list(items) do
+    with n when is_integer(n) <- error[key],
+         %{^name => name} when is_binary(name) <- Enum.at(items, n - 1) do
+      Map.put(error, key, name)
+    else
+      _named -> error
+    end
+  end
+
+  defp on_part(error, _key, _items, _name), do: error
 
   defp beside(built, []), do: built
   defp beside({:ok, _definition}, over), do: {:error, over}
@@ -1271,13 +1339,9 @@ defmodule MishkaAutomation.Workflow.Draft do
        when is_integer(retries) and retries >= 0 and not is_struct(draft) do
     data = Shapes.to_data(draft)
 
-    case Enum.map_reduce(data["steps"] || [], [], &tried_step(&1, &2, retries + 1)) do
-      {_steps, []} ->
-        data
-
-      {steps, filled} ->
-        metadata = Map.put(data["metadata"] || %{}, @tried, Enum.reverse(filled))
-        Map.merge(data, %{"steps" => steps, "metadata" => metadata})
+    case Enum.map_reduce(raw_steps(data), [], &tried_step(&1, &2, retries + 1)) do
+      {_steps, []} -> data
+      {steps, filled} -> data |> Map.put("steps", steps) |> tried_named(Enum.reverse(filled))
     end
   end
 
@@ -1286,12 +1350,27 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp moded(%{} = draft, mode) when not is_nil(mode) and not is_struct(draft) do
     draft
     |> Shapes.to_data()
-    |> Map.update("limits", %{"run_mode" => to_string(mode)}, fn limits ->
-      Map.put(limits || %{}, "run_mode", to_string(mode))
+    |> Map.update("limits", %{"run_mode" => to_string(mode)}, fn
+      limits when is_map(limits) or is_nil(limits) ->
+        Map.put(limits || %{}, "run_mode", to_string(mode))
+
+      wrong_kind ->
+        wrong_kind
     end)
   end
 
   defp moded(draft, _mode), do: draft
+
+  defp tried_named(%{"metadata" => metadata} = data, _filled)
+       when not is_map(metadata) and not is_nil(metadata),
+       do: data
+
+  defp tried_named(data, filled),
+    do: Map.put(data, "metadata", Map.put(data["metadata"] || %{}, @tried, filled))
+
+  defp tried_step(%{"retry" => retry} = step, filled, _tries)
+       when not is_map(retry) and not is_nil(retry),
+       do: {step, filled}
 
   defp tried_step(%{"retry" => %{"max_attempts" => attempts}} = step, filled, _tries)
        when not is_nil(attempts),
@@ -1639,8 +1718,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     for %{id: id} = step <- definition.steps, id in line, not made?(step), do: id
   end
 
-  defp compiled(draft, site_id) do
-    {:ok, limits} = Definition.part(draft, :limits, Definition.Limits)
+  defp compiled(draft, limits, site_id) do
     defaults = Defaults.get(site_id)
 
     rules = Map.new(draft.groups, &{&1.key, GroupRules.resolve(&1, limits, defaults)})

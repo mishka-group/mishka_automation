@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   alias MishkaAutomation.{Scope, Topics, Trigger}
   alias MishkaAutomation.Triggers.{TriggerForm, Unstarted}
   alias MishkaAutomation.TriggerType.Webhook
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Draft, Readable}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaAutomationWeb.UIAdapter
@@ -367,7 +367,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp by_hand?(triggers), do: Enum.any?(triggers, &(&1.type == "manual"))
 
   defp draft_card(workflow) do
-    card = SyncTriggers.card(workflow.draft)
+    card = SyncTriggers.card(Readable.of(workflow))
     module = Words.module(card["type"])
     info = module.info()
 
@@ -379,10 +379,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   end
 
   # Each start's name, by its key, as the draft names its start group.
-  defp start_names(draft) do
-    draft = draft || %{}
-    Map.new(Draft.start_names(draft["triggers"] || [], draft["groups"] || []))
-  end
+  defp start_names(draft),
+    do: Map.new(Draft.start_names(draft["triggers"] || [], draft["groups"] || []))
 
   defp card_changed?(draft, row) do
     card =
@@ -402,7 +400,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         waiting: Words.waiting(assigns.starts || %{}),
         unlogged: Words.unlogged(assigns.starts || %{}),
         builder: builder_row(assigns.triggers || []),
-        starts: start_names(assigns.record.draft)
+        starts: start_names(Readable.of(assigns.record))
       )
 
     ~H"""
