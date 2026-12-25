@@ -240,20 +240,23 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
        ctx do
     suite = workflow_suite!(ctx.workflow, ctx.admin, tries: 1, bar: 90)
 
-    example!(suite, "A mug",
-      input: %{"start" => %{"about" => "mug 9"}},
-      expect: [{"rule.length", %{path: "steps.title.output.text", unit: "letters", most: 20}}]
-    )
+    # A publish needs six that can be compared.
+    for n <- 1..6 do
+      example!(suite, "Post #{n}",
+        input: %{"start" => %{"about" => "mug #{n}"}},
+        expect: [{"rule.length", %{path: "steps.title.output.text", unit: "letters", most: 20}}]
+      )
+    end
 
     {:ok, offer} = Rewrite.offer(approved_lesson!(ctx).id, ctx.admin)
     {:ok, workflow} = Rewrite.save(offer, offer.instructions, ctx.admin)
     assert %{number: 2, state: :draft, change: change} = newest(ctx)
     assert change.lines == [ins: "Name the colour."]
 
-    answers!(ctx, 8)
+    answers!(ctx, 24)
     {:ok, _asked} = Scope.update(suite, :ask, %{draft: true}, ctx.admin)
     tried!(suite)
-    assert %{state: :draft, evals: %{"passing" => 1}} = newest(ctx)
+    assert %{state: :draft, evals: %{"passing" => 6}} = newest(ctx)
 
     {:ok, shadow} = start(ctx, %{wanted: 1})
     assert %{state: :shadow} = newest(ctx)
