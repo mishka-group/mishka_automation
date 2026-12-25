@@ -657,7 +657,7 @@ defmodule MishkaAutomation.ThemeTest do
       assert row(Layout, ctx.there, "main").template == "<p>old</p>"
       assert row(Stylesheet, ctx.there, "brand").content == "p{}"
 
-      assert "This import was undone." <> _again =
+      assert "This import was undone already." =
                refusal(Theme.undo(ctx.there.id, ctx.master, id))
 
       # The same theme can come again.

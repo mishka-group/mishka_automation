@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Spend.ToldTest do
 
   alias MishkaAutomation.{Budget, Scope}
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.Told
+  alias MishkaAutomation.Spend.{State, Told}
   alias MishkaCmsCore.Notify.Notification
 
   require Ash.Query
@@ -54,6 +54,27 @@ defmodule MishkaAutomation.Spend.ToldTest do
 
     assert_told(ctx, budget)
     assert [_once] = heard(ctx, ctx.admin)
+  end
+
+  test "a person's cap of 0 is what somebody chose: nobody is told, and it is all used", ctx do
+    person = create_user_with_permissions!([], site_id: ctx.site.id)
+
+    budget =
+      budget!(ctx.site, scope: :person, scope_id: person.id, cap: 0, actor: ctx.admin)
+
+    change!(ctx, budget, %{why: "They only read"})
+    refute_told(ctx)
+    assert heard(ctx, ctx.admin) == []
+    assert State.share(Decimal.new(0), budget.cap) == 100
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Scope.create(
+               Budget,
+               :set,
+               %{scope: :site, period: :month, cap: 0},
+               ctx.admin,
+               ctx.site.id
+             )
   end
 
   test "a cap lowered under what is spent tells once; a call after it tells nobody again", ctx do

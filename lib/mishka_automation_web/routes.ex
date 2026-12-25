@@ -458,6 +458,10 @@ defmodule MishkaAutomationWeb.Routes do
     end
   end
 
+  @doc "What the checks of the workflow `id` found, new and known, on Checks and learning (#41)."
+  @spec findings_path(String.t()) :: String.t()
+  def findings_path(id), do: checks_path(findings: "all", workflow: id) <> "#findings"
+
   @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
   @spec evals_path(map() | keyword() | [{String.t(), String.t()}]) :: String.t()
   def evals_path(query \\ [])

@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Trust.Budgets.Cells
   alias MishkaAutomationWeb.Trust.When
   alias Phoenix.LiveView.AsyncResult
@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         site_id={@user.site_id}
         class="mt-4"
       />
-      <.models :if={@view == "model" and @block.ok?} models={@block.result} />
+      <.models :if={@view == "model" and @block.ok?} models={@block.result} user={@user} />
     </section>
     """
   end
@@ -779,6 +779,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
       )
 
   attr(:models, :map, required: true)
+  attr(:user, :map, required: true)
 
   defp models(assigns) do
     assigns = assign(assigns, :rows, model_rows(assigns.models))
@@ -834,8 +835,47 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         >
           {gettext("Models and prices")}
         </.link>
+        <.link
+          :if={SidebarMenu.opens?(@user, "automation.agents")}
+          navigate={Routes.agents_path()}
+          class="text-xs font-bold text-[#4f4bcc] no-underline hover:underline"
+          data-testid="trust-models-agents"
+        >
+          {gettext("Coding agents")}
+        </.link>
       </div>
     </div>
+    """
+  end
+
+  @doc """
+  What a model's drawer leads to: the coding agents for their part, the models and prices for any
+  other. Nothing for a reader who may not open that page.
+  """
+  attr(:part, :any, required: true, doc: "the pressed part, `part_key/1`")
+  attr(:user, :map, required: true)
+
+  def model_action(assigns) do
+    {key, path, label} =
+      case assigns.part do
+        :agent ->
+          {"automation.agents", Routes.agents_path(), gettext("Open coding agents")}
+
+        _model ->
+          {"automation.settings", Routes.settings_path("models"), gettext("Models and prices")}
+      end
+
+    assigns = assign(assigns, key: key, path: path, label: label)
+
+    ~H"""
+    <Components.action_button
+      :if={@part && SidebarMenu.opens?(@user, @key)}
+      variant={:primary}
+      navigate={@path}
+      data-testid="trust-model-open"
+    >
+      {@label}
+    </Components.action_button>
     """
   end
 

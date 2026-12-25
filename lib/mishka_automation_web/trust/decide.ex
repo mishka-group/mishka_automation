@@ -318,13 +318,20 @@ defmodule MishkaAutomationWeb.Trust.Decide do
           "It is written to the history with your name and what was measured. The raise ends on {$day}; then it goes back to level {$from} until someone looks at it again.",
           day: Page.day(request.ends),
           from: request.from
-        ),
+        ) <> " " <> drops_text(request.rule.drop_checks),
       tone: :info,
       confirm_label: gettext("Raise it")
     ]
 
     Ask.ask(socket, confirm, request, "trust_do_raise", %{"id" => request.id})
   end
+
+  defp drops_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{It also drops by itself when a check fails in 1 run.}}\n* {{It also drops by itself when a check fails in {$count} runs in a row.}}",
+        count: count
+      )
 
   defp ask_raise_anyway(socket, request) do
     confirm = [

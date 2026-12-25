@@ -522,7 +522,8 @@ defmodule MishkaAutomation.SkillsTest do
       assert Enum.map(Skills.library(other.id).cards, & &1.id) == [
                "global-style",
                "writing-a-blog-post",
-               "building-a-workflow"
+               "building-a-workflow",
+               "editing-a-page"
              ]
     end
 

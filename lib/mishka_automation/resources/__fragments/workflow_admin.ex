@@ -986,7 +986,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
       end
 
+      # A tab of the window opens when the server answers, so a typed name is one change, not one a letter.
       presentation do
+        debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
