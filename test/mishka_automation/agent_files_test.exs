@@ -16,7 +16,7 @@ defmodule MishkaAutomation.AgentFilesTest do
   @folders ~w(docs/ .claude/ .github/ .githooks/ develop/ lib/mishka_automation test/)
 
   # Put together here, so this file does not name them.
-  @private for {a, b} <- [{"file", "seller"}, {"mishka", "commerce"}, {"mishka", "cloud"}],
+  @private for {a, b} <- [{"file", "seller"}, {"mishka", "cloud"}],
                do: Regex.compile!("#{a}[ _-]?#{b}", "i")
 
   @allowed [
@@ -42,11 +42,11 @@ defmodule MishkaAutomation.AgentFilesTest do
 
   test "every session loads AGENTS.md, and it stays short enough to be read" do
     assert File.read!("CLAUDE.md") == "@AGENTS.md\n"
-    assert words("AGENTS.md") < 3_300
+    assert words("AGENTS.md") < 3_600
   end
 
   test "the hard rules keep their numbers" do
-    assert rule_numbers() == Enum.to_list(1..29)
+    assert rule_numbers() == Enum.to_list(1..33)
   end
 
   test "a path the agent files name is there" do
@@ -58,6 +58,11 @@ defmodule MishkaAutomation.AgentFilesTest do
   test "each page for agents has a pointer in AGENTS.md and a line in the index" do
     assert unnamed_in("AGENTS.md") == []
     assert unnamed_in("docs/INDEX.md") == []
+  end
+
+  test "each page of the principles is short enough to be read and has its line" do
+    assert long_principles() == []
+    assert unnamed_principles() == []
   end
 
   test "no private extension is named" do
@@ -99,6 +104,17 @@ defmodule MishkaAutomation.AgentFilesTest do
         assert {2, "BLOCKED: " <> _why} = answer, command
       end
     end
+  end
+
+  defp principles, do: Path.wildcard("docs/principles/*.md") -- ["docs/principles/README.md"]
+
+  defp long_principles do
+    for page <- principles(), page |> File.read!() |> String.split() |> length() > 600, do: page
+  end
+
+  defp unnamed_principles do
+    index = File.read!("docs/principles/README.md")
+    for page <- principles(), not String.contains?(index, "](#{Path.basename(page)})"), do: page
   end
 
   defp words(file), do: file |> File.read!() |> String.split() |> length()

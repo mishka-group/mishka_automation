@@ -40,5 +40,4 @@ was an accident of the last step, and a new step at the end changed it.
   run stands, with the address.
 - Measured with a pool of three connections and 100 callers waiting on one run: all three
   connections idle, other queries at their usual speed, and all 100 told within a second.
-- Not here: a CMS event that waits for the workflow's word ("before publish"). It needs a tap that
-  answers inside the event (#146).
+- A CMS event that waits for the workflow's word ("before publish") is ADR 0080 (#146).

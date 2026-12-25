@@ -89,23 +89,6 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
     end
   end
 
-  defp listen(events) do
-    test = self()
-    handler = "sources-#{System.unique_integer([:positive])}"
-
-    :ok =
-      :telemetry.attach_many(
-        handler,
-        events,
-        fn event, measurements, meta, _config ->
-          send(test, {:told, event, measurements, meta})
-        end,
-        nil
-      )
-
-    on_exit(fn -> :telemetry.detach(handler) end)
-  end
-
   describe "a schedule" do
     test "every hour, night or week has its next time after now, in the site's time zone" do
       from = ~U[2026-12-20 10:15:00Z]
@@ -143,7 +126,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
     test "keeps the allowed pages of the site and none robots.txt forbids, nor another site's",
          ctx do
       serve_site(ctx.site)
-      listen([Crawl.refused_event()])
+      ref = watch_telemetry([Crawl.refused_event()])
 
       source =
         source!(ctx.memory, ctx.admin,
@@ -161,8 +144,8 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
       titles = ctx.memory |> notes() |> Enum.map(& &1.title) |> Enum.sort()
       assert titles == ["Docs", "Refunds", "Shipping"]
 
-      assert_received {:told, _event, _count, %{reason: :robots}}
-      assert_received {:told, _event, _count, %{reason: :other_site}}
+      assert_received {_event, ^ref, _count, %{reason: :robots}}
+      assert_received {_event, ^ref, _count, %{reason: :other_site}}
     end
 
     test "a second run keeps only what changed, as a new version of its note; a page gone keeps its note",
@@ -250,7 +233,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
         "/feed.xml" => feed(for n <- 1..5, do: {"n#{n}", "News #{n}", "Item #{n} of the week."})
       })
 
-      listen([Sources.capped_event()])
+      ref = watch_telemetry([Sources.capped_event()])
 
       source =
         source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml", cap: 2)
@@ -261,7 +244,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
 
       assert %{"found" => 5, "kept" => 2, "waiting" => 3} = ran.last_run
       assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 00:00:00Z]) == :eq
-      assert_received {:told, _capped, %{count: 3}, %{source_id: id}}
+      assert_received {_capped, ^ref, %{count: 3}, %{source_id: id}}
       assert id == source.id
       assert length(notes(ctx.memory)) == 2
 
@@ -281,12 +264,12 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
         "/feed.xml" => feed([{"a", "Refunds", "14 days."}, {"b", "Shipping", "Two days."}])
       })
 
-      listen([[:mishka_cms, :automation_knowledge, :capture, :stop]])
+      ref = watch_telemetry([[:mishka_cms, :automation_knowledge, :capture, :stop]])
 
       source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
       run_source!(source)
 
-      assert_received {:told, _stop, _time, %{source_id: id, kept: 2, outcome: :ran}}
+      assert_received {_stop, ^ref, _time, %{source_id: id, kept: 2, outcome: :ran}}
       assert id == source.id
 
       assert ctx.memory |> notes() |> Enum.map(& &1.title) |> Enum.sort() == [

@@ -74,6 +74,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a Done when or a loop in a script language a master has not turned on for the site (`MishkaAutomation.ScriptLanguages.on?/2`), which the save refuses too | error | Groups and pipes | — |
   | `memory_off`: the workflow runs in memory (`limits.run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
   | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
+  | `answer_durable`, `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused | error | Answer the caller | — |
+  | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
 
@@ -114,6 +116,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Stopped, Use}
+  alias MishkaAutomation.Triggers.Answering
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
@@ -164,6 +167,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         script_loops(document, ctx) ++
         paths(document) ++
         memory(draft, ctx) ++
+        answering(draft, Document.site_of(ctx)) ++
         starter_permission(workflow) ++
         sandbox(workflow, draft)
 
@@ -1110,6 +1114,45 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         into: %{},
         do: {id, retry}
       )
+
+  # A start that answers a CMS event (#146): what on its line cannot be there while an action waits.
+  defp answering(draft, site_id) do
+    case Draft.definition(draft, site_id) do
+      {:ok, definition} ->
+        definition |> Answering.findings(site_id) |> Enum.map(&answering_row/1)
+
+      {:error, _errors} ->
+        []
+    end
+  end
+
+  defp answering_row(found) do
+    %{
+      rule: found.rule,
+      level: found.level,
+      group: gettext("Answer the caller"),
+      message: answering_words(found.rule),
+      detail: found.message,
+      suggestion:
+        gettext(
+          "The action waits for this workflow, so everything up to its answer only reads, and is quick."
+        ),
+      fixes: []
+    }
+    |> memory_target(found)
+  end
+
+  defp answering_words("answer_durable"), do: gettext("A durable workflow cannot answer")
+  defp answering_words("answer_time"), do: gettext("The action would wait too long")
+  defp answering_words("answer_waits"), do: gettext("Waits while an action waits for it")
+
+  defp answering_words("answer_changes"),
+    do: gettext("Changes something before the action is done")
+
+  defp answering_words("answer_web"), do: gettext("May take longer than the action waits")
+  defp answering_words("answer_none"), do: gettext("May end with no answer")
+  defp answering_words("answer_says"), do: gettext("Does not say what the event asks")
+  defp answering_words("answer_slow"), do: gettext("A model may be too slow to answer")
 
   defp memory_off(site_id) do
     case MishkaAutomation.Memory.on?(site_id) do

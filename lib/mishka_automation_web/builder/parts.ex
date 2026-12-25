@@ -87,10 +87,6 @@ defmodule MishkaAutomationWeb.Builder.Parts do
     end
   end
 
-  @doc "Whether this page may not change the draft of the session `token`, so it only watches it."
-  @spec watches?(String.t()) :: boolean()
-  def watches?(token), do: DocumentSession.locked(token) != nil
-
   attr(:form, :string, required: true, doc: "the gervaz form's id")
   attr(:defaults, :map, required: true, doc: "the form's defaults, with its `opened`")
   attr(:mark, :integer, required: true, doc: "the mark of what the form shows")

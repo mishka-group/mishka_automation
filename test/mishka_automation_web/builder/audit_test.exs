@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.AnswerDesk
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Audit, Document}
@@ -2248,6 +2249,32 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     test "a durable workflow has no Run mode finding", ctx do
       assert memory_rows(ctx, @draft) == []
+    end
+  end
+
+  describe "a workflow that answers an event" do
+    test "names at the start and at the step what cannot be there while an action waits", ctx do
+      waits =
+        "cms_core:page:before_create"
+        |> AnswerDesk.draft(
+          %{},
+          [
+            AnswerDesk.step("nap", "delay", %{"seconds" => 1}),
+            AnswerDesk.step("yes", "flow.answer", %{"values" => %{"allow" => "yes"}})
+          ],
+          [%{"from" => "nap", "to" => "yes"}]
+        )
+        |> put_in(["limits", "run_mode"], "durable")
+        |> document()
+
+      rows =
+        waits
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+        |> Enum.filter(&(&1.group == "Answer the caller"))
+
+      assert [%{rule: "answer_durable", node: start}, %{rule: "answer_waits", node: "nap"}] = rows
+      assert Enum.any?(waits.nodes, &(&1.id == start))
+      assert Enum.all?(rows, &(&1.level == :error))
     end
   end
 end
