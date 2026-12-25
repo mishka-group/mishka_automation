@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   A refusal says why: an MCP hub card locked for the actor (`:rights`: "Only someone with at
   least the rights of the person it acts as can answer this one."; `:master_only`: "Only a master
-  can answer this one."); a level card the actor may not raise that far
+  can answer this one: the agent asks as somebody who is not of this site."); a level card the actor may not raise that far
   (`MishkaAutomation.Workflow.Trust.may_raise/3`, read only then); else "This decision is not one
   you may answer.". Nobody signed in answers none. A card whose workflow is archived is answered by
   nobody (`MishkaAutomation.Workflow.Archived`): its run ends.
@@ -104,7 +104,11 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
         "Only someone with at least the rights of the person it acts as can answer this one."
       )
 
-  def lock_sentence(:master_only), do: gettext("Only a master can answer this one.")
+  def lock_sentence(:master_only),
+    do:
+      gettext(
+        "Only a master can answer this one: the agent asks as somebody who is not of this site."
+      )
 
   defp raising(%{data: wait}, person) do
     level = get_in(wait.decision || %{}, ["to"]) || 4
