@@ -28,6 +28,13 @@ defmodule MishkaAutomation.Spend.GroupCapTest do
     assert GroupCap.passed([line("w", 0, "0")], Decimal.new(0)).group == "w"
   end
 
+  test "a budget of the whole run says so, and no group is called that" do
+    budget = %{group: "*", name: "*", cap: 0.5}
+    assert GroupCap.said(budget, Decimal.new("0.10")) =~ "the budget for one run of this workflow"
+    assert GroupCap.said(budget, Decimal.new("0.60")) =~ "this call could cost $0.60"
+    assert GroupCap.run?("*") and not GroupCap.run?("write")
+  end
+
   test "a call of no run, or with no budget, waits for no lock" do
     assert GroupCap.lock(nil, [%{group: "w", name: "W", cap: 1}]) == []
     assert GroupCap.lock(Ecto.UUID.generate(), nil) == []

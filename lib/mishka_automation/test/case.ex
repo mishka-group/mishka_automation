@@ -89,8 +89,38 @@ defmodule MishkaAutomation.Test.Case do
   end
 
   setup tags do
-    MishkaCmsCore.DataCase.setup_sandbox(tags)
+    setup_sandbox(tags)
     :ok
+  end
+
+  @tests __MODULE__.Tests
+
+  @doc """
+  The sandbox of a test (`MishkaCmsCore.DataCase.setup_sandbox/1`), with two things more:
+
+    * its process is kept as a test's, so `watch_telemetry/1` tells what it leaves running from what
+      the watching test started;
+    * a connection it shared with the node is nobody's before the next test starts. The pool learns
+      a moment after the owner stopped that it did, and until then a process of the node, such as
+      the settings' cache, is handed the closing connection and exits: a next test that shares none
+      of its own (one of committed rows) would meet that.
+  """
+  @spec setup_sandbox(map()) :: term()
+  def setup_sandbox(tags) do
+    test = self()
+
+    with nil <- Process.whereis(@tests), do: Agent.start(fn -> MapSet.new() end, name: @tests)
+    Agent.update(@tests, &MapSet.put(&1, test))
+    if !tags[:async] and !tags[:module_sandbox], do: on_exit(&share_nothing/0)
+    MishkaCmsCore.DataCase.setup_sandbox(tags)
+  end
+
+  # Runs after the core's own `on_exit`, which stops the owner: the pool answers once it shares none.
+  defp share_nothing do
+    :ok =
+      :mishka_cms_core
+      |> Application.fetch_env!(:repo)
+      |> Ecto.Adapters.SQL.Sandbox.mode(:manual)
   end
 
   @doc """
@@ -141,7 +171,7 @@ defmodule MishkaAutomation.Test.Case do
   @doc """
   Sends the test `{event, ref, measurements, metadata}` for each of `events` emitted from then on,
   until it exits; answers the `ref` to match on, as `:telemetry_test` does. It hears every process
-  but another test and what that test started (its tasks, its pages: `$callers`), which run beside
+  but another test and what that test started (its tasks, its pages: `$callers`), beside
   an async test, so an async test watches with this and never attaches a handler of its own.
   """
   @spec watch_telemetry([[atom()]]) :: reference()
@@ -160,9 +190,17 @@ defmodule MishkaAutomation.Test.Case do
       do: send(test, {event, ref, measurements, metadata})
   end
 
-  # ExUnit keeps each running test's process by its pid; one that is gone was a test's too.
+  # ExUnit keeps the process of a test while it runs, and `setup_sandbox/1` past its end. Any other
+  # process that is gone may be this test's own, such as a task it killed.
   defp another_test?(pid),
-    do: not Process.alive?(pid) or ExUnit.OnExitHandler.get_supervisor(pid) != :error
+    do: ExUnit.OnExitHandler.get_supervisor(pid) != :error or ended_test?(pid)
+
+  defp ended_test?(pid) when node(pid) == node(),
+    do:
+      not Process.alive?(pid) and Process.whereis(@tests) != nil and
+        Agent.get(@tests, &MapSet.member?(&1, pid))
+
+  defp ended_test?(_pid), do: false
 
   @doc """
   Runs `fun` and answers what it answered with the table of each database query this process made

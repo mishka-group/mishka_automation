@@ -121,6 +121,8 @@ defmodule MishkaAutomation.LevelChange do
         :until,
         :anyway
       ]
+
+      change {MishkaAutomation.Resources.Changes.TellLog, line: :level}
     end
   end
 

@@ -150,7 +150,8 @@ SPDX-License-Identifier: Apache-2.0
     <li><a href="#master">17. A master and a site admin</a></li>
     <li><a href="#phone">18. On a phone</a></li>
     <li><a href="#faq">19. Questions</a></li>
-    <li><a href="#gaps">20. Known gaps</a></li>
+    <li><a href="#test">20. Check the eight parts yourself</a></li>
+    <li><a href="#gaps">21. Known gaps</a></li>
   </ol>
 </nav>
 
@@ -1226,7 +1227,104 @@ return names</code></pre>
 <p>Start on <strong>Read only</strong> with a read-only key. When it does what you want, make an MCP of your own with only the tools it needs.</p>
 
 <!-- 20 -->
-<h2 id="gaps">20. Known gaps</h2>
+<h2 id="test">20. Check the eight parts yourself</h2>
+<p>One walk for each part of the hub's plan. Take them in this order, once as a master and once as a site admin; both together take about an hour. You need the site running at <code>http://localhost:4030</code> and one agent connected (section 4). Use a throwaway key and revoke it at the end.</p>
+<div class="step-card" id="test-1">
+<h4>1. Every part of the CMS is a tool</h4>
+<p>An agent can do what the admin can do, and nobody lists the tools by hand.</p>
+<h4>You do</h4>
+<ol>
+  <li>Open <a href="http://localhost:4030/admin/dashboard/automation/library">the Library</a> and look at <strong>Tools</strong>. Search for something of each extension you installed: a post, a document, a page, a workflow.</li>
+  <li>Open one tool. Its page says what it takes, what it does and which rule holds it.</li>
+  <li>Ask your agent: "Which tools can read my posts? Read the five newest."</li>
+</ol>
+<h4>You should see</h4>
+<p>Each extension has its tools, and the agent finds one by asking (<code>find_tools</code>), then reads the posts you see in the admin.</p>
+</div>
+<div class="step-card" id="test-2">
+<h4>2. A master and a site admin</h4>
+<p>An agent reaches as far as its person, never further.</p>
+<h4>You do</h4>
+<ol>
+  <li>As a site admin, open <a href="http://localhost:4030/admin/dashboard/automation/hub">the MCP hub</a>: there is no site picker, and only your site is here.</li>
+  <li>As a master, open the same page and choose <strong>All sites</strong>, then one site.</li>
+  <li>With a site admin's key, ask your agent to read the posts of another site by its name.</li>
+</ol>
+<h4>You should see</h4>
+<p>The site admin's agent is refused in one sentence. The master's agent has to name the site, and the change lands on that site alone.</p>
+</div>
+<div class="step-card" id="test-3">
+<h4>3. Wrong input is refused, in words</h4>
+<p>A bad call changes nothing and says what to send instead.</p>
+<h4>You do</h4>
+<ol>
+  <li>Open <a href="http://localhost:4030/admin/dashboard/automation/library">the Library</a>, open a tool that changes something, and press <strong>Try it</strong>. Leave a needed field empty, then type an id that does not exist.</li>
+  <li>Ask your agent: "Make a workflow named Test, and do not say in which project."</li>
+</ol>
+<h4>You should see</h4>
+<p>The answer names the field: for the workflow it is <code>project_id</code>. Nothing was made.</p>
+</div>
+<div class="step-card" id="test-4">
+<h4>4. What asks first, what only a person does</h4>
+<p>Reading and small changes run alone; what cannot be taken back waits for you.</p>
+<h4>You do</h4>
+<ol>
+  <li>Open <a href="http://localhost:4030/admin/dashboard/automation/hub#hub-rules-table">the rules table</a> and read which rule holds which tool, and who set it.</li>
+  <li>Ask your agent to remove a draft for good. A card comes to <a href="http://localhost:4030/admin/dashboard/automation/decisions">Decisions</a>: read it, then reject it with a reason.</li>
+  <li>Ask the agent what became of its question.</li>
+</ol>
+<h4>You should see</h4>
+<p>The card says what would happen and on which record. The draft is still there, and the agent reads your reason. No agent can answer a card.</p>
+</div>
+<div class="step-card" id="test-5">
+<h4>5. One script instead of many calls</h4>
+<p>Lua runs inside the same rules.</p>
+<h4>You do</h4>
+<ol>
+  <li>Ask your agent: "With one Lua script, count my published posts and my active workflows."</li>
+  <li>Open <a href="http://localhost:4030/admin/dashboard/automation/hub">the MCP hub</a>, find the call in the log and open it.</li>
+</ol>
+<h4>You should see</h4>
+<p>One call named <code>lua_eval</code>, with the calls it made under it. In the kept script keys, phone numbers and real email addresses are written over.</p>
+</div>
+<div class="step-card" id="test-6">
+<h4>6. A built-in MCP is turned off and on</h4>
+<p>An address stops at once, and nothing is lost.</p>
+<h4>You do</h4>
+<ol>
+  <li>Open <a href="http://localhost:4030/admin/dashboard/automation/hub/mcps/content">the Content MCP</a> and press <strong>Turn off</strong>. Ask an agent that uses <code>/mcp/content</code> anything.</li>
+  <li>Turn it on again and ask once more, with the same key.</li>
+</ol>
+<h4>You should see</h4>
+<p>Off, the address answers 404. On again, the old key works.</p>
+</div>
+<div class="step-card" id="test-7">
+<h4>7. Every number is counted</h4>
+<p>The pages show this site's own data and no sample.</p>
+<h4>You do</h4>
+<ol>
+  <li>Keep <a href="http://localhost:4030/admin/dashboard/automation/hub">the MCP hub</a> open in one tab and let your agent read something.</li>
+  <li>Open <a href="http://localhost:4030/admin/dashboard/automation/hub/clients">the clients</a> and press your key.</li>
+</ol>
+<h4>You should see</h4>
+<p>Calls today goes up by one without a reload, and the client's page shows the same call.</p>
+</div>
+<div class="step-card" id="test-8">
+<h4>8. An agent in the editors</h4>
+<p>You see each change land, and one press takes it back.</p>
+<h4>You do</h4>
+<ol>
+  <li>Open a workflow from <a href="http://localhost:4030/admin/dashboard/automation/workflows">Workflows</a> in the builder, press <strong>Assistant</strong> and turn agents on. Do the same on a page of <a href="http://localhost:4030/admin/dashboard/runtime/pages">Pages</a>.</li>
+  <li>Open the same document in a second browser as another person.</li>
+  <li>Ask your agent: "Read the document open in my editor and add one group" (or "one paragraph").</li>
+</ol>
+<h4>You should see</h4>
+<p>Both people see the change, History names the agent and its person, and <strong>Undo</strong> takes it away. With agents off, the agent is refused and told where a person turns them on.</p>
+</div>
+<p>Something else happens? Write down the page, what you pressed and what it said, and add it to <a href="https://github.com/mishka-group/mishka_automation/issues/205">#205</a>.</p>
+
+<!-- 21 -->
+<h2 id="gaps">21. Known gaps</h2>
 <p>These are the places where what the screen shows, what the code does and what this guide was asked to cover do not line up. Each was checked against the app on 2026-12-14, and each has a line in <code>TODO.md</code> and a GitHub issue. When one is fixed, the same change removes its callout here.</p>
 <div class="gap"><b>1. A rule on an MCP or a key has no Edit and no Archived list.</b> It is a list on that row, with a bin only. A site's and All sites' rules have both. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/193">#193</a>.</div>
 <h3>Notes, not gaps</h3>

@@ -30,7 +30,7 @@ text field with chips, a colour field, hex tones on the canvas, `:move_edge`, `{
 - The hints, Condition's own blue, the value rule (`present(:value)`), template group keys, the
   Copied state (`LiveView.JS`), bell tones, the grey inbox pane, `mk-pop`, the answer tone, the
   level card's note and result line, and a seeded approvable level card.
-- Item 17 (ADR 0032):
+- Item 17 (ADR 0081):
   - `MishkaAutomation.PipeColour` on `automation:pipe_colours`: Grey, Green, Red, Blue, Purple,
     Teal, Pink, and Amber kept for the loop. A colour of its own is any `#rrggbb`.
   - A pipe stores `tone` only when it is not its kind's (`Document` `drawn_tone/2`,

@@ -109,6 +109,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(call))
+      |> assign(:zone, Cells.zone(assigns.state))
       |> assign(:open, open(assigns.static, call))
       |> assign(:site, MishkaAutomationWeb.Helpers.row_site(call, assigns.state))
 
@@ -126,7 +127,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
       ]}
     >
       <span class="flex-none text-[#8a877f]" data-testid="hub-call-time">
-        {Cells.time_text(@record)}
+        {Cells.time_text(@record, @zone)}
       </span>
       <span
         class={["min-w-0 flex-auto [overflow-wrap:anywhere]", Cells.line_tone(@record)]}

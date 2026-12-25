@@ -89,17 +89,20 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   @shown_values 12
 
+  # The component id the editor's page draws this tab with.
+  @rail "pb-kind-rail-step"
+
   @impl true
   def mount(socket),
     do: {:ok, assign(socket, chip: "setup", form: nil, removing?: false, kept: nil)}
 
-  @doc "Opens the chip `chip` of the mounted rail with the component id `id`."
+  @doc "Opens the chip `chip` of the mounted rail with the component id `id`, the editor's own without one."
   @spec open_chip(String.t(), String.t()) :: :ok
-  def open_chip(id, chip), do: send_update(__MODULE__, id: id, open_chip: chip)
+  def open_chip(id \\ @rail, chip), do: send_update(__MODULE__, id: id, open_chip: chip)
 
   @impl true
   def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
-  def update(%{open_chip: chip}, socket), do: {:ok, chosen(socket, chip)}
+  def update(%{open_chip: chip}, socket), do: {:ok, socket |> chosen(chip) |> known_chip()}
 
   def update(%{reopen: true}, socket),
     do: {:ok, Parts.reopened(socket, &keep_defaults/2)}

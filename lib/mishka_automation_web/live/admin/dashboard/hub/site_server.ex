@@ -243,7 +243,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.SiteServer do
             {gettext("Change its tools in the Library")}
           </Components.action_button>
         </:actions>
-        <ServerTabs.tiles tools={@server.tools} note={@tools_note} numbers={@numbers} />
+        <ServerTabs.tiles tools={length(@server.listed)} note={@tools_note} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
           :if={@tab}

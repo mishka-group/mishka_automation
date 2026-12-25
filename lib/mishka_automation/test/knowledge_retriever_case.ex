@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Test.KnowledgeRetrieverCase do
   end
 
   setup tags do
-    MishkaCmsCore.DataCase.setup_sandbox(tags)
+    MishkaAutomation.Test.Case.setup_sandbox(tags)
     :ok
   end
 

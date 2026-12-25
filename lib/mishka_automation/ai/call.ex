@@ -293,6 +293,8 @@ defmodule MishkaAutomation.AI.Call do
          :ok <- chunked(kind, opts),
          {:ok, chosen} <- chosen(asked),
          {:ok, request, chosen} <- before_call(kind, asked, chosen) do
+      began = System.monotonic_time(:millisecond)
+
       start = %{
         site_id: request.site_id,
         provider: chosen.provider.slug,
@@ -302,7 +304,7 @@ defmodule MishkaAutomation.AI.Call do
 
       result =
         :telemetry.span(@call, start, fn ->
-          result = asked(kind, request, chosen, opts)
+          result = kind |> asked(request, chosen, opts) |> timed(began)
           {result, measured(result), Map.merge(start, outcome(result))}
         end)
 
@@ -1213,6 +1215,11 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   ## Telemetry
+
+  defp timed({:ok, %Answer{} = answer}, began),
+    do: {:ok, %{answer | ms: System.monotonic_time(:millisecond) - began}}
+
+  defp timed(result, _began), do: result
 
   defp measured({:ok, %Answer{usage: usage}}),
     do: %{tokens_in: usage.tokens_in, tokens_out: usage.tokens_out, cost: usage.cost || 0.0}

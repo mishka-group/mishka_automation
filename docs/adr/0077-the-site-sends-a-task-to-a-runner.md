@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishk
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# 75. The site sends a task to a runner
+# 77. The site sends a task to a runner
 
 2026-12-25, for #24. It goes on from ADR 0059 and ADR 0072.
 

@@ -379,15 +379,17 @@ defmodule MishkaAutomation.People.AccessForm do
   defp site_id(saved, actor), do: saved.site_id || (actor && actor.site_id)
 
   defmodule BudgetAsked do
-    @moduledoc "Holds a month budget the form asked for to 0 to 250 US dollars, and refuses an empty one."
+    @moduledoc "Holds a month budget the form asked for to 0 to 250 US dollars, and refuses an empty one. One that is no number is refused by its type alone."
     use Ash.Resource.Validation
     use Gettext, backend: MishkaCmsCore.Gettext
 
     @impl true
     def validate(changeset, _opts, _context) do
       asked? = Enum.any?([:budget, "budget"], &is_map_key(changeset.params, &1))
+      typed? = :budget in changeset.invalid_keys
 
       case Ash.Changeset.get_attribute(changeset, :budget) do
+        nil when typed? -> :ok
         nil when asked? -> refuse(dgettext("mishka_gervaz", "This is needed."))
         nil -> :ok
         budget -> held(Decimal.compare(budget, 0), Decimal.compare(budget, 250))

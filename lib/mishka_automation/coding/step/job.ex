@@ -303,7 +303,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   defp not_in_time(task) do
     case works?(task) do
       true -> gettext("Its agent did not end it in time.")
-      false -> gettext("No agent took it in time.")
+      false -> task |> Open.paused() |> not_taken()
     end
   end
 
@@ -319,6 +319,16 @@ defmodule MishkaAutomation.Coding.Step.Job do
       {:error, _changed} -> task.site_id |> made(task.step_key) |> stand(hours)
     end
   end
+
+  defp not_taken([]), do: gettext("No agent took it in time.")
+
+  defp not_taken(paused),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{No agent took it in time: the machine {$names} is paused.}}\n* {{No agent took it in time: the machines that may take it are paused: {$names}.}}",
+        count: length(paused),
+        names: Enum.join(paused, ", ")
+      )
 
   @doc "Who has each of the tasks `ids`, for the page of the run that waits for them. Two queries."
   @spec told([String.t()], String.t()) :: %{String.t() => %{text: String.t(), path: String.t()}}

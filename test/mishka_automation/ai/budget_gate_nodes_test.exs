@@ -19,7 +19,7 @@ defmodule MishkaAutomation.AI.BudgetGateNodesTest do
   alias MishkaAutomation.AI.Call.Request
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Budget, ModelProvider, Repo, Spend, SpendHold}
-  alias MishkaAutomation.Spend.{InFlight, Told}
+  alias MishkaAutomation.Spend.{GroupCap, InFlight, Told}
 
   setup do
     site = Sandbox.unboxed_run(Repo, &create_site!/0)
@@ -172,6 +172,18 @@ defmodule MishkaAutomation.AI.BudgetGateNodesTest do
     assert Enum.count(go, &match?({^run, _budgets}, &1)) == 5
     assert Enum.count(go, &match?({^run, [_inner, _outer]}, &1)) <= 3
     assert Enum.count(go, &match?({^other, _budgets}, &1)) == 5, "each run has its own"
+  end
+
+  test "calls of one run at once never pass the most it may spend together", ctx do
+    run = Ecto.UUID.generate()
+    budgets = [GroupCap.run(4)]
+
+    decisions =
+      at_once(1..20, fn _call ->
+        gated(call(ctx.site, %{run_id: run, group_budgets: budgets}))
+      end)
+
+    assert Enum.count(decisions, &(&1 == :go)) == 4
   end
 
   test "a killed call's hold counts on every connection until its time is over", ctx do

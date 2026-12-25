@@ -172,6 +172,22 @@ defmodule MishkaAutomation.Hub.Rules do
     )
   end
 
+  @doc """
+  What `set` is equal by: `set` with only the rules that hold on its site and none naming it. Two
+  sites whose sets are alike give every tool the same verdict (`verdict/4`) while no caller asks,
+  so a count on All sites asks one of them. A call never goes by it: the door reads its own site's
+  rules.
+  """
+  @spec alike(t()) :: t()
+  def alike(%__MODULE__{site_id: site_id} = set) do
+    rules =
+      for rule <- set.rules,
+          here?(rule.scope, site_id),
+          do: %{rule | scope: rule.scope && %{rule.scope | site_id: nil}}
+
+    %{set | site_id: nil, rules: rules}
+  end
+
   defp never_of(site_id) when is_binary(site_id), do: Kept.never(site_id)
   defp never_of(_all_sites), do: {:ok, []}
 

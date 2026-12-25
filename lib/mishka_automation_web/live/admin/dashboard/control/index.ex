@@ -94,9 +94,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Memory, Page, Parts, ReceiptParts}
+  alias MishkaAutomationWeb.Control.{Alerts, Export, LineFacts, MapZoom, Memory, Page, Parts}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
-  alias MishkaAutomationWeb.Control.{Receipts, ReceiptTrace, Trace}
+  alias MishkaAutomationWeb.Control.{ReceiptParts, Receipts, ReceiptTrace, Trace}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
@@ -1529,7 +1529,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       level: line.level,
       source: Log.source_of(line.kind),
       message: line.message,
-      who: if(line.by_person, do: gettext("A person"), else: gettext("The engine")),
+      who: who(line),
       took: took(line.meta),
       site: row_site(line.site_id, assigns.sites),
       trace: Log.trace_id(line.run_id),
@@ -1537,6 +1537,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       links: links(line),
       json: json(line)
     }
+  end
+
+  defp who(line) do
+    case Log.by_of(line) do
+      :person -> gettext("A person")
+      :agent -> line.meta["agent"] || gettext("A coding agent")
+      :system -> gettext("The system")
+      :engine -> gettext("The engine")
+    end
   end
 
   defp took(%{"ms" => ms}) when is_integer(ms) and ms >= 0, do: RunPage.ms(ms)
@@ -1564,10 +1573,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       {gettext("Step"), line.step_id},
       {gettext("Try"), meta["attempt"] && to_string(meta["attempt"])},
       {gettext("Outcome"), meta["outcome"] && to_string(meta["outcome"])},
-      {gettext("Took"), took(meta)},
+      {gettext("Took"), took(meta)}
+      | LineFacts.fields(line)
+    ]
+    |> Kernel.++([
       {gettext("Started by"), started_by(line.started_by_kind)},
       {gettext("Site"), row_site(line.site_id, assigns.sites)}
-    ]
+    ])
     |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
   end
 
@@ -1595,7 +1607,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         {line.workflow_name || gettext("Its workflow"), Routes.workflow_path(line.workflow_id),
          "flow"}
 
-    Enum.reject([run, workflow], &is_nil/1)
+    Enum.reject([run, workflow | LineFacts.links(line)], &is_nil/1)
   end
 
   defp run_link_label(nil, _step), do: gettext("Open the run")

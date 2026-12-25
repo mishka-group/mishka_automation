@@ -809,7 +809,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             )}
           </p>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex min-w-0 max-w-full flex-wrap items-center gap-3">
           <.link
             :if={@tools}
             navigate={Routes.library_path()}
