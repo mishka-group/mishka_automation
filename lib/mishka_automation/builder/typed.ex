@@ -216,16 +216,19 @@ defmodule MishkaAutomation.Builder.Typed do
          defaults: %{settings_module: module} = defaults
        })
        when is_atom(module) and not is_nil(module) do
-    with {:error, errors} when is_list(errors) <-
-           typed |> typed_settings(module, defaults) |> module.builder(),
-         [_one | _more] = broken <- Enum.filter(errors, &limit?/1) do
-      {params,
-       %{
-         settings:
-           for(%{field: key, message: said} <- Fields.refused(module, broken), do: {key, said})
-       }}
-    else
-      _sound -> params
+    settings = typed_settings(typed, module, defaults)
+
+    broken =
+      case module.builder(settings) do
+        {:error, errors} when is_list(errors) -> Enum.filter(errors, &limit?/1)
+        _sound -> []
+      end
+
+    refused = for %{field: key, message: said} <- Fields.refused(module, broken), do: {key, said}
+
+    case Keyword.merge(refused, out_of_range(settings, Map.put(defaults, :typed, typed))) do
+      [] -> params
+      said -> {params, %{settings: said}}
     end
   end
 
@@ -238,6 +241,18 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp with_limits(params, _values, _state), do: params
+
+  # A number out of the bounds its key is drawn with, the site's own among them, which the settings'
+  # struct does not know.
+  defp out_of_range(settings, defaults) do
+    typed = texts(settings || %{})
+
+    for key <- setup_keys(defaults),
+        {min, max} when is_number(min) and is_number(max) <- [{key[:min], key[:max]}],
+        value = number(typed[to_string(key[:name])]),
+        is_number(value) and (value < min or value > max),
+        do: {key[:name], gettext("must be from {$min} to {$max}", min: min, max: max)}
+  end
 
   defp limit?(%{action: action}), do: action in [:min_len, :max_len, :integer, :float, :number]
   defp limit?(_error), do: false
@@ -735,7 +750,7 @@ defmodule MishkaAutomation.Builder.Typed do
     do: SetupForm.ask(form, :ops, [id, values, defaults], [])
 
   defp typed_settings(typed, module, defaults),
-    do: typed |> read(setup_keys(defaults), defaults) |> listed(module)
+    do: typed |> read(setup_keys(Map.put(defaults, :typed, typed)), defaults) |> listed(module)
 
   # What a key map's `typed` keys hold, with the settings of the type the form draws no key for (a
   # group end's lane) as they are. gervaz leaves a switch turned off out, which for one that is on
@@ -1030,6 +1045,24 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   def setup_keys(_defaults), do: []
+
+  @doc """
+  The keys the Setup form of `state` draws now: `setup_keys/1` with what the form holds as the
+  defaults' `typed`, so a field that hangs on another (the sentence of "Refuse it, with this
+  sentence") comes as soon as that one is picked.
+  """
+  @spec asked_keys(map()) :: [keyword()]
+  def asked_keys(%{defaults: defaults} = state) do
+    case state do
+      %{form: %Phoenix.HTML.Form{} = form} ->
+        defaults
+        |> Map.put(:typed, Phoenix.HTML.Form.input_value(form, :settings))
+        |> setup_keys()
+
+      _no_form ->
+        setup_keys(defaults)
+    end
+  end
 
   @doc """
   Whether a Setup form's `state` has a line under its fields: what the site lacks for one of them

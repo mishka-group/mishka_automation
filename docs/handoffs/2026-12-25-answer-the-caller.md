@@ -26,8 +26,12 @@ refuses it with a sentence on the form, or says a value (ADR 0080).
 - The taps' table belongs to the application, so a tap keeps answering while the taps' process comes back.
 - `blog:post:before_publish` is fired by Mishka Blog for every way a post goes live; until that release is on a site the
   picker offers the core's own `before_*` events only.
-- A page of a site is asked about at `cms_core:page:before_create`. The core's `:master_create` of a page carries no before
-  hook, so a master's new page is not asked about.
+- A page of a site is asked about at `cms_core:page:before_create`. The core this repository has now fires it for a site
+  admin's page and not for a master's; its next release asks for both. The form reads which one it is from the action itself
+  (`ResourceEvents.master_unasked?/2`) and says so, so the sentence goes by itself with that release. A blog post is the same:
+  `blog:blog_post:before_create` is a site admin's only.
+- The Settings tab's run mode and run limit live on the workflow alone (`Changes.SaveDraft`, the table there). A builder that
+  is open follows both (`Builder.Document` `overlay/3`); a new setting that the builder also shows goes the same way.
 - On several servers one may learn of a tap before it made the tap's module. mishka_installer 0.1.19 then runs no plugin of
   the event there, and an event that refuses on failure refuses. The next release leaves the tap out of the chain on that
   server until it has the module.
