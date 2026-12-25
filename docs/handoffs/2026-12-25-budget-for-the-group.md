@@ -25,6 +25,9 @@ costs, where the other caps are asked (`docs/ai.md`, "The budget gate").
 
 ## Good to know
 
+- `limits.max_cost` of a workflow is held the same way: `GroupCap.run/1`, under the key `*`, last on each step. It is
+  set in the workflow's code or by an agent, which never raises it. No form shows it.
+- `Knowledge.Helpers.apart/1` calls an embedder and a reranker beside a memory run, whose memory is limited.
 - Migrations: the column `groups` on the tables of the usages, the holds and the coding tasks.
 - It is a limit of the run, so it says "Stopped" and nobody is asked to let it go on, as for `per_run` and an
   agent's most cost (ADR 0045). "If a step fails" of the group decides what is next.

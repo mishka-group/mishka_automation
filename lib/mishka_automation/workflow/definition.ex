@@ -138,7 +138,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       field :max_cost, number(),
         derives: "validate(optional=[number, min_len=0, max_len=1000000])",
         doc:
-          "The most one run may spend on paid calls, in the site's currency; no limit when empty."
+          "The most one run may spend on paid calls, in US dollars; `0` lets nothing that costs run, and empty is no limit (`MishkaAutomation.Spend.GroupCap`)."
 
       field :max_parallel, integer(),
         derives: "validate(optional=[integer, min_len=1, max_len=1000])",
