@@ -1014,6 +1014,11 @@ so nothing in a lesson is read as a placeholder. Checks and learning lists the v
 (`MishkaAutomation.Learning.Prompts`): a prompt version is a version of the workflow in which that step asks its
 model something else. The lesson stays active until a person retires it.
 
+A model of the job `writing` may work the lesson in instead (`MishkaAutomation.Learning.Wording`): it reads the
+instructions, the prompt and the lesson, never an example, and the person sees what it changed before they save it. A
+text more than a quarter longer than the instructions with the lesson under them is not offered (`longer`), and one that
+repeats eight words in a row of an example says which one, or that it is a held-back one.
+
 **A prompt in shadow (built, #339, ADR 0072).** "Run it in shadow" in a draft's drawer asks the draft's step
 the same as each run of the live version did, once that run is over, and the live step's checks read both answers
 (`MishkaAutomation.Learning.Shadow`, `MishkaAutomation.PromptShadow`). It runs for as many runs as the person

@@ -281,9 +281,11 @@ defmodule MishkaAutomation.Learning.Prompts do
     %{lines: lines, others: others |> Enum.uniq() |> Enum.sort()}
   end
 
-  defp lines(same, same), do: []
+  @doc "The lines a text gained and lost, in their order."
+  @spec lines(String.t() | nil, String.t() | nil) :: [{:ins | :del, String.t()}]
+  def lines(same, same), do: []
 
-  defp lines(before, now) do
+  def lines(before, now) do
     for {mark, lines} <- List.myers_difference(split(before), split(now)),
         mark != :eq,
         line <- lines,

@@ -12,7 +12,7 @@
 - Checks and learning shows the versions of a step's prompt: what each changed, how many of its workflow's
   examples passed beside the live version, and how far it came. "Make it part of the prompt" writes an active
   lesson into the instructions of the step it came from, in the draft alone; its examples decide next, and a
-  person publishes it.
+  person publishes it. A model can work the lesson in: its text is shown as a difference, and nothing is saved by it.
 - A changed prompt can run in shadow: after each run of the live version the draft's step is asked the same, its
   checks read both answers, and Prompt versions says how often each passed. The run never sees the other
   answer, and evals' monthly limit pays for it.

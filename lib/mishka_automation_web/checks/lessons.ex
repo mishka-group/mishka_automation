@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   require Logger
 
   alias MishkaAutomation.Knowledge.{Capture, StepNotes}
-  alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Rewrite}
+  alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Rewrite, Wording}
   alias MishkaAutomation.{LessonRow, Topics}
   alias MishkaAutomationWeb.Checks.{FormWindow, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
@@ -68,6 +68,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
        judged: [],
        rewrite: :none,
        prompt: nil,
+       wording: nil,
        round: 0,
        started?: false,
        refresh_due: nil,
@@ -338,15 +339,31 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     case Rewrite.offer(id, actor(socket)) do
       {:ok, offer} ->
         Section.window(:open, @window)
-        {:noreply, socket |> assign(prompt: offer) |> update(:round, &(&1 + 1))}
+        ready? = Wording.available?(actor(socket).site_id)
+        {:noreply, shown(socket, Map.put(offer, :id, id), ready? && %{state: :ready})}
 
       other ->
         {:noreply, assign(socket, :rewrite, other)}
     end
   end
 
+  def handle_event("wording", _params, %{assigns: %{prompt: %{id: id}, round: round}} = socket) do
+    actor = actor(socket)
+
+    new_socket =
+      socket
+      |> assign(:wording, %{state: :asked})
+      |> start_async({:wording, round}, fn -> Wording.propose(id, actor) end)
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("retry", _params, socket),
     do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
+
+  # The window with `offer` in its form, a new form each time.
+  defp shown(socket, offer, wording),
+    do: socket |> assign(prompt: offer, wording: wording) |> update(:round, &(&1 + 1))
 
   defp just_approved?(nil), do: false
   defp just_approved?(at), do: now() - at < Press.guard_ms()
@@ -373,6 +390,24 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   def handle_async(:refresh, {:exit, _reason}, socket),
     do: {:noreply, Refresh.refreshed(socket, &read/1)}
+
+  # The window it was asked for is still the one that is open.
+  def handle_async({:wording, round}, result, %{assigns: %{round: round}} = socket) do
+    case result do
+      {:ok, {:ok, %{offer: offer} = worded}} ->
+        found = worded |> Map.take([:lines, :repeats]) |> Map.put(:state, :written)
+        {:noreply, shown(socket, Map.put(offer, :id, socket.assigns.prompt.id), found)}
+
+      {:ok, {:error, sentence}} ->
+        {:noreply, assign(socket, :wording, %{state: :refused, said: sentence})}
+
+      {:exit, _reason} ->
+        said = gettext("The model gave no answer. Write it yourself, or try again.")
+        {:noreply, assign(socket, :wording, %{state: :refused, said: said})}
+    end
+  end
+
+  def handle_async({:wording, _older}, _result, socket), do: {:noreply, socket}
 
   # Another lesson was opened while this one was read, or none is open.
   defp followed(%{assigns: %{lesson: %{id: id}}} = socket, %{lesson: %{id: id}} = open),
@@ -551,9 +586,10 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         save="checks-lessons-prompt-save"
       >
         <Components.drawer_lines
-          lines={[{:ins, @prompt.lesson}]}
+          lines={(@wording && @wording[:lines]) || [{:ins, @prompt.lesson}]}
           testid="checks-lessons-prompt-adds"
         />
+        <.wording :if={@wording} wording={@wording} target={@myself} />
         <p class="mb-3.5 mt-2 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
           {gettext(
             "The runs keep reading the lesson too. Retire it once the new version is live, so the model is not told twice."
@@ -563,6 +599,43 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     </div>
     """
   end
+
+  attr(:wording, :map, required: true)
+  attr(:target, :any, required: true)
+
+  defp wording(assigns) do
+    ~H"""
+    <div class="mt-2.5 flex flex-wrap items-center gap-2.5" data-testid="checks-lessons-wording">
+      <Components.action_button
+        phx-click="wording"
+        phx-target={@target}
+        disabled={@wording.state == :asked}
+        data-testid="checks-lessons-wording-ask"
+      >
+        {wording_button(@wording.state)}
+      </Components.action_button>
+      <span class="min-w-0 flex-1 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
+        {wording_says(@wording.state)}
+      </span>
+    </div>
+    <Components.drawer_note :if={@wording[:repeats] || @wording[:said]} tone={:warn} class="mt-2">
+      {@wording[:repeats] || @wording[:said]}
+    </Components.drawer_note>
+    """
+  end
+
+  defp wording_button(:asked), do: gettext("The model is writing…")
+  defp wording_button(:written), do: gettext("Let it write again")
+  defp wording_button(_not_asked), do: gettext("Let a model work it in")
+
+  defp wording_says(:written),
+    do: gettext("The model wrote this. Read it and change what you like before you save it.")
+
+  defp wording_says(_state),
+    do:
+      gettext(
+        "It rewrites the instructions so that they say the lesson, and replaces what stands below. Nothing is saved."
+      )
 
   defp rewrite({:ok, offer}),
     do:

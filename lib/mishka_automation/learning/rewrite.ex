@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Learning.Rewrite do
     * `offer/2` is what the page shows before anybody saves: the instructions with the lesson in them.
     * `save/3` writes what the person made of them into that step of the draft, as the person, unless
       the draft changed since the offer.
+
+  `MishkaAutomation.Learning.Wording` lets a model work the lesson in instead of adding it as a line.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -28,7 +30,7 @@ defmodule MishkaAutomation.Learning.Rewrite do
   @key "instructions"
   @most 20_000
 
-  @typedoc "What a person is asked to save; `stamp` is the draft it was made from (`draft_revision`)."
+  @typedoc "What a person is asked to save; `stamp` is the draft it was made from (`draft_revision`), `before` the instructions and `prompt` the prompt the step has there."
   @type offer :: %{
           workflow_id: String.t(),
           workflow: String.t(),
@@ -36,6 +38,8 @@ defmodule MishkaAutomation.Learning.Rewrite do
           step: String.t(),
           stamp: non_neg_integer(),
           lesson: String.t(),
+          before: String.t(),
+          prompt: String.t(),
           instructions: String.t()
         }
 
@@ -64,6 +68,8 @@ defmodule MishkaAutomation.Learning.Rewrite do
          step: step["name"] || step["id"],
          stamp: workflow.draft_revision,
          lesson: text,
+         before: instructions(step),
+         prompt: prompt(step),
          instructions: instructions
        }}
     else
@@ -106,7 +112,7 @@ defmodule MishkaAutomation.Learning.Rewrite do
 
   defp with_lesson(step, lesson) do
     now = instructions(step)
-    said = plain_words(now <> "\n" <> to_string(step["settings"]["prompt"]))
+    said = plain_words(now <> "\n" <> prompt(step))
 
     case String.contains?(said, plain_words(lesson)) do
       true -> {:error, gettext("The draft of its step says it already.")}
@@ -115,6 +121,8 @@ defmodule MishkaAutomation.Learning.Rewrite do
   end
 
   defp instructions(step), do: String.trim_trailing(to_string(step["settings"][@key]))
+
+  defp prompt(step), do: to_string(step["settings"]["prompt"])
 
   defp plain_words(text), do: text |> String.downcase() |> String.split() |> Enum.join(" ")
 

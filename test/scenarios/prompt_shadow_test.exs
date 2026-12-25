@@ -11,12 +11,22 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.{Evals, Factory}
+  import MishkaAutomation.Test.Knowledge, only: [memory!: 1, share_request: 1]
   import MishkaAutomation.Test.Titles, only: [ready!: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Evals.Month
-  alias MishkaAutomation.Learning.Shadow
-  alias MishkaAutomation.{PromptShadow, PromptShadowAnswer, StepRun, Workflow}
+  alias MishkaAutomation.Learning.{Lessons, Prompts, Rewrite, Shadow}
+
+  alias MishkaAutomation.{
+    KnowledgeNote,
+    PromptShadow,
+    PromptShadowAnswer,
+    Scope,
+    StepRun,
+    Workflow
+  }
+
   alias MishkaAutomation.Test.AI
 
   @live "A short title of: {{steps.brief.output.text}}"
@@ -224,6 +234,69 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
 
     assert {:error, _ended} = MishkaAutomation.stop_shadow(shadow, %{}, opts(ctx))
     assert {:ok, _again} = start(ctx)
+  end
+
+  test "a lesson goes from its approval to the live prompt, and nothing goes live by itself",
+       ctx do
+    suite = workflow_suite!(ctx.workflow, ctx.admin, tries: 1, bar: 90)
+
+    example!(suite, "A mug",
+      input: %{"start" => %{"about" => "mug 9"}},
+      expect: [{"rule.length", %{path: "steps.title.output.text", unit: "letters", most: 20}}]
+    )
+
+    {:ok, offer} = Rewrite.offer(approved_lesson!(ctx).id, ctx.admin)
+    {:ok, workflow} = Rewrite.save(offer, offer.instructions, ctx.admin)
+    assert %{number: 2, state: :draft, change: change} = newest(ctx)
+    assert change.lines == [ins: "Name the colour."]
+
+    answers!(ctx, 8)
+    {:ok, _asked} = Scope.update(suite, :ask, %{draft: true}, ctx.admin)
+    tried!(suite)
+    assert %{state: :draft, evals: %{"passing" => 1}} = newest(ctx)
+
+    {:ok, shadow} = start(ctx, %{wanted: 1})
+    assert %{state: :shadow} = newest(ctx)
+    live_runs!(ctx, [1])
+    answers!(ctx, 1)
+    assert %{state: :done, compared: 1, worse: 0} = shadowed!(shadow)
+    assert %{number: 2, state: :draft} = newest(ctx)
+
+    MishkaAutomation.publish_workflow!(workflow, %{}, opts(ctx))
+    assert %{number: 2, state: :live, shadow: %{compared: 1}} = newest(ctx)
+  end
+
+  defp newest(ctx) do
+    {[newest | _older], _more?} =
+      Workflow
+      |> Ash.get!(ctx.workflow.id, [load: [:live_version]] ++ opts(ctx))
+      |> Prompts.versions("title", 5)
+
+    newest
+  end
+
+  defp approved_lesson!(ctx) do
+    note =
+      KnowledgeNote
+      |> Ash.Changeset.for_create(
+        :learn,
+        %{
+          memory_id: memory!(ctx.site).id,
+          workflow_id: ctx.workflow.id,
+          title: "Name the colour",
+          text: "Name the colour.",
+          source: "From 2 answers people refused or sent back",
+          about_workflow_id: ctx.workflow.id,
+          about_step_id: "title",
+          about_ask_id: "ask"
+        },
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
+
+    {:ok, _approved} = Lessons.approve(share_request(note).id, "site", ctx.admin)
+    note
   end
 
   test "another site reads none of it", ctx do

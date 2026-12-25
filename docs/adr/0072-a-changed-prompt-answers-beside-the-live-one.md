@@ -21,6 +21,13 @@ is something else, and a person who publishes a prompt wants to know that too, b
   and a run that is deleted would leave one of them.
 - It publishes nothing and stops nothing. Its counts stand on Prompt versions and in the publish window.
 
+## A prompt a model proposes
+
+- It reads the instructions, the prompt and the lesson, and **no example**, not even an open one: what judges a prompt
+  is never what it was written from. Its text is searched for eight words in a row of an example all the same.
+- A person reads it as a difference, changes it and saves it. It may be a quarter longer than the instructions with the
+  lesson under them, for a prompt that grows with every lesson is read less well.
+
 ## What it costs
 
 - One more call of the step's model a run, and what the checks of the step ask.
