@@ -11,6 +11,9 @@
   and the run's page. The exported log names the model, tool and server of a line, its tokens and cost, with the
   prompt text left out too. The publish window says which job a model that failed Safety is picked for, and links to
   the jobs.
+- A run that waits for another workflow's run goes on also when the server went down at the moment that run ended,
+  and a run left waiting that way before goes on within a minute. A run that ended always has its last line in the
+  journal. An answer given in the instant a run starts to wait brings it on at once, not up to five minutes later.
 - A workflow whose web step calls `localhost` or an address inside this network cannot be published, with the
   sentence its runs would give. A try still works, and a master may save the settings of a workflow while looking at
   one site, whoever owns it.

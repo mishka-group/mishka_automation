@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Activity do
   #12: Run started by Ada, by hand") and links to the run's page (`MishkaAutomationWeb.Routes.run_path/1`).
   A failed run is an error, a stopped one a warning, a start and a finish information.
 
-  The journal's writer tells an open log when one of these lines is written (`written/1`,
+  An open log is told when one of these lines is committed (`written/1`, by
+  `MishkaAutomation.Resources.Notifiers.TellActivity`,
   `MishkaCmsCore.Activity.Behaviours.UnionSource.changed/1`), so it reads its first page again.
   """
 

@@ -47,7 +47,7 @@ defmodule MishkaAutomation.RunEvent do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub],
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.TellActivity],
     fragments: [
       MishkaAutomation.Resources.Fragments.JournalTrim,
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
