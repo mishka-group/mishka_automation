@@ -142,6 +142,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
     {:noreply, Ask.ask(socket, confirm, nil, "section_answer", asked)}
   end
 
+  def handle_info({:checks_go, changes}, %{assigns: %{context: context}} = socket),
+    do: {:noreply, push_patch(socket, to: Section.path(context, changes))}
+
   def handle_info({:checks_forget, stale?}, socket) do
     new_socket =
       socket.assigns.gervaz_toasts

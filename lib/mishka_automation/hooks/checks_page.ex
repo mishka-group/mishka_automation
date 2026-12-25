@@ -20,10 +20,12 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
       which opens the head buttons `automation.checks.new_check` and `automation.checks.new_pack`;
     * `automation.checks.findings` (30, proof): what the checks found
       (`MishkaAutomationWeb.Checks.Findings`);
+    * `automation.checks.judge` (40, proof): who writes, who judges, and how far the judge may be
+      trusted (`MishkaAutomationWeb.Checks.JudgeCard`);
     * `automation.checks.lessons` (50, learning): the lessons made of what people refused
       (`MishkaAutomationWeb.Checks.Lessons`);
-    * pale until each is built (`MishkaAutomationWeb.Checks.Later`), in the board's order:
-      `automation.checks.judge` (40, proof) and `automation.checks.versions` (60, learning).
+    * `automation.checks.versions` (60, learning): the versions of a step's prompt
+      (`MishkaAutomationWeb.Checks.Versions`).
 
   A section is a live component that reads by itself; what it is given and how it speaks with the
   page is in `MishkaAutomationWeb.Checks.Section`. A head button is a `:header_action` with
@@ -40,7 +42,7 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Checks.{Findings, Later, Lessons, Loop, Packs}
+  alias MishkaAutomationWeb.Checks.{Findings, JudgeCard, Lessons, Loop, Packs, Versions}
 
   @page MishkaAutomation.Events.checks_page()
 
@@ -97,7 +99,13 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         area: "proof",
         component: Findings
       },
-      later(:judge, gettext_noop("The judge"), 40, "proof"),
+      %{
+        key: "automation.checks.judge",
+        label: gettext_noop("Rules for a judge"),
+        order: 40,
+        area: "proof",
+        component: JudgeCard
+      },
       %{
         key: "automation.checks.lessons",
         label: gettext_noop("Lessons"),
@@ -105,15 +113,12 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         area: "learning",
         component: Lessons
       },
-      later(:versions, gettext_noop("Prompt versions"), 60, "learning")
+      %{
+        key: "automation.checks.versions",
+        label: gettext_noop("Prompt versions"),
+        order: 60,
+        area: "learning",
+        component: Versions
+      }
     ]
-
-  defp later(name, label, order, area),
-    do: %{
-      key: "automation.checks.#{name}",
-      label: label,
-      order: order,
-      area: area,
-      render: {Later, name}
-    }
 end

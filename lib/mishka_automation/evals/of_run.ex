@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Evals.OfRun do
 
   alias MishkaAutomation.EvalCandidate
   alias MishkaAutomation.Evals.{Clean, Provide, Trial}
+  alias MishkaAutomation.People
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @one_in 4
@@ -97,12 +98,23 @@ defmodule MishkaAutomation.Evals.OfRun do
   end
 
   defp context(run, site_id) do
-    people =
-      [run.started_by | Enum.map(run.waits, & &1.answered_by)]
+    seen =
+      Enum.reject([run.started_by | Enum.map(run.waits, & &1.answered_by)], &is_nil/1)
+
+    # A master has no site, so the run's own relationships find none of them.
+    masters =
+      [run.started_by_id | Enum.map(run.waits, & &1.answered_by_id)]
       |> Enum.reject(&is_nil/1)
-      |> Enum.uniq_by(& &1.id)
+      |> Enum.uniq()
+      |> Kernel.--(Enum.map(seen, & &1.id))
+      |> People.masters()
+      |> Map.values()
+
+    people =
+      (seen ++ masters)
       |> Enum.map(&to_string(&1.name))
       |> Enum.reject(&(&1 == ""))
+      |> Enum.uniq()
 
     %{site_id: site_id, people: people}
   end
@@ -205,6 +217,16 @@ defmodule MishkaAutomation.Evals.OfRun do
       _none -> Map.drop(output, @of_call)
     end
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
+  end
+
+  @doc "The ids of the models that answered the steps of `data`, each once."
+  @spec writers(map()) :: [String.t()]
+  def writers(%{"steps" => steps}) do
+    for {_id, %{"output" => %{"model" => model}}} <- steps,
+        id <- List.wrap(model),
+        is_binary(id),
+        uniq: true,
+        do: id
   end
 
   @doc "The steps of `data` a model answered, in the order they are written: `{id, step}`."

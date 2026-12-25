@@ -1826,6 +1826,43 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     refute "mishka_automation_block_rules" in read
   end
 
+  test "a step whose workflow starts nothing is a warning that names it, and holds the publish unless it is paused",
+       ctx do
+    letter = %{
+      "meta" => %{"name" => "Send the letter"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "collect", "name" => "Collect"}],
+      "steps" => [typed("log", "flow.log", %{"message" => "Sent"})]
+    }
+
+    child =
+      published_workflow!(%{project_id: ctx.workflow.project_id, draft: letter}, opts(ctx))
+
+    seen = Map.merge(ctx(ctx), %{site_id: ctx.site.id, id: ctx.workflow.id})
+
+    runs = fn ->
+      settings = %{"workflow_id" => child.id}
+      draft = put_in(@draft, ["steps", Access.at(0)], typed("sub", "flow.subflow", settings))
+      draft |> document() |> Audit.findings(seen) |> ruled("called_stopped")
+    end
+
+    assert runs.() == []
+
+    paused = MishkaAutomation.pause_workflow!(child, %{}, opts(ctx))
+    assert [%{level: :warning, holds: false, node: "sub", message: message}] = runs.()
+    assert unmarked(message) == ~s(The workflow "Send the letter" it runs is paused)
+
+    MishkaAutomation.archive_workflow!(paused, %{reason: "Old"}, opts(ctx))
+    assert [%{level: :warning, holds: true, node: "sub"} = found] = runs.()
+    assert unmarked(found.message) == ~s(The workflow "Send the letter" it runs is archived)
+    assert found.suggestion =~ "Restore it and turn it on"
+    assert found.detail =~ "The workflow is not published until this is solved."
+
+    MishkaAutomation.publish_workflow!(ctx.workflow, %{}, opts(ctx))
+    assert [%{detail: detail}] = runs.()
+    assert detail =~ "The version that is live stays live, and a new one is not published until"
+  end
+
   test "a step whose tool no run may use here is a warning that names it and where to change it",
        ctx do
     calls = fn tool ->
@@ -2090,7 +2127,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       |> Enum.map(&{&1.rule, &1[:node]})
     end
 
-    defp in_memory(draft), do: Map.put(draft, "limits", %{"run_mode" => "memory"})
+    defp in_memory(draft),
+      do: Map.put(draft, "limits", %{"run_mode" => "memory", "level" => 2})
 
     test "each part that may not run in memory is an error under Run mode, and the site's switch",
          ctx do

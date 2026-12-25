@@ -126,7 +126,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     render_async(view)
 
     assert unmarked(render(element(view, "a[data-testid=workflows-evals]"))) =~
-             "Evals: not run yet"
+             "Workflow evals: not run yet"
 
     row = view |> element("[data-testid=workflow-row]", "Newer") |> render()
     assert unmarked(row) =~ Components.pinned_actions(:row)
@@ -171,6 +171,26 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     for name <- ~w(q project owner level trigger),
         do: assert(has_element?(view, "[data-testid=workflows-filter-#{name}]"))
+  end
+
+  test "no link to the builder is there on a phone, on a card or on a run's page", ctx do
+    workflow = workflow(ctx, "Lane 1")
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+    for path <- [@path, MishkaAutomationWeb.Routes.run_path(run.id)] do
+      links =
+        ctx.conn
+        |> open(path)
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("main a[href*='/#{workflow.id}/edit']")
+        |> LazyHTML.attribute("class")
+
+      assert links != []
+      assert Enum.all?(links, &(&1 =~ "max-[640px]:hidden"))
+      # A link with an important display is hidden only by an important `hidden`.
+      refute Enum.any?(links, &(&1 =~ "flex!" and not (&1 =~ "max-[640px]:hidden!")))
+    end
   end
 
   test "a phone keeps all filters but the search under one button that says how many are on",

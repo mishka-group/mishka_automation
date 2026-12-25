@@ -115,6 +115,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Runtime.States.SiteState
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "action, create, update, delete, record, MCP, API"
+
   defmodule Settings do
     @moduledoc "The tool it calls, by name, what it hands it, and who answers when it asks first."
     use GuardedStruct

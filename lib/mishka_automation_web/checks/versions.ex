@@ -1,0 +1,812 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Checks.Versions do
+  @moduledoc """
+  "Prompt versions" (#41, #339, design board Checks): the versions of one step's prompt
+  (`MishkaAutomation.Learning.Prompts`), each with how many of its workflow's examples passed, a dark
+  mark where the live version stands, and how far it came: its examples, in shadow, on a share of runs, live. A press
+  opens what it changed. Under them stands what its eval set holds, with a link to it. Nothing goes live here: a publish is a person's, on the workflow's own page.
+
+  Whoever edits the workflow runs a draft in shadow from its drawer, for as many runs as they say, and stops it
+  there (`MishkaAutomation.PromptShadow`). A version that went live without it shows it as passed over, and
+  so does every one the share of runs, which is not here yet.
+
+  It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`) and reads `prompt`
+  (`workflow:step`, the one published last when it names none) and `versions` (`all` for every one)
+  from the address.
+
+  ## Test ids
+
+  `checks-versions`, `checks-versions-<pick|sites|role|empty|error|loading|more|foot|set|worn|suite>`, each
+  `checks-version` (`data-number`, `data-state`) with its `checks-version-<count|mark|track|says>`, and in the
+  drawer `checks-version-<drawer|lines|others|evals|shadow|shadow-start|shadow-stop>` and the window
+  `checks-shadow`.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Evals.Sealed
+  alias MishkaAutomation.Learning.{PromptPick, Prompts, Shadow, ShadowForm}
+  alias MishkaAutomation.{People, PromptShadow, Topics}
+  alias MishkaAutomationWeb.Checks.{FormWindow, Section}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Live.Refresh
+  alias MishkaAutomationWeb.Trust.When
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaGervaz.Toast
+
+  # The version, its count and its track, as the board has them; on a phone the track goes under them.
+  @row "grid grid-cols-[46px_minmax(0,1fr)_150px] gap-3 max-[640px]:grid-cols-[46px_minmax(0,1fr)]"
+
+  @drawer "checks-version-drawer"
+  @window "checks-shadow"
+  @few 4
+  @all 200
+
+  @pills %{
+    draft: %{bg: "bg-[#f2f1ec]", fg: "text-[#5c5a54]", dot: "bg-[#8a877f]"},
+    examples: %{
+      bg: "bg-[#f2f1fc]",
+      fg: "text-[#4f4bcc]",
+      dot: "bg-[#5b57d6]",
+      pulse: "mk-pulse-i"
+    },
+    shadow: %{bg: "bg-[#f2f1fc]", fg: "text-[#4f4bcc]", dot: "bg-[#5b57d6]", pulse: "mk-pulse-i"},
+    stopped: %{bg: "bg-[#fbeaee]", fg: "text-[#a3324a]", dot: "bg-[#c8455f]"},
+    live: %{bg: "bg-[#e7f5ed]", fg: "text-[#1d7a4c]", dot: "bg-[#2f9e68]"},
+    replaced: %{bg: "bg-[#f2f1ec]", fg: "text-[#6f6d68]", dot: "bg-[#b9b6ad]"}
+  }
+
+  @doc "What it follows beside the page's own: the workflows of the site, the runs of their examples, and the prompts in shadow."
+  @spec topics(String.t()) :: [String.t()]
+  def topics(site_id),
+    do: Topics.workflows(site_id) ++ Topics.eval_runs(site_id) ++ Topics.shadows(site_id)
+
+  @impl true
+  def mount(socket),
+    do:
+      {:ok,
+       assign(socket,
+         read: nil,
+         open: nil,
+         shadow_of: nil,
+         round: 0,
+         failed?: false,
+         asked: nil,
+         refresh_due: nil
+       )}
+
+  @impl true
+  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+
+  def update(%{context: context} = assigns, socket) do
+    new_socket =
+      socket
+      |> assign(
+        id: assigns.id,
+        context: context,
+        reads?: opens?(context.actor, "automation.workflows"),
+        evals?: opens?(context.actor, "automation.evals")
+      )
+      |> first()
+
+    {:ok, new_socket}
+  end
+
+  defp opens?(actor, page),
+    do: AccessPermissions.match?(actor, %{}, permissions: SidebarMenu.permissions(page))
+
+  # The first read, and one more when the address names another prompt or asks for every version.
+  defp first(%{assigns: %{reads?: true, context: %{site_id: id} = context}} = socket)
+       when is_binary(id) do
+    asked = Map.take(context.params, ["prompt", "versions"])
+
+    another? = socket.assigns[:started?] == true and socket.assigns.asked != asked
+    new_socket = assign(socket, :asked, asked)
+
+    case another? do
+      true -> Refresh.refresh(new_socket, &read/1, now: true)
+      false -> Section.first(new_socket, &read/1)
+    end
+  end
+
+  defp first(socket), do: socket
+
+  defp read(%{assigns: %{context: %{actor: actor, params: params}, evals?: evals?}}) do
+    limit = if params["versions"] == "all", do: @all, else: @few
+
+    fn ->
+      prompts = Prompts.prompts(actor)
+      picked = Enum.find(prompts, &(&1.id == params["prompt"])) || List.first(prompts)
+      suite = if evals? && picked, do: Prompts.suite(picked, actor)
+      Map.merge(%{prompts: prompts, picked: picked, suite: suite}, versions(picked, actor, limit))
+    end
+  end
+
+  defp versions(nil, _actor, _limit), do: %{versions: [], more?: false, edits?: false}
+
+  defp versions(prompt, actor, limit) do
+    workflow = Prompts.workflow(prompt, actor)
+    {versions, more?} = Prompts.versions(workflow, prompt.step_id, limit)
+    %{versions: versions, more?: more?, edits?: Prompts.edits?(workflow, actor)}
+  end
+
+  ## What it hears
+
+  # A person let the held page go and looks now.
+  defp heard(%{assigns: %{started?: true}} = socket, {:moved, :all}),
+    do: Refresh.refresh(socket, &read/1, now: true)
+
+  defp heard(socket, {:form_saved, :create, %ShadowForm{kept: shadow}}) do
+    Section.window(:close, @window)
+
+    Toast.send_toast(
+      :ok,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{v{$number} answers beside the live version in its next run. Nobody sees its answer.}}\n* {{v{$number} answers beside the live version in its next {$count} runs. Nobody sees its answers.}}",
+        number: to_string(shadow.number),
+        count: shadow.wanted
+      )
+    )
+
+    Refresh.refresh(socket, &read/1, now: true)
+  end
+
+  defp heard(socket, {:answer, "shadow_stop", %{"id" => id}}), do: stopped(socket, id)
+
+  defp heard(%{assigns: %{started?: true}} = socket, {:moved, topics}) do
+    case Section.moved?(topics, topics(socket.assigns.context.site_id)) do
+      true -> Refresh.refresh(socket, &read/1)
+      false -> socket
+    end
+  end
+
+  defp heard(%{assigns: %{refresh_due: due}} = socket, :refresh_due) when is_reference(due),
+    do: Refresh.due(socket, &read/1)
+
+  defp heard(socket, _message), do: socket
+
+  defp stopped(%{assigns: %{context: %{actor: actor}}} = socket, id) do
+    opts = [actor: actor, tenant: actor.site_id]
+
+    with {:ok, shadow} <- Ash.get(PromptShadow, id, opts),
+         {:ok, _stopped} <- MishkaAutomation.stop_shadow(shadow, %{}, opts) do
+      Toast.send_toast(:ok, gettext("It runs in shadow no more. What it found stays."))
+    else
+      {:error, _gone_or_ended} ->
+        Toast.send_toast(:info, gettext("Nothing was changed: it had ended already."))
+    end
+
+    Refresh.refresh(socket, &read/1, now: true)
+  end
+
+  @impl true
+  def handle_async(:refresh, {:ok, read}, socket) do
+    new_socket =
+      socket
+      |> assign(read: read, failed?: false, open: again(socket.assigns.open, read))
+      |> Refresh.refreshed(&read/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:refresh, {:exit, _reason}, socket) do
+    new_socket =
+      socket
+      |> assign(failed?: is_nil(socket.assigns.read))
+      |> Refresh.refreshed(&read/1)
+
+    {:noreply, new_socket}
+  end
+
+  # The open drawer follows its version.
+  defp again(nil, _read), do: nil
+
+  defp again(%{number: number} = open, read),
+    do: Enum.find(read.versions, open, &(&1.number == number))
+
+  @impl true
+  def handle_event("retry", _params, socket),
+    do: {:noreply, socket |> assign(:failed?, false) |> Refresh.refresh(&read/1, now: true)}
+
+  def handle_event("open", %{"number" => number}, socket) do
+    open = Enum.find(socket.assigns.read.versions, &(to_string(&1.number) == number))
+    if open, do: Section.drawer(@drawer)
+    {:noreply, assign(socket, :open, open)}
+  end
+
+  def handle_event("shadow", _params, %{assigns: %{open: open, read: %{picked: picked}}} = socket)
+      when is_map(open) do
+    Section.window(:open, @window)
+
+    {:noreply,
+     socket
+     |> assign(:shadow_of, Map.put(picked, :number, open.number))
+     |> update(:round, &(&1 + 1))}
+  end
+
+  def handle_event("shadow_stop", _params, %{assigns: %{open: %{shadow: %{id: id}}}} = socket) do
+    confirm = [
+      title: gettext("Stop running it in shadow?"),
+      body: gettext("What it found so far stays. The live version goes on as it is."),
+      confirm_label: gettext("Stop it")
+    ]
+
+    {:noreply, Section.ask(socket, confirm, "shadow_stop", %{"id" => id})}
+  end
+
+  # It ended while the drawer was open.
+  def handle_event(event, _params, socket) when event in ["shadow", "shadow_stop"],
+    do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
+
+  ## Drawing
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        one_site?: is_binary(assigns.context.site_id),
+        live: assigns.read && Enum.find(assigns.read.versions, &(&1.state == :live)),
+        picked: assigns.read && assigns.read.picked
+      )
+
+    ~H"""
+    <div id="prompt-versions" class="scroll-mt-20">
+      <Section.card data-testid="checks-versions">
+        <Section.head title={gettext("Prompt versions")}>
+          <:sub>
+            {gettext(
+              "A stable lesson becomes a new version. It must win on the eval set, and a person publishes it."
+            )}
+          </:sub>
+          <div
+            :if={@picked}
+            class={[
+              "relative w-[230px] max-[640px]:w-full [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
+              "[&_input]:h-[34px] [&_input]:rounded-[11px] [&_input]:border-[#ecebe6] [&_input]:text-xs [&_input]:font-semibold [&_input]:text-[#3a382f]"
+            ]}
+            data-testid="checks-versions-pick"
+          >
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id="checks-prompt-pick-form"
+              resource={PromptPick}
+              current_user={@context.actor}
+              submit={:external}
+              defaults={%{prompt: @picked.id, prompts: choices(@read.prompts)}}
+            />
+          </div>
+        </Section.head>
+
+        <.line :if={!@one_site?} testid="checks-versions-sites">
+          {gettext("A prompt is one site's own. Pick a site at the top to see its versions.")}
+        </.line>
+        <.line :if={@one_site? and !@reads?} testid="checks-versions-role">
+          {gettext("A prompt belongs to a workflow, and your role does not open Workflows.")}
+        </.line>
+
+        <div :if={@one_site? and @reads?} class="mt-[13px]" aria-busy={is_nil(@read) && "true"}>
+          <Section.failed
+            :if={@failed?}
+            title={gettext("The versions could not be read")}
+            target={@myself}
+            testid="checks-versions-error"
+          />
+          <div
+            :if={!@failed? and !@read}
+            class="flex flex-col gap-2"
+            data-testid="checks-versions-loading"
+          >
+            <div :for={_row <- 1..3} class="mk-skel h-[86px] rounded-xl"></div>
+          </div>
+          <.line :if={@read && !@picked} testid="checks-versions-empty">
+            {gettext("No live workflow has a step that asks a model yet.")}
+          </.line>
+          <div
+            :if={@picked}
+            class={[row(), "px-3 pb-[7px] text-[10.5px] font-bold text-[#6f6d68]"]}
+            aria-hidden="true"
+          >
+            <span>{gettext("Version")}</span>
+            <span>{gettext("Passed on the eval set")}</span>
+            <span class="flex justify-between max-[640px]:hidden">
+              <span :for={
+                name <- [gettext("Eval"), gettext("Shadow"), gettext("5%"), gettext("Live")]
+              }>
+                {name}
+              </span>
+            </span>
+          </div>
+          <ul :if={@picked} class="m-0 flex list-none flex-col gap-2 p-0">
+            <li :for={version <- @read.versions}>
+              <.version version={version} live={@live} site_id={@context.site_id} myself={@myself} />
+            </li>
+          </ul>
+          <.link
+            :if={@read && @read.more?}
+            patch={Section.path(@context, %{"versions" => "all"}) <> "#prompt-versions"}
+            class="mt-2.5 inline-flex text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
+            data-testid="checks-versions-more"
+          >
+            {gettext("Show the older ones")}
+          </.link>
+          <p
+            :if={@live && @live.evals}
+            class="m-0 mt-2 flex items-center gap-[7px] text-[11px] font-medium text-[#6f6d68]"
+            data-testid="checks-versions-foot"
+          >
+            <span class="h-3 w-0.5 flex-none bg-[#17161a]"></span>
+            {gettext(
+              "where the live version stands, {$passing} of {$of}. A version that is proven worse is not promoted.",
+              passing: @live.evals["passing"],
+              of: @live.evals["cases"]
+            )}
+          </p>
+          <.set :if={@picked && @evals?} suite={@read.suite} workflow_id={@picked.workflow_id} />
+        </div>
+      </Section.card>
+
+      <Windows.drawer
+        id="checks-version-drawer"
+        title={(@open && title(@open, @picked)) || gettext("Version")}
+        sub={@open && @picked && @picked.workflow}
+        icon="clock"
+        ui={UIAdapter}
+      >
+        <.details :if={@open} version={@open} live={@live} site_id={@context.site_id} />
+        <:actions>
+          <Components.action_button phx-click={Windows.ask_close("checks-version-drawer")}>
+            {gettext("Close")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@open && @open.state == :shadow && @read.edits?}
+            phx-click="shadow_stop"
+            phx-target={@myself}
+            data-testid="checks-version-shadow-stop"
+          >
+            {gettext("Stop it")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@open && @open.state == :draft && @read.edits?}
+            phx-click="shadow"
+            phx-target={@myself}
+            data-testid="checks-version-shadow-start"
+          >
+            {gettext("Run it in shadow")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@open && @picked}
+            variant={:primary}
+            navigate={Routes.workflow_path(@picked.workflow_id, tab(@open))}
+          >
+            {opens(@open)}
+          </Components.action_button>
+        </:actions>
+      </Windows.drawer>
+      <FormWindow.window
+        :if={@shadow_of}
+        id="checks-shadow"
+        form={"checks-shadow-form-#{@round}"}
+        resource={ShadowForm}
+        user={@context.actor}
+        defaults={Map.take(@shadow_of, [:workflow_id, :step_id])}
+        icon="eye"
+        title={gettext("Run v{$number} in shadow", number: to_string(@shadow_of.number))}
+        sub={"#{@shadow_of.step} · #{@shadow_of.workflow}"}
+        width="sm:w-[min(560px,calc(100vw-48px))]"
+        note={gettext("The live version stays the one that counts.")}
+        submit={gettext("Start it")}
+        save="checks-shadow-save"
+      >
+        <p class="mb-3.5 mt-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          {gettext(
+            "After each run of the live version, the draft's step is asked the same, and the step's checks read both answers. Nothing is sent and nothing is changed. It asks the model once more a run, paid from what evals may spend in a month."
+          )}
+        </p>
+      </FormWindow.window>
+    </div>
+    """
+  end
+
+  attr(:testid, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp line(assigns) do
+    ~H"""
+    <p class="m-0 mt-3 text-[12.5px] font-medium text-[#6f6d68]" data-testid={@testid}>
+      {render_slot(@inner_block)}
+    </p>
+    """
+  end
+
+  attr(:suite, :map, default: nil)
+  attr(:workflow_id, :string, required: true)
+
+  defp set(%{suite: %{cases_count: count}} = assigns) when count > 0 do
+    ~H"""
+    <dl
+      class="m-0 mt-3.5 grid grid-cols-2 gap-2 max-[400px]:grid-cols-1"
+      data-testid="checks-versions-set"
+    >
+      <div
+        :for={{value, says} <- boxes(@suite)}
+        class="flex flex-col rounded-xl bg-[#faf9f6] px-3 py-2.5"
+      >
+        <dt class="order-last text-[11.5px] font-medium text-[#6f6d68]">{says}</dt>
+        <dd class={[
+          "m-0 text-[17px] font-semibold tracking-[-0.02em] text-[#17161a]",
+          Components.space_font()
+        ]}>
+          {value}
+        </dd>
+      </div>
+    </dl>
+    <Components.drawer_note
+      :if={worn = Sealed.worn(@suite.worn_count)}
+      tone={:warn}
+      class="mt-2"
+      testid="checks-versions-worn"
+    >
+      {worn}
+    </Components.drawer_note>
+    <.link
+      navigate={Routes.eval_suite_path(@suite.id)}
+      class="mt-3 inline-block text-[12px] font-bold text-[#4f4bcc] no-underline hover:underline"
+      data-testid="checks-versions-suite"
+    >
+      {gettext("Open its eval set")}
+    </.link>
+    """
+  end
+
+  defp set(assigns) do
+    ~H"""
+    <.line testid="checks-versions-set">
+      {gettext("Its workflow has no example yet, so nothing says whether a new version is better.")}
+      <.link
+        navigate={Routes.workflow_path(@workflow_id)}
+        class="font-bold text-[#4f4bcc] no-underline hover:underline"
+      >
+        {gettext("Open the workflow")}
+      </.link>
+    </.line>
+    """
+  end
+
+  defp boxes(%{cases_count: count, aggregates: %{held: held}} = suite) do
+    [
+      {gettext(
+         ".input {$count :number}\n.match $count\none {{1 example}}\n* {{{$count} examples}}",
+         count: count
+       ), gettext("with a known answer")},
+      {gettext("{$training} + {$held}", training: count - held, held: held),
+       gettext("for training, and held back")},
+      {Words.runs_on(suite.runs_on), gettext("and before a publish")},
+      {gettext("Training only"), gettext("is all a proposal may see")}
+    ]
+  end
+
+  attr(:version, :map, required: true)
+  attr(:live, :map, default: nil)
+  attr(:site_id, :string, required: true)
+  attr(:myself, :any, required: true)
+
+  defp version(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="open"
+      phx-value-number={@version.number}
+      phx-target={@myself}
+      class={[
+        "mk-card block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-start",
+        (@version.state in [:examples, :shadow] && "border-[#c3c1f0] bg-[#faf9ff]") ||
+          "border-[#ecebe6] bg-white"
+      ]}
+      data-testid="checks-version"
+      data-number={@version.number}
+      data-state={@version.state}
+    >
+      <span class={[row(), "items-center"]}>
+        <span class={["text-[13px] font-bold text-[#17161a]", Components.mono_font()]}>
+          v{@version.number}
+        </span>
+        <.count version={@version} live={@live} />
+        <.track version={@version} />
+      </span>
+      <span class="mt-[7px] flex flex-wrap items-center justify-between gap-2">
+        <span
+          class="flex-[1_1_240px] text-[11.5px] font-medium leading-[1.5] text-[#6f6d68] [overflow-wrap:anywhere]"
+          data-testid="checks-version-says"
+        >
+          {says(@version, @site_id)}
+        </span>
+        <Components.pill entry={pill(@version)} />
+      </span>
+    </button>
+    """
+  end
+
+  defp row, do: @row
+
+  attr(:version, :map, required: true)
+  attr(:live, :map, default: nil)
+
+  defp count(assigns) do
+    ~H"""
+    <span class="flex items-center gap-[9px]">
+      <span class="relative h-2.5 flex-1 rounded-[5px] bg-[#f0efea]">
+        <span
+          :if={@version.evals}
+          class={["absolute inset-y-0 start-0 rounded-[5px]", bar(@version.state)]}
+          style={"width: #{share(@version.evals)}%"}
+        ></span>
+        <span
+          :if={@live && @live.evals}
+          class="absolute -inset-y-[3px] w-0.5 bg-[#17161a]"
+          style={"inset-inline-start: calc(#{share(@live.evals)}% - 2px)"}
+          title={gettext("where the live version stands")}
+          data-testid="checks-version-mark"
+        ></span>
+      </span>
+      <span
+        class={[
+          "whitespace-nowrap font-semibold tracking-[-0.02em]",
+          (@version.evals && "text-[14px] text-[#17161a]") || "text-[11.5px] text-[#8a877f]",
+          Components.space_font()
+        ]}
+        data-testid="checks-version-count"
+      >
+        {(@version.evals && passed(@version.evals)) || gettext("not asked")}
+      </span>
+    </span>
+    """
+  end
+
+  defp bar(:stopped), do: "bg-[#c8546d]"
+  defp bar(:live), do: "bg-[#2f9e68]"
+  defp bar(:replaced), do: "bg-[#cfccc3]"
+  defp bar(_moving), do: "bg-[#5b57d6]"
+
+  attr(:version, :map, required: true)
+
+  defp track(assigns) do
+    assigns = assign(assigns, :dots, dots(assigns.version))
+
+    ~H"""
+    <span
+      class="flex items-center max-[640px]:col-span-2"
+      data-testid="checks-version-track"
+    >
+      <span
+        :for={{{name, line, dot, said}, at} <- Enum.with_index(@dots)}
+        class={["flex items-center", at > 0 && "flex-1"]}
+        title={"#{name}: #{said}"}
+      >
+        <span :if={at > 0} class={["h-0.5 flex-1", line]}></span>
+        <span class={["box-border h-3.5 w-3.5 flex-none rounded-full border-2", dot]}></span>
+        <span class="sr-only">{name}: {said}.</span>
+      </span>
+    </span>
+    """
+  end
+
+  defp dots(%{state: state} = version) do
+    [
+      dot(gettext("Eval"), examples(state, is_map(version.evals))),
+      dot(gettext("Shadow"), shadow(state, version.shadow)),
+      dot(gettext("5%"), later(state)),
+      dot(gettext("Live"), if(state in [:live, :replaced], do: :reached, else: :ahead))
+    ]
+  end
+
+  defp examples(:examples, _tried?), do: :now
+  defp examples(:stopped, _tried?), do: :stopped
+  defp examples(_state, true), do: :reached
+  defp examples(:draft, false), do: :ahead
+  defp examples(:shadow, false), do: :over
+  defp examples(_published, false), do: :over
+
+  defp shadow(:shadow, _shadow), do: :now
+  defp shadow(_state, %{compared: compared}) when compared > 0, do: :reached
+  defp shadow(state, _none), do: later(state)
+
+  # A share of runs is not built, so no version was ever there.
+  defp later(state) when state in [:live, :replaced], do: :over
+  defp later(_not_live), do: :ahead
+
+  # Its name, the line to it, its dot and what a reader hears.
+  defp dot(name, :reached),
+    do: {name, "bg-[#2f9e68]", "border-[#2f9e68] bg-[#2f9e68]", gettext("reached")}
+
+  defp dot(name, :now),
+    do: {name, "bg-[#2f9e68]", "mk-pulse-i border-[#5b57d6] bg-[#5b57d6]", gettext("now")}
+
+  defp dot(name, :stopped),
+    do: {name, "bg-[#e4e2dc]", "border-[#c8546d] bg-[#c8546d]", gettext("stopped here")}
+
+  defp dot(name, :over),
+    do: {name, "bg-[#e4e2dc]", "border-dashed border-[#b9b6ad] bg-white", gettext("passed over")}
+
+  defp dot(name, :ahead),
+    do: {name, "bg-[#e4e2dc]", "border-[#dcdbf5] bg-white", gettext("not yet")}
+
+  attr(:version, :map, required: true)
+  attr(:live, :map, default: nil)
+  attr(:site_id, :string, required: true)
+
+  defp details(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="checks-version-drawer">
+      <Components.drawer_section title={gettext("What changed")}>
+        <p :if={!@version.change} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
+          {gettext("It is the first one.")}
+        </p>
+        <Components.drawer_lines
+          :if={@version.change && @version.change.lines != []}
+          lines={@version.change.lines}
+          testid="checks-version-lines"
+        />
+        <p
+          :if={@version.change && @version.change.others != []}
+          class="m-0 mt-2 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]"
+          data-testid="checks-version-others"
+        >
+          {gettext("Changed beside its words: {$settings}.",
+            settings: Enum.join(@version.change.others, ", ")
+          )}
+        </p>
+      </Components.drawer_section>
+      <Components.drawer_section title={gettext("Its examples")} testid="checks-version-evals">
+        <Components.drawer_rows
+          :if={@version.evals}
+          rows={[
+            {gettext("This version"), passed(@version.evals)},
+            {gettext("The live version"),
+             (@live && @live.evals && passed(@live.evals)) || gettext("not asked")}
+          ]}
+        />
+        <p :if={!@version.evals} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
+          {gettext("No example was asked before it was published.")}
+        </p>
+        <Components.drawer_note
+          :for={why <- (@version.evals && @version.evals["why"]) || @version.why}
+          tone={if @version.state == :stopped, do: :danger, else: :info}
+          class="mt-2"
+        >
+          {why}
+        </Components.drawer_note>
+      </Components.drawer_section>
+      <Components.drawer_section
+        :if={@version.shadow}
+        title={gettext("Beside the live version, in shadow")}
+        testid="checks-version-shadow"
+      >
+        <p class="m-0 mb-2 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          {Shadow.says(@version.shadow)}
+        </p>
+        <Components.drawer_rows rows={shadow_rows(@version.shadow)} />
+        <Components.drawer_note :if={@version.shadow.why} tone={:warn} class="mt-2">
+          {@version.shadow.why}
+        </Components.drawer_note>
+      </Components.drawer_section>
+      <Components.drawer_section :if={published?(@version)} title={gettext("Since then")}>
+        <Components.drawer_rows rows={[
+          {gettext("Published"), When.title(@version.at, @site_id)},
+          {gettext("Published by"), person(@version.by)},
+          {gettext("Runs"), to_string(@version.runs)}
+        ]} />
+      </Components.drawer_section>
+    </div>
+    """
+  end
+
+  ## Words
+
+  defp shadow_rows(shadow) do
+    [
+      {gettext("Runs"),
+       gettext("{$asked} of {$wanted}", asked: shadow.asked, wanted: shadow.wanted)},
+      shadow.cost && {gettext("Cost"), Words.cost(shadow.cost)}
+    ]
+    |> Enum.filter(& &1)
+  end
+
+  defp choices(prompts), do: Enum.map(prompts, &{"#{&1.step} · #{&1.workflow}", &1.id})
+
+  defp title(version, nil), do: "v#{version.number}"
+  defp title(version, prompt), do: "#{prompt.step}, v#{version.number}"
+
+  defp published?(%{state: state}), do: state in [:live, :replaced]
+
+  defp tab(version), do: if(published?(version), do: "versions")
+
+  defp opens(version),
+    do:
+      if(published?(version),
+        do: gettext("Open its versions"),
+        else: gettext("Open the workflow")
+      )
+
+  defp share(%{"passing" => passing, "cases" => cases}), do: round(passing * 100 / cases)
+
+  defp passed(%{"passing" => passing, "cases" => cases}),
+    do: gettext("{$passing} of {$of}", passing: passing, of: cases)
+
+  defp pill(version), do: Map.put(@pills[version.state], :label, state(version))
+
+  defp state(%{state: :draft}), do: gettext("Draft")
+  defp state(%{state: :examples}), do: gettext("On the examples")
+
+  defp state(%{state: :shadow, shadow: shadow}),
+    do: gettext("In shadow · {$asked} of {$wanted}", asked: shadow.asked, wanted: shadow.wanted)
+
+  defp state(%{state: :stopped}), do: gettext("Not promoted")
+  defp state(%{state: :live, runs: runs}), do: gettext("Live · {$runs}", runs: runs(runs))
+  defp state(%{state: :replaced, runs: runs}), do: gettext("Replaced · {$runs}", runs: runs(runs))
+
+  defp runs(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\n0 {{no run}}\none {{1 run}}\n* {{{$count} runs}}",
+        count: count
+      )
+
+  defp says(version, site_id),
+    do:
+      [stands(version, site_id), adds(version.change)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
+
+  defp stands(%{state: :live} = version, site_id),
+    do:
+      gettext("Live since {$when}, published by {$person}.",
+        when: When.text(version.at, site_id),
+        person: person(version.by)
+      )
+
+  defp stands(%{state: :replaced} = version, site_id),
+    do:
+      gettext("Replaced by v{$number} {$when}.",
+        number: to_string(version.next),
+        when: When.text(version.replaced_at, site_id)
+      )
+
+  defp stands(%{state: :examples}, _site_id), do: gettext("Its examples are asked now.")
+
+  defp stands(%{shadow: %{asked: asked} = shadow}, _site_id) when asked > 0,
+    do: Shadow.says(shadow)
+
+  defp stands(%{state: :shadow, shadow: shadow}, _site_id), do: Shadow.says(shadow)
+  defp stands(%{evals: nil}, _site_id), do: gettext("Written, and used by no run yet.")
+  defp stands(%{why: [_one | _more] = why}, _site_id), do: Enum.join(why, " ")
+
+  defp stands(_tried, _site_id),
+    do: gettext("Its examples are fine with it. A person publishes it.")
+
+  defp adds(nil), do: nil
+
+  defp adds(%{lines: lines, others: others}) do
+    case {List.keyfind(lines, :ins, 0), List.keyfind(lines, :del, 0), others} do
+      {{:ins, line}, _lost, _others} -> gettext("Adds: {$line}", line: cut(line))
+      {nil, {:del, line}, _others} -> gettext("Takes out: {$line}", line: cut(line))
+      {nil, nil, []} -> nil
+      {nil, nil, others} -> gettext("Changed: {$settings}.", settings: Enum.join(others, ", "))
+    end
+  end
+
+  defp cut(line) do
+    case String.slice(line, 0, 120) do
+      ^line -> line
+      cut -> String.trim_trailing(cut) <> "…"
+    end
+  end
+
+  defp person(nil), do: gettext("someone")
+  defp person(user), do: People.display(user)
+end

@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.FieldTypes.SettingFields do
       design's card across the whole row with its `note`; a number, a select or a text box has
       its label 5px over it, its `unit` in grey words beside a number and its `note` under it.
 
-  A refused key has its sentence under it (`key_errors?/0`). The stock label above the field is
+  A refused key has its sentence under its input (`key_errors?/0`), and the first one is marked with
+  `data-refused`, so a page moves the focus to it (`focus_refused/1`). The stock label above the field is
   not drawn (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`). A key is a map or a keyword list
   with `:name`, `:type` (`:toggle`, `:checkbox`, `:number`, `:select` or `:text`), `:label`, and
   any of `:note`, `:unit`, `:options` (`{label, value}` pairs), `:placeholder` and `span: 2` (the
@@ -28,30 +29,21 @@ defmodule MishkaAutomationWeb.FieldTypes.SettingFields do
 
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaGervaz.Form.Types.Field.KeyMap
+  alias Phoenix.LiveView.JS
+
+  @doc "Moves the focus to the first refused key inside the element `within`, a CSS selector."
+  @spec focus_refused(String.t()) :: struct()
+  def focus_refused(within), do: JS.focus_first(to: within <> " [data-refused]")
 
   @impl true
   def render(assigns, _config) do
     defaults = assigns.state.defaults || %{}
-    held = if is_map(assigns.value), do: assigns.value, else: defaults[:values] || %{}
-    key_errors = assigns[:key_errors] || %{}
-
-    keys =
-      for key <- defaults[:keys] || [] do
-        key = Map.new(key)
-        name = to_string(key.name)
-
-        Map.merge(key, %{
-          name: name,
-          id: "#{assigns.id}-#{name}",
-          input: "#{assigns.name}[#{name}]",
-          value: Map.get(held, name, Map.get(held, key.name)),
-          errors: Map.get(key_errors, name, [])
-        })
-      end
+    keys = keys(assigns, defaults)
 
     assigns =
       assign(assigns,
         keys: keys,
+        first_refused: Enum.find_value(keys, &(&1.errors != [] && &1.name)),
         chips?: keys != [] and Enum.all?(keys, &(&1[:type] == :checkbox)),
         group_label: defaults[:label],
         required?: defaults[:required] == true,
@@ -90,19 +82,38 @@ defmodule MishkaAutomationWeb.FieldTypes.SettingFields do
       <div
         :for={key <- @keys}
         data-key={key.name}
+        data-refused={key.name == @first_refused}
         class={[(key[:type] == :toggle or key[:span] == 2) && "sm:col-span-full"]}
       >
         <.control key={key} disabled={@disabled} />
+        <.errors errors={key.errors} />
         <div
           :if={key[:note] && key[:type] != :toggle}
           class="mt-[5px] text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]"
         >
           {key.note}
         </div>
-        <.errors errors={key.errors} />
       </div>
     </div>
     """
+  end
+
+  defp keys(assigns, defaults) do
+    held = if is_map(assigns.value), do: assigns.value, else: defaults[:values] || %{}
+    key_errors = assigns[:key_errors] || %{}
+
+    for key <- defaults[:keys] || [] do
+      key = Map.new(key)
+      name = to_string(key.name)
+
+      Map.merge(key, %{
+        name: name,
+        id: "#{assigns.id}-#{name}",
+        input: "#{assigns.name}[#{name}]",
+        value: Map.get(held, name, Map.get(held, key.name)),
+        errors: Map.get(key_errors, name, [])
+      })
+    end
   end
 
   attr(:key, :map, required: true)

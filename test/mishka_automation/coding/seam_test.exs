@@ -32,7 +32,8 @@ defmodule MishkaAutomation.CodingSeamTest do
 
   alias MishkaAutomation.{Coding, Plugins}
   alias MishkaAutomation.Coding.Checks.{Told, Work}
-  alias MishkaAutomation.Coding.{Envelope, Report}
+  alias MishkaAutomation.Coding.{Envelope, Order, Report}
+  alias MishkaAutomation.Coding.Machines.Hello
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Test.Hooks.{CodeShelf, JailBox, LintCheck, ScriptAgent}
 
@@ -111,7 +112,7 @@ defmodule MishkaAutomation.CodingSeamTest do
       assert {:ok, Host} = Plugins.fetch(:coding_hosts, "probe.shelf")
     end
 
-    test "only the strict boxes may hold work nobody vouches for" do
+    test "only the strict sandboxes may hold work nobody vouches for" do
       assert for(box <- Plugins.all(:coding_boxes), box.info().strict?, do: box.info().key) ==
                ~w(gvisor microvm)
     end
@@ -171,13 +172,39 @@ defmodule MishkaAutomation.CodingSeamTest do
             hosts: ["https://hex.pm/packages"],
             number: "7",
             minutes: 0,
-            session: ""
+            session: "",
+            model: "--model x",
+            models: ["a b"]
           ] do
         assert [field] ==
-                 work() |> Map.put(to_string(field), bad) |> Envelope.builder() |> fields()
+                 work()
+                 |> Map.delete("dollars")
+                 |> Map.put(to_string(field), bad)
+                 |> Envelope.builder()
+                 |> fields()
       end
 
       assert {:error, _unknown} = work() |> Map.put("token", "x") |> Envelope.builder()
+    end
+
+    test "of a task that changes no code names no repository, and never half of one" do
+      none = Map.drop(work(), ~w(repository base branch))
+      assert {:ok, %Envelope{repository: nil, branch: nil}} = Envelope.builder(none)
+
+      for field <- ~w(repository base branch) do
+        assert [:repository] == work() |> Map.delete(field) |> Envelope.builder() |> fields()
+      end
+    end
+
+    test "with a limit in dollars has a price for every model it lets the agent ask" do
+      [price, _other] = work()["prices"]
+
+      assert [:prices] == work() |> Map.put("prices", [price]) |> Envelope.builder() |> fields()
+      free = Map.merge(work(), %{"prices" => [], "dollars" => nil})
+      assert {:ok, %Envelope{prices: []}} = Envelope.builder(free)
+
+      assert {:error, _below} =
+               work() |> put_in(["prices", Access.at(0), "in"], -1) |> Envelope.builder()
     end
 
     defp work, do: "envelope" |> fixture() |> Map.fetch!("body") |> JSON.decode!()
@@ -187,6 +214,57 @@ defmodule MishkaAutomation.CodingSeamTest do
         Base.decode64!(key),
         :ed25519
       ])
+    end
+  end
+
+  describe "the hello" do
+    test "of the fixture says which model and way out a machine has, and what it carried out" do
+      assert {:ok, hello} = "hello" |> fixture() |> Hello.builder()
+
+      assert [%{agent: "claude_code", key: true}, %{agent: "opencode", key: false}] =
+               hello.programs
+
+      assert [%{box: "container", to: "listed"}] = hello.reach
+      assert hello.done == ["order-0001"]
+    end
+
+    test "of a runner older than these fields is heard as before" do
+      old = %{"version" => "0.0.1", "agents" => ["codex"], "boxes" => ["container"]}
+
+      assert {:ok, %Hello{agents: ["codex"], programs: [], reach: [], done: [], sessions: []}} =
+               Hello.builder(old)
+    end
+
+    test "never holds a key" do
+      said = fixture("hello")
+
+      assert {:error, _text} =
+               said |> put_in(["programs", Access.at(0), "key"], "k") |> Hello.builder()
+
+      assert {:error, _way} =
+               said |> put_in(["reach", Access.at(0), "to"], "all") |> Hello.builder()
+
+      assert {:error, _unknown} = said |> Map.put("secret", "x") |> Hello.builder()
+    end
+  end
+
+  describe "the orders" do
+    test "of the fixture are ones the site makes, sent without what they do not name" do
+      for given <- fixture("orders") do
+        assert {:ok, order} = Order.builder(given)
+        assert Order.sent(order) == given
+      end
+    end
+
+    test "name what they are for, and a push is signed work" do
+      [stop, _round, restart, push] = fixture("orders")
+
+      assert [:task] == stop |> Map.delete("attempt") |> Order.builder() |> fields()
+      assert {:ok, %Order{task: nil}} = Order.builder(restart)
+      assert [:work] == push |> Map.delete("work") |> Order.builder() |> fields()
+      assert {:error, _unsigned} = push |> put_in(["work"], %{"body" => "x"}) |> Order.builder()
+      assert [:order] == stop |> Map.put("order", "delete") |> Order.builder() |> fields()
+      assert {:error, _none} = stop |> Map.delete("id") |> Order.builder()
     end
   end
 
@@ -221,6 +299,16 @@ defmodule MishkaAutomation.CodingSeamTest do
       assert Enum.map(lines, & &1.number) == [1, 2, 3]
     end
 
+    test "holds the tokens of each model, what they cost and what was refused" do
+      assert {:ok, %Report{spent: 0.0422, tokens: [tokens], refused: [refused]}} =
+               "report" |> fixture() |> Report.builder()
+
+      assert %{model: "claude-haiku-5-5", calls: 4, in: 2100, cache_read: 81_000} = tokens
+      assert %{what: "host", name: "paste.test", times: 2} = refused
+      older = Map.drop(fixture("report"), ~w(tokens spent refused))
+      assert {:ok, %Report{tokens: [], spent: nil, refused: []}} = Report.builder(older)
+    end
+
     test "refuses what a machine may not say" do
       said = fixture("report")
       long = List.duplicate(%{"number" => 1, "text" => "x"}, 201)
@@ -228,6 +316,14 @@ defmodule MishkaAutomation.CodingSeamTest do
       assert {:error, _unknown} = said |> Map.put("machine", "x") |> Report.builder()
       assert {:error, _too_many} = said |> Map.put("lines", long) |> Report.builder()
       assert [:cost] == said |> Map.put("cost", -1) |> Report.builder() |> fields()
+      assert [:spent] == said |> Map.put("spent", -1) |> Report.builder() |> fields()
+
+      assert {:error, _below} =
+               said |> put_in(["tokens", Access.at(0), "out"], -1) |> Report.builder()
+
+      assert {:error, _what} =
+               said |> put_in(["refused", Access.at(0), "what"], "page") |> Report.builder()
+
       assert [:ended] == said |> Map.put("ended", "won") |> Report.builder() |> fields()
 
       assert {:error, _tag} =

@@ -26,6 +26,10 @@ defmodule MishkaAutomation.StepType.Approval do
 
   alias MishkaAutomation.StepType.Human
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "review, confirm, human check, sign off, permission"
+
   defmodule Output do
     @moduledoc "What an approval hands on: the person's answer."
     use GuardedStruct

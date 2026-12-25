@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Test.Titles do
     workflow = published_workflow!(given, opts(ctx))
     suite = workflow_suite!(workflow, ctx.admin, tries: 1, bar: 90)
 
-    for n <- 1..count do
+    for n <- 1..count//1 do
       example!(suite, "Post #{n}",
         input: %{"start" => %{"about" => "mug #{n}"}},
         expect: [{"rule.length", %{path: "steps.write.output.text", unit: "letters", most: 20}}]

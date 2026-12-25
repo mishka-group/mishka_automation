@@ -3,12 +3,51 @@
 ## 0.0.1
 
 - Initial version
+- A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
+  Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A
+  workflow whose step runs an archived, never published or missing one is not published. The question before a
+  workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
+  the one it has, and its card on the canvas says which it runs.
+- A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
+- An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
+  model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
+  it about the answers your people marked. "Rules for a judge" on Checks and learning says how many good ones it
+  accepted, how many bad ones it caught, where it said something else than a person, and what it still needs. Until
+  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing. A step of a live run can have
+  such a rule too, from the builder or as "A judge" in New check: it asks a person or writes down what it found, and
+  its cost is the run's.
+- An agent on your own machine starts only with a limit in dollars and a key for the site's tools. It reaches the
+  hosts of its list by their own names, and its work ends once its folder holds more than 10 GB (`docs/coding.md`).
+- Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
+  have a strict sandbox. The log no longer says that a machine takes a task before it did.
+- A step that runs another workflow says "Waits for the workflow it runs to end", and one that waits for an answer
+  from outside says so, on the run, the workflow's page and the canvas; both said "Waits for its time".
+- What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
+  master started the run: every 15 minutes the service is asked as the run's own person.
+- An example made of a run names none of the people of that run, a master neither.
+- The builder's Library knows steps and triggers by their other names: "http", "webhook" or "api" for "Call a web
+  address", "loop" for "For each", "if" for "Choose a path", "cron" for a schedule. A plugin's step or trigger adds
+  its own (`asked_by/0`).
+- A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with
+  it where its step has failures of its own: an agent that is refused, late or stopped at its cap takes the one
+  path. A path for one of them alone still goes first. Paths drawn before keep what they say.
+- A workflow made without naming a level starts at level 1 everywhere, by the hub's tools and the API too.
+- A master opens and answers a decision card by its link whatever site they picked; the card names its site.
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
   it for the step, the workflow, the project or the site, and the next run in its reach reads it. Before that
   it is tried once on the workflow's examples, which costs a run of their suite, and the row says what it
   found; a suite set to run only by hand is left alone. An active lesson tells how many answers were approved
   the first time before and since; one that stopped helping is retired and can come back.
+- Checks and learning shows the versions of a step's prompt: what each changed, how many of its workflow's
+  examples passed beside the live version, and how far it came. "Make it part of the prompt" writes an active
+  lesson into the instructions of the step it came from, in the draft alone; its examples decide next, and a
+  person publishes it. A model can work the lesson in: its text is shown as a difference, and nothing is saved by it.
+- A changed prompt can run in shadow: after each run of the live version the draft's step is asked the same, its
+  checks read both answers, and Prompt versions says how often each passed. The run never sees the other
+  answer, and evals' monthly limit pays for it.
+- Before a publish, the held-back examples that fail or got worse are told as one count, never by name, so no
+  prompt is written for them. After ten such decisions the suite asks to hold new ones back.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its
   notes turns that off.
 - Evals has "Safety" and "Agents and tools" on every site from the start, with their examples: a page that says to
@@ -24,6 +63,13 @@
 - Evals has "Builder assistant", eight wishes told to the real assistant on a hidden draft: the draft holds what was
   asked and nothing else changed, nothing stops its publish, and Undo gives the draft before back. A question and a
   wish the site cannot do change nothing. It asks a model when a person runs it.
+- An example can be marked as wrong, with the reason, also one a plugin ships: it stays in the list, and the runs and
+  the numbers leave it out until somebody says it is right or its plugin changes it. Not in "Safety", and never by an
+  agent. A publish, or a version of a skill, that such an example stopped can be tried again.
+- The Models tab of a suite says why a model waits for "Safety": never tried, which example it failed, a run that could
+  not say, or a "Safety" that changed since the model passed it. It opens that run.
+- "Builder assistant" runs as it ships: its cap holds its dearest wish. A case shows each try apart with what was
+  answered, and all it was handed, in every suite.
 - A search of the hub's tools puts one written for agents before an equally good one made from an Ash action, so
   "search the notes" finds the search of the notes first.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by
@@ -35,6 +81,7 @@
 - The Models tab of "Safety" says whether a model passed and what a failure stops. Every case of it must pass, so it
   shows no bar and has none to set.
 - A suite that ran only on a model that is not in use says so, with that model's result.
+- The button on Workflows says "Workflow evals", since it counts the suites of workflows alone.
 - Pairing a coding agent is numbered steps, from the key to the first task, each with what to copy. A task
   without a repository shows its own two stages, a silent agent's task can be freed or taken over at once,
   and "Run it again" takes a hint.

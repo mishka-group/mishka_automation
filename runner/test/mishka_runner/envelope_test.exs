@@ -18,7 +18,11 @@ defmodule MishkaRunner.EnvelopeTest do
   defp open(site, work, now, used \\ []),
     do: work |> strings() |> Envelope.open(site.pairing, now, &(&1 in used))
 
-  defp strings(work), do: Map.new(work, fn {key, value} -> {to_string(key), value} end)
+  defp strings(%{} = work),
+    do: Map.new(work, fn {key, value} -> {to_string(key), value} end)
+
+  defp strings(list) when is_list(list), do: Enum.map(list, &strings/1)
+  defp strings(value), do: value
 
   test "the envelope both sides are tested against opens" do
     fixture = @fixture |> File.read!() |> JSON.decode!()
@@ -36,12 +40,37 @@ defmodule MishkaRunner.EnvelopeTest do
              Envelope.open(fixture, pairing, sent["ends"], fn _number -> false end)
 
     for {name, value} <- sent,
-        do: assert(Map.fetch!(envelope, String.to_existing_atom(name)) == value)
+        do: assert(strings(Map.fetch!(envelope, String.to_existing_atom(name))) == value)
+  end
+
+  test "work without a repository, a model or prices opens, half a repository does not",
+       context do
+    %{site: site, now: now} = context
+    none = [repository: nil, base: nil, branch: nil]
+
+    bare = none ++ [model: nil, models: [], prices: []]
+
+    assert {:ok, %Envelope{repository: nil, model: nil, models: [], prices: []}} =
+             open(site, StandInSite.work(site, bare), now)
+
+    for half <- [[repository: nil], [base: nil], [branch: nil], [repository: nil, base: nil]],
+        do: assert(open(site, StandInSite.work(site, half), now) == {:error, :unreadable})
   end
 
   test "work for this machine opens", %{site: site, now: now} do
     assert {:ok, %Envelope{prompt: "work on it", session: nil}} =
              open(site, StandInSite.work(site), now)
+  end
+
+  test "the site's tools are at an https:// address, or on this machine", context do
+    for hub <-
+          ~w(https://site.test/mcp/dev http://localhost:4030/mcp/dev) ++
+            ~w(http://site-a.localhost:4030/mcp http://127.0.0.1/mcp http://[::1]:4030/mcp),
+        do:
+          assert(
+            {:ok, %Envelope{hub: ^hub}} =
+              open(context.site, StandInSite.work(context.site, hub: hub), context.now)
+          )
   end
 
   test "a changed body, another key's signature and none at all are not signed", context do
@@ -97,7 +126,15 @@ defmodule MishkaRunner.EnvelopeTest do
           [hosts: ["localhost"]],
           [hosts: ["hex.pm:80"]],
           [hub: "file:///etc/passwd"],
-          [ends: "soon"]
+          [hub: "http://site.test/mcp/dev"],
+          [hub: "http://localhost.site.test/mcp"],
+          [hub: "http://localhost@site.test/mcp"],
+          [ends: "soon"],
+          [model: "--dangerous"],
+          [model: "a model"],
+          [models: "all"],
+          [prices: [%{model: "m", in: -1, out: 1}]],
+          [prices: [%{model: "m", in: 1}]]
         ] do
       assert {wrong, open(site, StandInSite.work(site, wrong), now)} ==
                {wrong, {:error, :unreadable}}

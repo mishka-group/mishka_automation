@@ -326,13 +326,17 @@ defmodule MishkaAutomation.Hub.BuilderAgentDialogTest do
 
     test "the site's admin reads it with who may answer, and cannot answer it", ctx do
       assert %{cards: [shown]} = cards(ctx.site, ctx.admin, ctx.document)
-      assert shown.id == ctx.card.id and shown.locked == "Only a master can answer this one."
+
+      assert shown.id == ctx.card.id and
+               shown.locked ==
+                 "Only a master can answer this one: the agent asks as somebody who is not of this site."
 
       for answer <- [:approve, :reject] do
         assert {:error, sentence} =
                  answer(ctx.site, ctx.admin, ctx.document, ctx.card.id, answer, %{note: "No."})
 
-        assert sentence == "Only a master can answer this one."
+        assert sentence ==
+                 "Only a master can answer this one: the agent asks as somebody who is not of this site."
       end
 
       assert %Wait{state: :open} = stored(ctx.site, ctx.card)

@@ -371,6 +371,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Decisions.ChangesForm
     resource MishkaAutomation.Decisions.RulesForm
     resource MishkaAutomation.Decisions.DeckForm
+    resource MishkaAutomation.Learning.PromptPick
 
     resource MishkaAutomation.RunExport do
       define :make_run_export, action: :make
@@ -469,6 +470,14 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.RefusedStreak
     resource MishkaAutomation.StartCount
     resource MishkaAutomation.AnswerChange
+
+    resource MishkaAutomation.PromptShadow do
+      define :start_shadow, action: :start, args: [:workflow_id, :step_id]
+      define :stop_shadow, action: :stop
+    end
+
+    resource MishkaAutomation.PromptShadowAnswer
+
     resource MishkaAutomation.GatheredEvent
     resource MishkaAutomation.GatheredItem
 
@@ -640,11 +649,15 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.WhenForm
     resource MishkaAutomation.Evals.Page.WorkflowCaseForm
     resource MishkaAutomation.Evals.Page.ImportForm
+    resource MishkaAutomation.Evals.Page.JudgeForm
     resource MishkaAutomation.Evals.Page.MarkForm
     resource MishkaAutomation.Evals.Page.CheckForm
     resource MishkaAutomation.Evals.Page.PackCheckForm
     resource MishkaAutomation.Evals.Page.PackForm
+    resource MishkaAutomation.Learning.PromptForm
+    resource MishkaAutomation.Learning.ShadowForm
     resource MishkaAutomation.Evals.Page.AnywayForm
+    resource MishkaAutomation.Evals.Page.WrongForm
     resource MishkaAutomation.Evals.Page.TrialForm
     resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Bots.Search

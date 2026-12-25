@@ -122,6 +122,11 @@ defmodule MishkaAutomationWeb.Trust.History do
   def note(%{by_id: id} = entry, id) when is_binary(id), do: your_note(entry)
   def note(entry, _me), do: their_note(entry)
 
+  @doc "The runs its checks held before a drop, `id` and `number` each; none for any other entry."
+  @spec held_runs(map()) :: [map()]
+  def held_runs(%{evidence: %{"held_runs" => [_one | _more] = runs}}), do: runs
+  def held_runs(_entry), do: []
+
   defp inferred(%{from: from, level: level}) when is_integer(from) and level > from, do: :raised
   defp inferred(%{from: from, level: level}) when is_integer(from) and level < from, do: :dropped
   defp inferred(_entry), do: :created

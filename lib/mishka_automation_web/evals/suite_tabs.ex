@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
 
   alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Page.SettingsForm
+  alias MishkaAutomation.Evals.Sealed
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.{Components, Routes}
@@ -40,7 +41,8 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     {"all", gettext_noop("All")},
     {"failing", gettext_noop("Do not pass")},
     {"passing", gettext_noop("Pass")},
-    {"held", gettext_noop("Held back")}
+    {"held", gettext_noop("Held back")},
+    {"wrong", gettext_noop("Marked as wrong")}
   ]
 
   @doc "The Cases tab."
@@ -120,6 +122,14 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           />
         </form>
       </div>
+      <Components.drawer_note
+        :if={worn = Sealed.worn(@record.worn_count)}
+        tone={:warn}
+        class="mb-3"
+        testid="eval-cases-worn"
+      >
+        {worn}
+      </Components.drawer_note>
       <.live_component
         :if={@shown == "wait"}
         module={MishkaGervaz.Table.Web.Live}

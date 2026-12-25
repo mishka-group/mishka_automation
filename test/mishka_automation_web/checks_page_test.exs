@@ -156,20 +156,11 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       assert to == Routes.overview_path()
     end
 
-    test "each section that is not built is pale with its reason, and the page has its line in the menu",
-         ctx do
+    test "every section of the board is there, and the page has its line in the menu", ctx do
       for conn <- [ctx.master_conn, ctx |> person([@checks]) |> as()] do
         view = open(conn)
-
-        for name <- ~w(judge versions),
-            do:
-              assert(
-                has_element?(
-                  view,
-                  "[data-testid=checks-later-#{name}][data-role=later]",
-                  "Not built"
-                )
-              )
+        refute has_element?(view, "[data-role=later]")
+        assert has_element?(view, "[data-testid=checks-judge]")
       end
 
       items = MishkaAutomationWeb.SidebarMenu.items()

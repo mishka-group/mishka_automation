@@ -391,6 +391,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       refute has_element?(view, "[data-testid=trust-levels-skeleton]")
       refute has_element?(view, "[data-testid=trust-status-skeleton]")
       assert has_element?(view, "[data-testid=trust-rule-line]", "runs at the level")
+      assert has_element?(view, "[data-testid=trust-rule-line]", "What drops a level")
       assert has_element?(view, "[data-testid=trust-request-pick]")
     end
   end
@@ -1217,7 +1218,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       assert has_element?(view, "[data-testid=trust-kind-month]", "No calls this month yet")
       assert has_element?(view, "[data-testid=trust-risks]", "Always needs a person")
-      refute render(view) =~ "After a failed check"
+      # A check holds its step at every level, on every site, so the row always shows.
+      assert has_element?(view, "[data-testid=trust-after-check]", "After a failed check")
 
       view |> element("[data-testid=trust-kind][data-key=outside]") |> render_click()
       assert has_element?(view, "[data-testid=trust-drawer-kind]", "http")

@@ -252,7 +252,7 @@ defmodule MishkaAutomationWeb.Evals.SkillCheck do
     """
   end
 
-  defp again?(%{state: :tried, said: said}), do: said in [:not_checked, :warn]
+  defp again?(%{state: :tried, parts: parts}), do: Enum.any?(parts, &Publish.again?(&1.look))
   defp again?(_look), do: false
 
   defp title(%{state: :none}), do: gettext("No example uses this skill yet")

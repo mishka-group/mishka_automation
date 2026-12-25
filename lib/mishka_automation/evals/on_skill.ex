@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Evals.OnSkill do
     EvalSuite
     |> Ash.Query.for_read(:engine_read, %{}, authorize?: false, tenant: site_id)
     |> Ash.Query.filter(workflow_id in ^Map.keys(by_id) and kind == :workflow and cases_count > 0)
-    |> Ash.Query.load([:cases_count, :last_run])
+    |> Ash.Query.load([:cases_count, :cases_changed_at, :last_run])
     |> Ash.read!(authorize?: false, page: false)
     |> Enum.sort_by(&order[&1.workflow_id])
     |> Enum.map(&{&1, by_id[&1.workflow_id]})
@@ -125,14 +125,13 @@ defmodule MishkaAutomation.Evals.OnSkill do
   end
 
   @doc """
-  Asks each part of `look` that was not tried yet, or could not say, to try the version `number` of
-  `skill` as `actor`. The first refusal is the answer; the parts asked before it go on.
+  Asks each part of `look` that was not tried yet, or is worth another try
+  (`MishkaAutomation.Evals.Publish.again?/1`), to try the version `number` of `skill` as `actor`. The first refusal is the answer; the parts asked before it go on.
   """
   @spec ask(t(), Skill.t(), pos_integer(), map()) :: :ok | {:error, term()}
   def ask(look, skill, number, actor) do
     look.parts
-    |> Enum.filter(&(&1.look.state == :to_try or &1.look.said in [:not_checked, :warn]))
-    |> Enum.reject(&(&1.look.state in [:waits, :running]))
+    |> Enum.filter(&(&1.look.state == :to_try or Publish.again?(&1.look)))
     |> Enum.reduce_while(:ok, fn %{look: %{suite: suite}}, :ok ->
       case Scope.update(suite, :ask, %{skill: skill.slug, skill_version: number}, actor) do
         {:ok, _suite} -> {:cont, :ok}

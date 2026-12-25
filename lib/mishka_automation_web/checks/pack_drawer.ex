@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   alias MishkaAutomation.Evals.{Grader, Packs, Profile}
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Checks.Words
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @doc "Where a pack comes from: a package, or this site."
@@ -65,6 +65,24 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       confirm_label: gettext("Take it out")
     ]
 
+  attr(:place?, :boolean, required: true)
+  attr(:class, :any, default: nil)
+  attr(:testid, :string, required: true)
+
+  @doc "Where a pack that checks code runs, with the way to Coding agents: a line of its card and of its drawer."
+  def place(assigns) do
+    ~H"""
+    <p class={["m-0 text-xs font-medium text-[#5c5a54]", @class]} data-testid={@testid}>
+      {if @place?,
+        do: gettext("Checks the code of a Coding agent step, on the server runner."),
+        else: gettext("Needs a place to run code: a server runner.")}
+      <.link navigate={Routes.agents_path()} class="font-bold text-[#4f4bcc]">
+        {if @place?, do: gettext("Coding agents"), else: gettext("Pair one")}
+      </.link>
+    </p>
+    """
+  end
+
   attr(:id, :string, required: true)
   attr(:open, :any, required: true, doc: "`{:pack, key}`, `{:check, key, id}` or nil")
   attr(:packs, :list, required: true)
@@ -72,6 +90,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:gates, :map, required: true)
   attr(:week, :any, default: nil, doc: "the check's numbers, nil while they are read")
   attr(:profile, :atom, required: true)
+  attr(:place?, :boolean, required: true, doc: "whether the site has a server runner")
   attr(:may?, :boolean, required: true)
   attr(:myself, :any, required: true)
 
@@ -87,6 +106,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
       title={title(@pack, @check)}
       sub={sub(@pack, @check)}
       icon="shield"
+      chips={chips(@pack, @check, @profile)}
     >
       <p
         :if={is_nil(@pack) and @open != nil}
@@ -101,6 +121,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         used={@used[@pack.key] || 0}
         gates={@gates[@pack.key]}
         profile={@profile}
+        place?={@place?}
         may?={@may?}
         myself={@myself}
       />
@@ -133,6 +154,33 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   defp title(pack, nil), do: pack.name
   defp title(_pack, check), do: check.name || check.check
 
+  defp chips(nil, _check, _profile), do: []
+
+  defp chips(%{off: nil} = pack, nil, profile) do
+    on = Enum.count(pack.checks, &Packs.on?(&1, profile))
+
+    [
+      {:ok, gettext("{$on} of {$count} checks on", on: on, count: length(pack.checks))},
+      {:info, gettext("Profile: {$profile}", profile: Profile.label(profile))}
+    ]
+  end
+
+  defp chips(%{off: nil}, check, profile) do
+    name = Profile.label(profile)
+
+    on =
+      if Packs.on?(check, profile),
+        do: {:ok, gettext("On in {$profile}", profile: name)},
+        else: {:mute, gettext("Off in {$profile}", profile: name)}
+
+    [{:info, Words.kind(check.kind)}, on]
+  end
+
+  defp chips(_off, nil, _profile), do: [{:mute, gettext("Switched off")}]
+
+  defp chips(_off, check, _profile),
+    do: [{:info, Words.kind(check.kind)}, {:mute, gettext("Switched off")}]
+
   defp sub(nil, _check), do: nil
   defp sub(pack, nil), do: gettext("A check pack · {$source}", source: source(pack))
   defp sub(pack, _check), do: gettext("A check of the pack \"{$pack}\"", pack: pack.name)
@@ -141,6 +189,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   attr(:used, :integer, required: true)
   attr(:gates, :map, default: nil)
   attr(:profile, :atom, required: true)
+  attr(:place?, :boolean, required: true)
   attr(:may?, :boolean, required: true)
   attr(:myself, :any, required: true)
 
@@ -157,6 +206,12 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
           {@pack.about}
         </p>
         <Components.drawer_rows rows={rows(@pack, @used)} />
+        <.place
+          :if={Packs.of_code?(@pack)}
+          place?={@place?}
+          class="mt-2"
+          testid="checks-pack-drawer-place"
+        />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Its checks")}>
         <Components.drawer_list items={
@@ -227,11 +282,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         {gettext("Comes from"), source(pack)},
         pack.source && pack.source.version && {gettext("Version"), pack.source.version},
         {gettext("Used by"), Words.used(used)},
-        {gettext("Runs"),
-         if(Packs.of_code?(pack),
-           do: gettext("on the server runner"),
-           else: gettext("inside the run")
-         )},
+        !Packs.of_code?(pack) && {gettext("Runs"), gettext("inside the run")},
         pack.made? && {gettext("A step starts it in"), Profile.label(pack.profile)}
       ]
       |> Enum.filter(& &1)

@@ -46,6 +46,10 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
   alias MishkaAutomation.Knowledge.{RunReaders, Search, StepMemories}
   alias MishkaAutomation.StepType.Helpers
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "RAG, find, look up, documents, memory, vector"
+
   @widest %{
     "site" => :site,
     "project" => :project,

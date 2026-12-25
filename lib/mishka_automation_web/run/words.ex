@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Run.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Design
 
   @doc ~s(The run's number as the pages print it: "#48,214".)
@@ -99,6 +100,13 @@ defmodule MishkaAutomationWeb.Run.Words do
       0 -> Calendar.strftime(at, "%H:%M")
       _older -> day_at(at, now)
     end
+  end
+
+  @doc ~s|A moment as `clock/3` says it in the time zone of `site_id`, with that zone's name: "09:41 (Europe/Berlin)".|
+  @spec clock_of(DateTime.t(), String.t()) :: String.t()
+  def clock_of(%DateTime{} = at, site_id) do
+    zone = RunList.zone(site_id)
+    gettext("{$time} ({$zone})", time: clock(at, DateTime.utc_now(), zone), zone: zone)
   end
 
   @doc """

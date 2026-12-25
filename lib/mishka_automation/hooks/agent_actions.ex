@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       * the canvas windows of the workflow builder (`MishkaAutomation.Builder.*`), which make no
         change by themselves: an agent changes the open draft through `workflows.apply`
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
-      * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
+      * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`, `Learning.PromptPick`,
         `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `Bots.Search`, `People.Search`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
         `Workflow.Page.MoveForm`);
@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       (#242, #328, #329) made once and asked by the system (`EvalSuite :provide`,
       `:provide_workflow`, `:asked`, `:unasked`, `:changed`, `:begun`, its jobs, and those of
       `EvalFullRun`), a source's cases (`EvalCase :ship`, `:unship`), the ones a new suite takes
-      along (`:copy`), what a try read outside (`:keep_reads`), the runs that wait to be read and the cases made of them (`EvalCandidate`, `EvalCase :from_run`, `:expect_more`, `EvalSuite :take_check`, #331), which a person reads and says what they are, and a run's rows
+      along (`:copy`), what a try read outside (`:keep_reads`) and the decisions a held-back one had a part in (`:decided`), the runs that wait to be read and the cases made of them (`EvalCandidate`, `EvalCase :from_run`, `:expect_more`, `EvalSuite :take_check`, #331), which a person reads and says what they are, what a prompt in shadow found (`PromptShadow :look`, `PromptShadowAnswer`), and a run's rows
       (`EvalRun`, `EvalResult`), its run's own; what a source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
       its run's captures (`KnowledgeCapture :from_source`); the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
@@ -182,6 +182,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       template, a connection, a chat channel. A removal with no undo is permanent in the Library
       (it asks first, ADR 0030 point 1); the rule keeps it for a person, and the Library counts it
       as a person's.
+    * `:person`: marking an example of a suite as wrong (`EvalCase :mark_wrong`): an agent could take out the
+      one its own change does not pass.
     * `:ask`: starting a workflow for real (`Run :start` when `sandbox` is false, as a call that
       leaves it out runs, so a sandbox run of stand-ins runs alone; `:start_from` always) and
       every change to what runs on its own: a workflow paused, resumed, archived, brought back,
@@ -287,6 +289,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     PriceList,
     Project,
     ProjectMember,
+    PromptShadow,
+    PromptShadowAnswer,
     Receipt,
     ReceiptCount,
     RefusedStreak,
@@ -365,6 +369,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @picks [
     MishkaAutomation.Settings.SiteForm,
     MishkaAutomation.Decisions.DeckForm,
+    MishkaAutomation.Learning.PromptPick,
     MishkaAutomation.Trust.LedgerSearch,
     MishkaAutomation.Library.Search,
     MishkaAutomation.Library.SourcePick,
@@ -417,13 +422,17 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.SettingsForm, "EvalSuite :configure"},
     {MishkaAutomation.Evals.Page.SuiteForm, "EvalSuite :make"},
     {MishkaAutomation.Evals.Page.PackCheckForm, "CheckPack :add_check"},
+    {MishkaAutomation.Evals.Page.JudgeForm, "ModelJob :set"},
     {MishkaAutomation.Evals.Page.PackForm, "CheckPack :make"},
+    {MishkaAutomation.Learning.PromptForm, "Workflow :save_draft"},
+    {MishkaAutomation.Learning.ShadowForm, "PromptShadow :start"},
     {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
     {MishkaAutomation.Evals.Page.WorkflowCaseForm, "EvalCase :add and :edit"},
     {MishkaAutomation.Evals.Page.ImportForm, "EvalCase :add and :edit, once a case"},
     {MishkaAutomation.Evals.Page.MarkForm, "EvalCandidate :keep"},
     {MishkaAutomation.Evals.Page.CheckForm, "EvalSuite :take_check"},
     {MishkaAutomation.Evals.Page.AnywayForm, "Workflow :go_live with anyway"},
+    {MishkaAutomation.Evals.Page.WrongForm, "EvalCase :mark_wrong"},
     {MishkaAutomation.Evals.Page.TrialForm, "EvalFullRun :try_model"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
@@ -520,6 +529,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :hand_over,
              :drop_level,
              :drop_for_failures,
+             :drop_for_checks,
              :skip_runs,
              :stop_skipping,
              :start_waiting,
@@ -533,6 +543,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :reads_again
            ], @engine},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
+          {Workflow, [:drop_after_checks], "run by the :check_held signal, not by a person"},
           {Workflow, [:read_step_types], "the hand-written workflows.step_types"},
           {Workflow, [:create_ask],
            "the hidden draft of a question asked in code (`MishkaAutomation.ask/1`), made by the system"},
@@ -885,7 +896,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {EvalCase, [:read], @primary},
           {EvalCase, [:everywhere], @every_site},
           {EvalCase, [:copy], "an example a new suite takes along, written only by its make"},
-          {EvalCase, [:keep_reads],
+          {EvalCase, [:keep_reads, :decided],
            "what a try of a workflow's case read outside, kept only by its suite's run"},
           {EvalCase, [:ship, :unship], "a source's case, kept in step only by its suite's run"},
           {EvalCase, [:removed, :purged], "the nightly purge's own"},
@@ -907,6 +918,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "what a check found, written only by the engine and by the answer of a second person"},
           {Finding, [:asked_of_run, :run_stopped],
            "the findings of a cancelled run that wait for a second person, ended by :run_cancelled"},
+          {PromptShadow, [:read], @primary},
+          {PromptShadow, [:engine_read, :look, :counted, :ended], @engine},
+          {PromptShadowAnswer, [:read], @primary},
+          {PromptShadowAnswer, [:keep], "a run's comparison, written only by its shadow"},
           {EvalRun, [:read], @primary},
           {EvalRun, [:everywhere], @every_site},
           {EvalRun, [:begin, :progress, :finish, :finish_apart, :fail, :halt],
@@ -1000,7 +1015,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeSpace, [:start, :turn_off]},
     {WorkflowDraft, [:destroy]},
     {Alert, [:destroy]},
-    {SavedTemplate, [:destroy]}
+    {SavedTemplate, [:destroy]},
+    {EvalCase, [:mark_wrong, :master_mark_wrong]}
   ]
 
   @ask [

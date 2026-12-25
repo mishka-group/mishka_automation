@@ -24,6 +24,11 @@ defmodule MishkaAutomation.EvalCase do
   removed by hand. A held-back example still runs and counts; it is never shown to a lesson or a
   prompt proposal.
 
+  One that says the wrong thing of good work, also a plugin's, can be marked as wrong with the reason
+  (`:mark_wrong`, `wrong_at`, `wrong_why`): it stays in the list and is not run and not counted, until somebody says
+  that it is right (`:mark_right`) or its source writes it anew. Never one of a suite whose every example must pass
+  (`MishkaAutomation.Resources.Validations.EvalCaseMayBeWrong`). A result of a run before stays as it is.
+
   A removed one leaves every read, count and run at once and stays for the days of
   `MishkaAutomation.Settings.SiteLimits.case_days/1` (`removed_at`), so that Undo (`:bring_back`) finds it
   with its history; then the nightly purge of the results deletes it too
@@ -46,6 +51,7 @@ defmodule MishkaAutomation.EvalCase do
   alias MishkaAutomation.Evals.Why
   alias MishkaAutomation.Resources.Changes.EvalCaseFits
   alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
+  alias MishkaAutomation.Resources.Validations.EvalCaseMayBeWrong
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -58,6 +64,10 @@ defmodule MishkaAutomation.EvalCase do
     :master_edit,
     :hold,
     :master_hold,
+    :mark_wrong,
+    :master_mark_wrong,
+    :mark_right,
+    :master_mark_right,
     :fetch_again,
     :master_fetch_again,
     :remove,
@@ -67,13 +77,14 @@ defmodule MishkaAutomation.EvalCase do
   ]
 
   @doc """
-  Which cases the Cases tab shows, from its address's word: `"failing"`, `"passing"` or `"held"`,
+  Which cases the Cases tab shows, from its address's word: `"failing"`, `"passing"`, `"held"` or `"wrong"`,
   every case for anything else.
   """
-  @spec shown(String.t() | nil) :: :all | :failing | :passing | :held
+  @spec shown(String.t() | nil) :: :all | :failing | :passing | :held | :wrong
   def shown("failing"), do: :failing
   def shown("passing"), do: :passing
   def shown("held"), do: :held
+  def shown("wrong"), do: :wrong
   def shown(_all), do: :all
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
@@ -113,7 +124,7 @@ defmodule MishkaAutomation.EvalCase do
     read :of_suite do
       description "The cases of one suite, a page at a time, with each one's newest result: the Cases tab."
       argument :suite_id, :uuid, allow_nil?: false
-      argument :filter, :atom, constraints: [one_of: [:all, :failing, :passing, :held]]
+      argument :filter, :atom, constraints: [one_of: [:all, :failing, :passing, :held, :wrong]]
       argument :search, :string, constraints: [max_length: 120]
       filter expr(suite_id == ^arg(:suite_id))
       prepare MishkaAutomation.Resources.Preparations.EvalCaseList
@@ -191,8 +202,10 @@ defmodule MishkaAutomation.EvalCase do
       accept [:suite_id, :name, :input, :expect, :source, :held]
       upsert? true
       upsert_identity :one_name
-      upsert_fields [:input, :expect, :source]
+      upsert_fields [:input, :expect, :source, :wrong_at, :wrong_why]
       upsert_condition expr(origin == :plugin)
+      change set_attribute(:wrong_at, nil)
+      change set_attribute(:wrong_why, nil)
       change set_attribute(:origin, :plugin)
     end
 
@@ -235,6 +248,56 @@ defmodule MishkaAutomation.EvalCase do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+    end
+
+    update :decided do
+      description "Counts a decision its held-back answer had a part in (`MishkaAutomation.Evals.Sealed`): the suite's run's own."
+      accept []
+      change atomic_update(:decisions, expr(decisions + 1))
+      # The example itself did not change (`EvalSuite`'s `cases_changed_at`).
+      change atomic_update(:updated_at, expr(updated_at))
+    end
+
+    update :mark_wrong do
+      description "Takes a case of the person's own site out of the runs and the count, with the reason: it says the wrong thing of good work."
+      require_atomic? false
+      accept [:wrong_why]
+      validate {TenantContext, require_master: false}
+      validate present(:wrong_why)
+      validate EvalCaseMayBeWrong
+      change set_attribute(:wrong_at, &DateTime.utc_now/0)
+    end
+
+    update :master_mark_wrong do
+      description "Takes a case of any site out of the runs and the count, with the reason: a master."
+      require_atomic? false
+      accept [:wrong_why]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate present(:wrong_why)
+      validate EvalCaseMayBeWrong
+      change set_attribute(:wrong_at, &DateTime.utc_now/0)
+    end
+
+    update :mark_right do
+      description "Runs and counts a case of the person's own site again that was marked as wrong."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change set_attribute(:wrong_at, nil)
+      change set_attribute(:wrong_why, nil)
+    end
+
+    update :master_mark_right do
+      description "Runs and counts a case of any site again that was marked as wrong: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:wrong_at, nil)
+      change set_attribute(:wrong_why, nil)
     end
 
     destroy :remove do
@@ -299,6 +362,7 @@ defmodule MishkaAutomation.EvalCase do
              :ship,
              :unship,
              :keep_reads,
+             :decided,
              :removed,
              :purged
            ]) do
@@ -399,11 +463,31 @@ defmodule MishkaAutomation.EvalCase do
       description "Held back: it runs and counts, and is never shown to a lesson or a prompt proposal."
     end
 
+    attribute :decisions, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      constraints min: 0
+
+      description "How many drafts, models and skills it was asked about while it was held back (`MishkaAutomation.Evals.Sealed`)."
+    end
+
     attribute :kept, :map do
       allow_nil? false
       default %{}
 
       description "What a step that reads outside answered, by the step's key: every try reads this and nothing outside is asked (`MishkaAutomation.Evals.Trial`). Its private details are written over."
+    end
+
+    attribute :wrong_at, :utc_datetime_usec do
+      public? true
+      description "When a person said that the example is wrong; nil for one that counts."
+    end
+
+    attribute :wrong_why, :string do
+      public? true
+      constraints min_length: 5, max_length: 300
+      description "What they said is wrong with it."
     end
 
     attribute :removed_at, :utc_datetime_usec do

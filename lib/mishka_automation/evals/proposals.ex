@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Evals.Proposals do
   long, too short or not at all, and every good run does not. A run whose step wrote nothing because it never
   ran, or was refused before it did, shows nothing: no rule is read from it. Words are never guessed at, so it reads any
   language. For a length the bound is the longest (or the shortest) a good run had. What no rule shows is
-  offered as a rule in the person's own words, which waits for a judge
+  offered as a rule in the person's own words, which a judge reads
   (`MishkaAutomation.AI.Evals.Written`).
 
   `of/1` is the kinds with no check yet, `take/3` adds one to every example the suite made from a run, or

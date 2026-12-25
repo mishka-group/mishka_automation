@@ -617,6 +617,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
             "runs" => "5",
             "clean" => "3",
             "drop" => "3",
+            "drop_checks" => "3",
             "spread_days" => "2",
             "window_days" => "7",
             "request_days" => "30"

@@ -67,6 +67,8 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
            |> Ash.Query.calculate(:asks, :boolean, asks())
            |> Ash.Query.calculate(:held, :boolean, open_wait(:budget))
            |> Ash.Query.calculate(:needs, :boolean, open_wait(:needs))
+           |> Ash.Query.calculate(:called, :boolean, calls())
+           |> Ash.Query.calculate(:outside, :boolean, open_wait(:outside))
            |> Ash.Query.calculate(:retried, :boolean, open_wait(:retry))
            |> Ash.Query.calculate(:over, :boolean, over())
            |> Ash.Query.sort(inserted_at: :desc)
@@ -100,6 +102,18 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
         exists(
           MishkaAutomation.Wait,
           run_id == parent(run_id) and step_id == parent(step_id) and purpose == ^purpose and
+            visit == parent(visit) and state == :open
+        )
+    )
+  end
+
+  # Whether the step waits for the run of the workflow it runs, read with the rows.
+  defp calls do
+    Ash.Expr.expr(
+      state == :waiting and
+        exists(
+          MishkaAutomation.Wait,
+          run_id == parent(run_id) and step_id == parent(step_id) and kind == :subflow and
             visit == parent(visit) and state == :open
         )
     )
@@ -210,6 +224,8 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
       asks?: facts.asks or (row.state == :waiting and kind(row.type) == :human),
       held?: facts.held,
       needs?: facts.needs,
+      called?: facts.called,
+      outside?: facts.outside,
       try: facts.retried && next_try(row, step)
     })
   end

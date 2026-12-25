@@ -48,6 +48,10 @@ defmodule MishkaAutomation.AI.StepType.Answer do
   alias MishkaAutomation.Knowledge.Answer, as: Written
   alias MishkaAutomation.StepType.Helpers
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "LLM, RAG, question, chatbot, search"
+
   defmodule Settings do
     @moduledoc """
     What an Answer from notes step asks: the settings of the call

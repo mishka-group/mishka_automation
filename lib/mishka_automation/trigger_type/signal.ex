@@ -21,6 +21,9 @@ defmodule MishkaAutomation.TriggerType.Signal do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def asked_by, do: "another workflow, emit, message"
+
+  @impl true
   def gives,
     do: [%{name: "<name>", doc: gettext("Each name of the data the signal was sent with.")}]
 

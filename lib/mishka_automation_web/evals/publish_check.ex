@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   It hears its own run: a process of its own waits for the next change of the site's runs and ends, so
   neither page has to pass one on. Reading it costs what `MishkaAutomation.Evals.Publish.look/1` says,
-  and two reads for the answers.
+  two reads for the answers and one for the steps that ran in shadow (`MishkaAutomation.Learning.Shadow`).
   """
 
   use Phoenix.LiveComponent
@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   alias MishkaAutomation.{Evals, Scope, Workflow}
   alias MishkaAutomation.Evals.Page.AnywayForm
   alias MishkaAutomation.Evals.Publish
+  alias MishkaAutomation.Learning.Shadow
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Routes
 
@@ -55,6 +56,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
     |> assign(
       look: look,
       worse: worse(look),
+      shadows: Shadow.of_draft(workflow, Enum.map(look.changed, & &1.id)),
       at_most: look.state == :to_try && Evals.at_most(look.suite),
       may_anyway?: Publish.may_anyway?(user)
     )
@@ -161,6 +163,17 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
       <.worse_ones worse={@worse} />
 
       <p
+        :for={shadow <- @shadows}
+        class="m-0 text-[var(--pb-text-2,#3a382f)] [overflow-wrap:anywhere]"
+        data-testid="publish-examples-shadow"
+      >
+        {gettext("In shadow, \"{$step}\": {$found}",
+          step: shadow.step_name,
+          found: Shadow.says(shadow)
+        )}
+      </p>
+
+      <p
         :if={@refused}
         role="alert"
         class="m-0 font-semibold text-[var(--pb-danger,#a5294a)]"
@@ -187,7 +200,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
       <div class="flex flex-wrap gap-2">
         <.press
-          :if={@look.state == :to_try or again?(@look)}
+          :if={@look.state == :to_try or Publish.again?(@look)}
           strong
           phx-click="try"
           phx-target={@myself}
@@ -312,7 +325,4 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   defp whys(%{state: :tried, why: why}), do: why
   defp whys(%{state: state, why: why}) when state in [:to_try, :unsafe], do: why
   defp whys(_look), do: []
-
-  defp again?(%{state: :tried, said: said}), do: said in [:not_checked, :warn]
-  defp again?(_look), do: false
 end

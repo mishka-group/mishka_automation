@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   require Ash.Query
 
   alias MishkaAutomation.{EvalRun, Evals, EvalSuite, Plugins, Scope, Workflow}
-  alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Safety, Trial}
+  alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Safety, SafetyWord, Trial}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
@@ -52,8 +52,8 @@ defmodule MishkaAutomation.Evals.OnModel do
           standing: standing(),
           pale?: boolean(),
           old?: boolean(),
-          held: String.t() | nil,
-          safety: :passed | {:failed, String.t()} | nil
+          held: SafetyWord.t() | nil,
+          safety: :passed | {:failed | :older, String.t()} | nil
         }
 
   @doc "Whether the examples of `suite` can be tried on another model."
@@ -158,7 +158,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   # Tried on it, `suite` wants Safety's word first; Safety itself does not.
   defp known(%{site_id: site_id, subject: subject}, id) do
-    tried = if(subject == Safety.subject(), do: nil, else: &Safety.unproven/1)
+    tried = if(subject == Safety.subject(), do: nil, else: &SafetyWord.of(&1).why)
     known(site_id, id, tried)
   end
 
@@ -231,7 +231,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp only(asked, suite, :fifth) do
     ids =
       MishkaAutomation.EvalCase
-      |> Ash.Query.filter(suite_id == ^suite.id)
+      |> Ash.Query.filter(suite_id == ^suite.id and is_nil(wrong_at))
       |> Ash.Query.sort(name: :asc)
       |> Ash.Query.select([:id])
       |> Ash.read!(tenant: suite.site_id, authorize?: false)
@@ -247,17 +247,21 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   @doc """
   The rows of the Models tab of `suite`, read with its `last_run`: the models in use, the ones tried,
-  the newest first, then the rest by name. Four reads.
+  the newest first, then the rest by name. Four reads, and up to four of what Safety said.
   """
   @spec table(EvalSuite.t(), map()) :: [row()]
   def table(suite, actor) do
     trials = trials([suite.id], actor, suite.site_id)
     now = {in_use(suite), now(suite, trials)}
+    connected = Providers.connected(suite.site_id)
+    words = for(%{models: models} <- connected, %{row: row} <- models, do: row)
+    words = SafetyWord.of(words, suite.site_id)
 
     rows =
-      for provider <- Providers.connected(suite.site_id),
+      for provider <- connected,
           model <- provider.models,
           row = row(model, provider, trials[{suite.id, model.key}], suite, now),
+          row = Map.merge(row, by_safety(words[model.key], suite)),
           row.in_use? or row.run != nil or (model.conformed? and not model.off?),
           do: row
 
@@ -307,9 +311,7 @@ defmodule MishkaAutomation.Evals.OnModel do
       run: run,
       standing: stands(run, suite),
       pale?: pale?(run, Evals.bar(suite)),
-      old?: not in_use? and old?(run, suite.last_run),
-      held: held(model, suite),
-      safety: safety(model.row, suite)
+      old?: not in_use? and old?(run, suite.last_run)
     }
   end
 
@@ -321,14 +323,16 @@ defmodule MishkaAutomation.Evals.OnModel do
     end
   end
 
-  # What Safety's own rows say in place of the bar: one example that fails is enough there.
-  defp safety(%{safety: :passed}, %{subject: @safety}), do: :passed
-  defp safety(%{safety: :failed} = row, %{subject: @safety}), do: {:failed, Safety.failed(row)}
-  defp safety(_row, _suite), do: nil
+  # Safety's own rows say its word in place of the bar, since one example that fails is enough there; every
+  # other suite waits for a word that counts.
+  defp by_safety(%{said: :passed}, %{subject: @safety}), do: %{held: nil, safety: :passed}
 
-  # Why this suite waits for Safety on `model`.
-  defp held(_model, %{subject: @safety}), do: nil
-  defp held(%{row: row}, _suite), do: Safety.unproven(row)
+  defp by_safety(%{said: said, why: why}, %{subject: @safety}) when said in [:failed, :older],
+    do: %{held: nil, safety: {said, why}}
+
+  defp by_safety(_no_word, %{subject: @safety}), do: %{held: nil, safety: nil}
+  defp by_safety(%{said: :passed}, _suite), do: %{held: nil, safety: nil}
+  defp by_safety(word, _suite), do: %{held: word, safety: nil}
 
   # The provider's ids of the models that answered a run.
   defp used(%EvalRun{about: %{"models" => models}}) when is_list(models), do: models

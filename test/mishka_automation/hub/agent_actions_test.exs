@@ -478,6 +478,11 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
         })
         |> assert_allowed()
 
+      assert %{level: 1, draft: %{} = draft} =
+               Ash.get!(Workflow, made, tenant: ctx.site.id, authorize?: false)
+
+      assert get_in(draft, ["limits", "level"]) in [nil, 1]
+
       for id <- [made, copy],
           do:
             assert(

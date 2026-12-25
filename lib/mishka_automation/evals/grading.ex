@@ -9,6 +9,10 @@ defmodule MishkaAutomation.Evals.Grading do
   (`ready/1`), then reads an outcome (`verdict/4`). A check that is gone, cannot read its options,
   raises or answers something else gives "no result" with a sentence that names it, and is logged
   as a plugin that failed (`MishkaAutomation.Helpers.Chain`).
+
+  A check that asks a model (`paid?/1`) makes ready, once for a run or a step, which model may judge
+  (`prepared/2`, `c:MishkaAutomation.Evals.Grader.prepare/1`), and says the most one reading may cost
+  (`worst/1`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -27,27 +31,49 @@ defmodule MishkaAutomation.Evals.Grading do
           required(:grader) => module() | nil,
           required(:version) => String.t(),
           required(:options) => struct() | map() | nil,
+          required(:prepared) => term(),
           optional(:said) => String.t()
         }
 
-  @doc "The check `expected` names (`check`, `options`, `must`), ready to be asked."
-  @spec ready(%{
-          required(:check) => String.t(),
-          required(:options) => map(),
-          optional(atom()) => term()
-        }) :: t()
-  def ready(%{check: key, options: given} = expected) do
+  @doc """
+  What each check named in `expected` prepared for `context.site_id`, by its key: once each, however
+  many examples have it. `context.writers` are the ids of the models that wrote what is graded.
+  """
+  @spec prepared([%{required(:check) => String.t(), optional(atom()) => term()}], map()) ::
+          %{optional(String.t()) => term()}
+  def prepared(expected, context) do
+    for key <- expected |> Enum.map(& &1.check) |> Enum.uniq(),
+        {:ok, grader} <- [Plugins.fetch(:checks, key)],
+        function_exported?(grader, :prepare, 1),
+        ask = fn -> {:ready, grader.prepare(context)} end,
+        {:ok, {:ready, prepared}} <-
+          [Chain.attempt(Events.checks(), grader, ask, &match?({:ready, _prepared}, &1))],
+        into: %{},
+        do: {key, prepared}
+  end
+
+  @doc "The check `expected` names (`check`, `options`, `must`), ready to be asked, with what it `prepared`."
+  @spec ready(
+          %{
+            required(:check) => String.t(),
+            required(:options) => map(),
+            optional(atom()) => term()
+          },
+          map()
+        ) :: t()
+  def ready(%{check: key, options: given} = expected, prepared \\ %{}) do
     check = %{
       key: key,
       must: Map.get(expected, :must, false),
       given: given,
       grader: nil,
       version: "none",
-      options: nil
+      options: nil,
+      prepared: prepared[key]
     }
 
     with {:ok, grader} <- Plugins.fetch(:checks, key),
-         build = fn -> built(grader, given) end,
+         build = fn -> built(grader, given, prepared[key]) end,
          {:ok, {:ok, options, version}} <-
            Chain.attempt(Events.checks(), grader, build, &built?/1) do
       %{check | grader: grader, options: options, version: version}
@@ -63,14 +89,49 @@ defmodule MishkaAutomation.Evals.Grading do
     end
   end
 
-  defp built(grader, given) do
+  defp built(grader, given, prepared) do
     with {:ok, options} <- Grader.options(grader, given),
-         do: {:ok, options, Grader.version(grader, options)}
+         do: {:ok, options, Grader.version(grader, options, prepared)}
   end
 
   defp built?({:ok, _options, version}), do: is_binary(version) and version != ""
   defp built?({:error, _errors}), do: true
   defp built?(_other), do: false
+
+  @doc "Whether reading an outcome by `check` costs a model call."
+  @spec paid?(t()) :: boolean()
+  def paid?(%{grader: nil}), do: false
+  def paid?(%{grader: grader}), do: Plugins.values(grader).cost == :model
+
+  @doc "The most one reading of an outcome by all of `checks` may cost, in US dollars."
+  @spec worst([t()]) :: Decimal.t()
+  def worst(checks) do
+    for %{grader: grader} = check <- checks,
+        paid?(check),
+        function_exported?(grader, :worst, 2),
+        reduce: Decimal.new(0),
+        do: (sum -> Decimal.add(sum, grader.worst(check.options, %{prepared: check.prepared})))
+  end
+
+  @doc "The models whose price nobody knows that the checks of `prepared/2` ask, each once."
+  @spec unpriced(%{optional(String.t()) => term()}) :: [String.t()]
+  def unpriced(prepared) do
+    for {key, ready} <- prepared,
+        {:ok, grader} <- [Plugins.fetch(:checks, key)],
+        function_exported?(grader, :unpriced, 1),
+        model <- grader.unpriced(ready),
+        uniq: true,
+        do: model
+  end
+
+  @doc "The verdict of a `check` that asks a model, when a rule of plain code failed the outcome already."
+  @spec spared(t(), pos_integer()) :: Verdict.t()
+  def spared(check, try) do
+    gettext_noop("Not asked: a rule failed already.")
+    |> said([])
+    |> Verdict.skipped()
+    |> stamped(check, try, Grader.source(check.grader), 0)
+  end
 
   @doc "What `check` says of the outcome `data`, handed `context`, as its try `try`."
   @spec verdict(t(), map(), map(), pos_integer()) :: Verdict.t()
@@ -79,6 +140,7 @@ defmodule MishkaAutomation.Evals.Grading do
 
   def verdict(%{grader: grader} = check, data, context, try) do
     started = System.monotonic_time(:millisecond)
+    context = Map.put(context, :prepared, check.prepared)
 
     grade = fn ->
       %{data: data}

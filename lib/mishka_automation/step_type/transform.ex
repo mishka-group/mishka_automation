@@ -65,6 +65,10 @@ defmodule MishkaAutomation.StepType.Transform do
   alias MishkaAutomation.Knowledge.Parser.Html
   alias MishkaAutomation.StepType.{Condition, Helpers}
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "map, edit fields, set, convert, format, JSON, merge, count, sort, filter"
+
   @rules ~w(path length join sort filter words links cut)
   @most_words 100_000
   @most_links 500

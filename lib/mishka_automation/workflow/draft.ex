@@ -62,6 +62,11 @@ defmodule MishkaAutomation.Workflow.Draft do
   but its failure paths and loops), once per line, and with no `max_visits`. The group it enters
   runs for both lines' runs; nothing waits there.
 
+  An "If it does not go well" pipe (`MishkaAutomation.PipeKind.any_failure/0`) becomes one edge for
+  each outcome its group's last step may fail with, `error` among them, that no other plain pipe
+  of the group follows. It carries no condition, expression or cap. In a group that catches its
+  own failures, `error` stays the group's, and the fallback "take the pipe" leads to it.
+
   An in-order group whose failure rule carries on sends a member that failed for good to the next
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
   leads the last member's failure.
@@ -103,7 +108,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   import MishkaCmsCore.Localized, only: [plain: 3]
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
-  alias MishkaAutomation.{PipeColour, PipeKind, Plugins}
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Tools.{Arguments, Use}
@@ -111,6 +116,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @made "__"
   @tried "tries_from_workflow"
+  @any_failure PipeKind.any_failure()
 
   defmodule Group do
     @moduledoc "One group of the Builder: a stage of the workflow whose steps run one way."
@@ -890,7 +896,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp pipe_errors(pipe, n, by_key, {_filled, _starts, pipes} = filled) do
     [
-      kind_error(pipe, n),
+      kind_error(pipe, n) || any_failure_error(pipe, n),
       tone_error(pipe, n),
       otherwise_error(pipe, n, pipes, by_key),
       paths_error(pipe, n, pipes, Defaults.max_paths()),
@@ -940,6 +946,19 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp fields_error(_kind, _module, _pipe, _n), do: nil
 
   defp pipe_kind_error(message, n), do: error(:pipes, message, pipe: n, rule: "pipe_kind")
+
+  defp any_failure_error(%{on: @any_failure} = pipe, n) do
+    if conditional?(pipe) or is_integer(pipe.max_visits),
+      do:
+        pipe_kind_error(
+          gettext(
+            "A pipe for every way a step may not go well has no condition and no rounds. Name one outcome instead."
+          ),
+          n
+        )
+  end
+
+  defp any_failure_error(_pipe, _n), do: nil
 
   # A pipe's colour is its kind's, a colour of the palette (`MishkaAutomation.PipeColour`) or one
   # of its own (`#rrggbb`); a pipe forwards never takes the loop's amber, which the canvas routes
@@ -1140,7 +1159,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp straight?(pipe) do
     field(pipe, :from) != field(pipe, :to) and is_nil(field(pipe, :max_visits)) and
-      field(pipe, :on) != "error" and
+      field(pipe, :on) not in ["error", @any_failure] and
       case Plugins.fetch(:pipe_kinds, field(pipe, :kind) || "always") do
         {:ok, kind} -> not PipeKind.back?(kind) and kind.info().tone != "no"
         :error -> false
@@ -1633,7 +1652,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     {pipe_steps, pipe_edges} =
       piped
-      |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
+      |> Enum.flat_map(&followed(&1, piped, by_key, caught))
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
       |> Enum.sort_by(fn {_bucket, [{_pipe, n} | _]} -> n end)
       |> Enum.map(fn {{_from, on}, pipes} -> pipe_chain(pipes, on, by_key, names) end)
       |> Enum.unzip()
@@ -1665,6 +1685,28 @@ defmodule MishkaAutomation.Workflow.Draft do
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Shapes.to_data()
+  end
+
+  # The outcomes a pipe leads from, each with the pipe: the one it names or its group's own, and
+  # for `any_failure` every failure of the group's last step no other plain pipe follows.
+  defp followed({%{on: @any_failure, from: from}, _n} = numbered, piped, by_key, caught) do
+    named = for {%{from: ^from} = pipe, _n} <- piped, not conditional?(pipe), do: pipe.on
+    group_own = if MapSet.member?(caught, from), do: ["error"], else: []
+
+    for on <- failures_of(by_key[from]) -- (named ++ group_own), do: {{from, on}, numbered}
+  end
+
+  defp followed({pipe, _n} = numbered, _piped, by_key, _caught),
+    do: [{{pipe.from, pipe.on || by_key[pipe.from].on}, numbered}]
+
+  defp failures_of(part) do
+    with %{type: type} = step <- Enum.find(part.steps, &(&1.id == part.exit)),
+         {:ok, module} <- Plugins.fetch(:step_types, type) do
+      own = StepType.failures(Plugins.values(module)) -- ["error"]
+      Enum.filter(own, &(&1 in StepType.outcomes(module, step.settings))) ++ ["error"]
+    else
+      _made_or_unknown -> ["error"]
+    end
   end
 
   # A loop that keeps its rounds marks every step it runs again (`keep_rounds`), so the engine
@@ -1973,7 +2015,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     %{
       again: part.entry,
       carry_on: target.(part.on),
-      error_pipe: target.("error"),
+      error_pipe: target.("error") || target.(@any_failure),
       name: group.name
     }
   end

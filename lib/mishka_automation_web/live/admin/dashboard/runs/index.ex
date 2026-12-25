@@ -309,30 +309,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @doc false
   def sub(counts, "week"),
     do:
-      gettext("{$count} in the last 7 days across {$workflows} workflows",
+      gettext(
+        ".input {$workflows :number}\n.match $workflows\none {{{$count} in the last 7 days across 1 workflow}}\n* {{{$count} in the last 7 days across {$workflows} workflows}}",
         count: count(counts[""] || 0),
-        workflows: count(counts["workflows"] || 0)
+        workflows: counts["workflows"] || 0
       )
 
   def sub(counts, "24h"),
     do:
-      gettext("{$count} in the last 24 hours across {$workflows} workflows",
+      gettext(
+        ".input {$workflows :number}\n.match $workflows\none {{{$count} in the last 24 hours across 1 workflow}}\n* {{{$count} in the last 24 hours across {$workflows} workflows}}",
         count: count(counts[""] || 0),
-        workflows: count(counts["workflows"] || 0)
+        workflows: counts["workflows"] || 0
       )
 
   def sub(counts, "month"),
     do:
-      gettext("{$count} in the last 30 days across {$workflows} workflows",
+      gettext(
+        ".input {$workflows :number}\n.match $workflows\none {{{$count} in the last 30 days across 1 workflow}}\n* {{{$count} in the last 30 days across {$workflows} workflows}}",
         count: count(counts[""] || 0),
-        workflows: count(counts["workflows"] || 0)
+        workflows: counts["workflows"] || 0
       )
 
   def sub(counts, _today),
     do:
-      gettext("{$count} today across {$workflows} workflows",
+      gettext(
+        ".input {$workflows :number}\n.match $workflows\none {{{$count} today across 1 workflow}}\n* {{{$count} today across {$workflows} workflows}}",
         count: count(counts[""] || 0),
-        workflows: count(counts["workflows"] || 0)
+        workflows: counts["workflows"] || 0
       )
 
   @doc false

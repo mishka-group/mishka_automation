@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
   alias MishkaAutomation.{Coding, Plugins}
   alias MishkaAutomation.Coding.Tasks.JobForm
   alias MishkaAutomation.Coding.Workspace
-  alias MishkaAutomationWeb.Coding.{JobHead, JobPress, JobWords, TaskParts, TaskWords}
+  alias MishkaAutomationWeb.Coding.{JobHead, JobPress, JobWords, Parts, TaskParts, TaskWords}
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Templates.RunRows
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -111,17 +111,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
     ~H"""
     <Components.block title={gettext("The work")} sub={JobWords.from(@task)} testid="job-work">
       <div class="px-5 pb-5">
-        <p
-          class="m-0 max-h-[420px] overflow-y-auto whitespace-pre-wrap text-[13px] font-medium leading-[1.6] text-[#3a382f] [overflow-wrap:anywhere]"
-          phx-no-format
-        >{@task.body || gettext("Its agent reads the work where it is written.")}</p>
-        <div :if={@task.input != %{}} class="mt-3" data-testid="job-input">
-          <Components.drawer_code
-            id="job-input-code"
-            title={gettext("Values it works with")}
-            code={@task.input |> :json.format() |> IO.iodata_to_binary() |> String.trim()}
-          />
-        </div>
+        <Parts.written task={@task} id="job-input-code" />
         <div
           :if={fields = @task.output_shape["fields"]}
           class="mt-3 flex flex-wrap items-center gap-1.5"

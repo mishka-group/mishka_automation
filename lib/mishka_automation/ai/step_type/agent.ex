@@ -59,6 +59,10 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Trust.Gate
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "LLM, assistant, autonomous, tools, MCP"
+
   defmodule Output do
     @moduledoc "What an Agent step hands on."
     use GuardedStruct

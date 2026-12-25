@@ -27,6 +27,9 @@ defmodule MishkaAutomation.TriggerType.Webhook do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def asked_by, do: "HTTP, API, callback, POST, another service"
+
+  @impl true
   def gives,
     do: [%{name: "<name>", doc: gettext("Each name of the JSON the caller sent.")}]
 

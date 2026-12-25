@@ -418,7 +418,10 @@ defmodule MishkaAutomation.BulkTest do
   end
 
   test "a slice that is over hands the work on", ctx do
-    work = start!(ctx, :pause, workflows(ctx, 3))
+    lanes = workflows(ctx, 3)
+    # The jobs that making them left behind are not of this work.
+    go()
+    work = start!(ctx, :pause, lanes)
     before = Application.get_env(:mishka_automation, :engine, [])
     Application.put_env(:mishka_automation, :engine, slice_seconds: 0)
     on_exit(fn -> Application.put_env(:mishka_automation, :engine, before) end)

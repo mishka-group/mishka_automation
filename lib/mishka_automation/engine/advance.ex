@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Engine.Advance do
   import MishkaAutomation.Engine.Helpers, only: [moved: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Limits, Lines, Walk}
+  alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Limits, Lines, StepChecks, Walk}
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -276,9 +276,12 @@ defmodule MishkaAutomation.Engine.Advance do
         finished_at: DateTime.utc_now()
       })
 
-  # It ended on an outcome nothing follows, or its last step wrote its line as a warning or an error.
+  # It ended on an outcome nothing follows, went on over a check that did not pass, or its last step wrote its
+  # line as a warning or an error.
   defp warned?(%{data: data, steps: steps, current: current}),
-    do: EndedOn.any?(data) or wrote_warning?(steps[current], data["steps"][current])
+    do:
+      EndedOn.any?(data) or StepChecks.open?(data) or
+        wrote_warning?(steps[current], data["steps"][current])
 
   defp wrote_warning?(%{"type" => "flow.log"}, %{"output" => %{"level" => level}}),
     do: level in ["warn", "error"]

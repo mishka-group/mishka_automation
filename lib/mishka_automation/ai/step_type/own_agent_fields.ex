@@ -13,7 +13,7 @@ defmodule MishkaAutomation.AI.StepType.OwnAgentFields do
     * `hours`: with `mine`, how long the step waits for a machine; the site's own number without it;
     * `if_off`: with `mine`, what happens then: `api` (unless set), the model of its job answers, or
       `stop`, the step fails and says so;
-    * `trusted`: whether a machine with no strict box may have the task of a run somebody outside
+    * `trusted`: whether a machine with no strict sandbox may have the task of a run somebody outside
       started.
   """
 
@@ -43,6 +43,6 @@ defmodule MishkaAutomation.AI.StepType.OwnAgentFields do
       default: false,
       derives: "validate(boolean)",
       doc:
-        "Whether a machine with no strict box may have the task of a run somebody outside started."
+        "Whether a machine with no strict sandbox may have the task of a run somebody outside started."
   end
 end

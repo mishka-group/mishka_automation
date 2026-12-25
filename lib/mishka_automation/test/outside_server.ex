@@ -35,9 +35,10 @@ defmodule MishkaAutomation.Test.OutsideServer do
   ## Options of `start!/1`
 
     * `tools`: the tool definitions `tools/list` answers (`tool/2` builds one);
-    * `answer`: `fn name, arguments, headers -> {:ok, text} | {:error, text} | :hang end`, what
-      `tools/call` answers: a text result, a tool error (`isError`), or no answer at all (the
-      request hangs until the caller gives up). Default: `{:ok, "done"}`;
+    * `answer`: `fn name, arguments, headers -> {:ok, text_or_map} | {:error, text} | :hang end`, what
+      `tools/call` answers: a text result, a map as structured content (its JSON is the text too), a
+      tool error (`isError`), or no answer at all (the request hangs until the caller gives up).
+      Default: `{:ok, "done"}`;
     * `bearer`: the token every request must carry as `Authorization: Bearer <token>`; without it
       the server answers 401 with a `WWW-Authenticate` challenge;
     * `version`: the one protocol revision it speaks, `"2026-07-28"` unless given. As the
@@ -377,13 +378,16 @@ defmodule MishkaAutomation.Test.OutsideServer do
 
   defp result("tools/call", params, settings, headers) do
     case settings.answer.(params["name"], params["arguments"] || %{}, headers) do
-      {:ok, text} -> %{"content" => [%{"type" => "text", "text" => text}], "isError" => false}
+      {:ok, %{} = data} -> data |> JSON.encode!() |> said() |> Map.put("structuredContent", data)
+      {:ok, text} -> said(text)
       {:error, text} -> %{"content" => [%{"type" => "text", "text" => text}], "isError" => true}
       :hang -> :hang
     end
   end
 
   defp result(_method, _params, _settings, _headers), do: :unknown
+
+  defp said(text), do: %{"content" => [%{"type" => "text", "text" => text}], "isError" => false}
 
   defp json(message), do: {200, [{"content-type", "application/json"}], JSON.encode!(message)}
 end

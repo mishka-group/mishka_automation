@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Coding.Step.SessionCard do
       plain(
         "default",
         gettext_noop(
-          "{$agent}, on a machine of its project. Words from outside the site go only to one with a strict box."
+          "{$agent}, on a machine of its project. Words from outside the site go only to one with a strict sandbox."
         ),
         agent: agent(key)
       )

@@ -619,6 +619,27 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       asked(ctx, runner, "checked", said(work, [failed], refused))
 
       view = open(ctx, task, "checks")
+      assert has_element?(view, "[data-testid=job-checks-again]", "Run the checks again")
+
+      # A task nothing ran on yet has no "again".
+      view_of_new =
+        open(
+          ctx,
+          generate(
+            coding_task(
+              project_id: ctx.project.id,
+              actor: ctx.admin,
+              tenant: ctx.site.id,
+              repository: task.repository
+            )
+          ),
+          "checks"
+        )
+
+      press = view_of_new |> element("[data-testid=job-checks-again]") |> render()
+      assert unmarked(press) =~ "Run the checks"
+      refute unmarked(press) =~ "checks again"
+
       view |> element("[data-testid=job-check][phx-value-key=compile]") |> render_click()
 
       assert has_element?(

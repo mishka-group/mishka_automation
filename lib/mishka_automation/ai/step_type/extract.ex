@@ -59,6 +59,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.StepType.Helpers
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "LLM, parse, structured output, JSON, fields"
+
   @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
   @kinds %{
     "text" => {%{"type" => "string"}, "validate(string, max_len=20000)"},

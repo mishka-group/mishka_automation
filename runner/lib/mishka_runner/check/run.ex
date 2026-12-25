@@ -15,7 +15,8 @@ defmodule MishkaRunner.Check.Run do
      history is read-only for a check, so it cannot change what the next one sees.
 
   A check **passes** or **fails** by its exit code. It has **no result** when it could not say
-  anything: its tool is missing, its time was up, its memory was used up, the box did not start.
+  anything: its tool is missing, its time was up, its memory or its room on the disk was used up, the box did
+  not start.
   Nothing without a result counts as passed.
 
   The setup and the checks reach the hosts the work lists, through a door that is open for as long as
@@ -218,6 +219,10 @@ defmodule MishkaRunner.Check.Run do
     do: "The time for all checks was used up."
 
   defp nothing(:time_is_up, seconds, _job), do: "It did not end in #{seconds} seconds."
+
+  defp nothing(:full, _seconds, _job),
+    do: "It wrote more than this machine keeps for one piece of work."
+
   defp nothing(125, _seconds, job), do: "The box did not start.#{complaint(job)}"
 
   defp nothing(code, _seconds, _job) when code in [126, 127],
@@ -243,7 +248,7 @@ defmodule MishkaRunner.Check.Run do
         owner: job.shared.owner,
         work: Check.name(job.work.task),
         folders: folders(job),
-        closed: Keyword.get(opts, :closed, [".git"]),
+        closed: Keyword.get(opts, :closed, [{:work, ".git"}]),
         env: [],
         door: Keyword.get(opts, :door, job.door && door_folder(job))
       },

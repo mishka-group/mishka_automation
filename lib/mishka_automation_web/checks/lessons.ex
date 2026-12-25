@@ -18,11 +18,19 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   shows on Knowledge and in Decisions as well, and each has its Undo. On All sites it asks for a
   site: a lesson is one site's own.
 
+  An open drawer follows its lesson: when somebody else answers it, the drawer shows it as it stands
+  then (`stands`, one of the tabs), and closes when it is on none.
+
+  An active lesson becomes part of the prompt of the step it came from ("Make it part of the prompt",
+  `MishkaAutomation.Learning.Rewrite`): a window holds the step's instructions with the lesson in them, and
+  saving them changes the draft of its workflow alone. Prompt versions shows it from there.
+
   ## Test ids
 
   `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-sites`, `checks-lessons-role`,
   `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
-  `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
+  `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`, `checks-lessons-prompt`,
+  `checks-lessons-prompt-says`, `checks-lessons-prompt-adds`, `checks-lessons-prompt-save`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
   """
 
   use Phoenix.LiveComponent
@@ -31,9 +39,9 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   require Logger
 
   alias MishkaAutomation.Knowledge.{Capture, StepNotes}
-  alias MishkaAutomation.Learning.{Effect, Lessons}
+  alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Rewrite, Wording}
   alias MishkaAutomation.{LessonRow, Topics}
-  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.Checks.{FormWindow, Section}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Refresh
@@ -43,6 +51,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   alias MishkaGervaz.Toast
 
   @drawer "checks-lesson-drawer"
+  @window "checks-lesson-prompt"
   @names [prefix: "ls", filters: [:tab]]
 
   @doc "What it follows beside the page's own: the trials of what was proposed."
@@ -55,7 +64,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
      assign(socket,
        counts: nil,
        lesson: nil,
+       stands: nil,
        judged: [],
+       rewrite: :none,
+       prompt: nil,
+       wording: nil,
+       round: 0,
        started?: false,
        refresh_due: nil,
        approved_at: nil
@@ -84,11 +98,39 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   defp first(socket), do: socket
 
-  defp read(%{assigns: %{context: %{actor: actor}}}), do: fn -> Lessons.counts(actor) end
+  defp read(%{assigns: %{context: %{actor: actor}, lesson: lesson, stands: stands}}) do
+    fn -> %{counts: Lessons.counts(actor), open: lesson && open(lesson.id, stands, actor)} end
+  end
+
+  # The lesson `id` with what its drawer shows, from the tab it stands on, `first` looked at first.
+  defp open(id, first, actor) do
+    [first | Lessons.tabs(actor)]
+    |> Enum.uniq()
+    |> Enum.find_value({:gone, id}, &on_tab(id, &1, actor))
+  end
+
+  defp on_tab(id, tab, actor) do
+    case Lessons.rows(actor, tab, ids: [id]) do
+      [lesson] ->
+        %{
+          lesson: lesson,
+          stands: tab,
+          judged: Lessons.judged(id, actor),
+          rewrite: if(tab == :active, do: Rewrite.offer(id, actor), else: :none)
+        }
+
+      [] ->
+        nil
+    end
+  end
 
   ## What it hears
 
   defp heard(%{assigns: %{started?: false}} = socket, _message), do: socket
+
+  # A person let the held page go and looks now.
+  defp heard(socket, {:moved, :all}),
+    do: socket |> rows_again() |> Refresh.refresh(&read/1, now: true)
 
   defp heard(socket, {:moved, topics}) do
     site_id = socket.assigns.context.site_id
@@ -122,7 +164,26 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     end)
   end
 
+  defp heard(socket, {:form_saved, :create, %PromptForm{} = saved}) do
+    Section.window(:close, @window)
+    Section.window(:close, @drawer)
+
+    Toast.send_toast(
+      :ok,
+      gettext("The draft of \"{$workflow}\" has it. Its examples say next whether it is better.",
+        workflow: saved.kept.name
+      ),
+      navigate: prompt_path(socket, saved),
+      link_label: gettext("Prompt versions")
+    )
+
+    socket
+  end
+
   defp heard(socket, _message), do: socket
+
+  defp prompt_path(%{assigns: %{context: context}}, %{workflow_id: id, step_id: step_id}),
+    do: Section.path(context, %{"prompt" => "#{id}:#{step_id}"}) <> "#prompt-versions"
 
   defp undo(socket, :undo, id) do
     decided(socket, Lessons.undo(id, actor(socket)), fn request ->
@@ -262,21 +323,47 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   def handle_event("undo", %{"id" => id}, socket), do: {:noreply, undo(socket, :undo, id)}
 
   def handle_event("open", %{"id" => id}, %{assigns: %{tab: tab}} = socket) do
-    actor = actor(socket)
-
-    case Lessons.rows(actor, tab, ids: [id]) do
-      [lesson] ->
+    case open(id, tab, actor(socket)) do
+      %{stands: ^tab} = open ->
         Section.drawer(@drawer)
-        {:noreply, assign(socket, lesson: lesson, judged: Lessons.judged(id, actor))}
+        {:noreply, assign(socket, open)}
 
-      [] ->
+      _moved ->
         Toast.send_toast(:info, gettext("This lesson moved to another tab."))
         {:noreply, rows_again(socket)}
     end
   end
 
+  # Asked again, since the draft may have changed while the drawer was open.
+  def handle_event("prompt", %{"id" => id}, socket) do
+    case Rewrite.offer(id, actor(socket)) do
+      {:ok, offer} ->
+        Section.window(:open, @window)
+        ready? = Wording.available?(actor(socket).site_id)
+        {:noreply, shown(socket, Map.put(offer, :id, id), ready? && %{state: :ready})}
+
+      other ->
+        {:noreply, assign(socket, :rewrite, other)}
+    end
+  end
+
+  def handle_event("wording", _params, %{assigns: %{prompt: %{id: id}, round: round}} = socket) do
+    actor = actor(socket)
+
+    new_socket =
+      socket
+      |> assign(:wording, %{state: :asked})
+      |> MishkaGervaz.Messages.start_async({:wording, round}, fn -> Wording.propose(id, actor) end)
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("retry", _params, socket),
     do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
+
+  # The window with `offer` in its form, a new form each time.
+  defp shown(socket, offer, wording),
+    do: socket |> assign(prompt: offer, wording: wording) |> update(:round, &(&1 + 1))
 
   defp just_approved?(nil), do: false
   defp just_approved?(at), do: now() - at < Press.guard_ms()
@@ -291,11 +378,47 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   end
 
   @impl true
-  def handle_async(:refresh, {:ok, counts}, socket),
-    do: {:noreply, socket |> assign(:counts, counts) |> Refresh.refreshed(&read/1)}
+  def handle_async(:refresh, {:ok, %{counts: counts, open: open}}, socket) do
+    new_socket =
+      socket
+      |> assign(:counts, counts)
+      |> followed(open)
+      |> Refresh.refreshed(&read/1)
+
+    {:noreply, new_socket}
+  end
 
   def handle_async(:refresh, {:exit, _reason}, socket),
     do: {:noreply, Refresh.refreshed(socket, &read/1)}
+
+  # The window it was asked for is still the one that is open.
+  def handle_async({:wording, round}, result, %{assigns: %{round: round}} = socket) do
+    case result do
+      {:ok, {:ok, %{offer: offer} = worded}} ->
+        found = worded |> Map.take([:lines, :repeats]) |> Map.put(:state, :written)
+        {:noreply, shown(socket, Map.put(offer, :id, socket.assigns.prompt.id), found)}
+
+      {:ok, {:error, sentence}} ->
+        {:noreply, assign(socket, :wording, %{state: :refused, said: sentence})}
+
+      {:exit, _reason} ->
+        said = gettext("The model gave no answer. Write it yourself, or try again.")
+        {:noreply, assign(socket, :wording, %{state: :refused, said: said})}
+    end
+  end
+
+  def handle_async({:wording, _older}, _result, socket), do: {:noreply, socket}
+
+  # Another lesson was opened while this one was read, or none is open.
+  defp followed(%{assigns: %{lesson: %{id: id}}} = socket, %{lesson: %{id: id}} = open),
+    do: assign(socket, open)
+
+  defp followed(%{assigns: %{lesson: %{id: id}}} = socket, {:gone, id}) do
+    Section.window(:close, @drawer)
+    assign(socket, lesson: nil, stands: nil, rewrite: :none)
+  end
+
+  defp followed(socket, _other), do: socket
 
   ## Drawing
 
@@ -353,12 +476,12 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
       <Windows.drawer
         id="checks-lesson-drawer"
         title={(@lesson && @lesson.text) || gettext("Lesson")}
-        sub={drawer_sub(@lesson, @tab)}
+        sub={drawer_sub(@lesson, @stands)}
         icon="book"
         ui={UIAdapter}
       >
         <div :if={@lesson} class="flex flex-col gap-4" data-testid="checks-lessons-drawer">
-          <.facts :if={@tab == :active} lesson={@lesson} />
+          <.facts :if={@stands == :active} lesson={@lesson} />
           <Components.drawer_section title={gettext("The answers it comes from")}>
             <Components.drawer_list
               :if={@judged != []}
@@ -369,7 +492,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             </p>
           </Components.drawer_section>
           <Components.drawer_section
-            :if={@tab == :proposed && @lesson.tried}
+            :if={@stands == :proposed && @lesson.tried}
             title={gettext("Tried on the workflow's examples")}
             testid="checks-lessons-tried"
           >
@@ -386,14 +509,21 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             </Components.action_button>
           </Components.drawer_section>
           <Components.drawer_section
-            :if={@tab == :proposed}
+            :if={@stands == :proposed}
             title={gettext("How far it can reach")}
           >
             <Components.drawer_list items={
               Enum.map(@lesson.places, &%{title: &1.name, note: &1.line})
             } />
           </Components.drawer_section>
-          <Components.drawer_note :if={@tab == :proposed} tone={:info}>
+          <Components.drawer_note
+            :if={@stands == :active and is_tuple(@rewrite)}
+            tone={:info}
+            testid="checks-lessons-prompt-says"
+          >
+            {rewrite(@rewrite)}
+          </Components.drawer_note>
+          <Components.drawer_note :if={@stands == :proposed} tone={:info}>
             {gettext("An approved lesson is read by the next run in its reach at once.")}
           </Components.drawer_note>
         </div>
@@ -412,7 +542,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             {gettext("Undo the approval")}
           </Components.action_button>
           <Components.action_button
-            :if={@lesson && @tab == :active && Lessons.may_decide?(@context.actor)}
+            :if={@lesson && @stands == :active && Lessons.may_decide?(@context.actor)}
             variant={:danger}
             phx-click="retire"
             phx-value-id={@lesson.id}
@@ -422,7 +552,17 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             {gettext("Retire it")}
           </Components.action_button>
           <Components.action_button
-            :if={@lesson && @tab == :proposed && @lesson.workflow_id}
+            :if={@lesson && @stands == :active && match?({:ok, _offer}, @rewrite)}
+            variant={:primary}
+            phx-click="prompt"
+            phx-value-id={@lesson.id}
+            phx-target={@myself}
+            data-testid="checks-lessons-prompt"
+          >
+            {gettext("Make it part of the prompt")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@lesson && @stands == :proposed && @lesson.workflow_id}
             variant={:primary}
             navigate={Routes.workflow_path(@lesson.workflow_id)}
           >
@@ -430,9 +570,82 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
           </Components.action_button>
         </:actions>
       </Windows.drawer>
+      <FormWindow.window
+        :if={@prompt}
+        id="checks-lesson-prompt"
+        form={"checks-lesson-prompt-form-#{@round}"}
+        resource={PromptForm}
+        user={@context.actor}
+        defaults={Map.take(@prompt, [:workflow_id, :step_id, :stamp, :instructions])}
+        icon="doc"
+        title={gettext("Make it part of the prompt")}
+        sub={"#{@prompt.step} · #{@prompt.workflow}"}
+        width="sm:w-[min(720px,calc(100vw-48px))]"
+        note={gettext("Only the draft changes. Its examples decide, then a person publishes it.")}
+        submit={gettext("Save it in the draft")}
+        save="checks-lessons-prompt-save"
+      >
+        <Components.drawer_lines
+          lines={(@wording && @wording[:lines]) || [{:ins, @prompt.lesson}]}
+          testid="checks-lessons-prompt-adds"
+        />
+        <.wording :if={@wording} wording={@wording} target={@myself} />
+        <p class="mb-3.5 mt-2 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
+          {gettext(
+            "The runs keep reading the lesson too. Retire it once the new version is live, so the model is not told twice."
+          )}
+        </p>
+      </FormWindow.window>
     </div>
     """
   end
+
+  attr(:wording, :map, required: true)
+  attr(:target, :any, required: true)
+
+  defp wording(assigns) do
+    ~H"""
+    <div class="mt-2.5 flex flex-wrap items-center gap-2.5" data-testid="checks-lessons-wording">
+      <Components.action_button
+        phx-click="wording"
+        phx-target={@target}
+        disabled={@wording.state == :asked}
+        data-testid="checks-lessons-wording-ask"
+      >
+        {wording_button(@wording.state)}
+      </Components.action_button>
+      <span class="min-w-0 flex-1 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
+        {wording_says(@wording.state)}
+      </span>
+    </div>
+    <Components.drawer_note :if={@wording[:repeats] || @wording[:said]} tone={:warn} class="mt-2">
+      {@wording[:repeats] || @wording[:said]}
+    </Components.drawer_note>
+    """
+  end
+
+  defp wording_button(:asked), do: gettext("The model is writing…")
+  defp wording_button(:written), do: gettext("Let it write again")
+  defp wording_button(_not_asked), do: gettext("Let a model work it in")
+
+  defp wording_says(:written),
+    do: gettext("The model wrote this. Read it and change what you like before you save it.")
+
+  defp wording_says(_state),
+    do:
+      gettext(
+        "It rewrites the instructions so that they say the lesson, and replaces what stands below. Nothing is saved."
+      )
+
+  defp rewrite({:ok, offer}),
+    do:
+      gettext(
+        "A lesson that holds belongs in the prompt: {$step} of \"{$workflow}\" then says it itself.",
+        step: offer.step,
+        workflow: offer.workflow
+      )
+
+  defp rewrite({:error, sentence}), do: sentence
 
   attr(:lesson, :map, required: true)
 

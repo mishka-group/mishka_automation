@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Preparations.EvalCaseList do
   @moduledoc """
   The read of a suite's Cases tab (`MishkaAutomation.EvalCase :of_suite`): its cases by name,
-  kept to the ones that do not pass, pass or are held back (`filter`), and to a word in their name
+  kept to the ones that do not pass, pass, are held back or marked as wrong (`filter`), and to a word in their name
   or in what they ask (`search`), each with its newest result.
   """
 
@@ -22,9 +22,14 @@ defmodule MishkaAutomation.Resources.Preparations.EvalCaseList do
     |> Ash.Query.load([:subject, last_result: [:state, :change, :verdicts]])
   end
 
-  defp kept(query, :failing), do: Ash.Query.filter(query, last_result.state in [:fail, :unsteady])
-  defp kept(query, :passing), do: Ash.Query.filter(query, last_result.state == :pass)
+  defp kept(query, :failing),
+    do: Ash.Query.filter(query, is_nil(wrong_at) and last_result.state in [:fail, :unsteady])
+
+  defp kept(query, :passing),
+    do: Ash.Query.filter(query, is_nil(wrong_at) and last_result.state == :pass)
+
   defp kept(query, :held), do: Ash.Query.filter(query, held)
+  defp kept(query, :wrong), do: Ash.Query.filter(query, not is_nil(wrong_at))
   defp kept(query, _all), do: query
 
   defp searched(query, word) when is_binary(word) and word != "" do

@@ -1440,7 +1440,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
                 )}
               </p>
             </div>
-            <Parts.matrix kinds={@kinds} risks={@risks} month={@month} />
+            <Parts.matrix kinds={@kinds} risks={@risks} month={@month} rule={@rule} />
             <p class="m-0 text-[11px] font-medium text-[#8a877f]">
               {gettext(
                 "\"Waits, for now\": at level 3 an outside or permanent step would run when the step is sure of itself. Nothing can say how sure a step is yet, so it waits for a person until a confidence plugin answers."

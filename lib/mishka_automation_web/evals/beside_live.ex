@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
   @moduledoc """
   "Before and after" in the drawer of a run that tried a draft, another model or a skill's draft (#332,
   design board Suite): how many of the same examples passed before and now, and each example with its
-  two answers, the ones that got worse first, ten at a time.
+  two answers, the ones that got worse first, ten at a time. The held-back ones count with the others and
+  are told as one line, never by name (`MishkaAutomation.Evals.Sealed`).
 
   It is handed the `run` (a `MishkaAutomation.EvalRun` with its `results`, their tries left out) and its
   `suite`. The answers of the ten shown are read off the paint, in three queries: the run's own, and the
@@ -14,7 +15,7 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
 
   ## Test ids
 
-  `eval-beside`, `eval-beside-counts`, `eval-beside-case` (`data-change`), `eval-beside-before`,
+  `eval-beside`, `eval-beside-counts`, `eval-beside-held`, `eval-beside-case` (`data-change`), `eval-beside-before`,
   `eval-beside-now`, `eval-beside-more`.
   """
 
@@ -24,7 +25,7 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
   require Ash.Query
 
   alias MishkaAutomation.EvalResult
-  alias MishkaAutomation.Evals.{Beside, Comparison}
+  alias MishkaAutomation.Evals.{Beside, Comparison, Sealed}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.{Answers, CaseDrawer}
 
@@ -52,11 +53,12 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
   def handle_async(:answers, {:exit, _why}, socket), do: {:noreply, socket}
 
   defp read(%{assigns: %{run: run, suite: suite, shown: shown, answers: known}} = socket) do
-    rows = Enum.sort_by(run.results, &{rank(&1), &1.name})
+    {open, sealed} = Sealed.split(run.results)
+    rows = Enum.sort_by(open, &{rank(&1), &1.name})
     ids = for %{case_id: id} <- Enum.take(rows, shown), id && !known[id], do: id
 
     socket
-    |> assign(rows: rows, counts: counts(rows))
+    |> assign(rows: rows, sealed: sealed, counts: counts(run.results))
     |> MishkaGervaz.Messages.start_async(:answers, fn -> answers(run, suite, ids) end)
   end
 
@@ -151,6 +153,9 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
           </dl>
         </li>
       </ul>
+      <p :if={@sealed != []} class="m-0 text-[#6f6d68]" data-testid="eval-beside-held">
+        {held(@sealed)}
+      </p>
       <Components.action_button
         :if={length(@rows) > @shown}
         phx-click="more"
@@ -186,6 +191,15 @@ defmodule MishkaAutomationWeb.Evals.BesideLive do
   defp change(%{state: :no_result}), do: gettext("no result")
   defp change(%{change: :no_result}), do: gettext("no result before")
   defp change(_new), do: gettext("new")
+
+  defp held(results),
+    do:
+      gettext(
+        "Held back, so not shown one by one: {$passing} of {$of} pass, {$worse} got worse.",
+        passing: Enum.count(results, &(&1.state == :pass)),
+        of: length(results),
+        worse: Enum.count(results, &(&1.change == :broke))
+      )
 
   # Why it does not pass, or why there is nothing to say.
   defp said(%{state: :pass}), do: nil

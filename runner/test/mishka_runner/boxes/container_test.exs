@@ -5,6 +5,7 @@
 defmodule MishkaRunner.Boxes.ContainerTest do
   use ExUnit.Case
 
+  import ExUnit.CaptureLog
   import MishkaRunner.Test.Repository, only: [env: 1]
 
   alias MishkaRunner.Boxes.Container
@@ -30,6 +31,7 @@ defmodule MishkaRunner.Boxes.ContainerTest do
 
     for {name, value} <- [
           {"--network", "none"},
+          {"--ipc", "private"},
           {"--cap-drop", "ALL"},
           {"--security-opt", "no-new-privileges"},
           {"--pull", "never"},
@@ -48,10 +50,11 @@ defmodule MishkaRunner.Boxes.ContainerTest do
   test "it gets its folders, the closed ones read-only, and names of the environment, no values" do
     env(%{"A_KEY" => "secret-value"})
     folders = %{work: "/tasks/1, a/work", home: "/tasks/1, a/home"}
-    args = Container.create({"sh", []}, place(folders, [".git"]))
+    args = Container.create({"sh", []}, place(folders, work: ".git", home: "settings.json"))
 
     assert Enum.sort(options(args, "--mount")) == [
              ~s(type=bind,"source=/tasks/1, a/home",target=/home),
+             ~s(type=bind,"source=/tasks/1, a/home/settings.json",target=/home/settings.json,readonly),
              ~s(type=bind,"source=/tasks/1, a/work",target=/work),
              ~s(type=bind,"source=/tasks/1, a/work/.git",target=/work/.git,readonly)
            ]
@@ -110,6 +113,34 @@ defmodule MishkaRunner.Boxes.ContainerTest do
     File.rm!(Path.join(tmp_dir, "no-image"))
     env(%{"MISHKA_RUNNER_IMAGE" => nil})
     refute Container.ready?()
+  end
+
+  test "it asks an image once what an agent in it reaches and which programs it has", %{
+    tmp_dir: tmp_dir
+  } do
+    made = fn ->
+      asked = tmp_dir |> Path.join("asked") |> File.read!()
+      length(String.split(asked, "create --rm")) - 1
+    end
+
+    for _twice <- 1..2 do
+      assert Container.reach() == :listed
+      assert Container.versions(["git", "not-there"]) |> Map.keys() == ["git"]
+    end
+
+    assert made.() == 2
+    assert tmp_dir |> Path.join("left") |> File.ls!() == []
+  end
+
+  test "an image with no way out is one no agent runs in, and the log says why", %{
+    tmp_dir: tmp_dir
+  } do
+    File.touch!(Path.join(tmp_dir, "no-way"))
+    log = capture_log(fn -> assert Container.reach() == :nothing end)
+    assert log =~ "No agent can run in the image tools:1: The image has no socat"
+    assert capture_log(fn -> assert Container.reach() == :nothing end) == ""
+    File.touch!(Path.join(tmp_dir, "no-image"))
+    assert {Container.reach(), Container.versions(["git"])} == {:nothing, %{}}
   end
 
   test "what is left of this runner is found by its labels and removed", %{tmp_dir: tmp_dir} do

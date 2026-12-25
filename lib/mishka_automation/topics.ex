@@ -447,6 +447,13 @@ defmodule MishkaAutomation.Topics do
   def eval_runs(site_id), do: site(site_id, "automation:eval_run", ~w(changed))
 
   @doc """
+  The prompts a site runs in shadow (#339), started, moved or ended:
+  `automation:prompt_shadow:<site>:changed`. `nil` is every site's.
+  """
+  @spec shadows(String.t() | nil) :: [String.t()]
+  def shadows(site_id), do: site(site_id, "automation:prompt_shadow", ~w(changed))
+
+  @doc """
   What the checks found on the runs of a site (#337), new, marked or gone:
   `automation:finding:<site>:changed`. `nil` is every site's.
   """

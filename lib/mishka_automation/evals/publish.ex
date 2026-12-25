@@ -56,6 +56,9 @@ defmodule MishkaAutomation.Evals.Publish do
   @typedoc "What a publish may do by the examples."
   @type said :: :open | :warn | :stop | :not_checked
 
+  @typedoc "What a failure of a suite stops: the suite itself, or its `stops` alone."
+  @type stops :: %{:stops => atom(), optional(atom()) => term()}
+
   @typedoc "Where a workflow stands (`look/1`)."
   @type t :: %{
           state: :unsafe | :nothing | :no_example | :to_try | :waits | :running | :tried,
@@ -179,7 +182,7 @@ defmodule MishkaAutomation.Evals.Publish do
   defp suite(workflow) do
     EvalSuite
     |> Ash.Query.filter(workflow_id == ^workflow.id and kind == :workflow)
-    |> Ash.Query.load([:cases_count])
+    |> Ash.Query.load([:cases_count, :cases_changed_at])
     |> Ash.Query.limit(1)
     |> Ash.read_one!(tenant: workflow.site_id, authorize?: false)
   end
@@ -263,7 +266,7 @@ defmodule MishkaAutomation.Evals.Publish do
   The gates of `run` as one answer, the strongest first, with every sentence of that answer: a stop,
   then what is not checked, then a warning. `suite` may have turned its stops into warnings.
   """
-  @spec verdict(EvalRun.t(), EvalSuite.t()) :: {said(), [String.t()]}
+  @spec verdict(EvalRun.t(), stops()) :: {said(), [String.t()]}
   def verdict(%{state: state} = run, _suite) when state in [:failed, :stopped],
     do: {:not_checked, List.wrap(run.failure)}
 
@@ -280,7 +283,7 @@ defmodule MishkaAutomation.Evals.Publish do
   defp lowered(said, _suite), do: Enum.find(@order, :not_checked, &(to_string(&1) == said))
 
   @doc "Whether a failure of `suite` may stop a publish."
-  @spec stops?(EvalSuite.t()) :: boolean()
+  @spec stops?(stops()) :: boolean()
   def stops?(%{stops: stops}), do: stops in [:publish, :everything]
 
   @doc "Whether `actor` may publish what the examples stop, with a reason: a master, and the site's owner."
@@ -289,6 +292,21 @@ defmodule MishkaAutomation.Evals.Publish do
 
   def may_anyway?(actor),
     do: AdminSite.master?(actor) or AccessPermissions.match?(actor, %{}, permissions: @all)
+
+  @doc """
+  Whether what was tried is worth another try, of a `look` whose `suite` has its `cases_count` and
+  `cases_changed_at`: one that could not say or warned, and one stopped by examples that changed since. The
+  same examples of a stop asked again would only try their luck. No query.
+  """
+  @spec again?(t()) :: boolean()
+  def again?(%{state: :tried, said: said}) when said in [:not_checked, :warn], do: true
+
+  def again?(%{state: :tried, said: :stop, suite: suite, run: run}),
+    do:
+      suite.cases_count != run.cases or
+        DateTime.after?(suite.cases_changed_at || run.inserted_at, run.inserted_at)
+
+  def again?(_look), do: false
 
   @doc """
   What a publish at `look` must be told first, nil when it may go on: `unchecked: true` publishes what

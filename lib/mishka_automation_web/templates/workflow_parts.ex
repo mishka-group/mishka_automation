@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   alias MishkaAutomation.{ModelJob, Scope}
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow.Unreadable
   alias MishkaAutomationWeb.{Design, FormState, Needs, Pickers, Routes}
   alias MishkaAutomationWeb.Run.{Costs, Words}
@@ -196,11 +197,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
       when is_binary(name) and state != :failed,
       do: gettext("The connection \"{$name}\" is refused", name: name)
 
-  def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, now),
+  def latest_line(%{shown_state: :failing, latest_run: run} = workflow, _viewer, now),
     do:
       gettext("Failed at \"{$step}\" · {$time}",
         step: step_name(run),
-        time: Words.clock(run.finished_at || run.updated_at, now)
+        time: Words.clock(run.finished_at || run.updated_at, now, RunList.zone(workflow.site_id))
       )
 
   def latest_line(%{shown_state: :draft, latest_run: run}, _viewer, now),

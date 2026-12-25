@@ -906,7 +906,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             note={
               if @here.agent.cap == :ask,
                 do: gettext("before the call went out"),
-                else: gettext("today, by its level")
+                else: gettext("today, by a level or a check")
             }
           />
           <Frame.stat

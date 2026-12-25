@@ -307,8 +307,9 @@ defmodule MishkaAutomation.StepType do
     callback :asked_by, [], String.t(),
       optional: true,
       doc: """
-      English words people ask for this step by that its label and summary do not say, for an agent's
-      search (`workflows.step_types`): "tell me, let me know" for a notification.
+      English words people ask for this step by that its label and summary do not say, for the
+      builder's Library and an agent's search (`workflows.step_types`): "tell me, let me know" for a
+      notification.
       """
 
     callback :lists, [settings :: struct()], %{String.t() => [String.t()]},
@@ -921,6 +922,15 @@ defmodule MishkaAutomation.StepType do
     case function_exported?(module, :outcomes_of, 1) do
       true -> module.outcomes_of(settings) -- failures(module.info())
       false -> []
+    end
+  end
+
+  @doc "Whether some step of the type `key` has a place where code runs (`c:place?/1`)."
+  @spec places?(String.t()) :: boolean()
+  def places?(key) do
+    case Plugins.fetch(:step_types, key) do
+      {:ok, module} -> function_exported?(module, :place?, 1)
+      :error -> false
     end
   end
 

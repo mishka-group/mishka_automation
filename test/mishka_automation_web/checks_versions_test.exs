@@ -1,0 +1,285 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ChecksVersionsTest do
+  @moduledoc """
+  "Prompt versions" on Checks and learning (#41, #339): the cards of a step's prompt with their counts
+  and the live version's mark, the drawer of one, the pick, and who sees them.
+  """
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Evals, only: [shadowed!: 1, tried!: 1]
+  import MishkaAutomation.Test.Titles, only: [answers!: 3, draft: 2, ready!: 1, titles!: 3]
+
+  alias MishkaAutomation.Scope
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @first "A title about {{input.about}}"
+  @second @first <> "\nTwo words at most."
+
+  setup ctx do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    ctx = ctx |> Map.put(:admin, admin) |> ready!()
+    {workflow, suite} = titles!(ctx, "Titles", 12)
+    Map.merge(ctx, %{workflow: workflow, suite: suite})
+  end
+
+  defp mine(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+
+  defp saved!(ctx, settings) do
+    MishkaAutomation.Workflow
+    |> Ash.get!(ctx.workflow.id, mine(ctx))
+    |> MishkaAutomation.save_draft!(draft("Titles", settings), mine(ctx))
+  end
+
+  defp as(user), do: log_in(build_conn_for_host(), user)
+
+  defp open(conn, params \\ %{}) do
+    {:ok, view, _html} = live(conn, Routes.checks_path(params))
+    settled(view)
+  end
+
+  defp settled(view) do
+    _first = render_async(view)
+    _then = render_async(view)
+    view
+  end
+
+  defp loop(view, key), do: element(view, "[data-testid=checks-loop-#{key}]")
+
+  defp count(view, key),
+    do:
+      view
+      |> element("[data-testid=checks-loop-#{key}] [data-role=value]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.trim()
+
+  defp week(view), do: Enum.map(~w(versions evals shadow promoted), &count(view, &1))
+
+  defp publish!(workflow, ctx, params),
+    do:
+      workflow
+      |> Ash.Changeset.for_update(:publish, params, mine(ctx))
+      |> Ash.update!()
+
+  defp version(number, part \\ ""),
+    do: "[data-testid=checks-version][data-number='#{number}']#{part}"
+
+  test "a draft that is proven worse is Not promoted, beside the live version's mark", ctx do
+    saved!(ctx, %{"prompt" => @second})
+    view = ctx.admin |> as() |> open()
+    said = view |> element(version(2, "[data-state=draft]")) |> render() |> unmarked()
+    assert said =~ "Adds: Two words at most."
+    assert has_element?(view, version(2), "not asked")
+    assert has_element?(view, version(1, "[data-state=live]"), "Live since")
+
+    answers!(ctx, 24, &(&1 =~ "Two words at most"))
+    {:ok, _asked} = Scope.update(ctx.suite, :ask, %{draft: true}, ctx.admin)
+    tried!(ctx.suite)
+
+    view = ctx.admin |> as() |> open()
+    said = view |> element(version(2, "[data-state=stopped]")) |> render() |> unmarked()
+    assert said =~ "Not promoted"
+    assert said =~ "0 of 12"
+    assert said =~ "12 got worse"
+    assert said =~ "Eval: stopped here."
+    assert said =~ "Shadow: not yet."
+
+    view |> element(version(2)) |> render_click()
+    assert has_element?(view, "[data-testid=checks-version-lines] [data-mark=ins]", "Two words")
+    assert has_element?(view, "[data-testid=checks-version-evals]", "12 got worse")
+    refute has_element?(view, "[data-testid=checks-version-lines] [data-mark=del]")
+    refute has_element?(view, "[data-testid=checks-version-shadow-start]")
+
+    assert {:error, error} =
+             MishkaAutomation.start_shadow(ctx.workflow.id, "write", %{}, mine(ctx))
+
+    assert Exception.message(error) =~ "Its examples stop it."
+  end
+
+  test "published, the page shows it live and the one before replaced, with who did it", ctx do
+    view = ctx.admin |> as() |> open()
+
+    ctx
+    |> saved!(%{"prompt" => @second, "effort" => "low"})
+    |> publish!(ctx, %{unchecked: true})
+
+    view = view |> settled() |> then(fn _held -> ctx.admin |> as() |> open() end)
+    assert has_element?(view, version(2, "[data-state=live]"), "Shadow: passed over.")
+    assert view |> element(version(1)) |> render() |> unmarked() =~ "Replaced by v2"
+
+    view |> element(version(2)) |> render_click()
+    assert has_element?(view, "[data-testid=checks-version-others]", "How hard it thinks")
+
+    assert has_element?(
+             view,
+             "[data-testid=checks-version-drawer]",
+             MishkaAutomation.People.display(ctx.admin)
+           )
+  end
+
+  test "the loop counts the week's new prompts, those their examples stopped and those a person published",
+       ctx do
+    view = ctx.admin |> as() |> open()
+    assert week(view) == ~w(0 0 0 0)
+    assert view |> loop("evals") |> render() =~ "no draft was asked"
+
+    assert has_element?(
+             view,
+             "[data-testid=checks-loop-shadow][data-kind=live]",
+             "5% of runs is not here yet"
+           )
+
+    workflow = saved!(ctx, %{"prompt" => @second})
+    answers!(ctx, 24, &(&1 =~ "Two words at most"))
+    {:ok, _asked} = Scope.update(ctx.suite, :ask, %{draft: true}, ctx.admin)
+    tried!(ctx.suite)
+
+    view = ctx.admin |> as() |> open()
+    assert week(view) == ~w(1 1 0 0)
+    assert view |> loop("evals") |> render() |> unmarked() =~ "1 did worse, stopped"
+
+    publish!(workflow, ctx, %{anyway: "The shop needs it today."})
+    view = ctx.admin |> as() |> open()
+    assert week(view) == ~w(1 1 0 1)
+
+    AdminSite.keep(ctx.master, AdminSite.all())
+    assert ctx.master |> as() |> open() |> week() == ~w(1 1 0 1)
+  end
+
+  test "a draft runs in shadow from its drawer, the page follows it, and a person stops it",
+       ctx do
+    checked!(ctx, @first)
+    [live] = Ash.read!(MishkaAutomation.Version, mine(ctx)) |> Enum.filter(&(&1.number == 2))
+    checked!(ctx, @second, false)
+
+    view = ctx.admin |> as() |> open()
+    view |> element(version(3)) |> render_click()
+    view |> element("[data-testid=checks-version-shadow-start]") |> render_click()
+
+    view
+    |> element("#checks-shadow form")
+    |> render_submit(%{"form" => %{"wanted" => "2"}})
+
+    view = settled(view)
+    said = view |> element(version(3, "[data-state=shadow]")) |> render() |> unmarked()
+    assert said =~ "In shadow · 0 of 2"
+    assert said =~ "Shadow: now."
+    assert said =~ "It waits for the next run of the live version."
+
+    assert ctx.admin
+           |> as()
+           |> open()
+           |> element("[data-testid=checks-loop-shadow][data-kind=now]")
+           |> render()
+           |> unmarked() =~ "1 now, beside the live version"
+
+    answers!(ctx, 1, fn _live -> false end)
+    start_run!(%{workflow_id: ctx.workflow.id, input: %{"about" => "mug 1"}}, mine(ctx))
+    drain()
+    answers!(ctx, 1, fn _draft -> true end)
+    [shadow] = Ash.read!(MishkaAutomation.PromptShadow, mine(ctx))
+    assert shadow.version_id == live.id
+    render_click(view, "live_hold", %{})
+    assert %{asked: 1, worse: 1} = shadowed!(shadow)
+    render_click(view, "live_release", %{})
+    settled(view)
+
+    assert view |> element("[data-testid=checks-version-shadow]") |> render() |> unmarked() =~
+             "In 1 run, v3 passed the checks in 0 and the live version in 1."
+
+    view |> element("[data-testid=checks-version-shadow-stop]") |> render_click()
+    render_click(view, "question_confirm", %{})
+    settled(view)
+    assert has_element?(view, version(3, "[data-state=draft]"))
+
+    assert %{state: :stopped, asked: 1} =
+             Ash.get!(MishkaAutomation.PromptShadow, shadow.id,
+               load: [:asked],
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+  end
+
+  # The step with a check of its answer, published or kept as the draft.
+  defp checked!(ctx, prompt, live? \\ true) do
+    check = %{
+      "check" => "rule.length",
+      "options" => %{"path" => "output.text", "most" => 20},
+      "when_fails" => "note"
+    }
+
+    draft =
+      "Titles"
+      |> draft(%{"prompt" => prompt})
+      |> Map.update!("steps", fn [step] -> [Map.put(step, "checks", [check])] end)
+
+    workflow =
+      MishkaAutomation.Workflow
+      |> Ash.get!(ctx.workflow.id, mine(ctx))
+      |> MishkaAutomation.save_draft!(draft, mine(ctx))
+
+    if live?, do: publish!(workflow, ctx, %{unchecked: true}), else: workflow
+  end
+
+  test "under the versions stands what the eval set holds, to a reader of Evals", ctx do
+    kase = ctx.suite |> Ash.load!(:cases, mine(ctx)) |> Map.fetch!(:cases) |> hd()
+    {:ok, _held} = MishkaAutomation.hold_eval_case(kase, %{held: true}, mine(ctx))
+
+    view = ctx.admin |> as() |> open()
+    set = view |> element("[data-testid=checks-versions-set]") |> render() |> unmarked()
+    assert set =~ "12 examples"
+    assert set =~ "11 + 1"
+
+    link = Routes.eval_suite_path(ctx.suite.id)
+    assert has_element?(view, "a[data-testid=checks-versions-suite][href='#{link}']")
+
+    {_bare, _suite} = titles!(ctx, "Bare", 0)
+
+    assert ctx.admin
+           |> as()
+           |> open()
+           |> has_element?("p[data-testid=checks-versions-set]", "no example yet")
+
+    reads = ["admin:dashboard:automation:workflow"]
+    view = reads |> create_user_with_permissions!(site_id: ctx.site.id) |> as() |> open()
+    refute has_element?(view, "[data-testid=checks-versions-set]")
+    refute has_element?(view, "[data-testid=checks-versions-error]")
+  end
+
+  test "another prompt is picked by its address, and one that is gone falls back", ctx do
+    {other, _suite} = titles!(ctx, "Descriptions", 1)
+    saved!(ctx, %{"prompt" => @second})
+
+    view = ctx.admin |> as() |> open()
+    refute has_element?(view, version(2))
+
+    view
+    |> element("[data-testid=checks-versions-pick] form")
+    |> render_change(%{"form" => %{"prompt" => "#{ctx.workflow.id}:write"}})
+
+    settled(view)
+    assert_patched(view, Routes.checks_path(%{"prompt" => "#{ctx.workflow.id}:write"}))
+    assert has_element?(view, version(2))
+
+    view = ctx.admin |> as() |> open(%{"prompt" => "gone:write"})
+    view |> element(version(1)) |> render_click()
+    assert has_element?(view, "#checks-version-drawer a[href*='#{other.id}']")
+  end
+
+  test "a role with no Workflows and a master on All sites are told why they see none", ctx do
+    checks = ["admin:dashboard:automation:checks"]
+    view = checks |> create_user_with_permissions!(site_id: ctx.site.id) |> as() |> open()
+    assert has_element?(view, "[data-testid=checks-versions-role]")
+    refute has_element?(view, "[data-testid=checks-version]")
+
+    assert ctx.master_conn |> open() |> has_element?(version(1))
+    AdminSite.keep(ctx.master, AdminSite.all())
+    view = ctx.master |> as() |> open()
+    assert has_element?(view, "[data-testid=checks-versions-sites]")
+  end
+end

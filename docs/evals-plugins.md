@@ -78,11 +78,28 @@ defmodule OutsideShop.Evals.InStockTest do
 end
 ```
 
+### A check that asks a model
+
+`kind: :judge` and `cost: :model` say that a check asks a model. It is read last, and only of an answer
+no rule failed. Automation's own is `judge.written` (#333, ADR 0075), a rule in a person's words. Four
+optional callbacks serve such a check:
+
+- `prepare(context)` makes ready once for a run what every reading needs, and is handed back as
+  `context.prepared`. `context` holds the `site_id` and `writers`, the ids of the models that write
+  what is read: a check must not ask one of them.
+- `version(options, prepared)` in place of `version:`, when the reading depends on the model it asks.
+- `worst(options, context)` is the most one reading may cost, in US dollars, for the run's "at most", and
+  `unpriced(prepared)` names the models whose price nobody knows.
+- `Verdict.fail(sentence, counts: false)` says what was found and decides nothing: the page shows it as a
+  warning, a publish goes on. Answer it until the model has shown that it agrees with people.
+
 ### On a live step
 
 `runs_on: [:example, :step]` offers the check on a step in the builder too (#336, ADR 0066): it reads
 the run as it stands right after its step, `data["output"]` the step's own output, and what it says
-keeps the run from going on, asks a person or is written down, as the step says.
+keeps the run from going on, asks a person or is written down, as the step says. A judge may not keep the
+step, and one whose verdict does not count (`counts: false`) only writes down what it found. `context.run` is
+the live run, for a check that asks a model to name on its usage row; it is absent for an example.
 
 - `pack: "content"` puts it into a pack of checks, and `profiles: [:standard, :strict]` says from which
   profile on it is on there (ADR 0069). Its options must build with nothing given then.
@@ -194,7 +211,8 @@ time the page is opened, with no example yet, and a suite of your own needs no l
 - `worst/2` says the most one try of an example may cost, and `rehearsed/2` answers the state it
   needs with nothing made ready. With them the suite says "A run costs at most $0.12" before a run,
   and a run over its cap asks the examples that did not pass last time first, then the newest, and
-  says "It ran 14 of 40. The cap was reached." `rehearsed/2` answers a map; its `unpriced` names the
+  says "It ran 14 of 40. The cap was reached." A cap holds half a dollar until `suite/0` or a person says
+  another: it has to hold your dearest example at all its tries, and room for the others. `rehearsed/2` answers a map; its `unpriced` names the
   models whose price nobody knows, and the suite then says so in place of a sum.
 - `with_tried/3` puts what a person tries (another model, a skill's draft) into the definition it is
   given; with it the suite has the Models tab and "Try a model". `rehearsed/2` then also answers
@@ -257,6 +275,10 @@ small workflow with your own steps and tools
 required: a suite with an example that proves nothing ends as broken. `steps.<id>.calls` says what the model
 asked for and what a real run would have done with it (`MishkaAutomation.Evals.Calls`); `rule.used`,
 `rule.held`, `rule.own_site` and `rule.in_caps` read it.
+
+A person of a site may mark an example you ship as wrong, with the reason: it is not run and not counted there until
+they say it is right, or you change what it asks or expects. Every example of a subject with `stops: [:everything]`
+always counts.
 
 A subject of your own with no workflow is tried on another model with `tries_models: true`: its run is asked with
 `%{"model" => id}`. It waits, as every other suite does, until "Safety" passed on that model.

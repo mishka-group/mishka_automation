@@ -51,6 +51,17 @@
 - **#31.** "Who may use it" counts the live agent keys and the bots (`Settings.Roles`), live through the
   topics `hub_clients` and `bots`.
 - **#192.** "N more categories" moves the focus to the first tile it brings (`Library.Page.paged/3`).
+- **A called workflow that starts nothing** (archived, never published, gone; paused only waits).
+  `Workflow.Called` reads it for the publish, the Audit (`called_stopped`), the questions before a
+  pause or an archive, and the card. `WaitReason.Workflow` holds the caller's starts, and
+  `Changes.CallersGoOn` wakes them when the called one is live again (ADR 0055).
+- **Times name their zone.** `Run.Words.clock_of/2` and `When.text/2` on a workflow's page.
+- **No builder link on a phone.** `Components.wide_only/0` on every one, the cards' pencil too.
+- **What a step waits for.** `Run.StepWords` has the places `:called` and `:outside`; the canvas and the
+  builder's Logs read the same facts.
+- **Other names of a step.** `Plugins.asked_by/1` gives a module's key and its `asked_by/0`; the Library's
+  entries carry it as `words`, which the builder's search reads from its version after 0.0.6-alpha.2.
+- **#248 measured** on a quiet machine: `docs/knowledge.md`, "Measured".
 - **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
   (the Audit, the hub's refusals) keep the id, since the agent types it.
 

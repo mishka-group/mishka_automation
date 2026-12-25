@@ -253,7 +253,8 @@ defmodule MishkaAutomationWeb.Trust.Page do
 
   @doc """
   The history's counts for `user`: `all`, `raised`, `dropped`, `refused`, and `raised_since` and
-  `dropped_alone` (drops nobody made) since `since`. One aggregate read.
+  `dropped_alone` (drops nobody made) since `since`, with `dropped_by_checks` of them after its checks held
+  its runs. One aggregate read.
   """
   @spec ledger_counts(map(), DateTime.t()) :: %{atom() => non_neg_integer()}
   def ledger_counts(user, since) do
@@ -271,6 +272,13 @@ defmodule MishkaAutomationWeb.Trust.Page do
          Ash.Query.filter(
            LevelChange,
            kind == :dropped and is_nil(by_id) and inserted_at >= ^since
+         )},
+      {:dropped_by_checks, :count,
+       query:
+         Ash.Query.filter(
+           LevelChange,
+           kind == :dropped and is_nil(by_id) and inserted_at >= ^since and
+             fragment("? \\? 'held_runs'", evidence)
          )}
     ]
 

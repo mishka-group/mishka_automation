@@ -171,7 +171,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           </span>
           <.link
             navigate={@anatomy.builder || Routes.workflows_path()}
-            class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+            class="max-[640px]:hidden whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
             data-testid="library-open-builder"
           >
             {gettext("Open the builder")}

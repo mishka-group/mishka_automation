@@ -8,8 +8,7 @@ defmodule MishkaAutomation.Coding.Tasks.Vouch do
   machine may take it without a strict sandbox (`MishkaAutomation.Coding.Tasks`). It says who and
   when, and it is for that machine alone. The task stays from outside in every other way.
 
-  A machine with a strict sandbox needs no yes, and a task given to an agent without naming its machine has
-  none. Giving the task away again drops the last one. One query, none for work of the site's own.
+  A machine with a strict sandbox needs no yes. Giving the task away again drops the last one. One query, none for work of the site's own.
   """
 
   use Ash.Resource.Change

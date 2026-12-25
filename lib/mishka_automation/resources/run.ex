@@ -875,6 +875,19 @@ defmodule MishkaAutomation.Run do
   end
 
   calculations do
+    calculate :held_by_check?,
+              :boolean,
+              expr(
+                exists(
+                  waits,
+                  purpose == :review and fragment("?->>'review' = 'checks'", decision)
+                )
+              ) do
+      public? false
+
+      description "Whether a check of one of its steps held it for a person, whatever they answered."
+    end
+
     calculate :current_step_name,
               :string,
               expr(

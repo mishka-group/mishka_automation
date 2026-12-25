@@ -1007,6 +1007,25 @@ records) is held back at the index instead: its row under "What waits" has "Inde
 note. A private text a person writes by hand into their own notebook is found by them alone, with
 no question.
 
+**A lesson in the prompt (built, #339).** "Make it part of the prompt" on an active lesson
+(`MishkaAutomation.Learning.Rewrite`) puts it as the last line of the instructions of the step it came from, in
+the draft of its workflow: a person may say it in their own words first. The instructions are sent as written,
+so nothing in a lesson is read as a placeholder. Checks and learning lists the versions of each prompt
+(`MishkaAutomation.Learning.Prompts`): a prompt version is a version of the workflow in which that step asks its
+model something else. The lesson stays active until a person retires it.
+
+A model of the job `writing` may work the lesson in instead (`MishkaAutomation.Learning.Wording`): it reads the
+instructions, the prompt and the lesson, never an example, and the person sees what it changed before they save it. A
+text more than a quarter longer than the instructions with the lesson under them is not offered (`longer`), and one that
+repeats eight words in a row of an example says which one, or that it is a held-back one.
+
+**A prompt in shadow (built, #339, ADR 0075).** "Run it in shadow" in a draft's drawer asks the draft's step
+the same as each run of the live version did, once that run is over, and the live step's checks read both answers
+(`MishkaAutomation.Learning.Shadow`, `MishkaAutomation.PromptShadow`). It runs for as many runs as the person
+said, five a minute at most, is paid from what evals may spend in a month, and stops by itself when the draft's
+step changes or another version goes live. The run never sees the other answer, and only what the checks said of it
+is kept.
+
 **A lesson from a rejection (built, #315).** "Keep this as a lesson" on a decision card, for a
 rejection and for a draft sent back, keeps the reviewer's reason as a note of the kind Lesson
 (`MishkaAutomation.Knowledge.Lesson`): the reason word for word, "Reviewer said: …" as its title,
@@ -1214,6 +1233,24 @@ in 64 to 90 ms to 12,000 blocks in 26 to 37 ms:
     recheck, the rank and each coverage lookup then read again: on 60,000 such pieces, ranking a
     common word's 13,000 matches took 74 ms out of the row and 19 ms in it. The scale data's
     pieces (60 words) are not moved, so the table above does not show it.
+
+**On a quiet machine, and at the size of a big normal site** (2026-12-25, `scale_test.exs` alone on
+GitHub's `ubuntu-latest`: 4 cores, 16 GB, Postgres 18 with its default settings in a container,
+pgvector 1.0.0; the same million pieces over 500 sites, 40 searches each). The first column is the
+large site with 100,000 of them, the second with 200,000:
+
+| What | Site of 100,000, p50 / p95 | Site of 200,000, p50 / p95 |
+|---|---|---|
+| Words, Automation admin | 73 / 99 ms | 173 / 235 ms |
+| Hybrid, Automation admin | 86 / 112 ms | 187 / 259 ms |
+| Words, project member (permission filter) | 55 / 70 ms | 120 / 172 ms |
+| Hybrid, project member | 73 / 96 ms | 135 / 186 ms |
+
+So a site of 100,000 pieces is answered under 150 ms at the 95th percentile, and one of 200,000 is
+not: about 260 ms there. Its time is the words arm, which ranks every match of the question's common
+words; the meaning arm took 3 ms on both. A site of 2,000 pieces took 25 to 30 ms by words and 39 to
+44 ms in hybrid mode, one of 100 took 19 to 23 and 25 to 30 ms (p50): these cores are slower than the
+laptop's.
 
 **Deploy note.** On a server, give Postgres memory for the large partition's HNSW index and its
 GIN indexes (about 1.3 GB at a million pieces): `shared_buffers` at a quarter of the server's

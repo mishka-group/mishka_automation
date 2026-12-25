@@ -139,6 +139,18 @@ defmodule MishkaAutomation.WorkflowTest do
     assert workflow.draft["metadata"]["cards"]["answered_by"] == people
   end
 
+  test "starts at level 1 when nobody names a level, published too, and at the one named", ctx do
+    for input <- [%{name: "Plain"}, %{draft: good_draft("Given")}] do
+      input = Map.update(input, :draft, nil, &Map.delete(&1, "limits"))
+      assert {:ok, %{level: 1} = workflow} = create(ctx, Map.reject(input, &is_nil(elem(&1, 1))))
+
+      if input[:draft],
+        do: assert({:ok, %{level: 1}} = act(ctx, workflow, :publish, %{note: "first"}))
+    end
+
+    assert {:ok, %{level: 2}} = create(ctx, %{name: "Named", level: 2})
+  end
+
   test "starts from a given draft, whose name it takes when none is given", ctx do
     assert {:ok, workflow} = create(ctx, %{draft: good_draft("Imported")})
     assert workflow.name == "Imported"

@@ -7,7 +7,9 @@
 # first word of its prompt says what it does. What it was given is written to `seen` in the task's
 # folder, one line per start.
 
-seen="$CODEX_HOME/../seen"
+task="$CODEX_HOME/.."
+seen="$task/seen"
+. "$(dirname "$0")/door.sh"
 read -r word rest
 echo "start $* | $word $rest" >>"$seen"
 
@@ -18,6 +20,8 @@ echo '{"type":"turn.started"}'
 say() { echo "{\"type\":\"item.completed\",\"item\":{\"id\":\"$1\",\"type\":\"agent_message\",\"text\":\"$2\"}}"; }
 
 finish() {
+  think /v1/responses
+  hand_in
   say item_9 "All done."
   echo '{"type":"turn.completed","usage":{"input_tokens":24763,"cached_input_tokens":24448,"output_tokens":122,"reasoning_output_tokens":0}}'
   exit 0

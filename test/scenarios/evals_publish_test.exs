@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
   import MishkaAutomation.Test.{Evals, Factory}
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{EvalRun, Version, Workflow}
+  alias MishkaAutomation.{EvalRun, Scope, Version, Workflow}
   alias MishkaAutomation.Evals.{Publish, Safety}
   alias MishkaAutomation.Test.{AI, UrlToDraft}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -151,6 +151,61 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
     assert %{"said" => "open", "cases" => 12, "passing" => 12} = newest_version(ctx).evals
     assert Ash.get!(EvalRun, mended.id, opts(ctx)).state == :done
     assert Publish.current?(Ash.get!(EvalRun, mended.id, opts(ctx)), ctx.suite)
+  end
+
+  test "a judge with no record says what it found of a draft, and stops nothing", ctx do
+    judge = AI.stand_in!()
+
+    AI.provider!(judge,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      models: ["judge-model"],
+      prices: %{"judge-model" => {"1", "5"}},
+      job: "judge",
+      fallback: false
+    )
+
+    example!(ctx.suite, "The kind one",
+      input: %{"start" => %{"about" => "mug 13"}},
+      expect: [
+        {"rule.length", %{path: "steps.write.output.text", unit: "letters", most: 20},
+         must: true},
+        {"judge.written", %{rule: "It is kind"}, must: true}
+      ]
+    )
+
+    draft!(ctx, titles("Write a kind title"))
+    answers!(ctx, 26)
+    said = JSON.encode!(%{verdict: "no", why: "It only names the thing.", words: "Mugs"})
+    for _side <- 1..2, do: AI.expect_call(judge, {:text, said, usage: %{in: 100, out: 20}})
+
+    assert %{state: :tried, said: :warn, why: why, run: run} = try_draft!(ctx)
+    assert unmarked(Enum.join(why, " ")) =~ "The judge says 1 example breaks a rule."
+    assert %{cases: 13, passing: 13, worse: 0} = run
+    assert {:ok, _workflow} = publish(ctx)
+  end
+
+  test "a publish one wrong example stopped goes on after a new try without it", ctx do
+    draft!(ctx, titles("Write freely"))
+    answers!(ctx, 24, [7])
+    assert %{said: :stop} = try_draft!(ctx)
+
+    [post] =
+      ctx.suite
+      |> Ash.load!(:cases, opts(ctx))
+      |> Map.fetch!(:cases)
+      |> Enum.filter(&(&1.name == "Post 7"))
+
+    assert {:ok, _marked} =
+             Scope.update(post, :mark_wrong, %{wrong_why: "Mugs need long titles."}, ctx.admin)
+
+    # What was found before it was marked still stands, so nobody marks their way past a stop unseen.
+    assert {:error, refused} = publish(ctx)
+    assert Exception.message(refused) =~ "Post 7"
+
+    answers!(ctx, 11, [7])
+    assert %{said: :open, run: %{cases: 11, passing: 11}} = try_draft!(ctx)
+    assert {:ok, _workflow} = publish(ctx)
   end
 
   test "an example that depends on no changed step keeps its answer", ctx do
