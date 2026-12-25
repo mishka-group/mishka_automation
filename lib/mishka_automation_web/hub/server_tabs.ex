@@ -246,7 +246,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
           count: length(@server.tools || [])
         )
       }
-      why={gettext("Paused: {$why}", why: @server.paused_why || "—")}
+      why={@server.paused_why && gettext("Paused: {$why}", why: @server.paused_why)}
     >
       <Components.action_button
         :if={"resume" in @heads}
@@ -747,11 +747,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       |> assign(:rows, [
         {gettext("Calls a minute, for one caller"), to_string(server.calls_a_minute)},
         {gettext("Give up after"), seconds(server.give_up_after)},
-        {gettext("Stop calling it after"),
-         gettext(
-           ".input {$count :number}\n.match $count\none {{1 failure}}\n* {{{$count} failures in a row}}",
-           count: server.stop_after
-         )},
+        {gettext("Stop calling it after"), ServerCells.failures_text(server.stop_after)},
         {gettext("Then try again after"), seconds(server.try_again_after)},
         {gettext("Shorten an answer longer than"),
          gettext("{$count :number} tokens", count: server.shorten_after)}

@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- A server of the MCP hub says a call's time in the site's time zone, with the day of an earlier one, and its
+  badge says how many answers failed in a row, as the band under it does. On a phone the filter over its calls
+  scrolls to its last choice.
 - A client of the MCP hub: which MCP of the hub it gets, what it called today, and a Key tab, or a Sign-in tab for an
   agent, with what each may do. A client that is revoked or has ended says so, with when and why. The hub page shows
   how its own evals went, and "Long results" there sets how many tokens an answer may have and whether a long text

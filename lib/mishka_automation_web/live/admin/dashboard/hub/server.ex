@@ -488,10 +488,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
           <span
             class="inline-flex items-center gap-1.5 rounded-full bg-[#f2f1ec] px-2.5 py-1 text-[11px] font-bold text-[#3a382f]"
             data-testid="hub-server-health"
-            data-health={(@server.removed_at && "removed") || @server.health}
+            data-health={(@server.removed_at && "removed") || ServerCells.shown_health(@server)}
           >
-            <span class={["h-1.5 w-1.5 rounded-full", ServerCells.dot(@server.health)]}></span>
-            {(@server.removed_at && gettext("Removed")) || ServerCells.health_text(@server.health)}
+            <span class={[
+              "h-1.5 w-1.5 rounded-full",
+              ServerCells.dot(ServerCells.shown_health(@server))
+            ]}></span>
+            {(@server.removed_at && gettext("Removed")) || ServerCells.shown_health_text(@server)}
           </span>
           <Components.chip testid="hub-server-group">
             {Facts.group_label(@server.group)}

@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Hub.CallsBlock do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.HubCall
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Templates.HubCallTable
 
   @views ~w(all ok asked not_done)
@@ -112,6 +113,9 @@ defmodule MishkaAutomationWeb.Hub.CallsBlock do
             "Kept {$days} days. Each line has who called, short identifiers of what was asked and how it ended, never a body or a secret.",
             days: HubCall.keep_days()
           )}
+          <span data-testid={@id <> "-zone"}>
+            {gettext("Times are in {$zone}.", zone: Cells.zone(%{current_user: @actor}))}
+          </span>
         </p>
       </Components.block>
     </div>
