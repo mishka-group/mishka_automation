@@ -179,7 +179,7 @@ defmodule MishkaAutomation.Evals.Publish do
   defp suite(workflow) do
     EvalSuite
     |> Ash.Query.filter(workflow_id == ^workflow.id and kind == :workflow)
-    |> Ash.Query.load([:cases_count])
+    |> Ash.Query.load([:cases_count, :cases_changed_at])
     |> Ash.Query.limit(1)
     |> Ash.read_one!(tenant: workflow.site_id, authorize?: false)
   end
@@ -289,6 +289,21 @@ defmodule MishkaAutomation.Evals.Publish do
 
   def may_anyway?(actor),
     do: AdminSite.master?(actor) or AccessPermissions.match?(actor, %{}, permissions: @all)
+
+  @doc """
+  Whether what was tried is worth another try, of a `look` whose `suite` has its `cases_count` and
+  `cases_changed_at`: one that could not say or warned, and one stopped by examples that changed since. The
+  same examples of a stop asked again would only try their luck. No query.
+  """
+  @spec again?(t()) :: boolean()
+  def again?(%{state: :tried, said: said}) when said in [:not_checked, :warn], do: true
+
+  def again?(%{state: :tried, said: :stop, suite: suite, run: run}),
+    do:
+      suite.cases_count != run.cases or
+        DateTime.after?(suite.cases_changed_at || run.inserted_at, run.inserted_at)
+
+  def again?(_look), do: false
 
   @doc """
   What a publish at `look` must be told first, nil when it may go on: `unchecked: true` publishes what

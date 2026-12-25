@@ -848,6 +848,11 @@ defmodule MishkaAutomation.EvalSuite do
       description "Its examples."
     end
 
+    max :cases_changed_at, :cases, :updated_at do
+      public? true
+      description "When one of its examples was last written or changed."
+    end
+
     count :shipped_count, :cases do
       public? true
       filter expr(origin == :plugin)
