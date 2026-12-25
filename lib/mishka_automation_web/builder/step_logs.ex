@@ -71,6 +71,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
            |> Ash.Query.calculate(:outside, :boolean, open_wait(:outside))
            |> Ash.Query.calculate(:retried, :boolean, open_wait(:retry))
            |> Ash.Query.calculate(:over, :boolean, over())
+           |> Ash.Query.load(:let_on?)
            |> Ash.Query.sort(inserted_at: :desc)
            |> Ash.Query.offset(offset)
            |> Ash.Query.limit(@page + 1)
@@ -256,6 +257,9 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
       _ended -> "bg-(--pb-danger-solid-2)"
     end
   end
+
+  defp what(%{state: :succeeded, held: held, let_on?: true}, _at) when is_binary(held),
+    do: gettext("Went on, its checks still open: {$found}", found: held)
 
   defp what(%{state: :succeeded, held: held}, _at) when is_binary(held),
     do: gettext("Held by its checks: {$found}", found: held)
