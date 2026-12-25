@@ -52,6 +52,7 @@
 - The Models tab of "Safety" says whether a model passed and what a failure stops. Every case of it must pass, so it
   shows no bar and has none to set.
 - A suite that ran only on a model that is not in use says so, with that model's result.
+- The button on Workflows says "Workflow evals", since it counts the suites of workflows alone.
 - Pairing a coding agent is numbered steps, from the key to the first task, each with what to copy. A task
   without a repository shows its own two stages, a silent agent's task can be freed or taken over at once,
   and "Run it again" takes a hint.
