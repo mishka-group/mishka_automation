@@ -3,6 +3,15 @@
 ## 0.0.1
 
 - Initial version
+- A switch that is locked keeps its answer while the rest of its form changes, such as "On a new prompt version,
+  lesson or skill" under "When evals run".
+- "Run it on another model" in a case's drawer tries that one case on a model that passed Safety. The result stays
+  with the case, under "On other models", and counts in no result of the suite.
+- The settings of an eval suite say "Changes not saved" while they hold some, and "Discard" takes them back.
+- Compare of two versions of a skill shows what the examples said of each. A skill that is turned off says 0 % under
+  "Loaded in" and lists nothing.
+- "Versions and tests" under the prompt of an AI step leads to that prompt's versions and cases, and a prompt that
+  was never published says so there.
 - A server of the MCP hub says a call's time in the site's time zone, with the day of an earlier one, and its
   badge says how many answers failed in a row, as the band under it does. On a phone the filter over its calls
   scrolls to its last choice.

@@ -31,9 +31,10 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   alias MishkaAutomation.AI.Builder.{NotesSetup, Offers, PromptSetup, SkillsSetup, ToolsSetup}
   alias MishkaAutomation.Builder.{KnowledgeSetup, WorkflowKnowledge}
   alias MishkaAutomation.{Plugins, Shapes, StepType}
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Builder.{Document, Parts, StepRail}
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{Routes, SidebarMenu}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
 
@@ -226,6 +227,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         defaults={
           Map.merge(@kept.setup, %{
             offers: @offers,
+            versions: versions(@session.resource_id, @step.id, @current_user),
             notes: notes(@values),
             rail: "#" <> @rail,
             inspector: "#" <> @id
@@ -410,6 +412,12 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
 
   defp on_or(%{"on" => true}, words, _off), do: words
   defp on_or(_off, _words, off), do: off
+
+  # Where the versions and cases of the step's prompt are, for who may open that page.
+  defp versions(workflow_id, step_id, user) do
+    if Features.on?(:checks) and SidebarMenu.opens?(user, "automation.checks"),
+      do: Routes.prompt_versions_path(workflow_id, step_id)
+  end
 
   attr(:to, :string, required: true)
   attr(:id, :string, required: true)

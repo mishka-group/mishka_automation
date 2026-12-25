@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Evals.Ask do
   With `draft` (Try its examples, in the publish drawer) it asks what a publish is to know first
   (`MishkaAutomation.Evals.Publish.asking/1`), in place of an ask that waits; one of a full run keeps
   its turn, and the draft is refused until then. With `model` (Try it now, on the Models tab) it asks the
-  same of another model (`MishkaAutomation.Evals.OnModel.asking/3`), of one `job` when named, and with
+  same of another model (`MishkaAutomation.Evals.OnModel.asking/3`), of one `job` when named and of the one
+  example `case_id` when given (Run it on another model, in a case's drawer), and with
   `skill` and `skill_version` of a skill's version that is not live yet
   (`MishkaAutomation.Evals.OnSkill.asking/3`).
   """
@@ -103,7 +104,7 @@ defmodule MishkaAutomation.Evals.Ask do
          )
 
   defp tried(%{data: suite} = changeset, what) do
-    case asking(suite, what) do
+    case asking(suite, what, Ash.Changeset.get_argument(changeset, :case_id)) do
       {why, {:ok, asked}} ->
         Ash.Changeset.force_change_attributes(changeset, %{asked_why: why, asked_for: asked})
 
@@ -112,9 +113,13 @@ defmodule MishkaAutomation.Evals.Ask do
     end
   end
 
-  defp asking(suite, :draft), do: {"publish", Publish.asking(suite)}
-  defp asking(suite, {:model, id, job}), do: {"model", OnModel.asking(suite, id, job: job)}
-  defp asking(suite, {:skill, slug, number}), do: {"skill", OnSkill.asking(suite, slug, number)}
+  defp asking(suite, :draft, _case_id), do: {"publish", Publish.asking(suite)}
+
+  defp asking(suite, {:model, id, job}, case_id),
+    do: {"model", OnModel.asking(suite, id, job: job, case_id: case_id)}
+
+  defp asking(suite, {:skill, slug, number}, _case_id),
+    do: {"skill", OnSkill.asking(suite, slug, number)}
 
   defp own_case(%{data: suite} = changeset) do
     case Ash.Changeset.get_argument(changeset, :case_id) do

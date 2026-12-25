@@ -13,8 +13,11 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   of it folded. A search has one answer and a place in it, so it says the one sentence that decided and what
   came before.
 
-  `kase` is a `MishkaAutomation.EvalCase` with its `last_result`, and in its metadata `:names` and
-  `:history` (`read/3`).
+  Under them stands what it gave on other models, the newest try of each, whether the whole suite was tried on
+  that model or this case alone (`eval_case_model`). None of it counts in the suite's own result.
+
+  `kase` is a `MishkaAutomation.EvalCase` with its `last_result`, and in its metadata `:names`,
+  `:history` and `:tried` (`read/3`).
 
   ## Test ids
 
@@ -22,7 +25,8 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   `eval-case-names`, `eval-case-try`, `eval-case-said`, `eval-case-answered`, `eval-case-got`,
   `eval-case-got-whole`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
   `eval-case-kept`, `eval-case-run`, `eval-case-edit`, `eval-case-fetch`, `eval-case-hold`,
-  `eval-case-remove`, `eval-case-wrong`, `eval-case-wrong-said`, `eval-case-right`.
+  `eval-case-remove`, `eval-case-wrong`, `eval-case-wrong-said`, `eval-case-right`, `eval-case-model`,
+  `eval-case-models`, `eval-case-tried`.
   """
 
   use Phoenix.Component
@@ -32,7 +36,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
 
   alias MishkaAutomation.{EvalCase, EvalResult, Evals, Plugins}
   alias MishkaAutomation.Evals.Check.Read
-  alias MishkaAutomation.Evals.{OfRun, Runner, Verdict, Why}
+  alias MishkaAutomation.Evals.{OfRun, OnModel, Runner, Verdict, Why}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -75,6 +79,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       |> Map.put(:subject, place)
       |> Ash.Resource.put_metadata(:names, names[kase.id] || [])
       |> Ash.Resource.put_metadata(:history, history(kase, opts))
+      |> Ash.Resource.put_metadata(:tried, tried(suite, kase, opts))
     else
       _none -> nil
     end
@@ -90,6 +95,22 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
     |> Ash.Query.limit(@past)
     |> Ash.read!(opts)
     |> Enum.frequencies_by(& &1.state)
+  end
+
+  # The newest result on each model it was tried on, beside what runs now.
+  defp tried(suite, kase, opts) do
+    if OnModel.tries?(suite) do
+      EvalResult
+      |> Ash.Query.filter(case_id == ^kase.id and run.why == "model")
+      |> Ash.Query.select([:id, :state, :change, :verdicts, :cost, :inserted_at])
+      |> Ash.Query.load(run: [:model])
+      |> Ash.Query.sort(inserted_at: :desc)
+      |> Ash.Query.limit(@past)
+      |> Ash.read!(opts)
+      |> Enum.uniq_by(& &1.run.model)
+    else
+      []
+    end
   end
 
   @doc "The body of the drawer."
@@ -114,6 +135,8 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       |> assign(:names, kase.__metadata__[:names] || [])
       |> assign(:history, kase.__metadata__[:history] || %{})
       |> assign(:kept, kept(kase))
+      |> assign(:tried, kase.__metadata__[:tried] || [])
+      |> assign(:tries_case?, OnModel.tries_case?(assigns.suite))
       |> assign(:whole?, Evals.every_case?(assigns.suite.subject))
 
     ~H"""
@@ -185,6 +208,34 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
         </section>
       </Components.drawer_section>
 
+      <Components.drawer_section
+        :if={@tried != []}
+        title={gettext("On other models")}
+        testid="eval-case-models"
+      >
+        <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+          <li
+            :for={result <- @tried}
+            class="flex items-center gap-2 text-[#3a382f]"
+            data-testid="eval-case-tried"
+            data-status={result.state}
+          >
+            <.mark status={to_string(result.state)} />
+            <span class="min-w-0 flex-auto [overflow-wrap:anywhere]">
+              <span class="font-bold text-[#17161a]">{result.run.model}</span>
+              · {Words.case_result(result)}
+            </span>
+            <span class={["flex-none text-[11px] text-[#6f6d68]", Components.mono_font()]}>
+              {WorkflowParts.ago(result.inserted_at)}{result.cost &&
+                " · " <> Words.cost(result.cost)}
+            </span>
+          </li>
+        </ul>
+        <p class="m-0 mt-1.5 text-[11.5px] text-[#6f6d68]">
+          {gettext("Tried to compare. It does not count in the result of the suite.")}
+        </p>
+      </Components.drawer_section>
+
       <Components.drawer_section title={gettext("Its history")} testid="eval-case-history">
         <Components.drawer_rows rows={[
           {gettext("Last {$n} runs", n: past()), Words.history(@history)},
@@ -240,6 +291,14 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           data-testid="eval-case-run"
         >
           {(@result && gettext("Run it again")) || gettext("Run this case")}
+        </Components.action_button>
+        <Components.action_button
+          :if={is_nil(@kase.wrong_at) and @tries_case?}
+          icon="beaker"
+          phx-click="eval_case_model"
+          data-testid="eval-case-model"
+        >
+          {gettext("Run it on another model")}
         </Components.action_button>
         <Components.action_button
           :if={@kase.origin in [:hand, :run] and @edits?}

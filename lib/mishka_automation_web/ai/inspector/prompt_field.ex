@@ -11,9 +11,9 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
   The question of an Answer from notes step (`ai.answer`) is the same box with "+ Value from a step"
   alone: its prompt is the step's own, so there is none to improve.
 
-  "Versions and tests" is not drawn as a link: a prompt keeps no versions yet.
+  "Versions and tests" leads to this prompt under Prompt versions on Checks and learning, with its cases
+  (`MishkaAutomationWeb.Checks.Versions`), for a person who may open that page.
   """
-  # TODO: link Versions and tests once a prompt keeps versions and test cases
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
         question?: field.name == :question,
         agent?: defaults[:settings_module] |> StepInspector.agent?(),
         rail: defaults[:rail],
+        versions: defaults[:versions],
         inspector: defaults[:inspector]
       )
 
@@ -80,15 +81,14 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
         >
           {gettext("Improve it with the assistant")}
         </Parts.small>
-        <span
-          :if={not @question?}
-          class="ms-auto text-[11px] font-bold text-(--pb-text-muted)"
-          aria-disabled="true"
-          title={gettext("A prompt keeps no versions yet.")}
+        <.link
+          :if={is_binary(@versions)}
+          navigate={@versions}
+          class="ms-auto text-[11px] font-extrabold text-(--pb-focus) no-underline"
           data-testid="ai-prompt-versions"
         >
           {gettext("Versions and tests")}
-        </span>
+        </.link>
       </div>
     </div>
     """

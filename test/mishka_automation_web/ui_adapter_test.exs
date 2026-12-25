@@ -93,6 +93,22 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
     assert LazyHTML.attribute(LazyHTML.query(card, "[role=switch]"), "checked") == [""]
   end
 
+  test "a toggle that is switched off for the reader sends no value of its own" do
+    for {disabled, sends} <- [{true, 0}, {false, 1}] do
+      doc =
+        (&UIAdapter.toggle_input/1)
+        |> render_component(
+          name: "form[prompt]",
+          label: "Always",
+          checked: true,
+          disabled: disabled
+        )
+        |> LazyHTML.from_fragment()
+
+      assert doc |> LazyHTML.query("input[type=hidden]:not([disabled])") |> Enum.count() == sends
+    end
+  end
+
   test "a neutral notice is a plain info box, not an alert" do
     html = render_component(&UIAdapter.alert/1, type: :neutral, content: "You get a canvas.")
     doc = LazyHTML.from_fragment(html)

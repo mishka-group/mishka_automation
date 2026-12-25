@@ -130,11 +130,16 @@ defmodule MishkaAutomationWeb.Checks.Versions do
 
     fn ->
       prompts = Prompts.prompts(actor)
-      picked = Enum.find(prompts, &(&1.id == params["prompt"])) || List.first(prompts)
+      picked = picked(prompts, params["prompt"])
       suite = if evals? && picked, do: Prompts.suite(picked, actor)
-      Map.merge(%{prompts: prompts, picked: picked, suite: suite}, versions(picked, actor, limit))
+      found = %{prompts: prompts, picked: picked, suite: suite, asked?: params["prompt"] != nil}
+      Map.merge(found, versions(picked, actor, limit))
     end
   end
+
+  # A prompt that was asked for and has no version is said so, never another one shown for it.
+  defp picked(prompts, nil), do: List.first(prompts)
+  defp picked(prompts, id), do: Enum.find(prompts, &(&1.id == id))
 
   defp versions(nil, _actor, _limit),
     do: %{versions: [], more?: false, edits?: false, publishes?: false}
@@ -374,7 +379,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
             )}
           </:sub>
           <div
-            :if={@picked}
+            :if={@read && @read.prompts != []}
             class={[
               "relative w-[230px] max-[640px]:w-full [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
               "[&_input]:h-[34px] [&_input]:rounded-[11px] [&_input]:border-[#ecebe6] [&_input]:text-xs [&_input]:font-semibold [&_input]:text-[#3a382f]"
@@ -387,7 +392,7 @@ defmodule MishkaAutomationWeb.Checks.Versions do
               resource={PromptPick}
               current_user={@context.actor}
               submit={:external}
-              defaults={%{prompt: @picked.id, prompts: choices(@read.prompts)}}
+              defaults={%{prompt: @picked && @picked.id, prompts: choices(@read.prompts)}}
             />
           </div>
         </Section.head>
@@ -413,7 +418,12 @@ defmodule MishkaAutomationWeb.Checks.Versions do
           >
             <div :for={_row <- 1..3} class="mk-skel h-[86px] rounded-xl"></div>
           </div>
-          <.line :if={@read && !@picked} testid="checks-versions-empty">
+          <.line :if={@read && !@picked && @read.asked?} testid="checks-versions-none">
+            {gettext(
+              "This prompt has no version yet. It gets its first one when its workflow is published with it."
+            )}
+          </.line>
+          <.line :if={@read && !@picked && !@read.asked?} testid="checks-versions-empty">
             {gettext("No live workflow has a step that asks a model yet.")}
           </.line>
           <div

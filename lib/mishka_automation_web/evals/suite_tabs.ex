@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
 
   `eval-cases-show-<key>`, `eval-cases-search`, `eval-cases-read`, `eval-settings`, `eval-settings-save`,
   `eval-settings-read`, `eval-settings-file`, `eval-cases-export`, `eval-cases-import`,
-  `eval-settings-delete`.
+  `eval-settings-delete`, `eval-settings-dirty`, `eval-settings-discard`.
   """
 
   use Phoenix.Component
@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
   alias MishkaAutomation.Evals.Sealed
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Evals.Words
 
   @shows [
@@ -210,6 +210,19 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
 
     ~H"""
     <section class="rounded-2xl border border-[#ecebe6] bg-white p-4" data-testid="eval-settings">
+      <header class="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <h2 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Settings")}</h2>
+          <p class="m-0 mt-1 text-[12px] font-medium text-[#6f6d68]">
+            {gettext("What it proves, when it runs and what a failure stops.")}
+          </p>
+        </div>
+        <Components.pill
+          :if={@context.settings_dirty?}
+          entry={Map.put(Design.tone(:warn), :label, gettext("Changes not saved"))}
+          testid="eval-settings-dirty"
+        />
+      </header>
       <p class="m-0 mb-3 text-[12.5px] font-medium text-[#6f6d68]">
         {reads_as(@record, @context.actor)}
       </p>
@@ -227,8 +240,15 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         current_user={@context.actor}
         submit={:external}
         defaults={@defaults}
+        notify_dirty
       />
-      <div class="mt-3 flex justify-end">
+      <div class="mt-3 flex justify-end gap-2">
+        <Components.action_button
+          phx-click="eval_settings_discard"
+          data-testid="eval-settings-discard"
+        >
+          {gettext("Discard")}
+        </Components.action_button>
         <Components.action_button
           variant={:primary}
           type="submit"
@@ -236,7 +256,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           phx-disable-with={gettext("Saving…")}
           data-testid="eval-settings-save"
         >
-          {gettext("Save the settings")}
+          {gettext("Save changes")}
         </Components.action_button>
       </div>
     </section>
