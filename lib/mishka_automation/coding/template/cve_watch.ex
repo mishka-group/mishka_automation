@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
         kind: :connection,
         name: "GitHub",
         help:
-          "To read the advisories and open the pull request: a token that may read Dependabot alerts, Contents and Issues, and write Pull requests",
+          "To read the advisories and open the pull request: the address https://api.github.com and a token that may read Dependabot alerts, Contents and Issues, and write Pull requests",
         connection_kind: "github"
       }
     ]
