@@ -136,6 +136,11 @@ defmodule MishkaAutomation.Hub.Group do
   def listed_as(%__MODULE__{} = group, mode) when mode in [:search, :full],
     do: %{group | list: mode, mode: mode}
 
+  @doc "`group` with the tools `names` and no other, listed in full: for a caller that is kept to them."
+  @spec only(t(), [String.t()]) :: t()
+  def only(%__MODULE__{} = group, names),
+    do: %{listed_as(group, :full) | holds: :picked, tools: names}
+
   @doc "Whether `group` is an open MCP: anyone may call it, with no sign-in."
   @spec open?(t()) :: boolean()
   def open?(%__MODULE__{access: :open}), do: true

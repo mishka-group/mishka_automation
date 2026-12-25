@@ -118,6 +118,10 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     Safety.keep([row_id], ctx.site.id, :passed)
     view = open(ctx.conn, Routes.eval_suite_path("safety", "models"))
     assert text(view, large) =~ "It passed every case."
+
+    # Why no case can be added is written there, since a phone has no hover.
+    assert has_element?(view, id("eval-suite-add") <> "[disabled]")
+    assert text(view, id("eval-suite-add-why")) == "Its cases are not written by hand"
   end
 
   test "the Models tab tries a model, says its share, and puts it in the draft", ctx do

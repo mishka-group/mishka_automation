@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Evals.Report.Publish do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Evals.{Comparison, Sealed, Sentences}
+  alias MishkaAutomation.Evals.{Comparison, Sealed, Sentences, Verdict}
 
   @shown 5
 
@@ -47,9 +47,9 @@ defmodule MishkaAutomation.Evals.Report.Publish do
       must: Enum.take(fallen, @shown) ++ fallen_sealed,
       must_count: length(fallen ++ fallen_sealed),
       untested: Enum.count(asked, &untested?/1),
-      worst: results |> Enum.filter(&(&1.change == :broke)) |> first("fail", &got_worse/1),
+      worst: results |> Enum.filter(&(&1.change == :broke)) |> first(:fail, &got_worse/1),
       unanswered:
-        results |> Enum.filter(&(&1.state == :no_result)) |> first("no_result", &no_result/1)
+        results |> Enum.filter(&(&1.state == :no_result)) |> first(:no_result, &no_result/1)
     }
   end
 
@@ -94,8 +94,12 @@ defmodule MishkaAutomation.Evals.Report.Publish do
         count: count
       )
 
-  defp sentence(%{verdicts: verdicts}, status),
-    do: Enum.find_value(verdicts, &(&1["status"] == status && &1["reason"]))
+  defp sentence(%{verdicts: verdicts}, status) do
+    case Verdict.deciding(verdicts) do
+      %{status: ^status, reason: reason} -> reason
+      _other -> nil
+    end
+  end
 
   # A check that must pass and fails on every try it judged, with what it said the first time.
   defp fallen(result) do
@@ -116,16 +120,7 @@ defmodule MishkaAutomation.Evals.Report.Publish do
     do: Enum.any?(result.verdicts, &(&1["counts"] == false and &1["status"] == "fail"))
 
   @impl true
-  def say(%{"asked" => asked} = kept, _context) do
-    [
-      gettext(
-        ".input {$count :number}\n.match $count\none {{We asked the new version 1 of your examples.}}\n* {{We asked the new version {$count} of your examples.}}",
-        count: asked
-      ),
-      Sentences.before_after(kept)
-    ]
-    |> Enum.reject(&is_nil/1)
-  end
+  def say(%{"asked" => asked} = kept, _context), do: Sentences.asked(kept, asked)
 
   def say(_kept, _context), do: []
 end

@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Evals.Overview do
       each site's own.
     * `full_run/2`, the suites of one full run, when its drawer opens.
 
-  The suite of an archived workflow rests, so none of its examples or runs is in a number.
+  The suite of an archived workflow rests, so none of its examples or runs is in a number, and neither is a
+  run of a suite with no example left.
 
   A share is counted from the newest finished run of each suite, over the examples that gave a
   result, and leaves out a suite that cannot be checked now or whose newest run could not run
@@ -164,7 +165,7 @@ defmodule MishkaAutomation.Evals.Overview do
     |> Ash.Query.select(@run)
     |> Ash.Query.load([:under_bar, suite: suite()])
     |> Ash.read!(opts)
-    |> Enum.filter(& &1.suite)
+    |> Enum.filter(&(&1.suite != nil and &1.suite.cases_count > 0))
   end
 
   # The newest run that ended, however it did.
@@ -186,7 +187,7 @@ defmodule MishkaAutomation.Evals.Overview do
   defp suite do
     EvalSuite
     |> Ash.Query.select(@suite)
-    |> Ash.Query.load([:shown_name, :unready, :could_not])
+    |> Ash.Query.load([:shown_name, :unready, :could_not, :cases_count])
   end
 
   # The examples that passed in the run before and do not in the newest one.

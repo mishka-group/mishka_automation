@@ -110,6 +110,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def kind_text(%{kind: :agent} = client),
     do: gettext("agent sign-in") <> " · " <> may_text(client)
 
+  def kind_text(%{kind: :runner}), do: gettext("agents of a machine, each for its one task")
   def kind_text(client), do: gettext("access key") <> " · " <> may_text(client)
 
   defp may_text(%{read_only: false}), do: gettext("may change things")

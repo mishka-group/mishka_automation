@@ -233,6 +233,10 @@ defmodule MishkaAutomation.Spend do
     end
   end
 
+  @doc "What the tokens of `attrs` cost by the price list, as `record/1` prices them; zero for a model it does not know. No query."
+  @spec price(map()) :: Decimal.t()
+  def price(attrs), do: attrs |> Map.drop([:cost]) |> cost() |> elem(0)
+
   @doc "Whether the price list knows what the model `model` of the provider `provider` costs. No query."
   @spec priced?(String.t(), String.t()) :: boolean()
   def priced?(provider, model), do: prices(%{provider: provider, model: model}) != :error
