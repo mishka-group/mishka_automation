@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
   alias MishkaAutomation.Hub.AnswerSize
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Factory
 
   @called "#hub-client-called [data-testid=hub-server-tool]"
@@ -228,6 +229,12 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
     end
 
     test "a master on All sites sets it for every site that did not choose", ctx do
+      # The settings' cache is the node's, so what every site gets goes with the test.
+      on_exit(fn ->
+        for key <- ~w(automation.hub.answer_tokens automation.hub.answer_ends),
+            do: SettingsState.delete(nil, key)
+      end)
+
       other = create_site!()
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
       {:ok, view, _html} = open_hub(ctx.master_conn)
