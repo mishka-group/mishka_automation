@@ -233,8 +233,8 @@ A master changes any site's machine on that site; its owner may unpair it withou
 |---|---|---|
 | `POST /automation/runner/pair` | `Hello` and the code | the machine's id and name, its key, the public key its work is signed with, the hub's address |
 | `POST /automation/runner/poll` | `Hello`, with the key as a bearer | whether it is paused, its limit, its work and orders, when to call again |
-| `POST /automation/runner/report` | `Coding.Report`: how far the agent of a task is | an order to stop when the machine has the task no more |
-| `POST /automation/runner/patch` | which round | the bytes an agent handed in, for the server runner that checks them |
+| `POST /automation/runner/report` | `Coding.Report`: how far the agent of a task is, or `Coding.Push.Told`: why it could not push | an order to stop when the machine has the task no more |
+| `POST /automation/runner/patch` | which round | the bytes an agent handed in, for the server runner that checks them and the machine that pushes them |
 | `POST /automation/runner/checked` | `Coding.Checks.Told`: what each check said so far | an order to stop when nobody waits for the round |
 
 `401` is a key that no longer works, `404` a code that is not valid or a site that switched the plugin off,
@@ -252,6 +252,11 @@ A master changes any site's machine on that site; its owner may unpair it withou
   ends with the attempt. The machine has one hub client for it, of the kind `runner`, which a person can revoke.
 - **Again:** while the machine holds the task and nothing works on it, as the next attempt, in the same
   conversation when there is one. After three starts in a row the task has failed.
+- **The push** (`Dispatch.Pushes`): once a person said yes to the pull request, the machine that did the work gets
+  the order `push`, signed, with the round whose checks passed and the tree they ran on. Only for a repository its
+  owner named in the settings of its runner (`pushes` of `Machines.Hello`), never for work from outside, and never by
+  the server runner, which runs the checks of any code. The site opens the pull request when the code host shows that
+  tree on the branch, whatever the machine says. When it could not push, the page of the task says why, and a person pushes or presses "Let it push again".
 - **The report** (`Dispatch.Told`) adds the lines of the agent, its turns and its cost. It never finishes a task.
 
 ## Tasks
@@ -436,18 +441,19 @@ A task that is over goes with its lines and messages after the days the site kee
 
 ## What passes between a site and a machine
 
-Four shapes name each field, and both sides are tested against the same file of each in `test/fixtures/coding/`
+Five shapes name each field, and both sides are tested against the same file of each in `test/fixtures/coding/`
 ([ADR 0072](adr/0072-the-machine-names-its-model-and-the-runner-counts.md)):
 
 | Shape | From | File |
 |---|---|---|
 | `Coding.Envelope` | the site: the work, with the model and its prices | `envelope.json`; its body is a text, and the signature is Ed25519 over exactly its bytes |
+| `Coding.Push` | the site: what the signed `work` of a `push` holds | `push.json`, sealed as an envelope is |
 | `Coding.Order` | the site: `stop`, `restart` and `push`, each with an id | `orders.json` |
-| `Coding.Machines.Hello` | the machine: its agents with version, model and whether there is a key, its boxes and what they reach, the orders it carried out | `hello.json` |
+| `Coding.Machines.Hello` | the machine: its agents with version, model and whether there is a key, its boxes and what they reach, where it may push to, the orders it carried out | `hello.json` |
 | `Coding.Report` | the machine: the lines, the tokens of each model, what they cost and what was refused | `report.json` |
 
-The site sends the orders `stop` and `restart` (once a person asked for it, until the runner names it as done),
-and no `push` yet. A runner carries out `stop` and `restart`; a
+The site sends the orders `stop`, `restart` (once a person asked for it) and `push` (once a person said yes to the
+pull request), each until the runner names it as done. A runner carries out `stop` and `restart`; a
 `push` it does not know yet and does not name as done.
 
 ## The pages

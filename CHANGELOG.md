@@ -6,6 +6,8 @@
 - A paired runner starts agents by itself: it gets the ready tasks of its projects, with the price of its model and
   a limit in dollars for the whole task, and the task's page shows the agent's lines, turns and cost. The setting "A
   task may cost at most" is for tasks that name no limit. A task is still done only when the site's checks passed.
+- After a person said yes to a pull request, the runner of the machine that did the work pushes the branch, when its
+  owner named the repository in its settings. The task's page says who pushes, and why one could not.
 - `tasks.submit` answers work it did not take as an error with the reasons.
 - A workflow that runs another one says at once when that one is archived, paused or gone: its page and the builder's
   Audit name it, who did it and why, and what starts waits until it is on again instead of failing at the step. A

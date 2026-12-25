@@ -14,4 +14,6 @@ SPDX-License-Identifier: Apache-2.0
 - `test/mishka_automation_web/coding/dispatch_test.exs` is the runner over HTTP. No real agent and no real model
   has done a task of a site yet.
 - `CodingMachine :restart` is an action without a button yet.
-- Next: `push` by the runner, and the pages.
+- `push` is `Dispatch.Pushes`: `push`, `push_why` and `push_at` on the tasks, `pushes` on the machines. The runner has to
+  say `pushes` in its hello before one goes out.
+- Next: the pages.

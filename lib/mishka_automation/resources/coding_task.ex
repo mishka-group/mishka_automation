@@ -99,7 +99,7 @@ defmodule MishkaAutomation.CodingTask do
     :output_shape
   ]
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
-  @runners_own [:sent, :told]
+  @runners_own [:sent, :told, :push_told]
   @checks_own [:start_from, :warn, :check, :judge]
   @steps_own [:for_step, :next_round, :drop, :given, :tell_step]
   @openings_own [:open, :opened, :not_opened, :refuse]
@@ -427,6 +427,22 @@ defmodule MishkaAutomation.CodingTask do
       change MishkaAutomation.Coding.Tasks.Lines
     end
 
+    update :push_told do
+      description "Its runner says that it pushed the branch, or why not (`MishkaAutomation.Coding.Dispatch.Pushes`)."
+      accept [:push, :push_why]
+      change filter(expr(state == :opening and is_nil(push)))
+    end
+
+    update :push_again do
+      description "A person has the runner of its machine push the branch once more."
+      accept []
+      validate {TenantContext, require_master: false}
+      change filter(expr(state == :opening and not outside and not is_nil(push)))
+      change set_attribute(:push, nil)
+      change set_attribute(:push_why, nil)
+      change set_attribute(:push_at, &DateTime.utc_now/0)
+    end
+
     update :progress do
       description "The agent says what it does: one line of the log."
       require_atomic? false
@@ -528,6 +544,9 @@ defmodule MishkaAutomation.CodingTask do
       change filter(expr(state == :done and kind == :step and not is_nil(repository)))
       change set_attribute(:state, :opening)
       change set_attribute(:stage, :pull_request)
+      change set_attribute(:push, nil)
+      change set_attribute(:push_why, nil)
+      change set_attribute(:push_at, &DateTime.utc_now/0)
       change set_attribute(:asked_at, &DateTime.utc_now/0)
       change set_attribute(:ended_at, nil)
       change set_attribute(:given_at, nil)
@@ -670,6 +689,7 @@ defmodule MishkaAutomation.CodingTask do
              :take_over,
              :undo_stop,
              :again,
+             :push_again,
              :check_again
            ]) do
       authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
@@ -913,6 +933,18 @@ defmodule MishkaAutomation.CodingTask do
 
       description "What the site knows of the last attempt it sent to a runner (`MishkaAutomation.Coding.Dispatch.Tried`)."
     end
+
+    attribute :push, :atom do
+      public? true
+      constraints one_of: [:done, :failed]
+
+      description "What the runner of its machine said of the push of its branch, until a person asks again."
+    end
+
+    attribute :push_why, :string, public?: true, constraints: [max_length: 300]
+
+    attribute :push_at, :utc_datetime_usec,
+      description: "When a person said yes to the push, or asked for it again."
 
     attribute :pull_request, :string, public?: true, constraints: [max_length: 500]
     attribute :line_count, :integer, allow_nil?: false, public?: true, default: 0

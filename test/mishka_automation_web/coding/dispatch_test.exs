@@ -525,6 +525,24 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
     assert %{state: :failed, turn: 2} = read(task)
   end
 
+  test "why a push failed is heard at the door, and only from the machine that has the task",
+       ctx do
+    task = task!(ctx)
+    {[_work], []} = poll(ctx, ctx.runner)
+    Ash.Seed.update!(read(task), %{state: :opening})
+    said = %{"kind" => "push", "task" => task.id, "attempt" => 1, "round" => 1}
+    said = Map.merge(said, %{"ended" => "failed", "why" => "No login for this repository."})
+
+    other = runner!(ctx, name: "Another")
+    assert ctx |> door("report", said, other.key) |> json_response(200) == %{"orders" => []}
+    assert read(task).push == nil
+
+    assert ctx |> door("report", said, ctx.runner.key) |> json_response(200) == %{"orders" => []}
+    assert %{push: :failed, push_why: "No login for this repository."} = read(task)
+
+    assert ctx |> door("report", Map.delete(said, "why"), ctx.runner.key) |> json_response(400)
+  end
+
   test "tasks.submit answers what it did not take as an error", ctx do
     task = task!(ctx, output_shape: @shape)
     {[work], []} = poll(ctx, ctx.runner)

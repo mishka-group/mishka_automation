@@ -76,7 +76,7 @@ defmodule MishkaAutomation.CodingMachine do
     :by_key,
     :engine_read
   ]
-  @said [:version, :agents, :boxes, :programs, :reach]
+  @said [:version, :agents, :boxes, :programs, :reach, :pushes]
   @undo_minutes 10
   @connected_minutes 5
 
@@ -560,6 +560,12 @@ defmodule MishkaAutomation.CodingMachine do
       allow_nil?: false,
       default: [],
       description: "What an agent reaches from each `box`: `nothing` or `listed`."
+
+    attribute :pushes, {:array, :string},
+      allow_nil?: false,
+      default: [],
+      public?: true,
+      description: "The repositories its owner lets its runner push to, by address."
 
     attribute :last_seen_at, :utc_datetime_usec, public?: true
 

@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Coding.Scenarios.PushTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Coding.Opening
+  alias MishkaAutomation.Coding.{Dispatch, Opening, Order, Push}
+  alias MishkaAutomation.Coding.Dispatch.Pushes
+  alias MishkaAutomation.Coding.Machines.{Code, Hello}
   alias MishkaAutomation.{CodingTask, Wait}
   alias MishkaAutomation.Test.{CodeShelf, HandedIn}
 
@@ -266,6 +268,111 @@ defmodule MishkaAutomation.Coding.Scenarios.PushTest do
     assert %{next: next} = context = call!(ctx.agent, "tasks.context", %{"task_id" => id})
     assert next =~ "Do not push"
     refute context[:push]
+  end
+
+  describe "a machine with a runner" do
+    # From the yes on: the machine that did the work has a runner, whose owner lets it push there.
+    defp by_runner!(ctx) do
+      job = approved!(ctx)
+      {:ok, address} = ctx |> task(job.id) |> Opening.address()
+      address = String.trim_trailing(address, ".git")
+      changed = %{kind: :runner, key_hash: Code.key_hash("a key"), pushes: [address]}
+      Map.put(job, :machine, Ash.Seed.update!(ctx.machine, changed))
+    end
+
+    defp orders(machine, done \\ []) do
+      {:ok, hello} = Hello.builder(%{version: "0.1.0", done: done, pushes: machine.pushes})
+      %{work: [], orders: orders} = Dispatch.todo(machine, hello)
+
+      # Read as a runner reads them.
+      for order <- orders do
+        {:ok, order} = order |> JSON.encode!() |> JSON.decode!() |> Order.builder()
+        order
+      end
+    end
+
+    defp couldnt!(machine, order, why) do
+      {:ok, told} =
+        order
+        |> Map.take([:task, :attempt, :round])
+        |> Map.merge(%{kind: "push", ended: "failed", why: why})
+        |> Push.Told.builder()
+
+      Pushes.told(machine, told)
+    end
+
+    test "is ordered to push what the checks passed on, signed, and the site believes the code host",
+         ctx do
+      %{run: run, id: id, branch: branch, machine: machine} = by_runner!(ctx)
+      tree = HandedIn.tree(ctx.dir)
+
+      assert [%{order: "push", id: order_id, task: ^id, work: work} = order] = orders(machine)
+      {public, _private} = Code.signing_pair(machine.key_hash)
+      signature = Base.decode64!(work.signature)
+      assert :crypto.verify(:eddsa, :none, work.body, signature, [public, :ed25519])
+
+      assert %{
+               "kind" => "push",
+               "machine" => machine_id,
+               "branch" => ^branch,
+               "tree" => ^tree,
+               "patch" => %{"sha256" => sha256}
+             } = JSON.decode!(work.body)
+
+      assert machine_id == machine.id
+      assert {:ok, bytes} = Pushes.patch(machine, order)
+      assert :sha256 |> :crypto.hash(bytes) |> Base.encode16(case: :lower) == sha256
+      assert Pushes.patch(machine, %{order | round: 9}) == :none
+      assert Pushes.patch(%{machine | id: Ash.UUID.generate()}, order) == :none
+
+      # It says that it pushed, and nothing is there.
+      assert orders(machine, [order_id]) == []
+      drain()
+      assert %{state: :opening, push: :done} = task(ctx, id)
+      refute_received {:asked, @post, _request}
+      assert Pushes.patch(machine, order) == :none
+
+      pushed!(ctx, branch)
+      looks!(ctx, run)
+      assert run_of(ctx, run).state == :succeeded
+      assert orders(machine) == []
+    end
+
+    test "says why it could not, and pushes once more when a person asks", ctx do
+      %{id: id, machine: machine} = by_runner!(ctx)
+      assert [%{id: first} = order] = orders(machine)
+
+      couldnt!(machine, order, "This machine may not push to octo-org/site.")
+      assert %{push: :failed, push_why: "This machine may not" <> _rest} = task(ctx, id)
+      assert orders(machine) == []
+
+      assert {:ok, %{push: nil, push_why: nil}} =
+               CodingTask.change(task(ctx, id), :push_again, %{}, ctx.admin)
+
+      assert [%{id: second}] = orders(machine)
+      assert second != first
+
+      assert {:error, _nothing_to_ask} =
+               CodingTask.change(task(ctx, id), :push_again, %{}, ctx.admin)
+    end
+
+    test "is not ordered to push where its owner did not say so, nor work from outside", ctx do
+      %{id: id, machine: %{pushes: [address]} = named} = by_runner!(ctx)
+      assert orders(%{named | pushes: []}) == []
+      assert orders(%{named | pushes: [address <> "-2"]}) == []
+      assert [%{task: ^id} = order] = orders(named)
+      assert orders(%{named | paused_at: DateTime.utc_now()}) == []
+
+      # The server runner runs the checks of any code, so it never pushes, whatever it says.
+      server = %{named | kind: :server}
+      assert orders(server) == []
+      assert Pushes.patch(server, order) == :none
+      assert Pushes.by(%{outside: false, machine: server}, {:ok, address}) == :person
+
+      ctx |> task(id) |> Ash.Seed.update!(%{outside: true})
+      assert orders(named) == []
+      assert Pushes.patch(named, order) == :none
+    end
   end
 
   test "it takes no task but the one its branch and tree are of", ctx do

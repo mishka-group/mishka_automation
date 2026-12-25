@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
   |---|---|---|
   | `POST /automation/runner/pair` | `code` and `MishkaAutomation.Coding.Machines.Hello` | `200` with `machine`, `name`, `key`, `public_key` and `hub` |
   | `POST /automation/runner/poll` | the same without a code | `200` with `machine`, `work`, `orders` and `every` |
-  | `POST /automation/runner/report` | `MishkaAutomation.Coding.Report` | `200` with `orders` |
+  | `POST /automation/runner/report` | `MishkaAutomation.Coding.Report`, or `MishkaAutomation.Coding.Push.Told` | `200` with `orders` |
   | `POST /automation/runner/patch` | `task`, `attempt` and `round` | `200` with the bytes an agent handed in |
   | `POST /automation/runner/checked` | `MishkaAutomation.Coding.Checks.Told` | `200` with `orders` |
   | `POST /automation/coding/submits/:token` | what `git format-patch` wrote | `200` with what arrived |
@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
   import Plug.Conn
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.{Checks, Dispatch, Machines, Report}
+  alias MishkaAutomation.Coding.{Checks, Dispatch, Machines, Push, Report}
   alias MishkaAutomation.Coding.Checks.{Patch, Round}
   alias MishkaAutomation.Coding.Machines.Hello
   alias MishkaAutomation.Hub.Auth
@@ -107,21 +107,33 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
          :ok <- small(conn, @checked_bytes),
          {:ok, machine} <- machine(conn, site_id),
          :ok <- left("coding:report:" <> machine.id, @reports * machine.at_once),
-         {:ok, report} <- Report.builder(conn.body_params) do
-      reply(conn, 200, %{orders: Dispatch.Told.report(machine, report)})
+         {:ok, orders} <- told(machine, conn.body_params) do
+      reply(conn, 200, %{orders: orders})
     else
       problem -> refuse(conn, problem)
     end
   end
 
-  @doc "Hands the server runner what an agent handed in, for the round it checks."
+  defp told(machine, %{"kind" => "push"} = said) do
+    with {:ok, told} <- Push.Told.builder(said) do
+      Dispatch.Pushes.told(machine, told)
+      {:ok, []}
+    end
+  end
+
+  defp told(machine, said) do
+    with {:ok, report} <- Report.builder(said),
+         do: {:ok, Dispatch.Told.report(machine, report)}
+  end
+
+  @doc "Hands out what an agent handed in: to the server runner that checks it, and to the machine that pushes it."
   def patch(conn, _params) do
     with {:ok, site_id} <- site(conn),
          :ok <- small(conn),
          {:ok, machine} <- machine(conn, site_id),
          :ok <- left("coding:patch:" <> machine.id, @polls),
          {:ok, asks} <- Round.builder(conn.body_params),
-         {:ok, bytes} <- Checks.Runner.patch(machine, asks) do
+         {:ok, bytes} <- bytes(machine, asks) do
       conn
       |> put_resp_header("cache-control", "no-store")
       |> put_resp_content_type("application/octet-stream", nil)
@@ -130,6 +142,9 @@ defmodule MishkaAutomationWeb.Coding.RunnerController do
       problem -> refuse(conn, problem)
     end
   end
+
+  defp bytes(%{kind: :server} = machine, asks), do: Checks.Runner.patch(machine, asks)
+  defp bytes(machine, asks), do: Dispatch.Pushes.patch(machine, asks)
 
   @doc "Hears what the checks of a round said."
   def checked(conn, _params) do

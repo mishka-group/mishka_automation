@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Coding.Dispatch do
   A poll that names the session of a task counts as a call of its agent, so a long turn is no
   silence. A session of a task the machine has no more is stopped by an order. When a person presses "Restart the
   runner", one order starts its agents again, and goes out until the runner says that it did.
+  The branch of approved work is pushed by an order too (`MishkaAutomation.Coding.Dispatch.Pushes`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -34,7 +35,7 @@ defmodule MishkaAutomation.Coding.Dispatch do
 
   alias MishkaAutomation.{Coding, CodingMachine, CodingTask}
   alias MishkaAutomation.Coding.{Checks, Envelope, Order, Repositories, Tasks, Workspace}
-  alias MishkaAutomation.Coding.Dispatch.{Prompt, Ready, Token, Tried}
+  alias MishkaAutomation.Coding.Dispatch.{Prompt, Pushes, Ready, Token, Tried}
   alias MishkaAutomation.Coding.Machines.{Code, Hello}
 
   @most_starts 3
@@ -64,7 +65,10 @@ defmodule MishkaAutomation.Coding.Dispatch do
 
     %{
       work: checks.work ++ work(machine, hello, tasks, max(free, 0)),
-      orders: checks.orders ++ stops(machine, hello, tasks) ++ restart(machine, hello)
+      orders:
+        checks.orders ++
+          stops(machine, hello, tasks) ++
+          restart(machine, hello) ++ Pushes.orders(machine, hello, tasks)
     }
   end
 
@@ -72,7 +76,9 @@ defmodule MishkaAutomation.Coding.Dispatch do
     said = Enum.map(hello.sessions, & &1.task)
 
     CodingTask
-    |> Ash.Query.filter((machine_id == ^machine.id and state in ^@working) or id in ^said)
+    |> Ash.Query.filter(
+      (machine_id == ^machine.id and state in ^[:opening | @working]) or id in ^said
+    )
     |> Ash.Query.sort(id: :asc)
     |> Ash.read!(tenant: machine.site_id, authorize?: false)
   end

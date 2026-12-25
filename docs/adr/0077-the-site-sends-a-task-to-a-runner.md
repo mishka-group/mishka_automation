@@ -32,6 +32,12 @@ A runner can start an agent in a box. The site now gives it tasks.
 7. **The words of a task are not in the prompt.** The agent is told how to work and the id of its task, and reads
    the rest with `tasks.context`.
 
+
+**The push.** The runner of the machine that did the work pushes, with the git login of that machine, since the site
+has none that may write. The order comes after a person's yes, is signed, and names the round and the tree the checks
+passed on. The owner of the machine names the repositories it may push to, none unless named, and the runner refuses
+any other whatever the site signed. Work from outside is pushed by a person. The site believes the code host.
+
 ## Consequences
 
 - A person needs to switch nothing on: a paired runner that is ready takes tasks.
