@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Triggers.OwnAddressTest do
   alias MishkaAutomation.Signal
   alias MishkaAutomation.StepType.{Http, Net}
   alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomationWeb.Builder.Document
 
   setup :serve_localhost!
 
@@ -163,8 +164,8 @@ defmodule MishkaAutomationWeb.Triggers.OwnAddressTest do
   end
 
   describe "the Audit" do
-    defp warned(site_id, url) do
-      draft = %{
+    defp calls(url, type \\ "http", more \\ %{"method" => "POST"}) do
+      %{
         "meta" => %{"name" => "Calls"},
         "triggers" => [%{"type" => "manual"}],
         "groups" => [%{"key" => "main", "name" => "Main"}],
@@ -172,19 +173,76 @@ defmodule MishkaAutomationWeb.Triggers.OwnAddressTest do
           %{
             "id" => "call",
             "group" => "main",
-            "type" => "http",
+            "type" => type,
             "name" => "Call it",
-            "settings" => %{"url" => url, "method" => "POST"}
+            "settings" => Map.put(more, "url", url)
           }
         ]
       }
+    end
 
-      {:ok, definition} = Draft.definition(draft)
+    defp warned(site_id, url) do
+      {:ok, definition} = url |> calls() |> Draft.definition(site_id)
       for %{rule: "own_address"} = found <- Definition.warnings(definition, site_id), do: found
+    end
+
+    defp allow_private_hosts! do
+      Application.put_env(:mishka_automation, :allow_private_hosts, true)
+      on_exit(fn -> Application.delete_env(:mishka_automation, :allow_private_hosts) end)
+    end
+
+    test "an address each run would refuse stops the publish, on its step, in the run's words",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      url = "http://localhost:8767/orders"
+      {:refused, sentence} = Net.request(%{method: "GET", url: url})
+
+      publish = fn draft ->
+        ctx.workflow
+        |> MishkaAutomation.save_draft!(draft, opts)
+        |> MishkaAutomation.publish_workflow(opts)
+      end
+
+      for draft <- [calls(url), calls(url, "health_check", %{})] do
+        assert {:error, refused} = publish.(draft)
+        assert unmarked(Exception.message(refused)) =~ "Step Call it: " <> unmarked(sentence)
+      end
+
+      from_data = calls(url, "health_check", %{"url_from" => "input.site"})
+      assert {:ok, _published} = publish.(from_data)
+
+      allow_private_hosts!()
+      assert {:ok, _published} = publish.(calls(url))
+    end
+
+    # What the Audit says of the address of the step "call".
+    defp found(ctx, draft) do
+      {:ok, graph} = draft |> Document.to_graph() |> MishkaCmsBuilder.Graph.builder()
+
+      graph
+      |> MishkaCmsBuilder.Graph.dump()
+      |> Document.problems(%{actor: ctx.admin, site_id: ctx.site.id, id: ctx.workflow.id})
+      |> Enum.filter(&(&1[:node] == "call" and &1.rule in ["inside_address", "own_address"]))
+    end
+
+    test "the step of an address each run would refuse opens from the Audit, with no word of a loop",
+         ctx do
+      draft = calls("http://localhost:8767/orders")
+
+      assert [found] = found(ctx, draft)
+      assert %{rule: "inside_address", holds: true, field: "url"} = found
+      assert unmarked(found.message) =~ "The address points inside this network"
+
+      assert [%{rule: "inside_address"}] =
+               found(ctx, calls("http://10.0.0.5/up", "health_check", %{}))
+
+      assert found(ctx, calls("https://{{input.host}}/orders")) == []
     end
 
     test "warns about a step that calls the site itself where its chain is lost, on the step",
          ctx do
+      allow_private_hosts!()
+
       assert [%{step: "call", message: message}] =
                warned(ctx.site.id, "http://localhost/shop/import")
 

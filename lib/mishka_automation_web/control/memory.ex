@@ -544,7 +544,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
       title: gettext("Stop every memory run in flight on {$site}?", site: site_name(site_id)),
       body:
         gettext(
-          "Every run in flight on every node stops now, and nothing of it is kept: it cannot be undone. New starts are taken as before."
+          "Every run in flight on every node stops now, and nothing of it is kept: it cannot be taken back. New starts are taken as before."
         ),
       tone: :danger,
       confirm_label: gettext("Stop them all"),
@@ -592,7 +592,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
       title: gettext("Stop {$workflow}'s memory runs in flight?", workflow: workflow.name),
       body:
         gettext(
-          "Every run of it in flight on every node stops now, and nothing of it is kept: it cannot be undone. New starts are taken as before."
+          "Every run of it in flight on every node stops now, and nothing of it is kept: it cannot be taken back. New starts are taken as before."
         ),
       tone: :danger,
       confirm_label: gettext("Stop them"),

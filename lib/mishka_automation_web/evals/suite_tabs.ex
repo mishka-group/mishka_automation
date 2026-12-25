@@ -351,7 +351,8 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
   end
 
   defp delete_text(:made),
-    do: gettext("Its cases, its settings and every result are removed. This cannot be undone.")
+    do:
+      gettext("Its cases, its settings and every result are removed. This cannot be taken back.")
 
   defp delete_text(:workflow),
     do: gettext("It belongs to its workflow, and goes when the workflow is deleted.")

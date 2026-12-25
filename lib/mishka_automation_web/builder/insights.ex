@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
       well, the usual and the slowest time (the workflow's `recent` calculation).
     * **Not taken lately**: the steps of the draft no one of those runs reached, so a branch that
       is never taken shows before it is trusted.
-    * **Risks**: the steps that reach outside the app or cannot be undone, read from the draft.
+    * **Risks**: the steps that reach outside the app or cannot be taken back, read from the draft.
 
   A workflow that never ran shows only its risks. The card is where Automation's own AI model
   puts its analysis later; another extension adds its own card on the same event.
@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
 
   def untaken(_document, _runs), do: []
 
-  @doc "The risks the draft carries, as sentences: steps that reach outside, steps that cannot be undone."
+  @doc "The risks the draft carries, as sentences: steps that reach outside, steps that cannot be taken back."
   @spec risks(map() | nil) :: [String.t()]
   def risks(%{nodes: nodes}) do
     effects = nodes |> Enum.reject(&trigger?/1) |> Enum.map(&effect(Helpers.field(&1, :type)))
@@ -198,7 +198,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
         ),
       permanent > 0 &&
         gettext(
-          ".input {$count :number}\n.match $count\none {{One step does what cannot be undone.}}\n* {{{$count} steps do what cannot be undone.}}",
+          ".input {$count :number}\n.match $count\none {{One step does what cannot be taken back.}}\n* {{{$count} steps do what cannot be taken back.}}",
           count: permanent
         )
     ]

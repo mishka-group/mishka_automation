@@ -301,7 +301,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       step = ctx |> claimed!() |> Ash.Seed.update!(%{kind: :step})
       view = open(ctx.conn, step)
       press(view, "job-stop")
-      assert render(view) =~ "a stop can&#39;t be undone"
+      assert render(view) =~ "a stop cannot be taken back"
       answer(view, "Not needed")
 
       assert %{state: :stopped} = stopped = now(step)

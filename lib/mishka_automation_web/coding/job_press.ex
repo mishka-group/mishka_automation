@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
 
   defp stop(%{kind: :step}) do
     gettext(
-      "The agent hears it at its next call. The step of the workflow ends as stopped and its run goes on without this task, so a stop can't be undone and the task can't run again here."
+      "The agent hears it at its next call. The step of the workflow ends as stopped and its run goes on without this task, so a stop cannot be taken back and the task can't run again here."
     )
   end
 

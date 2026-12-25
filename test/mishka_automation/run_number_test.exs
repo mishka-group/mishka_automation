@@ -8,7 +8,7 @@ defmodule MishkaAutomation.RunNumberTest do
   counts its own runs from 1, a run's shown state follows its state (a sandbox run that ended well
   reads `sandbox`), and who started it reads as one phrase.
   """
-  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Run
   alias MishkaAutomationWeb.Decisions.Parts
