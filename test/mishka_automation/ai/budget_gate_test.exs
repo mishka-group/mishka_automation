@@ -22,7 +22,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Events, Spend, SpendHold, Usage}
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.InFlight
+  alias MishkaAutomation.Spend.{InFlight, Told}
   alias MishkaAutomation.Test.{AI, AIStandIn}
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Notify.Notification
@@ -630,6 +630,23 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
 
       assert Enum.map(lines, &{&1.kind, &1.meta["budget_id"]}) ==
                [{"budget_near", near.id}, {"budget_held", day.id}]
+    end
+
+    test "the budget of a workflow or a project that is gone keeps its line, about neither",
+         ctx do
+      for scope <- [:workflow, :project] do
+        budget = budget!(ctx.site, scope: scope, scope_id: Ecto.UUID.generate(), cap: 1)
+        told = %{budget: budget, site_id: ctx.site.id, spent: Decimal.new(1), share: 100}
+        assert Told.tell(:held, told) == :ok
+
+        assert [line] =
+                 MishkaAutomation.RunEvent
+                 |> Ash.Query.filter(meta["budget_id"] == ^budget.id)
+                 |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+        assert {line.about_workflow_id, line.about_project_id} == {nil, nil}
+        assert line.message =~ "a #{scope} that is gone"
+      end
     end
   end
 

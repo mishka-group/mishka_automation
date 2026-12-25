@@ -90,7 +90,7 @@ defmodule MishkaAutomation.Spend.Told do
           share: integer()
         }) :: :ok
   def tell(moment, %{budget: budget, site_id: site_id, share: share} = data) do
-    budget = Ash.load!(budget, [:name, :workflow], tenant: site_id, authorize?: false)
+    budget = Ash.load!(budget, [:name, :workflow, :project], tenant: site_id, authorize?: false)
     data = %{data | budget: budget}
 
     :telemetry.execute(event(moment), %{share: share}, %{

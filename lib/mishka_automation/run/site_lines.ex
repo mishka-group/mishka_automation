@@ -146,7 +146,10 @@ defmodule MishkaAutomation.Run.SiteLines do
 
   def level(_change), do: :ok
 
-  @doc "The line of `budget`, its `name` loaded, that is `:held` or `:near` its line."
+  @doc """
+  The line of `budget`, its `name`, `workflow` and `project` loaded, that is `:held` or `:near` its line.
+  One whose workflow or project is gone has a line about neither.
+  """
   @spec budget(:held | :near, map()) :: :ok
   def budget(moment, %{budget: budget, site_id: site_id, spent: spent, share: share}) do
     write(%{site_id: site_id}, "budget_#{moment}",
@@ -175,10 +178,12 @@ defmodule MishkaAutomation.Run.SiteLines do
   defp budget_name(%{scope: :person}), do: gettext("one person")
   defp budget_name(%{scope: :team}), do: gettext("a team")
   defp budget_name(%{name: name}) when is_binary(name) and name != "", do: "\"#{name}\""
+  defp budget_name(%{scope: :workflow}), do: gettext("a workflow that is gone")
+  defp budget_name(%{scope: :project}), do: gettext("a project that is gone")
   defp budget_name(_site), do: gettext("the site")
 
-  defp budget_about(%{scope: :workflow, scope_id: id}), do: %{workflow_id: id}
-  defp budget_about(%{scope: :project, scope_id: id}), do: %{project_id: id}
+  defp budget_about(%{scope: :workflow, workflow: %{id: id}}), do: %{workflow_id: id}
+  defp budget_about(%{scope: :project, project: %{id: id}}), do: %{project_id: id}
   defp budget_about(_wider), do: %{}
 
   @doc """
