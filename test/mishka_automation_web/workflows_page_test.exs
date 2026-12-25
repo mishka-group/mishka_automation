@@ -188,6 +188,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert links != []
       assert Enum.all?(links, &(&1 =~ "max-[640px]:hidden"))
+      # A link with an important display is hidden only by an important `hidden`.
+      refute Enum.any?(links, &(&1 =~ "flex!" and not (&1 =~ "max-[640px]:hidden!")))
     end
   end
 
