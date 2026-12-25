@@ -16,6 +16,9 @@ defmodule MishkaRunner.Envelope do
   | `:late` | its end has passed |
   | `:used` | its number was used before |
 
+  A task that changes no code has no `repository`, no `base` and no `branch`, never one without the
+  others. `models` are the models the agent may ask besides `model`, `prices` what each costs.
+
   `test/fixtures/coding/envelope.json` at the root of this repository is one the site made. Work of the
   kind `check` has a shape of its own, `MishkaRunner.Check.Work`.
   """
@@ -30,9 +33,22 @@ defmodule MishkaRunner.Envelope do
     session: {:maybe, :word},
     agent: :word,
     box: :word,
-    repository: ~r{\Ahttps://[^\s@]+\z},
-    base: ~r/\A([0-9a-f]{40}|[0-9a-f]{64})\z/,
-    branch: ~r/\A[a-z0-9]+([-\/][a-z0-9]+)*\z/,
+    model: {:maybe, :model},
+    models: {:maybe, {:list, :model, 20}},
+    prices:
+      {:maybe,
+       {:list,
+        {:map,
+         [
+           model: :model,
+           in: :money,
+           out: :money,
+           cache_read: {:maybe, :money},
+           cache_write: {:maybe, :money}
+         ]}, 21}},
+    repository: {:maybe, ~r{\Ahttps://[^\s@]+\z}},
+    base: {:maybe, ~r/\A([0-9a-f]{40}|[0-9a-f]{64})\z/},
+    branch: {:maybe, ~r/\A[a-z0-9]+([-\/][a-z0-9]+)*\z/},
     prompt: :text,
     minutes: :count,
     dollars: {:maybe, :money},
@@ -45,6 +61,15 @@ defmodule MishkaRunner.Envelope do
   @enforce_keys Keyword.keys(@fields)
   defstruct @enforce_keys
 
+  @typedoc "US dollars for 1M tokens of one model. A cached token without a price costs `in`."
+  @type price :: %{
+          model: String.t(),
+          in: number(),
+          out: number(),
+          cache_read: number() | nil,
+          cache_write: number() | nil
+        }
+
   @type t :: %__MODULE__{
           machine: String.t(),
           task: String.t(),
@@ -53,9 +78,12 @@ defmodule MishkaRunner.Envelope do
           session: String.t() | nil,
           agent: String.t(),
           box: String.t(),
-          repository: String.t(),
-          base: String.t(),
-          branch: String.t(),
+          model: String.t() | nil,
+          models: [String.t()],
+          prices: [price()],
+          repository: String.t() | nil,
+          base: String.t() | nil,
+          branch: String.t() | nil,
           prompt: String.t(),
           minutes: pos_integer(),
           dollars: number() | nil,
@@ -107,6 +135,18 @@ defmodule MishkaRunner.Envelope do
 
   defp work(%{"kind" => "check"} = given), do: Check.Work.read(given)
 
-  defp work(given),
-    do: with({:ok, fields} <- Shape.read(given, @fields), do: {:ok, struct!(__MODULE__, fields)})
+  defp work(given) do
+    with {:ok, fields} <- Shape.read(given, @fields),
+         true <- whole?(fields) do
+      {:ok,
+       struct!(__MODULE__, %{
+         fields
+         | models: fields.models || [],
+           prices: fields.prices || []
+       })}
+    end
+  end
+
+  defp whole?(fields),
+    do: Enum.count([:repository, :base, :branch], &fields[&1]) in [0, 3]
 end

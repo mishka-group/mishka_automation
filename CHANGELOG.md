@@ -9,6 +9,9 @@
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
+- A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with
+  it where its step has failures of its own: an agent that is refused, late or stopped at its cap takes the one
+  path. A path for one of them alone still goes first. Paths drawn before keep what they say.
 - What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
   together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
   it for the step, the workflow, the project or the site, and the next run in its reach reads it. Before that

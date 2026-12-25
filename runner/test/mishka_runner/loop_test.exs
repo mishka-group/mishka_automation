@@ -180,6 +180,41 @@ defmodule MishkaRunner.LoopTest do
     assert second =~ "--resume"
   end
 
+  test "an order with an id is carried out once, and named until the site sends it no more",
+       context do
+    start(context)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    StandInSite.hand(context.site, [work])
+    until_it_says(task, "I wait.")
+
+    # No task is named: every session of the machine goes on anew.
+    restart = %{id: "order-0001", order: "restart"}
+
+    push = %{
+      id: "order-0002",
+      order: "push",
+      task: task,
+      attempt: 1,
+      work: %{body: "x", signature: "x"}
+    }
+
+    log =
+      capture_log(fn ->
+        {asks, _conn} = StandInSite.handed(context.site, [], [restart, push])
+        assert asks["done"] == ["order-0001"]
+
+        {asks, _conn} = StandInSite.handed(context.site, [])
+        assert asks["done"] == []
+      end)
+
+    assert log =~ "An order of the site is not known here."
+    assert %{"ended" => "done"} = task |> told() |> List.last()
+
+    assert [_first, "ended", _second] =
+             context.home |> seen(task) |> String.split("\n", trim: true)
+  end
+
   test "a runner that starts again goes on with what was open, and takes no number twice",
        context do
     %{site: site, home: home} = context
@@ -336,7 +371,9 @@ defmodule MishkaRunner.LoopTest do
              "version" => MishkaRunner.version(),
              "agents" => ["claude_code", "codex", "opencode"],
              "boxes" => ["open"],
-             "sessions" => [%{"task" => task, "attempt" => 1}]
+             "reach" => [%{"box" => "open", "to" => "listed"}],
+             "sessions" => [%{"task" => task, "attempt" => 1}],
+             "done" => []
            }
 
     assert Plug.Conn.get_req_header(conn, "authorization") == [

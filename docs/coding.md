@@ -385,9 +385,18 @@ A task that is over goes with its lines and messages after the days the site kee
 
 ## What passes between a site and a machine
 
-`Coding.Envelope` and `Coding.Report` name each field. Both sides are tested against the same files,
-`test/fixtures/coding/envelope.json` and `report.json`: the envelope's body is a text, and the signature is
-Ed25519 over exactly its bytes.
+Four shapes name each field, and both sides are tested against the same file of each in `test/fixtures/coding/`
+([ADR 0072](adr/0072-the-machine-names-its-model-and-the-runner-counts.md)):
+
+| Shape | From | File |
+|---|---|---|
+| `Coding.Envelope` | the site: the work, with the model and its prices | `envelope.json`; its body is a text, and the signature is Ed25519 over exactly its bytes |
+| `Coding.Order` | the site: `stop`, `restart` and `push`, each with an id | `orders.json` |
+| `Coding.Machines.Hello` | the machine: its agents with version, model and whether there is a key, its boxes and what they reach, the orders it carried out | `hello.json` |
+| `Coding.Report` | the machine: the lines, the tokens of each model, what they cost and what was refused | `report.json` |
+
+The site sends no agent's work and no order with an id yet; the runner reads both. A runner carries out `stop` and
+`restart`; a `push` it does not know yet and does not name as done.
 
 ## The pages
 
