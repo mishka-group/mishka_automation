@@ -173,7 +173,7 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     render_async(view)
 
     view |> element(act(id, "hub_row_rule_ask_permanent_destroy")) |> render_click()
-    assert render(view) =~ "This cannot be undone"
+    assert render(view) =~ "This cannot be taken back"
     render_submit(view, "question_confirm", %{})
     assert render(view) =~ "deleted permanently"
     assert archived(%{mcp_id: mcp.id}, ctx.site.id) == []

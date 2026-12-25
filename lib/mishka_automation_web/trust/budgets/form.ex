@@ -128,7 +128,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
         still_held(covered) <>
           " " <>
           gettext(
-            "The runs that wait for room in it go on. What it spent is still counted. This cannot be undone."
+            "The runs that wait for room in it go on. What it spent is still counted. This cannot be taken back."
           ),
       tone: if(covered == [], do: :danger, else: :warn),
       confirm_label: gettext("Delete it"),

@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Started by hand: kills the server after every query of a run, one after another, and asks each time
+# that the run goes on and ends once (ADR 0084). The suite tries a few of these moments each time.
+name: Server stops
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  moments:
+    name: moments ${{ matrix.moments }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        moments: ["1..85", "86..170", "171..255", "256..340", "341..420"]
+
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+
+    env:
+      MIX_ENV: test
+      POSTGRES_HOST: localhost
+      DB_HOST: localhost
+      MOMENTS: ${{ matrix.moments }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      # The newest build of CI, when there is one.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            deps
+            _build
+            priv/native
+          key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock', '.tool-versions') }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-mix-${{ hashFiles('mix.lock', '.tool-versions') }}-
+
+      - run: mix deps.get
+      - run: touch -d 2000-01-01 mix.exs && mix ash.codegen ci
+      - run: mix test test/mishka_automation/engine/server_stop_moments_test.exs

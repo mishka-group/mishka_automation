@@ -11,7 +11,7 @@ defmodule MishkaAutomation.MasterAndTenantTest do
   and a reader is refused the writes. Each case runs with one site and with two, so nothing
   depends on how many sites there are.
   """
-  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.Case, async: true
 
   require Ash.Query
 
