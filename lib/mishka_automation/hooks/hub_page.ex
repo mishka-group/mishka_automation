@@ -36,6 +36,12 @@ defmodule MishkaAutomation.Hooks.HubPage do
       `resume` (40) and `remove` (50, with a reason), all but the first two for the hub's manage
       area, each shown only when it can run.
 
+  One inside server of the hub (`automation.hub.site_server`,
+  `MishkaAutomation.Events.hub_site_server_page/0`, #66): `:tab`s `overview` (10), `tools` (20),
+  `sign_ins` (30, that there is nothing to sign in to), `calls` (40) and `safety` (50)
+  (`MishkaAutomationWeb.Hub.SiteServerTabs`), each given the server as `record`
+  (`MishkaAutomation.Hub.Page.Facts.site_server/3`) and `%{actor:, site_id:, record:, numbers:}`.
+
   One client of the hub (`automation.hub.client`, `MishkaAutomation.Events.hub_client_page/0`):
 
     * `:tab`: `overview` (10), `tools` (15, "What it may call", `MishkaAutomationWeb.Hub.ClientTools`),
@@ -75,6 +81,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
     PersonAccess,
     Sections,
     ServerTabs,
+    SiteServerTabs,
     ToolHub,
     Tryout
   }
@@ -82,6 +89,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @hub MishkaAutomation.Events.hub_page()
   @client MishkaAutomation.Events.hub_client_page()
   @server MishkaAutomation.Events.hub_server_page()
+  @site_server MishkaAutomation.Events.hub_site_server_page()
   @tool MishkaAutomation.Events.tool_page()
   @person MishkaAutomation.Events.person_page()
   @keys [
@@ -110,6 +118,9 @@ defmodule MishkaAutomation.Hooks.HubPage do
 
   def call(%{page: @server, kind: :header_action, parts: parts} = data),
     do: {:reply, %{data | parts: parts ++ server_actions()}}
+
+  def call(%{page: @site_server, kind: :tab, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ site_server_tabs()}}
 
   def call(%{page: @tool, kind: :panel, parts: parts} = data),
     do: {:reply, %{data | parts: parts ++ [tool_part()]}}
@@ -334,11 +345,18 @@ defmodule MishkaAutomation.Hooks.HubPage do
         order: 10,
         render: {ServerTabs, :overview}
       },
-      %{key: "tools", label: gettext_noop("Tools"), order: 20, render: {ServerTabs, :tools}},
+      %{
+        key: "tools",
+        label: gettext_noop("Tools"),
+        order: 20,
+        count: {__MODULE__, :tools_count},
+        render: {ServerTabs, :tools}
+      },
       %{
         key: "sign_ins",
         label: gettext_noop("Sign-ins"),
         order: 30,
+        count: {__MODULE__, :sign_ins_count},
         shown?: {__MODULE__, :per_person?},
         render: {ServerTabs, :sign_ins}
       },
@@ -352,12 +370,60 @@ defmodule MishkaAutomation.Hooks.HubPage do
       %{key: "calls", label: gettext_noop("Calls"), order: 40, render: {ServerTabs, :calls}},
       %{
         key: "safety",
-        label: gettext_noop("Limits and safety"),
+        label: gettext_noop("Safety"),
         order: 50,
         render: {ServerTabs, :safety}
       }
     ]
   end
+
+  @doc "One inside server's own tabs."
+  @spec site_server_tabs() :: [map()]
+  def site_server_tabs do
+    [
+      %{
+        key: "overview",
+        label: gettext_noop("Overview"),
+        order: 10,
+        render: {SiteServerTabs, :overview}
+      },
+      %{
+        key: "tools",
+        label: gettext_noop("Tools"),
+        order: 20,
+        count: {__MODULE__, :listed_count},
+        render: {SiteServerTabs, :tools}
+      },
+      %{
+        key: "sign_ins",
+        label: gettext_noop("Sign-ins"),
+        order: 30,
+        render: {SiteServerTabs, :sign_ins}
+      },
+      %{key: "calls", label: gettext_noop("Calls"), order: 40, render: {SiteServerTabs, :calls}},
+      %{
+        key: "safety",
+        label: gettext_noop("Safety"),
+        order: 50,
+        render: {SiteServerTabs, :safety}
+      }
+    ]
+  end
+
+  @doc "The count on an inside server's Tools tab: the tools its reader may see."
+  @spec listed_count(map()) :: non_neg_integer()
+  def listed_count(%{listed: tools}) when is_list(tools), do: length(tools)
+  def listed_count(_server), do: 0
+
+  @doc "The count on a server's Tools tab: what it lists on the hub, none once it is removed."
+  @spec tools_count(map()) :: non_neg_integer()
+  def tools_count(%{removed_at: nil, tools: tools}) when is_list(tools), do: length(tools)
+  def tools_count(_server), do: 0
+
+  @doc "The count on a server's Sign-ins tab: how many people are signed in, as its page read them."
+  @spec sign_ins_count(map()) :: non_neg_integer()
+  def sign_ins_count(%{__metadata__: %{sign_ins: count}}) when is_integer(count), do: count
+  def sign_ins_count(_server), do: 0
 
   @doc "One outside server's own buttons in its head."
   @spec server_actions() :: [map()]
@@ -418,7 +484,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
       },
       %{
         key: "resume",
-        label: gettext_noop("Resume"),
+        label: gettext_noop("Turn it on"),
         order: 40,
         icon: "play",
         permissions: @manage,

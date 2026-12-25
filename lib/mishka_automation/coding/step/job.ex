@@ -27,7 +27,9 @@ defmodule MishkaAutomation.Coding.Step.Job do
   alias MishkaAutomation.{Coding, CodingMachine, CodingTask, Connection, Run, Spend, Workflow}
   alias MishkaAutomation.Coding.{Checks, Clean, Repositories, Tasks}
   alias MishkaAutomation.Coding.Checks.Found
+  alias MishkaAutomation.Coding.Machines.Open
   alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.Routes
 
   # The longest an agent may take for one task.
@@ -260,9 +262,10 @@ defmodule MishkaAutomation.Coding.Step.Job do
   defp opts(%{site_id: site_id}), do: [tenant: site_id, authorize?: false]
 
   @doc """
-  How the task stands for its step, which waits for a machine for `hours` (the site's own number when
-  nil): over, with the step's outcome, or the wait outside the run the step asks for. While an agent
-  works on it the step waits on, for three days at most.
+  How the task stands for its step: over, with the step's outcome, or the wait outside the run the step
+  asks for. It waits for a machine for `hours`, or as long as the machines that may take it say
+  (`MishkaAutomation.Coding.Machines.Open.ends/3`). While an agent works on it the step waits on, for
+  three days at most.
   """
   @spec stand(CodingTask.t(), pos_integer() | nil) ::
           {:over, CodingTask.t(), String.t()} | {:waits, map()}
@@ -273,13 +276,16 @@ defmodule MishkaAutomation.Coding.Step.Job do
   def stand(%{state: :stopped} = task, _hours), do: {:over, task, "stopped"}
 
   def stand(task, hours) do
-    hours = hours || max(Coding.settings(task.site_id).wait, 1)
     now = DateTime.utc_now()
-    last = DateTime.add(task.asked_at, @most_hours, :hour)
-    ends = if works?(task), do: last, else: DateTime.add(task.asked_at, hours, :hour)
+
+    ends =
+      case works?(task) do
+        true -> DateTime.add(task.asked_at, @most_hours, :hour)
+        false -> Open.ends(task, hours, now)
+      end
 
     case DateTime.before?(now, ends) do
-      true -> {:waits, wait(task, Enum.min([DateTime.add(now, hours, :hour), ends], DateTime))}
+      true -> {:waits, wait(task, ends)}
       false -> late(task, hours)
     end
   end
@@ -303,16 +309,36 @@ defmodule MishkaAutomation.Coding.Step.Job do
     end
   end
 
-  @doc "Who has each of the tasks `ids`, for the page of the run that waits for them. One query."
+  @doc "Who has each of the tasks `ids`, for the page of the run that waits for them. Two queries."
   @spec told([String.t()], String.t()) :: %{String.t() => %{text: String.t(), path: String.t()}}
   def told(ids, site_id) do
-    CodingTask
-    |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.select([:id, :state, :machine_id, :outside])
-    |> Ash.Query.load(machine: [:name])
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Map.new(&{&1.id, %{text: who(&1), path: Routes.coding_job_path(&1.id)}})
+    tasks =
+      CodingTask
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.Query.select([
+        :id,
+        :site_id,
+        :project_id,
+        :state,
+        :agent,
+        :runs_on,
+        :machine_id,
+        :outside,
+        :vouched_machine_id,
+        :given_back_by
+      ])
+      |> Ash.Query.load(machine: [:name])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    closed = tasks |> Enum.filter(&(&1.state == :ready)) |> Open.closed()
+
+    Map.new(tasks, fn %{id: id} = task ->
+      {id, %{text: opens(closed[id], site_id) || who(task), path: Routes.coding_job_path(id)}}
+    end)
   end
+
+  defp opens(nil, _site_id), do: nil
+  defp opens(closed, site_id), do: MachineWords.opens(closed, site_id)
 
   defp who(%{state: :ready, machine: nil, outside: true}),
     do:

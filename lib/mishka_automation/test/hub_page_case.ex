@@ -56,6 +56,8 @@ defmodule MishkaAutomation.Test.HubPageCase do
 
     * `open_hub(conn, :server, server)`: one outside server (a `MishkaAutomation.HubServer` or its
       id, #183); `MishkaAutomation.Test.OutsideServer` starts a real one to add.
+    * `open_hub(conn, :site_server, "Mishka Blog")`: one inside server, by its key
+      (`t:MishkaAutomation.Hub.Page.Facts.server/0`).
     * `open_hub(conn, :mcp, mcp)`: one MCP (#188), built in by its key (`"read"`) or made (a
       `MishkaAutomation.HubMcp` or its key; `site:` names the site for a master on All sites).
     * `open_hub(conn, :person, user)`: one person of People (an account or its id), whose
@@ -218,7 +220,8 @@ defmodule MishkaAutomation.Test.HubPageCase do
 
   @doc """
   The address of the hub page `page` (`:hub` or `:clients`, `:client`, `:server` or `:person` with a
-  row or its id, `:mcp` with an MCP or its key, `:tool` with a tool's name), with `opts` in its query; see the moduledoc.
+  row or its id, `:site_server` with its key, `:mcp` with an MCP or its key, `:tool` with a tool's
+  name), with `opts` in its query; see the moduledoc.
   """
   @spec path(atom(), term(), keyword()) :: String.t()
   def path(page, subject \\ nil, opts \\ [])
@@ -234,6 +237,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
   def path(:mcp, %{key: key}, opts), do: path(:mcp, key, opts)
   def path(:mcp, key, opts) when is_binary(key), do: Routes.hub_mcp_path(key, opts)
 
+  def path(:site_server, key, opts), do: query(Routes.hub_site_server_path(key), opts)
   def path(:server, %{id: id}, opts), do: path(:server, id, opts)
   def path(:server, id, opts) when is_binary(id), do: query(Routes.hub_server_path(id), opts)
 

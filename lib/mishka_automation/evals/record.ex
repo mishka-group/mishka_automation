@@ -124,6 +124,24 @@ defmodule MishkaAutomation.Evals.Record do
   end
 
   @doc """
+  How many of the marked answers behind `verdicts` the judge was not asked about, and why; nil when it
+  read each of them. A judge's own work is one reason.
+
+      iex> verdict = &%{"status" => &1, "reason" => &2}
+      iex> MishkaAutomation.Evals.Record.unread([verdict.("no_result", "Its own work."), verdict.("pass", "")])
+      %{count: 1, why: "Its own work."}
+      iex> MishkaAutomation.Evals.Record.unread([verdict.("pass", "")])
+      nil
+  """
+  @spec unread([map()]) :: %{count: pos_integer(), why: String.t()} | nil
+  def unread(verdicts) do
+    case Enum.filter(verdicts, &(&1["status"] == "no_result")) do
+      [] -> nil
+      [%{"reason" => why} | _more] = unread -> %{count: length(unread), why: why}
+    end
+  end
+
+  @doc """
   The four counts of `verdicts`.
 
       iex> said = &%{"status" => &2, "evidence" => %{"person" => &1}}

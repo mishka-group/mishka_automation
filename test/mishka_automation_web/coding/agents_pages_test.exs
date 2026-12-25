@@ -50,6 +50,10 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
       |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
 
     assert later == ~w(coding-way-later)
+
+    assert view |> element("[data-testid=coding-way-later]") |> render() =~
+             "No machine with a runner is paired"
+
     assert has_element?(view, "[data-way=pull] [data-testid=coding-way-copy]")
     refute has_element?(view, "[data-way=runner] [data-testid=coding-way-copy]")
 

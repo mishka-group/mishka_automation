@@ -111,6 +111,7 @@ defmodule MishkaAutomationWeb.AllSitesWalkTest do
   test "every record a list of every site links to opens, with each of its tabs", ctx do
     records = [
       "/hub/servers/#{ctx.server.id}",
+      "/hub/site-servers/Mishka%20CMS",
       "/hub/mcps/shop",
       "/hub/clients/#{ctx.key.id}",
       "/people/#{ctx.owner.id}",

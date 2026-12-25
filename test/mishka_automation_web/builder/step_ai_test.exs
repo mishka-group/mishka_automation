@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
   import MishkaAutomation.Test.EditorSession
   import MishkaAutomation.Test.Engine
+  import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
@@ -488,20 +489,21 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end)
     end
 
-    test "My own agent is picked with what happens when its machine is off; Server agent is not",
+    test "an agent is picked once a machine for it is ready, and with what happens when it is off",
          ctx do
       workflow = workflow!(ctx, "ai.generate")
       view = open(ctx.conns.admin, workflow)
 
       assert has_element?(view, "[data-testid=ai-work-api] input:checked:not([disabled])")
       assert has_element?(view, "[data-testid=ai-work-server] input[disabled]")
-      assert text(view, "[data-testid=ai-work-later]") =~ "a runner starts no agent by itself"
+      assert text(view, "[data-testid=ai-work-later]") =~ "No server runner is paired"
       refute has_element?(view, "[data-testid=ai-reach]")
 
       type(view, %{"work" => "mine"})
       assert has_element?(view, "[data-testid=ai-work-mine] input:checked")
       assert text(view, "[data-testid=ai-work-hint]") =~ "Your own agent on your own machine"
-      assert has_element?(view, "[data-testid=ai-reach-push][aria-disabled=true]")
+      assert has_element?(view, "[data-testid=ai-reach-push] input[disabled]")
+      assert text(view, "[data-testid=ai-reach-later]") =~ "No machine with a runner is paired"
       assert has_element?(view, "[data-testid=ai-job-facts]")
 
       type(view, %{"work" => "mine", "if_off" => "stop", "hours" => "3"})
@@ -509,6 +511,35 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
       assert %{"work" => "mine", "if_off" => "stop", "hours" => 3} =
                settings(view, workflow)
+    end
+
+    test "Server agent and Send it to my machine are saved, and name a machine that is not ready",
+         ctx do
+      server = ready_machine!(ctx, kind: :server, name: "Rack")
+      ready_machine!(ctx, name: "Desk")
+
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = open(conn, workflow)
+        refute has_element?(view, "[data-testid=ai-work-later]")
+
+        type(view, %{"work" => "server"})
+        assert has_element?(view, "[data-testid=ai-work-server] input:checked")
+        assert text(view, "[data-testid=ai-work-hint]") =~ "The key on that machine pays"
+        refute has_element?(view, "[data-testid=ai-reach]")
+
+        type(view, %{"work" => "mine"})
+        type(view, %{"reach" => "push"})
+        assert text(view, "[data-testid=ai-reach-hint]") =~ "with nobody there"
+        assert %{"work" => "mine", "reach" => "push"} = settings(view, workflow)
+      end)
+
+      Ash.Seed.update!(server, %{programs: [%{hd(server.programs) | "key" => false}]})
+      view = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
+      assert has_element?(view, "[data-testid=ai-work-server] input[disabled]")
+
+      assert text(view, "[data-testid=ai-work-later]") =~
+               "Rack is not ready. It has no key for claude-haiku-5-5."
     end
 
     test "a step that is asked turn by turn says which step an own agent has", ctx do
@@ -975,13 +1006,13 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   end
 
   describe "what the chips read" do
-    test "is five queries for the Prompt, one for the skills and one for the tools",
+    test "is six queries for the Prompt, one for the skills and one for the tools",
          ctx do
       made = for n <- 1..3, do: skill!(ctx, "Style #{n}", true)
       site = ctx.site.id
 
       {offers, asked} = MishkaAutomation.Test.Case.queries(fn -> Offers.read(site) end)
-      assert {length(offers.models), length(asked)} == {2, 5}
+      assert {length(offers.models), length(asked)} == {2, 6}
 
       {skills, asked} =
         MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:skills, site, ctx.admin) end)

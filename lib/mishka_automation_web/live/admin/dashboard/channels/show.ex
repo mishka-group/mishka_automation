@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage}
+  alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
   alias Phoenix.Socket.Broadcast
 
@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
       |> assign(:accounts, [])
       |> Ask.attach()
       |> Toast.attach()
-      |> LivePage.follow(&Topics.bots/1)
+      |> MishkaAutomationWeb.Live.follow(&Topics.bots/1)
 
     {:ok, new_socket}
   end
