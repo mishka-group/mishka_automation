@@ -244,6 +244,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias Ash.Error.Query.Required
   alias Ash.Resource.Info
   alias AshAi.Tool.Errors
+  alias MishkaAutomation.Builder.AskedDocument
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Chain
@@ -1708,10 +1709,11 @@ defmodule MishkaAutomation.Hub.Call do
 
   # Ash AI's answer, made JSON here (`MishkaAutomation.Hub.AnswerData`): its own encoder fails on a
   # value no JSON has.
+  # A call of the site's assistant goes through the page of the person who asked it.
   defp execute(ash_tool, args, context, seen) do
-    case Seen.run(ash_tool, args, context, seen) do
-      {:ok, data, raw} -> {:ok, AnswerData.json(data), raw}
-      failed -> failed
+    with :none <- AskedDocument.run(ash_tool, args, context),
+         {:ok, data, raw} <- Seen.run(ash_tool, args, context, seen) do
+      {:ok, AnswerData.json(data), raw}
     end
   end
 

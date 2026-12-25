@@ -1284,6 +1284,29 @@ and hands each message to the tab, which named itself with `{:automation_listens
 (`Builder.Live.overlay/3`). A message heard reads nothing, but the name of a person not read yet.
 Opening it reads who answers (three queries) and 20 messages; "Show earlier" reads 20 more.
 
+### In the page editor (#327)
+
+The same tab, talk, limits and costs, about a page, a layout, an error page or a component. What the
+assistant works on is a `Builder.Subject`, named by the key of its editor: `Subject.Workflow` or
+`Subject.Section`. A subject says who may open it, which tools a wish uses, what is still to do and each
+sentence an answer ends with, so nothing else asks which editor it is.
+
+- **Its tools** are `builder:document:read` and `builder:document:apply`, its skill `editing-a-page`. "This"
+  is the element the person has chosen. It never publishes, uploads, or touches another page, a menu, a
+  title or an address.
+- **Who may ask:** whoever may open that editor on the record's site, with no right in Automation needed;
+  a master on any site. A record of no site has nobody to pay for a model, so nobody is asked on it.
+- **It works as the person, in the page they have open** (`Builder.AskedDocument`, in the builder
+  `MishkaCmsBuilder.Assistant.run/4`). The "agents on" switch of the page is not read and not turned on; an
+  agent outside still needs it.
+- **What it changed** is read from the edits and the document before and after them
+  (`Builder.PageChanged`): `Changed the words "Contact Us" to "Talk to us".` An edit the editor refuses is on
+  the answer with its reason.
+- **Its cost** counts in the site's oldest project, since a page is in none.
+- **It is there** on a site with Automation on.
+
+Tests: `scenarios/assistant_page_edit_test.exs`, `builder/assistant_page_tab_test.exs`.
+
 ## The summary and tags of a captured note (#312)
 
 `AI.Enricher.CapturedNote` is the first caller of `ask/1` in Automation itself: one private

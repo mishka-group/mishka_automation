@@ -50,6 +50,7 @@ defmodule MishkaAutomation.AI.Evals.Builder do
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Workflow
+  alias MishkaAutomationWeb.Builder.WorkflowKind
 
   # A message ends after three minutes by itself; a try leaves room to read it.
   @waits 200
@@ -90,7 +91,11 @@ defmodule MishkaAutomation.AI.Evals.Builder do
 
   # What the assistant is told and may do on the site.
   defp asked(site_id),
-    do: Assistant.settings(%{workflow: %{site_id: site_id}, job: Assistant.job()})
+    do:
+      Assistant.settings(%{
+        subject: %{kind: WorkflowKind.key(), site_id: site_id},
+        job: Assistant.job()
+      })
 
   @impl true
   def rehearsed(suite, _asked), do: {:ok, %{site_id: suite.site_id}}

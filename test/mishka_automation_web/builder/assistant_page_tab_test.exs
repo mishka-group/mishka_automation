@@ -1,0 +1,202 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
+  @moduledoc """
+  The Assistant tab in the page editor (#327), on the editor's own page with a scripted model, as a
+  site admin and as a master: the same talk as on a workflow, about the page they have open.
+  """
+  # serve_localhost!/1 caches the master site, and the tab asks from the editor's page.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
+
+  alias MishkaAutomation.Test.{AI, AssistantPage}
+  alias MishkaCmsBuilder.EditorSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Runtime.Authoring.Tree
+  alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
+
+  @box "[data-testid=assistant-tab] form"
+  @newest "[data-testid=assistant-message][data-role=assistant]:last-of-type"
+
+  setup :serve_localhost!
+
+  setup %{site: site} = ctx do
+    if ctx[:installed] != false,
+      do: :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+
+    master = create_admin("assistant-page-master@example.com")
+    AdminSite.keep(master, site.id)
+
+    admin =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:runtime:page"],
+        site_id: site.id
+      )
+
+    if ctx[:project] != false, do: create_project!([], actor: master, tenant: site.id)
+
+    stand_in = AI.stand_in!()
+    AI.provider!(stand_in, actor: admin, tenant: site.id)
+    on_exit(&AssistantPage.close_all/0)
+
+    {:ok, tree} = Tree.parse(~s(<div id="root"><h1>Contact Us</h1><p>Say hello</p></div>))
+    {:ok, template} = Serializer.to_heex(tree)
+
+    %{
+      admin: admin,
+      master: master,
+      stand_in: stand_in,
+      page: create_page!(site_id: site.id, template: template)
+    }
+  end
+
+  defp tab(person, page) do
+    {:ok, view, _html} =
+      build_conn_for_host()
+      |> log_in(person)
+      |> live("/admin/dashboard/runtime/builder/page/#{page.id}")
+
+    render_async(view)
+    view |> element("#pb-rail-assistant") |> render_click()
+    render_async(view)
+    seen(view)
+  end
+
+  defp seen(view) do
+    render(view)
+    render(view)
+    view
+  end
+
+  defp said(view, id) do
+    view
+    |> element("#{@newest} [data-testid=#{id}]")
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> unmarked()
+  end
+
+  defp session(page) do
+    Enum.find_value(EditorSessionState.tokens(), fn token ->
+      case EditorSession.fetch(token) do
+        {:ok, %{resource_id: id} = session} when id == page.id -> session
+        _another -> nil
+      end
+    end)
+  end
+
+  # The ids of the page's heading and of its words.
+  defp heading(page) do
+    tree = session(page).tree
+    node = Enum.find(Tree.walk(tree), &(&1.tag == "h1"))
+    [words | _more] = Tree.children(tree, node.id)
+    {node.id, words.id}
+  end
+
+  defp rewords(ctx, text) do
+    {_heading, words} = heading(ctx.page)
+
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "builder-document-apply",
+       %{
+         "input" => %{
+           "source" => "page",
+           "id" => ctx.page.id,
+           "label" => "A new heading",
+           "ops" => [%{"kind" => "set_text", "node_id" => words, "text" => text}]
+         }
+       }}
+    )
+  end
+
+  defp asked!(view, text) do
+    view |> form(@box, %{"form" => %{"text" => text}}) |> render_submit()
+    seen(view)
+    drain()
+    seen(view)
+  end
+
+  for who <- [:admin, :master] do
+    describe "#{who}" do
+      @describetag who: who
+
+      test "asks for a change, reads it in words, finds it and takes it back", ctx do
+        view = tab(ctx[ctx.who], ctx.page)
+        assert has_element?(view, "[data-testid=assistant-empty]", "Say what should be different")
+        refute has_element?(view, "[data-testid=assistant-tab]", "workflow")
+
+        rewords(ctx, "Talk to us")
+        AI.expect_call(ctx.stand_in, {:text, "The heading is warmer now."})
+        asked!(view, "Make the heading warmer.")
+
+        assert has_element?(view, "#{@newest}[data-state=done]", "The heading is warmer now.")
+
+        assert said(view, "assistant-changed") =~
+                 ~s(Changed the words "Contact Us" to "Talk to us".)
+
+        assert said(view, "assistant-next") =~ "publish it when it is right"
+        refute has_element?(view, "[data-testid=assistant-try]")
+        assert render(view) =~ "Talk to us"
+
+        view
+        |> element("[data-testid=assistant-changed] li:nth-child(1) button")
+        |> render_click()
+
+        {id, _words} = heading(ctx.page)
+        assert session(ctx.page).selection == id
+        assert has_element?(seen(view), "[data-testid=assistant-about]", "Talk to us")
+
+        view |> element("[data-testid=assistant-undo]") |> render_click()
+        assert Serializer.serialize(session(ctx.page).tree) =~ "Contact Us"
+        assert has_element?(seen(view), "[data-testid=assistant-undone]")
+      end
+    end
+  end
+
+  test "on Published it says to switch to Draft, and has no box", ctx do
+    view = tab(ctx.admin, ctx.page)
+    {:ok, _session} = EditorSession.set_stage(session(ctx.page).token, :published)
+    seen(view)
+
+    assert has_element?(view, "[data-testid=assistant-tab]", "Switch to Draft")
+    refute has_element?(view, @box)
+  end
+
+  test "another page of the same editor has a talk of its own", ctx do
+    view = tab(ctx.admin, ctx.page)
+    AI.expect_call(ctx.stand_in, {:text, "It greets the reader."})
+    asked!(view, "What does it say?")
+    assert has_element?(view, @newest, "It greets the reader.")
+
+    other =
+      create_page!(site_id: ctx.site.id, template: ~s(<div id="root"><h1>Prices</h1></div>))
+
+    view = tab(ctx.admin, other)
+    refute has_element?(view, @newest)
+    assert has_element?(view, "[data-testid=assistant-empty]")
+  end
+
+  @tag project: false
+  test "a site with no project is told to make one, and what was typed stays", ctx do
+    view = tab(ctx.master, ctx.page)
+    asked!(view, "Make the heading warmer.")
+
+    assert has_element?(view, @box, "Make a project first")
+    assert has_element?(view, "[data-testid=assistant-box]", "Make the heading warmer.")
+    refute has_element?(view, @newest)
+  end
+
+  @tag installed: false
+  test "a site without Automation has no assistant of ours in its page editor", ctx do
+    view = tab(ctx.master, ctx.page)
+    refute has_element?(view, "[data-testid=assistant-tab]")
+  end
+end

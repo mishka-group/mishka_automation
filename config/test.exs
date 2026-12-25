@@ -183,8 +183,9 @@ config :mishka_installer, MishkaInstaller.MnesiaRepo,
   mnesia_dir: Path.expand(".mnesia/test"),
   essential: [MishkaInstaller.Event.Event, MishkaInstaller.Installer.Installer]
 
-# Whose admin routes `extension_routes(:admin)` mounts — on its own, this extension's.
-config :mishka_cms_core, extensions: [MishkaAutomationWeb]
+# Whose admin routes `extension_routes(:admin)` mounts: this extension's, and the page editor's, where
+# the assistant is too.
+config :mishka_cms_core, extensions: [MishkaAutomationWeb, MishkaCmsBuilderWeb]
 
 # Step types reach other servers through Req (`MishkaAutomation.StepType.Net`); in the suite every
 # request goes to a `Req.Test` stub instead of the network.
