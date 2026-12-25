@@ -6,6 +6,8 @@ whether it is current.
 | Page | Holds | Status |
 |---|---|---|
 | [../AGENTS.md](../AGENTS.md) | the agent rules: hard rules, the loop, testing, PRs | current |
+| [STRUCTURE.md](STRUCTURE.md) | all our repos and what each is for, and the tree of this one | current |
+| [principles/README.md](principles/README.md) | how we write Elixir in any project, one topic a page | current |
 | [contracts.md](contracts.md) | fixed shapes: task report, commit, PR, issue, handoff | current |
 | [guardrails.md](guardrails.md) | every check, the tool that runs it and what it catches | current |
 | [agents/domain.md](agents/domain.md), [agents/issue-tracker.md](agents/issue-tracker.md), [agents/triage-labels.md](agents/triage-labels.md) | how agents read the domain docs, the issue tracker and its labels | current |
@@ -19,6 +21,8 @@ whether it is current.
 | [agents/admin-pages.md](agents/admin-pages.md) | how an admin page, its table, its form and its live topics are built | current |
 | [agents/ash.md](agents/ash.md) | what we use of the Ash ecosystem, and why not yet | current |
 | [agents/insider.md](agents/insider.md) | watching a running dev node: slow requests, stalled runs, error signatures | current |
+| [agents/recon.md](agents/recon.md) | one question to a running node, the calls of a function | current |
+| [agents/debugging-tools.md](agents/debugging-tools.md) | which tool for which problem: insider, recon, PhoenixReplay, LiveDebugger, Argus | current |
 | [agents/testing.md](agents/testing.md) | the test structure each feature brings, the models to copy, and keeping tests fast | current |
 | [when-a-step-runs-twice.md](when-a-step-runs-twice.md) | for a workflow's author and a step type's: when a step runs again, what each step does then (`repeat`), the key a receiver must honour, the HTTP Receiver setting and three safe patterns | current |
 | [plugin-in-one-page.md](plugin-in-one-page.md) | for a plugin's author: a whole extension on one page (an action, a step type, a template, eval cases, an Overview block, one question to a model), each part the code of the test extension `OutsideShop` | current |
@@ -41,8 +45,8 @@ whether it is current.
 | [../REVIEW.md](../REVIEW.md) | what a reviewer reports, and what it skips | current |
 | [../FRICTION.md](../FRICTION.md) | the guesses log and what catches each one now | current |
 | [../GLOSSARY.md](../GLOSSARY.md) | the words this project uses | current |
-| [adr/](adr/) | one decision per file | current |
-| [handoffs/](handoffs/) | one file per finished task; the newest is the handoff | current |
+| [adr/](adr/), [adr/adr-template.md](adr/adr-template.md) | one decision per file, and the template of a new one | current |
+| [handoffs/](handoffs/), [handoffs/README.md](handoffs/README.md) | one file per finished task; the newest is the handoff; how one is written | current |
 | [artifacts/](artifacts/README.md) | illustrated guides, one folder per slug; optional reading | current |
 | [artifacts/workflow-builder-guide/](artifacts/workflow-builder-guide/index.html) | slug workflow-builder-guide: an illustrated guide to every builder option | current |
 | [artifacts/mcp-hub-guide/](artifacts/mcp-hub-guide/index.html) | slug mcp-hub-guide: an illustrated first-day guide to the MCP hub, section by section | current |
