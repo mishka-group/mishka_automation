@@ -276,6 +276,22 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
         do: refute(Description.reason(reason) == reason)
   end
 
+  test "shapes real services write are read as they are meant" do
+    # ash_json_api writes a query's style on what is in the path.
+    by_id = %{"parameters" => [Map.put(parameter("id", "path"), "style", "form")]}
+    assert {[tool], []} = tools(document(%{"/orders/{id}" => %{"get" => by_id}}))
+    assert tool["_meta"]["mishka/request"]["in"] == %{"id" => "path"}
+
+    # Stripe gives a DELETE a form of no fields.
+    none = %{"type" => "object", "properties" => %{}, "additionalProperties" => false}
+    form = %{"content" => %{"application/x-www-form-urlencoded" => %{"schema" => none}}}
+    assert {[tool], []} = tools(document(%{"/orders" => %{"delete" => %{"requestBody" => form}}}))
+    refute is_map_key(tool["_meta"]["mishka/request"], "body")
+
+    matrix = %{"parameters" => [Map.put(parameter("id", "path"), "style", "matrix")]}
+    assert left(document(%{"/orders/{id}" => %{"get" => matrix}})) == ["address"]
+  end
+
   test "a schema with a reference to another file, or too big, is no tool and says which" do
     outside =
       json_body(%{"type" => "object", "properties" => %{"a" => %{"$ref" => "pet.yml#/Pet"}}})

@@ -12,6 +12,8 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
   # The resolver, the ceiling and the way out are the node's config.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.Test.Helpers.Http
 
@@ -107,8 +109,17 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
       assert {:ok, %{status: 200, body: "ok"}} = get("https://shop.example:#{port}/")
       assert_receive {:served, ~c"shop.example"}
 
-      assert {:error, reason} = get("https://other.example:#{port}/")
-      assert reason =~ "hostname_check_failed"
+      ref = watch_telemetry([[:mishka_cms, :automation_request, :stop]])
+      log = capture_log(fn -> send(self(), get("https://other.example:#{port}/")) end)
+      assert_received {:error, sentence}
+
+      assert unmarked(sentence) ==
+               "No secure connection to the server other.example could be made. Its certificate may be too old or for another name."
+
+      assert_received {_event, ^ref, _measurements, %{outcome: :failed, kind: kind}}
+      assert kind == "Req.TransportError tls_alert bad_certificate"
+      assert log =~ "the request to other.example failed: " <> kind
+      refute log =~ "hostname_check_failed"
     end
 
     test "an answer over the site's ceiling is not read to its end" do
@@ -138,12 +149,28 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
           closed: "The server shop.example closed the connection without an answer.",
           timeout: "The server shop.example did not answer in time.",
           ehostunreach: "The server shop.example could not be reached.",
-          eacces: "The server shop.example could not answer: permission denied"
+          eacces: "The connection to the server shop.example failed."
         ] do
       stub_net(&Req.Test.transport_error(&1, reason))
       assert {:error, said} = get("https://shop.example/")
       assert unmarked(said) == sentence
     end
+  end
+
+  test "an answer that cannot be read keeps its words out of the sentence, the log and telemetry" do
+    stub_net(fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.send_resp(200, "card 4242 of Ada")
+    end)
+
+    ref = watch_telemetry([[:mishka_cms, :automation_request, :stop]])
+    log = capture_log(fn -> send(self(), get("https://shop.example/?q=ada")) end)
+    assert_received {:error, sentence}
+    assert unmarked(sentence) == "The answer of the server shop.example could not be read."
+    assert_received {_event, ^ref, _measurements, %{outcome: :failed, kind: kind} = metadata}
+    assert log =~ "the request to shop.example failed: " <> kind
+    for told <- [log, inspect(metadata)], word <- ["4242", "ada", "Ada"], do: refute(told =~ word)
   end
 
   describe "an IP address in the URL" do

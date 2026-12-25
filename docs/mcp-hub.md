@@ -201,8 +201,17 @@ named `outside:<prefix>:<operation>`:
 - an answer is data: its text, and its JSON as structured data. A 4xx is an answer that says it failed. A
   5xx counts as a failure of the service, which is turned off after a few in a row.
 
-With more than 50 operations none becomes a tool by itself. The server's Overview says what the file holds
-and why an operation cannot be a tool: it takes a file or a cookie, it is at another address, it asks for a
+With up to 50 operations each one that can be a tool is one. With more, none is until you pick it: press
+"Pick its tools" at the top of the server's page or on its Tools tab. The window lists every operation, twenty at
+a time. Find one by its name or address, a tag, or whether it is a tool, tick it and press "Make them tools" or
+"Take them out". At most 200 can be tools. Once you picked for a short file too, an operation its service adds
+later waits to be picked. A picked operation that leaves the file is no tool, and is one again when it is back.
+
+When the file changes an operation, its confirmation as a read no longer holds, and a yes to a card that showed
+the old words runs nothing: the caller asks again. A live workflow whose operation left the file waits until it
+is back.
+
+The server's Overview says what the file holds and why an operation cannot be a tool: it takes a file or a cookie, it is at another address, it asks for a
 sign-in the hub has none for, its service gave it up.
 
 To try it on one machine a developer allows the host in both places:

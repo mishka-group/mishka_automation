@@ -23,6 +23,8 @@
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
+  tick them and make them tools, up to 200.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
   about 31 minutes. Now it is cut in time, the next server takes the run on, and its log says that the server
   stopped. `docs/when-a-step-runs-twice.md` says how long a host should wait before it kills the server.
