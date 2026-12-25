@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Resources.Preparations.FindingRows do
   @moduledoc """
-  The findings that stand (`stands`), what the table of Checks and learning shows: those of `seen` and
-  of `check` when given, new ones first, then the one met last, each with its run's number, its
+  The findings that stand (`stands`), what the table of Checks and learning shows: those of `seen`,
+  of `check` and of `workflow_id` when given, new ones first, then the one met last, each with its run's number, its
   workflow, its site and who marked it.
   """
 
@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Resources.Preparations.FindingRows do
     |> Ash.Query.filter(stands)
     |> kept(:seen)
     |> kept(:check)
+    |> kept(:workflow_id)
     |> Ash.Query.load([
       :keeps,
       last_run: [:number, :state],
@@ -33,6 +34,7 @@ defmodule MishkaAutomation.Resources.Preparations.FindingRows do
     case Ash.Query.get_argument(query, name) do
       nil -> query
       value when name == :seen -> Ash.Query.filter(query, seen == ^value)
+      value when name == :workflow_id -> Ash.Query.filter(query, workflow_id == ^value)
       value -> Ash.Query.filter(query, check_name == ^value)
     end
   end

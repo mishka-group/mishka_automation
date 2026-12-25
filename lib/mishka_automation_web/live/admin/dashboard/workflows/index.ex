@@ -114,7 +114,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @views %{workflow_lanes: "lanes", workflow_board: "board"}
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(_params, _session, %{assigns: %{current_user: user}} = socket) do
     new_socket =
       socket
       |> assign(:page_title, gettext("Workflows"))
@@ -126,7 +126,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:picked, nil)
       |> assign(:choices, %{projects: [], counts: %{}, loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
-      |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
+      |> assign(:new_defaults, new_defaults(user, user.site_id))
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> BulkBand.attach()
@@ -385,12 +385,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     end
   end
 
-  # A saved template or a template switched on or off elsewhere: the New workflow form reads the
-  # gallery again when it next opens.
-  defp templates_seen(socket) do
-    seen = System.unique_integer([:monotonic])
-    update(socket, :new_defaults, &Map.put(&1, :templates_seen, seen))
-  end
+  # A saved template or a template switched on or off elsewhere: the New workflow form offers it.
+  defp templates_seen(%{assigns: %{current_user: user}} = socket),
+    do: update(socket, :new_defaults, &Map.put(&1, :gallery, Pickers.gallery(user, &1[:site_id])))
 
   ## The address, written
 
@@ -870,15 +867,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   # What the New workflow form offers on the site it works in: whether the site has a project the
   # person may make a workflow in (else it names a new one), and whether they may make one. A site
   # admin's form knows its site at once; a master's once a site is picked in it.
-  defp new_defaults(user) do
+  defp new_defaults(user, site_id) do
     base = %{
       new_project: Project.default_name(),
       owner_id: user.id,
       answered_by: [user.id]
     }
 
-    case user.site_id do
-      nil -> base
+    case site_id do
+      nil -> Map.put(base, :gallery, Pickers.gallery(user, nil))
       site_id -> Map.merge(base, site_defaults(user, site_id))
     end
   end
@@ -890,6 +887,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     %{
       site_id: site_id,
+      gallery: Pickers.gallery(user, site_id),
       has_project: project != nil,
       project_id: project && project.id,
       first_project: project == nil and not Project.any?(site_id),
@@ -898,15 +896,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   defp fresh_defaults(%{assigns: %{current_user: user, new_defaults: was}} = socket) do
-    defaults =
-      case was[:site_id] do
-        site_id when is_binary(site_id) ->
-          Map.merge(new_defaults(user), site_defaults(user, site_id))
-
-        _none ->
-          new_defaults(user)
-      end
-
+    defaults = new_defaults(user, was[:site_id] || user.site_id)
     assign(socket, :new_defaults, Map.put(defaults, :drafter, Drafter.ready(was[:site_id])))
   end
 

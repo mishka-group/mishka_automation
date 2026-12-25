@@ -57,13 +57,11 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
-- [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 
 ## Checks and learning
 
 - [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`
-- [ ] **Links that open one finding or one check**: "Its checks" on a decision card, "Open Checks and learning" on a workflow's tab Checks, and the address of one finding ([#41](https://github.com/mishka-group/mishka_automation/issues/41)). `checks/findings.ex`
 
 ## Autonomy levels
 
@@ -154,8 +152,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **No API or bridge kind of outside server.** Only `mcp` is on `"hub:server_kinds"`; a REST API or a local program behind a bridge is a plugin still to write. `hooks/hub_server_kinds.ex`. Issue: [#183](https://github.com/mishka-group/mishka_automation/issues/183)
 - [ ] **A per-person server cannot be used by a run with no person.** A workflow step on a server where each person signs in runs as the run's person; a run started by a schedule with a person who never signed in gets "Sign in first", and there is no switch to let a bot use the owner's sign-in. `StepType.ToolCall`. Issue: [#183](https://github.com/mishka-group/mishka_automation/issues/183)
 - [ ] **A full group's tools are added to Ash AI's `tools/list` after it answers.** Ash AI takes `tools:` as a fixed list (`server.ex:1796`), so `Hub.Protocol.Full` adds the caller's tools in a `register_before_send` and rewrites a call by wire name to `call_tool`; the change to Ash AI (`tools:` as a function of the request) is drafted upstream. Real once Ash AI releases it: the `register_before_send` goes. Issue: [#185](https://github.com/mishka-group/mishka_automation/issues/185). `hub/protocol/full.ex`
-- [ ] **A copied theme has no page in the admin.** The five `themes.*` tools and their cards are all there is; no board draws a page for imports. `MishkaAutomation.Theme`. Issue: [#215](https://github.com/mishka-group/mishka_automation/issues/215)
-- [ ] **The undo of a theme does not see a page made later that calls one of its components by name.** Core keeps no list of who calls a component, so such a component is removed and the page shows its place empty. `Theme.Write`. Issue: [#215](https://github.com/mishka-group/mishka_automation/issues/215)
 - [ ] **A made MCP is of one site: there is no "Copy to other sites".** #188's stage 8 (an MCP for all sites) was dropped from the plan; a master who wants the same MCP on several sites makes it on each. Real once a "Copy to other sites" action makes the same row on the sites a master picks. Issue: [#188](https://github.com/mishka-group/mishka_automation/issues/188). `resources/hub_mcp.ex`
 - [ ] **An open MCP's counts and limits live in one node's memory.** On two nodes each limit is doubled and each node writes its own minute rows; the last minute of counts is lost on a restart. Real once the counters move to a store the nodes share. Issue: [#188](https://github.com/mishka-group/mishka_automation/issues/188). `hub/open_limits.ex`, `hub/open_log.ex`
 - [ ] **An open MCP's own protocol answers only `initialize`, `ping`, `tools/list` and `tools/call`.** One JSON message per POST, no batch, no SSE stream, no resources or prompts. Issue: [#188](https://github.com/mishka-group/mishka_automation/issues/188). `hub/protocol/open.ex`
@@ -202,3 +198,5 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 ## Later version
 
 - [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, the Jizoku engine, Python and C++ script steps (#129, #130). The design boards show them; the pages show them as Sample rows or leave them out. (#157)
+- [ ] **A copied theme has no page in the admin.** The five `themes.*` tools and their cards are all there is; no board draws a page for imports. `MishkaAutomation.Theme`. Issue: [#364](https://github.com/mishka-group/mishka_automation/issues/364)
+- [ ] **The undo of a theme does not see a page made later that calls one of its components by name.** Core keeps no list of who calls a component, so such a component is removed and the page shows its place empty. `Theme.Write`. Issue: [#364](https://github.com/mishka-group/mishka_automation/issues/364)
