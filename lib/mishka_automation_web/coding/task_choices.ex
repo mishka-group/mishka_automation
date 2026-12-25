@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
 
   require Ash.Query
 
-  alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Coding.{Checks, Tasks}
   alias MishkaAutomation.Coding.Template.IssueToPr
   alias MishkaAutomation.{CodingMachine, CodingTask, Plugins}
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
@@ -148,6 +148,28 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
         |> Ash.Query.sort(name: :asc, id: :asc)
     end
   end
+
+  @doc "What an empty \"Where it runs\" means for a task that is given away: work from outside needs a machine by name."
+  @spec where_text(map()) :: String.t()
+  def where_text(%{defaults: %{outside: true}}),
+    do: gettext("Name the machine: work from outside goes to no other one.")
+
+  def where_text(_state),
+    do:
+      gettext(
+        "Left empty, any machine with this agent may take it. A machine of a person works only while their agent is open."
+      )
+
+  @doc "A machine in the picker; for work from outside with whether it has a strict sandbox."
+  @spec machine_label(CodingMachine.t(), map()) :: String.t()
+  def machine_label(machine, %{defaults: %{outside: true}}) do
+    case Tasks.strict?(machine) do
+      true -> gettext("{$machine} · strict sandbox", machine: machine.name)
+      false -> gettext("{$machine} · no strict sandbox", machine: machine.name)
+    end
+  end
+
+  def machine_label(machine, _state), do: to_string(machine.name)
 
   @doc "The workflows \"New task\" may start on the form's site, by name."
   @spec workflows(Ash.Query.t(), map()) :: Ash.Query.t()
