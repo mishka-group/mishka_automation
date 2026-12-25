@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   group and what then, how many run at once, how long a list may be and how long the group may
   take, its own level ("Level for this group": the workflow's or lower, never above it, which
   its steps' level gate takes, `MishkaAutomation.Workflow.Draft`), its own budget ("Budget for the
-  group": the most its steps may cost in one run, `MishkaAutomation.Spend.GroupCap`), and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
+  group": the most its steps may cost in one run, `MishkaAutomation.Spend.GroupCap`), who does the
+  work of the steps that do not say so ("Runs on", `MishkaAutomation.Workflow.RunsOn`), and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
   group `note`). Saved as you type (`MishkaAutomation.Builder.Typed`).
 
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
@@ -35,6 +36,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
   alias MishkaAutomation.Builder.{GroupSetup, Typed}
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Workflow.RunsOn
+  alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
   alias MishkaAutomationWeb.FormState
 
   mishka_gervaz do
@@ -76,7 +79,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         group :about do
-          fields [:level, :budget, :note]
+          fields [:level, :budget, :runs_on, :machine, :note]
         end
       end
 
@@ -273,6 +276,42 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           end
         end
 
+        field :runs_on, :select do
+          options &GroupSetup.runs_on_choices/1
+          default ""
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Runs on") end
+            description &GroupSetup.runs_on_words/1
+          end
+        end
+
+        field :machine, :relation do
+          resource MishkaAutomation.CodingMachine
+          visible fn state -> FormState.value(state, :runs_on, "") == "machine" end
+          display_field &Choices.machine_and_agent/2
+          search_field :name
+          mode :search
+          load_action :pick
+          load &Choices.step_machines/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Machine") end
+            placeholder fn -> dgettext("mishka_gervaz", "Pick a machine") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No machine that takes work of this project matches")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Only a machine whose page lets this workflow's project send it work is offered. What a machine has already stays there when you change this."
+              )
+            end
+          end
+        end
+
         field :note, :textarea do
           ui do
             label fn -> dgettext("mishka_gervaz", "Note") end
@@ -386,6 +425,77 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     [same | Enum.map(1..top//1, &{dgettext("mishka_gervaz", "Level {$n}", n: &1), to_string(&1)})]
   end
 
+  @doc """
+  The choices of "Runs on". The empty one names what the steps take while the group says nothing: a group
+  around this one, or the site's own server.
+  """
+  @spec runs_on_choices(map()) :: [{String.t(), String.t()}]
+  def runs_on_choices(state) do
+    empty =
+      case state.defaults[:around] do
+        nil -> dgettext("mishka_gervaz", "The server")
+        {_who, group} -> dgettext("mishka_gervaz", "As the group \"{$group}\"", group: group)
+      end
+
+    [
+      {empty, ""},
+      {dgettext("mishka_gervaz", "Server agent"), RunsOn.server()},
+      {dgettext("mishka_gervaz", "One machine"), "machine"}
+    ]
+  end
+
+  @doc """
+  What stands under "Runs on": what the choice does. That a machine or the server agent does not take the work now
+  is the Audit's to say, which reads it once.
+  """
+  @spec runs_on_words(map()) :: String.t()
+  def runs_on_words(state) do
+    case {FormState.value(state, :runs_on, ""), state.defaults[:around]} do
+      {"server", _around} ->
+        dgettext(
+          "mishka_gervaz",
+          "A coding agent on the server does each AI step in here that does not say itself who does its work."
+        )
+
+      {"machine", _around} ->
+        dgettext(
+          "mishka_gervaz",
+          "This machine does each AI step and Coding agent step in here that does not say itself where it runs."
+        )
+
+      {_nobody, nil} ->
+        dgettext(
+          "mishka_gervaz",
+          "The AI steps in here ask a model of the site, unless a step says otherwise."
+        )
+
+      {_nobody, {_who, group}} ->
+        dgettext(
+          "mishka_gervaz",
+          "The steps in here run where the group \"{$group}\" says, unless a step says otherwise.",
+          group: group
+        )
+    end
+  end
+
+  @doc "The choice of \"Runs on\" a group's `runs_on` stands for."
+  @spec who(String.t() | nil) :: String.t()
+  def who(nil), do: ""
+  def who(runs_on), do: if(runs_on == RunsOn.server(), do: runs_on, else: "machine")
+
+  @doc "The machine a group's `runs_on` names, or nil."
+  @spec machine(String.t() | nil) :: String.t() | nil
+  def machine(runs_on), do: if(who(runs_on) == "machine", do: runs_on)
+
+  @doc "The `runs_on` the choice `who` and the picked `machine` make; nil while no machine is picked."
+  @spec runs_on(String.t() | nil, term()) :: String.t() | nil
+  def runs_on("machine", machine), do: Choices.picked(machine)
+  def runs_on(who, _machine), do: if(who == RunsOn.server(), do: who)
+
+  @doc "The fields read from the form's state, as the browser does not send them."
+  @spec picks() :: [atom()]
+  def picks, do: [:machine]
+
   @doc "Whether the join rule `key` takes the group's count (\"How many must succeed\")."
   @spec counted?(String.t() | nil) :: boolean()
   def counted?(key) do
@@ -416,8 +526,22 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         :time_limit_seconds,
         :level,
         :budget,
+        :runs_on,
+        :machine,
         :note
       ]
+
+      validate attribute_in(:runs_on, ["server", "machine"]),
+        where: [present(:runs_on)],
+        message:
+          dgettext_noop(
+            "mishka_gervaz",
+            "This is server, or machine with one picked in machine, or empty."
+          )
+
+      validate present(:machine),
+        where: [attribute_equals(:runs_on, "machine")],
+        message: dgettext_noop("mishka_gervaz", "Pick a machine.")
 
       manual Typed.Kept
     end
@@ -445,6 +569,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     attribute :time_limit_seconds, :integer, public?: true
     attribute :level, :integer, public?: true, constraints: [min: 1, max: 4]
     attribute :budget, :decimal, public?: true, constraints: [min: 0, max: 1_000_000]
+    attribute :runs_on, :string, public?: true
+    attribute :machine, :string, public?: true
     attribute :note, :string, public?: true, constraints: [max_length: 200]
   end
 end

@@ -13,4 +13,6 @@ SPDX-License-Identifier: Apache-2.0
 - `only_machine_id` of a task is the machine its step named. It stays when the task goes back to the list; `:give` and
   `:free` empty it. The host makes a migration for it.
 - The stand-ins did every test. No real agent has done a step that names its machine yet.
-- Next: "Runs on" of a group (#33): `Named.of/1` has to read the group a step is in too.
+- "Runs on" of a group (#33) is `Workflow.RunsOn`: `runs_on` on the group, filled into the steps by
+  `Draft.definition/3` and taken out by `Draft.of/1`. Read a draft's steps through `RunsOn.steps/1` where it matters who
+  does them. The `work` of an AI step has no default for that reason: empty means "nobody chose".

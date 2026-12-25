@@ -211,11 +211,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
         field :timeout_ms, :number do
           min 50
-          max 5000
           visible &TriggerForm.answers?/1
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Wait at most (ms)") end
+            label &MishkaAutomation.Workflow.Trigger.wait_label/0
 
             description fn ->
               dgettext(
@@ -500,11 +499,18 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           )
       end
 
-    case state.defaults[:run_mode] do
-      :durable -> said <> " " <> durable_note()
-      _memory -> said
-    end
+    masters = if state |> picked_event() |> Events.master_unasked?(), do: master_note()
+    durable = if state.defaults[:run_mode] == :durable, do: durable_note()
+
+    [said, masters, durable] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
   end
+
+  defp master_note,
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "Only a site admin's own is asked about: this CMS version does not ask when a master does the same."
+      )
 
   defp durable_note,
     do:

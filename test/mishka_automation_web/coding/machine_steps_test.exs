@@ -236,6 +236,31 @@ defmodule MishkaAutomationWeb.Coding.MachineStepsTest do
     refute has_element?(view, "[data-testid=machine-step-model]")
   end
 
+  test "lists a step that runs here because its group does, and gives it back to its group",
+       ctx do
+    draft =
+      put_in(
+        draft([step("ask", "Say hello", %{})], "Cities"),
+        ["groups", Access.at(0), "runs_on"],
+        ctx.machine.id
+      )
+
+    workflow =
+      published_workflow!(%{project_id: ctx.project.id, name: "Cities", draft: draft}, opts(ctx))
+
+    view = open(ctx.admin, ctx.machine)
+    assert said(view) =~ "Say hello"
+    press(view, "machine-step-model")
+    answer(view)
+    assert %{"work" => "api"} = settings(workflow)
+    assert %{"work" => "api"} = settings(workflow, :live)
+
+    press(view, "machine-step-here")
+    refute settings(workflow)["work"]
+    assert %{"work" => "mine", "machine" => id} = settings(workflow, :live)
+    assert id == ctx.machine.id
+  end
+
   test "shows no workflow a person may not read, and none of another site", ctx do
     live!(ctx, [mine(ctx)], "Secret plans")
 

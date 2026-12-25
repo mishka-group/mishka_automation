@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Resources.Changes.Helpers
+  alias MishkaAutomation.Workflow.RunsOn
 
   @hidden "[hidden]"
 
@@ -102,8 +103,16 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
 
     draft
     |> Map.put("steps", steps)
+    |> Map.replace_lazy("groups", fn groups -> groups |> List.wrap() |> Enum.map(&anywhere/1) end)
     |> Map.update("triggers", nil, &clean_triggers/1)
   end
+
+  # A group's one machine is of this project; the server runner is of the whole site.
+  defp anywhere(%{"runs_on" => runs_on} = group) do
+    if runs_on == RunsOn.server(), do: group, else: Map.delete(group, "runs_on")
+  end
+
+  defp anywhere(group), do: group
 
   defp clean_triggers(triggers) when is_list(triggers), do: Enum.map(triggers, &clean_trigger/1)
   defp clean_triggers(triggers), do: triggers

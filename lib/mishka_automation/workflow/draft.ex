@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Spend.GroupCap
   alias MishkaAutomation.Tools.{Arguments, Use}
-  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
+  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, RunsOn, Step, Trigger}
 
   @made "__"
   @tried "tries_from_workflow"
@@ -164,6 +164,12 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives: "validate(optional=[number, min_len=0, max_len=1000000])",
         doc:
           "The most its steps, and those of the groups inside it, may cost in one run, in US dollars; 0 lets nothing that costs run, empty is no limit (`MishkaAutomation.Spend.GroupCap`)."
+
+      field :runs_on, String.t(),
+        derives:
+          "sanitize(trim, downcase) validate(optional=[string, max_len=36, regex=^(server|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$])",
+        doc:
+          "Who does the work of its steps that do not say so themselves: `server`, the site's server runner, or the id of a machine; empty, what each step says (`MishkaAutomation.Workflow.RunsOn`)."
 
       sub_field :rules, struct(), authorized_fields: true do
         field :items, String.t(),
@@ -1218,11 +1224,14 @@ defmodule MishkaAutomation.Workflow.Draft do
   steps it filled are named in the definition's `metadata`, so `of/1` gives the draft back
   without them. A step that sets its own keeps it; without the option, a step takes
   `MishkaAutomation.Workflow.Step.Retry`'s default.
+
+  `run_mode:` is the workflow's own `run_mode` ("How it runs", ADR 0017). The workflow holds it and
+  its draft never does, so whatever builds the draft as the next version would keep it gives it here.
   """
   @spec definition(map() | t(), String.t() | nil, keyword()) ::
           {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil, opts \\ []) do
-    draft = tried(draft, opts[:step_retries])
+    draft = draft |> RunsOn.put() |> tried(opts[:step_retries]) |> moded(opts[:run_mode])
 
     case {compile(draft, site_id), starts_errors(draft, site_id) ++ tool_errors(draft, site_id)} do
       {{:ok, attrs}, over} ->
@@ -1273,6 +1282,16 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp tried(draft, _retries), do: draft
+
+  defp moded(%{} = draft, mode) when not is_nil(mode) and not is_struct(draft) do
+    draft
+    |> Shapes.to_data()
+    |> Map.update("limits", %{"run_mode" => to_string(mode)}, fn limits ->
+      Map.put(limits || %{}, "run_mode", to_string(mode))
+    end)
+  end
+
+  defp moded(draft, _mode), do: draft
 
   defp tried_step(%{"retry" => %{"max_attempts" => attempts}} = step, filled, _tries)
        when not is_nil(attempts),
@@ -1551,6 +1570,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   def of(definition) do
     data = Shapes.to_data(definition)
     filled = get_in(data, ["metadata", @tried]) || []
+    of_groups = get_in(data, ["metadata", RunsOn.mark()]) || []
 
     data
     |> Map.take([
@@ -1571,13 +1591,17 @@ defmodule MishkaAutomation.Workflow.Draft do
       for(
         step <- data["steps"] || [],
         not made?(step),
-        do: step |> untried(filled) |> Map.drop(["keep_rounds", "group_budgets"])
+        do:
+          step
+          |> untried(filled)
+          |> RunsOn.out(of_groups)
+          |> Map.drop(["keep_rounds", "group_budgets"])
       )
     )
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
-  defp untried_metadata(%{} = metadata), do: Map.delete(metadata, @tried)
+  defp untried_metadata(%{} = metadata), do: Map.drop(metadata, [@tried, RunsOn.mark()])
   defp untried_metadata(metadata), do: metadata
 
   defp untried(%{"id" => id, "retry" => %{} = retry} = step, filled) do

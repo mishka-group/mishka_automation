@@ -269,6 +269,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         base
         |> Map.merge(setup(step, data))
         |> Map.merge(%{round: round, starts: starts(step, session)})
+        |> Map.put(:group_runs_on, Document.runs_on(session.document, step.container))
         |> Map.merge(readable(step, session))
         |> completing(step.type)
         |> remembering(step.type, data)
@@ -540,7 +541,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   defp kept_key(%{type: "trigger"} = step, session),
     do: {step.id, TriggerPart.of_node(step)["type"], Snapshot.looked(session)}
 
-  defp kept_key(step, session), do: {step.id, step.type, Snapshot.looked(session)}
+  defp kept_key(step, session),
+    do:
+      {step.id, step.type, Snapshot.looked(session),
+       Document.runs_on(session.document, step.container)}
 
   # A Choose a path rule may read trigger.start, so its Setup names the starts.
   defp starts(%{type: "condition"}, session), do: Document.start_names(session.document)

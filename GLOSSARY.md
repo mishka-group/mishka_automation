@@ -426,7 +426,7 @@ its step run and told in its log, and followed by nothing.
 _Avoid_: ignored result, orphan step, zombie
 
 **Run mode**:
-How a workflow's live version runs, chosen in its Settings and frozen in the version
+How a workflow's live version runs, chosen in its Settings only and frozen in the version
 (`limits.run_mode`): `durable` (every step a row, waits and retries survive a restart) or `memory`
 (ADR 0017).
 _Avoid_: execution mode, engine, speed
@@ -741,6 +741,12 @@ What the steps of a group, and of the groups inside it, may cost in one run, in 
 limit, 0 lets nothing that costs run. It is a limit of the run, as a budget's "At most, for one run" is,
 and the budgets of the workflow, the project and the site still count everything the group spends.
 _Avoid_: group limit, stage budget
+
+**Runs on**:
+Who does the work of the steps of a group that do not say so themselves: the server (a model of the site),
+the server agent, or one machine. A step's own "Who does the work" wins over it, and the nearest group over
+the one around it.
+_Avoid_: group runner, target, executor
 
 **Drop after failures**:
 A workflow's level going down one by itself after its site's count of runs in a row ended failed
