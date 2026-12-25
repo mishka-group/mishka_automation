@@ -1186,6 +1186,26 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       end
     end
 
+    test "an amount that is no number is refused in one sentence, and so is an empty one", ctx do
+      refused = fn amount ->
+        assert {:error, %{errors: errors}} =
+                 BudgetForm
+                 |> Ash.Changeset.for_create(
+                   :save,
+                   %{scope: :site, amount: amount, period: :month},
+                   actor: ctx.admin,
+                   tenant: ctx.site.id
+                 )
+                 |> Ash.create()
+
+        errors
+      end
+
+      assert [%{field: :amount, message: typed}] = refused.("10abc")
+      refute typed == "This is needed."
+      assert [%{field: :amount, message: "This is needed."}] = refused.("")
+    end
+
     test "the workflows' error is drawn under their label, over the chips", ctx do
       ids = for _index <- 0..BudgetForm.most(), do: Ecto.UUID.generate()
 
