@@ -204,8 +204,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         :attempt,
         :branches_total,
         :branches_ok,
-        :branches_failed
+        :branches_failed,
+        :held
       ])
+      |> Ash.Query.load(:let_on?)
       |> Ash.Query.sort(inserted_at: :asc)
 
     waits = Wait |> Ash.Query.filter(state == :open) |> Ash.Query.sort(inserted_at: :desc)
@@ -458,8 +460,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   The lane: each step with its state in the newest run, `:done`, `:warned` (it ended on an outcome
   that did not go well, said in `ended`: "Ended: no tools"; `:stopped` and "Rejected" after a
   person's no), `:kept` (from the run it was
-  started again from), `:run`, `:wait`, `:fail`, `:stopped`, `:skipped`, or, when
-  that run did not reach it, `:todo`. Every step of a draft is `:untried` and every step of a
+  started again from), `:run`, `:wait`, `:fail`, `:stopped`, `:skipped` (a finished run left it out, with why:
+  "Skipped, the list was empty"), or, when that run did not reach it, `:todo`. Every step of a draft is `:untried` and every step of a
   paused workflow `:paused`, whatever its newest run did.
 
   Where a step stands is asked where the run's page asks it (`MishkaAutomationWeb.Run.Page.at/3`,
@@ -470,8 +472,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   """
   @spec lane(Workflow.t()) :: [map()]
   def lane(workflow) do
-    reached =
-      if workflow.shown_state in [:paused, :draft], do: %{}, else: reached(workflow.latest_run)
+    {reached, left_out} =
+      case workflow.shown_state in [:paused, :draft] do
+        true -> {%{}, %{}}
+        false -> {reached(workflow.latest_run), left_out(workflow)}
+      end
 
     rest = %{
       state: rest(workflow.shown_state),
@@ -483,7 +488,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     }
 
     for {step, index} <- Enum.with_index(steps(workflow), 1) do
-      Map.merge(reach(reached[step["id"]], step, workflow.latest_run) || rest, %{
+      stands =
+        reach(reached[step["id"]], step, workflow.latest_run) ||
+          skipped(rest, left_out[step["id"]])
+
+      Map.merge(stands, %{
         id: step["id"],
         index: index,
         name: step["name"] || step["id"],
@@ -532,6 +541,23 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do: Enum.group_by(step_runs, & &1.step_id)
 
   defp reached(_run), do: %{}
+
+  # Why its newest run left steps out, read from the version it ran, one the page has already.
+  defp left_out(%{latest_run: %Run{version_id: id} = run} = workflow) do
+    [workflow.live_version, workflow.candidate_version]
+    |> Enum.find(&match?(%{id: ^id}, &1))
+    |> case do
+      nil -> %{}
+      version -> RunPage.left_out(%{run | version: version})
+    end
+  end
+
+  defp left_out(_workflow), do: %{}
+
+  defp skipped(rest, nil), do: rest
+
+  defp skipped(rest, why),
+    do: %{rest | state: :skipped, ended: gettext("Skipped, {$why}", why: why)}
 
   defp reach(nil, _step, _run), do: nil
 

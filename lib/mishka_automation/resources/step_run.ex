@@ -772,6 +772,22 @@ defmodule MishkaAutomation.StepRun do
       description "Whether a person was asked before it ran: a card of its own, or the level gate's."
     end
 
+    calculate :let_on?,
+              :boolean,
+              expr(
+                not is_nil(held) and
+                  exists(
+                    run.waits,
+                    purpose == :review and answer_kind == :approved and
+                      step_id == parent(step_id) and visit == parent(visit) and
+                      (branch_id == parent(branch_id) or
+                         (is_nil(branch_id) and is_nil(parent(branch_id))))
+                  )
+              ) do
+      public? true
+      description "Whether a person let it go on after its checks held it."
+    end
+
     calculate :superseded?,
               :boolean,
               expr(

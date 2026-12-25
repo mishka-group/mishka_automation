@@ -515,10 +515,12 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     view = open(ctx.conn)
     assert length(numbers(view)) == 2
     assert has_element?(view, "[data-testid=run-site][data-role=site-label]", "shop")
+    assert render(view) =~ "every workflow of every site"
 
     view = open(log_in(build_conn_for_host(), ctx.admin))
     assert numbers(view) == ["#1"]
     refute has_element?(view, "[data-testid=run-site]")
+    assert render(view) =~ "every workflow on this site"
   end
 
   test "Export for today downloads the file at once, 30 days tells in a toast", ctx do

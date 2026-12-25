@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A run that went on over a check says one thing everywhere: "Finished with a warning", with the step it went on
+  over, and the step says "Went on, its checks still open" once a person let it. A for each with an empty list reads
+  "Skipped, the list was empty" on the workflow's page too, and its run says that nothing was done.
+- A tool's page and the builder name what a call of it needs, as Try it does: publishing a post takes its id.
 - A decision card about a coding job opens that job, whether an agent asks or a step after its work does.
 - "Give access" asks the site's owner and the masters for the person's budget a month too: 10 US dollars unless they
   say otherwise, and 0 for somebody who may not start a run that costs. Its Undo takes the budget back with the role.

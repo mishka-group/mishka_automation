@@ -79,6 +79,29 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     end
   end
 
+  test "Takes says what a call needs, as Try it asks for it: a record's id, not its fields",
+       ctx do
+    for name <- ["automation_test:project:publish", @destroy] do
+      {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(name))
+      assert has_element?(view, "[data-testid=tool-facts]", "id *")
+      refute has_element?(view, "[data-testid=tool-facts]", "name *")
+    end
+  end
+
+  test "a call that asked a person says so in its result and beside it, its card gone or not",
+       ctx do
+    seeded = %{site_id: ctx.site.id, group: "all", tool: @create, outcome: :asked}
+    call = Ash.Seed.seed!(MishkaAutomation.HubCall, seeded)
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(view)
+    view |> element("[data-testid=tool-call-line][phx-value-id='#{call.id}']") |> render_click()
+
+    drawer = unmarked(text(view, "[data-testid=tool-call]"))
+    assert drawer =~ ~r/Result\s*Asked a person/
+    assert drawer =~ ~r/Asked a person\s*Yes/
+  end
+
   test "a tool a block rule refuses says so at its head and on its Used by rows", ctx do
     workflow = workflow!(ctx, @create)
     run!(ctx, workflow)

@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Coding.Parts do
     <Components.card
       icon="spark"
       title={gettext("The agents")}
-      sub={gettext("What can take a task of this site.")}
+      sub={gettext("What can take a task.")}
       testid="coding-agents"
     >
       <div class="grid grid-cols-3 gap-3 max-[980px]:grid-cols-1">

@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         is_nil(branch_id) or (is_nil(branch.parent_id) and branch.gate.type == "fan_out")
       )
       |> Ash.Query.sort(inserted_at: :asc)
-      |> Ash.Query.load([:cost, :model_calls, :unpriced_calls, :cut_calls])
+      |> Ash.Query.load([:cost, :model_calls, :unpriced_calls, :cut_calls, :let_on?])
 
     waits = Ash.Query.filter(Wait, state == :open)
 
@@ -311,6 +311,33 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp skipped(_state, _step_run, _id, _why), do: nil
 
+  @doc """
+  Why nothing ran each step a finished run left out, by its id, in the short words of its lane ("the list
+  was empty", "condition was false"): what the workflow's own lane says of its newest run. `%{}` for a run
+  that has not finished well.
+  """
+  @spec left_out(map()) :: %{String.t() => String.t()}
+  def left_out(%{state: :succeeded} = run) do
+    ran = MapSet.new(step_runs(run), & &1.step_id)
+    why = unreached(run)
+
+    for %{"id" => id} <- steps(run),
+        id not in ran,
+        into: %{},
+        do: {id, skipped(:skipped, nil, id, why)}
+  end
+
+  def left_out(_run), do: %{}
+
+  @doc "What a finished run says when it ended in a group whose list was empty or not there, else nil."
+  @spec nothing_done(Run.t()) :: String.t() | nil
+  def nothing_done(%{current_step_id: last} = run) do
+    case empty(run) do
+      %{^last => path} -> nothing_at(path)
+      _none -> nil
+    end
+  end
+
   # The record's sentence for a step nothing ran, nil for one that ran or is still to come.
   defp not_run(:skipped, nil, id, %{after_end: after_end} = why, run) do
     cond do
@@ -322,7 +349,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         )
 
       is_map_key(why.empty, id) ->
-        nothing_done(why.empty[id])
+        nothing_at(why.empty[id])
 
       turn = turn(id, why) ->
         turned(turn)
@@ -357,9 +384,9 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp empty_words(nil), do: gettext("the list was empty")
   defp empty_words(path), do: gettext("{$path} was not there", path: path)
 
-  defp nothing_done(nil), do: gettext("The list was empty, so nothing was done.")
+  defp nothing_at(nil), do: gettext("The list was empty, so nothing was done.")
 
-  defp nothing_done(path),
+  defp nothing_at(path),
     do:
       gettext(
         "The run held nothing at {$path}, so there was no list to go through and nothing was done.",
@@ -620,9 +647,13 @@ defmodule MishkaAutomationWeb.Run.Page do
   Decisions page. "Approved" and "Answered" `:ok`, "Changes asked" `:info`, "Rejected" `:bad`,
   "Ended, no answer" `:mute`. Any other step that ended on an outcome of its own that did not go
   well (`failures` of its type) says so, `:warn`: "Ended: no tools", as one its checks kept from
-  going on does: "Held by its checks"; nil for any other step run.
+  going on does: "Held by its checks", or "Went on, its checks still open" once a person let it (`let_on?`,
+  loaded). Nil for any other step run.
   """
   @spec answer(map() | nil) :: %{label: String.t(), tone: atom()} | nil
+  def answer(%{state: :succeeded, held: held, let_on?: true}) when is_binary(held),
+    do: %{label: gettext("Went on, its checks still open"), tone: :warn}
+
   def answer(%{state: :succeeded, held: held}) when is_binary(held),
     do: %{label: gettext("Held by its checks"), tone: :warn}
 
@@ -805,18 +836,19 @@ defmodule MishkaAutomationWeb.Run.Page do
   could not. One that ended on an outcome that did not go well, or that no path follows
   (`ended_on`), names the step and the outcome, says why (its type's
   `c:MishkaAutomation.StepType.ended_text/2`, or a refusal's own sentence) and how many steps after
-  it did not run. Then each group with branches that ended so: which ones, or how many items and the
-  first few. Nil for any other end, and for a run that has not finished.
+  it did not run. Then each step that went on over a check that did not pass, and each group with branches
+  that ended so: which ones, or how many items and the first few. Nil for any other end, and for a run that
+  has not finished.
   """
   @spec ended_on(Run.t()) :: String.t() | nil
   def ended_on(%{state: :succeeded, ended_on: outcome, current_step_id: id} = run)
       when is_binary(outcome) do
     last = run |> own_step_runs() |> Enum.reverse() |> Enum.find(&(&1.step_id == id))
 
-    said([named_end(run, outcome), why_ended(last, outcome), not_run(run) | groups_ended(run)])
+    said([named_end(run, outcome), why_ended(last, outcome), not_run(run) | left_open(run)])
   end
 
-  def ended_on(%{state: :succeeded} = run), do: said([warned(run) | groups_ended(run)])
+  def ended_on(%{state: :succeeded} = run), do: said([warned(run) | left_open(run)])
   def ended_on(_run), do: nil
 
   defp said(sentences) do
@@ -837,6 +869,22 @@ defmodule MishkaAutomationWeb.Run.Page do
         nil
     end
   end
+
+  # What the run went on over: checks of its steps, then ends in its groups.
+  defp left_open(run), do: checks_open(run) ++ groups_ended(run)
+
+  defp checks_open(%{data: %{"checked" => %{} = checked}} = run) do
+    for %{"id" => id} = step <- steps(run),
+        %{"open" => open} when open > 0 <- [checked[id]] do
+      gettext(
+        ~s|.input {$count :number}\n.match $count\none {{"{$step}" went on with 1 check that did not pass.}}\n* {{"{$step}" went on with {$count} checks that did not pass.}}|,
+        step: step["name"] || id,
+        count: open
+      )
+    end
+  end
+
+  defp checks_open(_run), do: []
 
   defp groups_ended(run), do: run |> ends() |> Enum.map(&group_ended/1)
 

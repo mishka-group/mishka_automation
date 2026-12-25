@@ -217,6 +217,42 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
     refute has_element?(view, "[data-testid=run-checks-before] [data-testid=run-checks-words]")
   end
 
+  test "a step a person let go on says so, and the run finished with a warning wherever it is read",
+       ctx do
+    net!()
+    facts!(ctx)
+    for _round <- 1..3, do: writes!(ctx, @dead)
+    workflow = checked!(ctx)
+    run = run!(ctx, workflow, UrlToDraft.url())
+    assert %{decision: %{"review" => "checks"}} = card!(ctx, run)
+
+    run = answer!(ctx, run, %{"answer" => "approved"})
+    run = answer!(ctx, run, %{"answer" => "approved"})
+    assert run.state == :succeeded
+
+    conn = log_in(build_conn_for_host(), ctx.admin)
+    {:ok, view, _html} = live(conn, Routes.run_path(run.id))
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=run-state]", "Finished with a warning")
+    assert has_element?(view, "[data-testid=run-panel-title]", "Finished with a warning")
+    left = words("went on with 1 check that did not pass.")
+    assert has_element?(view, "[data-testid=run-ended-on]", left)
+    let_on = "Went on, its checks still open"
+    assert has_element?(view, "[data-testid=run-lane-step-write]", let_on)
+
+    assert has_element?(
+             view,
+             "[data-testid=run-step-result][data-tone=warn]",
+             words(let_on <> ": Links")
+           )
+
+    {:ok, view, _html} = live(conn, Routes.workflow_path(workflow.id))
+    render_async(view)
+    assert has_element?(view, "[data-testid=workflow-lane]", let_on)
+    refute render(view) =~ "Held by its checks"
+  end
+
   test "in the sandbox the step is fixed the same way, and what is left open holds nothing",
        ctx do
     net!()
