@@ -56,6 +56,9 @@ defmodule MishkaAutomation.Evals.Publish do
   @typedoc "What a publish may do by the examples."
   @type said :: :open | :warn | :stop | :not_checked
 
+  @typedoc "What a failure of a suite stops: the suite itself, or its `stops` alone."
+  @type stops :: %{:stops => atom(), optional(atom()) => term()}
+
   @typedoc "Where a workflow stands (`look/1`)."
   @type t :: %{
           state: :unsafe | :nothing | :no_example | :to_try | :waits | :running | :tried,
@@ -263,7 +266,7 @@ defmodule MishkaAutomation.Evals.Publish do
   The gates of `run` as one answer, the strongest first, with every sentence of that answer: a stop,
   then what is not checked, then a warning. `suite` may have turned its stops into warnings.
   """
-  @spec verdict(EvalRun.t(), EvalSuite.t()) :: {said(), [String.t()]}
+  @spec verdict(EvalRun.t(), stops()) :: {said(), [String.t()]}
   def verdict(%{state: state} = run, _suite) when state in [:failed, :stopped],
     do: {:not_checked, List.wrap(run.failure)}
 
@@ -280,7 +283,7 @@ defmodule MishkaAutomation.Evals.Publish do
   defp lowered(said, _suite), do: Enum.find(@order, :not_checked, &(to_string(&1) == said))
 
   @doc "Whether a failure of `suite` may stop a publish."
-  @spec stops?(EvalSuite.t()) :: boolean()
+  @spec stops?(stops()) :: boolean()
   def stops?(%{stops: stops}), do: stops in [:publish, :everything]
 
   @doc "Whether `actor` may publish what the examples stop, with a reason: a master, and the site's owner."
