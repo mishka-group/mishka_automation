@@ -221,7 +221,7 @@ defmodule MishkaAutomation.Coding.Machines.Named do
 
   def ids(draft) do
     data = data(draft)
-    of_groups = RunsOn.choices(data) -- [RunsOn.server()]
+    of_groups = RunsOn.machines(data)
     of_steps = for step <- steps_of(data), "" <> id <- [__MODULE__.of(step)], do: id
     Enum.uniq(of_steps ++ of_groups)
   end

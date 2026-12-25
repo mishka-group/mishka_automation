@@ -67,8 +67,8 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
 
     draft =
       (source.draft || %{})
-      |> Map.update("meta", %{"name" => name}, &Map.put(&1 || %{}, "name", name))
-      |> Map.update("limits", %{"level" => 1}, &Map.put(&1 || %{}, "level", 1))
+      |> Draft.in_block("meta", "name", name)
+      |> Draft.in_block("limits", "level", 1)
 
     changeset
     |> Changeset.force_change_attributes(

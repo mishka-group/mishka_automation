@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.MemoryControlled do
 
   alias Ash.Changeset
   alias MishkaAutomation.Memory.Control
+  alias MishkaAutomation.Resources.Changes.Draft
   alias MishkaAutomation.Workflow.Definition.Limits.Memory, as: MemoryLimits
 
   @limits [:on_full, :keep_failures, :keep_failure_input, :sample_every]
@@ -53,8 +54,8 @@ defmodule MishkaAutomation.Resources.Changes.MemoryControlled do
     case MemoryLimits.builder(kept) do
       {:ok, built} ->
         memory = built |> Map.from_struct() |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
-        limits = Map.put(Map.get(draft, "limits") || %{}, "memory", memory)
-        Changeset.force_change_attribute(changeset, :draft, Map.put(draft, "limits", limits))
+        kept = Draft.in_block(draft, "limits", "memory", memory)
+        Changeset.force_change_attribute(changeset, :draft, kept)
 
       {:error, errors} ->
         Enum.reduce(List.wrap(errors), changeset, fn error, acc ->

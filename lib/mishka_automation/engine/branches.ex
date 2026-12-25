@@ -754,6 +754,7 @@ defmodule MishkaAutomation.Engine.Branches do
       data: branch.data,
       trigger: Data.trigger(definition, run.start_key),
       current: branch.current_step_id,
+      queue: :automation_branches,
       steps_done: branch.steps_done,
       started_ms: System.monotonic_time(:millisecond),
       last: nil

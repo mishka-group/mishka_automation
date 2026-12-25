@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
 
   alias MishkaAutomation.{Plugins, Shapes, Workflow}
   alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.Routes
 
   @typedoc "One of the five parts, as `MishkaAutomationWeb.Library.Parts.anatomy/1` draws it."
@@ -51,7 +52,7 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
 
     case workflow(site_id, keys) do
       nil -> any()
-      workflow -> of(workflow, step(workflow.draft, keys))
+      workflow -> of(workflow, step(Readable.of(workflow), keys))
     end
   end
 
