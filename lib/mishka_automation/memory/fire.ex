@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Memory.Fire do
   @doc """
   Fires the trigger of `entry` (`MishkaAutomation.Memory.Triggers.entry/2`) with `event_id` and
   `payload`. `opts`: `:wait` (`true` to wait for the run's answer), `:started_by_kind`
-  (`:webhook`, `:event`), and for a CMS event a run caused, its `:origin` and the `:depth` the
+  (`:webhook`, `:event`), `:within`, the most milliseconds the run has, and for a CMS event a run caused, its `:origin` and the `:depth` the
   new run is at.
   """
   @spec fire(map(), String.t() | nil, map(), keyword()) :: fired()
@@ -162,7 +162,8 @@ defmodule MishkaAutomation.Memory.Fire do
       at_once: workflow.memory_at_once,
       memory_state: workflow.memory_state,
       seen: opts[:seen],
-      depth: opts[:depth]
+      depth: opts[:depth],
+      within: opts[:within]
     ]
 
     case opts[:wait] do

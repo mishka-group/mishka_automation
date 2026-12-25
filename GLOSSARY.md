@@ -114,7 +114,8 @@ _Avoid_: hook, starter, event (when meaning the trigger)
 What a run tells whoever started it, a webhook's caller, an extension or an agent: the values its
 first finished step "Answer the caller" (`flow.answer`) hands out, and one word for how the run
 stands (`MishkaAutomation.Run.Answer`, ADR 0048). Asked for later at a signed address, or by the
-run's id.
+run's id. An action that fires an event before it does something waits for it: yes, no with a
+sentence, or a value (`MishkaAutomation.Triggers.Answer`, ADR 0080).
 _Avoid_: result, output (a step's), response, reply
 
 **Origin**:

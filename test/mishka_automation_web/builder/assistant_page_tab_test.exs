@@ -157,6 +157,18 @@ defmodule MishkaAutomationWeb.Builder.AssistantPageTabTest do
         view |> element("[data-testid=assistant-undo]") |> render_click()
         assert Serializer.serialize(session(ctx.page).tree) =~ "Contact Us"
         assert has_element?(seen(view), "[data-testid=assistant-undone]")
+
+        # Done again by the editor's own Redo, and back once more.
+        {:ok, _again} = EditorSession.redo(session(ctx.page).token)
+        assert has_element?(seen(view), "[data-testid=assistant-undo]")
+        {:ok, _back} = EditorSession.undo(session(ctx.page).token)
+        seen(view)
+
+        # A page opened later has no history to tell it from: the talk itself does.
+        AssistantPage.close_all()
+        view = tab(ctx[ctx.who], ctx.page)
+        assert has_element?(view, "[data-testid=assistant-changed]", "Taken back")
+        refute has_element?(view, "[data-testid=assistant-tab]", "Applied to the draft")
       end
     end
   end
