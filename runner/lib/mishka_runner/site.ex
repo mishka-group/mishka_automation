@@ -74,7 +74,7 @@ defmodule MishkaRunner.Site do
   end
 
   defp failed({:ok, status, _body}), do: {:error, "The site answered #{status}."}
-  defp failed({:error, reason}), do: {:error, "The site did not answer: #{reason}"}
+  defp failed({:error, reason}), do: {:error, "The site did not answer: #{reason}."}
 
   defp post(site, call, body, extra, http) do
     [url: "#{site}/automation/runner/#{call}", json: body, redirect: false, retry: false]

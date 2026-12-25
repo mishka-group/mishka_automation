@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Coding.Template.PrBabysitter do
         kind: :connection,
         name: "GitHub",
         help:
-          "To read pull requests and open fixes: a token that may read Contents and Actions, and write Issues and Pull requests",
+          "To read pull requests and open fixes: the address https://api.github.com and a token that may read Contents and Actions, and write Issues and Pull requests",
         connection_kind: "github"
       }
     ]

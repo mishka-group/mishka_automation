@@ -7,6 +7,11 @@
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
   a name inside them is wrapped in invisible direction marks.
+- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
+  site gives tasks to runner 0.3.0 and later.
+- A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
+  that has them, and a round without a result names the check that said nothing and why.
+- A machine without Docker or without its image says that it has no sandbox to start.
 - A value of the wrong kind in a workflow (`"sandbox": "run"`), or one that is not allowed (`"max_cost": -1`), is
   refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
   template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,

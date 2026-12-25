@@ -11,7 +11,7 @@ defmodule MishkaRunner.Door do
       Door.said(door)["refused"]
       #=> [%{"what" => "host", "name" => "example.com", "times" => 2}]
 
-  For an agent it has two addresses more, `/model` and `/hub` (`MishkaRunner.Door.Route`). One door is one
+  For an agent it has more addresses, `/model`, `/hub` and `/submits/…` (`MishkaRunner.Door.Route`). One door is one
   try of one task, so nothing in the box has to say who it is, and no key is in there. It counts what the
   models cost (`MishkaRunner.Door.Sums`) and keeps that in the file `:keep` before and after each call, so a
   program that starts again goes on from it.
@@ -94,6 +94,14 @@ defmodule MishkaRunner.Door do
   @doc "Whether the task was handed in since the door opened."
   @spec handed_in?(pid()) :: boolean()
   def handed_in?(door), do: GenServer.call(door, :handed_in?)
+
+  @doc "Opens the address `token` of a hand-in, which the site gave to this box."
+  @spec give(pid(), String.t()) :: :ok
+  def give(door, token), do: GenServer.call(door, {:give, token})
+
+  @doc "Whether the site gave the address `token` to this box."
+  @spec given?(pid(), String.t()) :: boolean()
+  def given?(door, token), do: GenServer.call(door, {:given?, token})
 
   @doc "The address of the door for a program in the box."
   @spec address() :: String.t()
@@ -179,7 +187,8 @@ defmodule MishkaRunner.Door do
            tell: opts[:tell],
            waiting: [],
            held: %{},
-           handed_in?: false
+           handed_in?: false,
+           given: nil
          })}
 
       {:error, why} ->
@@ -211,6 +220,11 @@ defmodule MishkaRunner.Door do
     tell(state, :handed_in)
     {:reply, :ok, %{state | handed_in?: true}}
   end
+
+  # A new one ends the one before, as on the site.
+  def handle_call({:give, token}, _from, state), do: {:reply, :ok, %{state | given: token}}
+
+  def handle_call({:given?, token}, _from, state), do: {:reply, state.given == token, state}
 
   def handle_call(:handed_in?, _from, state), do: {:reply, state.handed_in?, state}
 

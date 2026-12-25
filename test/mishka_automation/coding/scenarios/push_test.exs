@@ -281,7 +281,7 @@ defmodule MishkaAutomation.Coding.Scenarios.PushTest do
     end
 
     defp orders(machine, done \\ []) do
-      {:ok, hello} = Hello.builder(%{version: "0.1.0", done: done, pushes: machine.pushes})
+      {:ok, hello} = Hello.builder(%{version: "0.3.0", done: done, pushes: machine.pushes})
       %{work: [], orders: orders} = Dispatch.todo(machine, hello)
 
       # Read as a runner reads them.

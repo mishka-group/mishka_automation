@@ -31,6 +31,10 @@ command the agent runs, and the agent's own count is only its claim.
    it, since nobody knows the length of an answer before; two at once that could pass it together go one after the
    other.
 
+7. **Commits go the same way** (runner 0.3.0). A box has no way to the site but the door, whatever the site's address.
+   So the command for an agent that a runner started names `/submits/<token>` at the door. Only the address the site
+   gave this box last is open there, for one kind of content of at most 2 MB. No key and no token go with it.
+
 ## Consequences
 
 - An agent needs a setting for the address of its model. One that cannot be told an address does not run in a box.

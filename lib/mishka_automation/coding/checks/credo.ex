@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Coding.Checks.Credo do
     seconds: 600,
     setup: MishkaAutomation.Coding.Checks.Elixir.setup(),
     pack: "elixir",
+    picked?: true,
     profiles: [:standard, :strict],
     kind: :rule,
     settings: MishkaAutomation.Coding.Checks.Folder
