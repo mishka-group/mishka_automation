@@ -47,6 +47,8 @@ in the two editors" on #197.
    `draft_revision` as `stamp` (`workflows.read_graph` answers it). A newer one refuses the call
    with "is stale" on `stamp`, and the open builder keeps its work. A draft that passes is
    checked as the Code view checks one and lands as one `replace` step, so Undo takes it back.
+   What the workflow's Settings tab holds is no part of it (2026-12-25): the run mode, the run limit
+   and the like stay as they are, and the answer's `left_out` says so for each that was sent.
 6. **Publishing stays a person's.** No tool here publishes, and `automation:workflow:publish`
    keeps stage 8's `:person` rule.
 7. **The open builder follows its workflow's row.** A draft saved outside its session (any other

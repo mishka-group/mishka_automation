@@ -388,7 +388,9 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   defp definition(workflow) do
-    case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
+    held = [step_retries: workflow.step_retries, run_mode: workflow.run_mode || :durable]
+
+    case Draft.definition(workflow.draft, workflow.site_id, held) do
       {:ok, definition} -> {:ok, MishkaAutomation.Workflow.Definition.dump(definition)}
       {:error, _problems} -> :error
     end

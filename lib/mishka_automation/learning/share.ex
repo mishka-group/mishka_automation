@@ -304,7 +304,11 @@ defmodule MishkaAutomation.Learning.Share do
   def of_draft(_workflow), do: nil
 
   defp drafted(workflow),
-    do: Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries)
+    do:
+      Draft.definition(workflow.draft, workflow.site_id,
+        step_retries: workflow.step_retries,
+        run_mode: workflow.run_mode
+      )
 
   @doc "The workflow of a share that just began sends it its runs."
   @spec set(VersionShare.t()) :: {:ok, VersionShare.t()} | {:error, term()}

@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Triggers.AnsweringTest do
   alias MishkaAutomation.Test.{AnswerDesk, BlogDesk}
   alias MishkaAutomation.Triggers.{Answering, Taps}
   alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.Trigger
   alias MishkaAutomation.Workflow.Trigger.Event
   alias MishkaAutomationWeb.Triggers.Words
 
@@ -57,7 +58,6 @@ defmodule MishkaAutomation.Triggers.AnsweringTest do
     test "refuse what cannot be" do
       for {typed, field} <- [
             {%{"timeout_ms" => 20}, :timeout_ms},
-            {%{"timeout_ms" => 60_000}, :timeout_ms},
             {%{"fallback" => "maybe"}, :fallback},
             {%{"fallback" => "refuse"}, :refusal},
             {%{"gather" => true}, :gather},
@@ -66,6 +66,16 @@ defmodule MishkaAutomation.Triggers.AnsweringTest do
         assert {:error, errors} = Event.builder(Map.merge(%{"event" => @before}, typed))
         assert field in Enum.map(List.wrap(errors), & &1.field), inspect({typed, errors})
       end
+    end
+
+    test "name a wait that is too short as the form does" do
+      assert {:error, [error]} =
+               Trigger.build(%{
+                 type: "event",
+                 settings: %{"event" => @before, "timeout_ms" => 1}
+               })
+
+      assert unmarked(error.message) == "Wait at most (ms) must be at least 50."
     end
 
     test "are what the Setup asks, and no more" do

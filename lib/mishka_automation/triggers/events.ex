@@ -339,6 +339,21 @@ defmodule MishkaAutomation.Triggers.Events do
   def answering?(key), do: answer(key) != nil
 
   @doc """
+  Whether event `key` waits for an answer when a site admin writes and is not fired when a master does
+  (`MishkaAutomation.Hooks.ResourceEvents.master_unasked?/2`).
+  """
+  @spec master_unasked?(String.t() | nil) :: boolean()
+  def master_unasked?(key) do
+    case fetch(key) do
+      {:ok, %{resource: resource, answer: :changeset, key: key}} when resource != nil ->
+        ResourceEvents.master_unasked?(resource, key)
+
+      _asked ->
+        false
+    end
+  end
+
+  @doc """
   What the fields of event `key` hold, by name: the values a field may have and the one a new record
   starts with ("pending, approved, spam; a new one is pending"), else what its resource says of it.
   Only for text fields that say more than their name.

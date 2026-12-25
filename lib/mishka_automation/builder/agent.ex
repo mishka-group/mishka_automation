@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Builder.Agent do
     end
 
     action :draft, :map do
-      description "Keeps a whole new draft of a workflow, in the builder everyone with it open sees, as one undoable step, only over the stamp you read (draft_revision); with another stamp nothing changes and you read it again. Its meta (the name) stays the workflow's. It never changes what runs: a person publishes it."
+      description "Keeps a whole new draft of a workflow, in the builder everyone with it open sees, as one undoable step, only over the stamp you read (draft_revision); with another stamp nothing changes and you read it again. Its meta (the name), how it runs (limits.run_mode) and how long a run may take (limits.max_run_seconds) stay the workflow's; left_out names what was not taken over. It never changes what runs: a person publishes it."
 
       argument :id, :uuid, allow_nil?: false
       argument :draft, :map, allow_nil?: false
