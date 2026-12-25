@@ -226,16 +226,18 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
         number == note.version_number and note.kind == :lesson and note.state == :fresh
       )
 
-  defp reaching(query, workflow_id, project_id, step_ids),
-    do:
-      Ash.Query.filter(
-        query,
-        note.scope == :site or
-          (note.scope == :workflow and note.workflow_id == ^workflow_id) or
-          (note.scope == :project and note.project_id == ^project_id) or
-          (note.scope == :step and is_nil(note.run_id) and note.workflow_id == ^workflow_id and
-             note.step_id in ^step_ids)
-      )
+  defp reaching(query, workflow_id, project_id, step_ids) do
+    workflow = List.wrap(workflow_id)
+
+    Ash.Query.filter(
+      query,
+      note.scope == :site or
+        (note.scope == :workflow and note.workflow_id in ^workflow) or
+        (note.scope == :project and note.project_id in ^List.wrap(project_id)) or
+        (note.scope == :step and is_nil(note.run_id) and note.workflow_id in ^workflow and
+           note.step_id in ^step_ids)
+    )
+  end
 
   defp lesson(version),
     do: %{

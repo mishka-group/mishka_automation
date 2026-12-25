@@ -4,19 +4,32 @@
 
 defmodule MishkaAutomation.Resources.Changes.ServerToolsChanged do
   @moduledoc """
-  An outside server was added, or lists other tools than before: a workflow that waited for one of them
-  goes on once that is committed (`MishkaAutomation.Engine.Needs.changed/0`).
+  An outside server was added, or lists other tools than before: once that is committed a workflow that waited
+  for one of them goes on (`MishkaAutomation.Engine.Needs.changed/0`), and the eval suites whose work may call
+  one are asked (`MishkaAutomation.Evals.AfterChange`).
   """
 
   use Ash.Resource.Change
 
   alias MishkaAutomation.Engine.Needs
+  alias MishkaAutomation.Evals.AfterChange
+  alias MishkaAutomation.Hub.Servers
 
   @impl true
   def change(changeset, _opts, _context) do
-    Ash.Changeset.after_action(changeset, fn _changeset, server ->
+    changeset
+    |> Ash.Changeset.after_action(fn _changeset, server ->
       :ok = Needs.changed()
       {:ok, server}
+    end)
+    |> Ash.Changeset.after_transaction(fn
+      _changeset, {:ok, server} = done ->
+        start = Servers.tools_start(server.prefix)
+        :ok = AfterChange.tool(server.site_id, &String.starts_with?(&1, start))
+        done
+
+      _changeset, not_done ->
+        not_done
     end)
   end
 

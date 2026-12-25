@@ -355,6 +355,13 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end)
   end
 
+  defp read_before(step, reads) do
+    case Definition.step_type_info(step).kind do
+      kind when kind in [:ai, :agent] -> {:ok, %{"mode" => "run", "reads" => reads}}
+      _other -> {:error, no_outcome(step.id, [])}
+    end
+  end
+
   defp asks?(changeset), do: Changeset.get_argument(changeset, :ask_people) == true
 
   # Each step that asks a person, with no stand-in given and no answer of its own, asks the person
@@ -375,6 +382,14 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp answers?(%{mode: "answer"}), do: true
   defp answers?(_sandbox), do: false
+
+  # What a trial's agent is told instead of reading it again; its model is asked (`MishkaAutomation.Evals.Trial`).
+  defp stand_in(id, %{"mode" => "run", "reads" => %{} = reads}, definition) do
+    case Enum.find(definition.steps, &(&1.id == id)) do
+      nil -> {:error, no_step(id)}
+      %{} = step -> read_before(step, reads)
+    end
+  end
 
   defp stand_in(id, answer, definition) when is_map(answer) do
     outcome = answer |> given(:outcome) |> then(&(&1 && to_string(&1)))
