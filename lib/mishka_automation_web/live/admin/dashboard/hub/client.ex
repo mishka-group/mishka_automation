@@ -10,11 +10,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   Its tabs and head buttons are parts of `automation.hub.client`
   (`MishkaAutomation.Events.hub_client_page/0`) on `"dashboard:page_parts"`: the hub's own from
-  `MishkaAutomation.Hooks.HubPage` (Overview, Calls, Key and access; Change its access, Rotate the
-  key, Revoke), and an extension adds its own the same way, given the client as `record` and
-  `%{actor:, site_id:, record:, numbers:, origin:}`.
+  `MishkaAutomation.Hooks.HubPage` (Overview, What it may call, Rules, Calls, and Key or Sign-in;
+  Change what it may call, Rotate the key, Revoke), and an extension adds its own the same way, given the client as `record` and
+  `%{actor:, site_id:, record:, numbers:, origin:, heads:}` (`heads`, the keys of the head's buttons
+  the reader has).
 
-    * Change its access opens a window (`MishkaAutomation.Hub.Page.ScopeForm`): its tool group,
+    * Change what it may call opens a window (`MishkaAutomation.Hub.Page.ScopeForm`): its tool group,
       read only (a master's choice) and calls a minute, with a reason; the next call uses it.
     * Rotate the key asks first, then gives it a new key shown once in a drawer; the old key stops
       at once. Closing the drawer drops the key from the page.
@@ -56,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{Numbers, RuleForm}
+  alias MishkaAutomation.Hub.{Catalog, Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.{HubClient, Topics}
   alias MishkaAutomation.Settings.StandIns
@@ -107,15 +108,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     case read(user, socket.assigns.id) do
       {:ok, client} ->
         context = %{actor: user, site_id: user.site_id, record: client}
+        heads = PageParts.all(@page, :header_action, context)
 
         socket
         |> assign(client: client, page_title: client.name, origin: Facts.origin(client.site_id))
         |> assign(tabs: PageParts.all(@page, :tab, context))
-        |> assign(header_parts: PageParts.all(@page, :header_action, context))
+        |> assign(header_parts: heads, heads: Enum.map(heads, & &1.key))
         |> read_numbers()
 
       _not_here ->
-        assign(socket, client: nil, tabs: [], header_parts: [])
+        assign(socket, client: nil, tabs: [], header_parts: [], heads: [])
     end
   end
 
@@ -133,8 +135,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     new_socket
   end
 
-  # The counts over the open Calls tab.
+  # The counts over the open Calls tab, and what it called today on "What it may call".
   defp recount(%{key: "calls"}), do: send_update(CallsBlock, id: "hub-client-calls", reread: true)
+
+  defp recount(%{key: "tools"}),
+    do: send_update(ClientTools, id: "hub-client-tab-tools", reread: :calls)
+
   defp recount(_other), do: :ok
 
   defp tools_changed(%{assigns: %{tab: %{key: "tools"}}} = socket) do
@@ -167,7 +173,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     case connected?(socket) do
       true ->
         socket
-        |> Panel.read(:numbers, fn -> numbers(client) end)
+        |> Panel.read(:numbers, fn -> numbers(client, user) end)
         |> Panel.read(:recent, fn -> Facts.recent_calls(client, user) end)
         |> arm()
 
@@ -191,9 +197,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   defp last_call(_assigns), do: nil
 
-  defp numbers(client) do
+  defp numbers(client, viewer) do
+    hub = length(Catalog.site_tools(client.site_id, viewer))
+
     with {:ok, numbers} <- Numbers.of(client.site_id, client_id: client.id),
-         do: {:ok, Map.merge(numbers, Facts.tools_held(client))}
+         do: {:ok, numbers |> Map.merge(Facts.tools_held(client)) |> Map.put(:hub_tools, hub)}
   end
 
   @impl true
@@ -357,9 +365,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> Windows.close(@scope_window)
       |> assign(:scoping?, false)
       |> load()
-      |> Toast.push(:ok, gettext("Its access is changed. Its next call uses it."))
 
-    {:noreply, new_socket}
+    {:noreply, Toast.push(new_socket, :ok, saved_text(new_socket.assigns.client))}
   end
 
   def handle_info({:form_saved, :create, %RuleForm{}}, socket),
@@ -413,6 +420,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  defp saved_text(%{read_only: true} = client),
+    do:
+      gettext(~s("{$name}" now gets "{$group}", read only. Its next call uses it.),
+        name: client.name,
+        group: Facts.group_label(client.group)
+      )
+
+  defp saved_text(client),
+    do:
+      gettext(~s("{$name}" now gets "{$group}". Its next call uses it.),
+        name: client.name,
+        group: Facts.group_label(client.group)
+      )
+
   ## Drawing
 
   @impl true
@@ -447,7 +468,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         record: client,
         numbers: assigns.numbers,
         recent: assigns.recent,
-        origin: assigns.origin
+        origin: assigns.origin,
+        heads: assigns.heads
       })
 
     ~H"""
@@ -483,6 +505,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           <Components.chip testid="hub-client-group">
             {Facts.group_label(@client.group)}
           </Components.chip>
+          <Components.chip :if={Cells.only_reads?(@client) and @client.group != "read"}>
+            {gettext("read only")}
+          </Components.chip>
           <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
         </:pill>
         <:sub>
@@ -502,6 +527,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
+        <ClientTabs.banner client={@client} />
         <ClientTabs.tiles record={@client} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
@@ -604,6 +630,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(:resource, ScopeForm)
       |> assign(:defaults, %{
         client_id: client.id,
+        site_id: client.site_id,
         group: client.group,
         read_only: client.read_only,
         calls_a_minute: client.calls_a_minute,
@@ -614,8 +641,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     <UIAdapter.window
       id="hub-scope-window"
       icon="sliders"
-      title={gettext("Change the access of \"{$name}\"", name: @client.name)}
-      sub={gettext("Its next call uses what you save. The reason is kept with it.")}
+      title={gettext("What \"{$name}\" may call", name: @client.name)}
+      sub={
+        gettext(
+          "A client connects to one group and gets only its tools. Its next call uses what you save, and the reason is kept with it."
+        )
+      }
       request_close={Windows.ask_close("hub-scope-window")}
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >
@@ -639,7 +670,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           form={@form_id <> "-form"}
           data-testid="hub-scope-save"
         >
-          {gettext("Save its access")}
+          {gettext("Save")}
         </Components.action_button>
       </:footer>
     </UIAdapter.window>

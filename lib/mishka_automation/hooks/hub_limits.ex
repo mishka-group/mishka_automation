@@ -18,13 +18,15 @@ defmodule MishkaAutomation.Hooks.HubLimits do
     * the tool list budget of an MCP on Auto (`MishkaAutomation.Hub.Protocol.Full.budget/1`):
       the host's `:hub_full_budget` unless set, `0` for no limit; left empty, the site's own value
       goes and the host's holds again;
-    * how long a rotated key's old key keeps working (0 minutes, 0 to 10080).
+    * how long a rotated key's old key keeps working (0 minutes, 0 to 10080);
+    * how a long answer is shortened (`answer_rows/0`, `MishkaAutomation.Hub.AnswerSize.of/1`), which
+      "Long results" on the hub page changes too (`MishkaAutomation.Hub.Page.LongResultsForm`).
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 20}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Catalog, Group, Settings}
+  alias MishkaAutomation.Hub.{AnswerSize, Catalog, Group, Settings}
 
   @impl true
   def call(%{rows: rows} = data) when is_list(rows), do: {:reply, %{data | rows: rows ++ rows()}}
@@ -58,7 +60,43 @@ defmodule MishkaAutomation.Hooks.HubLimits do
         order: 301
       }
       | group_rows()
-    ] ++ key_rows(keys) ++ [budget_row()]
+    ] ++ key_rows(keys) ++ [budget_row()] ++ answer_rows()
+  end
+
+  @doc "The two rows of how a long answer is shortened: its tokens, and whether a text keeps its end."
+  @spec answer_rows() :: [map()]
+  def answer_rows do
+    keys = Settings.keys()
+    least..most//_step = Settings.answer_range()
+
+    [
+      %{
+        name: "hub.answer_tokens",
+        key: keys.answer_tokens,
+        type: :integer,
+        label: gettext_noop("Shorten an MCP hub answer longer than"),
+        note:
+          gettext_noop(
+            "an agent gets what fits and how to read on; an outside server has its own limit"
+          ),
+        unit: gettext_noop("tokens"),
+        min: least,
+        max: most,
+        default: AnswerSize.shipped_tokens(),
+        clearable: true,
+        order: 294
+      },
+      %{
+        name: "hub.answer_ends",
+        key: keys.answer_ends,
+        type: :boolean,
+        label: gettext_noop("A shortened text keeps its end too"),
+        note:
+          gettext_noop("the start and the end, with the cut said between them; off: the start"),
+        default: false,
+        order: 295
+      }
+    ]
   end
 
   defp budget_row,

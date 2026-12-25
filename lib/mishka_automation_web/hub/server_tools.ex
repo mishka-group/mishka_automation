@@ -17,6 +17,10 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
         tools={MishkaAutomation.Hub.Servers.hub_tools(@record)}
       />
 
+  One client's "Tools it called today" is this block too: `title`, `sub` and `foot` are its own
+  words, `client` the id whose calls are counted, and `group` the client's group
+  (`MishkaAutomation.Hub.Group`), whose rules count in what an agent may do.
+
   `confirm?` draws Confirm beside a tool its server says only reads and nobody confirmed yet
   (ADR 0046), `off?` says the server offers none of them now (paused or removed), `empty` is the
   sentence of a server with no tool, and `:actions` buttons of the head; their presses go to the
@@ -52,6 +56,11 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
         confirm?: false,
         off?: false,
         empty: nil,
+        title: nil,
+        sub: nil,
+        foot: nil,
+        client: nil,
+        group: nil,
         actions: [],
         counted: nil,
         calls: AsyncResult.loading()
@@ -74,7 +83,11 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
     new_socket =
       socket
       |> assign(
-        Map.take(assigns, [:id, :actor, :site_id, :tools, :confirm?, :off?, :empty, :actions])
+        Map.take(
+          assigns,
+          [:id, :actor, :site_id, :tools, :confirm?, :off?, :empty, :actions] ++
+            [:title, :sub, :foot, :client, :group]
+        )
       )
       |> choices()
       |> read_drawn()
@@ -93,14 +106,15 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
     end
   end
 
-  defp read_calls(%{assigns: %{actor: actor, site_id: site_id}} = socket) do
+  defp read_calls(%{assigns: %{actor: actor, site_id: site_id, client: client}} = socket) do
     names = names(socket)
+    by = client && {:client, client}
     scope = Numbers.scope(actor, site_id)
 
     socket
     |> assign(:counted, names)
     |> MishkaGervaz.Messages.assign_async(:calls, fn ->
-      with {:ok, calls} <- Numbers.calls_today(scope, nil, :tool, names),
+      with {:ok, calls} <- Numbers.calls_today(scope, by, :tool, names),
            do: {:ok, %{calls: calls}}
     end)
   end
@@ -143,7 +157,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
       for tool <- shown,
           do: %{
             tool: tool,
-            standing: standing(tool, assigns, assigns.choices),
+            standing: standing(tool, assigns.off?, assigns.choices, assigns.group),
             risk: Page.risk_pill(tool.risk)
           }
 
@@ -160,11 +174,12 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
     ~H"""
     <div id={@id} class="min-w-0">
       <Components.block
-        title={gettext("Its tools")}
+        title={@title || gettext("Its tools")}
         sub={
-          gettext(
-            "What each one may do on this site. A step or a key can be stricter. Press a tool to open it in the Library, where it is changed."
-          )
+          @sub ||
+            gettext(
+              "What each one may do on this site. A step or a key can be stricter. Press a tool to open it in the Library, where it is changed."
+            )
         }
         testid="hub-server-tools"
       >
@@ -287,7 +302,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
 
         <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
           <p class="m-0 min-w-0 flex-[1_1_260px] text-[11.5px] font-medium text-[#6f6d68]">
-            {foot(@confirm?)}
+            {@foot || foot(@confirm?)}
           </p>
           <Components.pager
             :if={@pages > 1}
@@ -302,8 +317,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTools do
     """
   end
 
-  defp standing(_tool, %{off?: true}, _choices), do: :off
-  defp standing(tool, _assigns, choices), do: Facts.tool_standing(tool, choices)
+  defp standing(_tool, true, _choices, _group), do: :off
+  defp standing(tool, _off?, choices, group), do: Facts.tool_standing(tool, choices, group)
 
   defp claims?(%{claim: %{says: :reads, confirmed?: false}}), do: true
   defp claims?(_tool), do: false
