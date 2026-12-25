@@ -8,6 +8,10 @@
   workflow whose step runs an archived, never published or missing one is not published. The question before a
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
+- A rule marked "The case may pass without it" no longer fails its case: the case's drawer says that it did not hold
+  and that it is optional. A run kept from before stays as it is and is not compared with a new one where that rule
+  counted. The drawer shows what a case got as text, with all of the data folded. A suite with no case left says so.
+  A publish says in one sentence how many examples fail that must pass, or that they pass and are too few to tell.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
 - An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
   model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks

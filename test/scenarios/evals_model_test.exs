@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
     assert %{state: :nothing} = look(ctx)
 
     assert {:ok, _workflow} = OnModel.take(ctx.suite, ctx.large, ctx.admin)
-    assert %{state: :tried, said: :warn, run: %{id: id}} = look(ctx)
+    assert %{state: :tried, said: :stop, run: %{id: id}} = look(ctx)
     assert id == run.id
   end
 
