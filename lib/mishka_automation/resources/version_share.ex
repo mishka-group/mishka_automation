@@ -189,6 +189,14 @@ defmodule MishkaAutomation.VersionShare do
              end)
     end
 
+    update :moved do
+      description "Tells the pages that show it that its runs came to something new since the look before: the engine's own."
+      accept []
+      argument :at, :utc_datetime_usec, allow_nil?: false
+      change filter(expr(state == :running))
+      change set_attribute(:updated_at, arg(:at))
+    end
+
     update :taken_back do
       description "The engine takes it back by itself, with why."
       require_atomic? false
@@ -213,7 +221,7 @@ defmodule MishkaAutomation.VersionShare do
       authorize_if always()
     end
 
-    policy action([:engine_read, :look, :taken_back, :ended]) do
+    policy action([:engine_read, :look, :moved, :taken_back, :ended]) do
       forbid_if always()
     end
 
@@ -242,6 +250,7 @@ defmodule MishkaAutomation.VersionShare do
     publish_all :create, [:site_id, "changed"]
     publish :take_back, [:site_id, "changed"]
     publish :master_take_back, [:site_id, "changed"]
+    publish :moved, [:site_id, "changed"]
     publish :taken_back, [:site_id, "changed"]
     publish :ended, [:site_id, "changed"]
   end

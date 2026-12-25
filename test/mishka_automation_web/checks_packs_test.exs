@@ -378,6 +378,42 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       end
     end
 
+    test "the address keeps one workflow's and names the open one, for the site and a master",
+         ctx do
+      workflow = workflow!(ctx, [Packs.ref("content", "light")])
+      run!(ctx, workflow)
+      run!(ctx, workflow!(ctx, [Packs.ref("content", "light")], "<p>One.</p><img src='/a.webp'>"))
+      only = [findings: "all", workflow: workflow.id]
+      drawer = "[data-testid=checks-finding-drawer]"
+
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        view = page(conn, findings: "all")
+        all = count(view)
+        view = page(conn, only)
+        assert has_element?(view, "[data-testid=checks-findings-workflow]", "Write the news")
+        assert count(view) < all
+        refute has_element?(view, drawer)
+
+        view |> element("[data-testid=check-finding]:first-of-type") |> render_click()
+        to = view |> settled() |> assert_patch()
+        assert to =~ "finding="
+
+        {:ok, again, _html} = live(conn, to)
+        assert again |> settled() |> has_element?(drawer)
+
+        render_click(again, "close_window", %{"id" => "checks-findings-drawer"})
+        refute assert_patch(again) =~ "finding="
+      end
+    end
+
+    defp count(view),
+      do:
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=check-finding]")
+        |> Enum.count()
+
     test "New, Known and one check are in the address; a new finding shows by itself", ctx do
       workflow = workflow!(ctx, [%{"check" => "text.alt_text"}])
       view = page(as(ctx.admin), findings: "new", check: "Every image has alt text")

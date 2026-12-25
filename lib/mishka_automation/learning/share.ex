@@ -408,25 +408,38 @@ defmodule MishkaAutomation.Learning.Share do
 
   ## One minute of it
 
-  @doc "Reads what the runs of both versions came to and takes the version back when that does harm."
+  @doc """
+  Reads what the runs of both versions came to and takes the version back when that does harm. When a run ended
+  or a card was answered since the look before, the pages that show the share are told to count again.
+  """
   @spec look(VersionShare.t()) :: :ok
   def look(%{state: :running} = share) do
-    case share |> counts() |> harm() do
-      nil ->
-        :ok
+    at = DateTime.utc_now()
 
-      why ->
-        share
-        |> Ash.Changeset.for_update(:taken_back, %{why: why},
-          tenant: share.site_id,
-          authorize?: false
-        )
-        |> Ash.update()
-        |> told()
+    case share |> counts() |> harm() do
+      nil -> if moved?(share), do: update(share, :moved, %{at: at}), else: :ok
+      why -> update(share, :taken_back, %{why: why})
     end
   end
 
   def look(_ended), do: :ok
+
+  # `updated_at` is when the look before began, or when the share did.
+  defp moved?(%{version_id: id, beside_id: beside, updated_at: before} = share) do
+    Run
+    |> Ash.Query.filter(
+      version_id in ^[id, beside] and not sandbox and inserted_at >= ^share.inserted_at and
+        (finished_at > ^before or exists(waits, answered_at > ^before))
+    )
+    |> Ash.exists?(tenant: share.site_id, authorize?: false)
+  end
+
+  defp update(share, action, given) do
+    share
+    |> Ash.Changeset.for_update(action, given, tenant: share.site_id, authorize?: false)
+    |> Ash.update()
+    |> told()
+  end
 
   # A person may have ended it in the meantime: then it stays as they left it.
   defp told({:ok, _share}), do: :ok

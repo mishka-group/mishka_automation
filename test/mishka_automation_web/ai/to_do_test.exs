@@ -64,6 +64,24 @@ defmodule MishkaAutomationWeb.AI.ToDoTest do
     |> Generator.generate()
   end
 
+  # The publish window names what is open and stops nothing, a line each with its way, under "Publish".
+  defp assert_advised(ctx, workflow) do
+    path = "/admin/dashboard/automation/workflows/#{workflow.id}"
+    {:ok, view, _html} = live(ctx.conn, path)
+    view |> element("[data-testid=workflow-publish]") |> render_click()
+    assert has_element?(view, "[data-testid=publish-go]")
+
+    for {key, label, to} <- [
+          {"evals", "eval case", "/automation/evals/"},
+          {"checks", "Every AI step has a check", "step="},
+          {"budget", "Give it a monthly budget", "tab=trust"}
+        ] do
+      line = "[data-testid=publish-advice-#{key}]"
+      assert has_element?(view, line, label)
+      assert has_element?(view, "#{line} a[href*='#{to}']")
+    end
+  end
+
   defp item(ctx, workflow),
     do:
       workflow
@@ -124,6 +142,7 @@ defmodule MishkaAutomationWeb.AI.ToDoTest do
     assert %{done: true, detail: detail} = item(ctx, workflow)
     assert detail in [nil, ""]
     assert holding(ctx, workflow) == []
+    assert_advised(ctx, workflow)
     assert {:ok, %{said: _live}} = Publishing.publish(%{}, %{"note" => nil}, editor)
   end
 
