@@ -326,13 +326,23 @@ defmodule MishkaAutomation.Hub.Catalog do
   @spec on_site([Tool.t() | Tools.t()], String.t() | nil) :: [Tool.t() | Tools.t()]
   def on_site(tools, nil), do: tools
 
-  def on_site(tools, site_id) do
-    rules = Rules.of(site_id)
-    off = StandIns.tools_off(site_id)
-    installable = installable()
+  def on_site(tools, site_id), do: open(tools, conditions(site_id, apps(tools), installable()))
 
+  # Everything that decides which of the tools a site offers when nobody asks: the applications on
+  # there, the tools turned off there, and its rules with its tool choices.
+  defp conditions(site_id, apps, installable) do
+    %{
+      apps: Enum.filter(apps, &on_site?(&1, site_id, installable)),
+      off: StandIns.tools_off(site_id),
+      rules: Rules.of(site_id)
+    }
+  end
+
+  defp apps(tools), do: tools |> Enum.map(& &1.app) |> Enum.uniq()
+
+  defp open(tools, %{apps: apps, off: off, rules: rules}) do
     Enum.filter(tools, fn tool ->
-      on_site?(tool.app, site_id, installable) and not MapSet.member?(off, tool.name) and
+      tool.app in apps and not MapSet.member?(off, tool.name) and
         rules |> Rules.verdict(tool, nil) |> Rules.open?()
     end)
   end
@@ -341,15 +351,21 @@ defmodule MishkaAutomation.Hub.Catalog do
   The tools of `tools` a count shows for `site_id`: those `on_site/2` keeps there, and on All sites
   (nil) those some active site offers (`MishkaCmsCore.Runtime.States.SiteState`), in `tools`'
   order. The hub page's card, a built-in MCP's page and the server rows count these, so the three
-  agree on All sites too. No query: the sites and the settings in memory.
+  agree on All sites too. The sites alike in what they have on, off and as rules are asked once.
+  No query: the sites and the settings in memory.
   """
   @spec offered_on([Tool.t() | Tools.t()], String.t() | nil) :: [Tool.t() | Tools.t()]
   def offered_on(tools, site_id) when is_binary(site_id), do: on_site(tools, site_id)
 
   def offered_on(tools, nil) do
+    apps = apps(tools)
+    installable = installable()
+
     offered =
       SiteState.get_active_sites()
-      |> Enum.flat_map(&on_site(tools, &1.id))
+      |> Enum.map(&conditions(&1.id, apps, installable))
+      |> Enum.uniq_by(&%{&1 | rules: Rules.alike(&1.rules)})
+      |> Enum.flat_map(&open(tools, &1))
       |> MapSet.new(& &1.name)
 
     Enum.filter(tools, &MapSet.member?(offered, &1.name))
