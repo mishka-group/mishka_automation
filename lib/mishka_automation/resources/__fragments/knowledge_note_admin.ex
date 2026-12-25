@@ -302,6 +302,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
       end
 
       presentation do
+        debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end

@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias Phoenix.LiveView.JS
 
   @page MishkaAutomation.Events.decisions_page()
+  @coding MishkaAutomation.Coding.plugin()
   @areas [
     "admin:dashboard:automation:decision",
     "admin:dashboard:automation:workflow"
@@ -885,12 +886,17 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def effect_tone(_other), do: :mute
 
   @doc """
-  The page of the coding job a card came from, for its "Open the coding job" button: the job's
-  address the card keeps as `decision["job_path"]`, else nil and the button is not drawn. No card
-  keeps one while Automation has no coding jobs.
+  The page of the coding job a card came from, for its "Open the coding job" button: the job whose
+  agent asked (`MishkaAutomation.Coding.Tasks.Ask`), or the one a step of its run gave away, which
+  the card keeps as `job_path`. nil for a card of no coding job, and the button is not drawn.
   """
-  # TODO: link the coding job a card came from (its task page, by the job's id) once coding jobs exist
   @spec coding_job_path(map()) :: String.t() | nil
+  def coding_job_path(%{
+        purpose: :extension,
+        decision: %{"extension" => @coding, "link" => "/" <> _rest = path}
+      }),
+      do: path
+
   def coding_job_path(%{decision: %{"job_path" => "/" <> _rest = path}}), do: path
   def coding_job_path(_card), do: nil
 

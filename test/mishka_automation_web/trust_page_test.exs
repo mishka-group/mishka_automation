@@ -894,6 +894,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
       view = open(as(ctx.admin)) |> open_panel()
       view |> element("[data-testid=trust-request-raise][data-ready=true]") |> render_click()
+      assert unmarked(render(view)) =~ "when a check fails in 3 runs in a row."
       render_submit(view, "question_confirm", %{})
       assert level(ctx.workflow) == 3
 

@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.AI.Assistant.Open do
+  @moduledoc """
+  What the Assistant tab needs of the editor it is drawn in (`MishkaAutomationWeb.AI.AssistantTab`),
+  the same for the workflow builder's session (`MishkaCmsBuilder.DocumentSession`) and the page
+  editor's (`MishkaCmsBuilder.EditorSession`): what the talk is about, whether this page may change it,
+  what the person has chosen, and how a part is shown and an answer taken back.
+  """
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.PageChanged
+  alias MishkaAutomation.Topics
+  alias MishkaCmsBuilder.{Assistant, DocumentSession, EditorSession, Graph}
+  alias MishkaCmsBuilderWeb.Live.KindHost
+
+  @type session :: DocumentSession.t() | EditorSession.t()
+
+  @doc "What the talk is about, as `MishkaAutomation.AI.Assistant` takes it."
+  @spec document(session()) :: %{kind: String.t(), id: String.t(), token: String.t()}
+  def document(session),
+    do: %{kind: Assistant.editor(session), id: session.resource_id, token: session.token}
+
+  @doc "Whether `session` is a document of the page editor, not a workflow."
+  @spec page?(session()) :: boolean()
+  def page?(session), do: is_struct(session, EditorSession)
+
+  @doc "Why this page may not change what is open, or nil."
+  @spec locked(session()) :: String.t() | nil
+  def locked(%DocumentSession{token: token}), do: DocumentSession.locked(token)
+
+  def locked(%EditorSession{stage: :published}),
+    do: gettext("The editor stands on Published. Switch to Draft to ask.")
+
+  def locked(%EditorSession{}), do: nil
+
+  @doc """
+  The step or the element the person has chosen, `%{"step" => id, "name" => name}`, or nil when it is
+  none, or the one they said is not meant (`whole`).
+  """
+  @spec about(session(), String.t() | nil) :: map() | nil
+  def about(%DocumentSession{selection: {:node, id}, document: document}, whole)
+      when id != whole do
+    case Graph.get(document, id) do
+      %Graph.Node{type: "trigger"} -> nil
+      %Graph.Node{label: label} -> %{"step" => id, "name" => label || id}
+      _gone -> nil
+    end
+  end
+
+  def about(%EditorSession{selection: "" <> id, tree: tree}, whole) when id != whole do
+    case PageChanged.name(tree, id) do
+      nil -> nil
+      name -> %{"step" => id, "name" => name}
+    end
+  end
+
+  def about(_session, _whole), do: nil
+
+  @doc """
+  Has the page hand the component `module` with the id `id` what is said in the talk. The workflow
+  builder's page hears the topic already; the page editor's hears what its tabs subscribe to.
+  """
+  @spec listens(session(), module(), String.t()) :: :ok
+  def listens(%DocumentSession{}, module, id) do
+    send(self(), {:automation_listens, {module, id}})
+    :ok
+  end
+
+  def listens(%EditorSession{resource_id: record_id}, module, id) do
+    [topic] = Topics.assistant(record_id)
+    Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, topic)
+    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+    Assistant.hear(module, id)
+  end
+
+  @doc "Chooses the part `id` in the editor and brings it into view; `:gone` when it is not there any more."
+  @spec show(session(), String.t(), String.t()) :: :ok | :gone
+  def show(%DocumentSession{document: document, token: token}, part, id) do
+    type = %{"step" => :node, "group" => :container, "pipe" => :edge}[part]
+
+    case type && Graph.get(document, id) do
+      nil ->
+        :gone
+
+      _there ->
+        {:ok, _session} = DocumentSession.select(token, {type, id}, :canvas)
+        KindHost.reveal(id)
+    end
+  end
+
+  def show(%EditorSession{tree: tree, token: token}, _element, id) do
+    case is_map_key(tree.nodes, id) do
+      false ->
+        :gone
+
+      true ->
+        {:ok, _session} = EditorSession.select(token, id, :panel)
+        :ok
+    end
+  end
+
+  @doc "Takes back every step from the newest to `first`, the first one an answer made."
+  @spec take_back(session(), String.t()) :: {:ok, session()} | {:error, term()} | :gone
+  def take_back(%{past: past} = session, first) do
+    case Enum.find_index(past, &(&1.id == first)) do
+      nil -> :gone
+      at -> undone(session, at + 1)
+    end
+  end
+
+  defp undone(%DocumentSession{token: token, past: past}, steps),
+    do: DocumentSession.go_to(token, length(past) - steps)
+
+  # The page editor goes back a step at a time.
+  defp undone(%EditorSession{token: token}, steps) do
+    Enum.reduce_while(1..steps, :gone, fn _step, _before ->
+      case EditorSession.undo(token) do
+        {:ok, session} -> {:cont, {:ok, session}}
+        refused -> {:halt, refused}
+      end
+    end)
+  end
+end
