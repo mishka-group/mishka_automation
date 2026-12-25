@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Test.{BlogDesk, UrlToDraft}
+  alias MishkaAutomation.{StepCheck, Usage}
+  alias MishkaAutomation.Test.{AI, BlogDesk, Judge, UrlToDraft}
   alias MishkaAutomationWeb.Routes
 
   @base "http://93.184.215.14"
@@ -47,13 +48,18 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
   end
 
   # `tried` puts the steps before the card on "Run it for real" in the sandbox.
-  defp checked!(ctx, tried \\ []) do
+  defp checked!(ctx, tried \\ [], checks \\ @checks) do
     answers = %{"approver" => "user:" <> ctx.admin.id}
 
     workflow =
       MishkaAutomation.create_from_template!("url_to_draft", %{answers: answers}, opts(ctx))
 
-    draft = update_in(workflow.draft, ["steps"], &Enum.map(&1, fn step -> step(step, tried) end))
+    draft =
+      update_in(
+        workflow.draft,
+        ["steps"],
+        &Enum.map(&1, fn step -> step(step, tried, checks) end)
+      )
 
     saved = MishkaAutomation.save_draft!(workflow, draft, opts(ctx))
     assert saved.draft_problems == []
@@ -61,8 +67,8 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
     at_level!(published, 2)
   end
 
-  defp step(%{"id" => id} = step, tried) do
-    step = if(id == "write", do: Map.put(step, "checks", @checks), else: step)
+  defp step(%{"id" => id} = step, tried, checks) do
+    step = if(id == "write", do: Map.put(step, "checks", checks), else: step)
     if id in tried, do: Map.put(step, "sandbox", %{"mode" => "run"}), else: step
   end
 
@@ -129,6 +135,64 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
     assert [%{content: @right}] = BlogDesk.posts(ctx.site.id)
+  end
+
+  describe "a rule in a person's words" do
+    @rule "It says nothing the page does not say"
+    @reads [
+      %{"check" => "judge.written", "options" => %{"rule" => @rule}, "when_fails" => "ask"}
+    ]
+
+    setup ctx do
+      judge = AI.stand_in!()
+
+      AI.provider!(judge,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        models: ["judge-model"],
+        prices: %{"judge-model" => {"1", "5"}},
+        job: "judge",
+        fallback: false
+      )
+
+      net!()
+      facts!(ctx)
+      writes!(ctx, "<p>The blue mug is back on Friday.</p>")
+      said = %{verdict: "no", why: "Friday is not on the page.", words: "back on Friday"}
+      AI.expect_call(judge, {:text, JSON.encode!(said), usage: %{in: 200, out: 20}})
+      %{judge: judge}
+    end
+
+    test "a judge with no record writes down what it found, and its cost is the run's", ctx do
+      run = run!(ctx, checked!(ctx, [], @reads), UrlToDraft.url())
+      assert %{purpose: :step} = card!(ctx, run)
+
+      assert [%{check: "judge.written", status: :fail, when_fails: :note, source: :judge} = row] =
+               StepCheck |> Ash.read!(opts(ctx)) |> Enum.filter(&(&1.run_id == run.id))
+
+      assert row.reason == "Friday is not on the page."
+      assert Decimal.gt?(row.cost, 0)
+
+      assert [%{kind: :model, run_id: run_id, cost: cost}] =
+               Usage |> Ash.read!(opts(ctx)) |> Enum.filter(&(&1.model == "judge-model"))
+
+      assert run_id == run.id and Decimal.equal?(cost, row.cost)
+
+      %{body: body} = AI.assert_asked(ctx.judge)
+      sent = JSON.encode!(body)
+      for given <- [@rule, "Back on Monday.", "back on Friday"], do: assert(sent =~ given)
+      refute sent =~ "stand-in"
+    end
+
+    test "a proven judge has a person asked, who lets it go on", ctx do
+      Judge.record!(ctx.site.id, @rule, {16, 16}, {24, 25})
+      run = run!(ctx, checked!(ctx, [], @reads), UrlToDraft.url())
+
+      assert %{decision: %{"review" => "checks"} = decision} = card!(ctx, run)
+      assert unmarked(decision["body"]) =~ "Friday is not on the page."
+      _run = answer!(ctx, run, %{"answer" => "approved"})
+      assert %{purpose: :step} = card!(ctx, run)
+    end
   end
 
   test "the words of a person at Try again stand at the round they began", ctx do

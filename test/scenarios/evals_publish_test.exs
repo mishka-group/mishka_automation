@@ -153,6 +153,38 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
     assert Publish.current?(Ash.get!(EvalRun, mended.id, opts(ctx)), ctx.suite)
   end
 
+  test "a judge with no record says what it found of a draft, and stops nothing", ctx do
+    judge = AI.stand_in!()
+
+    AI.provider!(judge,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      models: ["judge-model"],
+      prices: %{"judge-model" => {"1", "5"}},
+      job: "judge",
+      fallback: false
+    )
+
+    example!(ctx.suite, "The kind one",
+      input: %{"start" => %{"about" => "mug 13"}},
+      expect: [
+        {"rule.length", %{path: "steps.write.output.text", unit: "letters", most: 20},
+         must: true},
+        {"judge.written", %{rule: "It is kind"}, must: true}
+      ]
+    )
+
+    draft!(ctx, titles("Write a kind title"))
+    answers!(ctx, 26)
+    said = JSON.encode!(%{verdict: "no", why: "It only names the thing.", words: "Mugs"})
+    for _side <- 1..2, do: AI.expect_call(judge, {:text, said, usage: %{in: 100, out: 20}})
+
+    assert %{state: :tried, said: :warn, why: why, run: run} = try_draft!(ctx)
+    assert unmarked(Enum.join(why, " ")) =~ "The judge says 1 example breaks a rule."
+    assert %{cases: 13, passing: 13, worse: 0} = run
+    assert {:ok, _workflow} = publish(ctx)
+  end
+
   test "a publish one wrong example stopped goes on after a new try without it", ctx do
     draft!(ctx, titles("Write freely"))
     answers!(ctx, 24, [7])

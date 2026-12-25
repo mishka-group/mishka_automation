@@ -22,6 +22,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
     * `:wait`: every check that holds the step says that a person is asked about the same already
       (`held/3` of `MishkaAutomation.Evals.Grader`): the run waits at the step, with no card of its own.
 
+  A judge (`MishkaAutomation.Evals.Judged`) only writes down what it found until its record with the
+  site's people says that its word counts, and what it costs is the run's.
+
   A line that names a pack is opened first (`MishkaAutomation.Evals.Packs.expand/2`, #337), and a pack
   that is switched off says so in the log. What the checks found is kept
   (`MishkaAutomation.Evals.Findings.note/4`): a check whose every finding is known keeps nothing, is not
@@ -54,7 +57,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.Evals.{Findings, Grader, Grading, Packs, Runner, Trial, Verdict}
+  alias MishkaAutomation.Evals.{Findings, Grader, Grading, OfRun, Packs, Runner, Trial, Verdict}
   alias MishkaAutomation.{Plugins, StepCheck, StepType}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Tools.Handed
@@ -105,6 +108,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
       |> Enum.zip(
         verdicts(checks, data(state.owner.given(state), step, done), of_run(state, step, round))
       )
+      |> Enum.map(&warns/1)
       |> Kernel.++(Enum.map(beside, &stamped(&1, round)))
       |> then(&Findings.note(state, step, &1, done))
 
@@ -141,6 +145,12 @@ defmodule MishkaAutomation.Engine.StepChecks do
     {:ok, verdict} = Verdict.stamped(answer, Map.put(stamp, :ms, answer[:ms]))
     {Map.put(check, "when_fails", "note"), verdict}
   end
+
+  # A judge with no record yet stops nothing, whatever the step asked of it.
+  defp warns({check, %{counts: false} = verdict}),
+    do: {Map.put(check, "when_fails", "note"), verdict}
+
+  defp warns(counted), do: counted
 
   defp round(state, %{"id" => id}), do: get_in(state.data, ["fixing", id]) || 1
 
@@ -200,20 +210,29 @@ defmodule MishkaAutomation.Engine.StepChecks do
       site_id: state.run.site_id,
       run_id: state.run.id,
       workflow_id: state.run.workflow_id,
+      run: state.run,
       actor: Map.get(state, :run_actor),
       example: nil,
       try: round
     }
 
   defp verdicts(checks, data, %{try: round} = context) do
+    prepared =
+      checks
+      |> Enum.map(&%{check: &1["check"]})
+      |> Grading.prepared(Map.put(context, :writers, OfRun.writers(data)))
+
     checks
-    |> Enum.map(&start(&1, data, context, round))
+    |> Enum.map(&start(&1, data, context, prepared))
     |> Enum.map(&answered(&1, round))
   end
 
-  defp start(check, data, context, round) do
+  defp start(check, data, %{try: round} = context, prepared) do
     ready =
-      Grading.ready(%{check: check["check"], options: options(check, context.step), must: true})
+      Grading.ready(
+        %{check: check["check"], options: options(check, context.step), must: true},
+        prepared
+      )
 
     task =
       Task.Supervisor.async_nolink(Runner.tasks(), fn ->

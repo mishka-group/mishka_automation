@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Evals.Expectations do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Evals.{Example, Grader}
+  alias MishkaAutomation.Evals.{Example, Grader, Judged}
   alias MishkaAutomation.Plugins
 
   @doc """
@@ -52,6 +52,12 @@ defmodule MishkaAutomation.Evals.Expectations do
   def checked([]), do: {:error, :expect, gettext("Say what a good answer has.")}
 
   def checked(expect) do
+    if Enum.count(expect, &(&1.check == Judged.check())) > Judged.most(),
+      do: {:error, :expect, Judged.too_many()},
+      else: each(expect)
+  end
+
+  defp each(expect) do
     Enum.reduce_while(expect, :ok, fn expected, :ok ->
       with {:ok, grader} <- Plugins.fetch(:checks, expected.check),
            {:ok, _options} <- Grader.options(grader, expected.options) do

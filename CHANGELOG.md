@@ -9,6 +9,13 @@
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
+- An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
+  model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
+  it about the answers your people marked. "Rules for a judge" on Checks and learning says how many good ones it
+  accepted, how many bad ones it caught, where it said something else than a person, and what it still needs. Until
+  it agreed often enough on both, 80 in 100 for sure, it only warns and stops nothing. A step of a live run can have
+  such a rule too, from the builder or as "A judge" in New check: it asks a person or writes down what it found, and
+  its cost is the run's.
 - An agent on your own machine starts only with a limit in dollars and a key for the site's tools. It reaches the
   hosts of its list by their own names, and its work ends once its folder holds more than 10 GB (`docs/coding.md`).
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines

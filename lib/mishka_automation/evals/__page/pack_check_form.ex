@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.StepChecks
   alias MishkaAutomation.Evals.Page.{PackCheckForm, RuleRows}
   alias MishkaAutomation.Evals.Profile
   alias MishkaAutomation.Plugins
@@ -88,6 +89,7 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
 
         field :path, :text do
           max_length 200
+          visible &PackCheckForm.reads?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What it reads") end
@@ -149,7 +151,7 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
 
         field :when_fails, :select do
           default "hold"
-          options &MishkaAutomation.Builder.StepChecks.whens/0
+          options &PackCheckForm.whens/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "When it fails") end
@@ -260,6 +262,15 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
     end
   end
 
+  @doc "What may happen when it fails: a judge asks a person or writes it down, and never holds the step."
+  @spec whens(map()) :: [{String.t(), String.t()}]
+  def whens(state) do
+    case FormState.value(state, :kind, "rule") do
+      "judge" -> Enum.reject(StepChecks.whens(), &match?({_words, "hold"}, &1))
+      _code -> StepChecks.whens()
+    end
+  end
+
   defp named(kind) do
     for grader <- Plugins.all(:checks),
         %{key: key, kind: ^kind, runs_on: on} <- [Plugins.values(grader)],
@@ -292,6 +303,10 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
       _no_options -> []
     end
   end
+
+  @doc "Whether the picked check reads one value; a judge reads all the step made."
+  @spec reads?(map()) :: boolean()
+  def reads?(state), do: FormState.value(state, :kind, "rule") != "judge"
 
   @doc "Whether the picked check runs something that may take its time."
   @spec slow?(map()) :: boolean()
@@ -349,10 +364,14 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
     |> Map.merge(%{
       "name" => typed.(:name),
       "from" => typed.(:from),
-      "when_fails" => typed.(:when_fails),
+      "when_fails" => when_fails(typed.(:kind), typed.(:when_fails)),
       "timeout_seconds" => typed.(:timeout)
     })
   end
+
+  # The judge's list does not offer "hold", which a form that changed its kind still has.
+  defp when_fails(:judge, "hold"), do: "ask"
+  defp when_fails(_kind, when_fails), do: when_fails
 
   defp asked(key, typed) do
     path = blank(typed.(:path))

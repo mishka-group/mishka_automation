@@ -299,7 +299,24 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           <.mark status={to_string(verdict.status)} />
           <span class="min-w-0 [overflow-wrap:anywhere]">
             {verdict.reason}
-            <span :if={!verdict.must and verdict.status == :fail} class="text-[#6f6d68]">
+            <q
+              :if={words = verdict.evidence["words"]}
+              class="mt-0.5 block text-[#6f6d68]"
+              data-testid="eval-case-words"
+            >{words}</q>
+            <span
+              :if={!verdict.counts}
+              class="mt-0.5 block text-[#8a5a00]"
+              data-testid="eval-case-untested"
+            >
+              {gettext(
+                "The judge said this. It does not count yet: it has not agreed with enough answers your people marked."
+              )}
+            </span>
+            <span
+              :if={verdict.counts and !verdict.must and verdict.status == :fail}
+              class="text-[#6f6d68]"
+            >
               {gettext("It may pass without this.")}
             </span>
           </span>

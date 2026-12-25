@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Decisions.CardForm do
     do: if(AdminSite.master?(actor), do: %{actor | site_id: nil}, else: actor)
 
   @doc "`actor` as who acts on `card`: as they are in the site they picked, else `everywhere/1`."
-  @spec answering(map(), %{site_id: String.t()}) :: map()
+  @spec answering(map(), MishkaAutomation.Wait.t()) :: map()
   def answering(%{site_id: site_id} = actor, %{site_id: site_id}), do: actor
   def answering(actor, _card_of_another_site), do: everywhere(actor)
 

@@ -35,6 +35,7 @@ defmodule MishkaAutomation.ModelJob do
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
 
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Resources.Changes.JudgeChanged
   alias MishkaAutomation.Resources.Validations.ModelJobRules
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -83,6 +84,7 @@ defmodule MishkaAutomation.ModelJob do
       upsert_fields [:model_id, :effort, :fallback_id, :updated_at]
       validate {TenantContext, require_master: false}
       validate ModelJobRules
+      change JudgeChanged
     end
 
     create :master_set do
@@ -95,6 +97,7 @@ defmodule MishkaAutomation.ModelJob do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate ModelJobRules
+      change JudgeChanged
     end
 
     destroy :clear do
