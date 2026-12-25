@@ -17,7 +17,6 @@ defmodule MishkaAutomation.Decisions.GiveForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Pickers
-  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   mishka_gervaz do
     form do
@@ -40,7 +39,7 @@ defmodule MishkaAutomation.Decisions.GiveForm do
         field :to_id, :relation do
           required true
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.person_name/1
+          display_field &Pickers.person_label/2
           search_field :email
           mode :search
           load_action :read

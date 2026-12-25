@@ -48,7 +48,6 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   }
 
   alias MishkaAutomationWeb.FormState
-  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Form.Web.Events.{Helpers, RelationHandler}
 
@@ -451,7 +450,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           resource MishkaCmsCore.Accounts.User
           readonly &AskSetup.looking?/1
           visible &PromptSetup.holds?(&1, :answered_by)
-          display_field &WorkflowParts.person_name/1
+          display_field &MishkaAutomationWeb.Pickers.person_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
