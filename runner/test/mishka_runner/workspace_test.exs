@@ -42,4 +42,18 @@ defmodule MishkaRunner.WorkspaceTest do
     {_said, 0} = System.cmd("git", ["-C", work, "checkout-index", "a.bin"])
     assert File.exists?(ran)
   end
+
+  test "an agent can commit at once, under a name that is not the one of the machine's user",
+       context do
+    work = Path.join(context.tmp_dir, "work")
+    from = %{repository: "https://code.test/shop", base: context.base, branch: "agent/one"}
+    assert Workspace.make(from, work) == :ok
+
+    # As in a box, which has none of the user's settings.
+    git = &System.cmd("git", ["-C", work | &1], env: MishkaRunner.Git.bare())
+    assert {_said, 0} = git.(["commit", "--quiet", "--allow-empty", "--message", "One"])
+
+    assert git.(["log", "-1", "--format=%an <%ae> %cn"]) ==
+             {"Mishka <mishka@localhost> Mishka\n", 0}
+  end
 end
