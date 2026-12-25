@@ -270,10 +270,10 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       assert %{state: :done, stage: :review, ended_at: %DateTime{}} = read(task)
       assert %{state: :passed, tree: tree} = last_round(task)
       assert tree == HandedIn.tree(ctx.dir)
-      assert log(task) =~ "All 5 server checks passed"
+      assert log(task) =~ "All 3 server checks passed"
 
       view = open(ctx, task, "checks")
-      assert states(view) == List.duplicate("passed", 5)
+      assert states(view) == List.duplicate("passed", 3)
       assert has_element?(view, "[data-testid=job-evidence]", "The failing test came first")
     end
 
@@ -297,7 +297,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     test "what the runner told so far is on the page", ctx do
       runner = runner!(ctx)
       task = claimed!(ctx)
-      assert ctx |> open(task, "checks") |> states() == List.duplicate("none", 5)
+      assert ctx |> open(task, "checks") |> states() == List.duplicate("none", 3)
       _arrived = handed_in!(ctx, task)
       {[work], _orders} = poll(ctx, runner)
 
@@ -305,7 +305,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       assert %{"orders" => []} = asked(ctx, runner, "checked", part)
 
       assert ctx |> open(task, "checks") |> states() ==
-               ["passed", "running", "none", "none", "none"]
+               ["passed", "running", "none"]
     end
 
     test "a failed check goes back to the agent with its lines, then a person takes over", ctx do
