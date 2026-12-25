@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Test.Case do
   @doc """
   Sends the test `{event, ref, measurements, metadata}` for each of `events` emitted from then on,
   until it exits; answers the `ref` to match on, as `:telemetry_test` does. It hears every process
-  but another test and what that test started (its tasks, its pages: `$callers`), which run beside
+  but another running test and what that test started (its tasks, its pages: `$callers`), beside
   an async test, so an async test watches with this and never attaches a handler of its own.
   """
   @spec watch_telemetry([[atom()]]) :: reference()
@@ -160,9 +160,9 @@ defmodule MishkaAutomation.Test.Case do
       do: send(test, {event, ref, measurements, metadata})
   end
 
-  # ExUnit keeps each running test's process by its pid; one that is gone was a test's too.
-  defp another_test?(pid),
-    do: not Process.alive?(pid) or ExUnit.OnExitHandler.get_supervisor(pid) != :error
+  # ExUnit keeps the process of each test that runs. One that ended is any process, such as an
+  # engine's that this test stopped, so what it started is heard.
+  defp another_test?(pid), do: ExUnit.OnExitHandler.get_supervisor(pid) != :error
 
   @doc """
   Runs `fun` and answers what it answered with the table of each database query this process made

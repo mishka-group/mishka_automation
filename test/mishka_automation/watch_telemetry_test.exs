@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.WatchTelemetryTest do
   @moduledoc """
-  Whom an async test's `watch_telemetry/1` hears: itself, what it started and a process of the
-  node, never another test or what that one started. A handler of its own would hear them all, so
+  Whom an async test's `watch_telemetry/1` hears: itself, what it started, a process of the node
+  and what one that has ended started, never another running test or what that one started. A handler of its own would hear them all, so
   no async test attaches one.
   """
   use ExUnit.Case, async: true
@@ -47,9 +47,9 @@ defmodule MishkaAutomation.WatchTelemetryTest do
     Agent.get(other, fn _state -> emit(:another_test) end)
     apart(:its_page, [other])
     apart(:its_page_too, [self(), other])
-    apart(:left_by_a_test_that_ended, [gone])
+    apart(:started_by_one_that_ended, [gone])
 
-    for from <- [:itself, :its_task, :a_server],
+    for from <- [:itself, :its_task, :a_server, :started_by_one_that_ended],
         do: assert_received({@event, ^ref, %{count: 1}, %{from: ^from}})
 
     refute_received {@event, ^ref, _measurements, _metadata}
