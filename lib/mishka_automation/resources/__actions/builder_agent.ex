@@ -29,6 +29,11 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   changes nothing in that answer: a fix is the person's to say yes to first. A call of any other run
   costs one read more, by the run.
 
+  An answer to a person who asked to have a changed answer read
+  (`MishkaAutomation.Builder.AnswerFix`) changes only how that answer is read: a call that does more is
+  refused whole, with what it was kept on the answer for the person to say yes to. Its try replays the
+  run that asked, whatever input the model sends.
+
   ## What its filters find
 
   An answer of `:apply` that touched a filter says under `finds` how many of the site's records it
@@ -43,12 +48,13 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Builder.{AgentOp, Changed, Door, Finds, Publishing, Refused, Room, Trial}
+  alias MishkaAutomation.Builder.{AgentOp, AnswerFix, Changed, Door, Finds, Publishing}
+  alias MishkaAutomation.Builder.{Refused, Room, Trial}
   alias MishkaAutomation.Hub.Error
   alias MishkaAutomation.People
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Workflow
-  alias MishkaAutomationWeb.Builder.{Code, Helpers, Nodes, WorkflowKind}
+  alias MishkaAutomationWeb.Builder.{Code, Document, Helpers, Nodes, WorkflowKind}
   alias MishkaCmsBuilder.AgentKindDocument
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -152,9 +158,17 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   end
 
   defp step(:apply, %{label: label} = args, call) do
-    with {:error, refused} <- applied_as(args, call) do
-      if call.answer, do: tried(call.answer, label, refused)
-      {:error, refused}
+    case applied_as(args, call) do
+      {:apart, changes} ->
+        if !args.dry_run, do: set_apart(call.answer, changes)
+        invalid(:ops, further(changes))
+
+      {:error, refused} ->
+        if call.answer, do: tried(call.answer, label, refused)
+        {:error, refused}
+
+      landed ->
+        landed
     end
   end
 
@@ -165,7 +179,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   defp step(:try, %{id: id, input: input}, call) do
     with {:ok, workflow} <- Publishing.workflow(id, call.actor),
-         {:ok, trial} <- Trial.run(workflow, input, call.actor, call.context) do
+         started = started_with(call.answer, workflow, input),
+         {:ok, trial} <- Trial.run(workflow, started, call.actor, call.context) do
       if call.answer, do: told(call.answer, trial)
       {:ok, trial}
     else
@@ -254,6 +269,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
          {:ok, graph} <- Graph.builder(read.document),
          {:ok, made} <- translated(ops, graph, ctx(id, call)),
          :ok <- changing(made),
+         :ok <- only_reads(made, AnswerFix.of(call.answer)),
          graph_ops = Enum.flat_map(made, & &1.graph_ops) ++ Room.places(graph, left(made, graph)),
          {:ok, landed} <-
            builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call) do
@@ -266,6 +282,46 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
        |> named_change()
        |> Map.merge(if(finds == [], do: %{}, else: %{finds: finds}))}
     end
+  end
+
+  # A fix of a changed answer reads it another way and does nothing else. What a real call wanted beyond
+  # it is kept for the person; a dry run only asked.
+  defp only_reads(_made, nil), do: :ok
+
+  defp only_reads(made, %{"step" => step}) do
+    made
+    |> Enum.reject(
+      &AnswerFix.Reads.only?(Document.to_draft(&1.before), Document.to_draft(&1.after), step)
+    )
+    |> Enum.map(&Changed.words(&1.op, &1.before, &1.after))
+    |> case do
+      [] -> :ok
+      changes -> {:apart, changes}
+    end
+  end
+
+  defp set_apart(answer, changes) do
+    answer
+    |> Ash.Changeset.for_update(:set_apart, %{apart: changes},
+      tenant: answer.site_id,
+      authorize?: false
+    )
+    |> Ash.update!()
+  end
+
+  defp further(changes),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Nothing of this call was made: a fix changes only how the new answer is read, and this does more: {$changes} Send the rest without it. The person is shown it and says yes to it in a message of their own."
+        ),
+        changes: Enum.join(changes, " ")
+      )
+
+  defp started_with(answer, workflow, input) do
+    fix = AnswerFix.of(answer)
+    (fix && AnswerFix.replay(fix, workflow)) || %{input: input}
   end
 
   # The builder's undo step is a `change_id` to an agent: beside the ids of the workflow's steps, a

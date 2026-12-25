@@ -21,6 +21,7 @@ defmodule MishkaAutomation.AI.Skill.EditingPage do
   2. Change only what was asked, and leave everything else as it is. Use the words the person gave. Write new words in the language of the page.
   3. Send every op in one builder:document:apply, in order, with a label that says the change in a few words. All ops land or none does.
   4. When it refuses, it names the op and why. Mend that op and send all of them again.
+  5. Its answer names under "placed" each new or moved element with what it is in, after and before now. When that is another place than the person asked for, move it there. Say where it is only as "placed" says it.
 
   The ops, each an object with its "kind". node_id is a data-node-id of your read, except where it says otherwise.
   - set_text: node_id, text. The node_id is one of "texts", never the element's.
