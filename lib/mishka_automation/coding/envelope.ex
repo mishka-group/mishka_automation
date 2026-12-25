@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Coding.Envelope do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding.Checks.Work
+  alias MishkaAutomation.Coding.Push
   alias MishkaAutomation.Shapes
 
   @code [:repository, :base, :branch]
@@ -136,12 +137,12 @@ defmodule MishkaAutomation.Coding.Envelope do
   defp refused(field, message), do: {:error, %{field: field, action: :check, message: message}}
 
   @doc """
-  What goes over the wire: the JSON of an envelope, or of a round of checks
-  (`MishkaAutomation.Coding.Checks.Work`), and the signature of it by `private_key` (Ed25519), in
+  What goes over the wire: the JSON of an envelope, of a round of checks
+  (`MishkaAutomation.Coding.Checks.Work`) or of a push (`MishkaAutomation.Coding.Push`), and the signature of it by `private_key` (Ed25519), in
   Base64.
   """
-  @spec seal(t() | Work.t(), binary()) :: %{body: String.t(), signature: String.t()}
-  def seal(%kind{} = work, private_key) when kind in [__MODULE__, Work] do
+  @spec seal(t() | Work.t() | Push.t(), binary()) :: %{body: String.t(), signature: String.t()}
+  def seal(%kind{} = work, private_key) when kind in [__MODULE__, Work, Push] do
     body = work |> Shapes.to_data() |> JSON.encode!()
 
     %{

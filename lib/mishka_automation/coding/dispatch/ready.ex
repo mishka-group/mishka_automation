@@ -1,0 +1,262 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Coding.Dispatch.Ready do
+  @moduledoc """
+  Whether a machine may start agents by itself, and with what (#24, ADR 0077). Its runner decides, by what it
+  said last (`MishkaAutomation.Coding.Machines.Hello`): no person switches it on. What is missing is one
+  sentence, for the page of the machine and for who makes a task.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias Ash.Changeset
+  alias MishkaAutomation.{Coding, CodingMachine, CodingTask, HubClient, Plugins}
+  alias MishkaAutomation.Coding.Dispatch.Prices
+  alias MishkaAutomation.Hub.Auth
+  alias MishkaAutomation.Hub.Page.Facts
+
+  @least_runner "0.1.0"
+  @group "dev"
+  @here ~w(localhost 127.0.0.1)
+
+  @typedoc """
+  What a machine starts agents with: its sandboxes that have a way out (`boxes`, of which `strict`), the model
+  with its price, and the address of the hub.
+  """
+  @type t :: %{
+          boxes: [String.t()],
+          strict: [String.t()],
+          strict?: boolean(),
+          model: Prices.model(),
+          hub: String.t()
+        }
+
+  @doc "What `machine` starts agents with, or what is missing. No query."
+  @spec of(CodingMachine.t()) :: {:ok, t()} | {:error, String.t()}
+  def of(machine) do
+    with :ok <- runner(machine),
+         {:ok, boxes} <- boxes(machine),
+         {:ok, name, maker} <- program(machine),
+         {:ok, model} <- priced(name, maker),
+         {:ok, hub} <- hub(machine.site_id) do
+      strict = for box <- Plugins.infos(:coding_boxes), box.module.info().strict?, do: box.key
+      strict = Enum.filter(boxes, &(&1 in strict))
+      {:ok, %{boxes: boxes, strict: strict, strict?: strict != [], model: model, hub: hub}}
+    end
+  end
+
+  defp runner(%{version: version}) do
+    with true <- is_binary(version),
+         {:ok, version} <- Version.parse(version),
+         :lt <- Version.compare(version, @least_runner) do
+      {:error, too_old()}
+    else
+      order when order in [:eq, :gt] -> :ok
+      _no_version -> {:error, too_old()}
+    end
+  end
+
+  defp too_old, do: gettext("Its runner is older than this site needs. Add the new one.")
+
+  defp boxes(%{reach: reach}) do
+    case for %{"box" => box, "to" => "listed"} <- reach, do: box do
+      [] ->
+        {:error,
+         gettext(
+           "Its sandbox has no way out: the image has no socat, or Docker runs in another machine."
+         )}
+
+      boxes ->
+        {:ok, boxes}
+    end
+  end
+
+  defp program(%{agent: key, programs: programs}) do
+    with {:ok, agent} <- agent(key) do
+      %{label: label} = info = agent.info()
+
+      case Enum.find(programs, &(&1["agent"] == key)) do
+        nil -> {:error, said(gettext_noop("Its image has no {$agent}."), agent: label)}
+        program -> usable(program, label, info)
+      end
+    end
+  end
+
+  defp agent(key) do
+    with {:ok, agent} <- Plugins.fetch(:coding_agents, key), true <- :push in agent.info().ways do
+      {:ok, agent}
+    else
+      _started_by_a_person ->
+        {:error, gettext("A runner cannot start its agent: only a person does.")}
+    end
+  end
+
+  defp usable(program, label, %{least_version: least, maker: maker}) do
+    cond do
+      older?(program["version"], least) ->
+        {:error,
+         said(
+           gettext_noop(
+             "Its {$agent} is {$version}, and {$least} is the oldest that works here."
+           ),
+           agent: label,
+           version: program["version"] || "?",
+           least: least
+         )}
+
+      program["model"] in [nil, ""] ->
+        {:error, said(gettext_noop("It names no model for {$agent}."), agent: label)}
+
+      program["key"] != true ->
+        {:error, said(gettext_noop("It has no key for {$model}."), model: program["model"])}
+
+      true ->
+        {:ok, program["model"], maker}
+    end
+  end
+
+  defp older?(_version, nil), do: false
+
+  defp older?(version, least) do
+    case is_binary(version) && Version.parse(version) do
+      {:ok, version} -> Version.compare(version, least) == :lt
+      _unknown -> true
+    end
+  end
+
+  defp priced(name, maker) do
+    case Prices.of(name, maker) do
+      nil ->
+        {:error,
+         said(
+           gettext_noop("No price is known for {$model}, so a limit in dollars can't be kept."),
+           model: name
+         )}
+
+      model ->
+        {:ok, model}
+    end
+  end
+
+  # The token of a task goes there, so in the open only on this computer.
+  defp hub(site_id) do
+    origin = origin(site_id)
+
+    case URI.parse(origin) do
+      %{scheme: "https", host: host} when is_binary(host) ->
+        {:ok, Facts.address(origin, @group)}
+
+      %{scheme: "http", host: host} when is_binary(host) ->
+        if host in @here or String.ends_with?(host, ".localhost"),
+          do: {:ok, Facts.address(origin, @group)},
+          else: {:error, no_https()}
+
+      _no_address ->
+        {:error, no_https()}
+    end
+  end
+
+  defp no_https,
+    do: gettext("This site has no https address, so a runner's agent can't be sent to it.")
+
+  defp said(text, bindings), do: plain("default", text, bindings)
+
+  @doc "The address of `site_id`, as its own pages name it."
+  @spec origin(String.t()) :: String.t()
+  def origin(site_id), do: Facts.origin(site_id)
+
+  @doc "The US dollars `task` may cost at most, over all its attempts: its own limit, else the site's."
+  @spec limit(CodingTask.t()) :: float()
+  def limit(%{budget: %Decimal{} = budget}), do: Decimal.to_float(budget)
+  def limit(%{site_id: site_id}), do: Coding.settings(site_id).dollars / 1
+
+  ## Whom its agent acts as
+
+  @doc """
+  The hub client the agent of `machine` calls the site's tools as, for its owner, or for who paired it when
+  it has none. It is made once and renewed when it ended or the owner changed; one a person revoked
+  stays so until the machine gets a new key. Two to four reads.
+  """
+  @spec client(CodingMachine.t()) :: {:ok, HubClient.t()} | {:error, String.t()}
+  def client(machine) do
+    person_id = machine.owner_id || machine.made_by_id
+
+    case kept(machine) do
+      %{revoked_at: %DateTime{}} ->
+        {:error, gettext("What its agent signs in with was revoked. Give the machine a new key.")}
+
+      %{user_id: ^person_id} = client ->
+        if DateTime.after?(client.ends_at, DateTime.utc_now()),
+          do: allowed(client),
+          else: made(machine, person_id)
+
+      _none_or_another_person ->
+        made(machine, person_id)
+    end
+  end
+
+  defp kept(%{hub_client_id: nil}), do: nil
+
+  defp kept(machine) do
+    Ash.get!(HubClient, machine.hub_client_id,
+      tenant: machine.site_id,
+      authorize?: false,
+      not_found_error?: false
+    )
+  end
+
+  defp made(_machine, nil), do: {:error, nobody()}
+
+  defp made(machine, person_id) do
+    [HubClient, CodingMachine]
+    |> Ash.transact(fn ->
+      with {:ok, client} <- write(machine, person_id),
+           {:ok, _machine} <- bound(machine, client),
+           do: {:ok, client}
+    end)
+    |> case do
+      {:ok, {:ok, client}} -> allowed(client)
+      {:ok, client} -> allowed(client)
+      {:error, _refused} -> {:error, nobody()}
+    end
+  end
+
+  defp write(machine, person_id) do
+    given = %{
+      name: String.slice(to_string(machine.name), 0, 80),
+      group: @group,
+      user_id: person_id,
+      made_by_id: person_id
+    }
+
+    HubClient
+    |> Changeset.for_create(:for_runner, given, tenant: machine.site_id, authorize?: false)
+    |> Ash.create()
+  end
+
+  defp bound(machine, client) do
+    machine
+    |> Changeset.for_update(:sign_in_as, %{hub_client_id: client.id},
+      tenant: machine.site_id,
+      authorize?: false
+    )
+    |> Ash.update()
+  end
+
+  defp allowed(client) do
+    case Auth.caller_of(client) do
+      {:ok, _caller} -> {:ok, client}
+      {:error, _not_allowed} -> {:error, nobody()}
+    end
+  end
+
+  defp nobody do
+    gettext(
+      "Its owner may not use the tools of this site. Give the machine an owner who works on it."
+    )
+  end
+end

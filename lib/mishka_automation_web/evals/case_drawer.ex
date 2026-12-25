@@ -9,16 +9,18 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
 
   The suite of a workflow shows the whole input as data; another subject says it in its own words
   (`MishkaAutomation.Evals.asks/2`), with all of it folded under them. Each try (`t:try/0`) is shown apart:
-  how it went, how long it took, what it cost, the sentence of each check, and what was answered, folded. A
-  search has one answer and a place in it, so it says the one sentence that decided and what came before.
+  how it went, how long it took, what it cost, the sentence of each check, and what was answered, the data
+  of it folded. A search has one answer and a place in it, so it says the one sentence that decided and what
+  came before.
 
   `kase` is a `MishkaAutomation.EvalCase` with its `last_result`, and in its metadata `:names` and
   `:history` (`read/3`).
 
   ## Test ids
 
-  `eval-case-drawer-body`, `eval-case-input`, `eval-case-input-whole`, `eval-case-check`, `eval-case-names`, `eval-case-try`,
-  `eval-case-said`, `eval-case-answered`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
+  `eval-case-drawer-body`, `eval-case-input`, `eval-case-input-whole`, `eval-case-check`,
+  `eval-case-names`, `eval-case-try`, `eval-case-said`, `eval-case-answered`, `eval-case-got`,
+  `eval-case-got-whole`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
   `eval-case-kept`, `eval-case-run`, `eval-case-edit`, `eval-case-fetch`, `eval-case-hold`,
   `eval-case-remove`, `eval-case-wrong`, `eval-case-wrong-said`, `eval-case-right`.
   """
@@ -29,7 +31,8 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalResult, Evals, Plugins}
-  alias MishkaAutomation.Evals.{Verdict, Why}
+  alias MishkaAutomation.Evals.Check.Read
+  alias MishkaAutomation.Evals.{OfRun, Runner, Verdict, Why}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -43,7 +46,13 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           ms: integer() | nil,
           cost: Decimal.t() | nil,
           verdicts: [Verdict.t()],
-          answered: String.t() | nil
+          answered: answered() | nil
+        }
+
+  @typedoc "What was answered: the fields of each step as a person reads them, and all of it as data."
+  @type answered :: %{
+          parts: [%{name: String.t() | nil, fields: [{String.t() | nil, String.t()}]}],
+          whole: String.t()
         }
 
   @doc "The case `id` of `suite` as `actor` may read it, with all the drawer shows; nil for none."
@@ -273,6 +282,8 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   attr(:alone?, :boolean, required: true)
 
   defp one_try(assigns) do
+    assigns = assign(assigns, :counting, Verdict.counting(assigns.try.verdicts))
+
     ~H"""
     <article
       class="rounded-xl border border-[#ecebe6] bg-white px-3 py-2.5"
@@ -296,7 +307,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           data-testid="eval-case-said"
           data-status={verdict.status}
         >
-          <.mark status={to_string(verdict.status)} />
+          <.mark status={(verdict in @counting && to_string(verdict.status)) || told(verdict.status)} />
           <span class="min-w-0 [overflow-wrap:anywhere]">
             {verdict.reason}
             <q
@@ -314,20 +325,35 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
               )}
             </span>
             <span
-              :if={verdict.counts and !verdict.must and verdict.status == :fail}
+              :if={aside = aside(verdict, @try, @counting)}
               class="text-[#6f6d68]"
             >
-              {gettext("It may pass without this.")}
+              {aside}
             </span>
           </span>
         </li>
       </ul>
-      <details :if={@try.answered} class="mt-2" data-testid="eval-case-answered">
-        <summary class="cursor-pointer text-[11.5px] font-bold text-[#4f4bcc]">
-          {gettext("Got")}
-        </summary>
-        <div class="mt-1.5"><Components.drawer_code code={@try.answered} /></div>
-      </details>
+      <section :if={@try.answered} class="mt-2" data-testid="eval-case-answered">
+        <h4 class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("Got")}</h4>
+        <div
+          :for={part <- @try.answered.parts}
+          class="mt-1 max-h-72 overflow-y-auto"
+          data-testid="eval-case-got"
+        >
+          <p :if={part.name} class="m-0 font-bold text-[#17161a]">{part.name}</p>
+          <p
+            :for={{field, text} <- part.fields}
+            class="m-0 mt-0.5 whitespace-pre-line text-[#3a382f] [overflow-wrap:anywhere]"
+            phx-no-format
+          ><span :if={field} class="font-semibold text-[#6f6d68]">{field}: </span>{text}</p>
+        </div>
+        <details class="mt-1.5" data-testid="eval-case-got-whole">
+          <summary class="cursor-pointer text-[11.5px] font-bold text-[#4f4bcc]">
+            {gettext("All of it, as data")}
+          </summary>
+          <div class="mt-1.5"><Components.drawer_code code={@try.answered.whole} /></div>
+        </details>
+      </section>
     </article>
     """
   end
@@ -355,6 +381,36 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   defp colour("unsteady"), do: "bg-[#e0a23a]"
   defp colour("running"), do: "bg-[#6d69e6] [animation:mk-pulse_1s_infinite]"
   defp colour(_none), do: "bg-[#d6d3cb]"
+
+  # What is said beside a rule that did not hold, when it did not decide the case.
+  defp aside(verdict, try, counting) do
+    cond do
+      verdict.status != :fail or not verdict.counts ->
+        nil
+
+      verdict not in counting ->
+        optional(try)
+
+      try.status == "pass" ->
+        gettext("Enough of the judge's rules hold, so the case still passes.")
+
+      true ->
+        nil
+    end
+  end
+
+  # A run kept from before says how it was judged then.
+  defp optional(%{status: "fail", verdicts: verdicts}) do
+    if Runner.status(verdicts) == :pass,
+      do: gettext("This rule is optional now. When this ran, it still counted."),
+      else: gettext("This rule is optional, so it does not count.")
+  end
+
+  defp optional(_try), do: gettext("This rule is optional, so it does not count.")
+
+  # A rule that does not count is never the red of one that does.
+  defp told(:fail), do: "unsteady"
+  defp told(status), do: to_string(status)
 
   defp sign("pass"), do: "✓"
   defp sign("fail"), do: "×"
@@ -397,18 +453,41 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
     for {id, %{} = step} <- Enum.sort(steps),
         not is_map_key(handed, id),
         value = step["would"] || step["output"],
-        value not in [nil, %{}],
-        into: %{} do
-      {step["name"] || id, value}
+        value not in [nil, %{}] do
+      {step["name"] || id, value, step}
     end
     |> case do
-      none when none == %{} -> nil
-      answered -> pretty(answered)
+      [] ->
+        nil
+
+      [{name, value, step}] ->
+        got([%{name: nil, fields: fields(value, step)}], %{name => value})
+
+      several ->
+        several
+        |> Enum.map(fn {name, value, step} -> %{name: name, fields: fields(value, step)} end)
+        |> got(Map.new(several, fn {name, value, _step} -> {name, value} end))
     end
   end
 
-  defp answered(%{} = given, _kase) when given != %{}, do: pretty(given)
+  defp answered(%{} = given, _kase) when given != %{},
+    do: got([%{name: nil, fields: fields(given, %{})}], given)
+
   defp answered(_nothing, _kase), do: nil
+
+  defp got(parts, whole),
+    do: %{parts: parts, whole: pretty(whole)}
+
+  # One field needs no name, and an empty one is only in the data.
+  defp fields(%{} = value, step) do
+    case step |> Map.put("output", value) |> OfRun.wrote() |> Enum.sort() do
+      [] -> [{nil, gettext("Nothing to read.")}]
+      [{_field, only}] -> [{nil, Read.shown(only)}]
+      fields -> Enum.map(fields, fn {field, value} -> {field, Read.shown(value)} end)
+    end
+  end
+
+  defp fields(value, _step), do: [{nil, Read.shown(value)}]
 
   # A given answer is shown only when there is one: most examples have a start and nothing else.
   defp shown(%{"start" => start} = input) when is_map(start) do

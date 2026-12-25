@@ -1989,6 +1989,7 @@ defmodule MishkaAutomation.Hub.Call do
       client_id: caller.client_id,
       client_name: caller.client_name || gettext("Agent"),
       client_app: caller.client_app,
+      coding_task: caller.coding_task,
       group: caller.group,
       read_only: caller.read_only,
       approved: how[:approved] == true,

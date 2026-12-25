@@ -773,18 +773,30 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   What the run made: every `made` line its steps handed on (`%{"text" => ..., "detail" => ...,
   "link" => ...}` in a step's output, `MishkaAutomation.StepType.Made`), in the order the steps
-  ran. A link is kept only when it is a path on the site itself.
+  ran. A link is kept only when it is a path on the site itself. What a step made in more than one
+  round, such as a coding task a person sent back, is one line, as its last round says it, with how
+  many rounds it took.
   """
   @spec made(Run.t()) :: [map()]
   def made(run) do
-    for %{output: %{"made" => lines}} <- own_step_runs(run),
-        is_list(lines),
-        %{"text" => text} = line when is_binary(text) <- lines,
-        do: %{
-          text: text,
-          detail: line["detail"],
-          link: MishkaAutomation.StepType.Made.local(line["link"])
-        }
+    lines =
+      for %{step_id: step, output: %{"made" => lines}} <- own_step_runs(run),
+          is_list(lines),
+          {%{"text" => text} = line, place} when is_binary(text) <- Enum.with_index(lines) do
+        link = MishkaAutomation.StepType.Made.local(line["link"])
+        {{step, place, link || make_ref()}, %{text: text, detail: line["detail"], link: link}}
+      end
+
+    rounds = Enum.group_by(lines, &elem(&1, 0), &elem(&1, 1))
+    for {key, _line} <- Enum.uniq_by(lines, &elem(&1, 0)), do: last_round(rounds[key])
+  end
+
+  defp last_round([line]), do: line
+
+  defp last_round(rounds) do
+    line = List.last(rounds)
+    said = gettext("{$count :number} rounds", count: length(rounds))
+    %{line | detail: [line.detail, said] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")}
   end
 
   @doc """
