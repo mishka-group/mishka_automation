@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   alias Ash.Resource.Info
   alias MishkaAutomation.Hub.{Error, Limits, Reach, Tool}
   alias MishkaAutomation.Resources.Changes.Helpers, as: Changes
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.InWords
@@ -187,10 +188,34 @@ defmodule MishkaAutomation.Hub.DryRun do
     record_named = if name, do: [{gettext("Record"), name}], else: []
 
     %{
-      values: record_named ++ values ++ (options |> with_site(opts[:tenant]) |> Handed.ordered()),
+      values:
+        record_named ++
+          Enum.map(values, &timed(&1, opts[:tenant])) ++
+          (options |> with_site(opts[:tenant]) |> Handed.ordered()),
       record: record && %{resource: tool.resource, name: name}
     }
   end
+
+  # A moment as a person of the site reads it: a card stands for hours, so it says the day and the zone.
+  defp timed(values, site_id) when is_tuple(values),
+    do: values |> Tuple.to_list() |> Enum.map(&timed(&1, site_id)) |> List.to_tuple()
+
+  defp timed(values, site_id) when is_list(values), do: Enum.map(values, &timed(&1, site_id))
+  defp timed(%Date{} = day, _site_id), do: Calendar.strftime(day, "%-d %b %Y")
+
+  defp timed(%DateTime{} = at, site_id) do
+    zone = RunList.zone(site_id)
+
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> Calendar.strftime(local, "%-d %b %Y, %H:%M") <> " (" <> zone <> ")"
+      {:error, _unknown_zone} -> to_string(at)
+    end
+  end
+
+  defp timed(%{} = value, site_id) when not is_struct(value),
+    do: Map.new(value, fn {name, held} -> {name, timed(held, site_id)} end)
+
+  defp timed(value, _site_id), do: value
 
   # A master names a site by its id or its host; a person knows it by its name and its host.
   defp with_site(%{"site" => _named} = options, site_id) do
@@ -312,6 +337,9 @@ defmodule MishkaAutomation.Hub.DryRun do
   defp said(value) when is_binary(value), do: value
   defp said(value) when is_atom(value), do: Atom.to_string(value)
   defp said(values) when is_list(values), do: Enum.map(values, &said/1)
+
+  # A moment stays one until the card is written, so two that differ by a second are not alike.
+  defp said(%struct{} = at) when struct in [DateTime, Date], do: at
 
   defp said(value) when is_struct(value) do
     case String.Chars.impl_for(value) do

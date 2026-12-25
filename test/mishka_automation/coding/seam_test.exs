@@ -112,7 +112,7 @@ defmodule MishkaAutomation.CodingSeamTest do
       assert {:ok, Host} = Plugins.fetch(:coding_hosts, "probe.shelf")
     end
 
-    test "only the strict boxes may hold work nobody vouches for" do
+    test "only the strict sandboxes may hold work nobody vouches for" do
       assert for(box <- Plugins.all(:coding_boxes), box.info().strict?, do: box.info().key) ==
                ~w(gvisor microvm)
     end

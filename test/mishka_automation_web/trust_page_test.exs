@@ -391,6 +391,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       refute has_element?(view, "[data-testid=trust-levels-skeleton]")
       refute has_element?(view, "[data-testid=trust-status-skeleton]")
       assert has_element?(view, "[data-testid=trust-rule-line]", "runs at the level")
+      assert has_element?(view, "[data-testid=trust-rule-line]", "What drops a level")
       assert has_element?(view, "[data-testid=trust-request-pick]")
     end
   end

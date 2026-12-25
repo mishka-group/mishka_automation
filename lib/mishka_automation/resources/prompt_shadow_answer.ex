@@ -35,6 +35,7 @@ defmodule MishkaAutomation.PromptShadowAnswer do
     end
 
     custom_indexes do
+      index [:shadow_id], all_tenants?: true
       index [:run_id], all_tenants?: true
 
       index [:site_id, :inserted_at],

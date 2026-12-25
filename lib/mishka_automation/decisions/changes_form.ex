@@ -149,7 +149,13 @@ defmodule MishkaAutomation.Decisions.ChangesForm.Save do
 
     with {:ok, card} <- CardForm.card(card_id, actor),
          answer = answer(changeset, card),
-         {:ok, done} <- MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, actor) do
+         {:ok, done} <-
+           MishkaAutomation.Scope.update(
+             card,
+             :answer,
+             %{answer: answer},
+             CardForm.answering(actor, card)
+           ) do
       {:ok,
        struct(ChangesForm, %{id: Ash.UUID.generate(), card_id: done.id, run_id: done.run_id})}
     else

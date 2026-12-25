@@ -30,7 +30,7 @@ defmodule MishkaAutomation.CodingTask do
   itself (`MishkaAutomation.Coding.Tasks.Log`).
 
   The site names the branch when the task is made (`MishkaAutomation.Coding.Tasks.Branch`), so no
-  agent chooses where it pushes. An `outside` task goes only to a machine with a strict box
+  agent chooses where it pushes. An `outside` task goes only to a machine with a strict sandbox
   (`MishkaAutomation.Coding.Box`).
 
   ## What goes in and comes out

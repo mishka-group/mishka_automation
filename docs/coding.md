@@ -240,7 +240,7 @@ ready ▶ claimed ▶ planning ▶ writing ▶ checking ▶ waiting ▶ opening 
 
 **Who takes what** (`Coding.Tasks`): a machine sees the ready tasks of its projects, for its agent or for any.
 It takes none while it is paused, outside its hours, or while it has as many as it may. Work from outside goes
-only to a machine with a strict box. A claim locks the machine, then the task, so one machine gets it.
+only to a machine with a strict sandbox. A claim locks the machine, then the task, so one machine gets it.
 
 **What a person does with one,** on its page (`automation:agents:write`):
 

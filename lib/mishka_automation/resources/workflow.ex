@@ -915,7 +915,7 @@ defmodule MishkaAutomation.Workflow do
     attribute :level, :integer do
       allow_nil? false
       public? true
-      default 2
+      default 1
       constraints min: 1, max: 4
       description "The autonomy level of the draft, 1 (asks every time) to 4 (runs alone)."
     end

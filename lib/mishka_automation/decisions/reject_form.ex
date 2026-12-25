@@ -138,7 +138,13 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
     with {:ok, card} <- CardForm.card(card_id, actor),
          :ok <- read(card, Ash.Changeset.get_attribute(changeset, :version)),
          answer = answer(changeset, card),
-         {:ok, done} <- MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, actor) do
+         {:ok, done} <-
+           MishkaAutomation.Scope.update(
+             card,
+             :answer,
+             %{answer: answer},
+             CardForm.answering(actor, card)
+           ) do
       {:ok,
        struct(RejectForm, %{
          id: Ash.UUID.generate(),

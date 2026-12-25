@@ -328,9 +328,11 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         data-testid="trust-rule-line"
       >
         <span class="mr-1 text-[11.5px] font-bold text-[#3a382f]">{gettext("The rule to go up")}</span>
-        <span :for={{count, words, tone} <- rule_parts(@rule)} class={rule_chip(tone)}>
-          <b class="font-extrabold">{count}</b> {words}
+        <.rule_chip :for={{count, words} <- up_parts(@rule)} count={count} words={words} />
+        <span class="mr-1 ml-2 text-[11.5px] font-bold text-[#3a382f] max-[640px]:ml-0">
+          {gettext("What drops a level")}
         </span>
+        <.rule_chip :for={{count, words} <- drop_parts(@rule)} count={count} words={words} drops />
         <.link
           navigate={Routes.plugin_path("mishka_automation_trust", "settings")}
           class="ml-auto text-[11.5px] font-bold text-[#4f4bcc] underline-offset-2 hover:underline"
@@ -374,25 +376,38 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   defp asking_text(_unread), do: ""
 
-  defp rule_parts(rule) do
+  defp up_parts(rule) do
     [
-      {rule.runs, gettext("runs at the level"), :plain},
-      {rule.in_a_row, gettext("in a row finished well"), :plain},
-      {rule.spread_days, gettext("days or more"), :plain},
-      {0, gettext("failed in {$days} days", days: rule.days), :plain},
-      {rule.drop_after, gettext("failed in a row drop a level"), :bad},
-      {rule.drop_checks, gettext("held by a check in a row drop a level"), :bad},
-      {rule.request_days, gettext("days, then a request closes"), :plain}
+      {rule.runs, gettext("runs at the level")},
+      {rule.in_a_row, gettext("in a row finished well")},
+      {rule.spread_days, gettext("days or more")},
+      {0, gettext("failed in {$days} days", days: rule.days)},
+      {rule.request_days, gettext("days, then a request closes")}
     ]
   end
 
-  defp rule_chip(:bad),
-    do:
-      "rounded-[8px] border border-[#f0d5dc] bg-[#fdf8f8] px-2 py-1 text-[11.5px] font-medium text-[#a23a52]"
+  defp drop_parts(rule) do
+    [
+      {rule.drop_after, gettext("failed runs in a row")},
+      {rule.drop_checks, gettext("runs in a row held by a check")}
+    ]
+  end
 
-  defp rule_chip(:plain),
-    do:
-      "rounded-[8px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-1 text-[11.5px] font-medium text-[#3a382f]"
+  attr(:count, :integer, required: true)
+  attr(:words, :string, required: true)
+  attr(:drops, :boolean, default: false)
+
+  defp rule_chip(assigns) do
+    ~H"""
+    <span class={[
+      "rounded-[8px] border px-2 py-1 text-[11.5px] font-medium",
+      (@drops && "border-[#f0d5dc] bg-[#fdf8f8] text-[#a23a52]") ||
+        "border-[#ecebe6] bg-[#faf9f6] text-[#3a382f]"
+    ]}>
+      <b class="font-extrabold">{@count}</b> {@words}
+    </span>
+    """
+  end
 
   attr(:level, :integer, required: true)
 
@@ -639,10 +654,10 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                   <Components.glyph name={kind.icon} size={12} />
                 </span>
                 <span class="min-w-0">
-                  <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+                  <span class="block text-[12.5px] leading-[1.3] font-bold text-[#17161a]">
                     {kind.name}
                   </span>
-                  <span class="block truncate text-[10.5px] font-medium text-[#8a877f]">
+                  <span class="block text-[10.5px] leading-[1.35] font-medium text-[#8a877f]">
                     {kind.eg}
                   </span>
                 </span>
@@ -678,7 +693,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                 <Components.glyph name="shield" size={12} />
               </span>
               <span class="min-w-0">
-                <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+                <span class="block text-[12.5px] leading-[1.3] font-bold text-[#17161a]">
                   {gettext("After a failed check")}
                 </span>
                 <span class="block text-[10.5px] font-medium text-[#8a877f]">

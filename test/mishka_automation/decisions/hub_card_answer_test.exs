@@ -76,10 +76,12 @@ defmodule MishkaAutomation.Decisions.HubCardAnswerTest do
 
       for person <- [ctx.full, ctx.automation] do
         assert MayAnswer.locks([card], person) == %{
-                 card.id => "Only a master can answer this one."
+                 card.id =>
+                   "Only a master can answer this one: the agent asks as somebody who is not of this site."
                }
 
-        assert said(approve(card, person)) =~ "Only a master can answer this one."
+        assert said(approve(card, person)) =~
+                 "Only a master can answer this one: the agent asks as somebody who is not of this site."
       end
 
       assert state(ctx.site, card) == :open

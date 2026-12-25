@@ -439,7 +439,9 @@ defmodule MishkaAutomation.Hub.CallTest do
       assert {:error, error} =
                Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
 
-      assert Exception.message(error) =~ "Only a master can answer this one."
+      assert Exception.message(error) =~
+               "Only a master can answer this one: the agent asks as somebody who is not of this site."
+
       assert {:asked, %{status: "waiting"}} = Call.status(as_master, call_id)
 
       {:ok, _answered} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, master)

@@ -2390,6 +2390,45 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "a link to one of another site than the master picked opens it, names its site and answers it",
+         ctx do
+      picked = automation_site(%{})
+      for site <- [picked.site, ctx.site], do: cache_site(site)
+      master = create_admin("p#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+      :ok = AdminSite.keep(master, picked.site.id)
+      conn = log_in(build_conn_for_host(), master)
+
+      link = fn card ->
+        {:ok, view, _html} = live(conn, @path <> "?card=" <> card.id)
+        render_async(view)
+        view
+      end
+
+      approved = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, master)
+      view = link.(approved)
+      assert unmarked(render(view)) =~ "Site: #{ctx.site.name}"
+      assert deck_ids(view) == []
+      approve(view)
+
+      rejected = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, master)
+      view = link.(rejected)
+      view |> element("[data-testid=chosen-reject]") |> render_click()
+      reject(view, %{"note" => "Not today.", "reason_kind" => "not_now"})
+
+      for {card, answer} <- [{approved, "approved"}, {rejected, "rejected"}] do
+        kept =
+          Ash.get!(MishkaAutomation.Wait, card.id, authorize?: false, tenant: ctx.site.id)
+
+        assert %{state: :answered, answer: %{"answer" => ^answer}} = kept
+        assert kept.answered_by_id == master.id
+      end
+
+      waits = hub_card!(Map.merge(ctx, picked), %{"id" => Ecto.UUID.generate()}, master)
+      conn = log_in(build_conn_for_host(), ctx.admin)
+      {:ok, view, _html} = live(conn, @path <> "?card=" <> waits.id)
+      assert view |> render_async() |> unmarked() =~ "This card is not here"
+    end
+
     test "one that acts as a master is read, never answered, by the site's admin", ctx do
       master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
 
@@ -2406,7 +2445,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(
                view,
                "[data-testid=chosen-locked]",
-               "Only a master can answer this one."
+               "Only a master can answer this one: the agent asks as somebody who is not of this site."
              )
 
       refute has_element?(view, "[data-testid=chosen-approve]")
@@ -2415,7 +2454,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       refute has_element?(view, "[data-testid=phone-bar]")
 
       render_click(view, "approve", %{"id" => card.id, "version" => Press.version(card)})
-      assert render(view) =~ "Only a master can answer this one."
+
+      assert render(view) =~
+               "Only a master can answer this one: the agent asks as somebody who is not of this site."
 
       assert Ash.get!(MishkaAutomation.Wait, card.id, authorize?: false, tenant: ctx.site.id).state ==
                :open

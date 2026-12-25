@@ -1838,7 +1838,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     child =
       published_workflow!(%{project_id: ctx.workflow.project_id, draft: letter}, opts(ctx))
 
-    seen = Map.put(ctx(ctx), :site_id, ctx.site.id)
+    seen = Map.merge(ctx(ctx), %{site_id: ctx.site.id, id: ctx.workflow.id})
 
     runs = fn ->
       settings = %{"workflow_id" => child.id}
@@ -1856,6 +1856,11 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{level: :warning, holds: true, node: "sub"} = found] = runs.()
     assert unmarked(found.message) == ~s(The workflow "Send the letter" it runs is archived)
     assert found.suggestion =~ "Restore it and turn it on"
+    assert found.detail =~ "The workflow is not published until this is solved."
+
+    MishkaAutomation.publish_workflow!(ctx.workflow, %{}, opts(ctx))
+    assert [%{detail: detail}] = runs.()
+    assert detail =~ "The version that is live stays live, and a new one is not published until"
   end
 
   test "a step whose tool no run may use here is a warning that names it and where to change it",
@@ -2122,7 +2127,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       |> Enum.map(&{&1.rule, &1[:node]})
     end
 
-    defp in_memory(draft), do: Map.put(draft, "limits", %{"run_mode" => "memory"})
+    defp in_memory(draft),
+      do: Map.put(draft, "limits", %{"run_mode" => "memory", "level" => 2})
 
     test "each part that may not run in memory is an error under Run mode, and the site's switch",
          ctx do

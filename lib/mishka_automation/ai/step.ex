@@ -269,7 +269,7 @@ defmodule MishkaAutomation.AI.Step do
       agent: gettext("Your agent"),
       hours: gettext("Waits for your machine"),
       if_off: gettext("If the machine is off"),
-      trusted: gettext("Any machine may have it")
+      trusted: gettext("Any machine may take it")
     }
 
   @doc "What its author reads before a sandbox try: a run for real calls the model and spends."

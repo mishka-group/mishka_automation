@@ -128,6 +128,16 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
       )
 
     asks!(ctx, ["runs.start", "automation:workflow:archive"])
+
+    {:ok, _zone} =
+      MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo",
+        site_id: ctx.site.id
+      )
+
+    on_exit(fn ->
+      MishkaCmsCore.Settings.put("automation.triggers.timezone", nil, site_id: ctx.site.id)
+    end)
+
     start = ask!(ctx.admin, ctx.site, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
     assert "Workflow id: Weekly digest (#{workflow.id})" in lines(start)
 
@@ -135,6 +145,12 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
     assert "Record: Weekly digest" in lines(archive)
     assert unmarked(archive.title) =~ "the workflow “Weekly digest”"
     assert archive.decision["about"]["link"] =~ workflow.id
+
+    # A moment reads as the site's people read one, on the card and behind its button.
+    moment = ~r/^\d{1,2} \w{3} \d{4}, \d\d:\d\d \(Asia\/Tokyo\)$/
+    {_name, at} = Enum.find(rows(archive), &(elem(&1, 0) == "Archived at"))
+    assert at =~ moment
+    assert "Archived at: #{at}" in lines(archive)
   end
 
   test "a change far down a long text shows the part that differs, on both lines", ctx do
