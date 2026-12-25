@@ -196,7 +196,8 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
       run = start!(ctx, [ask(Map.put(@city, "rounds", 2)), after_it()])
       %{task_id: id} = take!(ctx.agent)
 
-      assert %{result: "wrong", round: 1, of: 2, wrong: [_city, _total]} = hand_in!(ctx.agent, id)
+      done = %{"task_id" => id, "summary" => "Done"}
+      assert refused(ctx.agent, "tasks.submit", done) =~ ~r/City .*Total .*Round 1 of 2/
       drain()
       assert reload(ctx, run).state == :waiting
 
@@ -213,7 +214,8 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
     test "ends the step on its own outcome after the last round, with the reason", ctx do
       run = start!(ctx, [ask(Map.put(@city, "rounds", 0)), after_it()])
       %{task_id: id} = take!(ctx.agent)
-      assert %{result: "failed"} = hand_in!(ctx.agent, id)
+      done = %{"task_id" => id, "summary" => "Done"}
+      assert refused(ctx.agent, "tasks.submit", done) =~ "It was the last round"
       drain()
 
       run = reload(ctx, run)

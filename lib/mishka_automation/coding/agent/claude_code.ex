@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Coding.Agent.ClaudeCode do
     summary: "Good at reading a large code base.",
     icon: "spark",
     tone: :l,
-    ways: [:pull, :push]
+    ways: [:pull, :push],
+    maker: "anthropic",
+    least_version: "2.1.352"
 
   @impl true
   defdelegate connect(setup), to: MishkaAutomation.Hooks.HubConnect, as: :claude_code

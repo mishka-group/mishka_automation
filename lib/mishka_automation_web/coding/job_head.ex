@@ -151,6 +151,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   )
 
   attr(:push, :any, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
+  attr(:pusher, :atom, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
   attr(:may_write?, :boolean, required: true)
 
   @doc "What happens now, in a strip under the head."
@@ -227,8 +228,15 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         </span>
         <div class="min-w-0 flex-[1_1_380px]">
           <div class={title()}>{gettext("Its branch may be pushed now")}</div>
-          <div class={text()}>{to_push(@task)}</div>
+          <div class={text()} data-testid="job-pusher">{to_push(@task, @pusher)}</div>
         </div>
+        <Components.action_button
+          :if={@may_write? and @pusher == :runner and @task.push != nil}
+          phx-click="job_push_again"
+          data-testid="job-push-again"
+        >
+          {gettext("Let it push again")}
+        </Components.action_button>
       </div>
       <div :if={match?({:ok, _command}, @push)} class="mt-3">
         <Components.drawer_code
@@ -375,13 +383,49 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   defp side(%{turn: turn}) when turn > 0, do: gettext("turn {$number}", number: turn)
   defp side(%{last_call_at: at}), do: gettext("heard {$when}", when: RunRows.ago(at))
 
-  defp to_push(%{outside: true}),
+  defp to_push(%{outside: false}, :person),
+    do:
+      gettext(
+        "A person said yes. The server runner never pushes, so a person does. The site opens the pull request when the branch holds what it checked."
+      )
+
+  defp to_push(_task, :person),
     do:
       gettext(
         "A person said yes. The work came from outside, so a person pushes it. The site opens the pull request when the branch holds what it checked."
       )
 
-  defp to_push(task),
+  defp to_push(%{push: :failed} = task, :runner),
+    do:
+      gettext(
+        "{$machine} could not push it: {$why} Push it with this command, or let it push again.",
+        machine: task.machine.name,
+        why: task.push_why
+      )
+
+  defp to_push(%{push: :done} = task, :runner),
+    do:
+      gettext(
+        "{$machine} says that it pushed. The site opens the pull request when the branch holds what it checked.",
+        machine: task.machine.name
+      )
+
+  defp to_push(task, :runner),
+    do:
+      gettext(
+        "A person said yes. {$machine} pushes the branch in a moment, or you do. The site opens the pull request when the branch holds what it checked.",
+        machine: task.machine.name
+      )
+
+  defp to_push(task, :not_named),
+    do:
+      gettext(
+        "{$machine} may not push to {$repository}: its owner names such repositories in the settings of its runner. A person pushes it with this command.",
+        machine: task.machine.name,
+        repository: task.repository
+      )
+
+  defp to_push(task, _its_agent),
     do:
       gettext(
         "A person said yes. {$who} pushes the branch at its next call, or you do. The site opens the pull request when the branch holds what it checked.",

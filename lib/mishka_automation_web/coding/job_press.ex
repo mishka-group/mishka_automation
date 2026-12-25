@@ -115,6 +115,9 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   defp change("job_taken", _params, task, socket),
     do: did(socket, task, :take_over, %{}, :ok, gettext("The task is yours."))
 
+  defp change("job_push_again", _params, task, socket),
+    do: did(socket, task, :push_again, %{}, :ok, gettext("Its machine is told to push again."))
+
   defp change(_event, _params, _task, _socket), do: nil
 
   defp stop(%{kind: :step}) do
