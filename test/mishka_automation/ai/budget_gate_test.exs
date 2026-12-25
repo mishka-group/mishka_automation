@@ -620,6 +620,16 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       id = day.id
       assert_received {:budget_told, ^id, _share}
       refute_received {:budget_told, _, _}
+
+      # Each once in the Control room's log too, outside every run (#79).
+      lines =
+        MishkaAutomation.RunEvent
+        |> Ash.Query.filter(is_nil(run_id))
+        |> Ash.Query.sort(seq: :asc)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert Enum.map(lines, &{&1.kind, &1.meta["budget_id"]}) ==
+               [{"budget_near", near.id}, {"budget_held", day.id}]
     end
   end
 

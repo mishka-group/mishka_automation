@@ -82,7 +82,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.AI.Skills
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Engine.Hooks
+  alias MishkaAutomation.Engine.{Hooks, Lines}
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
   alias MishkaAutomation.Receipts.ToolReceipt
@@ -161,6 +161,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
              site_id: context[:site_id],
              run_id: context[:run_id],
              step_id: context[:step_id],
+             step_run_id: context[:step_run_id],
+             trial: context[:trial],
              actor: context[:actor],
              turn: length(turns) + 1
            }
@@ -622,12 +624,37 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   defp answers?(_plan, _entry), do: false
 
   defp through(plan, entry, args, %{id: id, asked: asked?}) do
-    case Call.run(plan.caller, entry.name, arguments(args),
-           asked: asked?,
-           asked_first: asked?,
-           key: "#{plan.key}:#{id}",
-           most: @result_most - 1_000
-         ) do
+    key = "#{plan.key}:#{id}"
+    started = System.monotonic_time(:millisecond)
+
+    answer =
+      Call.run(plan.caller, entry.name, arguments(args),
+        asked: asked?,
+        asked_first: asked?,
+        key: key,
+        most: @result_most - 1_000
+      )
+
+    logged(answer, plan, entry, %{key: key, ms: System.monotonic_time(:millisecond) - started})
+    handed(answer, id)
+  end
+
+  # The call's line in the step's log. One that waits for a person has a card, and its line later.
+  defp logged({:asked, _card}, _plan, _entry, _call), do: :ok
+
+  defp logged(answer, plan, entry, call),
+    do: Lines.tool_called(plan.about, entry.tool, Map.merge(call, ended(answer)))
+
+  defp ended({:ok, _answer}), do: %{outcome: :ok}
+
+  defp ended({:failed, _text} = failed),
+    do: %{outcome: :failed, why: failed |> Error.of() |> Error.sentence_of()}
+
+  defp ended({:refused, {:uncertain, sentence}}), do: %{outcome: :failed, why: sentence}
+  defp ended({:refused, reason}), do: %{outcome: :refused, why: refusal(reason)}
+
+  defp handed(result, id) do
+    case result do
       {:ok, answer} ->
         receipt(id, answer)
         {:ok, answer |> JSON.encode!() |> String.slice(0, @result_most)}

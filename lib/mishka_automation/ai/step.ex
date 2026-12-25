@@ -528,6 +528,8 @@ defmodule MishkaAutomation.AI.Step do
       message: said <> fell_back_said(answer.fell_back),
       meta: %{
         "model" => model,
+        "provider" => answer.provider,
+        "ms" => answer.ms,
         "tokens_in" => usage.tokens_in,
         "tokens_out" => usage.tokens_out,
         "cache_read" => usage.cache_read,

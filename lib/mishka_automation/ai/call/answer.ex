@@ -24,6 +24,7 @@ defmodule MishkaAutomation.AI.Call.Answer do
       `%{chunks:, metadata:, message:}`, so a tool loop reads the chunks and keeps the
       assistant's `message` as the answering model's wire builds it; nil otherwise;
     * `at`: when the model answered, the time of its line in the step's log;
+    * `ms`: how long the call took, in milliseconds;
     * `files_read`: the files of its skills the model asked for (`MishkaAutomation.AI.Skills.ask/2`),
       each `"skill/path"`.
   """
@@ -42,6 +43,7 @@ defmodule MishkaAutomation.AI.Call.Answer do
     field :cache, map(), default: %{read: 0, write: 0}
     field :replay, map()
     field :at, struct()
+    field :ms, integer()
     field :files_read, list(String.t()), default: []
   end
 end

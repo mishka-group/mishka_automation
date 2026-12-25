@@ -707,11 +707,28 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp answerers(_none, _nobody), do: []
 
   defp call(tool, settings, data, context) do
-    case by_door?(tool.name) do
-      true -> door(tool, settings, data, context)
-      false -> action(tool, settings, data, context)
-    end
+    started = System.monotonic_time(:millisecond)
+
+    answer =
+      case by_door?(tool.name) do
+        true -> door(tool, settings, data, context)
+        false -> action(tool, settings, data, context)
+      end
+
+    logged(answer, tool, context, System.monotonic_time(:millisecond) - started)
+    answer
   end
+
+  # The call's line in the step's log. One that would now do something else has done nothing.
+  defp logged(:changed, _tool, _context, _ms), do: :ok
+
+  defp logged(answer, tool, context, ms) do
+    call = %{key: "#{context[:piece_id]}", ms: ms}
+    Lines.tool_called(context, tool, Map.merge(call, ended(answer)))
+  end
+
+  defp ended({:ok, _done}), do: %{outcome: :ok}
+  defp ended({:error, %{message: why}}), do: %{outcome: :failed, why: why}
 
   @doc """
   Whether the hub's door runs the tool `name` for a step: a tool of an outside server, or one only the
