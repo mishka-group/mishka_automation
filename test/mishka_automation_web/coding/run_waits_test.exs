@@ -105,6 +105,76 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     assert Text.unmarked(render(view)) =~ "It waits for the machine Desk."
   end
 
+  describe "a decision card opens the coding job it is about" do
+    defp card_page(ctx, card) do
+      {:ok, view, _html} =
+        live(log_in(build_conn_for_host(), ctx.admin), Routes.decisions_path(card.id))
+
+      _read = render_async(view)
+      view
+    end
+
+    defp cards!(ctx),
+      do: MishkaAutomation.deck_waiting!(actor: ctx.admin, tenant: ctx.site.id)
+
+    test "the job of the coding step before the one that asks, beside its run", ctx do
+      draft = %{
+        "meta" => %{"name" => "Fix it"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "code",
+            "type" => "agent.session",
+            "name" => "Write it",
+            "group" => "main",
+            "settings" => %{"task" => "Say hello"}
+          },
+          %{
+            "id" => "ask",
+            "type" => "approval",
+            "name" => "Look at it",
+            "group" => "main",
+            "settings" => %{"prompt" => "Is it good?", "answered_by" => ["role:publisher"]}
+          }
+        ]
+      }
+
+      opts = [tenant: ctx.site.id, actor: ctx.admin]
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
+      _run = start_run!(%{workflow_id: workflow.id}, opts)
+      drain()
+      %{task_id: id} = take!(ctx.agent)
+      hand_in!(ctx.agent, id)
+      drain()
+
+      assert [card] = cards!(ctx)
+      view = card_page(ctx, card)
+
+      assert has_element?(
+               view,
+               "[data-testid=chosen-job][href='#{Routes.coding_job_path(id)}']",
+               "Open the coding job"
+             )
+
+      assert has_element?(view, "[data-testid=chosen-run]")
+    end
+
+    test "the job whose agent asks, and no second link to the same page", ctx do
+      _run = waiting!(ctx, ["Dubai"])
+      %{task_id: id} = take!(ctx.agent)
+
+      assert %{answer: "waiting"} =
+               call!(ctx.agent, "tasks.ask", %{"task_id" => id, "what" => "Use curl"})
+
+      assert [card] = cards!(ctx)
+      view = card_page(ctx, card)
+      path = Routes.coding_job_path(id)
+      assert has_element?(view, "[data-testid=chosen-job][href^='#{path}']")
+      refute has_element?(view, "[data-testid=chosen-extension-page]")
+    end
+  end
+
   test "a list inside a value that is none names the group, not its key", ctx do
     run = waiting!(ctx, "input.trip.cities", %{"trip" => %{"cities" => "Dubai"}})
     %{error: error} = MishkaAutomation.get_run!(run.id, tenant: ctx.site.id, actor: ctx.admin)

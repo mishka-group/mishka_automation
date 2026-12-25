@@ -1133,6 +1133,26 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert rows(view) == 2
     end
 
+    test "Waits for a person keeps the runs a person has a card of", ctx do
+      workflow = live!(ctx)
+      waits = run!(ctx, workflow, %{state: "waiting", current_step_id: "ask"})
+      run!(ctx, workflow, %{state: "running"})
+
+      Ash.Seed.seed!(MishkaAutomation.Wait, %{
+        run_id: waits.id,
+        site_id: ctx.site.id,
+        step_id: "ask",
+        kind: :decision,
+        decision: %{"prompt" => "Go?"}
+      })
+
+      view = open(ctx.conn, workflow, "?tab=runs")
+      assert rows(view) == 2
+      assert has_element?(view, "[data-testid=runs-result-wait]", "1")
+      view |> element("[data-testid=runs-result-wait]") |> render_click()
+      assert rows(view) == 1
+    end
+
     test "the Runs page's table kept to this workflow, a count on each result, one result chosen",
          ctx do
       workflow = live!(ctx)

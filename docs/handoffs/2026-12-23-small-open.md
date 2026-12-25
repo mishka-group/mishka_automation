@@ -68,6 +68,15 @@
 - **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
   (the Audit, the hub's refusals) keep the id, since the agent types it.
 
+- **What a card is about (#30).** `Decisions.Card` keeps `job_path`: the nearest `agent.session` step at or
+  before the one that asks. An agent's own question has the path in its card.
+- **A person's budget of a month (#32).** `People.Monthly` writes it with the role in one transaction. A cap
+  of 0 is only for a person; `Spend.State.share/2` is the one percent, 100 for a cap of 0.
+- **Addresses (#41).** `?finding=`, `?lesson=` and `?workflow=` of Checks and learning. The page tells its
+  sections `{:closed, id}` when a window closed, so the address lets go of what it named.
+- **What stops nothing (#56).** `Workflow.Page.advice/1` is the one list of the banner and the publish window.
+- **Circles.** `Workflow.Circle` walks the live versions, a query a hop, no further than the site's limit.
+
 ## Tests
 
 - `engine/server_stop_test.exs` kills the process trees of the queues and the engine at every step of

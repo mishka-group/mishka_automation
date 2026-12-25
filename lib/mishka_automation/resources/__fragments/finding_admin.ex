@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Fragments.FindingAdmin do
   @moduledoc """
   "Findings" on Checks and learning (#337): what the checks of a site's workflows found and still
   stands, the new ones first, a page at a time, a master on All sites with each one's site. The page
-  keeps it to New or Known (`seen`) and to one check (`check`). A row opens the finding's drawer
+  keeps it to New or Known (`seen`), to one check (`check`) and to one workflow (`workflow`). A row opens the finding's drawer
   (`finding_open`), where a person marks it as known. Every change publishes
   `automation:finding:<site_id>:changed`, which the rows follow.
   """
@@ -53,6 +53,14 @@ defmodule MishkaAutomation.Resources.Fragments.FindingAdmin do
 
           apply fn query, value, _assigns ->
             Ash.Query.set_argument(query, :check, value)
+          end
+        end
+
+        filter :workflow, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :workflow_id, value)
           end
         end
       end
