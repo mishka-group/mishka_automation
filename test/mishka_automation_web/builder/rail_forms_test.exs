@@ -209,7 +209,7 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     defp tries?(view, value),
       do: has_element?(view, "[id^=step-guard-send] [name='form[attempts]'][value='#{value}']")
 
-    test "show in the Guard after Try it once, also after a reload, and a blank Tries keeps them",
+    test "show in the Guard after Try it once, also after a reload, and an emptied Tries is the workflow's again",
          %{conn: conn, workflow: workflow} do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send"))
 
@@ -242,14 +242,15 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
 
       {:ok, session} = find_session(workflow.id)
 
-      assert get_in(Enum.find(session.document.nodes, &(&1.id == "send")).data, [
+      refute get_in(Enum.find(session.document.nodes, &(&1.id == "send")).data, [
                "retry",
                "max_attempts"
-             ]) == 1
+             ])
 
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send"))
       view |> element("#step-chip-guard") |> render_click()
-      assert tries?(view, 1)
+      assert has_element?(view, "[id^=step-guard-send] [name='form[attempts]']")
+      refute tries?(view, 1)
     end
 
     test "show in the Guard when a change put them as a whole map", %{

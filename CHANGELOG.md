@@ -14,6 +14,9 @@
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
+  about 31 minutes. Now it is cut in time, the next server takes the run on, and its log says that the server
+  stopped. `docs/when-a-step-runs-twice.md` says how long a host should wait before it kills the server.
 - A run that waits for another workflow's run goes on also when the server went down at the moment that run ended,
   and a run left waiting that way before goes on within a minute. A run that ended always has its last line in the
   journal. An answer given in the instant a run starts to wait brings it on at once, not up to five minutes later.
@@ -313,4 +316,5 @@
 - "Steps here" on a machine's page lists the steps set to run on it. "Use the API model" and "Run it here again" change
   one with a press, with Undo; where the workflow's draft holds other changes, it waits there and says so.
 - "Runs on" of a group says who does the work of its steps that do not choose themselves: the server, the server agent,
-  or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins.
+  or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins. A group
+  inside such a group can be put back on "The server".

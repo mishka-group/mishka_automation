@@ -16,7 +16,9 @@ defmodule MishkaAutomationWeb.Builder.DarkModeTest do
   import Phoenix.LiveViewTest
 
   alias MishkaAutomationWeb.Builder.WorkflowKind
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsCore.Install.Extensions
 
   @draft %{
     "meta" => %{"name" => "Weekly digest", "description" => "Sends the weekly digest."},
@@ -73,6 +75,59 @@ defmodule MishkaAutomationWeb.Builder.DarkModeTest do
     assert_free(view, ["#pb-kind-inspector-body"])
     ground = "#pb-kind-inspector-body [data-role=automation-form-ground][data-pb-island]"
     assert view |> query(ground <> " label") |> Enum.any?()
+  end
+
+  # A form off its ground draws its light labels and white boxes on the dark rail.
+  test "every form of the Inspector stands on its ground: a step of a model or an agent, a start and a group",
+       %{site: site} = ctx do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+
+    steps =
+      for {id, type, settings} <- [
+            {"ask", "ai.agent", %{"prompt" => "Tidy the drafts"}},
+            {"write", "ai.generate", %{"prompt" => "Greet Ana.", "work" => "mine"}},
+            {"code", "agent.session", %{"task" => "Fix it"}}
+          ],
+          do: %{
+            "id" => id,
+            "group" => "main",
+            "type" => type,
+            "name" => id,
+            "settings" => settings
+          }
+
+    draft = %{
+      @draft
+      | "steps" => steps,
+        "triggers" => [
+          %{"type" => "event", "settings" => %{"event" => "cms_core:media:any_create"}}
+        ]
+    }
+
+    {:ok, workflow} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, authorize?: false, tenant: site.id)
+
+    for at <- [[step: "ask"], [step: "write"], [step: "code"], [step: "trigger"], [group: "main"]] do
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, at))
+      render_async(view)
+      assert_grounded(view, at)
+
+      for chip <- chips(view) do
+        view |> element("#" <> chip) |> render_click()
+        render_async(view)
+        assert_grounded(view, chip)
+      end
+    end
+  end
+
+  defp chips(view),
+    do: view |> query("#pb-kind-inspector-body [id^=step-chip-]") |> LazyHTML.attribute("id")
+
+  defp assert_grounded(view, at) do
+    forms = "form[phx-change=validate]"
+    ground = "[data-role=automation-form-ground][data-pb-island] "
+    ids = &(view |> query("#pb-kind-inspector-body " <> &1) |> LazyHTML.attribute("id"))
+    assert {at, ids.(forms)} == {at, ids.(ground <> forms)}
   end
 
   defp assert_free(view, selectors) do

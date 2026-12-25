@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Builder.TypedTest do
       assert Enum.map(ops, & &1["value"]) == [30, 2]
     end
 
-    test "a group's rules go under rules, its mode beside them, an empty one left out" do
+    test "a group's rules go under rules, its mode beside them, an emptied one is taken out" do
       ops =
         Typed.ops(
           MishkaAutomation.Builder.GroupSetup,
@@ -63,7 +63,24 @@ defmodule MishkaAutomation.Builder.TypedTest do
       assert paths[["rules", "max_parallel"]] == 5
       assert paths[["rules", "retry", "times"]] == 1
       assert paths[["rules", "retry", "then"]] == "ask"
-      refute Map.has_key?(paths, ["rules", "join"])
+      assert {:ok, nil} = Map.fetch(paths, ["rules", "join"])
+      refute Map.has_key?(paths, ["rules", "count"])
+    end
+
+    test "a step's emptied time limit and tries are taken out, a word in them changes nothing" do
+      paths = fn values ->
+        MishkaAutomation.Builder.StepGuard
+        |> Typed.ops("ask", values, %{})
+        |> Map.new(&{&1["path"], &1["value"]})
+      end
+
+      assert paths.(%{"timeout_seconds" => "", "attempts" => ""}) ==
+               %{["timeout_seconds"] => nil, ["retry", "max_attempts"] => nil}
+
+      assert paths.(%{"timeout_seconds" => "60", "attempts" => "2"}) ==
+               %{["timeout_seconds"] => 60, ["retry", "max_attempts"] => 2}
+
+      assert paths.(%{"timeout_seconds" => "soon"}) == %{}
     end
 
     test "a script's code and limits are its settings, a number typed as text cast, an empty one left out" do

@@ -7,13 +7,13 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
   The end of a run, and what wakes a waiting one, at the worst moment: a server is lost right after it
   wrote a run's end, or while its run parks and the run it waits for has already ended; a person answers
   before Oban wrote down that the job which parked the run is done; two runs a group waits for end at
-  the same instant. Each run goes on at once, and ends with its one last line.
+  the same instant; a group is met while one inside it opens. Each run goes on at once, and ends with its one last line.
   """
   use MishkaAutomation.Test.RealQueues, async: false
 
   require Ash.Query
 
-  alias MishkaAutomation.{Repo, Run, RunEvent, Topics}
+  alias MishkaAutomation.{Branch, Repo, Run, RunEvent, StepRun, Topics}
 
   @moduletag :capture_log
   @done [:oban, :engine, :complete_job, :start]
@@ -188,6 +188,76 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
                "SELECT worker, errors FROM oban_jobs WHERE queue LIKE 'automation%' AND errors <> '{}'"
              )
   end
+
+  test "a group met while a group inside it opens leaves nothing of the inner one open", ctx do
+    groups = [
+      %{
+        "key" => "main",
+        "name" => "Main",
+        "mode" => "together",
+        "rules" => %{"join" => "count", "count" => 1}
+      },
+      %{
+        "key" => "each",
+        "name" => "Each",
+        "mode" => "for_each",
+        "parent" => "main",
+        "place" => 0,
+        "rules" => %{"items" => "input.names", "lane" => "item"}
+      }
+    ]
+
+    steps = [ask() |> Map.merge(%{"id" => "inner", "group" => "each"}), ask()]
+    workflow = workflow!(ctx, "Groups", steps, groups)
+
+    # The inner group is written and not committed yet, and the other branch waits at its card.
+    holds!(1, &opens_group?/1)
+    holds_done!(MishkaAutomation.Engine.Workers.Branch)
+
+    %{id: id} =
+      start_run!(%{workflow_id: workflow.id, input: %{"names" => ["a", "b"]}}, ctx.opts)
+
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Topics.run_events(id))
+    assert {:holds, opens} = assert_hears({:holds, _job})
+    assert {:done, job} = assert_hears({:done, _job})
+    send(job, :go)
+
+    # Its answer meets the outer group, which closes in this very moment.
+    told = :telemetry_test.attach_event_handlers(self(), [[:oban, :job, :stop]])
+    holds!(1, &closes_group?/1)
+    assert [card] = MishkaAutomation.list_waits!(ctx.opts)
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, ctx.opts)
+    assert {:holds, closes} = assert_hears({:holds, _job})
+    for held <- [closes, opens], do: send(held, :go)
+
+    finishes!(id)
+
+    assert_hears(
+      {[:oban, :job, :stop], ref, _took, %{job: %{args: %{"listener" => "cancel_inner_gates"}}}}
+      when ref == told
+    )
+
+    open = [:pending, :ready, :running, :waiting]
+    branches = Branch |> Ash.Query.filter(run_id == ^id) |> Ash.read!(ctx.opts)
+
+    assert Enum.frequencies_by(branches, &{&1.depth, &1.state in open}) ==
+             %{{1, false} => 2, {2, false} => 2}
+
+    assert [_outer, _inner] =
+             gates =
+             StepRun
+             |> Ash.Query.filter(run_id == ^id and not is_nil(join_step_id))
+             |> Ash.read!(ctx.opts)
+
+    assert Enum.all?(gates, & &1.closed_at)
+    assert [] = for(%{state: :open} = wait <- MishkaAutomation.list_waits!(ctx.opts), do: wait)
+  end
+
+  defp opens_group?(%{query: query, params: params}),
+    do: query =~ ~s(INSERT INTO "mishka_automation_step_runs") and "for_each" in params
+
+  defp closes_group?(%{query: query}),
+    do: query =~ ~s(UPDATE "mishka_automation_step_runs") and query =~ ~s("closed_reason" =)
 
   # The first `many` processes that send a query `says` says yes to stand there, with their locks, until
   # each is told to go.

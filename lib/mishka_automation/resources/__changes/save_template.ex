@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
 
   # A group's one machine is of this project; the server runner is of the whole site.
   defp anywhere(%{"runs_on" => runs_on} = group) do
-    if runs_on == RunsOn.server(), do: group, else: Map.delete(group, "runs_on")
+    if runs_on in [RunsOn.server(), RunsOn.model()], do: group, else: Map.delete(group, "runs_on")
   end
 
   defp anywhere(group), do: group

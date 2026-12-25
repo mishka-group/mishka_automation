@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   and no message; the notifiers tell after the commit. It locks the run, then a child run it waits for
   (ADR 0084). When the run opened a group, its ready branches' jobs are
   queued with it, so a branch that ends at once finds its run waiting; a job that yielded
-  (`MishkaAutomation.Engine.Limits`) queues its successor the same way. A run
+  (`MishkaAutomation.Engine.Limits`) queues its successor the same way, and one whose
+  server stops is put back (`MishkaAutomation.Engine.Restart`). A run
   that ended here, or now waits, emits `:run_ended` (`MishkaAutomation.Engine.Signals`): a waiting
   run holds no place in its site's "Runs at once", so a held run of the site may start.
 
@@ -26,7 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Engine.{Limits, Lines}
+  alias MishkaAutomation.Engine.{Advance, Limits, Lines, Restart}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -57,12 +58,20 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   defp room(%{sandbox: true}), do: :ok
   defp room(run), do: Limits.steps_room(%{site_id: run.site_id, run_id: run.id, branch_id: nil})
 
-  defp advance(changeset, context) do
-    {branches, attributes} =
-      changeset.data
-      |> MishkaAutomation.Engine.Advance.run(context.actor)
-      |> Map.pop(:branches, [])
+  defp advance(%{data: run} = changeset, context) do
+    opts = [actor: context.actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
 
+    changeset.context
+    |> Restart.run(&Advance.server_stopped(run.id, nil, &1, opts), fn ->
+      Advance.run(run, context.actor)
+    end)
+    |> stopped_at(changeset)
+  end
+
+  defp stopped_at({:error, snooze}, changeset), do: Ash.Changeset.add_error(changeset, snooze)
+
+  defp stopped_at({:ok, attributes}, changeset) do
+    {branches, attributes} = Map.pop(attributes, :branches, [])
     {yield, attributes} = Map.pop(attributes, :yield, false)
 
     changeset
