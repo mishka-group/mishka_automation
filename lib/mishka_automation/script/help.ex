@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Script.Help do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Script
+  alias MishkaCmsCore.Localized
 
   @per_page 8
 
@@ -227,11 +228,12 @@ defmodule MishkaAutomation.Script.Help do
   defp completion_type(_value_or_data), do: "variable"
 
   @doc """
-  The entries whose name or summary holds `query`, in any case; every entry for a blank query.
+  The entries whose name or summary holds `query` as a person sees them: in any case and without the
+  bidi marks a message puts round its values. Every entry for a blank query.
   """
   @spec search([t()], String.t() | nil) :: [t()]
   def search(entries, query) do
-    case query |> to_string() |> String.trim() |> String.downcase() do
+    case query |> Localized.unmark() |> String.trim() |> String.downcase() do
       "" ->
         entries
 
@@ -241,7 +243,9 @@ defmodule MishkaAutomation.Script.Help do
   end
 
   defp needle_in?(nil, _needle), do: false
-  defp needle_in?(text, needle), do: text |> String.downcase() |> String.contains?(needle)
+
+  defp needle_in?(text, needle),
+    do: text |> Localized.unmark() |> String.downcase() |> String.contains?(needle)
 
   @doc """
   Page `page` of `entries`, `per_page/0` a page: `%{entries:, page:, pages:}`, the page kept within

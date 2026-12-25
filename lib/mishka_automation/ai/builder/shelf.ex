@@ -31,6 +31,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.{Skills, Tools}
   alias MishkaAutomation.Skills.Access
+  alias MishkaCmsCore.Localized
 
   @typedoc "One entry of a picker."
   @type entry :: %{
@@ -200,10 +201,10 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   defp held(%{cap: cap}) when cap in [:never, :person, :ask], do: cap
   defp held(_open), do: nil
 
-  @doc "The entries of `shelf` that hold every word of `text` in their name, title or line."
+  @doc "The entries of `shelf` that hold every word of `text` in their name, title or line, read without the bidi marks a message puts round its values."
   @spec found([entry()], String.t()) :: [entry()]
   def found(shelf, text) do
-    case text |> String.downcase() |> String.split(~r/\s+/u, trim: true) do
+    case text |> Localized.unmark() |> String.downcase() |> String.split(~r/\s+/u, trim: true) do
       [] -> shelf
       words -> Enum.filter(shelf, &holds?(&1, words))
     end
@@ -211,7 +212,10 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
 
   defp holds?(entry, words) do
     text =
-      [entry.name, entry.title, entry.sub, entry.source] |> Enum.join(" ") |> String.downcase()
+      [entry.name, entry.title, entry.sub, entry.source]
+      |> Enum.join(" ")
+      |> Localized.unmark()
+      |> String.downcase()
 
     Enum.all?(words, &String.contains?(text, &1))
   end
