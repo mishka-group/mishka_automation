@@ -138,6 +138,15 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     saved.draft["steps"] |> Enum.find(&(&1["id"] == "ask")) |> Map.fetch!("settings")
   end
 
+  defp group(view, workflow) do
+    _settings = settings(view, workflow)
+
+    {:ok, saved} =
+      Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
+
+    hd(saved.draft["groups"])
+  end
+
   # What the Audit says stops a publish of the saved draft.
   defp wrong(ctx, workflow), do: found(ctx, workflow, :error)
 
@@ -562,6 +571,69 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         assert %{"machine" => ^id, "hours" => 3} = settings(view, workflow)
         type(open(conn, workflow), %{"hours" => "4"})
         assert %{"machine" => ^id} = settings(view, workflow)
+      end)
+    end
+
+    test "a group says who does its steps, and a step of it may choose for itself, for both",
+         ctx do
+      desk = ready_machine!(ctx, name: "Desk")
+
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = open(conn, workflow)
+        refute has_element?(view, "[data-testid=ai-work-group]")
+        # What nobody chose is not written down, so a group may still say it.
+        type(view, %{"prompt" => "Greet Ana."})
+        refute Map.has_key?(settings(view, workflow), "work")
+
+        {:ok, tab, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+
+        runs_on =
+          &(tab
+            |> form("#group-setup-main-form", %{"form" => %{"runs_on" => &1}})
+            |> render_change())
+
+        runs_on.("server")
+        assert group(tab, workflow)["runs_on"] == "server"
+
+        runs_on.("machine")
+        # Nothing is named until one is picked.
+        refute Map.has_key?(group(tab, workflow), "runs_on")
+        picker = "[id^='search-select-group-setup-main'][id$='-machine']"
+
+        tab
+        |> element(picker)
+        |> render_hook("relation_select", %{
+          "field" => "machine",
+          "id" => desk.id,
+          "label" => "Desk"
+        })
+
+        assert group(tab, workflow)["runs_on"] == desk.id
+
+        tab
+        |> form("#group-setup-main-form", %{"form" => %{"note" => "Greets"}})
+        |> render_change()
+
+        assert %{"runs_on" => id, "note" => "Greets"} = group(tab, workflow)
+        assert id == desk.id
+
+        view = open(conn, workflow)
+        assert has_element?(view, "[data-testid=ai-work-group] input:checked")
+
+        assert text(view, "[data-testid=ai-work-hint]") =~
+                 ~s(One machine does this step, as its group "Main" says)
+
+        refute has_element?(view, "[data-testid=ai-reach]")
+
+        type(view, %{"hours" => "3"})
+        assert %{"hours" => 3} = kept = settings(view, workflow)
+        refute Map.has_key?(kept, "work")
+
+        type(view, %{"work" => "api"})
+        assert %{"work" => "api"} = settings(view, workflow)
+        type(view, %{"work" => "group"})
+        refute Map.has_key?(settings(view, workflow), "work")
       end)
     end
 

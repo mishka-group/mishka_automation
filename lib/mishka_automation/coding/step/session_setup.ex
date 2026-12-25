@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   alias MishkaAutomation.Coding.Step.SessionSetup
   alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.Workflow.RunsOn
   alias MishkaAutomationWeb.Coding.TaskChoices, as: Choices
   alias MishkaAutomationWeb.FormState
 
@@ -61,12 +62,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
               dgettext("mishka_gervaz", "No machine that takes work of this project matches")
             end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Only a machine whose page lets this workflow's project send it work is offered. No other one takes the step then."
-              )
-            end
+            description &SessionSetup.where_words/1
           end
         end
 
@@ -408,6 +404,27 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
       _any ->
         offered
+    end
+  end
+
+  @doc ~s|What stands under "Where it runs": what the picker offers, and the machine an empty one takes from its group.|
+  @spec where_words(map()) :: String.t()
+  def where_words(state) do
+    server = RunsOn.server()
+
+    case {Choices.machine?(state), state.defaults[:group_runs_on]} do
+      {false, {who, group}} when who != server ->
+        dgettext(
+          "mishka_gervaz",
+          "Left empty, with no agent picked, it runs on the one machine its group \"{$group}\" names under Runs on.",
+          group: group
+        )
+
+      _own_or_none ->
+        dgettext(
+          "mishka_gervaz",
+          "Only a machine whose page lets this workflow's project send it work is offered. No other one takes the step then."
+        )
     end
   end
 

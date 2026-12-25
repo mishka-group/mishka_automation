@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.{Trust, Unreadable}
+  alias MishkaAutomation.Workflow.{RunsOn, Trust, Unreadable}
   alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -453,7 +453,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "The steps the lane draws: the live version's, or the draft's before the first publish."
   @spec steps(Workflow.t()) :: [map()]
   def steps(%{live_version: %{definition: %{"steps" => steps}}}) when is_list(steps), do: steps
-  def steps(%{draft: %{"steps" => steps}}) when is_list(steps), do: steps
+  def steps(%{draft: %{"steps" => steps} = draft}) when is_list(steps), do: RunsOn.steps(draft)
   def steps(_workflow), do: []
 
   @doc """

@@ -37,6 +37,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   alias MishkaAutomation.Coding.Step.SessionSetup
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Workflow.RunsOn
 
   alias MishkaAutomationWeb.AI.Inspector.{
     JobField,
@@ -645,7 +646,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     attribute :question, :string, public?: true
     attribute :sources, :string, public?: true
     attribute :reach, :string, public?: true, default: "pull"
-    attribute :work, :string, public?: true, default: "api"
+    attribute :work, :string, public?: true
     attribute :machine, :string, public?: true
     attribute :agent, :string, public?: true
     attribute :if_off, :string, public?: true, default: "api"
@@ -685,17 +686,54 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @doc "Whether a coding agent does the step, a person's own or one on the server, as the form stands."
   @spec by_agent?(map()) :: boolean()
-  def by_agent?(state),
-    do: holds?(state, :work) and FormState.value(state, :work, "api") in ["mine", "server"]
+  def by_agent?(state), do: does(state) in ["mine", "server"]
+
+  @doc """
+  Who does the step as the form stands: `api`, `mine` or `server`, by its own choice or by what its group says
+  under "Runs on" (`of_group/1`).
+  """
+  @spec does(map()) :: String.t()
+  def does(state) do
+    case holds?(state, :work) && said(state) do
+      "group" -> state |> of_group() |> by_group()
+      "" <> who -> who
+      _no_choice -> "api"
+    end
+  end
+
+  @doc ~s|The choice "Who does the work" shows: the step's own, or `group` while only its group says something.|
+  @spec said(map()) :: String.t()
+  def said(state) do
+    unsaid = if of_group(state), do: "group", else: "api"
+
+    case FormState.value(state, :work, unsaid) do
+      none when none in [nil, ""] -> unsaid
+      who -> who
+    end
+  end
+
+  @doc """
+  What the group of the step says under "Runs on", with the name of that group, or nil
+  (`MishkaAutomation.Workflow.RunsOn.of/2`).
+  """
+  @spec of_group(map()) :: {String.t(), String.t()} | nil
+  def of_group(%{defaults: defaults}), do: defaults[:group_runs_on]
+
+  defp by_group(nil), do: "api"
+  defp by_group({who, _group}), do: if(who == RunsOn.server(), do: who, else: "mine")
 
   @doc "Whether a coding agent does the step on any machine that may take it, as the form stands."
   @spec any_machine?(map()) :: boolean()
   def any_machine?(state),
-    do: by_agent?(state) and not (mine?(state) and Choices.machine?(state))
+    do: by_agent?(state) and not one?(state)
 
-  @doc "Whether a person's own agent does the step, as the form stands."
+  # Its own machine by name, or the one of its group.
+  defp one?(state),
+    do: does(state) == "mine" and (said(state) == "group" or Choices.machine?(state))
+
+  @doc "Whether the step says itself that a person's own agent does it, as the form stands."
   @spec mine?(map()) :: boolean()
-  def mine?(state), do: holds?(state, :work) and FormState.value(state, :work, "api") == "mine"
+  def mine?(state), do: holds?(state, :work) and said(state) == "mine"
 
   @doc "Whether a model of the site may answer the step: always, or when no machine took it in time."
   @spec model?(map()) :: boolean()
@@ -835,7 +873,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     |> Map.put_new(:judge_sees_models, false)
     |> Map.merge(%{
       machine: settings["machine"],
-      work: settings["work"] || "api",
+      work: settings["work"],
       if_off: settings["if_off"] || "api",
       model: Offers.named(settings),
       candidates: settings["candidates"] |> List.wrap() |> Enum.map(&Offers.named/1),
@@ -915,6 +953,14 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     |> Enum.filter(fn {key, _value} -> MapSet.member?(holds, key) end)
     |> Enum.sort()
     |> Enum.map(fn {key, value} -> SetupForm.put(id, key, value) end)
+  end
+
+  # Nobody chose yet, so what its group says, now or later, still counts.
+  defp setting({"work", "group"}, _defaults), do: [{"work", nil}]
+
+  defp setting({"work", "api"}, defaults) do
+    was = defaults |> Map.get(:settings, %{}) |> Shapes.to_data() |> Map.get("work")
+    [{"work", if(was || defaults[:group_runs_on], do: "api")}]
   end
 
   defp setting({key, value}, _defaults) when key in @texts, do: [{key, text(value)}]

@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   alias MishkaAutomationWeb.Builder.Parts
 
-  alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Builder.{GroupSetup, Typed}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
@@ -143,7 +143,17 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         workflow_level: (session.meta || %{})[:level]
       }
 
-    assign(socket, :kept, defaults)
+    assign(socket, :kept, Map.merge(defaults, runs_on(session, group, data["runs_on"])))
+  end
+
+  # What "Runs on" opens with, and what the picker of machines and the empty choice read.
+  defp runs_on(session, group, runs_on) do
+    %{
+      site_id: (session.meta || %{})[:site_id] || session.site_id,
+      runs_on: GroupSetup.who(runs_on),
+      machine: GroupSetup.machine(runs_on),
+      around: Document.runs_on(session.document, group.parent)
+    }
   end
 
   defp held_words(%{steps: steps, groups: 0}),

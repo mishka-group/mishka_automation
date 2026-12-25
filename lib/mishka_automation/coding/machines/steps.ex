@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.{CodingMachine, Plugins, Scope, Workflow}
-  alias MishkaAutomation.Workflow.States
+  alias MishkaAutomation.Workflow.{RunsOn, States}
 
   @per 20
 
@@ -76,10 +76,11 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   end
 
   defp rows(workflow, machine) do
-    draft = by_id(workflow.draft)
-    live = by_id(workflow.live_version && workflow.live_version.definition)
+    drafted = RunsOn.steps(workflow.draft || %{})
+    draft = %{"steps" => drafted} |> steps() |> by_id()
+    live = by_id(steps(workflow.live_version && workflow.live_version.definition))
 
-    for id <- Enum.uniq(ids(workflow.draft) ++ Map.keys(live)),
+    for id <- Enum.uniq(ids(%{"steps" => drafted}) ++ Map.keys(live)),
         state = state(draft[id], live[id], machine),
         step = draft[id] || live[id] do
       %{
@@ -97,7 +98,7 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
     end
   end
 
-  defp by_id(definition), do: definition |> steps() |> Map.new(&{&1["id"], &1})
+  defp by_id(steps), do: Map.new(steps, &{&1["id"], &1})
   defp ids(definition), do: definition |> steps() |> Enum.map(& &1["id"])
 
   defp steps(%{"steps" => steps}) when is_list(steps), do: Enum.filter(steps, &is_map/1)
@@ -141,7 +142,9 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   @doc "Gives the step to the API model of the site, as `actor`."
   @spec use_model(CodingMachine.t(), row(), map()) :: done()
   def use_model(machine, row, actor) do
-    put = &Map.merge(&1, %{"work" => "api", "machine" => machine.id})
+    put = fn settings, _group ->
+      Map.merge(settings, %{"work" => "api", "machine" => machine.id})
+    end
 
     note =
       plain("default", gettext_noop(~s("{$step}" uses the API model, not "{$machine}".)),
@@ -155,11 +158,9 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   @doc "Gives a step that moved to the API model back to `machine`, as `actor`."
   @spec run_here(CodingMachine.t(), row(), map()) :: done()
   def run_here(machine, row, actor) do
-    put =
-      case machine.kind do
-        :server -> &(&1 |> Map.put("work", "server") |> Map.delete("machine"))
-        _paired -> &Map.merge(&1, %{"work" => "mine", "machine" => machine.id})
-      end
+    put = fn settings, group ->
+      settings |> Map.drop(["work", "machine"]) |> Map.merge(here(machine, group))
+    end
 
     note =
       plain("default", gettext_noop(~s("{$step}" runs on "{$machine}" again.)),
@@ -169,6 +170,12 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
 
     change(row, put, note, actor)
   end
+
+  # A step whose group says this machine follows its group again.
+  defp here(%{kind: :server}, {who, _group}) when who == "server", do: %{}
+  defp here(%{id: id}, {id, _group}), do: %{}
+  defp here(%{kind: :server}, _group), do: %{"work" => "server"}
+  defp here(%{id: id}, _group), do: %{"work" => "mine", "machine" => id}
 
   defp change(%{workflow_id: id, step_id: step_id}, put, note, actor) do
     before = Publishing.read(%{id: id, actor: actor})
@@ -189,11 +196,14 @@ defmodule MishkaAutomation.Coding.Machines.Steps do
   end
 
   defp changed(draft, step_id, put) do
-    case Enum.split_while(steps(draft), &(&1["id"] != step_id)) do
-      {before, [%{"settings" => %{"work" => _who} = settings} = step | rest]} ->
-        {:ok, Map.put(draft, "steps", before ++ [%{step | "settings" => put.(settings)} | rest])}
+    {before, found} = Enum.split_while(steps(draft), &(&1["id"] != step_id))
 
-      _gone ->
+    with [step | rest] <- found,
+         true <- RunsOn.work?(step["type"]) do
+      settings = put.(step["settings"] || %{}, RunsOn.of(draft, step["group"]))
+      {:ok, Map.put(draft, "steps", before ++ [Map.put(step, "settings", settings) | rest])}
+    else
+      _gone_or_other ->
         {:error, gettext("This step changed meanwhile. Open its workflow to see it.")}
     end
   end
