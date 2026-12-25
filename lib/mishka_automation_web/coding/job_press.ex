@@ -200,6 +200,15 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
     |> update(:form_round, &(&1 + 1))
   end
 
+  defp given(%{outside: true}),
+    do:
+      gettext(
+        "Its work comes from outside. Name a machine without a strict sandbox only when you read that work: it is your yes for this one task."
+      )
+
+  defp given(_task),
+    do: gettext("It waits for that agent alone, which takes it at its next call.")
+
   attr(:part, :string, default: nil)
   attr(:starts, :map, required: true, doc: "`starts/2`'s, from when it was opened")
   attr(:round, :integer, required: true)
@@ -217,8 +226,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
       icon={(@part == "give" && "bot") || "refresh"}
       title={title(@part, @task)}
       sub={
-        (@part == "give" &&
-           gettext("It waits for that agent alone, which takes it at its next call.")) ||
+        (@part == "give" && given(@task)) ||
           gettext("A new attempt starts from the kept branch, with its fix rounds again.")
       }
       request_close={Windows.ask_close("job-form-window")}

@@ -551,6 +551,55 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert {:error, _taken} = give.(%{agent: "claude_code"})
     end
 
+    test "gives work from outside to one machine by name, and that is the person's yes for it",
+         ctx do
+      task = task!(ctx, outside: true)
+      also = task!(ctx, outside: true, title: "Another one")
+      other = agent!(ctx)
+
+      # An agent alone is no machine, so nobody's yes.
+      {:ok, any} = CodingTask.change(task, :give, %{agent: "claude_code"}, ctx.admin)
+      assert {any.vouched_at, any.vouched_machine_id} == {nil, nil}
+      assert %{ready: []} = call!(ctx.agent, "tasks.list")
+
+      {:ok, given} = CodingTask.change(any, :give, %{machine_id: ctx.machine.id}, ctx.admin)
+      assert %{outside: true, vouched_at: %DateTime{}} = given
+      assert {given.vouched_machine_id, given.vouched_by_id} == {ctx.machine.id, ctx.admin.id}
+      assert %{ready: []} = call!(other.agent, "tasks.list")
+      assert {:error, _another_machine} = Tasks.claim(other.machine, task.id)
+
+      assert %{ready: [%{task_id: id}]} = call!(ctx.agent, "tasks.list")
+      assert id == task.id
+      assert {:error, _nobody_gave_it} = Tasks.claim(ctx.machine, also.id)
+
+      assert [_agent, %{text: text}] = lines(task)
+      assert text =~ "without a strict sandbox"
+      refute text =~ to_string(ctx.admin.email)
+
+      # The yes is for one machine: giving it to another one ends it.
+      {:ok, moved} = CodingTask.change(given, :give, %{machine_id: other.machine.id}, ctx.admin)
+      assert moved.vouched_machine_id == other.machine.id
+      assert {:error, _it_was_given_away} = Tasks.claim(ctx.machine, task.id)
+      assert {:ok, _task} = Tasks.claim(other.machine, task.id)
+    end
+
+    test "gives work of the site's own with no such yes, and takes none from a reader", ctx do
+      {:ok, given} =
+        ctx |> task!() |> CodingTask.change(:give, %{machine_id: ctx.machine.id}, ctx.admin)
+
+      assert given.vouched_at == nil
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:agents"], site_id: ctx.site.id)
+
+      outside = task!(ctx, outside: true)
+
+      assert {:error, _forbidden} =
+               CodingTask.change(outside, :give, %{machine_id: ctx.machine.id}, reader)
+
+      assert %{vouched_at: nil} = read(outside)
+    end
+
     test "takes over one that failed, whose Undo leaves it failed and over", ctx do
       over = %{state: :failed, stage: :checks, ended_at: DateTime.utc_now()}
       failed = Ash.Seed.update!(claimed!(ctx), over)

@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   alias MishkaAutomationWeb.FormState
 
   @numbers ~w(rounds hours js_most_kb)
-  @texts ~w(agent task title connection repository js_folder outside choices)
+  @texts ~w(agent task title connection repository js_folder from outside choices)
 
   mishka_gervaz do
     form do
@@ -255,6 +255,22 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
           end
         end
 
+        field :from, :text do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Starts from the branch") end
+            placeholder "{{steps.news.output.branch}}"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Such as the branch of a pull request. Empty, the repository's first branch."
+              )
+            end
+          end
+        end
+
         field :outside, :text do
           readonly &AskSetup.looking?/1
 
@@ -340,6 +356,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
     attribute :js_most_kb, :integer, public?: true, constraints: [min: 1, max: 100_000]
     attribute :task, :string, public?: true, constraints: [max_length: 50_000]
     attribute :title, :string, public?: true, constraints: [max_length: 500]
+    attribute :from, :string, public?: true, constraints: [max_length: 300]
     attribute :outside, :string, public?: true, constraints: [max_length: 300]
     attribute :choices, :string, public?: true, constraints: [max_length: 300]
     attribute :input, {:array, :map}, public?: true, default: []
@@ -393,6 +410,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
       js_most_kb: settings["js_most_kb"],
       task: settings["task"],
       title: settings["title"],
+      from: settings["from"],
       outside: settings["outside"],
       choices: settings["choices"],
       input: List.wrap(settings["input"]),

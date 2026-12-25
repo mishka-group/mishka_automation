@@ -58,7 +58,18 @@ defmodule MishkaAutomation.Coding.Tasks.Log do
     end
   end
 
-  defp said(:given, _changeset), do: gettext("A person gave it to one agent, which takes it now")
+  defp said(:given, changeset) do
+    case Changeset.get_attribute(changeset, :vouched_machine_id) do
+      nil ->
+        gettext("A person gave it to one agent, which takes it now")
+
+      _machine ->
+        gettext(
+          "A person gave this work from outside to one machine, which takes it now without a strict sandbox"
+        )
+    end
+  end
+
   defp said(:freed, _changeset), do: gettext("A person freed it: any agent may take it")
   defp said(:taken_over, _changeset), do: gettext("A person goes on with it by hand")
   defp said(:next_round, _changeset), do: gettext("Its workflow asks for the next round")

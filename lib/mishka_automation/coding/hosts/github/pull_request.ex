@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomation.Tools.Handed
 
-  @written [:branch, :tree, :title, :body, :issue, :task]
+  @written [:base, :branch, :tree, :title, :body, :issue, :task]
   @proposed [:branch, :base, :tree, :title, :body, :issue]
 
   defmodule Settings do

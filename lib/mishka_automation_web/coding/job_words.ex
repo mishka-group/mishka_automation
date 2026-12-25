@@ -26,6 +26,23 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   def started(%{claimed_at: nil}), do: gettext("not yet")
   def started(%{claimed_at: at}), do: RunRows.ago(at)
 
+  @doc "Who gave its work from outside to a machine without a strict sandbox, and when."
+  @spec vouched(CodingTask.t()) :: String.t()
+  def vouched(%{vouched_machine: %{name: machine}} = task),
+    do:
+      gettext("{$who} gave it to {$machine} {$when}",
+        who: task.vouched_by_text || gettext("A person"),
+        machine: machine,
+        when: RunRows.ago(task.vouched_at)
+      )
+
+  def vouched(task),
+    do:
+      gettext("{$who} gave it to a machine that is gone {$when}",
+        who: task.vouched_by_text || gettext("A person"),
+        when: RunRows.ago(task.vouched_at)
+      )
+
   @doc "Its turns. An agent on somebody's machine tells none, which is not the same as none taken."
   @spec turns(CodingTask.t()) :: String.t()
   def turns(%{turn: 0}), do: gettext("its agent does not say")

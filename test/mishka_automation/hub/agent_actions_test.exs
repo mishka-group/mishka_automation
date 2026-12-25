@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
   use MishkaAutomation.Test.HubToolCase
 
   alias MishkaAutomation.{
+    CodingTask,
     Connection,
     Decisions,
     HubCall,
@@ -29,6 +30,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
 
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Test.{HubLua, StandInAgent}
 
   require Ash.Query
 
@@ -384,6 +387,38 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
 
       assert {:ok, _kept} =
                Ash.get(SavedTemplate, saved.id, tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "work is given to a coding agent only by a person, by whatever name it is called", ctx do
+      %{machine: machine} = StandInAgent.agent!(Map.put(ctx, :project, ctx.mine))
+
+      task =
+        [project_id: ctx.mine.id, outside: true, actor: ctx.admin, tenant: ctx.site.id]
+        |> Generator.coding_task()
+        |> Generator.generate()
+
+      names =
+        for %{resource: CodingTask, name: name} = tool <- Catalog.tools(),
+            :give in [tool.action, tool.master_action],
+            do: name
+
+      assert "automation:coding_task:give" in names
+      given = %{"id" => task.id, "machine_id" => machine.id, "agent" => machine.agent}
+
+      for {user, args} <- [
+            {ctx.admin, given},
+            {ctx.master, Map.put(given, "site", ctx.site.id)}
+          ],
+          name <- names do
+        key = hub(user, ctx.site)
+        assert {:refused, {:person, _line}} = call_tool(key, name, args)
+        # Not with a person's yes to a card either, nor from a script, which finds no such tool.
+        assert {:refused, {:person, _line}} = approved(key, name, args)
+        HubLua.assert_hidden(key, name)
+      end
+
+      assert %{state: :ready, machine_id: nil, vouched_at: nil} =
+               Ash.get!(CodingTask, task.id, tenant: ctx.site.id, authorize?: false)
     end
 
     test "a level is raised only by a person; the ledger is read on the site", ctx do

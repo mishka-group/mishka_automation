@@ -7,6 +7,9 @@ defmodule MishkaAutomation.Coding.Tasks.ForMachine do
   A coding task that names its machine names one of its own site that may take it
   (`MishkaAutomation.Coding.Tasks.fits/2`): otherwise it would wait for ever. One query, none when no
   machine is named.
+
+  With `vouches: true` the person who names the machine answers for work from outside
+  (`MishkaAutomation.Coding.Tasks.Vouch`), so it needs no strict sandbox.
   """
 
   use Ash.Resource.Validation
@@ -16,9 +19,9 @@ defmodule MishkaAutomation.Coding.Tasks.ForMachine do
   alias MishkaAutomation.CodingMachine
 
   @impl true
-  def validate(changeset, _opts, _context) do
+  def validate(changeset, opts, _context) do
     with id when is_binary(id) <- Changeset.get_attribute(changeset, :machine_id),
-         {:error, why} <- changeset |> machine(id) |> Tasks.fits(wanted(changeset)) do
+         {:error, why} <- changeset |> machine(id) |> Tasks.fits(wanted(changeset, opts)) do
       {:error, field: :machine_id, message: why}
     else
       _none_or_fits -> :ok
@@ -33,6 +36,9 @@ defmodule MishkaAutomation.Coding.Tasks.ForMachine do
     )
   end
 
-  defp wanted(changeset),
-    do: Map.new([:agent, :project_id, :outside], &{&1, Changeset.get_attribute(changeset, &1)})
+  defp wanted(changeset, opts) do
+    [:agent, :project_id, :outside]
+    |> Map.new(&{&1, Changeset.get_attribute(changeset, &1)})
+    |> Map.update!(:outside, &(&1 and opts[:vouches] != true))
+  end
 end

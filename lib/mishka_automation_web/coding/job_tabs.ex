@@ -189,6 +189,9 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           </.link>
           <span :if={!(@task.made_by_id && @task.made_by_text)}>{maker(@task)}</span>
         </.fact>
+        <.fact :if={@task.vouched_at} name={gettext("Work from outside")}>
+          <span data-testid="job-vouched">{JobWords.vouched(@task)}</span>
+        </.fact>
         <.fact name={gettext("Started")}>{JobWords.started(@task)}</.fact>
         <.fact name={gettext("Turns")}>{JobWords.turns(@task)}</.fact>
         <.fact name={gettext("Cost so far")}>{JobWords.cost(@task)}</.fact>
