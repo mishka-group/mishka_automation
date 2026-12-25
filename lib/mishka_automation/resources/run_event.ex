@@ -14,6 +14,11 @@ defmodule MishkaAutomation.RunEvent do
   `"wait_opened"`, `"log"`, ...; an extension's starts with its name and a dot), `message` is the
   sentence the page shows and `meta` what else it keeps (never a secret).
 
+  A line with no `run` tells what happens on a site outside every run: a connection refused, a level a
+  workflow lost by itself, a budget held, a coding agent's task (`MishkaAutomation.Run.SiteLines`,
+  `MishkaAutomation.Engine.Journal.outside/3`). It may name what it is `about`, a workflow or a project,
+  whose members read it; one that names neither is for who holds all of Automation.
+
   Only the engine writes, through `MishkaAutomation.Engine.Journal.write/3`: the `:write` action passes
   its policy only in AshOban's private context, as the engine's other writes do. Reading follows
   the run's project role (`MishkaAutomation.Resources.Fragments.RunRecordPolicies`).
@@ -71,7 +76,7 @@ defmodule MishkaAutomation.RunEvent do
 
   @doc """
   The kinds of a step's line that the run's journal lists too, beside every model call's
-  (`model_*`, see `journal?/1`).
+  (`model_*`), tool call's (`tool_*`) and coding session's (`agent_*`), see `journal?/1`.
   """
   @spec journal_kinds() :: [String.t()]
   def journal_kinds, do: @journal_kinds
@@ -80,6 +85,8 @@ defmodule MishkaAutomation.RunEvent do
   @spec journal?(map()) :: boolean()
   def journal?(%{step_run_id: nil}), do: true
   def journal?(%{kind: "model_" <> _call}), do: true
+  def journal?(%{kind: "tool_" <> _call}), do: true
+  def journal?(%{kind: "agent_" <> _session}), do: true
   def journal?(%{kind: kind}), do: kind in @journal_kinds
 
   postgres do
@@ -91,11 +98,15 @@ defmodule MishkaAutomation.RunEvent do
       reference :site, on_delete: :delete
       reference :run, on_delete: :delete
       reference :step_run, on_delete: :delete
+      reference :about_workflow, on_delete: :delete
+      reference :about_project, on_delete: :delete
     end
 
     custom_indexes do
       index [:run_id], all_tenants?: true
       index [:step_run_id], where: "step_run_id IS NOT NULL", all_tenants?: true
+      index [:about_workflow_id], where: "about_workflow_id IS NOT NULL", all_tenants?: true
+      index [:about_project_id], where: "about_project_id IS NOT NULL", all_tenants?: true
       index [:run_id, :seq]
       index [:step_run_id, :seq]
       index [:site_id, :at]
@@ -115,8 +126,19 @@ defmodule MishkaAutomation.RunEvent do
     defaults [:read]
 
     create :write do
-      description "The engine writes one line of a run's journal or of a step's log."
-      accept [:run_id, :step_run_id, :kind, :message, :meta, :key, :at]
+      description "The engine writes one line of a run's journal, of a step's log or of a site outside its runs."
+
+      accept [
+        :run_id,
+        :step_run_id,
+        :about_workflow_id,
+        :about_project_id,
+        :kind,
+        :message,
+        :meta,
+        :key,
+        :at
+      ]
     end
 
     read :journal do
@@ -126,7 +148,8 @@ defmodule MishkaAutomation.RunEvent do
       filter expr(
                run_id == ^arg(:run_id) and
                  (is_nil(step_run_id) or kind in ^@journal_kinds or
-                    string_starts_with(kind, "model_"))
+                    string_starts_with(kind, "model_") or string_starts_with(kind, "tool_") or
+                    string_starts_with(kind, "agent_"))
              )
 
       prepare build(sort: [seq: :asc])
@@ -216,8 +239,22 @@ defmodule MishkaAutomation.RunEvent do
       public? true
     end
 
-    belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :run, MishkaAutomation.Run do
+      public? true
+      description "The run it is a line of; nil for a line of the site outside every run."
+    end
+
     belongs_to :step_run, MishkaAutomation.StepRun, public?: true
+
+    belongs_to :about_workflow, MishkaAutomation.Workflow do
+      public? true
+      description "The workflow a line outside every run is about."
+    end
+
+    belongs_to :about_project, MishkaAutomation.Project do
+      public? true
+      description "The project a line outside every run is about, when no workflow is named."
+    end
   end
 
   identities do

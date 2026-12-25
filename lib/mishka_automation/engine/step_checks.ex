@@ -623,10 +623,26 @@ defmodule MishkaAutomation.Engine.StepChecks do
     passed = Enum.count(read, fn {_check, verdict} -> verdict.status == :pass end)
     failed = for line <- found(read), do: %{level: "warn", message: line}
     lines = passed(passed) ++ failed ++ known(Enum.count(read, &known?/1)) ++ off(off)
+    meta = Map.merge(%{"round" => round}, judged(read))
 
     Enum.with_index(lines, fn line, index ->
-      Map.merge(line, %{kind: "check_#{line.level}", key: "check:#{step["id"]}:#{round}:#{index}"})
+      Map.merge(line, %{
+        kind: "check_#{line.level}",
+        key: "check:#{step["id"]}:#{round}:#{index}",
+        meta: meta
+      })
     end)
+  end
+
+  # A judge says yes or no, never a score (ADR 0078): how many of them said yes.
+  defp judged(read) do
+    case for {_check, %{source: :judge} = verdict} <- read, do: verdict.status do
+      [] ->
+        %{}
+
+      said ->
+        %{"judges" => length(said), "judges_passed" => Enum.count(said, &(&1 == :pass))}
+    end
   end
 
   defp known?({check, _verdict}), do: check["known"] == true

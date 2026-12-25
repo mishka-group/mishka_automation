@@ -157,6 +157,20 @@ defmodule MishkaAutomation.LogExportTest do
       assert line["span_id"] =~ ~r/\A[0-9a-f]{16}\z/
     end
 
+    test "a line of no run has no run, trace or span, and says the system wrote it", ctx do
+      {:ok, _line} =
+        MishkaAutomation.Engine.Journal.outside(ctx.site.id, "budget_held", message: "Held")
+
+      export = made!(%{levels: [:warn], format: :jsonl}, opts(ctx))
+      line = Enum.find(jsonl(export), &(&1["kind"] == "budget_held"))
+
+      assert {line["by"], line["run"], line["trace_id"], line["span_id"]} ==
+               {"system", nil, nil, nil}
+
+      export = made!(%{levels: [:warn], format: :otel}, opts(ctx))
+      assert body!(export) =~ ~s("traceId":"")
+    end
+
     test "leaves the text out by default: only names, numbers and ids", ctx do
       export = made!(%{format: :jsonl}, opts(ctx))
 
