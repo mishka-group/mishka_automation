@@ -56,6 +56,10 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   alias MishkaAutomation.StepType.Helpers
   alias MishkaCmsCore.Accounts.AdminSite
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "remember, memory, store, write down"
+
   @saved [:mishka_cms, :automation_knowledge, :step, :saved]
   @most_tags 20
   @most_letters 40

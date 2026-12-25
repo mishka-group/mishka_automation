@@ -904,6 +904,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
              results:
                EvalResult
                |> Ash.Query.deselect([:tries])
+               |> Ash.Query.load(:held)
                |> Ash.Query.sort(passed: :asc, name: :asc)
            )
            |> Ash.read_one(opts(socket)) do

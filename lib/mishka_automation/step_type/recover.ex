@@ -23,6 +23,10 @@ defmodule MishkaAutomation.StepType.Recover do
   alias MishkaAutomation.StepType.Human
 
   @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "error, retry, try again, fallback, catch"
+
+  @impl MishkaAutomation.StepType
   @doc "Nobody answering in time fails the step."
   def timeout_outcome(_settings), do: :error
 

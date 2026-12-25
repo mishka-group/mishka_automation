@@ -18,11 +18,13 @@ defmodule MishkaAutomation.Learning.Week do
     * `tried`: the drafts whose examples were asked before a publish (`MishkaAutomation.Evals.Publish`),
       one draft once however often it was asked, and `stopped`, those a gate stopped;
     * `versions`: the prompt versions that came, the `promoted` ones and the tried drafts that are not
-      live.
+      live;
+    * `shadows`: the prompts that ran beside the live version (`MishkaAutomation.PromptShadow`), and
+      `shadowing`, those that do now.
 
   They are plain counts, as the Control room's are: whoever may open the page reads them, and a
   lesson's words are read apart, as the person (`MishkaAutomation.Resources.Checks.KnowledgeReach`).
-  Four aggregate reads and one of the week's tried drafts, whatever the site holds.
+  Five aggregate reads and one of the week's tried drafts, whatever the site holds.
   """
 
   import Ash.Expr, only: [expr: 1]
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.Learning.Week do
     EvalRun,
     KnowledgeNote,
     KnowledgeShareRequest,
+    PromptShadow,
     StepCheck,
     StepRun,
     Version,
@@ -52,6 +55,8 @@ defmodule MishkaAutomation.Learning.Week do
           versions: non_neg_integer(),
           tried: non_neg_integer(),
           stopped: non_neg_integer(),
+          shadows: non_neg_integer(),
+          shadowing: non_neg_integer(),
           promoted: non_neg_integer()
         }
 
@@ -76,6 +81,7 @@ defmodule MishkaAutomation.Learning.Week do
     |> Map.merge(steps(site_id, opts))
     |> Map.merge(%{rejected: rejected(opts), approved: approved(opts)})
     |> Map.merge(prompts(promoted(site_id, opts), tried(opts)))
+    |> Map.merge(shadows(site_id, opts))
   end
 
   defp prompts(promoted, tried) do
@@ -85,6 +91,20 @@ defmodule MishkaAutomation.Learning.Week do
       stopped: Enum.count(tried, & &1.calculations.stopped),
       promoted: promoted
     }
+  end
+
+  # Those of the week, and those that run now.
+  defp shadows(site_id, opts) do
+    PromptShadow
+    |> Ash.Query.for_read(if(site_id, do: :read, else: :engine_read), %{}, opts)
+    |> Ash.Query.filter(state == :running or inserted_at > ago(7, :day))
+    |> Ash.aggregate!(
+      [
+        {:shadows, :count},
+        {:shadowing, :count, query: Ash.Query.filter(PromptShadow, state == :running)}
+      ],
+      opts
+    )
   end
 
   # A step that asks a model and is not in the version before as it is now, but was there.

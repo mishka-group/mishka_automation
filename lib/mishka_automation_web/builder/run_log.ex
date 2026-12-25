@@ -685,6 +685,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp chip(%{state: :waiting, waits_for: :person}), do: gettext("Waits for a person")
   defp chip(%{waits_for: {:needs, _what}}), do: gettext("Waits: something is off")
   defp chip(%{state: :waiting, waits_for: :budget}), do: gettext("Waits for room in a budget")
+
+  defp chip(%{state: :waiting, waits_for: :called}),
+    do: gettext("Waits for the workflow it runs to end")
+
+  defp chip(%{state: :waiting, waits_for: {:outside, _who}}),
+    do: gettext("Waits for an answer from outside")
+
   defp chip(%{state: :waiting}), do: gettext("Waits for its time")
   defp chip(%{state: state}) when state in [:held, :queued], do: gettext("Waits its turn")
   defp chip(_run), do: gettext("Running")

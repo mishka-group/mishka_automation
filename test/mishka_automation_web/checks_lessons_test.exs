@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
   import MishkaAutomation.Test.Knowledge, only: [memory!: 1, share_request: 1]
 
   alias MishkaAutomation.{EvalRun, KnowledgeNote, Learning, People, Wait}
+  alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -269,6 +270,33 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     press(view, "lessons-open")
     assert has_element?(view, "[data-testid=checks-lessons-prompt-says]", "says it already")
     refute has_element?(view, "[data-testid=checks-lessons-prompt]")
+  end
+
+  test "a model works the lesson into the prompt, and the form holds its words to change and save",
+       ctx do
+    ctx = MishkaAutomation.Test.Titles.ready!(ctx)
+    view = ctx.admin |> as() |> open()
+    approve(view, "workflow")
+
+    view = ctx.admin |> as() |> open("active")
+    press(view, "lessons-open")
+    press(view, "checks-lessons-prompt")
+    text = "Say only what the release says."
+    AI.expect_call(ctx.stand_in, {:object, %{"instructions" => text}})
+    view |> element("[data-testid=checks-lessons-wording-ask]") |> render_click()
+    render_async(view, 5_000)
+
+    assert has_element?(view, "[data-testid=checks-lessons-wording]", "The model wrote this.")
+    assert has_element?(view, "[data-testid=checks-lessons-prompt-adds] [data-mark=ins]", text)
+    window = element(view, "#checks-lesson-prompt form")
+    assert render(window) =~ text
+    render_submit(window, %{"form" => %{"instructions" => text}})
+    settled(view)
+
+    draft =
+      MishkaAutomation.get_workflow!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id).draft
+
+    assert [%{"settings" => %{"instructions" => ^text}}] = draft["steps"]
   end
 
   test "somebody who may not change the workflow is not offered its prompt", ctx do

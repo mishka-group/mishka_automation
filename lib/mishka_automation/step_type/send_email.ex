@@ -55,6 +55,10 @@ defmodule MishkaAutomation.StepType.SendEmail do
   alias MishkaCmsCore.Mail
   alias MishkaCmsCore.Mail.Delivery
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "mail, SMTP, newsletter, message"
+
   @key "cms.send_email"
   @most 100
 

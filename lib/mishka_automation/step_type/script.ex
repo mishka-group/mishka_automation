@@ -56,6 +56,10 @@ defmodule MishkaAutomation.StepType.Script do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{Script, ScriptLanguages}
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "code, function, program, custom code, JavaScript, Python"
+
   defmodule Settings do
     @moduledoc """
     The settings of a script step: its Lua code, and the time (ms) and memory (MB) it may use, at

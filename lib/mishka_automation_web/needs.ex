@@ -177,7 +177,7 @@ defmodule MishkaAutomationWeb.Needs do
         class="text-[12.5px] font-medium leading-[1.5]"
         data-testid="needs-said"
       >
-        <strong :if={@what?} class="font-bold text-[#17161a]">{told.what}.</strong>
+        <strong :if={@what?} class="font-bold text-[#17161a]">{capitalized(told.what)}.</strong>
         <span :if={told.since || told.by} data-testid="needs-who">{since(told, @zone)}</span>
         <span :if={told.why} data-testid="needs-why">{gettext("Why: \"{$why}\".", why: bare(told.why))}</span>
         <span :if={told.next} data-testid="needs-next">{told.next}</span>
@@ -218,16 +218,19 @@ defmodule MishkaAutomationWeb.Needs do
   end
 
   defp since(%{since: %DateTime{} = at, by: by}, zone) when is_binary(by),
-    do:
-      gettext("Since {$when}, by {$who}.",
-        when: Words.day_at(at, DateTime.utc_now(), zone),
-        who: by
-      )
+    do: gettext("Since {$when}, by {$who}.", when: moment(at, zone), who: by)
 
   defp since(%{since: %DateTime{} = at}, zone),
-    do: gettext("Since {$when}.", when: Words.day_at(at, DateTime.utc_now(), zone))
+    do: gettext("Since {$when}.", when: moment(at, zone))
 
   defp since(%{by: by}, _zone), do: gettext("By {$who}.", who: by)
+
+  defp moment(at, zone),
+    do: gettext("{$when} ({$zone})", when: Words.day_at(at, DateTime.utc_now(), zone), zone: zone)
+
+  # What is missing opens a sentence here, and stands inside one everywhere else.
+  defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
+  defp capitalized(what), do: what
 
   defp bare(why), do: String.trim_trailing(why, ".")
 end

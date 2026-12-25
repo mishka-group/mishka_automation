@@ -72,7 +72,7 @@ defmodule MishkaAutomation.EvalSuite do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Evals
-  alias MishkaAutomation.Evals.Why
+  alias MishkaAutomation.Evals.{Sealed, Why}
   alias MishkaAutomation.Resources.Changes.EvalAskedFor
   alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -225,6 +225,7 @@ defmodule MishkaAutomation.EvalSuite do
                   :unready,
                   :could_not,
                   :cases_count,
+                  :worn_count,
                   :current_run,
                   :alone_run,
                   last_run: [:by]
@@ -846,6 +847,12 @@ defmodule MishkaAutomation.EvalSuite do
     count :cases_count, :cases do
       public? true
       description "Its examples."
+    end
+
+    count :worn_count, :cases do
+      public? true
+      filter expr(held and decisions >= ^Sealed.most())
+      description "Its held-back examples that decided too often to stay a secret."
     end
 
     max :cases_changed_at, :cases, :updated_at do

@@ -106,7 +106,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
     read =
       checks
-      |> Enum.zip(verdicts(checks, state, step, done, round))
+      |> Enum.zip(
+        verdicts(checks, data(state.owner.given(state), step, done), of_run(state, step, round))
+      )
       |> Enum.map(&warns/1)
       |> Kernel.++(Enum.map(beside, &stamped(&1, round)))
       |> then(&Findings.note(state, step, &1, done))
@@ -163,10 +165,48 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   ## Asking them
 
-  defp verdicts(checks, state, step, done, round) do
-    data = data(state, step, done)
+  @doc """
+  What the checks of `step` say of `done` (`outcome`, `output`), an answer its run never had: a draft's in
+  shadow (`MishkaAutomation.Learning.Shadow`). `given` is what the run's steps answered, as a check reads
+  them (`input`, `steps`), `context` its `site_id` and `actor`. Nothing is kept and no run is held.
+  """
+  @spec judge(map(), %{outcome: String.t(), output: map() | nil}, map(), map()) ::
+          [{map(), Verdict.t()}]
+  def judge(step, done, given, %{site_id: site_id, actor: actor}) do
+    {checks, _off} = step |> of() |> Packs.expand(site_id)
 
     context = %{
+      step: step["id"],
+      site_id: site_id,
+      run_id: nil,
+      workflow_id: nil,
+      actor: actor,
+      example: nil,
+      try: 1
+    }
+
+    Enum.zip(checks, verdicts(checks, data(given, step, done), context))
+  end
+
+  @doc """
+  How an answer came out of its checks, from their `statuses`: it failed when one did, and is unknown when
+  one had no answer or none was for it.
+
+      iex> import MishkaAutomation.Engine.StepChecks
+      iex> for statuses <- [[:pass, :skipped], [:no_result, :fail], [:pass, :no_result], []], do: came(statuses)
+      [:pass, :fail, :unknown, :unknown]
+  """
+  @spec came([atom()]) :: :pass | :fail | :unknown
+  def came(statuses) do
+    cond do
+      :fail in statuses -> :fail
+      :no_result in statuses or :pass not in statuses -> :unknown
+      true -> :pass
+    end
+  end
+
+  defp of_run(state, step, round),
+    do: %{
       step: step["id"],
       site_id: state.run.site_id,
       run_id: state.run.id,
@@ -177,6 +217,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
       try: round
     }
 
+  defp verdicts(checks, data, %{try: round} = context) do
     prepared =
       checks
       |> Enum.map(&%{check: &1["check"]})
@@ -233,7 +274,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   # The run's data as the steps read it, with this step as a check of an example finds it, what it
   # made under `output` and the receipt of what it changed.
-  defp data(state, %{"id" => id, "type" => type} = step, done) do
+  defp data(given, %{"id" => id, "type" => type} = step, done) do
     own =
       Trial.step_read(
         %{type: type, outcome: done.outcome, output: done.output},
@@ -241,8 +282,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
         step
       )
 
-    state
-    |> state.owner.given()
+    given
     |> put_in([Access.key("steps", %{}), id], own)
     |> Map.merge(%{"output" => own["output"], "receipt" => done[:receipt_id]})
   end

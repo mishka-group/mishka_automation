@@ -169,6 +169,21 @@ defmodule MishkaAutomation.Scenarios.EvalsFromRunsTest do
     assert {:error, _read} = keep!(ctx, candidate, %{mark: :good})
   end
 
+  test "a run a master started and answered is without the master's name too", ctx do
+    master =
+      ["*"]
+      |> create_user_with_permissions!()
+      |> Ash.Seed.update!(%{name: "Omar Nasser"})
+      |> MishkaCmsCore.Accounts.AdminSite.acting(ctx.site.id)
+
+    ran!(%{ctx | admin: master}, "The mugs of Omar Nasser", refused("Omar knows it."))
+    [candidate] = waiting(ctx)
+
+    assert {:ok, read} = OfRun.read(candidate)
+    assert read.said == "[name] knows it."
+    refute inspect({read.input, read.data}) =~ "Omar"
+  end
+
   test "a not good run needs what was wrong, and who may not change the suite reads none", ctx do
     ran!(ctx, "Mugs", refused("Too short."))
     [candidate] = waiting(ctx)

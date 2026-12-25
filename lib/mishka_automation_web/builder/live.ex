@@ -371,6 +371,13 @@ defmodule MishkaAutomationWeb.Builder.Live do
         who: who
       )
 
+  def line(%{state: :waiting, waits_for: :called, step_name: step} = run),
+    do:
+      gettext("{$run} · waits at \"{$step}\" for the workflow it runs",
+        run: run_name(run),
+        step: step
+      )
+
   def line(%{state: :held, waits_for: {:needs, what}} = run),
     do: gettext("{$run} · waits to start: {$what}", run: run_name(run), what: what)
 
@@ -413,6 +420,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   defp waits_for(_run, _step_runs), do: nil
 
   defp waits_on(%{kind: :decision}, _site_id), do: :person
+  defp waits_on(%{kind: :subflow}, _site_id), do: :called
   defp waits_on(%{purpose: :budget}, _site_id), do: :budget
   defp waits_on(%{purpose: :needs, needs: needs}, site_id), do: needs(needs, site_id)
   defp waits_on(%{purpose: :outside, outside_for: who}, _site_id), do: {:outside, who}
@@ -432,13 +440,13 @@ defmodule MishkaAutomationWeb.Builder.Live do
     end
   end
 
-  # The step's open card, else its open wait for room in a budget, a tool that is off or an answer
-  # from outside.
+  # The step's open card, else its open wait for the run it started, room in a budget, a tool that is
+  # off or an answer from outside.
   defp open_wait(run, step_id) do
     MishkaAutomation.Wait
     |> Ash.Query.filter(
       run_id == ^run.id and step_id == ^step_id and state == :open and
-        (kind == :decision or purpose in [:budget, :needs, :outside])
+        (kind in [:decision, :subflow] or purpose in [:budget, :needs, :outside])
     )
     |> Ash.Query.select([:id, :kind, :purpose, :needs, :outside_for])
     |> Ash.Query.sort(kind: :asc)

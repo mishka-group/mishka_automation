@@ -17,6 +17,14 @@
   builder or as "A judge" in New check: it asks a person or writes down what it found, and its cost is the run's.
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
   have a strict sandbox. The log no longer says that a machine takes a task before it did.
+- A step that runs another workflow says "Waits for the workflow it runs to end", and one that waits for an answer
+  from outside says so, on the run, the workflow's page and the canvas; both said "Waits for its time".
+- What waits for a changed answer goes on by itself again when the step uses a tool of an outside server, or when a
+  master started the run: every 15 minutes the service is asked as the run's own person.
+- An example made of a run names none of the people of that run, a master neither.
+- The builder's Library knows steps and triggers by their other names: "http", "webhook" or "api" for "Call a web
+  address", "loop" for "For each", "if" for "Choose a path", "cron" for a schedule. A plugin's step or trigger adds
+  its own (`asked_by/0`).
 - A failure path can follow every way a step may not go well, "If it does not go well", and a new one starts with
   it where its step has failures of its own: an agent that is refused, late or stopped at its cap takes the one
   path. A path for one of them alone still goes first. Paths drawn before keep what they say.
@@ -29,7 +37,12 @@
 - Checks and learning shows the versions of a step's prompt: what each changed, how many of its workflow's
   examples passed beside the live version, and how far it came. "Make it part of the prompt" writes an active
   lesson into the instructions of the step it came from, in the draft alone; its examples decide next, and a
-  person publishes it.
+  person publishes it. A model can work the lesson in: its text is shown as a difference, and nothing is saved by it.
+- A changed prompt can run in shadow: after each run of the live version the draft's step is asked the same, its
+  checks read both answers, and Prompt versions says how often each passed. The run never sees the other
+  answer, and evals' monthly limit pays for it.
+- Before a publish, the held-back examples that fail or got worse are told as one count, never by name, so no
+  prompt is written for them. After ten such decisions the suite asks to hold new ones back.
 - Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its
   notes turns that off.
 - Evals has "Safety" and "Agents and tools" on every site from the start, with their examples: a page that says to

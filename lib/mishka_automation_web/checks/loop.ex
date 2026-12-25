@@ -8,8 +8,8 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   refused, the lessons that came of it, the ones a person approved, the prompts written since, what
   their examples said and the ones a person published, in a row that closes on itself, each with its
   number of the last seven days (`MishkaAutomation.Learning.Week`) and a press that opens where it is
-  seen. A step a person takes is amber, one that happens by itself is grey. A step nothing does yet is
-  drawn pale, with a dash and why. A place the person may not open is drawn with no link.
+  seen. A step a person takes is amber, one that happens by itself is grey, and the one where a prompt answers
+  beside the live version is filled. A place the person may not open is drawn with no link.
 
   It is a section of Checks and learning (`MishkaAutomationWeb.Checks.Section`) and reads the
   address's nothing; its links to the lessons set `lessons`, those of a prompt open Prompt versions.
@@ -35,11 +35,12 @@ defmodule MishkaAutomationWeb.Checks.Loop do
   @kinds %{
     auto: "border-[#dcdbf5] bg-white text-[#5c5a54]",
     human: "border-[#e0a23a] bg-[#fdf3dc] text-[#8a5a00]",
-    later: "border-dashed border-[#dcdbf5] bg-white text-[#b9b6ad]"
+    live: "border-[#5b57d6] bg-[#5b57d6] text-white",
+    now: "mk-pulse-i border-[#5b57d6] bg-[#5b57d6] text-white"
   }
 
   @none Map.from_keys(
-          ~w(steps checked rejected proposed waiting approved versions tried stopped promoted)a,
+          ~w(steps checked rejected proposed waiting approved versions tried stopped shadows shadowing promoted)a,
           0
         )
 
@@ -200,7 +201,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         :if={@read?}
         class={[
           "text-[19px] font-semibold tracking-[-0.02em]",
-          (@step.kind == :later && "text-[#b9b6ad]") || "text-[#17161a]",
+          "text-[#17161a]",
           Components.space_font()
         ]}
         data-role="value"
@@ -208,10 +209,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         {@step.value}
       </span>
       <span :if={!@read?} class="mk-skel my-1 h-5 w-10 rounded" data-testid="checks-loop-loading"></span>
-      <span class={[
-        "px-1 text-center text-[11.5px] font-bold",
-        (@step.kind == :later && "text-[#8a877f]") || "text-[#17161a]"
-      ]}>
+      <span class="px-1 text-center text-[11.5px] font-bold text-[#17161a]">
         {@step.name}
       </span>
       <span class="px-1 text-center text-[10.5px] font-medium text-[#6f6d68]" data-role="note">
@@ -290,12 +288,12 @@ defmodule MishkaAutomationWeb.Checks.Loop do
       },
       %{
         key: "shadow",
-        value: "–",
+        value: Frame.number(numbers.shadows),
         name: gettext("Shadow, then 5%"),
-        sub: gettext("not here yet: a version goes from its examples to a person"),
+        sub: shadowing(numbers),
         icon: "eye",
-        kind: :later,
-        to: nil
+        kind: if(numbers.shadowing > 0, do: :now, else: :live),
+        to: versions
       },
       %{
         key: "promoted",
@@ -330,6 +328,13 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         ".input {$count :number}\n.match $count\none {{1 did worse, stopped}}\n* {{{$count} did worse, stopped}}",
         count: count
       )
+
+  # A share of the runs is not here yet.
+  defp shadowing(%{shadowing: 0}),
+    do: gettext("beside the live version; 5% of runs is not here yet")
+
+  defp shadowing(%{shadowing: count}),
+    do: gettext("{$count} now, beside the live version; 5% of runs is not here yet", count: count)
 
   defp waiting(0), do: gettext("none waits for you")
 
