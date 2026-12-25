@@ -16,8 +16,8 @@ defmodule MishkaAutomation.Settings.StandInForm do
   | `role:<role>` | `MishkaAutomation.Settings.Roles.save/4`, a checkbox per ability |
   | `plugin:<id>` | `MishkaAutomation.Settings.StandIns.save_plugin_settings/4`, the plugin's keys |
 
-  It saves for the actor's site, or every site's for a master on All sites; a refused value says
-  why in one sentence under the field, and nothing is saved.
+  It saves for the actor's site, or every site's for a master on All sites; each refused value says
+  why in one sentence under its own input, and nothing is saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -87,6 +87,7 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Settings.{Roles, StandIns}
 
@@ -105,7 +106,10 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
        })}
     else
       {:error, sentence} when is_binary(sentence) ->
-        {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :values, message: sentence)}
+        {:error, InvalidAttribute.exception(field: :values, message: sentence)}
+
+      {:error, %{} = refused} when not is_struct(refused) ->
+        {:error, Ash.Error.to_error_class(said(refused))}
 
       _refused ->
         {:error, Ash.Error.Forbidden.exception([])}
@@ -113,6 +117,11 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp said(refused) do
+    for {name, sentence} <- refused,
+        do: InvalidAttribute.exception(field: name, path: [:values], message: sentence)
+  end
 
   defp save(actor, site_id, "role:" <> role, values),
     do: Roles.save(actor, site_id, role, chosen(values))

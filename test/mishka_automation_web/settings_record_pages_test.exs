@@ -974,19 +974,27 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       html =
         view
         |> form("#plugin-settings-form-1-form")
-        |> render_submit(%{"form" => %{"values" => %{"runs" => "1"}}})
+        |> render_submit(%{"form" => %{"values" => %{"runs" => "12", "drop_checks" => "0"}}})
 
-      assert unmarked(html) =~ "a whole number between 5 and 500."
+      refused = "[data-key=drop_checks][data-refused] [role=alert]"
+      assert unmarked(html) =~ "Use a whole number between 1 and 20."
+      assert has_element?(view, refused)
+      refute has_element?(view, "[data-key=runs] [role=alert]")
+
+      # The focus moves to the refused input, not to the first one of the form.
+      assert has_element?(view, "#plugin-settings-refused-1[phx-mounted*='data-refused']")
 
       view
       |> form("#plugin-settings-form-1-form")
       |> render_submit(%{
-        "form" => %{"values" => %{"runs" => "12", "clean" => "8", "drop" => "5"}}
+        "form" => %{
+          "values" => %{"runs" => "12", "clean" => "8", "drop" => "5", "drop_checks" => "4"}
+        }
       })
 
       settled(view)
 
-      assert %{runs: 12, in_a_row: 8, days: 7, drop_after: 5} =
+      assert %{runs: 12, in_a_row: 8, days: 7, drop_after: 5, drop_checks: 4} =
                MishkaAutomation.Workflow.Trust.rule(ctx.site.id)
 
       assert has_element?(view, "[data-testid=plugin-setting]", words("5 failed runs in a row"))
