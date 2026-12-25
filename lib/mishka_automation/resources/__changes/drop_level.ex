@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
   end
 
   defp drop(%{data: %{level: level}} = changeset, why) do
-    draft = put_in(changeset.data.draft, [Access.key("limits", %{}), "level"], level - 1)
+    draft = Draft.in_block(changeset.data.draft, "limits", "level", level - 1)
 
     changeset
     |> Draft.put(draft)

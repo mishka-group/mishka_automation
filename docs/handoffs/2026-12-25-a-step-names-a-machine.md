@@ -15,4 +15,7 @@ SPDX-License-Identifier: Apache-2.0
 - The stand-ins did every test. No real agent has done a step that names its machine yet.
 - "Runs on" of a group (#33) is `Workflow.RunsOn`: `runs_on` on the group, filled into the steps by
   `Draft.definition/3` and taken out by `Draft.of/1`. Read a draft's steps through `RunsOn.steps/1` where it matters who
-  does them. The `work` of an AI step has no default for that reason: empty means "nobody chose".
+  does them. The `work` of an AI step has no default for that reason: empty means "nobody chose". `api` on a group means
+  "nobody", said on purpose inside a group that says something.
+- A Setup form stays open while it is typed in, so its `defaults` are old after the first change. Ask what it holds
+  through `MishkaAutomationWeb.FormState` alone: a field sent empty was taken back.

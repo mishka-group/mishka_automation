@@ -509,7 +509,8 @@ agent") or one machine. It counts for each step in it, and in the groups inside 
 | a Coding agent step | it names neither an agent nor a machine; the server agent of a group does not count for it |
 
 A step's own choice wins over its group's, a group's over the one around it, and with none a model of the site answers.
-The choice is written into the steps as the workflow is published, so a version keeps it: a new choice in the draft
+A group inside one that says something is put back on the server with "The server" (`api`): its steps then take nothing
+from the groups around it. The choice is written into the steps as the workflow is published, so a version keeps it: a new choice in the draft
 moves no task that is made. The rules of the section above hold for a group's machine as for a step's.
 
 ### Who answers `tasks.ask`

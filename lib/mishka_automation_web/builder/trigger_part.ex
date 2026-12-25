@@ -69,6 +69,9 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   def of_draft(%{"triggers" => [%{"type" => type} = trigger | _]}) when is_binary(type),
     do: trigger
 
+  def of_draft(%{"triggers" => [%{"unread" => _kept} = trigger | _]}),
+    do: trigger |> Map.take(["unread", "key", "group"]) |> Map.put("type", "manual")
+
   def of_draft(_draft), do: %{"type" => "manual"}
 
   @doc """

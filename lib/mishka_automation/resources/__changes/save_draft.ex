@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
     {lifted, kept} = lift(draft)
 
     changeset
+    |> Draft.refuse_kinds(draft, changeset.data.draft)
     |> Changeset.force_change_attributes(run_limit(lifted, changeset))
     |> Draft.put(kept)
     |> keep_level(changeset.data.level)
@@ -112,19 +113,17 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   @spec run_limit_mark(integer() | nil) :: non_neg_integer()
   def run_limit_mark(seconds), do: :erlang.phash2({:run_limit, seconds})
 
-  defp memory_put(draft, nil), do: Map.update!(draft, "limits", &Map.delete(&1, "memory"))
+  defp memory_put(%{"limits" => %{}} = draft, nil),
+    do: Map.update!(draft, "limits", &Map.delete(&1, "memory"))
 
-  defp memory_put(draft, kept),
-    do: Map.put(draft, "limits", Map.put(Map.get(draft, "limits") || %{}, "memory", kept))
+  defp memory_put(draft, kept), do: Draft.in_block(draft, "limits", "memory", kept)
 
   defp held_memory(%{"limits" => %{"memory" => %{} = memory}}), do: memory
   defp held_memory(_held), do: nil
 
   defp keep_level(changeset, level) when is_integer(level) do
     draft =
-      changeset
-      |> Changeset.get_attribute(:draft)
-      |> put_in([Access.key("limits", %{}), "level"], level)
+      changeset |> Changeset.get_attribute(:draft) |> Draft.in_block("limits", "level", level)
 
     Changeset.force_change_attributes(changeset, %{draft: draft, level: level})
   end

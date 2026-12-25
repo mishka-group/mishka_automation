@@ -413,5 +413,21 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
       assert {:ok, %{tool_group: %{mode: :search}}} =
                ctx |> key_named("chosen") |> Auth.caller_of()
     end
+
+    test "another group on the key of someone who holds more is refused with why", ctx do
+      wider = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+      key = Hub.hub_key!(name: "wider", group: "read", actor: wider, tenant: ctx.site.id)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, key)
+      view |> element("[data-testid=hub-client-head-change_scope]") |> render_click()
+      render_async(view)
+
+      view
+      |> form("[id^=hub-scope-form] form")
+      |> render_submit(%{"form" => %{"group" => "content", "why" => "Posts too"}})
+
+      assert view |> render() |> unmarked() =~ "A key may act only as you"
+      assert %HubClient{group: "read"} = key_named(ctx, "wider")
+    end
   end
 end

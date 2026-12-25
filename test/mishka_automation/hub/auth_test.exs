@@ -317,6 +317,35 @@ defmodule MishkaAutomation.Hub.AuthTest do
       assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.theirs_token), "read")
     end
 
+    test "a person's own key another one rotated is that one's to answer for",
+         ctx do
+      manager = create_user_with_permissions!([@keys, @manage], site_id: ctx.site.id)
+
+      own =
+        HubClient
+        |> Ash.Changeset.for_create(:issue, %{name: "own", group: "read"},
+          actor: create_user_with_permissions!([@keys], site_id: ctx.site.id),
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+
+      rotated = rotated!(own, manager)
+      token = rotated.__metadata__.token
+      assert {:ok, %{user: %{id: id}}} = Auth.caller(conn(ctx.site, token), "read")
+      assert id == own.user_id
+
+      holds!(manager, [@keys])
+      assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, token), "read")
+    end
+
+    test "stays its maker's to answer for when its person rotates it", ctx do
+      token = rotated!(ctx.theirs, ctx.runner).__metadata__.token
+      assert {:ok, _caller} = Auth.caller(conn(ctx.site, token), "read")
+
+      holds!(ctx.manager, [@run])
+      assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, token), "read")
+    end
+
     test "is refused once its maker is gone, and a rotate by a maker who lost manage gives nothing that works",
          ctx do
       holds!(ctx.manager, [@run])
@@ -340,6 +369,12 @@ defmodule MishkaAutomation.Hub.AuthTest do
 
       assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.theirs_token), "read")
     end
+  end
+
+  defp rotated!(client, actor) do
+    client
+    |> Ash.Changeset.for_update(:rotate, %{}, actor: actor, tenant: client.site_id)
+    |> Ash.update!()
   end
 
   defp holds!(user, names) do

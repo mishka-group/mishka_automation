@@ -472,6 +472,30 @@ defmodule MishkaAutomation.Hub.ServersTest do
                       %{method: "tools/call", params: %{"name" => "Close Issue"}}}
     end
 
+    test "a yes holds for the server's address of the card", ctx do
+      close = "outside:issues:close_issue"
+
+      assert {:asked, %{call: call_id, card: card_id}} =
+               Call.run(caller(ctx, ctx.admin), close, %{"number" => 7})
+
+      moved =
+        OutsideServer.start!(
+          tools: ctx.server.tools,
+          answer: fn _tool, _args, _headers -> {:ok, "closed"} end
+        )
+
+      {:ok, server} = edit(ctx, ctx.server, %{url: moved.url})
+      assert read!(ctx, server).tools == ctx.server.tools
+
+      card = Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
+
+      {:ok, _answered} =
+        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      assert {:refused, {:changed, _sentence}} = Call.status(caller(ctx, ctx.admin), call_id)
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+    end
+
     test "a workflow step that already asked runs it without a second card", ctx do
       assert {:ok, %{"answer" => %{"text" => "closed 8"}}} =
                Call.run(caller(ctx, ctx.admin), "outside:issues:close_issue", %{"number" => 8},

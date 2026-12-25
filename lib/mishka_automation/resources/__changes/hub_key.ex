@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Resources.Changes.HubKey do
       from now (`MishkaAutomation.HubKey :retire`) and keeps signing in until then, and keys whose
       time has passed are deleted. Then the new key is made and the prefix is written with the
       rotate's own update. `overlap_minutes` unset is the site's own
-      (`MishkaAutomation.Hub.Settings.rotate_overlap_minutes/1`, 0 unless set).
+      (`MishkaAutomation.Hub.Settings.rotate_overlap_minutes/1`, 0 unless set). Another person than
+      the one the client acts as becomes its maker (`made_by_id`), since they were given the new key:
+      it works as one they made for that person (`MishkaAutomation.Hub.Auth`).
 
   The key rows are written by the system (`authorize?: false`): no actor may write one
   (`MishkaAutomation.HubKey`'s policies); the client's own action has already been authorized.
@@ -40,13 +42,19 @@ defmodule MishkaAutomation.Resources.Changes.HubKey do
     end)
   end
 
-  def change(%Ash.Changeset{action_type: :update} = changeset, _opts, _context) do
+  def change(%Ash.Changeset{action_type: :update} = changeset, _opts, context) do
     changeset
+    |> made_by(context.actor)
     |> Ash.Changeset.before_action(&rotated/1)
     |> Ash.Changeset.after_action(fn changeset, client ->
       {:ok, Ash.Resource.put_metadata(client, :token, changeset.context.hub_key_token)}
     end)
   end
+
+  defp made_by(%{data: %{user_id: user_id}} = changeset, %{id: id}) when id != user_id,
+    do: Ash.Changeset.force_change_attribute(changeset, :made_by_id, id)
+
+  defp made_by(changeset, _its_person), do: changeset
 
   defp rotated(changeset) do
     client = changeset.data

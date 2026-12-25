@@ -19,6 +19,8 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   alias Ash.Changeset
   alias MishkaAutomation.Workflow
 
+  @where [:group, :step, :pipe, :trigger]
+
   @doc "Sets the draft and everything read from it."
   @spec put(Changeset.t(), map()) :: Changeset.t()
   def put(changeset, draft) when is_map(draft) do
@@ -29,6 +31,19 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     })
     |> put_name(draft)
     |> put_level(draft)
+  end
+
+  @doc """
+  Refuses on `:draft` what `draft` holds of the wrong kind (`MishkaAutomation.Workflow.Readable`),
+  each said with its step, group, pipe or trigger, less what the workflow's draft `held` already:
+  the doors a draft comes in by (a save, a new workflow's draft or import, a template) ask it, so
+  no page meets such a value later. A value that is not allowed is kept and is a problem of it.
+  """
+  @spec refuse_kinds(Changeset.t(), map(), map() | nil) :: Changeset.t()
+  def refuse_kinds(changeset, draft, held \\ nil) do
+    for sentence <- Workflow.Readable.refusals(draft, held),
+        reduce: changeset,
+        do: (changeset -> Changeset.add_error(changeset, field: :draft, message: sentence))
   end
 
   @doc """
@@ -44,7 +59,8 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
         draft |> Workflow.Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
 
       {:error, errors} ->
-        listed(errors) ++ Enum.map(Workflow.Draft.start_warnings(draft), &warning/1)
+        {read, _unread} = Workflow.Readable.split(draft)
+        listed(errors) ++ Enum.map(Workflow.Draft.start_warnings(read), &warning/1)
     end
   end
 
@@ -57,9 +73,43 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   @doc "guarded_struct errors as the plain problem maps of `problems/1`."
   @spec listed([map()]) :: [map()]
-  def listed(errors), do: Enum.flat_map(errors, &flatten(&1, nil))
+  def listed(errors) do
+    for {error, field, message} <- leaves(errors) do
+      Enum.reduce(
+        @where,
+        %{"field" => field, "message" => message},
+        &maybe(&2, to_string(&1), Map.get(error, &1))
+      )
+    end
+  end
 
-  @where [:group, :step, :pipe, :trigger]
+  @doc """
+  Each problem inside guarded_struct `errors`, however deep: the error itself with the part it is
+  on, the path of its field with dots (`"limits.max_cost"`), and its sentence.
+  """
+  @spec leaves([map()]) :: [{map(), String.t() | nil, String.t()}]
+  def leaves(errors), do: Enum.flat_map(errors, &flatten(&1, nil))
+
+  @doc """
+  A problem's sentence led by the part it is on, as a reader away from the canvas needs it: the
+  `list` of the draft the part is in, the part as the draft keeps it, and its place from 1.
+  """
+  @spec said(String.t(), String.t() | nil, map() | nil, pos_integer() | nil) :: String.t()
+  def said(message, "steps", part, n),
+    do: gettext("Step \"{$name}\": {$message}", name: named(part, "id", n), message: message)
+
+  def said(message, "groups", part, n),
+    do: gettext("Group \"{$name}\": {$message}", name: named(part, "key", n), message: message)
+
+  def said(message, "pipes", _part, n) when is_integer(n),
+    do: gettext("Pipe {$n}: {$message}", n: n, message: message)
+
+  def said(message, "triggers", _part, n) when is_integer(n),
+    do: gettext("Trigger {$n}: {$message}", n: n, message: message)
+
+  def said(message, _list, _part, _n), do: message
+
+  defp named(part, key, n), do: part["name"] || part[key] || to_string(n)
 
   defp flatten(%{errors: [_ | _] = inner} = error, parent) do
     Enum.flat_map(
@@ -70,15 +120,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   defp flatten(error, parent) do
     field = path(parent, error)
-
-    found =
-      Enum.reduce(
-        @where,
-        %{"field" => field, "message" => sentence(error, field)},
-        &maybe(&2, to_string(&1), Map.get(error, &1))
-      )
-
-    [found]
+    [{error, field, sentence(error, field)}]
   end
 
   # guarded_struct's own words for a key it does not know and a required key left out name no
@@ -108,11 +150,37 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     plain("default", gettext_noop("{$field} is required."), field: label(field))
   end
 
-  # A box of names and values holds a text its JSON could not be read from.
-  defp sentence(%{action: :map, field: field}, _path) do
+  @examples %{
+    "checks" => ~s([{"check": "rule.length"}]),
+    "condition" => ~s({"value": "input.total", "is": "gt", "compared_with": "100"}),
+    "groups" => ~s([{"key": "read", "name": "Read"}]),
+    "inputs" => ~s({"fields": []}),
+    "knowledge" => ~s({"reads": []}),
+    "limits" => ~s({"max_steps": 100}),
+    "meta" => ~s({"name": "Weekly digest"}),
+    "pipes" => ~s([{"from": "read", "to": "write"}]),
+    "position" => ~s({"x": 40, "y": 40}),
+    "retry" => ~s({"max_attempts": 3}),
+    "rules" => ~s({"max_parallel": 5}),
+    "rules.retry" => ~s({"times": 2}),
+    "sandbox" => ~s({"mode": "run"}),
+    "route" => ~s({"from": "right", "to": "left"}),
+    "steps" => ~s([{"id": "read", "type": "http", "name": "Read"}]),
+    "triggers" => ~s([{"type": "manual"}])
+  }
+
+  # A block given as something else, and a box of names and values whose text is no JSON.
+  defp sentence(%{action: action, field: field}, path) when action in [:map, :bad_parameters] do
     plain("default", gettext_noop("{$field} must be a JSON object, such as {$example}."),
       field: label(field),
-      example: ~s({"title": "Hello"})
+      example: @examples[path] || ~s({"title": "Hello"})
+    )
+  end
+
+  defp sentence(%{action: :list, field: field}, path) do
+    plain("default", gettext_noop("{$field} must be a list, such as {$example}."),
+      field: label(field),
+      example: @examples[path] || "[]"
     )
   end
 
@@ -158,6 +226,18 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     do: Changeset.force_change_attribute(changeset, :level, level)
 
   defp level(changeset, _level), do: changeset
+
+  @doc """
+  `draft` with `value` at `key` of its own `block` (`"limits"`, `"meta"`). A block of the wrong
+  kind stays as it was stored: the check says it until someone mends it.
+  """
+  @spec in_block(map(), String.t(), String.t(), term()) :: map()
+  def in_block(draft, block, key, value) do
+    case Map.get(draft, block) || %{} do
+      %{} = held -> Map.put(draft, block, Map.put(held, key, value))
+      _wrong_kind -> draft
+    end
+  end
 
   @doc "Reads a value of a draft by its string keys, or the same keys as atoms a caller used."
   @spec get(map(), [String.t()]) :: term()

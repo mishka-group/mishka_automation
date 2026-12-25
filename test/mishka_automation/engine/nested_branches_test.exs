@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
     }
 
   # Think (together): the for-each Ask (answer, then critique) and the step search; then Judge
-  defp run!(ctx, think_rules, ask_steps, input) do
+  defp run!(ctx, think_rules, ask_steps, input, search \\ work("search", "think")) do
     draft = %{
       "meta" => %{"name" => "Cluster"},
       "triggers" => [%{"type" => "manual"}],
@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
         },
         %{"key" => "judge", "name" => "Judge"}
       ],
-      "steps" => ask_steps ++ [work("search", "think"), work("pick", "judge")],
+      "steps" => ask_steps ++ [search, work("pick", "judge")],
       "pipes" => [%{"from" => "think", "to" => "judge"}]
     }
 
@@ -107,14 +107,28 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
   test "the outer count met skips the inner group: its gate is cancelled and its cards close",
        ctx do
     rules = %{"join" => "count", "count" => 1}
-    run = run!(ctx, rules, [approval("answer", "ask")], %{"models" => ["a", "b"]})
+    input = %{"models" => ["a", "b"]}
+    # The search ends once the inner group is open: two ready branches have no order of their own.
+    run = run!(ctx, rules, [approval("answer", "ask")], input, approval("search", "think"))
 
-    assert run.state == :succeeded
+    ctx
+    |> opts()
+    |> MishkaAutomation.list_waits!()
+    |> Enum.find(&(&1.run_id == run.id and &1.step_id == "search"))
+    |> MishkaAutomation.answer_wait!(%{"answer" => "approved"}, opts(ctx, ctx.publisher))
+
+    drain()
+    assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
     states = ctx |> branches(run) |> Enum.frequencies_by(&{&1.depth, &1.state})
     assert states == %{{1, :succeeded} => 1, {1, :skipped} => 1, {2, :skipped} => 2}
 
-    waits = ctx |> opts() |> MishkaAutomation.list_waits!() |> Enum.filter(&(&1.run_id == run.id))
-    assert Enum.all?(waits, &(&1.state == :cancelled))
+    waits =
+      ctx
+      |> opts()
+      |> MishkaAutomation.list_waits!()
+      |> Enum.filter(&(&1.run_id == run.id and &1.step_id == "answer"))
+
+    assert [:cancelled, :cancelled] = Enum.map(waits, & &1.state)
   end
 
   test "an approval inside the inner group is answered and the cluster goes on", ctx do

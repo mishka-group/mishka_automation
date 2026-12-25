@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   `hub-client-calls`, `hub-client-key`, `hub-client-key-rotate`, `hub-client-key-revoke`,
   `hub-client-key-rules`, `hub-client-made-by`, `hub-client-sign-in`, `hub-client-sign-in-end`,
   `hub-client-sign-in-means`, `hub-client-may`, `hub-client-scope-why`, `hub-client-revoked`,
-  `hub-client-ended`.
+  `hub-client-ended`, `hub-client-maker-lost`.
   """
 
   use Phoenix.Component
@@ -50,8 +50,12 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   alias MishkaAutomationWeb.Hub.{CallsBlock, Cells, ServerTabs}
   alias Phoenix.LiveView.JS
 
-  @doc "The band over the tabs of a client that is revoked or has ended: every call of it is refused."
+  @doc """
+  The band over the tabs of a client that is revoked, has ended, or whose maker may no longer make a
+  key for its person (`numbers`, the page's, say so): every call of it is refused.
+  """
   attr(:client, :map, required: true)
+  attr(:numbers, :any, default: nil)
 
   def banner(%{client: %{revoked_at: %DateTime{}}} = assigns) do
     ~H"""
@@ -71,6 +75,24 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     """
   end
 
+  def banner(%{numbers: %{ok?: true, result: %{maker_lost?: true}}} = assigns) do
+    ~H"""
+    <ServerTabs.band
+      tone={:unreachable}
+      title={gettext("Stopped")}
+      text={cut_off_text(@client)}
+      why={
+        gettext(
+          "Its key was given out by {$maker}, who may no longer make one for {$person}. Somebody who may can rotate it, or {$person} makes a new key.",
+          maker: maker(@client),
+          person: Cells.who(@client)
+        )
+      }
+      testid="hub-client-maker-lost"
+    />
+    """
+  end
+
   def banner(%{client: client} = assigns) do
     assigns = assign(assigns, :ended?, DateTime.before?(client.ends_at, DateTime.utc_now()))
 
@@ -84,6 +106,13 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       testid="hub-client-ended"
     />
     """
+  end
+
+  defp maker(client) do
+    case made_by(client) do
+      "—" -> gettext("somebody who is gone")
+      name -> name
+    end
   end
 
   defp cut_off_text(%{kind: :key}),
