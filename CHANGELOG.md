@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A client of the MCP hub: which MCP of the hub it gets, what it called today, and a Key tab, or a Sign-in tab for an
+  agent, with what each may do. A client that is revoked or has ended says so, with when and why. The hub page shows
+  how its own evals went, and "Long results" there sets how many tokens an answer may have and whether a long text
+  keeps its end too.
 - A server of the MCP hub: its Calls tab shows all, answered, asked or refused and failed calls with the count of
   each, and a call opens. "Change the limits" changes them without reading its tools again. A paused or removed
   server says so, with why, on every tab. A program on your own machine is a kind of server, "A local program behind

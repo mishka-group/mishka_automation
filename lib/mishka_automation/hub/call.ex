@@ -1209,12 +1209,12 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp ran(caller, tool, args, site_id, started, opts) do
-    how = %{
-      approved: opts[:asked] == true,
-      key: keyed(tool, opts[:key]),
-      tool_step: opts[:tool_step] == true,
-      bytes: bytes(opts)
-    }
+    how =
+      Map.merge(sized(opts, caller.site_id), %{
+        approved: opts[:asked] == true,
+        key: keyed(tool, opts[:key]),
+        tool_step: opts[:tool_step] == true
+      })
 
     {{outcome, answer, kept}, said} = once(caller, tool, args, site_id, how)
     {reason, failed} = failure(answer)
@@ -1231,11 +1231,11 @@ defmodule MishkaAutomation.Hub.Call do
     answer
   end
 
-  # The biggest answer: what the caller itself hands on (`most`), a tool step's whole page, or the
-  # hub's own cap.
-  defp bytes(%{most: most}) when is_integer(most), do: most
-  defp bytes(%{tool_step: true}), do: :infinity
-  defp bytes(_opts), do: AnswerSize.limits()[:bytes]
+  # The biggest answer: what the caller itself hands on (`most`), a tool step's whole page, or what
+  # the site lets one hold, with whether a cut text keeps its end too.
+  defp sized(%{most: most}, _site_id) when is_integer(most), do: %{bytes: most}
+  defp sized(%{tool_step: true}, _site_id), do: %{bytes: :infinity}
+  defp sized(_opts, site_id), do: Map.new(AnswerSize.of(site_id))
 
   # A read changes nothing, so it runs again under the same key and writes no claim.
   defp keyed(%{risk: :read}, _key), do: nil
@@ -1642,6 +1642,7 @@ defmodule MishkaAutomation.Hub.Call do
     |> shaped(action, tool, args)
     |> fitted(ran, %{
       bytes: how[:bytes],
+      ends: how[:ends] == true,
       named: args["fields"] not in [nil, []],
       text_from: args["text_from"],
       paths: Enum.map(paths, &Atom.to_string(hd(&1))),
@@ -1759,7 +1760,7 @@ defmodule MishkaAutomation.Hub.Call do
             records,
             bytes,
             paths,
-            Map.take(how, [:named, :text_from]) |> Map.to_list()
+            Map.take(how, [:named, :text_from, :ends]) |> Map.to_list()
           )
 
         answer = shortened(answer, shown, cut, raw)
@@ -1770,12 +1771,19 @@ defmodule MishkaAutomation.Hub.Call do
          kept}
 
       %{"record" => record} ->
-        {[record], cut} = AnswerSize.fitted([record], bytes, paths, text_from: how.text_from)
+        {[record], cut} =
+          AnswerSize.fitted(
+            [record],
+            bytes,
+            paths,
+            Map.take(how, [:text_from, :ends]) |> Map.to_list()
+          )
+
         cut = Map.put(cut, :first_only, how.first_only)
         {:ok, {:ok, noted(%{answer | "record" => record}, cut)}, kept}
 
       %{"made" => made} when paths != [] ->
-        {[answer], cut} = AnswerSize.fitted([answer], bytes, paths)
+        {[answer], cut} = AnswerSize.fitted([answer], bytes, paths, ends: how.ends)
         said = cut |> Map.put(:first_only, how.first_only) |> AnswerSize.note() |> List.wrap()
         {:ok, {:ok, %{answer | "made" => made ++ said}}, kept}
 
@@ -2266,12 +2274,12 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, _ask?} <- checked(caller, tool, args, site_id, verdict) do
       claims = Claims.approved(call, caller.site_id)
 
-      how = %{
-        approved: true,
-        seen: seen,
-        key: claims |> List.first(%{}) |> Map.get(:key),
-        bytes: AnswerSize.limits()[:bytes]
-      }
+      how =
+        Map.merge(sized(%{}, caller.site_id), %{
+          approved: true,
+          seen: seen,
+          key: claims |> List.first(%{}) |> Map.get(:key)
+        })
 
       {outcome, answer, kept} = executed(caller, tool, args, site_id, how)
       Enum.each(claims, &Claims.finish(&1, answer))
