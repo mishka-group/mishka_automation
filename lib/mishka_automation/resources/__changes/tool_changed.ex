@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Evals.AfterChange
   alias MishkaAutomation.Settings.{StandIns, Store}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
@@ -151,6 +152,7 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
     })
 
     UnionSource.changed(line.site_id)
+    :ok = AfterChange.tool(line.site_id, AfterChange.named(line.tool))
     {:ok, line}
   end
 end

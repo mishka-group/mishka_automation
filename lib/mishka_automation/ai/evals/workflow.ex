@@ -151,7 +151,9 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
     end
   end
 
-  defp workflow(suite) do
+  @doc "The workflow `suite` is of, with its live version, or the sentence of why it cannot be tried."
+  @spec workflow(struct()) :: {:ok, Workflow.t()} | {:error, String.t()}
+  def workflow(suite) do
     Workflow
     |> Ash.Query.filter(id == ^suite.workflow_id)
     |> Ash.Query.load(:live_version)
@@ -227,11 +229,11 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
     data = %{
       "input" => example.input["start"],
-      "steps" => Map.merge(kept, example.input["given"])
+      "steps" => kept |> Trial.pages() |> Map.merge(example.input["given"])
     }
 
     Worst.of(state.steps, data,
-      unread: map_size(marks) - map_size(kept),
+      unread: Trial.unread(marks, kept),
       site_id: state.site_id
     )
   end

@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Evals.Made do
   @moduledoc """
   The change of `MishkaAutomation.EvalSuite :make` and `:master_make` ("New suite", #329): a suite a
-  person makes of an installed subject. It takes the part from the subject, stops nothing, reads as
+  person makes of an installed subject, and of one of its things when it has them
+  (`c:MishkaAutomation.Evals.Subject.things/2`). It takes the part from the subject, stops nothing, reads as
   its maker, and brings along the examples of `copy_of`, another suite of the same subject the
   person may read, as examples written by hand. One read and one insert for those.
   """
@@ -15,7 +16,8 @@ defmodule MishkaAutomation.Evals.Made do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalCase, EvalSuite, Plugins}
+  alias MishkaAutomation.{EvalCase, EvalSuite, Plugins, Workflow}
+  alias MishkaAutomation.Learning.Prompts
 
   @impl true
   def change(changeset, _opts, %{actor: actor}) do
@@ -30,6 +32,7 @@ defmodule MishkaAutomation.Evals.Made do
           part: Plugins.values(module).part,
           reader_id: actor && actor.id
         })
+        |> of(module, actor)
         |> along(Ash.Changeset.get_argument(changeset, :copy_of), subject, actor)
 
       :error ->
@@ -38,6 +41,50 @@ defmodule MishkaAutomation.Evals.Made do
           message: dgettext("errors", "Pick what it tests.")
         )
     end
+  end
+
+  # What it is of is one the person was offered, and a workflow they may change when it is of a prompt.
+  defp of(changeset, module, actor) do
+    case function_exported?(module, :things, 2) do
+      true ->
+        Ash.Changeset.before_action(changeset, &picked(&1, module, actor))
+
+      false ->
+        Ash.Changeset.force_change_attribute(changeset, :tests, nil)
+    end
+  end
+
+  defp picked(changeset, module, actor) do
+    tests = Ash.Changeset.get_attribute(changeset, :tests)
+    site_id = site_id(changeset)
+
+    case tests && Enum.find(module.things(site_id, actor), &(&1.value == tests)) do
+      nil ->
+        refused(changeset, dgettext("errors", "Pick what it is about."))
+
+      %{workflow_id: id} ->
+        if changes?(id, site_id, actor),
+          do: Ash.Changeset.force_change_attribute(changeset, :workflow_id, id),
+          else:
+            refused(
+              changeset,
+              dgettext(
+                "errors",
+                "You may read this workflow, not change it. Ask one of its editors."
+              )
+            )
+
+      _thing ->
+        changeset
+    end
+  end
+
+  defp refused(changeset, sentence),
+    do: Ash.Changeset.add_error(changeset, field: :tests, message: sentence)
+
+  defp changes?(id, site_id, actor) do
+    workflow = Ash.get!(Workflow, id, action: :read_any, actor: actor, tenant: site_id)
+    Prompts.edits?(workflow, actor)
   end
 
   # A subject of workflows has a suite for each of them and none a person makes.
