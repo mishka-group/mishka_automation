@@ -48,7 +48,8 @@ defmodule MishkaAutomation.HubClient do
       (`MishkaAutomation.Resources.Validations.HubActsAs`).
     * The new key of a rotate comes back in clear, so the manage area rotates only a key it could
       have made: of a person who holds no permission the actor lacks, never a master's
-      (`MishkaAutomation.Resources.Validations.HubActsAs`); a master rotates any.
+      (`MishkaAutomation.Resources.Validations.HubActsAs`); a master rotates any. Another group,
+      or changing things, on a client follows the same rule.
     * A key may change something (`read_only: false`) only when a master or staff of its site
       (anything under `admin:dashboard`) makes or rescopes it; it stays capped by its person's own
       permissions, on every call. Read only is the default
@@ -344,6 +345,12 @@ defmodule MishkaAutomation.HubClient do
       validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
       validate HubGroup
       validate HubWrites
+      validate HubActsAs, before_action?: true, where: changing(:group)
+
+      validate HubActsAs,
+        before_action?: true,
+        where: [changing(:read_only), attribute_equals(:read_only, false)]
+
       change set_attribute(:scope_why, arg(:why))
     end
 

@@ -208,7 +208,7 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
       assert view |> render_hook("hub_do_rotate", %{}) |> unmarked() =~
                "A key may act only as you"
 
-      refute has_element?(view, "[data-testid=hub-new-key]")
+      refute has_element?(view, "[data-testid=hub-key-token]")
     end
 
     test "a revoked key has neither button, and the band says when and why", ctx do
