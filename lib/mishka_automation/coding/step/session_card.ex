@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Coding.Step.SessionCard do
           {gettext("Task"), Helpers.written(settings.task, data)},
           {gettext("Values"), Helpers.filled(values, data)},
           {gettext("Repository"), settings.repository},
+          {gettext("Starts from the branch"), Helpers.written(settings.from, data)},
           {gettext("Who may take it"), who(settings)}
         ],
         value not in [nil, "", %{}],

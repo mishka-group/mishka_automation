@@ -236,6 +236,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "hours" => 5,
       "trusted" => true,
       "title" => "{{input.title}}",
+      "from" => "{{input.branch}}",
       "outside" => "{{input.outside}}",
       "choices" => "{{input.how}}"
     },
@@ -244,6 +245,11 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "repository" => "octo-org/site",
       "title" => "{{input.title}}",
       "issue" => "12"
+    },
+    "github.pull_news" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "event" => "{{input}}"
     },
     "github.issue" => %{
       "connection" => "Gone service",
@@ -304,6 +310,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "github.pull_request" => {"title", "Another title"},
     "github.open_work" => {"settings", {"title", "Another title"}},
     "github.issue" => {"settings", {"issue", "14"}},
+    "github.pull_news" => {"settings", {"event", "{{input.call}}"}},
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},
     "data.transform" => :nothing
@@ -333,7 +340,8 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "post_deploy" => %{"expect_status" => "200, 204", "contains" => "fine"},
     "dedupe" => %{},
     "issue_to_pr" => %{"budget" => 7, "day_limit" => 3, "voice" => "Tests matter most."},
-    "cve_watch" => %{}
+    "cve_watch" => %{},
+    "pr_babysitter" => %{"budget" => 7, "day_limit" => 3, "voice" => "Short."}
   }
 
   setup :serve_localhost!

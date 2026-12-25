@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
   test "people, cards, trust, publishing, secrets, loosened limits and deletes for good wait for a person" do
     for name <- ~w(project_member:add project_member:change_role project_member:remove
                    removal:remove removal:give_back
+                   coding_task:add coding_task:give coding_task:free coding_task:again
                    wait:answer wait:give wait:take_back wait:put_evidence wait:undo_level_answer
                    workflow:publish workflow:restore workflow:go_live workflow:raise_level
                    workflow:undo_raise workflow:destroy budget:set budget:change budget:remove

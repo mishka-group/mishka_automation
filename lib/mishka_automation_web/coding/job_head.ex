@@ -484,6 +484,12 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       icon: "stop"
     }
 
+  defp ready(%{machine: nil, outside: true}),
+    do:
+      gettext(
+        "Its work comes from outside, so it waits for a machine with a strict sandbox. You can give it to one machine yourself: that is your yes for this task."
+      )
+
   defp ready(%{machine: %{name: name}}),
     do:
       gettext(

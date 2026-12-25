@@ -449,9 +449,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
     end
   end
 
-  # An answer without what the page of GitHub promises.
-  defp unread({:error, failure}), do: {:error, failure}
+  @doc "The failure of a call, or of an answer without what GitHub's page of it promises."
+  @spec unread({:ok, term()} | {:error, Api.failure()}) :: {:error, Api.failure()}
+  def unread({:error, failure}), do: {:error, failure}
 
-  defp unread({:ok, _response}),
+  def unread({:ok, _response}),
     do: {:error, Api.final(gettext("GitHub answered something Automation does not know."))}
 end

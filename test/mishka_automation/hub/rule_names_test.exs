@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     "github.pull_request" => "opens a pull request outside; no tool does",
     "github.open_work" => "reads what is open on GitHub; no tool does",
     "github.issue" => "reads an issue on GitHub; no tool does",
+    "github.pull_news" => "reads a comment or failed jobs on GitHub; no tool does",
     "http" => "calls a service outside; no tool does",
     "health_check" => "calls a service outside; no tool does",
     "cms.notify" => "sends; a tool only reads or clears notifications",

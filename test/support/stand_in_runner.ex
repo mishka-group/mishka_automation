@@ -20,9 +20,9 @@ defmodule MishkaAutomation.Test.StandInRunner do
   alias MishkaAutomation.Coding.Machines.Hello
   alias MishkaAutomation.Test.HandedIn
 
-  @doc "The server runner of the test's `:site`, paired by its `:admin`."
-  @spec runner!(map()) :: struct()
-  def runner!(ctx) do
+  @doc "The server runner of the test's `:site`, paired by its `:admin`, with the sandboxes `boxes`."
+  @spec runner!(map(), [String.t()]) :: struct()
+  def runner!(ctx, boxes \\ ["container"]) do
     asked =
       [kind: :server, name: "Server runner", at_once: 5, project_ids: [ctx.project.id]]
       |> Keyword.merge(actor: ctx.admin, tenant: ctx.site.id)
@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Test.StandInRunner do
       |> generate()
 
     {:ok, machine} =
-      Machines.pair_runner(ctx.site.id, "192.0.2.7", asked.__metadata__.code, hello())
+      Machines.pair_runner(ctx.site.id, "192.0.2.7", asked.__metadata__.code, hello(boxes))
 
     machine
   end
@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Test.StandInRunner do
   """
   @spec check!(struct(), Path.t(), map()) :: map()
   def check!(runner, dir, states \\ %{}) do
-    %{work: [%{body: body} | _more]} = Checks.Runner.todo(runner, hello())
+    %{work: [%{body: body} | _more]} = Checks.Runner.todo(runner, hello(runner.boxes))
     %{"checks" => checks, "first" => first} = work = JSON.decode!(body)
     first = if first, do: [answer(first, "first", "failed")], else: []
     heads = for %{"key" => key} <- checks, do: answer(key, "head", Map.get(states, key, "passed"))
@@ -77,8 +77,8 @@ defmodule MishkaAutomation.Test.StandInRunner do
   defp answer(key, at, state),
     do: %{"key" => key, "at" => at, "state" => state, "lines" => ["#{key}: #{state}"]}
 
-  defp hello do
-    {:ok, hello} = Hello.builder(%{"version" => "0.1.0", "boxes" => ["container"]})
+  defp hello(boxes) do
+    {:ok, hello} = Hello.builder(%{"version" => "0.1.0", "boxes" => boxes})
     hello
   end
 end

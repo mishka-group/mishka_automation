@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Coding.Factory do
   The five workflows of the software factory as the page Coding agents shows them (#40), in the order
   the design has them: those that are a template of the gallery
   (`MishkaAutomation.Hooks.CodingTemplates`) with how often the workflows made from them ran in the last
-  seven days, and those nobody built yet, which say so.
+  seven days, and those this site has no template of, which say so.
 
   The count is one query, read as the system: it counts runs and shows none of them. A try in the
   sandbox does not count.

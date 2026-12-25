@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
   import MishkaAutomation.Test.StandInAgent
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.CodingTask
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Test.Text
 
@@ -87,6 +88,21 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     take!(ctx.agent)
     _heard = render_async(view)
     assert Text.unmarked(render(view)) =~ "The machine Desk has it."
+  end
+
+  test "says why work from outside waits, until a person gives it to a machine", ctx do
+    run = waiting!(ctx, ["Dubai"])
+
+    [task] = Ash.read!(CodingTask, tenant: ctx.site.id, authorize?: false)
+    task = Ash.Seed.update!(task, %{outside: true})
+    view = open(ctx, run)
+
+    assert Text.unmarked(render(view)) =~
+             "it waits for a machine with a strict sandbox, or for a person who gives it to one machine"
+
+    {:ok, _given} = CodingTask.change(task, :give, %{machine_id: ctx.machine.id}, ctx.admin)
+    _heard = render_async(view)
+    assert Text.unmarked(render(view)) =~ "It waits for the machine Desk."
   end
 
   test "a list inside a value that is none names the group, not its key", ctx do

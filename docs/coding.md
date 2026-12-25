@@ -79,11 +79,17 @@ the page Coding agents: a card counts the runs of the last seven days of the wor
 | Post-deploy check (`post_deploy`) | the address the deploy calls | the signal `deploy.failed` and a notice, or a line |
 | CVE watch (`cve_watch`) | a schedule | a draft pull request for GitHub's own Dependabot alerts, or a line |
 | Issue to pull request (`issue_to_pr`) | "New task", or by hand | a draft pull request, or a line |
+| Pull request babysitter (`pr_babysitter`) | GitHub's webhook: a comment on a pull request, a workflow that ended | a pull request into its branch, an answer, or a line |
 
 "Issue to pull request" is the whole road: read the issue (`github.issue`), look for open work, a Coding
 agent step, a model that reads the change (it may send it back once, and can be left out), a person's yes, the
-push and the draft pull request. "CVE watch" ends the same way. "Pull request babysitter" is not written, so its
-card is pale.
+push and the draft pull request. "CVE watch" ends the same way.
+
+"Pull request babysitter" looks at what a webhook tells of (`github.pull_news`): GitHub is asked again for every
+word, and only a comment of somebody who may write to the repository, and a failed workflow of the last commit,
+are news. A model sorts the comment. A question gets an answer as a comment. A change, or the failure, goes to a
+Coding agent step that starts from the pull request's own branch (its setting `from`), and the fix opens as a
+pull request into that branch after a person's yes.
 
 **"New task" starts it.** The window offers the live workflows made from "Issue to pull request" and starts a
 run of the one that is picked, with `issue`, or `title` and `text`, and `how`: the agent, the machine, the rounds
@@ -91,7 +97,15 @@ and the budget (`Coding.Step.Choices`), which the step reads through its setting
 makes one task, and nothing follows its checks.
 
 **Whose words.** `github.issue` says with `outside` whether a stranger wrote the issue or a comment of it. The
-step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox.
+step's setting `outside` takes that, and the task then waits for a machine with a strict sandbox. So does the
+task of every run a webhook started: who may write to a repository may push to it, which is no leave to start an
+agent on somebody's computer.
+
+**A person's yes for one task.** Who may give work to machines can give such a task to one machine by name,
+on the task's page. That machine may then take it without a strict sandbox, and no other may (`Coding.Tasks.Vouch`).
+The task says who gave it, to which machine and when. It stays work from outside: its agent is not asked to push.
+Its commits are still checked only by a server runner with a strict sandbox (gVisor or a microVM).
+Agents of the hub cannot give work away.
 
 ## The runner
 

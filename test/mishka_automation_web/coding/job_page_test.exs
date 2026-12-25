@@ -543,6 +543,23 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     end
   end
 
+  test "work from outside says why it waits, and then who gave it to which machine", ctx do
+    task = task!(ctx, outside: true)
+    view = open(ctx.conn, task)
+    assert says?(view, one("job-banner"), "waits for a machine with a strict sandbox")
+    refute has_element?(view, one("job-vouched"))
+
+    view |> element(one("job-give")) |> render_click()
+
+    assert view |> element("#job-form-window") |> render() |> unmarked() =~
+             "your yes for this one task"
+
+    {:ok, _given} = CodingTask.change(task, :give, %{machine_id: ctx.desk.id}, ctx.master)
+    view = open(ctx.conn, task)
+    assert says?(view, one("job-vouched"), "A master gave it to Desk")
+    refute render(view) =~ to_string(ctx.master.email)
+  end
+
   test "a source is a link only when it is a web address", ctx do
     link = task!(ctx, source: "https://code.test/shop/pull/7")
     assert has_element?(open(ctx.conn, link), one("job-work-link") <> "[rel~=noopener]")

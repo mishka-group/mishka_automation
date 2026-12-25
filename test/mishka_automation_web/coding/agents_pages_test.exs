@@ -88,12 +88,7 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
         assert unmarked(view |> element(card.(key)) |> render()) =~ runs
       end
 
-      for {key, why} <- [
-            {"pr_babysitter", "Not here yet."}
-          ] do
-        assert has_element?(view, "div#{card.(key)} [data-testid=agents-factory-why]", why)
-        refute has_element?(view, "#{card.(key)} [data-testid=agents-factory-runs]")
-      end
+      refute has_element?(view, "[data-testid=agents-factory-why]")
     end
   end
 

@@ -61,10 +61,10 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              share_post check_receipts),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "24")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "25")
     assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
-    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "6")
+    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "7")
     refute has_element?(view, "[data-testid=template-card-review_pull]")
     view |> element("[data-testid=templates-more]") |> render_click()
     assert has_element?(view, "[data-testid=template-card-review_pull]")
