@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
 
   alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Page.SettingsForm
+  alias MishkaAutomation.Evals.Sealed
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.{Components, Routes}
@@ -121,6 +122,14 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           />
         </form>
       </div>
+      <Components.drawer_note
+        :if={worn = Sealed.worn(@record.worn_count)}
+        tone={:warn}
+        class="mb-3"
+        testid="eval-cases-worn"
+      >
+        {worn}
+      </Components.drawer_note>
       <.live_component
         :if={@shown == "wait"}
         module={MishkaGervaz.Table.Web.Live}

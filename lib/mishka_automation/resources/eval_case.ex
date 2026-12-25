@@ -250,6 +250,14 @@ defmodule MishkaAutomation.EvalCase do
       change TenantFromSite
     end
 
+    update :decided do
+      description "Counts a decision its held-back answer had a part in (`MishkaAutomation.Evals.Sealed`): the suite's run's own."
+      accept []
+      change atomic_update(:decisions, expr(decisions + 1))
+      # The example itself did not change (`EvalSuite`'s `cases_changed_at`).
+      change atomic_update(:updated_at, expr(updated_at))
+    end
+
     update :mark_wrong do
       description "Takes a case of the person's own site out of the runs and the count, with the reason: it says the wrong thing of good work."
       require_atomic? false
@@ -354,6 +362,7 @@ defmodule MishkaAutomation.EvalCase do
              :ship,
              :unship,
              :keep_reads,
+             :decided,
              :removed,
              :purged
            ]) do
@@ -452,6 +461,15 @@ defmodule MishkaAutomation.EvalCase do
       default false
 
       description "Held back: it runs and counts, and is never shown to a lesson or a prompt proposal."
+    end
+
+    attribute :decisions, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      constraints min: 0
+
+      description "How many drafts, models and skills it was asked about while it was held back (`MishkaAutomation.Evals.Sealed`)."
     end
 
     attribute :kept, :map do

@@ -33,8 +33,8 @@ defmodule MishkaAutomationWeb.Builder.AnswerShapePart do
   alias MishkaAutomation.{Plugins, Shapes, StepRun}
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.Builder.Parts
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaCmsBuilder.DocumentSession
-  alias MishkaCmsCore.Localized
 
   @shown 20
 
@@ -247,7 +247,7 @@ defmodule MishkaAutomationWeb.Builder.AnswerShapePart do
 
   ## The newest answer
 
-  defp looked(%{assigns: %{step: step} = assigns}) do
+  defp looked(%{assigns: %{step: step, session: session} = assigns}) do
     case newest(assigns) do
       nil ->
         %{
@@ -261,7 +261,11 @@ defmodule MishkaAutomationWeb.Builder.AnswerShapePart do
       %{output: output, inserted_at: at} ->
         answer = AnswerShape.answer(output)
         found = compared(shape(step), answer)
-        Map.merge(found, %{answer: answer, said: said(found, Localized.datetime(at))})
+
+        Map.merge(found, %{
+          answer: answer,
+          said: said(found, Words.clock_of(at, site_id(session)))
+        })
     end
   end
 

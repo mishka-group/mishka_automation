@@ -36,6 +36,10 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
   alias MishkaAutomation.AI.{Call, Prompt, Step}
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "LLM, label, sort, route, category, sentiment"
+
   @own ["unsure", "refused", "error"]
 
   defmodule Settings do

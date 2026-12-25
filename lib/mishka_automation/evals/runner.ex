@@ -105,6 +105,7 @@ defmodule MishkaAutomation.Evals.Runner do
     Month,
     Night,
     OnModel,
+    Sealed,
     Shipped,
     Subject,
     Tally,
@@ -1201,6 +1202,7 @@ defmodule MishkaAutomation.Evals.Runner do
     EvalResult
     |> Ash.Query.filter(run_id == ^run.id)
     |> Ash.Query.deselect([:tries])
+    |> Ash.Query.load(:held)
     |> Ash.Query.sort(name: :asc)
     |> Ash.read!(tenant: run.site_id, authorize?: false)
   end
@@ -1252,6 +1254,7 @@ defmodule MishkaAutomation.Evals.Runner do
   end
 
   defp settled({:moved, run}, suite) do
+    :ok = Sealed.decided(run)
     Gates.settle(run, suite.subject)
     if to_next?(run), do: FullRuns.next(run.full_run_id, run.site_id)
     run

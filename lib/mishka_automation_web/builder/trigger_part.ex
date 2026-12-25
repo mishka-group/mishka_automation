@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Draft, Trigger}
   alias MishkaAutomationWeb.Builder.Document
@@ -141,6 +142,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
           icon: icon(type),
           svg: Icons.path(icon(type)),
           line: Design.trigger_text(%{"type" => type}),
+          words: words(type),
           pick: false,
           drag_tip: tip
         }
@@ -159,6 +161,14 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
           drag_tip: gettext("A start is not dragged. Press it to add one below the others.")
         }
       ]
+  end
+
+  # What the Library finds a way to start by beside what its tile says.
+  defp words(type) do
+    case Plugins.fetch(:trigger_types, type) do
+      {:ok, module} -> Plugins.asked_by(module)
+      :error -> type
+    end
   end
 
   @doc """

@@ -21,6 +21,9 @@ defmodule MishkaAutomation.TriggerType.Event do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def asked_by, do: "hook, when a record is made, created, updated, published, form"
+
+  @impl true
   def gives,
     do: [
       %{

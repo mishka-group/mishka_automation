@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Test.Evals do
     Evals,
     EvalSuite,
     Plugins,
+    PromptShadow,
     Scope
   }
 
@@ -171,13 +172,33 @@ defmodule MishkaAutomation.Test.Evals do
   @doc "Runs a run of a workflow's `suite` that was asked already, a press on its page, as `try!/2` does."
   @spec tried!(EvalSuite.t()) :: EvalRun.t()
   def tried!(suite) do
+    :ok = with_trials(&drain!/0)
+    last_run(suite)
+  end
+
+  @doc """
+  One look of a prompt that runs in `shadow` (`MishkaAutomation.PromptShadow`), as its job does each minute,
+  run to its end. Answers it with its counts.
+  """
+  @spec shadowed!(PromptShadow.t()) :: PromptShadow.t()
+  def shadowed!(shadow) do
+    AshOban.run_trigger(shadow, :look)
+    :ok = with_trials(&drain!/0)
+
+    Ash.get!(PromptShadow, shadow.id,
+      load: [:asked, :compared, :draft_passed, :live_passed, :worse, :better, :cost],
+      tenant: shadow.site_id,
+      authorize?: false
+    )
+  end
+
+  defp with_trials(work) do
     [event] = events = [Trial.event()]
     ref = :telemetry_test.attach_event_handlers(self(), events)
-    task = Task.async(&drain!/0)
+    task = Task.async(work)
     :ok = engine_runs(event, ref, Process.monitor(task.pid))
     Task.await(task)
     :telemetry.detach(ref)
-    last_run(suite)
   end
 
   defp engine_runs(event, ref, ended) do

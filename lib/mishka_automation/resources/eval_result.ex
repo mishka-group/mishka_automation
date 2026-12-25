@@ -256,6 +256,13 @@ defmodule MishkaAutomation.EvalResult do
     belongs_to :case, MishkaAutomation.EvalCase, public?: true, read_action: :everywhere
   end
 
+  calculations do
+    calculate :held, :boolean, expr(case.held) do
+      public? true
+      description "Whether its example is held back; nil once the example is gone."
+    end
+  end
+
   identities do
     identity :one_of_run, [:run_id, :case_id]
   end

@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Engine.ChangedAnswers do
   require Ash.Query
 
   alias MishkaAutomation.{AnswerChange, Plugins, Run, StepType, WaitReason}
-  alias MishkaAutomation.Engine.{Data, Origin, Step}
+  alias MishkaAutomation.Engine.{Actor, Data, Origin, Step}
   alias MishkaAutomation.Evals.AnswerShape
   alias MishkaAutomation.Evals.Check.AnswerShape, as: Rule
   alias MishkaAutomation.Trust.Gate
@@ -201,10 +201,10 @@ defmodule MishkaAutomation.Engine.ChangedAnswers do
   # In a process of its own with a limit, as a piece of a run is, so a service that hangs or a step
   # that breaks costs one try.
   defp asked_again(%{step: %{"type" => type} = step, site_id: site_id} = row) do
-    run =
-      Ash.get!(Run, row.run_id, load: [:started_by], tenant: site_id, authorize?: false)
+    run = Ash.get!(Run, row.run_id, tenant: site_id, authorize?: false)
 
-    with {:ok, module} <- Plugins.fetch(:step_types, type),
+    with {:ok, person} <- person(run),
+         {:ok, module} <- Plugins.fetch(:step_types, type),
          {:ok, settings} <- Plugins.values(module).settings.builder(step["settings"] || %{}) do
       input = %{
         "steps" => Data.resolve(run.data["steps"] || %{}, tenant: site_id, authorize?: false),
@@ -222,7 +222,7 @@ defmodule MishkaAutomation.Engine.ChangedAnswers do
             key: "answer_change:#{row.id}",
             origin: Origin.of_run(run)
           },
-          run.started_by
+          person
         )
 
       MishkaAutomation.Engine.Steps
@@ -232,6 +232,11 @@ defmodule MishkaAutomation.Engine.ChangedAnswers do
       |> answer()
     end
   end
+
+  # The run's own person as its steps know them, a master too (`Engine.Actor.lookup/1`): the tool is
+  # asked as they would ask it, and not at all once they are gone.
+  defp person(%{started_by_id: nil}), do: {:ok, nil}
+  defp person(%{started_by_id: id}), do: Actor.lookup(%{"id" => id})
 
   defp answer(task) do
     case Task.yield(task, @try_seconds * 1_000) || Task.shutdown(task, :brutal_kill) do

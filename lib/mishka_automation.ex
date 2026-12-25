@@ -470,6 +470,14 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.RefusedStreak
     resource MishkaAutomation.StartCount
     resource MishkaAutomation.AnswerChange
+
+    resource MishkaAutomation.PromptShadow do
+      define :start_shadow, action: :start, args: [:workflow_id, :step_id]
+      define :stop_shadow, action: :stop
+    end
+
+    resource MishkaAutomation.PromptShadowAnswer
+
     resource MishkaAutomation.GatheredEvent
     resource MishkaAutomation.GatheredItem
 
@@ -646,6 +654,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.PackCheckForm
     resource MishkaAutomation.Evals.Page.PackForm
     resource MishkaAutomation.Learning.PromptForm
+    resource MishkaAutomation.Learning.ShadowForm
     resource MishkaAutomation.Evals.Page.AnywayForm
     resource MishkaAutomation.Evals.Page.WrongForm
     resource MishkaAutomation.Evals.Page.TrialForm

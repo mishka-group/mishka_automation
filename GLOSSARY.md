@@ -1326,6 +1326,17 @@ One example of a suite, its `input` and the checks its outcome must pass (`EvalC
 added by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
 _Avoid_: test, sample question
 
+**Held-back example**:
+An eval case that runs and counts, and is never shown to a lesson or a proposal (`held`). In a run that
+tries something before it is used they are told as one count, never by name (`Evals.Sealed`), and after ten
+such decisions (`decisions`) their suite asks for new ones.
+_Avoid_: hidden test, sealed set
+
+**Shadow**:
+A draft's prompt asked the same as the live one after each run of it, compared by the step's own checks
+(`PromptShadow`, ADR 0075). The run never sees the other answer, and nothing goes live by it.
+_Avoid_: canary, A/B test (a share of the runs, which gets the answer), dark launch
+
 **Eval run**:
 One run of a suite (`EvalRun`): how many examples pass, are unsteady or have no result, what
 changed since the run it is compared with (`against`), its reports and what its gates said.

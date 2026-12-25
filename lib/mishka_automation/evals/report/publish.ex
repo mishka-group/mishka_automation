@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Evals.Report.Publish do
   (`publish`, #332, #334): how many answers are as
   good, better, worse or new, which examples were asked again, and which that must pass fail on every
   try, each with the check's sentence. It also names the first that got worse (`worst`) and the first with no
-  result (`unanswered`), each with why. Any other run keeps nothing.
+  result (`unanswered`), each with why. The held-back ones among them are one line with their count
+  (`MishkaAutomation.Evals.Sealed`). Any other run keeps nothing.
   """
 
   use MishkaAutomation.Evals.Report,
@@ -20,7 +21,9 @@ defmodule MishkaAutomation.Evals.Report.Publish do
 
   import MishkaAutomation.Evals.Why
 
-  alias MishkaAutomation.Evals.{Comparison, Sentences}
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Evals.{Comparison, Sealed, Sentences}
 
   @shown 5
 
@@ -28,7 +31,9 @@ defmodule MishkaAutomation.Evals.Report.Publish do
   def measure(results, %{run: %{why: why}}) when is_tried(why) do
     asked = Enum.filter(results, &is_nil(&1.reused_id))
     counts = Enum.frequencies_by(results, & &1.change)
-    fallen = Enum.flat_map(asked, &fallen/1)
+    {open, sealed} = asked |> Enum.filter(&(fallen(&1) != [])) |> Sealed.split()
+    fallen = Enum.flat_map(open, &fallen/1)
+    fallen_sealed = Sealed.one(sealed, &must_fail/1)
 
     %{
       same: Map.get(counts, :same, 0),
@@ -37,19 +42,54 @@ defmodule MishkaAutomation.Evals.Report.Publish do
       new: Map.get(counts, :new, 0) + Map.get(counts, nil, 0),
       compared: counts |> Map.take(Comparison.compared()) |> Map.values() |> Enum.sum(),
       asked: length(asked),
-      must: Enum.take(fallen, @shown),
-      must_count: length(fallen),
-      worst: results |> Enum.filter(&(&1.change == :broke)) |> first("fail"),
-      unanswered: results |> Enum.filter(&(&1.state == :no_result)) |> first("no_result")
+      must: Enum.take(fallen, @shown) ++ fallen_sealed,
+      must_count: length(fallen ++ fallen_sealed),
+      worst: results |> Enum.filter(&(&1.change == :broke)) |> first("fail", &got_worse/1),
+      unanswered:
+        results |> Enum.filter(&(&1.state == :no_result)) |> first("no_result", &no_result/1)
     }
   end
 
   def measure(_results, _context), do: %{}
 
-  defp first(results, status) do
-    for result <- Enum.take(results, @shown),
-        do: %{case_id: result.case_id, name: result.name, said: sentence(result, status)}
+  defp first(results, status, sealed_say) do
+    {open, sealed} = Sealed.split(results)
+
+    for(
+      result <- Enum.take(open, @shown),
+      do: %{case_id: result.case_id, name: result.name, said: sentence(result, status)}
+    ) ++ Sealed.one(sealed, sealed_say)
   end
+
+  defp must_fail(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 of them fails on every try.}}\n* {{{$count} of them fail on every try.}}"
+        ),
+        count: count
+      )
+
+  defp got_worse(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 of them got worse.}}\n* {{{$count} of them got worse.}}"
+        ),
+        count: count
+      )
+
+  defp no_result(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 of them gave no result.}}\n* {{{$count} of them gave no result.}}"
+        ),
+        count: count
+      )
 
   defp sentence(%{verdicts: verdicts}, status),
     do: Enum.find_value(verdicts, &(&1["status"] == status && &1["reason"]))

@@ -36,6 +36,10 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   alias MishkaAutomation.StepType.Net
 
+  @impl MishkaAutomation.StepType
+  @doc "Other names people know it by."
+  def asked_by, do: "ping, uptime, monitor, status page, is it up"
+
   defmodule Settings do
     @moduledoc "The settings of a health check step."
     use GuardedStruct

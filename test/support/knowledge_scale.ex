@@ -566,30 +566,37 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
     plans
   end
 
-  # The search's own settings of the index scan are set again in the transaction, then each
-  # read of the pieces or the vectors is explained.
-  defp planned(%{sql: "SELECT set_config" <> _rest = sql, params: params}) do
-    Repo.query!(sql, params)
-    nil
-  end
-
+  # The search's own settings are set again in the transaction, in their order (the words arm turns
+  # nested loops off and on around one query), then each read of the pieces or the vectors is explained.
   defp planned(%{sql: "SELECT" <> _rest = sql, params: params}) do
-    if String.contains?(sql, @pieces_table) or String.contains?(sql, @vectors_table) do
-      %{rows: [[[plan]]]} =
-        Repo.query!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " <> sql, params, timeout: :infinity)
+    cond do
+      String.contains?(sql, "set_config(") ->
+        Repo.query!(sql, params)
+        nil
 
-      top = plan["Plan"]
+      String.contains?(sql, [@pieces_table, @vectors_table]) ->
+        explained(sql, params)
 
-      %{
-        sql: sql,
-        ms: plan["Execution Time"],
-        blocks: top["Shared Hit Blocks"] + top["Shared Read Blocks"],
-        scans: top |> scans() |> methods()
-      }
+      true ->
+        nil
     end
   end
 
   defp planned(_other), do: nil
+
+  defp explained(sql, params) do
+    %{rows: [[[plan]]]} =
+      Repo.query!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " <> sql, params, timeout: :infinity)
+
+    top = plan["Plan"]
+
+    %{
+      sql: sql,
+      ms: plan["Execution Time"],
+      blocks: top["Shared Hit Blocks"] + top["Shared Read Blocks"],
+      scans: top |> scans() |> methods()
+    }
+  end
 
   # Each scan's index method (`btree`, `gin`, `hnsw`), read from the catalog.
   defp methods(scans) do

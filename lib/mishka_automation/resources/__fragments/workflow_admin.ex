@@ -66,7 +66,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   @square "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] p-0 text-[#5c5a54] [&>.lbl]:sr-only"
   # The builder is not offered on a phone (`MishkaAutomationWeb.Components.wide_only/0`).
-  @square_wide @square <> " max-[640px]:hidden"
+  # Important, as the square's own `flex!` is.
+  @square_wide @square <> " max-[640px]:hidden!"
   @square_danger "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] p-0 text-[#c0473d] [&>.lbl]:sr-only"
 
   mishka_gervaz do

@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   It hears its own run: a process of its own waits for the next change of the site's runs and ends, so
   neither page has to pass one on. Reading it costs what `MishkaAutomation.Evals.Publish.look/1` says,
-  and two reads for the answers.
+  two reads for the answers and one for the steps that ran in shadow (`MishkaAutomation.Learning.Shadow`).
   """
 
   use Phoenix.LiveComponent
@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   alias MishkaAutomation.{Evals, Scope, Workflow}
   alias MishkaAutomation.Evals.Page.AnywayForm
   alias MishkaAutomation.Evals.Publish
+  alias MishkaAutomation.Learning.Shadow
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaAutomationWeb.Routes
 
@@ -55,6 +56,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
     |> assign(
       look: look,
       worse: worse(look),
+      shadows: Shadow.of_draft(workflow, Enum.map(look.changed, & &1.id)),
       at_most: look.state == :to_try && Evals.at_most(look.suite),
       may_anyway?: Publish.may_anyway?(user)
     )
@@ -159,6 +161,17 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
       </p>
 
       <.worse_ones worse={@worse} />
+
+      <p
+        :for={shadow <- @shadows}
+        class="m-0 text-[var(--pb-text-2,#3a382f)] [overflow-wrap:anywhere]"
+        data-testid="publish-examples-shadow"
+      >
+        {gettext("In shadow, \"{$step}\": {$found}",
+          step: shadow.step_name,
+          found: Shadow.says(shadow)
+        )}
+      </p>
 
       <p
         :if={@refused}

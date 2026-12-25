@@ -212,6 +212,36 @@ defmodule MishkaAutomationWeb.Run.StepWordsTest do
       assert canvas(ctx, run) == :not_reached
     end
 
+    test "a step that runs another workflow says it waits for that one, not for its time: #{who}",
+         ctx do
+      called = run!(ctx, %{"type" => "delay", "settings" => %{"seconds" => 3600}}).workflow_id
+      run = run!(ctx, %{"type" => "flow.subflow", "settings" => %{"workflow_id" => called}})
+      drain()
+
+      assert %{at: :called, state: :wait, meta: "the other workflow"} = lane(ctx, run)
+
+      says(
+        page(ctx, run, unquote(who)),
+        "run-step-result",
+        "Waits for the workflow it runs to end"
+      )
+
+      assert logs(ctx, run) =~ "Waits for the workflow it runs to end"
+      assert workflow_says(ctx, run, unquote(who)) =~ "Waits for the workflow it runs to end"
+      assert canvas(ctx, run) == :waiting
+    end
+
+    test "a step that asked outside its run says it waits for that answer: #{who}", ctx do
+      plug_in(:step_types, MishkaAutomation.Test.Hooks.OutsideSteps)
+      run = run!(ctx, %{"type" => "test.outside"})
+      drain()
+
+      assert %{at: :outside, state: :wait, meta: "an outside answer"} = lane(ctx, run)
+      says(page(ctx, run, unquote(who)), "run-step-result", "Waits for an answer from outside")
+      assert logs(ctx, run) =~ "Waits for an answer from outside"
+      assert workflow_says(ctx, run, unquote(who)) =~ "Waits for an answer from outside"
+    end
+
     test "a step stopped while it asks its model says the model may have got the call: #{who}",
          ctx do
       run = run!(ctx, %{"type" => "test.at_work_asking"})

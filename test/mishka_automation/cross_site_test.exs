@@ -76,6 +76,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     LevelChange,
     LogExport,
     ProjectMember,
+    PromptShadow,
+    PromptShadowAnswer,
     Removal,
     Run,
     RunEvent,
@@ -848,8 +850,31 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Ash.Changeset.for_create(:open, submit, tenant: site.id, authorize?: false)
     |> Ash.create!()
 
+    # A prompt beside the live one: this workflow asks no model, so no action starts one here.
+    shadow =
+      Ash.Seed.seed!(PromptShadow, %{
+        site_id: site.id,
+        workflow_id: workflow.id,
+        version_id: Ash.get!(Workflow, workflow.id, opts).live_version_id,
+        by_id: admin.id,
+        step_id: "one",
+        step: %{},
+        mark: "one",
+        number: 2,
+        state: :done
+      })
+
+    Ash.create!(
+      PromptShadowAnswer,
+      %{shadow_id: shadow.id, run_id: run.id, live: :pass, draft: :fail},
+      action: :keep,
+      tenant: site.id,
+      authorize?: false
+    )
+
     %{
       site: site,
+      shadow: shadow,
       bot: bot,
       admin: admin,
       helper: helper,
@@ -2032,6 +2057,23 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end, only: :site, control: false},
+      {PromptShadow, [:start, :master_start], "runs a prompt of another site in shadow",
+       fn actor, home, there ->
+         Scope.create(
+           PromptShadow,
+           :start,
+           %{workflow_id: there.workflow.id, step_id: "one"},
+           actor,
+           home.site.id
+         )
+       end, only: :site, control: false},
+      {PromptShadow, [:stop, :master_stop], "stops a shadow of another site",
+       fn actor, _home, there ->
+         PromptShadow
+         |> then(&fresh(there, &1, there.shadow.id))
+         |> Ash.Seed.update!(%{state: :running})
+         |> Scope.update(:stop, actor)
+       end, only: :site},
       {EvalFullRun, [:stop], "stops the full run of another site",
        fn actor, _home, there ->
          Scope.update(running(there), :stop, actor)
@@ -2282,6 +2324,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {EvalCase, :copy},
     {EvalRun, :begin},
     {EvalResult, :keep},
+    # A shadow keeps what each run came to itself (`MishkaAutomation.Learning.Shadow`).
+    {PromptShadowAnswer, :keep},
     # A source's run keeps what it found of each page and captures it as the person who added
     # the source (`MishkaAutomation.Knowledge.Sources`).
     {KnowledgeSourceEntry, :keep},
