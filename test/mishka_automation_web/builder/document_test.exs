@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsCore.Runtime.States.SettingsState
 
   @area "admin:dashboard:automation:workflow"
 
@@ -96,6 +97,20 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     assert {:ok, %{saved_at: saved}} = Document.save(Graph.dump(graph), ctx(ctx))
     assert {:ok, %{saved_at: ^saved}} = Document.load(ctx(ctx))
+  end
+
+  test "load names the site's zone, which \"Saved\" is written in", ctx do
+    {:ok, _setting} =
+      MishkaCmsCore.Settings.put("automation.triggers.timezone", "Asia/Tokyo",
+        site_id: ctx.site.id
+      )
+
+    on_exit(fn -> SettingsState.delete(ctx.site.id, "automation.triggers.timezone") end)
+
+    master = create_user_with_permissions!([@area])
+
+    for actor <- [ctx.admin, master],
+        do: assert({:ok, %{zone: "Asia/Tokyo"}} = Document.load(%{ctx(ctx) | actor: actor}))
   end
 
   describe "the draft stamp" do

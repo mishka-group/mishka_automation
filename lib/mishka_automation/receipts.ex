@@ -366,6 +366,35 @@ defmodule MishkaAutomation.Receipts do
     end
   end
 
+  @doc """
+  How the receipts of the items of a "For each item" ended at the step `step_id` of `run`, by
+  status, as `actor` may read them: `%{verified: 198, failed: 2}`, a status with none left out. An
+  item tried again counts by its last try. One query.
+  """
+  @spec of_items(map(), String.t(), map() | nil) :: %{atom() => pos_integer()}
+  def of_items(run, step_id, actor) do
+    of = fn status -> Ash.Query.filter(Receipt, status == ^status) end
+
+    Receipt
+    |> Ash.Query.filter(
+      fragment(
+        "? IN (SELECT s.receipt_id FROM mishka_automation_step_runs AS s WHERE s.run_id = ? AND s.step_id = ? AND s.branch_id IS NOT NULL AND s.receipt_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mishka_automation_step_runs AS l WHERE l.run_id = s.run_id AND l.branch_id = s.branch_id AND l.step_id = s.step_id AND l.visit = s.visit AND l.attempt > s.attempt))",
+        receipt_id,
+        type(^run.id, :uuid),
+        ^step_id
+      )
+    )
+    |> Ash.aggregate(
+      for(status <- Receipt.statuses(), do: {status, :count, query: of.(status)}),
+      actor: actor,
+      tenant: run.site_id
+    )
+    |> case do
+      {:ok, counts} -> Map.filter(counts, fn {_status, count} -> (count || 0) > 0 end)
+      {:error, _refused} -> %{}
+    end
+  end
+
   @doc "As `list/3`, each receipt whole (`public/1`)."
   @spec newest(map(), map() | nil, keyword()) :: [map()]
   def newest(args, actor, opts \\ []), do: args |> read(actor, opts) |> Enum.map(&public/1)

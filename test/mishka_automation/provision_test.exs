@@ -12,6 +12,14 @@ defmodule MishkaAutomation.ProvisionTest do
 
   @site_admin "admin:dashboard:runtime:site"
 
+  # A CMS Automation was never set up on: the suite stores its names before the first test.
+  setup do
+    Permission
+    |> Ash.Query.filter(name in ^Enum.map(Provision.permissions(), &elem(&1, 0)))
+    |> Ash.read!(authorize?: false)
+    |> Enum.each(&Ash.destroy!(&1, authorize?: false))
+  end
+
   defp names do
     wanted = Enum.map(Provision.permissions(), &elem(&1, 0))
 
