@@ -472,7 +472,7 @@ defmodule MishkaAutomationWeb.Components do
           </h2>
           <div :if={@sub} class="mt-[3px] text-xs font-medium text-[#6f6d68]">{@sub}</div>
         </div>
-        <div :if={@actions != []} class="flex flex-wrap items-center gap-2">
+        <div :if={@actions != []} class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {render_slot(@actions)}
         </div>
       </div>

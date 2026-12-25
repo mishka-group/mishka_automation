@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- A server of the MCP hub says a call's time in the site's time zone, with the day of an earlier one, and its
+  badge says how many answers failed in a row, as the band under it does. On a phone the filter over its calls
+  scrolls to its last choice.
 - An eval suite runs by itself after a tool changes (its rule, its group, its description at its server) when its
   cases use that tool, and after a plugin changed its version when it tests or ships a part of it.
 - "New suite" makes a suite of one tool or skill, or of the prompt of one workflow step. A prompt's cases say what the
