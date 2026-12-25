@@ -331,7 +331,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
 
   defp schema_of(_parameter), do: %{}
 
-  defp place(%{"in" => "path", "style" => style}) when style not in ["simple", nil], do: nil
+  # Any other style is none a path has: a generator that writes "form" there means the plain value.
+  defp place(%{"in" => "path", "style" => style}) when style in ["label", "matrix"], do: nil
   defp place(%{"in" => "query", "content" => %{}}), do: "query_json"
   defp place(%{"in" => "query", "style" => "deepObject"}), do: "query_deep"
 
@@ -451,7 +452,9 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
 
     case {type, fields} do
       {"application/x-www-form-urlencoded", nil} ->
-        {:left, "not_json"}
+        if resolved(schema, document)["properties"] == %{},
+          do: {:ok, nil},
+          else: {:left, "not_json"}
 
       {"application/x-www-form-urlencoded", fields} ->
         {:ok, %{as: "form", type: type, schema: schema, fields: fields, needed?: true}}
