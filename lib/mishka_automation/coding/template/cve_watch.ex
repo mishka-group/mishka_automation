@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Coding.Template.CveWatch do
         ],
         label: gettext("How bad must an advisory be?")
       ],
-      GitHub.connection_key(context)
+      GitHub.connection_key(context, ["github"])
     ] ++ Questions.schedule_keys()
   end
 

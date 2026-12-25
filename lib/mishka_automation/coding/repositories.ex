@@ -90,7 +90,13 @@ defmodule MishkaAutomation.Coding.Repositories do
 
     case Map.get(defaults, :connection) do
       name when is_binary(name) and name != "" ->
-        gone = dgettext("mishka_gervaz", "{$name} (not one you may choose here)", name: name)
+        gone =
+          dgettext(
+            "mishka_gervaz",
+            "{$name} (no connection to a code host has this name here)",
+            name: name
+          )
+
         Enum.uniq_by(offered ++ [{gone, name}], &elem(&1, 1))
 
       _none ->

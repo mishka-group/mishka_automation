@@ -116,7 +116,7 @@ defmodule MishkaAutomation.Coding.Template.IssueToPr do
         ],
         label: gettext("Does a model read the change first?")
       ],
-      GitHub.connection_key(context)
+      GitHub.connection_key(context, ["github"])
     ] ++
       Enum.map(Parts.budget_keys(), &Keyword.put(&1, :more, true)) ++
       [Parts.voice_key(gettext("Such as: a missing test matters more to us than speed"))]
