@@ -154,7 +154,7 @@ defmodule MishkaAutomation.MixProject do
       # space's vectors (`MishkaAutomation.Knowledge.Embedding`); their schedulers stay on
       # `automation`. Its limit is the write limit. `knowledge_eval` runs Knowledge's eval suites
       # (`MishkaAutomation.Knowledge.Eval`), one job a suite, so a long suite never holds a slot
-      # an index or an embedding needs.
+      # an index or an embedding needs, and the looks of the prompts in shadow.
       # Knowledge's pieces and vectors need pgvector: a host's repo installs what every extension
       # declares here (`MishkaCmsCore.Runtime.Handlers.BootHandler.postgres_extensions/2`).
       env: [

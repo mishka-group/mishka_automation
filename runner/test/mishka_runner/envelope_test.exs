@@ -62,6 +62,17 @@ defmodule MishkaRunner.EnvelopeTest do
              open(site, StandInSite.work(site), now)
   end
 
+  test "the site's tools are at an https:// address, or on this machine", context do
+    for hub <-
+          ~w(https://site.test/mcp/dev http://localhost:4030/mcp/dev) ++
+            ~w(http://site-a.localhost:4030/mcp http://127.0.0.1/mcp http://[::1]:4030/mcp),
+        do:
+          assert(
+            {:ok, %Envelope{hub: ^hub}} =
+              open(context.site, StandInSite.work(context.site, hub: hub), context.now)
+          )
+  end
+
   test "a changed body, another key's signature and none at all are not signed", context do
     %{site: site, now: now} = context
     work = StandInSite.work(site)
@@ -115,6 +126,9 @@ defmodule MishkaRunner.EnvelopeTest do
           [hosts: ["localhost"]],
           [hosts: ["hex.pm:80"]],
           [hub: "file:///etc/passwd"],
+          [hub: "http://site.test/mcp/dev"],
+          [hub: "http://localhost.site.test/mcp"],
+          [hub: "http://localhost@site.test/mcp"],
           [ends: "soon"],
           [model: "--dangerous"],
           [model: "a model"],

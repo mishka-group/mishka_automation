@@ -9,6 +9,8 @@
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
+- An agent on your own machine starts only with a limit in dollars and a key for the site's tools. It reaches the
+  hosts of its list by their own names, and its work ends once its folder holds more than 10 GB (`docs/coding.md`).
 - Work from outside is given to an agent only with its machine named. The window shows the work, and which machines
   have a strict sandbox. The log no longer says that a machine takes a task before it did.
 - A step that runs another workflow says "Waits for the workflow it runs to end", and one that waits for an answer

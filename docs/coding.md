@@ -129,7 +129,9 @@ Docker's usual seccomp profile is on. There is no user namespace of its own, and
 since builds need that; work from outside therefore waits for a strict sandbox.
 
 **The way out** (`MishkaRunner.Door`) is for the setup, the checks and the agents, to the hosts the signed work
-lists and to nothing else: whole names, port 443, no address of the machine's own network. The container still
+lists and to nothing else: whole names, port 443, no address of the machine's own network. A tunnel carries TLS
+for the name it was asked for: the door reads the name in the first words of TLS and closes for another one, for
+none, and for one that is hidden (Encrypted Client Hello). The container still
 has no network. It gets a socket, the image needs `socat` for it, and the programs find it as their HTTPS proxy.
 The runner keeps the list for the round and tells the site which other names were asked for. Without a way out,
 as on macOS, work that lists hosts has no result, and no agent runs. What is sent to a listed host leaves the
@@ -138,8 +140,11 @@ box: the list is the fence.
 **The door's two other addresses** (`MishkaRunner.Door.Route`, [ADR 0073](adr/0073-the-door-asks-the-model-for-the-box.md))
 are for an agent: `/model` asks the model of the task and `/hub` the site's tools. The box holds no key and no
 token; the runner puts them on outside. Only a model of the task is asked, at the paths of one way of asking
-(`MishkaRunner.Door.Wire`; the config `:mishka_runner, :wires` takes more). The door counts the tokens and the
-dollars of each question in a file of the task and stops at the limit, for every agent alike.
+(`MishkaRunner.Door.Wire`; the config `:mishka_runner, :wires` takes more). For chat completions, which many
+gateways speak with words of their own, only the known words of a question go on. The door counts the tokens and
+the dollars of each question in a file of the task and stops at the limit, for every agent alike. A cached token
+without a price counts at the dearest there is. No agent starts without a limit in dollars, a price for its model
+and a token to hand in with.
 
 **The agents** (`MishkaRunner.Agents.ClaudeCode`, `Codex`, `OpenCode`) take nothing from the repository:
 its settings, hooks, plugins, servers and rules are not read. Each module says how, and the oldest version that
@@ -159,7 +164,15 @@ MISHKA_RUNNER_OPENCODE_KEY=MAKER_API_KEY
 ```
 
 `…_KEY` is the name of the variable that holds the key. Give the runner a key of its own, with a limit at the
-provider. A task with a limit in dollars needs a model the site has a price for.
+provider. The site needs a price for the model.
+
+An address with `http://` is for a model on the machine's own network; one out in the world needs `https://`.
+
+**The copy of the repository** is fetched with the git login of the machine's user and written without that user's
+git settings, so no filter they name runs on it. A file of Git LFS stays the pointer it is in the repository.
+
+**The room on the disk.** A task or a round of checks ends once its folder holds more than 10 GB. The config
+`:mishka_runner, :folder` changes it: `[bytes: 10_000_000_000, look: 10]`, looked at every ten seconds.
 
 **A round of checks** (`MishkaRunner.Check`) clones the commit the work started from, applies the patch in
 the box, and runs each check on the files as they were committed. A check passes, fails, or has no result

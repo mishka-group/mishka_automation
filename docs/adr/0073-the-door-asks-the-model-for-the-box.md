@@ -35,5 +35,7 @@ command the agent runs, and the agent's own count is only its claim.
 
 - An agent needs a setting for the address of its model. One that cannot be told an address does not run in a box.
 - A new kind of tool of a maker is refused until its wire names it, also when it would be harmless.
-- A cached token has one price for writing it. A maker that takes more for keeping it longer is counted too low by
-  that difference.
+- A model has one price for each kind of token. Makers take more for a cache that is kept longer and some for a
+  long question, so the site sends the dearest of each. A cached token without a price counts as one that is read
+  anew, and writing one at 2.5 times that, the most a maker takes (their pages, 2026-12-25).
+- A gateway's own word in a question of chat completions does not go on until its wire names it.

@@ -13,7 +13,7 @@ defmodule MishkaRunner.RealContainerTest do
   import MishkaRunner.Test.Repository
 
   alias MishkaRunner.{Loop, Pairing}
-  alias MishkaRunner.Test.StandInSite
+  alias MishkaRunner.Test.{StandInSite, TlsHello}
 
   @moduletag :container
   @moduletag :tmp_dir
@@ -123,19 +123,24 @@ defmodule MishkaRunner.RealContainerTest do
   test "a check reaches a host on the list, and no other", context do
     %{site: site, base: base, tmp_dir: tmp_dir, host: host} = context
 
-    # The host, outside of the box: it answers what it hears.
+    hello = TlsHello.hello("hex.test")
+
+    # The host, outside of the box: it answers the hello of its own name.
     spawn_link(fn ->
       {:ok, box} = :gen_tcp.accept(host)
-      {:ok, said} = :gen_tcp.recv(box, 0)
-      :gen_tcp.send(box, "heard " <> said)
+      {:ok, ^hello} = :gen_tcp.recv(box, byte_size(hello))
+      :gen_tcp.send(box, "heard you")
       :gen_tcp.close(box)
     end)
 
-    to = &"echo hello | socat -t 10 - PROXY:127.0.0.1:#{&1}:443,proxyport=41414"
+    to = fn host, said ->
+      "echo #{Base.encode64(said)} | base64 -d | socat -t 10 - PROXY:127.0.0.1:#{host}:443,proxyport=41414"
+    end
 
     checks = [
-      check("listed", to.("hex.test")),
-      check("other", to.("other.test")),
+      check("listed", to.("hex.test", hello)),
+      check("other", to.("other.test", hello)),
+      check("another-name", to.("hex.test", TlsHello.hello("another.test")) <> " | grep heard"),
       check("network", "ls /sys/class/net"),
       check("door", "touch /door/mine")
     ]
@@ -145,10 +150,18 @@ defmodule MishkaRunner.RealContainerTest do
     StandInSite.hand(site, [work])
     report = told(StandInSite.task(work))
 
-    assert [{"passed", ["heard hello"]}, {"failed", _said}, {"passed", ["lo"]}, {"failed", _no}] =
-             Enum.map(report["checks"], &{&1["state"], &1["lines"]})
+    assert [
+             {"passed", ["heard you"]},
+             {"failed", _said},
+             {"failed", _nothing},
+             {"passed", ["lo"]},
+             {"failed", _no}
+           ] = Enum.map(report["checks"], &{&1["state"], &1["lines"]})
 
-    assert report["refused"] == [%{"host" => "other.test", "times" => 1}]
+    assert report["refused"] == [
+             %{"host" => "another.test", "times" => 1},
+             %{"host" => "other.test", "times" => 1}
+           ]
   end
 
   test "an image with no way out has no result for work with hosts", context do
