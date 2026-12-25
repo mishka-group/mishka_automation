@@ -803,7 +803,7 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     {:ok, hello} =
       MishkaAutomation.Coding.Machines.Hello.builder(%{
-        "version" => "0.1.0",
+        "version" => "0.3.0",
         "agents" => ["claude_code"],
         "boxes" => []
       })

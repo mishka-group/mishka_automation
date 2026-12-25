@@ -40,6 +40,8 @@ defmodule MishkaAutomation.Coding.Checks do
 
   alias Ash.Changeset
   alias MishkaAutomation.Coding.Checks.{Diff, Outcome, Patch}
+  alias MishkaAutomation.Coding.Dispatch
+  alias MishkaAutomation.Coding.Dispatch.Tried
   alias MishkaAutomation.Coding.{Repositories, Tasks}
   alias MishkaAutomation.{CodingMachine, CodingSubmit, CodingTask, Plugins, Topics}
   alias MishkaAutomation.Hub.Page.Facts
@@ -145,7 +147,7 @@ defmodule MishkaAutomation.Coding.Checks do
          token = random(),
          wanted = wanted(task),
          {:ok, submit} <- opened(last(task), task, token, summary, place.base, wanted) do
-      address(submit, token)
+      task |> hands_to(token) |> command(submit)
     else
       {:error, why} -> nobody(task, why)
     end
@@ -231,10 +233,17 @@ defmodule MishkaAutomation.Coding.Checks do
   defp random, do: 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
   defp hash(token), do: :sha256 |> :crypto.hash(token) |> Base.encode16(case: :lower)
 
-  defp address(submit, token) do
-    origin = submit.site_id |> Facts.origin() |> String.trim_trailing("/")
-    url = origin <> Routes.coding_hand_in_path(token)
+  # The box of a runner reaches the site through its door alone.
+  defp hands_to(task, token) do
+    if task |> Tried.of() |> Tried.this?(task) do
+      Dispatch.submits() <> token
+    else
+      origin = task.site_id |> Facts.origin() |> String.trim_trailing("/")
+      origin <> Routes.coding_hand_in_path(token)
+    end
+  end
 
+  defp command(url, submit) do
     %{
       result: "send",
       command:
