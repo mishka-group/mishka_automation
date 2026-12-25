@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   alias MishkaAutomation.Resources.Changes.ChannelAccountStep
   alias MishkaAutomationWeb.Channels.{ConnectParts, Parts}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.Socket.Broadcast
 
@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       |> stream(:rooms, [])
       |> Windows.attach()
       |> Toast.attach()
-      |> LivePage.follow(&Topics.bots/1)
+      |> MishkaAutomationWeb.Live.follow(&Topics.bots/1)
 
     {:ok, new_socket}
   end

@@ -149,7 +149,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> Windows.attach(start_over: :round)
       |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
-      |> LivePage.follow(&topics/1)
+      |> MishkaAutomationWeb.Live.follow(&topics/1)
 
     {:ok, new_socket}
   end

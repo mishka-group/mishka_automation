@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> Windows.attach(start_over: :form_round)
       |> Press.attach(& &1.rejecting)
       |> Toast.attach()
-      |> LivePage.follow(&site_topics/1)
+      |> MishkaAutomationWeb.Live.follow(&site_topics/1)
 
     {:ok, new_socket}
   end
