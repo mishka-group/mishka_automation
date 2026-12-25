@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Evals.OverviewTest do
 
   import MishkaAutomation.Test.Evals
 
-  alias MishkaAutomation.{EvalRun, EvalSuite, Scope}
+  alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Scope}
   alias MishkaAutomation.Evals.{Overview, Provide}
   alias MishkaAutomation.Test.ProbeEvals
 
@@ -136,6 +136,18 @@ defmodule MishkaAutomation.Evals.OverviewTest do
     assert %{passing: 2, counted: 2} = Overview.numbers(ctx.admin)
   end
 
+  test "a suite with no example left says so, and is in no share", ctx do
+    suite = suite!(ctx.site, "probe.search")
+    played!(suite, [true, false])
+    assert %{passing: 1, counted: 2} = Overview.numbers(ctx.admin)
+
+    for kase <- examples(suite), do: :ok = Scope.destroy(kase, :remove, ctx.admin)
+
+    assert %{passing: 0, counted: 0} = Overview.numbers(ctx.admin)
+    row = Enum.find(rows(ctx.admin), &(&1.id == suite.id))
+    assert %{share: "n/a", tone: :mute} = MishkaAutomationWeb.Evals.Words.passing(row)
+  end
+
   test "Evals alone sees no row and no number of Knowledge", ctx do
     _made = Provide.missing(ctx.site.id)
     person = create_user_with_permissions!([@evals], site_id: ctx.site.id)
@@ -176,6 +188,19 @@ defmodule MishkaAutomation.Evals.OverviewTest do
           }
 
     suites = Ash.Seed.seed!(EvalSuite, made, tenant: ctx.site.id)
+
+    of_each =
+      for suite <- suites,
+          do: %{
+            site_id: ctx.site.id,
+            suite_id: suite.id,
+            name: "one",
+            input: %{},
+            expect: [],
+            origin: :hand
+          }
+
+    Ash.Seed.seed!(EvalCase, of_each, tenant: ctx.site.id)
 
     Ash.Seed.seed!(
       EvalRun,

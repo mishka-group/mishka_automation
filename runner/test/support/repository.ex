@@ -4,8 +4,8 @@
 
 defmodule MishkaRunner.Test.Repository do
   @moduledoc """
-  A repository on this machine that stands behind the address `https://code.test/shop`, so git asks no
-  other machine: `use` it in a test module with `@moduletag :tmp_dir`, and `setup :repository`.
+  A repository on this machine that stands behind the addresses `https://code.test/shop` and
+  `https://code.test/acme/shop`, so git asks no other machine: `use` it in a test module with `@moduletag :tmp_dir`, and `setup :repository`.
   """
 
   @doc "Makes the repository with the `:files` of the tag, and answers its first commit as `base`."
@@ -15,7 +15,8 @@ defmodule MishkaRunner.Test.Repository do
     git(tmp_dir, ["init", "--quiet", "--initial-branch", "main", folder])
     commit(folder, Map.get(context, :files, %{}), "first")
 
-    File.write!(settings, ~s([url "file://#{folder}"]\n\tinsteadOf = https://code.test/shop\n))
+    addresses = for path <- ["shop", "acme/shop"], do: "\tinsteadOf = https://code.test/#{path}\n"
+    File.write!(settings, [~s([url "file://#{folder}"]\n) | addresses])
     env(%{"GIT_CONFIG_GLOBAL" => settings})
     %{base: git(folder, ["rev-parse", "HEAD"])}
   end

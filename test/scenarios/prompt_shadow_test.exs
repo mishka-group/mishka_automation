@@ -260,7 +260,10 @@ defmodule MishkaAutomation.Scenarios.PromptShadowTest do
     for n <- 1..6 do
       example!(suite, "Post #{n}",
         input: %{"start" => %{"about" => "mug #{n}"}},
-        expect: [{"rule.length", %{path: "steps.title.output.text", unit: "letters", most: 20}}]
+        expect: [
+          {"rule.length", %{path: "steps.title.output.text", unit: "letters", most: 20},
+           must: true}
+        ]
       )
     end
 

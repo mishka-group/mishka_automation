@@ -32,6 +32,7 @@ defmodule MishkaRunner.OrderTest do
           Map.put(stop, "order", "delete"),
           Map.put(stop, "task", "../../home"),
           Map.delete(push, "work"),
+          Map.delete(push, "id"),
           Map.put(push, "work", %{"body" => "x"}),
           "stop"
         ],

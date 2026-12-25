@@ -14,7 +14,7 @@ defmodule MishkaRunner.CLI do
   `main/2` answers the exit code: 0, 1 when it did not work, 2 for a command it does not know.
   """
 
-  alias MishkaRunner.{Agent, Box, Home, Loop, Pairing, Session, Site, Try}
+  alias MishkaRunner.{Agent, Box, Home, Loop, Pairing, Push, Session, Site, Try}
 
   @usage """
   mishka-runner pair --site <address> --code <code>   ties this machine to a site
@@ -83,6 +83,7 @@ defmodule MishkaRunner.CLI do
 
   defp run({:ok, pairing}, opts) do
     say("Taking work from #{pairing.site} as \"#{pairing.name}\".")
+    pushes()
     Process.flag(:trap_exit, true)
     {:ok, pid} = Loop.start([home: Home.path(), pairing: pairing] ++ opts)
 
@@ -101,6 +102,7 @@ defmodule MishkaRunner.CLI do
     say("\"#{pairing.name}\" on #{pairing.site}, version #{MishkaRunner.version()}")
     say("The site last answered: #{answered(Home.read(Path.join(Home.path(), "status")))}")
     say("Agents: #{listed(agents())}. Boxes: #{listed(Box.all())}.")
+    pushes()
 
     for folder <- Path.wildcard(Session.folder(Home.path(), "*")),
         {:ok, %{finished: nil} = try} <- [Try.read(folder)],
@@ -110,6 +112,12 @@ defmodule MishkaRunner.CLI do
   end
 
   defp status(none), do: not_paired(none)
+
+  defp pushes do
+    {places, wrong} = Push.Places.read()
+    say("It may push to: #{if places == [], do: "nothing", else: Enum.join(places, ", ")}.")
+    for one <- wrong, do: say("This is not the address of one repository: #{one}")
+  end
 
   defp answered({:ok, %{"answered" => at}}), do: at |> DateTime.from_unix!() |> to_string()
   defp answered(_never), do: "never"

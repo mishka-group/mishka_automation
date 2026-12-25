@@ -11,7 +11,7 @@ defmodule MishkaRunner.Order do
   |---|---|
   | `stop` | the agent of a `task` and `attempt`, or with a `round` the checks of it; `why` is told |
   | `restart` | the program of that agent, or of every one when no task is named |
-  | `push` | holds sealed `work`, opened as every work is (`MishkaRunner.Envelope.open/4`) |
+  | `push` | has an `id` and sealed `work`, opened as every work is (`MishkaRunner.Envelope.open/4`): what goes to the code host (`MishkaRunner.Push`) |
 
   `test/fixtures/coding/orders.json` holds one of each kind the site made.
   """
@@ -53,6 +53,6 @@ defmodule MishkaRunner.Order do
   end
 
   defp whole?(%{order: "restart", task: nil}), do: true
-  defp whole?(%{order: "push", work: nil}), do: false
+  defp whole?(%{order: "push", id: id, work: work}), do: id != nil and work != nil
   defp whole?(%{task: task, attempt: attempt}), do: is_binary(task) and is_integer(attempt)
 end

@@ -73,15 +73,25 @@ defmodule MishkaAutomation.Evals.Gate.Checked do
       )
 
   defp few(%{against_id: nil}, _compared), do: nil
+  defp few(run, compared), do: if(compared < Publish.least(), do: too_few(run, compared))
 
-  defp few(_run, compared) do
-    if compared < Publish.least(),
-      do:
-        plain(
-          "default",
-          gettext_noop("Only {$count} could be compared, and it takes {$least} to tell."),
-          count: compared,
-          least: Publish.least()
-        )
-  end
+  defp too_few(%{cases: cases, passing: cases}, _compared) when cases > 0,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{Its one example passes, but it takes {$least} to tell whether the new version got worse.}}\n* {{All {$count} of its examples pass, but it takes {$least} to tell whether the new version got worse.}}"
+        ),
+        count: cases,
+        least: Publish.least()
+      )
+
+  defp too_few(_run, compared),
+    do:
+      plain(
+        "default",
+        gettext_noop("Only {$count} could be compared, and it takes {$least} to tell."),
+        count: compared,
+        least: Publish.least()
+      )
 end

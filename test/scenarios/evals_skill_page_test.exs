@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
   import MishkaAutomation.Test.Titles, only: [answers!: 3, ready!: 1, titles!: 4]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Scope
   alias MishkaAutomationWeb.Routes
 
   setup :set_req_test_to_shared
@@ -87,6 +88,8 @@ defmodule MishkaAutomation.Scenarios.EvalsSkillPageTest do
   end
 
   test "one worse answer is shown before and now, and the draft goes live after a look", ctx do
+    # A suite that only warns: a rule that must pass would stop it.
+    assert {:ok, _suite} = Scope.update(ctx.suite, :configure, %{stops: :nothing}, ctx.admin)
     view = open(ctx.conn, "versions")
     assert text(view, "skill-version-examples") =~ "Examples: not tried yet"
 
