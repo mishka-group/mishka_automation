@@ -595,12 +595,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
     def answer_words(:refusal, _answer, _site_id),
       do: [label: gettext("What the person reads"), span: 2]
 
-    defp kept_event(settings) do
-      case settings do
-        %{"event" => event} when is_binary(event) and event != "" -> event
-        _none -> nil
-      end
-    end
+    defp kept_event(%{"event" => event}) when is_binary(event) and event != "", do: event
+    defp kept_event(_none), do: nil
 
     defp example(nil), do: ~s(language is "en")
 
