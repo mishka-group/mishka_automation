@@ -13,4 +13,7 @@ STAGED=$(git diff --cached --name-only --diff-filter=ACM -- '*.ex' '*.exs' '*.he
 [ -z "$STAGED" ] && exit 0
 
 mix format --check-formatted $STAGED
-MIX_ENV=test mix credo --strict $STAGED
+
+# Credo reads no .heex: given one it finds no file, after a minute and a half of looking.
+CODE=$(git diff --cached --name-only --diff-filter=ACM -- '*.ex' '*.exs' ':!.claude/')
+[ -z "$CODE" ] || MIX_ENV=test mix credo --strict $CODE
