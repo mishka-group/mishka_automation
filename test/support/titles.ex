@@ -38,7 +38,10 @@ defmodule MishkaAutomation.Test.Titles do
     for n <- 1..count//1 do
       example!(suite, "Post #{n}",
         input: %{"start" => %{"about" => "mug #{n}"}},
-        expect: [{"rule.length", %{path: "steps.write.output.text", unit: "letters", most: 20}}]
+        expect: [
+          {"rule.length", %{path: "steps.write.output.text", unit: "letters", most: 20},
+           must: true}
+        ]
       )
     end
 

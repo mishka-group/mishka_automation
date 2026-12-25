@@ -194,6 +194,40 @@ defmodule MishkaAutomation.Evals.Sentences do
       )
 
   @doc """
+  What a new version that was asked `count` examples did, from the counts of
+  `MishkaAutomation.Evals.Report.Publish`: the ones that must pass and don't, else how it stands beside
+  what is live (`before_after/1`).
+
+      iex> kept = %{"same" => 2, "better" => 0, "worse" => 0, "new" => 0, "compared" => 2}
+      iex> kept |> Map.put("must_count", 1) |> MishkaAutomation.Evals.Sentences.asked(2) |> Enum.map(&unmarked/1)
+      ["The new version fails 1 of the 2 examples it was asked, and that one must pass."]
+      iex> %{"must_count" => 0} |> MishkaAutomation.Evals.Sentences.asked(1) |> Enum.map(&unmarked/1)
+      ["We asked the new version 1 of your examples."]
+  """
+  @spec asked(map(), non_neg_integer()) :: [String.t()]
+  def asked(%{"must_count" => must}, 1) when must > 0,
+    do: [gettext("The new version fails the one example it was asked, and that one must pass.")]
+
+  def asked(%{"must_count" => must}, count) when must > 0,
+    do: [
+      gettext(
+        ".input {$must :number}\n.match $must\none {{The new version fails 1 of the {$count} examples it was asked, and that one must pass.}}\n* {{The new version fails {$must} of the {$count} examples it was asked, and those must pass.}}",
+        must: must,
+        count: count
+      )
+    ]
+
+  def asked(kept, count) do
+    asked =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{We asked the new version 1 of your examples.}}\n* {{We asked the new version {$count} of your examples.}}",
+        count: count
+      )
+
+    [asked | List.wrap(before_after(kept))]
+  end
+
+  @doc """
   What a draft did to the examples its live version answered too, from the counts of
   `MishkaAutomation.Evals.Report.Publish`; nil when it has nothing beside it.
 

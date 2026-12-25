@@ -300,7 +300,7 @@ defmodule MishkaRunner.LoopTest do
         assert asks["done"] == []
       end)
 
-    assert log =~ "An order of the site is not known here."
+    assert log =~ "A push was refused: unsigned."
     assert %{"ended" => "done"} = task |> told() |> List.last()
 
     assert [_first, "ended", _second] =

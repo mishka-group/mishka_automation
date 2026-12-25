@@ -10,7 +10,8 @@ defmodule MishkaAutomation.EvalCase do
 
   `expect` is a list of `%{"check" => key, "options" => map, "must" => boolean}`: each names a
   check (`MishkaAutomation.Evals.Grader`) with its own options, and `must` says a change that breaks
-  it is stopped. What fits is decided when it is saved (`MishkaAutomation.Evals.Expectations`): the
+  it is stopped. Beside one that must pass, one that need not is only told: it never fails the example
+  (`MishkaAutomation.Evals.Verdict.counting/1`). What fits is decided when it is saved (`MishkaAutomation.Evals.Expectations`): the
   subject checks the input and each check its options, so a run meets no example it cannot read
   but one whose check or subject went away since. For Knowledge the input is
   `%{"question" => ...}`, asked of `"memory_id"` (or of every memory its reader reads when none is

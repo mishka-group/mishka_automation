@@ -16,6 +16,10 @@
   workflow whose step runs an archived, never published or missing one is not published. The question before a
   workflow is paused, archived or deleted names the live workflows that run it. The step's picker keeps the name of
   the one it has, and its card on the canvas says which it runs.
+- A rule marked "The case may pass without it" no longer fails its case: the case's drawer says that it did not hold
+  and that it is optional. A run kept from before stays as it is and is not compared with a new one where that rule
+  counted. The drawer shows what a case got as text, with all of the data folded. A suite with no case left says so.
+  A publish says in one sentence how many examples fail that must pass, or that they pass and are too few to tell.
 - A workflow's page says its times in the site's time zone, and the banner of a failed run names the zone.
 - An example may hold rules in a person's words, "It says nothing the page does not say", that a judge reads: another
   model than the writer, which answers with a sentence and the words it points at. The suite "Checks and judges" asks
@@ -118,6 +122,9 @@
   by name, and the task says who did and when.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
+- The runner of the coding agents (0.2.0) pushes what passed its checks to a new branch, after a person's yes. It
+  goes only to the repositories the machine's owner names on that machine, `MISHKA_RUNNER_PUSHES_TO`, and with
+  their own git login.
 - A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot
   reach, and can give a task back with the reason. A task nobody can check ends and says why.
 - The page of a run that waits for a coding agent says which machine has the task, or that any may take it,
@@ -202,3 +209,6 @@
   when a workflow's own limit of step runs stops a shorter list.
 - On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
   words. Its answer and the MCP hub say how it finds.
+- A theme copied to another site keeps an attribute's empty default (`default: nil`). It was dropped, and a
+  component drawn without that attribute failed to render there. Comparing the two sites offers such a component
+  again.
