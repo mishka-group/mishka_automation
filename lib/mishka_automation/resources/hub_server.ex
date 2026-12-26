@@ -79,6 +79,7 @@ defmodule MishkaAutomation.HubServer do
     HubServerPick,
     HubServerRemove,
     ServerToolsChanged,
+    StillAsOpened,
     ToolsRunAlone
   }
 
@@ -276,6 +277,7 @@ defmodule MishkaAutomation.HubServer do
       validate HubGroup
       change HubServerKey
       change HubServerHealth
+      change {StillAsOpened, fields: @setup ++ @limits}
     end
 
     update :master_edit do
@@ -296,6 +298,7 @@ defmodule MishkaAutomation.HubServer do
       validate HubGroup
       change HubServerKey
       change HubServerHealth
+      change {StillAsOpened, fields: @setup ++ @limits}
     end
 
     update :limits do

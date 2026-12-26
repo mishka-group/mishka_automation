@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Project do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.ProjectAdmin]
 
+  alias MishkaAutomation.Resources.Changes.StillAsOpened
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaAutomation.Resources.Validations.ProjectName
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -116,6 +117,7 @@ defmodule MishkaAutomation.Project do
       accept [:name, :description]
       validate {TenantContext, require_master: false}
       validate ProjectName, before_action?: true
+      change {StillAsOpened, fields: [:name, :description]}
     end
 
     update :master_update do
@@ -126,6 +128,7 @@ defmodule MishkaAutomation.Project do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate ProjectName, before_action?: true
+      change {StillAsOpened, fields: [:name, :description]}
     end
 
     destroy :destroy do

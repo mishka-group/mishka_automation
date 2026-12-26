@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- Two people who have the same settings open no longer write over each other: the settings of a workflow, a suite, a
+  machine, a client and an outside server's limits, a budget, a trigger, an example, a connection, a project, an MCP and a
+  source keep what each of them changed. What both changed is saved by nobody until the second has seen the other's value
+  and saves again.
+- The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
+- A new name or description of a published workflow holds at once and no longer asks for a publish.
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
 - Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how

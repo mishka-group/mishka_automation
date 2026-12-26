@@ -464,6 +464,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
 
       events MishkaAutomationWeb.Templates.ToolsPick
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
