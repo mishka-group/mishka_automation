@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
@@ -26,6 +27,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @archived dgettext_noop(
+              "errors",
+              "It is archived, so it can't be changed. Bring it back first."
+            )
 
   actions do
     update :control_memory do
@@ -44,6 +49,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
       argument :limits, :map do
         description "Its own memory limits (`on_full`, `keep_failures`, `keep_failure_input`, `sample_every`), put in its draft's `limits.memory`: they hold from its next publish (#163)."
       end
+
+      validate attribute_does_not_equal(:state, :archived),
+        where: argument_equals(:cancel, false),
+        message: @archived
 
       change Changes.MemoryControlled
     end
@@ -66,6 +75,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
       argument :limits, :map do
         description "Its own memory limits (`on_full`, `keep_failures`, `keep_failure_input`, `sample_every`), put in its draft's `limits.memory`: they hold from its next publish (#163)."
       end
+
+      validate attribute_does_not_equal(:state, :archived),
+        where: argument_equals(:cancel, false),
+        message: @archived
 
       change Changes.MemoryControlled
     end

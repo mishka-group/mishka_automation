@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   step, its checks, what happens when one fails, how often they passed;
   `MishkaAutomationWeb.Workflow.StepChecks`), each opening the page's drawer of its step, with "Add a
   check", which opens the builder on a step that has none; on the right its eval suite, each case with its
-  newest result, Run it now and the way to the suite's own page. A part of `automation.workflow`'s
+  newest result, Run it now and the way to the suite's own page. Both buttons rest while the workflow
+  is archived, and say so. A part of `automation.workflow`'s
   `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
   The suite is `MishkaAutomationWeb.Workflow.Proof`'s, read off the paint and again as its cases and runs
@@ -20,6 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Scope
+  alias MishkaAutomation.Workflow.States
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.{CaseDrawer, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -84,8 +86,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
       {:ok, _asked} ->
         MishkaGervaz.Toast.send_toast(:ok, gettext("It runs now. Its result shows here."))
 
-      {:error, _refused} ->
-        MishkaGervaz.Toast.send_toast(:error, gettext("It could not start. Try again."))
+      {:error, refused} ->
+        MishkaGervaz.Toast.send_toast(:error, States.message(refused))
     end
 
     {:noreply, read(socket)}
@@ -112,6 +114,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
           </div>
           <Components.action_button
             icon="plus"
+            why={WorkflowParts.rests(@workflow)}
             href={@bare}
             class={Components.wide_only()}
             data-testid="checks-add"
@@ -230,10 +233,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
         <Components.action_button
           :if={@suite && @suite.cases_count > 0 && @may?}
           icon="beaker"
+          why={Words.cannot(@suite)}
           phx-click="run_suite"
           phx-target={@myself}
           phx-disable-with={gettext("Starting…")}
-          disabled={@running != nil or @suite.asked_at != nil}
           data-testid="checks-run-suite"
         >
           {(@running && gettext("Running…")) || gettext("Run it now")}

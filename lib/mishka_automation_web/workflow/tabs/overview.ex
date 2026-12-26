@@ -211,12 +211,21 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               </div>
             </div>
             <.link
+              :if={is_nil(WorkflowParts.rests(@workflow))}
               href={Routes.builder_path(@workflow.id)}
               class="max-[640px]:hidden whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
               data-testid="lane-builder"
             >
               {gettext("Open in the builder")}
             </.link>
+            <span
+              :if={why = WorkflowParts.rests(@workflow)}
+              title={why}
+              class="max-[640px]:hidden cursor-not-allowed whitespace-nowrap text-xs font-extrabold text-[#6f6d68]"
+              data-testid="lane-builder"
+            >
+              {gettext("Open in the builder")}
+            </span>
           </div>
           <.lane_runs runs={@runs} workflow={@workflow} />
           <div class="mt-4" data-testid="workflow-lane">
@@ -433,7 +442,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   "It has never started. Try it once in the sandbox: real input, and outside actions are only written down unless a step is set to run for real."
                 )}
               </div>
-              <Components.action_button phx-click="try" data-testid="latest-try">
+              <Components.action_button
+                why={WorkflowParts.rests(@workflow)}
+                phx-click="try"
+                data-testid="latest-try"
+              >
                 {gettext("Try it in the sandbox")}
               </Components.action_button>
             </div>

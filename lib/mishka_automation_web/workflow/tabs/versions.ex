@@ -225,6 +225,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
           </Components.action_button>
           <Components.action_button
             :if={@kind == :older and @publisher?}
+            why={WorkflowParts.rests(@workflow)}
             phx-click="roll_back"
             phx-value-id={@version.id}
             data-testid={"version-#{@version.number}-back"}
