@@ -137,6 +137,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
           <div
+            :if={question(@card)}
+            class="mt-0.5 text-[13px] font-medium text-[#17161a]"
+            data-testid="run-card-question"
+          >
+            {question(@card)}
+          </div>
+          <div
             :if={MishkaAutomation.Decisions.Card.look_name(@card.decision)}
             class="mt-0.5 text-[11.5px] font-bold text-[#4f4bcc]"
             data-testid="run-card-look"
@@ -736,6 +743,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp card_title(%{decision: %{"title" => title}}) when is_binary(title), do: title
   defp card_title(%{decision: %{"prompt" => prompt}}) when is_binary(prompt), do: prompt
   defp card_title(_card), do: gettext("A decision waits")
+
+  # What the step asks, when the card's title does not say it.
+  defp question(%{decision: %{"prompt" => prompt}} = card) when is_binary(prompt),
+    do: if(prompt != card_title(card), do: prompt)
+
+  defp question(_card), do: nil
 
   # What a stop that came while a step worked may have left behind: nothing takes a call back.
   defp at_work_text(lane) do

@@ -210,6 +210,7 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     end
 
     test "the job whose agent asks, and no second link to the same page", ctx do
+      assert has_element?(run_page, "[data-testid=run-card-question]", "Is it good?")
       _run = waiting!(ctx, ["Dubai"])
       %{task_id: id} = take!(ctx.agent)
 
