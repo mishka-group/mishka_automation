@@ -162,4 +162,66 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
              "Headers · Accept"
            ]
   end
+
+  describe "a live version whose labels ended the run where they go on now" do
+    setup %{workflow: workflow} do
+      labels =
+        for key <- ~w(question praise), do: %{"key" => key, "means" => "It is a #{key}."}
+
+      sort = %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "ai.classify",
+        "name" => "Sort it",
+        "settings" => %{"prompt" => "Hello", "labels" => labels}
+      }
+
+      draft = put_in(@draft, ["steps", Access.at(0)], sort)
+      {:ok, built} = Draft.definition(draft, workflow.site_id, run_mode: :durable)
+
+      stored =
+        built
+        |> Definition.dump()
+        |> JSON.encode!()
+        |> JSON.decode!()
+        |> Map.update!("edges", fn edges ->
+          Enum.reject(edges, &(&1["from"] == "ask" and &1["on"] in ~w(question praise)))
+        end)
+
+      version = %Version{number: 1, definition: stored}
+      %{workflow: %{workflow | draft: draft, live_version: version}, draft: draft}
+    end
+
+    test "is not the draft, and each new way is told in words", %{workflow: workflow} = ctx do
+      assert Publishing.changed?(workflow)
+      assert [%{kind: :ways_changed, names: ["Sort it"]} = named] = Publishing.changes(workflow)
+      assert named.ways == [%{step: "Sort it", on: ["praise", "question"], to: "Tell us"}]
+
+      assert named |> MishkaAutomationWeb.Builder.Parts.change_line() |> unmarked() ==
+               "After Sort it a run now goes on to Tell us on praise and question too."
+
+      assert [%{kind: :ways_changed, name: "Sort it", fields: fields}] = told(workflow, ctx.draft)
+
+      assert for(field <- fields, do: unmarked(field.label)) == [
+               ~s(When it ends with "praise"),
+               ~s(When it ends with "question")
+             ]
+
+      assert for(field <- fields, do: {field.before, unmarked(field.now)}) ==
+               List.duplicate({"The run ends", "Goes on to Tell us"}, 2)
+
+      today = %{workflow | live_version: nil}
+      assert Publishing.mark(workflow) == Publishing.mark(today)
+    end
+
+    test "stays out of a change of the steps or the pipes themselves", ctx do
+      {:ok, built} = Draft.definition(ctx.draft, ctx.workflow.site_id, run_mode: :durable)
+      stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+      workflow = %{ctx.workflow | live_version: %Version{number: 1, definition: stored}}
+      assert Publishing.changes(workflow) == []
+
+      without = Map.update!(ctx.draft, "steps", &List.delete_at(&1, 1))
+      assert [%{kind: :steps_removed}] = Publishing.changes(%{workflow | draft: without})
+    end
+  end
 end

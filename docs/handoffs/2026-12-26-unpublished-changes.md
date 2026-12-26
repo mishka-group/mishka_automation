@@ -15,6 +15,14 @@
   the draft past Ash has to say it too. `:mark_unpublished` (`@reboot`) says it of workflows that were live before.
 - **The Audit** names what only a publish waits for (`before_publish/5`: the sandbox try, the examples, a type that is
   off) only while something is to be published. A new rule of that kind goes there.
+- **Where a run goes after a step** can differ though no step and no pipe does: a step with outcomes of its own goes on
+  with each good one since ADR 0092, and a version from before keeps its edges. `VersionChanges` names it
+  (`ways_changed`), and says nothing where a changed step or pipe says it already.
+- **What a step says of itself** (`Workflow.OwnWords`: its effect, whether it publishes, its risk) goes through the builder,
+  its Code view and every copy as it is. No form sets it. A text in the Code view makes a step stricter, never
+  looser; a new draft written whole may leave it out, and then `steps_changed` has the step under `looser`. A field
+  added to `Workflow.Step` needs a place in `Builder.Document` or in the list of what a build makes, else
+  `nothing_changed_property_test.exs` is red.
 
 ## Open
 

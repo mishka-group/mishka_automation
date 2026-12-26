@@ -31,8 +31,10 @@ defmodule MishkaAutomationWeb.Builder.Code do
   What the text says and the canvas does not take over is never dropped in silence. The Code
   view's text is applied and the builder page says in a toast each such key with its reason
   (`left_out/2`): the workflow's level (`limits.level`), which is raised and lowered on its Trust
-  tab and stays as the canvas holds it, and a key of a step or a group its own place writes, such
-  as a step's `effect`. The code of one part is refused instead, on the key's line, as another
+  tab and stays as the canvas holds it, a key of a step or a group its own place writes, such as a
+  step's `level`, and what a step says of itself (`MishkaAutomation.Workflow.OwnWords`) where the text
+  leaves it out or says less: a text only makes a step stricter. The code of one part is refused
+  instead, on the key's line, as another
   `id` is.
 
   Every finding is a sentence with the line it is on (the line of its step's key, else of the step's `"id"`, its group's
@@ -58,7 +60,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Page.Fields
-  alias MishkaAutomation.Workflow.{Draft, Readable, Trigger}
+  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, Trigger}
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -87,7 +89,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
          :ok <- installed(data, text, current),
          :ok <- offered(data, text, current, ctx),
          :ok <- capped(data, text, current),
-         {:ok, read} <- graph(own_level(data, current), text) do
+         {:ok, read} <- graph(data |> own_level(current) |> own_words(current), text) do
       say_renamed(data)
       data |> left_out(Document.to_draft(read)) |> say_left_out()
       {:ok, read}
@@ -104,6 +106,18 @@ defmodule MishkaAutomationWeb.Builder.Code do
   end
 
   defp own_level(data, _current), do: data
+
+  defp own_words(%{"steps" => steps} = data, current) when is_list(steps) do
+    held = Map.new(items(current, "steps"), &{&1["id"], &1})
+
+    %{
+      data
+      | "steps" =>
+          Enum.map(steps, &if(is_map(&1), do: OwnWords.held(&1, held[&1["id"]]), else: &1))
+    }
+  end
+
+  defp own_words(data, _current), do: data
 
   @doc """
   What the draft `data` says that `drawn`, the draft the canvas holds after it, does not: one
@@ -124,9 +138,15 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
     for %{} = item <- items(data, list),
         now = held[item[id]],
-        key <- unlike(item, now, Map.keys(item) -- [id | @hung]),
+        key <- unlike(item, now, Map.keys(item) -- [id | @hung]) ++ held(part, item, now),
         do: left_text(key, now, part, item["name"] || item[id])
   end
+
+  # What a step says of itself and the text leaves out.
+  defp held(:step, item, now),
+    do: Enum.filter(OwnWords.keys(), &(item[&1] in [nil, ""] and now[&1] not in [nil, ""]))
+
+  defp held(_part, _item, _now), do: []
 
   # The keys of `keys` the text gives a value the canvas does not have.
   defp unlike(%{} = said, %{} = now, keys) do
@@ -156,6 +176,14 @@ defmodule MishkaAutomationWeb.Builder.Code do
     )
   end
 
+  defp left_text(key, %{} = now, :step, name) when key in ~w(effect publishes risk_class) do
+    gettext(~s("{$key}" of "{$name}" stays {$value}: the code only ever makes a step stricter.),
+      key: key,
+      name: name,
+      value: to_string(now[key])
+    )
+  end
+
   defp left_text(key, _now, part, name) do
     gettext(~s("{$key}" of "{$name}" is not taken over: {$why}),
       key: key,
@@ -163,9 +191,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
       why: why_left(part, key)
     )
   end
-
-  defp why_left(:step, key) when key in ~w(effect publishes risk_class),
-    do: gettext("what a step may change is said by its step type.")
 
   defp why_left(:step, "level"), do: gettext("a step has the level of its group.")
 
@@ -689,7 +714,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp all_taken(target, data, drawn, text) do
     now = part(target, drawn) || %{}
 
-    case unlike(data, now, Map.keys(data) -- ["tone"]) do
+    case unlike(data, now, Map.keys(data) -- ["tone"]) ++ held(part_word(target), data, now) do
       [] ->
         :ok
 
@@ -887,8 +912,11 @@ defmodule MishkaAutomationWeb.Builder.Code do
     do: {:ok, [%{"kind" => "set_data", "id" => id, "path" => ["trigger"], "value" => data}]}
 
   defp ops({:node, id}, data, current) do
+    data = OwnWords.held(data, current)
+
     data_ops =
-      for key <- ~w(settings timeout_seconds retry note sandbox fallback review),
+      for key <-
+            ~w(settings timeout_seconds retry note sandbox fallback review) ++ OwnWords.keys(),
           Map.get(data, key) != Map.get(current, key),
           do: %{"kind" => "set_data", "id" => id, "path" => [key], "value" => Map.get(data, key)}
 

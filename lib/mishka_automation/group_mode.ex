@@ -27,14 +27,19 @@ defmodule MishkaAutomation.GroupMode do
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
-  @typedoc "What a mode compiles a group to: its steps and edges, where it is entered, and how it leaves."
+  @typedoc """
+  What a mode compiles a group to: its steps and edges, where it is entered, and how it leaves: at
+  `exit` on `on`, or on each of `ons` when its last step goes on with more than one outcome
+  (`MishkaAutomation.Workflow.Parts.goes_on/1`).
+  """
   @type part :: %{
-          key: String.t(),
-          steps: [map()],
-          edges: [map()],
-          entry: String.t() | nil,
-          exit: String.t() | nil,
-          on: String.t()
+          required(:key) => String.t(),
+          required(:steps) => [map()],
+          required(:edges) => [map()],
+          required(:entry) => String.t() | nil,
+          required(:exit) => String.t() | nil,
+          required(:on) => String.t(),
+          optional(:ons) => [String.t()]
         }
 
   guardedstruct do

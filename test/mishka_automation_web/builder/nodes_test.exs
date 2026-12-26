@@ -122,4 +122,21 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     refute render_component(&Nodes.step/1, node: node, overlay: ran, tree?: true) =~
              "automation-step-dot"
   end
+
+  test "a card says how many of its own answers go on, which they are and how to send one away" do
+    labels = for key <- ~w(question praise), do: %{"key" => key, "means" => "A #{key}."}
+    settings = %{"prompt" => "Hello", "labels" => labels, "unsure" => false}
+    sort = %MishkaCmsBuilder.Graph.Node{id: "sort", type: "ai.classify", label: "Sort"}
+    sort = %{sort | data: %{"settings" => settings}}
+
+    html = (&Nodes.step/1) |> render_component(node: sort) |> unmarked()
+    assert html =~ "ai.classify · 2 answers go on"
+    assert html =~ "runs after each of these answers: question and praise. To send one elsewhere"
+
+    sure = put_in(sort.data["settings"]["unsure"], true)
+    assert (&Nodes.step/1) |> render_component(node: sure) |> unmarked() =~ "3 answers go on"
+
+    wait = %{sort | type: "delay", data: %{"settings" => %{"seconds" => 1}}}
+    refute render_component(&Nodes.step/1, node: wait) =~ "title="
+  end
 end
