@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Channels.PeopleTest do
       {row, code} = shared!(ctx, %{uses: 2})
       assert %{user_id: nil, uses: 2, used: 0} = row
 
-      told = send!(ctx, "/link " <> code)
+      told = ctx |> send!("/link " <> code) |> unmarked()
       assert told =~ "/automation/link,"
       refute told =~ code
       assert linked(ctx) == []
@@ -207,8 +207,9 @@ defmodule MishkaAutomation.Channels.PeopleTest do
       {:ok, row} = make_code(ctx.chat, ctx.person, ctx.admin, %{email: true})
       assert row.__metadata__.mailed == "lena@shop.test"
 
-      assert [email] = Ash.read!(Delivery, tenant: ctx.site.id, authorize?: false)
-      assert {email.purpose, email.recipient} == {"automation_link_code", "lena@shop.test"}
+      sent = Ash.read!(Delivery, tenant: ctx.site.id, authorize?: false)
+      assert [email] = Enum.filter(sent, &(&1.purpose == "automation_link_code"))
+      assert email.recipient == "lena@shop.test"
       refute inspect(Map.from_struct(email)) =~ row.__metadata__.code
     end
 

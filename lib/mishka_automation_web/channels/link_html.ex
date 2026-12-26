@@ -18,6 +18,8 @@ defmodule MishkaAutomationWeb.Channels.LinkHTML do
   @card "w-full max-w-md rounded-2xl border border-[#ecebe6] bg-white p-6 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @primary "inline-flex h-10 cursor-pointer items-center justify-center rounded-[11px] border-0 bg-[#4f4bcc] px-5 text-sm font-bold text-white no-underline"
 
+  defp primary, do: @primary
+
   attr(:part, :string, required: true)
   attr(:over, :string, required: true)
   attr(:title, :string, required: true)
@@ -39,8 +41,6 @@ defmodule MishkaAutomationWeb.Channels.LinkHTML do
 
   @doc "The form for the code they were given."
   def form(assigns) do
-    assigns = assign(assigns, :primary, @primary)
-
     ~H"""
     <.frame part="form" over={@site.name} title={gettext("Link your chat account")}>
       <p class="mt-2 text-sm text-[#6f6d68]">
@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.Channels.LinkHTML do
           {@wrong}
         </p>
         <div class="mt-6 flex justify-end">
-          <button type="submit" class={@primary}>{gettext("Get my own code")}</button>
+          <button type="submit" class={primary()}>{gettext("Get my own code")}</button>
         </div>
       </form>
     </.frame>
@@ -85,8 +85,6 @@ defmodule MishkaAutomationWeb.Channels.LinkHTML do
 
   @doc "Their own code, shown once."
   def own(assigns) do
-    assigns = assign(assigns, :primary, @primary)
-
     ~H"""
     <.frame
       part="own"
@@ -101,7 +99,7 @@ defmodule MishkaAutomationWeb.Channels.LinkHTML do
         {@code}
       </p>
       <div :if={@hint.url} class="mt-4">
-        <a href={@hint.url} rel="noopener noreferrer" class={@primary} data-link="open">
+        <a href={@hint.url} rel="noopener noreferrer" class={primary()} data-link="open">
           {gettext("Open the chat with the code")}
         </a>
       </div>

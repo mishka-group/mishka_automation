@@ -307,7 +307,10 @@ defmodule MishkaAutomation.Bots.ChatTest do
                Ash.read!(Wait, tenant: ctx.site.id, authorize?: false, page: false)
 
       assert Ash.read!(Redirect, tenant: ctx.site.id, authorize?: false) == []
-      assert [{"Lena Fischer", "Send /old to /refunds."}, {_bot, card}] = Enum.take(said(ctx), -2)
+
+      assert [{"Lena Fischer", "Send /old to /refunds."}, {_bot, card}] =
+               ctx |> said() |> Enum.reverse() |> Enum.take(2) |> Enum.reverse()
+
       assert card =~ "Create a redirect"
     end
 

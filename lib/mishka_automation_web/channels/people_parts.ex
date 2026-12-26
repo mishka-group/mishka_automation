@@ -528,7 +528,14 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
       site_id: first.site_id,
       user_id: user.id,
       share?: share?,
-      no_mail: Mail.not_sending(first.site_id)
+      no_mail: no_mail(first.site_id)
     }
+  end
+
+  defp no_mail(site_id) do
+    case Mail.provider(site_id) do
+      {:ok, _provider} -> nil
+      {:error, reason} -> Mail.describe(reason)
+    end
   end
 end

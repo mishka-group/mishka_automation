@@ -156,8 +156,15 @@ defmodule MishkaAutomation.Channels.People do
 
     result =
       case RateLimitState.get(key, @an_hour) >= @tries do
-        true -> {:error, :too_many}
-        false -> code |> open(site_id) |> Ash.Query.load(:account) |> Ash.read_one!() |> own(user)
+        true ->
+          {:error, :too_many}
+
+        false ->
+          code
+          |> open(site_id)
+          |> Ash.Query.load(:account)
+          |> Ash.read_one!(authorize?: false)
+          |> own(user)
       end
 
     if result == {:error, :wrong}, do: RateLimitState.hit(key, @an_hour, @tries)

@@ -989,10 +989,21 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     holds = module |> struct() |> Map.keys() |> MapSet.new(&to_string/1)
 
     values
+    |> its_own_fallback()
     |> Enum.flat_map(&setting(&1, defaults))
     |> Enum.filter(fn {key, _value} -> MapSet.member?(holds, key) end)
     |> Enum.sort()
     |> Enum.map(fn {key, value} -> SetupForm.put(id, key, value) end)
+  end
+
+  # A job has its own fallback in Settings, so one picked for a model before goes with it.
+  defp its_own_fallback(values) do
+    values = Map.new(values)
+
+    case Offers.of(values["model"]) do
+      %{"job" => _job} -> Map.put(values, "fallback_id", nil)
+      _its_own_or_none -> values
+    end
   end
 
   # Nobody chose yet, so what its group says, now or later, still counts.
@@ -1026,8 +1037,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   defp setting({"model", value}, _defaults) do
     case Offers.of(value) do
-      # A job has its own fallback in Settings.
-      %{"job" => job} -> [{"job", job}, {"model_id", nil}, {"fallback_id", nil}]
+      %{"job" => job} -> [{"job", job}, {"model_id", nil}]
       %{"model_id" => id} -> [{"job", nil}, {"model_id", id}]
       nil -> []
     end

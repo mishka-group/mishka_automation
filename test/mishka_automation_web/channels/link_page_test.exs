@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Channels.LinkPageTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.ChannelIdentity
+  alias MishkaCmsCoreWeb.ReturnTo
 
   setup :serve_localhost!
   setup :automation_site
@@ -37,9 +38,8 @@ defmodule MishkaAutomationWeb.Channels.LinkPageTest do
       |> LazyHTML.query("input[name=_csrf_token]")
       |> LazyHTML.attribute("value")
 
-    page
-    |> recycle()
-    |> Map.put(:host, page.host)
+    build_conn_for_host()
+    |> Plug.Test.recycle_cookies(page)
     |> post("/automation/link", %{"_csrf_token" => token, "code" => code})
   end
 
@@ -57,7 +57,10 @@ defmodule MishkaAutomationWeb.Channels.LinkPageTest do
     page = page(build_conn_for_host(), ctx.code)
     assert [sign_in] = get_resp_header(page, "location")
     assert String.starts_with?(sign_in, "/auth")
-    assert URI.decode(sign_in) =~ ctx.code
+    %{"return_to" => signed} = sign_in |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+
+    assert ReturnTo.verify(MishkaAutomation.TestEndpoint, signed) ==
+             "/automation/link?code=" <> ctx.code
   end
 
   test "a person with no right in the admin gets a code of their own, which links only them",

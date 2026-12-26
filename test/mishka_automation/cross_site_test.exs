@@ -1372,6 +1372,16 @@ defmodule MishkaAutomation.CrossSiteTest do
          told = %{name: "Theirs", job: "Answers.", model_id: there.opus.id}
          Scope.create(Bot, :create, told, actor, home.site.id)
        end},
+      {Bot, [:edit, :master_edit], "gives a bot a second model of another site",
+       fn actor, home, there ->
+         told = %{model_id: home.sonnet.id, fallback_id: there.opus.id}
+         Scope.update(fresh(home, Bot, home.bot.id), :edit, told, actor)
+       end},
+      {Bot, [:edit, :master_edit], "gives a bot a memory of another site",
+       fn actor, home, there ->
+         told = %{memories: [there.site_memory.id]}
+         Scope.update(fresh(home, Bot, home.bot.id), :edit, told, actor)
+       end},
       {Bot, [:edit, :master_edit], "gives a bot to a person of another site",
        fn actor, home, there ->
          Scope.update(fresh(home, Bot, home.bot.id), :edit, %{owner_id: there.admin.id}, actor)
@@ -1407,6 +1417,11 @@ defmodule MishkaAutomation.CrossSiteTest do
          {:ok, _member} = Scope.update(bot, :move, %{team_id: home.bot_team.id}, actor)
          [item] = BotItem |> rows(home.site.id) |> Enum.filter(&(&1.bot_id == bot.id))
          Scope.update(item, :give, %{bot_id: there.bot_team.lead_id}, actor)
+       end},
+      {BotItem, [:send_on, :master_send_on], "sends an item on to a team of another site",
+       fn actor, home, there ->
+         [item] = BotItem |> rows(home.site.id) |> Enum.filter(&(&1.bot_id == home.bot.id))
+         Scope.update(item, :send_on, %{team_id: there.bot_team.id}, actor)
        end},
       {BotTool, [:give, :master_give], "gives a tool to a bot of another site",
        fn actor, home, there ->
@@ -2359,6 +2374,19 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {KnowledgeSource, [:add, :master_add], "adds a source keeping a chat room of another site",
+       fn actor, home, there ->
+         [room | _rest] = rows(MishkaAutomation.ChannelRoom, there.site.id)
+         Ash.Seed.update!(room, %{bot_id: there.bot.id}, tenant: there.site.id)
+
+         Scope.create(
+           KnowledgeSource,
+           :add,
+           %{kind: "chat_room", room_id: room.id, memory_id: home.site_memory.id},
+           actor,
+           home.site.id
+         )
+       end},
       # A master edits a source as a site admin does, on the site it is of (the page's one form).
       {KnowledgeSource, [:edit], "points a source at a memory of another site",
        fn actor, home, there ->
@@ -2409,6 +2437,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.Version, :go_live},
     {MishkaAutomation.ChannelRoom, :see},
     {MishkaAutomation.ChannelIdentity, :link},
+    # Where a person's cards arrive, kept once they wrote to the bot alone (`MishkaAutomation.Channels.People`).
+    {MishkaAutomation.ChannelIdentity, :writes_in},
+    # The code a signed-in person gets with one for whoever has it.
+    {MishkaAutomation.ChannelLinkCode, :through},
     {MishkaAutomation.ChannelCard, :put},
     {MishkaAutomation.ChannelEvent, :keep},
     {MishkaAutomation.ChannelDelivery, :put},

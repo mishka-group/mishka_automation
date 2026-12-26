@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Bots.SignalsTest do
   # The job queue, the site's switch and the stand-in provider are the node's.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import MishkaAutomation.Test.BotDesk
 
   alias MishkaAutomation.{BotItem, Provision, Scope, Signal}
@@ -44,7 +45,7 @@ defmodule MishkaAutomation.Bots.SignalsTest do
 
     other = site(%{})
     Provision.install(other.site.id, other.admin)
-    bot!(other, %{signals: ["order.paid"]})
+    bot!(other, %{signals: ["order.paid"], tools: []})
 
     answers(ctx, "Thanked.")
     assert paid(ctx, %{"id" => 7, "api_key" => "very-secret"}) == 1
@@ -60,8 +61,8 @@ defmodule MishkaAutomation.Bots.SignalsTest do
 
     assert_received {:ai_stand_in, _port, %{body: body}}
 
-    assert inspect(body, limit: :infinity, printable_limit: :infinity) =~
-             "The signal order.paid writes to you"
+    [%{"content" => asked} | _rest] = body["messages"]
+    assert unmarked(asked) =~ "The signal order.paid writes to you"
 
     assert [%{outcome: :woke, trigger_title: "order.paid", note: note}] = log(ctx)
     assert note =~ "Desk bot"
