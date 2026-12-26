@@ -73,7 +73,20 @@ defmodule MishkaAutomation.Engine.Restart do
   @spec cut_ms(non_neg_integer(), non_neg_integer()) :: non_neg_integer()
   def cut_ms(grace, cut_after), do: cut_after |> min(grace - @margin) |> max(0)
 
-  defp queue(%{conf: conf, queue: queue}), do: Oban.check_queue(conf.name, queue: queue)
+  @doc """
+  How much is left of `ms` milliseconds since the queue `queue` of the Oban `conf` was told to stop, as
+  `cut_ms/2` bounds them; 0 when it was not.
+  """
+  @spec left_ms(Oban.Config.t(), String.t(), non_neg_integer()) :: non_neg_integer()
+  def left_ms(conf, queue, ms) do
+    case conf |> queue(queue) |> left(conf, ms) do
+      :goes_on -> 0
+      left -> left
+    end
+  end
+
+  defp queue(%{conf: conf, queue: queue}), do: queue(conf, queue)
+  defp queue(conf, queue), do: Oban.check_queue(conf.name, queue: queue)
 
   # What the work raises is raised in the job, whose worker knows what to do with it.
   defp begin(work) do
@@ -88,7 +101,7 @@ defmodule MishkaAutomation.Engine.Restart do
 
   defp watch(work, job, said) do
     case Task.yield(work, @look) do
-      nil -> work |> looked(left(queue(job), job.conf)) |> ended(work, job, said)
+      nil -> work |> looked(left(queue(job), job.conf, cut_after())) |> ended(work, job, said)
       ended -> ended(ended, work, job, said)
     end
   end
@@ -106,12 +119,12 @@ defmodule MishkaAutomation.Engine.Restart do
     put_back()
   end
 
-  defp left(%{shutdown_started_at: %DateTime{} = began}, conf) do
-    cut = cut_ms(conf.shutdown_grace_period, cut_after())
+  defp left(%{shutdown_started_at: %DateTime{} = began}, conf, ms) do
+    cut = cut_ms(conf.shutdown_grace_period, ms)
     max(cut - DateTime.diff(DateTime.utc_now(), began, :millisecond), 0)
   end
 
-  defp left(_runs, _conf), do: :goes_on
+  defp left(_runs, _conf, _ms), do: :goes_on
 
   defp cut_after,
     do:
