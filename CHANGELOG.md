@@ -25,6 +25,9 @@
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
 - "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
   tick them and make them tools, up to 200.
+- A deploy loses no counts and no receipts. What a server holds in memory is written as it stops: calls turned away, chains
+  stopped for their depth, agent receipts, and the counts, samples and connection uses of memory runs, which end first.
+  A CMS that starts Oban before its caches is told so in its log: start them first, or a step that ends during a deploy fails.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
   about 31 minutes. Now it is cut in time, the next server takes the run on, and its log says that the server
   stopped. `docs/when-a-step-runs-twice.md` says how long a host should wait before it kills the server.

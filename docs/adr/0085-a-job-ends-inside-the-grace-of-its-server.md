@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-25
-- Links: ADR 0003 (effectively once), 0045 (an effect says what a repeat does), 0084 (what follows from a run's stop)
+- Links: ADR 0003 (effectively once), 0045 (an effect says what a repeat does), 0084 (what follows from a run's stop), 0086 (the last writes of a server)
 
 ## Why
 
@@ -25,6 +25,20 @@ standing for about 31 minutes.
 5. **The run says it.** Its journal has one `server_stopped` line for each job that was cut or lost.
 
 It holds for the jobs that work long: a run's, a branch's and an eval suite's (`MishkaAutomation.Engine.Restart.run/3`).
+
+## What it needs from the CMS
+
+Corrected on 2026-12-26, after a stop of a whole server was tried (`MishkaAutomation.Test.HostNode`); the first tests
+stopped Oban alone. OTP stops the CMS's processes in the reverse of the order they start in, and a job reads settings
+as it writes its end.
+
+- **The caches start before Oban** (`MishkaCmsCore.Supervision`): all of the above holds.
+- **Oban starts before the caches,** as in the CMS until then: the settings are gone when the grace begins. A step
+  whose call was answered in the grace fails as it writes its end, and its job is left to Oban's retry. What the
+  next try does with the step is the table in `docs/when-a-step-runs-twice.md`, "in the middle of its call": an unsafe
+  one fails although its call was answered.
+
+Automation says so once in the log as such a CMS boots, with the line to move (`MishkaAutomation.LastWrites`).
 
 ## What was not chosen
 

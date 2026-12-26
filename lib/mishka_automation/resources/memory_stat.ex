@@ -11,9 +11,9 @@ defmodule MishkaAutomation.MemoryStat do
   (`MishkaAutomation.Memory.Stats.flush/0`), so a busy workflow costs one query a minute, not
   one a run.
 
-  A row is one of its kind by workflow, node and minute, so a node writes each one once. The
-  counts of the minute a node stopped in are lost (`MishkaAutomation.Memory`'s list of what a
-  crash loses).
+  A row is one of its kind by workflow, node and minute. A node that writes twice in a minute, as
+  it does when it stops (`MishkaAutomation.LastWrites`), adds to it. The counts of the minute a node
+  crashed in are lost (`MishkaAutomation.Memory`'s list of what a crash loses).
 
   Only the engine writes them; a person reads a site's as they read its runs (the workflow area,
   their own site, the `viewer` role in the workflow's project).
@@ -24,6 +24,19 @@ defmodule MishkaAutomation.MemoryStat do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
+
+  @counted [
+    :started,
+    :ok,
+    :failed,
+    :timeout,
+    :over_budget,
+    :refused,
+    :total_ms,
+    :crashed,
+    :cancelled,
+    :spilled
+  ]
 
   postgres do
     table "mishka_automation_memory_stats"
@@ -45,21 +58,20 @@ defmodule MishkaAutomation.MemoryStat do
     create :write do
       description "The engine writes the minute's counts of one memory workflow on one node."
 
-      accept [
-        :workflow_id,
-        :node,
-        :minute,
-        :started,
-        :ok,
-        :failed,
-        :timeout,
-        :over_budget,
-        :refused,
-        :total_ms,
-        :crashed,
-        :cancelled,
-        :spilled
-      ]
+      accept [:workflow_id, :node, :minute | @counted]
+      upsert? true
+      upsert_identity :one_a_minute
+      upsert_fields @counted
+      change atomic_update(:started, expr(started + upsert_conflict(:started)))
+      change atomic_update(:ok, expr(ok + upsert_conflict(:ok)))
+      change atomic_update(:failed, expr(failed + upsert_conflict(:failed)))
+      change atomic_update(:timeout, expr(timeout + upsert_conflict(:timeout)))
+      change atomic_update(:over_budget, expr(over_budget + upsert_conflict(:over_budget)))
+      change atomic_update(:refused, expr(refused + upsert_conflict(:refused)))
+      change atomic_update(:total_ms, expr(total_ms + upsert_conflict(:total_ms)))
+      change atomic_update(:crashed, expr(crashed + upsert_conflict(:crashed)))
+      change atomic_update(:cancelled, expr(cancelled + upsert_conflict(:cancelled)))
+      change atomic_update(:spilled, expr(spilled + upsert_conflict(:spilled)))
     end
   end
 
