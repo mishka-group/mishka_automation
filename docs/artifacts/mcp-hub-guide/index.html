@@ -244,9 +244,9 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>File seller</td><td><code>/mcp/file-seller</code></td><td>The store's catalogue for its staff: products, their releases and their state.</td></tr>
 </table>
 
-<h3>The token line and the bar</h3>
-<p>Every card shows a bar named <strong>What the tool list costs a model</strong>, and a sentence under it, for example: "An agent searches these tools, so the list costs about 479 tokens, 1% of a 32,000-token window (estimated)."</p>
-<p>A model reads its tool list every time it answers, so a long list is a cost. The hub estimates that cost as the size of the list in JSON bytes divided by 4, against a 32,000-token window. The word "searches" matters. A big group does not hand over all its tools. It hands over eight <em>door tools</em>, and the agent finds the tool it needs by asking:</p>
+<h3>Search or Full list</h3>
+<p>Every card says in one word how an agent gets its tools: <strong>Search</strong> or <strong>Full list</strong>. It says no number of tokens: nearly every MCP sends the same few fixed tools, so a number would be the same small one on every card.</p>
+<p>A model reads its tool list every time it answers, so a long list is a cost. The hub estimates that cost as the size of the list in JSON bytes divided by 4. An MCP on Auto sends its full list while that fits the site's tool list budget (<strong>Settings, Limits</strong>), and goes over to Search by itself when it no longer does. An MCP on Search does not hand over all its tools. It hands over eight <em>door tools</em>, and the agent finds the tool it needs by asking:</p>
 <table>
   <tr><th>Door tool</th><th>What the agent gives it</th><th>What it does</th></tr>
   <tr><td><code>find_tools</code></td><td><code>{"text": "list workflows"}</code></td><td>Searches the tools it may use.</td></tr>
@@ -260,10 +260,10 @@ SPDX-License-Identifier: Apache-2.0
 </table>
 <p>Every door tool takes its arguments under one key, <code>"input"</code>. A key beside it is refused, with the sentence "X was sent beside input. Put every argument inside input."</p>
 <figure>
-  <img src="images/07-card-everything.webp" loading="lazy" alt="One card in full: the address, the token line, what it holds, and the footer.">
-  <figcaption>One card in full: the address, the token line, what it holds, and the footer.</figcaption>
+  <img src="images/07-card-everything.webp" loading="lazy" alt="One card in full: the address, how an agent gets its tools, what it holds, and the footer.">
+  <figcaption>One card in full: the address, how an agent gets its tools, what it holds, and the footer.</figcaption>
 </figure>
-<p>A small MCP, one with up to 50 tools, is different: the card says "Up to 50 tools: an agent sees them all at once." Its agent sees each tool by name, plus the door tools.</p>
+<p>On a card that says Full list the agent sees each tool by name, plus the door tools.</p>
 
 <h3>Why a built-in MCP is turned off, never deleted</h3>
 <p>The footer of a built-in card reads "Built in, so it comes with the site: turned off, never deleted." Its <strong>Turn off</strong> button stops the address answering at once. The question names the address the card shows, for example "/mcp/file-seller stops answering at once" for File seller. Its keys and sign-ins wait, and turning it on again makes them work. Nothing is lost.</p>
