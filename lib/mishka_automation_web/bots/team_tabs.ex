@@ -810,9 +810,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
   defp split(members) do
     all = Enum.reduce(members, Decimal.new(0), &Decimal.add(&1.numbers.spent, &2))
 
-    members
-    |> Enum.zip(Stream.cycle(@tones))
-    |> Enum.map(fn {bot, tone} ->
+    Enum.zip_with(members, Stream.cycle(@tones), fn bot, tone ->
       %{bot: bot, tone: tone, share: percent(bot.numbers.spent, all)}
     end)
   end
