@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.Page.Fields
-  alias MishkaAutomation.Test.AnswerDesk
+  alias MishkaAutomation.Test.{AnswerDesk, BlogDesk}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Audit, Document}
@@ -2356,27 +2356,186 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   end
 
   describe "a workflow that answers an event" do
-    test "names at the start and at the step what cannot be there while an action waits", ctx do
-      waits =
-        "cms_core:page:before_create"
-        |> AnswerDesk.draft(
-          %{},
+    @page "cms_core:page:before_create"
+    @asked "probe_shop:price:asked"
+
+    defp desk_yes, do: AnswerDesk.step("yes", "flow.answer", %{"values" => %{"allow" => "yes"}})
+
+    defp desk_ask(ctx, prompt \\ "Shall it go on?") do
+      settings = %{"prompt" => prompt, "answered_by" => ["user:" <> ctx.admin.id]}
+      AnswerDesk.step("ask_me", "approval", settings)
+    end
+
+    defp answer_rows(document, ctx) do
+      document
+      |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+      |> Enum.filter(&(&1.group == "Answer the caller"))
+    end
+
+    defp first_error(document, ctx) do
+      document
+      |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+      |> Enum.find(&(&1.level == :error))
+    end
+
+    defp press_after(document, ctx) do
+      %{node: start} = Enum.find(answer_rows(document, ctx), &(&1.rule == "answer_start"))
+      viewer = %{actor: ctx.admin, site_id: ctx.site.id}
+      Audit.fix("answer_start", "after", [{:node, start}], document, viewer)
+    end
+
+    for {what, type, settings} <- [
+          {"a time", "delay", %{"seconds" => 1}},
+          {"another workflow", "flow.subflow", %{}},
+          {"a person", "approval", %{"prompt" => "Go on?"}},
+          {"a coding agent", "agent.session", %{}}
+        ] do
+      @type_of type
+      @settings settings
+      test "a start that has to wait for #{what} is one row, first, with the start to take",
+           ctx do
+        AnswerDesk.memory!(ctx.site.id)
+
+        waits =
+          @page
+          |> AnswerDesk.draft(
+            %{"timeout_ms" => 4_000},
+            [AnswerDesk.step("nap", @type_of, @settings), desk_yes()],
+            [%{"from" => "nap", "to" => "yes"}]
+          )
+          |> document()
+
+        assert [%{rule: "answer_start", level: :error, node: start, fixes: [fix]} = row] =
+                 answer_rows(waits, ctx)
+
+        assert first_error(waits, ctx) == row
+        assert Enum.any?(waits.nodes, &(&1.id == start))
+        assert unmarked(row.detail) =~ ~s("Nap" waits)
+        assert %{fix: "after"} = fix
+        assert unmarked(fix.label) == "Start once the page is created instead"
+      end
+    end
+
+    test "one press starts it once the thing is done, and every row of that cause goes", ctx do
+      settings = %{
+        "timeout_ms" => 900,
+        "fallback" => "refuse",
+        "refusal" => "Not now.",
+        "only_when" => ~s(title contains "sale")
+      }
+
+      asks = document(AnswerDesk.draft(@page, settings, [desk_ask(ctx)], []))
+
+      assert {:ops, [op], "Fixed: starts once it is done"} = press_after(asks, ctx)
+      after_it = applied(asks, [op])
+      assert answer_rows(after_it, ctx) == []
+
+      assert [%{"type" => "event", "settings" => now}] = Document.to_draft(after_it)["triggers"]
+
+      assert now == %{
+               "event" => "cms_core:page:after_create",
+               "only_when" => ~s(title contains "sale")
+             }
+
+      assert {:error, _fixed} =
+               Audit.fix("answer_start", "after", [{:node, "main"}], after_it, %{
+                 actor: ctx.admin,
+                 site_id: ctx.site.id
+               })
+    end
+
+    test "what reads the event's fields reads them where the other event hands them", ctx do
+      BlogDesk.install!()
+
+      condition = %{
+        "match" => "all",
+        "rules" => [%{"path" => "input.title", "op" => "contains", "value" => "sale"}]
+      }
+
+      draft =
+        AnswerDesk.draft(
+          "blog:post:before_publish",
+          %{"only_when" => ~s(title contains "sale" and slug is not "about")},
           [
-            AnswerDesk.step("nap", "delay", %{"seconds" => 1}),
-            AnswerDesk.step("yes", "flow.answer", %{"values" => %{"allow" => "yes"}})
+            AnswerDesk.step("sale", "condition", condition),
+            desk_ask(ctx, "Tell the team about {{input.title}} ({{ input.slug }})?")
           ],
-          [%{"from" => "nap", "to" => "yes"}]
+          [%{"from" => "sale", "to" => "ask_me", "on" => "true"}]
         )
-        |> document()
 
-      rows =
-        waits
-        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
-        |> Enum.filter(&(&1.group == "Answer the caller"))
+      asks = document(draft)
+      assert {:ops, ops, _label} = press_after(asks, ctx)
+      after_it = applied(asks, ops)
+      now = Document.to_draft(after_it)
 
-      assert [%{rule: "answer_durable", node: start}, %{rule: "answer_waits", node: "nap"}] = rows
-      assert Enum.any?(waits.nodes, &(&1.id == start))
-      assert Enum.all?(rows, &(&1.level == :error))
+      assert [%{"settings" => %{"event" => "blog:post:published", "only_when" => only}}] =
+               now["triggers"]
+
+      assert only == ~s(post.title contains "sale" and post.slug is not "about")
+      steps = Map.new(now["steps"], &{&1["id"], &1["settings"]})
+      assert [%{"path" => "input.post.title"}] = steps["sale"]["rules"]
+
+      assert steps["ask_me"]["prompt"] ==
+               "Tell the team about {{input.post.title}} ({{ input.post.slug }})?"
+
+      found = Audit.findings(after_it, %{actor: ctx.admin, site_id: ctx.site.id})
+      assert ruled(found, "input_field") == []
+      assert Enum.filter(found, &(&1.group == "Answer the caller")) == []
+    end
+
+    test "a step that changes something, with nothing that answers, says the same", ctx do
+      settings = %{
+        "to" => "user:" <> ctx.admin.id,
+        "subject" => "A page",
+        "body" => "There is a new page."
+      }
+
+      mail = AnswerDesk.step("email_me", "cms.send_email", settings)
+      document = document(AnswerDesk.draft(@page, %{}, [mail], []))
+
+      assert [%{rule: "answer_start", fixes: [%{fix: "after"}]} = row] =
+               answer_rows(document, ctx)
+
+      assert unmarked(row.detail) =~ ~s("Email_me" does more than read)
+
+      both = document(AnswerDesk.draft(@page, %{}, [mail, desk_yes()], []))
+      refute Enum.any?(answer_rows(both, ctx), &(&1.rule == "answer_start"))
+    end
+
+    test "is told of a draft that does not build too", ctx do
+      empty = AnswerDesk.step("call", "http", %{"url" => "", "method" => "get"})
+      pipes = [%{"from" => "call", "to" => "ask_me"}]
+      draft = document(AnswerDesk.draft(@page, %{}, [empty, desk_ask(ctx)], pipes))
+
+      assert [%{rule: "answer_start", fixes: [%{fix: "after"}]}] = answer_rows(draft, ctx)
+      assert %{rule: "answer_start"} = first_error(draft, ctx)
+    end
+
+    test "with no event that tells it is done, the cause comes first and nothing is offered",
+         ctx do
+      AnswerDesk.open!()
+      AnswerDesk.memory!(ctx.site.id)
+      answer = AnswerDesk.step("yes", "flow.answer", %{"values" => %{"price" => "3"}})
+      pipes = [%{"from" => "ask_me", "to" => "yes"}]
+      asks = document(AnswerDesk.draft(@asked, %{}, [desk_ask(ctx), answer], pipes))
+
+      assert [%{rule: "answer_start", fixes: []} = row | rest] = answer_rows(asks, ctx)
+      assert [%{rule: "answer_waits", node: "ask_me"}, %{rule: "answer_none"}] = rest
+
+      assert first_error(asks, ctx) == row
+      assert row.suggestion =~ "No event tells when this is done"
+      assert {:error, _not_offered} = press_after(asks, ctx)
+    end
+
+    test "Run it in memory is not offered while another start's step waits for a person", ctx do
+      AnswerDesk.memory!(ctx.site.id)
+      draft = AnswerDesk.draft(@page, %{}, [desk_yes(), desk_ask(ctx)], [])
+
+      by_hand = %{"key" => "by_hand", "group" => "ask_me", "type" => "manual"}
+      two = document(Map.update!(draft, "triggers", &(&1 ++ [by_hand])))
+
+      assert [%{rule: "answer_durable", fixes: [], suggestion: words}] = answer_rows(two, ctx)
+      assert words =~ "in a workflow of its own"
     end
 
     test "offers a durable one to run in memory where a master turned memory runs on", ctx do
@@ -2387,6 +2546,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       press = &Audit.fix("answer_durable", "memory", [{:node, &1}], document, viewer)
 
       assert [%{node: start, fixes: [], suggestion: off}] = durable.()
+      assert off =~ "go through at once and write nothing down"
       assert off =~ "a master turns them on first"
       assert {:error, _not_offered} = press.(start)
 

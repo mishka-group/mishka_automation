@@ -24,6 +24,27 @@ defmodule MishkaAutomation.Resources.Changes.KeepWish do
   alias MishkaAutomationWeb.Builder.WorkflowKind
 
   @shortest 10
+  @one_line 200
+
+  @doc """
+  The sentence `wish` as "What it does, in one sentence" holds it: one line of at most #{@one_line}
+  letters, cut after a whole word, a secret in it hidden (`MishkaAutomation.AssistantMessage.words/1`).
+  nil when there is nothing to say.
+  """
+  @spec sentence(term()) :: String.t() | nil
+  def sentence(wish) do
+    case AssistantMessage.words(wish) do
+      {:ok, text} -> text |> String.split() |> Enum.join(" ") |> one_line()
+      {:error, _nothing} -> nil
+    end
+  end
+
+  defp one_line(text) do
+    case String.length(text) <= @one_line do
+      true -> text
+      false -> (text |> String.slice(0, @one_line - 1) |> String.replace(~r/\s+\S*$/u, "")) <> "…"
+    end
+  end
 
   @impl true
   def change(changeset, _opts, %{actor: person}) do

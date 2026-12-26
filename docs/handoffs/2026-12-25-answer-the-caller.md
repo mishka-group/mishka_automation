@@ -20,6 +20,18 @@ refuses it with a sentence on the form, or says a value (ADR 0080).
 - `workflow/trigger.ex` `Event`: `delivery`, `timeout_ms`, `fallback`, `refusal`; `delivery` is written from the event.
 - `test/scenarios/answer_the_caller_test.exs`, with `test/support/answer_desk.ex` and the stand-in blog.
 
+## A start that cannot wait
+
+A person who wants "when a post is published, ask me first" picks "Before a blog post is published". So:
+
+- The picker (`Events.options/2`, one for the form, the trigger form and the builder) puts an answering event after every
+  other of its group and says that it cannot ask a person.
+- `Events.told_after/1` names the event that tells the same once it is done: `after` and `once` of a described event, else
+  the resource's own `after_<action>` (`ResourceEvents.told_after/2`). It is never made from the name.
+- The Audit's `answer_start` is one row, first, for a line with a step that waits, or one that changes something while
+  nothing answers. Its button starts on that event, and moves what reads the event's fields (`input.title` to
+  `input.post.title`) while the workflow has one start. A Lua script's `input().title` is not moved.
+
 ## Good to know
 
 - `memory.answer_ms` (800), `answer_max_ms` (2,000, a row of the site's Limits) and `answer_at_once` (8, config only).

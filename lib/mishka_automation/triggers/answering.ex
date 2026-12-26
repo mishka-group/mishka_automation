@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Triggers.Answering do
   |---|---|
   | `answer_durable` | the workflow does not run in memory: a durable run is a row and a job, which begin only after the action is done |
   | `answer_time` | the trigger waits longer than the site lets an action wait |
-  | `answer_waits` | a step that waits: a Wait, a person, a workflow of its own |
+  | `answer_waits` | a step that waits: a Wait, a person, a coding agent, a workflow of its own |
   | `answer_changes` | a step that does more than read: what the action is about to write is locked, so a step that writes it would wait for the action, which waits for the step |
   | `answer_web` | a step whose own wait is longer than the action's |
   | `answer_none` | a step the run may end at with no "Answer the caller" on the way |
@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Triggers.Answering do
 
   @engine %{private: %{ash_oban?: true}}
   @waits ~w(delay flow.subflow)
+  @waiting_kinds [:human, :agent]
   @answer "flow.answer"
 
   @typedoc "What keeps a workflow from answering, and where: a step's id, or a start's key."
@@ -94,7 +95,38 @@ defmodule MishkaAutomation.Triggers.Answering do
 
     (starts(definition.triggers) ++ added)
     |> Enum.flat_map(&start(&1, definition, site_id))
-    |> Enum.uniq_by(&{&1.rule, &1[:step] || &1[:trigger]})
+    |> once()
+  end
+
+  @doc "`findings`, those of the same rule about the same step or start told once."
+  @spec once([finding()]) :: [finding()]
+  def once(findings), do: Enum.uniq_by(findings, &{&1.rule, &1[:step] || &1[:trigger]})
+
+  @doc "The findings of `findings/3` of each answering start of `definition` by itself."
+  @spec by_start(Definition.t(), String.t() | nil) :: [{start(), [finding()]}]
+  def by_start(%Definition{} = definition, site_id),
+    do: for(start <- starts(definition.triggers), do: {start, start(start, definition, site_id)})
+
+  @doc "The `answer_waits` and `answer_changes` findings of a draft's stored `steps`, for one that does not build yet."
+  @spec held([map()], String.t() | nil) :: [finding()]
+  def held(steps, site_id) do
+    for %{"id" => id, "type" => type} = step <- steps,
+        found <- held(id, type, Gate.of(step, site_id)),
+        do: found
+  end
+
+  @doc """
+  Whether a step of the type `type` waits, however it is set up: for a time, a person, a coding agent
+  or a workflow of its own. No action can wait with it, and a run in memory cannot either.
+  """
+  @spec waits?(String.t() | nil) :: boolean()
+  def waits?(type) when type in @waits, do: true
+
+  def waits?(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind in @waiting_kinds
+      :error -> false
+    end
   end
 
   @doc "The findings of `findings/3` that refuse a publish."
@@ -121,7 +153,7 @@ defmodule MishkaAutomation.Triggers.Answering do
         "answer_durable",
         %{trigger: key},
         gettext(
-          "The action waits for the answer, and a durable run begins only after it is done: switch this workflow to memory on its Settings tab."
+          "The action waits for the answer, and a durable run, which writes every step down, begins only after it is done: switch this workflow to memory on its Settings tab, where it runs at once and writes nothing down."
         )
       )
     ]
@@ -141,36 +173,39 @@ defmodule MishkaAutomation.Triggers.Answering do
 
   defp time(_asked, _longest, _key), do: []
 
-  defp step(%{type: type} = step, _wait, _site_id) when type in @waits, do: [waits(step)]
-
   defp step(step, wait, site_id) do
-    facts = Gate.of(step, site_id)
+    case held(step.id, step.type, Gate.of(step, site_id)) do
+      [] -> web(step, wait) ++ slow(step)
+      found -> found
+    end
+  end
 
+  defp held(id, type, facts) do
     cond do
-      facts.kind == :human -> [waits(step)]
-      not reads?(facts) -> [changes(step)]
-      true -> web(step, wait) ++ slow(step)
+      waits?(type) or facts.kind == :human -> [waits(id)]
+      reads?(facts) -> []
+      true -> [changes(id)]
     end
   end
 
   defp reads?(%{risk_class: class}) when is_binary(class), do: false
   defp reads?(facts), do: Gate.kind(facts) in [nil, "read"]
 
-  defp waits(step),
+  defp waits(id),
     do:
       error(
         "answer_waits",
-        %{step: step.id},
+        %{step: id},
         gettext(
           "It waits, and a person's action would wait with it: take it out, or answer from another workflow."
         )
       )
 
-  defp changes(step),
+  defp changes(id),
     do:
       error(
         "answer_changes",
-        %{step: step.id},
+        %{step: id},
         gettext(
           "It changes something, and the action it answers is not done yet: only a step that reads may be here. Change things in a workflow that starts after the event."
         )

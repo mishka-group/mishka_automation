@@ -108,7 +108,13 @@ defmodule MishkaAutomation.Triggers.Events do
   An extension describes one of its own events as answering beside its label:
 
       %{key: "shop:price:asked", label: "Shop: a price is asked",
-        fields: ["product_id", "price"], answer: {:key, :price}}
+        fields: ["product_id", "price"], answer: {:key, :price},
+        after: "shop:price:shown", once: "Start once a price is shown instead"}
+
+  Such a workflow answers at once and cannot ask a person, so in the picker it says so and stands
+  after every event that is told once the thing is done. Its `after` names the one that tells the
+  same thing once it is done, and `once` is the button that starts there instead (`told_after/1`).
+  The core's `before_<action>` needs neither: its resource names its `after_<action>`.
 
   An event with none (`nil`), every `after_*` one among them, has nobody who reads an answer, so it
   only ever starts a run in the background.
@@ -279,7 +285,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
     offered
     |> Enum.sort_by(&rank/1)
-    |> Enum.group_by(& &1.group, &{"#{&1.label} · #{&1.key}", &1.key})
+    |> Enum.group_by(& &1.group, &{choice(&1), &1.key})
     |> Enum.sort_by(fn {group, _choices} -> group end)
     |> keep(kept, Enum.any?(offered, &(&1.key == kept)))
   end
@@ -297,14 +303,26 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
-  # Within its group: what happened however it came about, then what asks so, then each action.
-  defp rank(%{among?: true, kind: :before}), do: 3
-  defp rank(%{among?: true}), do: -1
-  defp rank(%{key: key}), do: Map.get(@rank, key |> String.split(":") |> List.last(), 4)
+  # Within its group: what happened however it came about, then each action, then what waits for an
+  # answer, in the same order.
+  defp rank(%{answer: nil} = entry), do: {0, place(entry)}
+  defp rank(entry), do: {1, place(entry)}
+
+  defp place(%{among?: true}), do: -1
+  defp place(%{key: key}), do: Map.get(@rank, key |> String.split(":") |> List.last(), 4)
 
   defp keep(options, nil, _offered?), do: options
   defp keep(options, _kept, true), do: options
   defp keep(options, kept, false), do: options ++ [{gettext("No longer offered"), [{kept, kept}]}]
+
+  # What a person picks between: an event that waits for its answer says that nobody can be asked.
+  defp choice(%{answer: nil} = entry), do: "#{entry.label} · #{entry.key}"
+
+  defp choice(entry),
+    do:
+      gettext("{$event}. Answers at once, so it cannot ask a person",
+        event: entry.label
+      ) <> " · #{entry.key}"
 
   @doc "The options of `options/2` with no groups, `{label, key}`, for a list that draws none."
   @spec flat_options(String.t() | nil, String.t() | nil) :: [{String.t(), String.t()}]
@@ -371,6 +389,53 @@ defmodule MishkaAutomation.Triggers.Events do
   @doc "Whether a workflow answers event `key` inside the action that asks (see the moduledoc)."
   @spec answering?(String.t() | nil) :: boolean()
   def answering?(key), do: answer(key) != nil
+
+  @doc """
+  The event that tells what the answering event `key` asks about once it is done, with the words of
+  the button that starts there instead: the one its extension names (`after`), else the
+  `after_<action>` of the resource's own action. nil when there is none.
+  """
+  @spec told_after(String.t() | nil) :: %{event: entry(), once: String.t()} | nil
+  def told_after(key) do
+    with {:ok, %{answer: answer, resource: resource} = asked} when answer != nil <- fetch(key),
+         given = Map.get(described(), key, %{}),
+         told when is_binary(told) <- given[:after] || told_of(resource, asked.key),
+         {:ok, %{answer: nil} = event} <- fetch(told) do
+      %{event: event, once: once(given, event)}
+    else
+      _none -> nil
+    end
+  end
+
+  defp told_of(nil, _key), do: nil
+  defp told_of(resource, key), do: ResourceEvents.told_after(resource, key)
+
+  defp once(%{once: "" <> words}, _event), do: Gettext.gettext(MishkaCmsCore.Gettext, words)
+
+  defp once(_given, %{covers: [key | _master]} = event) do
+    [_app, thing, what] = String.split(key, ":", parts: 3)
+    thing = thing |> humanise() |> String.downcase()
+
+    case what do
+      "after_create" ->
+        gettext("Start once the {$thing} is created instead", thing: thing)
+
+      "after_update" ->
+        gettext("Start once the {$thing} is changed instead", thing: thing)
+
+      "after_save" ->
+        gettext("Start once the {$thing} is created or changed instead", thing: thing)
+
+      "after_destroy" ->
+        gettext("Start once the {$thing} is removed instead", thing: thing)
+
+      "after_publish" ->
+        gettext("Start once the {$thing} is published instead", thing: thing)
+
+      _another ->
+        gettext(~s(Start with "{$event}" instead), event: event.label)
+    end
+  end
 
   @doc """
   Whether event `key` waits for an answer when a site admin writes and is not fired when a master does
@@ -565,7 +630,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
   defp label([_app, thing, "before_" <> action], nil, resource) when not is_nil(resource),
     do:
-      gettext("{$thing}: before {$action} (waits for an answer)",
+      gettext("{$thing}: before {$action}",
         thing: humanise(thing),
         action: action
       )
