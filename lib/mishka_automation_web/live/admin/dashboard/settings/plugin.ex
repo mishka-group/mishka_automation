@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomation.Settings.{Installed, Pipeline, PluginSettings, StandInForm, StandIns}
   alias MishkaAutomation.Settings.Store
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.FieldTypes.SettingFields
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
@@ -404,6 +404,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       {:ok, _off} when on? ->
         socket
         |> fresh()
+        |> Undo.forget(&(&1 == :plugin_on))
         |> Toast.push(:ok, on_toast(user, plugin))
 
       {:ok, _off} ->

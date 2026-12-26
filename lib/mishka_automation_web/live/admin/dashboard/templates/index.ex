@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
-  alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
@@ -372,8 +372,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     {:noreply, new_socket}
   end
 
-  def handle_event("step_by_step", _params, socket),
-    do: {:noreply, patch(socket, %{"use" => nil, "step" => "1"})}
+  # Under 1024 px the panel stands below the gallery: the focus takes the person there.
+  def handle_event("step_by_step", _params, socket) do
+    new_socket =
+      socket
+      |> patch(%{"use" => nil, "step" => "1"})
+      |> Helpers.focus_after_submit(Setup.title_id())
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("use_close", _params, socket) do
     case Windows.dirty?(socket.assigns) do

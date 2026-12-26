@@ -1566,6 +1566,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, wait <> " option[value='']", words("The site default, 4 hours"))
       assert has_element?(view, wait <> " option[value='72'][selected]")
 
+      for field <- ~w(card_wait_hours remind_after_minutes refused_before_skip max_run_seconds) do
+        refute has_element?(
+                 view,
+                 "[id^=workflow-settings][id$=-field-#{field}] option",
+                 words("Select...")
+               )
+      end
+
       assert has_element?(
                view,
                "[id^=workflow-settings][id$=-field-remind_after_minutes] option[value='']",

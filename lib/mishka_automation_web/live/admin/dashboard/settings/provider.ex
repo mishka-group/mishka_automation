@@ -92,7 +92,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.{Components, Helpers, Leave, PageFilters, PageRead, Routes, UIAdapter}
+
+  alias MishkaAutomationWeb.{
+    Components,
+    Helpers,
+    Leave,
+    PageFilters,
+    PageRead,
+    Routes,
+    UIAdapter,
+    Undo
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.{CatalogCells, ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
@@ -832,6 +843,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:ok, _off} when on? ->
         socket
         |> fresh()
+        |> Undo.forget(&(&1 == {:model_on, model.id}))
         |> Toast.push(:ok, gettext("{$model} can be picked again.", model: model.name))
 
       {:ok, _off} ->
@@ -943,6 +955,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:ok, _off} when on? ->
         socket
         |> fresh()
+        |> Undo.forget(&(&1 == :provider_on))
         |> Toast.push(:ok, gettext("{$provider} is on again.", provider: provider.name))
 
       {:ok, _off} ->

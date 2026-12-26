@@ -223,6 +223,7 @@ defmodule MishkaAutomation.Alert do
         end
 
         field :source, :select do
+          default ""
           options &MishkaAutomation.Alert.source_options/0
 
           ui do
@@ -290,6 +291,7 @@ defmodule MishkaAutomation.Alert do
         end
 
         field :stage, :select do
+          default ""
           options &OnReceipts.stage_options/0
           visible &MishkaAutomation.Alert.of_receipts?/1
 

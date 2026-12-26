@@ -721,8 +721,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
         seen(change)
       )
 
-  # A yes to an outside server's tool holds for that server and its words for the tool.
-  defp outside(%{claim: %{place: place}, summary: summary}), do: [place, summary]
+  # A yes to an outside server's tool holds for that server, its words for the tool and what it takes.
+  defp outside(%{claim: %{place: _place}} = tool), do: [Asked.mark(tool)]
   defp outside(_own), do: []
 
   defp answerers([_one | _more] = names, _actor), do: names

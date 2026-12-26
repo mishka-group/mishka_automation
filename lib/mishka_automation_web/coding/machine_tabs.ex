@@ -319,7 +319,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
         </span>
         <span class="relative z-[1] flex justify-end max-[760px]:justify-start">
           <Components.action_button
-            :if={row.moves? and row.state in [:here, :next]}
+            :if={MachineWords.moves?(row, @record)}
             phx-click="machine_step_model"
             phx-value-step={row.id}
             data-testid="machine-step-model"

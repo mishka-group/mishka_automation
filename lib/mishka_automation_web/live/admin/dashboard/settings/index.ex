@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -299,6 +299,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       :ok ->
         socket
         |> switch_state()
+        |> Undo.forget(&(&1 == {:switch_on, site_id}))
         |> Toast.push(:ok, gettext("Automation is on again on {$site}.", site: name))
 
       {:error, _refused} ->
@@ -356,6 +357,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   def handle_info({:settings_ask, confirm, event, params}, socket) when is_binary(event),
     do: {:noreply, Ask.ask(socket, confirm, nil, event, params)}
+
+  def handle_info({:settings_forget, stale?}, socket) when is_function(stale?, 1),
+    do: {:noreply, Undo.forget(socket, stale?)}
 
   def handle_info({:settings_window, :open, id}, socket) when is_binary(id),
     do: {:noreply, Windows.open(socket, id)}
