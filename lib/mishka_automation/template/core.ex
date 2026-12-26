@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Template.Core do
       the site's connection "The advisory feed", and a person told when a package is listed;
     * `MishkaAutomation.Template.SharePost`: a post of the blog goes live, one approval, then a
       message to a channel of the site;
+    * `MishkaAutomation.Template.ShareMastodon`: the same, and the message is a post of the site's
+      Mastodon account;
     * `MishkaAutomation.Template.CheckReceipts`: a tool answered, the CMS did not verify what it
       changed, and a person is asked to look.
   """
@@ -36,6 +38,7 @@ defmodule MishkaAutomation.Template.Core do
       MishkaAutomation.Template.DailyDigest,
       MishkaAutomation.Template.NightlyCveCheck,
       MishkaAutomation.Template.SharePost,
+      MishkaAutomation.Template.ShareMastodon,
       MishkaAutomation.Template.CheckReceipts
     ]
 end

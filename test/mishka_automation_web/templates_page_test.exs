@@ -58,10 +58,10 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     for key <-
           ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check
-             share_post check_receipts),
+             share_post share_mastodon check_receipts),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "25")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "26")
     assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
     assert has_element?(view, "[data-testid=templates-chip-Engineering]", "7")
@@ -103,12 +103,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     @sentence "It needs Mishka Blog, which is not installed."
 
     test "says so on its card, which cannot be pressed", ctx do
-      {view, _html} = open(ctx)
+      {view, _html} = open(ctx, "?cat=Content")
       card = "[data-testid=template-card-url_to_draft]"
 
       assert has_element?(view, "[data-testid=template-refused-url_to_draft]", words(@sentence))
       assert has_element?(view, card <> "[disabled]")
       refute has_element?(view, card, words("Use"))
+      {view, _html} = open(ctx)
       refute has_element?(view, "[data-testid=template-card-watch_site][disabled]")
     end
 
@@ -128,7 +129,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     test "is offered as any other once it is", ctx do
       MishkaAutomation.Test.BlogDesk.install!()
-      {view, _html} = open(ctx)
+      {view, _html} = open(ctx, "?cat=Content")
       refute has_element?(view, "[data-testid=template-refused-url_to_draft]")
 
       view |> element("[data-testid=template-card-url_to_draft]") |> render_click()

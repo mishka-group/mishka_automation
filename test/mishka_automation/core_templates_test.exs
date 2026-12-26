@@ -11,7 +11,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
-  alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck}
+  alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck, ShareMastodon}
   alias MishkaAutomation.Template.Page.AnswersForm
 
   require Ash.Query
@@ -71,7 +71,11 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     MishkaAutomation.Test.BlogDesk.install!()
 
     # A publish refuses a connection the site does not have.
-    for name <- [CallAfterApproval.connection(), NightlyCveCheck.connection()] do
+    for name <- [
+          CallAfterApproval.connection(),
+          NightlyCveCheck.connection(),
+          ShareMastodon.connection()
+        ] do
       MishkaAutomation.create_connection!(
         %{
           name: name,

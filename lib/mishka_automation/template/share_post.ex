@@ -98,9 +98,24 @@ defmodule MishkaAutomation.Template.SharePost do
 
   @impl true
   def draft(answers) do
-    info = info()
     message = message(answers)
 
+    shared(answers, info(), message, %{
+      "type" => "cms.send_message",
+      "settings" => %{
+        "channel" => answers.channel,
+        "subject" => "{{input.post.title}}",
+        "text" => message
+      }
+    })
+  end
+
+  @doc """
+  The workflow that asks a person about `message` when a post goes live, and then runs the step
+  `send` (its type and its settings): `info` names it.
+  """
+  @spec shared(map(), map(), String.t(), map()) :: map()
+  def shared(answers, info, message, send) do
     %{
       "meta" => %{"name" => info.label, "description" => info.summary},
       "triggers" => [%{"type" => "event", "settings" => %{"event" => @event}}],
@@ -116,20 +131,14 @@ defmodule MishkaAutomation.Template.SharePost do
           "name" => gettext("Approve the message"),
           "settings" =>
             answers
-            |> Questions.card(gettext("Send this message to your channel?"))
+            |> Questions.card(gettext("Send this message?"))
             |> Map.merge(%{"title" => "{{input.post.title}}", "body" => message})
         },
-        %{
+        Map.merge(send, %{
           "id" => "send",
           "group" => "share",
-          "type" => "cms.send_message",
-          "name" => gettext("Send the message"),
-          "settings" => %{
-            "channel" => answers.channel,
-            "subject" => "{{input.post.title}}",
-            "text" => message
-          }
-        }
+          "name" => gettext("Send the message")
+        })
       ],
       "pipes" => [
         %{
@@ -142,6 +151,8 @@ defmodule MishkaAutomation.Template.SharePost do
     }
   end
 
-  defp message(%{message: message, posts_at: posts_at}),
+  @doc "What the message says: its words, and under them the post's address."
+  @spec message(%{message: String.t(), posts_at: String.t()}) :: String.t()
+  def message(%{message: message, posts_at: posts_at}),
     do: message <> "\n\n" <> String.trim_trailing(posts_at, "/") <> "/{{input.post.slug}}"
 end

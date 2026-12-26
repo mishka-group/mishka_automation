@@ -136,6 +136,26 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       assert_received {:sent, "/messages", %{"text" => ^text}}
     end
 
+    test "on Mastodon it is one post of the account, with a key that posts it once", ctx do
+      test = self()
+
+      stub_net(fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        key = Plug.Conn.get_req_header(conn, "idempotency-key")
+        send(test, {:sent, conn.request_path, JSON.decode!(body), key})
+        Req.Test.json(conn, %{"id" => "1"})
+      end)
+
+      connection!(ctx, "Mastodon")
+      answers = %{"posts_at" => "https://example.com/blog/", "visibility" => "unlisted"}
+      run = run!(ctx, made!(ctx, "share_mastodon", answers, 4), @post)
+      assert answer!(ctx, run, @approved).state == :succeeded
+
+      text = ~s(The "blue" mug is back\n\nhttps://example.com/blog/blue-mug)
+      said = %{"status" => text, "visibility" => "unlisted"}
+      assert_received {:sent, "/api/v1/statuses", ^said, [_key]}
+    end
+
     test "a no sends nothing", ctx do
       stub_net(fn _conn -> flunk("a message was sent") end)
       run = run!(ctx, made!(ctx, "share_post", ctx.answers, 4), @post)
