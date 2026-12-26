@@ -277,6 +277,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           icon="download"
           href={Routes.eval_cases_path(@record.id)}
           download
+          phx-click="eval_cases_exported"
           data-testid="eval-cases-export"
         >
           {gettext("Export the cases")}

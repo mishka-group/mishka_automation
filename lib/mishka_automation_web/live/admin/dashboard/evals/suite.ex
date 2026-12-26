@@ -436,6 +436,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
+  # The link itself brings the file; the page says so, as the other exports of Automation do.
+  def handle_event("eval_cases_exported", _params, %{assigns: %{suite: %{} = suite}} = socket) do
+    text =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{The file with {$count} case is ready.}}\n* {{The file with {$count} cases is ready.}}",
+        count: suite.cases_count
+      )
+
+    {:noreply, Toast.push(socket, :ok, text)}
+  end
+
   def handle_event(
         "eval_import",
         _params,

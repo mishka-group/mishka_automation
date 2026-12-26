@@ -400,6 +400,9 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
              ~s([data-testid=eval-cases-export][href="#{Routes.eval_cases_path(from.id)}"])
            )
 
+    render_click(view, "eval_cases_exported", %{})
+    assert text(view, "[data-role=gervaz-toast]") =~ "The file with 1 case is ready."
+
     file = ctx.conn |> get(Routes.eval_cases_path(from.id)) |> response(200)
     assert %{"cases" => [%{"name" => "The mugs"}]} = JSON.decode!(file)
 
