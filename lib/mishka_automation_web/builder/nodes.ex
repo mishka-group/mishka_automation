@@ -265,7 +265,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   """
   def pipe_label(assigns) do
     kind = (Map.get(assigns.edge, :data) || %{})["kind"] || "always"
-    text = assigns.edge |> label_text() |> in_paths(kind, assigns)
+    text = label_text(assigns.edge, assigns[:siblings] || [])
 
     assigns =
       assign(assigns,
@@ -371,6 +371,17 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   end
 
   def label_text(edge), do: Map.get(edge, :label)
+
+  @doc """
+  The words `pipe_label/1` draws on `edge` among `siblings`, the pipes that leave its group: the
+  builder asks whether a pipe with no label of its own has some, as the "Otherwise" beside a
+  condition or an answer of its last step does, and draws its badge then.
+  """
+  @spec label_text(map(), [map()]) :: String.t() | nil
+  def label_text(edge, siblings) do
+    kind = (Map.get(edge, :data) || %{})["kind"] || "always"
+    edge |> label_text() |> in_paths(kind, %{siblings: siblings, edge: edge})
+  end
 
   @doc """
   The rule a pipe's words (`label_text/1`) leave out: a Lua loop's "while: <expression>" and a

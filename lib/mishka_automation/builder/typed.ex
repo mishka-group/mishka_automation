@@ -54,6 +54,8 @@ defmodule MishkaAutomation.Builder.Typed do
     WorkflowKnowledge
   }
 
+  alias MishkaAutomation.StepType.Http
+  alias MishkaAutomation.Workflow.TypedKeys
   alias MishkaAutomationWeb.FormState
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.KindHost
@@ -68,7 +70,9 @@ defmodule MishkaAutomation.Builder.Typed do
   (`writable/2`) makes nothing either, says why and opens again on what is saved. A change the
   session refuses (the kind's `check/3`, such as Lua typed by a person without the script
   permission) is said as an error toast on the builder page, in the refusal's sentence. A number
-  over or under its limit is said under its own field.
+  over or under its limit is said under its own field, and so is a key typed into the headers of a
+  web call: it is left out of what is saved (`MishkaAutomation.Workflow.TypedKeys`), the rest is
+  kept, and the field goes on showing what was typed.
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
@@ -191,7 +195,13 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp made(params, document, %{defaults: %{token: token, part_id: part_id} = defaults} = state) do
     values = params |> Map.get("form", params) |> with_picks(state)
-    ops = state.static.resource |> ops(part_id, values, defaults) |> needed(document)
+    held = get_in(Shapes.to_data(shown_part(state, document) || %{}), ["settings", "headers"])
+
+    ops =
+      state.static.resource
+      |> ops(part_id, values, defaults)
+      |> Enum.map(&without_key(&1, held, defaults))
+      |> needed(document)
 
     if ops != [] do
       {label, field} = said_as(params, ops, document, state)
@@ -206,8 +216,20 @@ defmodule MishkaAutomation.Builder.Typed do
       said(outcome)
     end
 
-    with_limits(params, values, state)
+    with_limits(params, values, put_in(state.defaults[:held_headers], held))
   end
+
+  defp without_key(%{"value" => %{"headers" => headers} = settings} = op, held, %{
+         settings_module: Http.Settings
+       }) do
+    case TypedKeys.left_out(headers, held) do
+      {^headers, nil} -> op
+      {none, _name} when none in [nil, %{}] -> %{op | "value" => Map.delete(settings, "headers")}
+      {kept, _name} -> %{op | "value" => %{settings | "headers" => kept}}
+    end
+  end
+
+  defp without_key(op, _held, _defaults), do: op
 
   # Without the ops that take out what the part does not hold: a nested path would leave an empty map
   # behind. One the same change writes first is taken out all the same.
@@ -245,7 +267,10 @@ defmodule MishkaAutomation.Builder.Typed do
         _sound -> []
       end
 
-    refused = for %{field: key, message: said} <- Fields.refused(module, broken), do: {key, said}
+    refused =
+      for %{field: key, message: said} <-
+            Fields.refused(module, broken) ++ keyed(settings, defaults),
+          do: {key, said}
 
     case Keyword.merge(refused, out_of_range(settings, Map.put(defaults, :typed, typed))) do
       [] -> params
@@ -262,6 +287,15 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp with_limits(params, _values, _state), do: params
+
+  defp keyed(%{"headers" => headers}, %{settings_module: Http.Settings} = defaults) do
+    case TypedKeys.left_out(headers, defaults[:held_headers]) do
+      {_kept, nil} -> []
+      {_kept, name} -> [%{field: :headers, message: Http.secret_header(name)}]
+    end
+  end
+
+  defp keyed(_settings, _defaults), do: []
 
   # A number out of the bounds its key is drawn with, the site's own among them, which the settings'
   # struct does not know.

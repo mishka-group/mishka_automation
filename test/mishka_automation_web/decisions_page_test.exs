@@ -962,6 +962,37 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 4
   end
 
+  test "a site admin and a master with the site picked set how often a card reminds", ctx do
+    master = create_user_with_permissions!(["*"])
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+    other = MishkaAutomation.Decisions.Settings.get(create_site!().id)
+    rules = "[id^=rules-form] form"
+
+    for {conn, was, most} <- [
+          {narrow_conn(ctx.site, ["admin:dashboard:automation:*"]), "3", 5},
+          {log_in(build_conn_for_host(), master), "5", 1}
+        ] do
+      {:ok, view, _html} = live(conn, @path)
+      render_async(view)
+      view |> element("[data-testid=decisions-rules]") |> render_click()
+
+      assert has_element?(
+               view,
+               rules <> " [name='form[remind_most]'] option[selected][value='#{was}']"
+             )
+
+      assert has_element?(view, rules, "Remind at most")
+      assert has_element?(view, rules, "One person gets one reminder in this time")
+
+      view |> form(rules, %{"form" => %{"remind_most" => to_string(most)}}) |> render_submit()
+
+      assert render(view) =~ "The reminders and end times are saved."
+      assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).remind_most == most
+    end
+
+    assert MishkaAutomation.Decisions.Settings.get(create_site!().id) == other
+  end
+
   test "the Reject window draws in a rejection's rose and Ask for changes keeps the indigo",
        ctx do
     run!(ctx, "Toned", [check("first"), ask("ask", "Approve the draft")], [

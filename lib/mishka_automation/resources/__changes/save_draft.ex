@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
 
     changeset
     |> Draft.refuse_kinds(draft, changeset.data.draft)
+    |> Draft.refuse_keys(draft, changeset.data.draft)
     |> Changeset.force_change_attributes(run_limit(lifted, changeset))
     |> Draft.put(kept)
     |> keep_level(level)

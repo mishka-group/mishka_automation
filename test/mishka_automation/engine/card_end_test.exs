@@ -139,6 +139,33 @@ defmodule MishkaAutomation.Engine.CardEndTest do
     assert unmarked(rest) =~ "it went to #{name}, until"
   end
 
+  test "a card that ran out of reminders reminds again for the person it goes to", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().remind_most, 1, site_id: ctx.site.id)
+    run = run!(ctx, %{card_then: "owner"})
+
+    quiet =
+      ctx
+      |> card(run)
+      |> Ash.Changeset.for_update(:remind, %{},
+        tenant: ctx.site.id,
+        authorize?: false,
+        context: %{now: ~U[2026-12-02 12:00:00Z], private: %{ash_oban?: true}}
+      )
+      |> Ash.update!()
+
+    assert {quiet.reminders_sent, quiet.remind_at} == {1, nil}
+
+    # By email too, which reads the same people.
+    MishkaCmsCore.Settings.put(Settings.keys().channels, ["admin", "email"], site_id: ctx.site.id)
+
+    ref = watch_telemetry([MishkaAutomation.Decisions.Notices.emailed_event()])
+    passed = expire!(ctx, quiet)
+    assert passed.reminders_sent == 0
+    assert passed.remind_at
+
+    assert_received {_event, ^ref, %{count: 1}, %{type: "automation:card:given"}}
+  end
+
   test "a card given on is reminded when its workflow says", ctx do
     MishkaCmsCore.Settings.put(Settings.keys().remind_after, 120, site_id: ctx.site.id)
     run = run!(ctx, %{card_then: "owner"})

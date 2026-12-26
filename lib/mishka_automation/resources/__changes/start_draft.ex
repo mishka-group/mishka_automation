@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   def change(changeset, _opts, _context) do
     draft = changeset |> Changeset.get_argument(:draft) |> first_draft()
 
-    case Draft.refuse_kinds(changeset, draft) do
+    case changeset |> Draft.refuse_kinds(draft) |> Draft.refuse_keys(draft) do
       ^changeset -> started(changeset, draft)
       refused -> refused
     end

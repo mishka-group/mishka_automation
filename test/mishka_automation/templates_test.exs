@@ -47,11 +47,11 @@ defmodule MishkaAutomation.TemplatesTest do
       ]
     }
 
+    # A draft from before a typed key was refused still holds one.
     workflow =
-      create_workflow!(%{project_id: project.id, draft: draft},
-        actor: admin,
-        tenant: site.id
-      )
+      %{project_id: project.id, name: "Call home"}
+      |> create_workflow!(actor: admin, tenant: site.id)
+      |> Ash.Seed.update!(%{draft: draft})
 
     %{
       site: site,

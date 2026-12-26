@@ -44,7 +44,9 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     mate = create_user_with_permissions!(@areas, site_id: site.id)
     opts = [actor: admin, tenant: site.id]
     project = create_project!(%{name: "Content"}, opts)
-    workflow = create_workflow!(%{project_id: project.id, draft: @draft}, opts)
+    started = create_workflow!(%{project_id: project.id, name: "Call home"}, opts)
+    # A draft from before a typed key was refused still holds one.
+    workflow = Ash.Seed.update!(started, %{draft: @draft})
 
     roles =
       for user <- [maker, mate] do
@@ -368,7 +370,7 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
       opts = [actor: admin, tenant: other.id]
       project = create_project!(%{name: "Other"}, opts)
-      workflow = create_workflow!(%{project_id: project.id, draft: @draft}, opts)
+      workflow = create_workflow!(%{project_id: project.id, name: "Call home"}, opts)
 
       {:ok, _saved} =
         MishkaAutomation.save_template(

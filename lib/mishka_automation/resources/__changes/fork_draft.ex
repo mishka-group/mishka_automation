@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.ForkDraft do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.Resources.Changes.Helpers
+  alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
 
   @impl true
   def change(changeset, _opts, context),
@@ -42,7 +42,9 @@ defmodule MishkaAutomation.Resources.Changes.ForkDraft do
   end
 
   defp forked({:ok, %{} = source}, changeset) do
-    Changeset.force_change_attributes(changeset, %{
+    changeset
+    |> Draft.refuse_keys(source.draft)
+    |> Changeset.force_change_attributes(%{
       draft: source.draft,
       name: free_name(source, changeset)
     })
