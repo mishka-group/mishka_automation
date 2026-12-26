@@ -585,6 +585,28 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
+  @doc """
+  Counts `count` messages of the signed-in `caller` against the messages a minute its site takes
+  from one key or sign-in (`MishkaAutomation.Settings.SiteLimits.hub_messages/1`), whatever they
+  ask: `:ok`, or `{:refused, {:slow_down, ms}}` once over, logged once a minute as `name`. The door
+  asks it before it reads the message, so a list of tools asked for in a loop is held too, beside
+  `room/2` that counts the calls.
+  """
+  @spec message_room(Caller.t(), String.t(), pos_integer()) ::
+          :ok | {:refused, {:slow_down, pos_integer()}}
+  def message_room(%Caller{} = caller, name, count) do
+    key = "hub:messages:#{caller.client_id || caller.user.id}"
+
+    case RateLimitState.hit(key, @window, SiteLimits.hub_messages(caller.site_id), count) do
+      {:allow, _count} ->
+        :ok
+
+      {:deny, ms} ->
+        once_a_minute(caller, name, key)
+        {:refused, {:slow_down, max(ms, 1)}}
+    end
+  end
+
   defp once_a_minute(caller, name, key) do
     case RateLimitState.hit(key <> ":logged", @window, 1) do
       {:allow, _count} -> log(caller, name, :refused, %{reason: "slow_down", args: %{}})
