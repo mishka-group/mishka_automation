@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
 
   alias MishkaAutomation.{ChannelAccount, Settings}
   alias MishkaAutomation.Channels.Practice.World
+  alias MishkaAutomation.Test.BotDesk
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -180,6 +181,37 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
       view |> element("[data-testid=channel-again]") |> render_click() |> follow_redirect(conn)
 
     assert at(connect) =~ "Make a bot"
+  end
+
+  test "the last step picks the team of a room, and a room of another account is not opened",
+       ctx do
+    chat = connect_chat!(ctx, by: user(ctx))
+    [room] = rooms(chat)
+    boss = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    team = BotDesk.team!(%{site: ctx.site, admin: boss}, name: "Support")
+    view = ctx |> admin() |> open(@page)
+    assert has_element?(view, "[data-testid=connect-room]", "No team yet")
+
+    press(view, "connect-room-team")
+    render_async(view)
+
+    view
+    |> form("#channel-room-form-1-form")
+    |> render_submit(%{"form" => %{"team_id" => team.id}})
+
+    render_async(view)
+    assert has_element?(view, "[data-testid=connect-room]", "Support")
+    assert [%{team_id: id}] = rooms(chat)
+    assert id == team.id
+
+    other = connect_chat!(ctx, by: user(ctx), name: "Another")
+    [theirs] = rooms(other)
+    render_click(view, "room", %{"id" => theirs.id})
+    render_async(view)
+    refute has_element?(view, "#channel-room-form-2-form")
+    render_click(view, "room", %{"id" => room.id})
+    render_async(view)
+    assert has_element?(view, "#channel-room-form-2-form")
   end
 
   test "who may only look sees the accounts and no button", ctx do

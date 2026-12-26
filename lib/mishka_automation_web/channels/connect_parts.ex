@@ -442,7 +442,15 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
           <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{name(room)}</span>
           <span class="block text-[11px] font-medium text-[#6f6d68]">{kind(room.kind)}</span>
         </span>
-        <.chip>{gettext("No team yet")}</.chip>
+        <.chip>{room.lives_here || gettext("No team yet")}</.chip>
+        <.action_button
+          phx-click="room"
+          phx-value-id={room.id}
+          data-testid="connect-room-team"
+          data-room={room.id}
+        >
+          {gettext("Pick its team")}
+        </.action_button>
       </li>
     </ul>
     """

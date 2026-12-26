@@ -59,6 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       |> assign(page_title: gettext("Connect a platform"), account: nil, busy: nil, refused: nil)
       |> stream_configure(:rooms, dom_id: &"connect-room-#{&1.id}")
       |> stream(:rooms, [])
+      |> assign(room: nil, round: 0)
       |> Windows.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&Topics.bots/1)
@@ -163,6 +164,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       ChannelRoom
       |> Ash.Query.for_read(:read, %{}, actor: user, tenant: account.site_id)
       |> Ash.Query.filter_input(%{account_id: %{eq: account.id}, out_at: %{is_nil: true}})
+      |> Ash.Query.load(:lives_here)
       |> Ash.Query.sort(seen_at: :desc)
       |> Ash.Query.limit(@rooms)
       |> Ash.read!(page: false)
@@ -216,6 +218,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   def handle_event("listen", %{"way" => way}, socket) when is_binary(way) do
     {_done, new_socket} = act(socket, :listen, %{way: way})
     {:noreply, new_socket}
+  end
+
+  def handle_event("room", %{"id" => id}, %{assigns: %{account: account}} = socket) do
+    user = socket.assigns.current_user
+
+    case Ash.get(ChannelRoom, id, tenant: user.site_id, actor: user, error?: false) do
+      {:ok, %ChannelRoom{account_id: of} = room} when of == account.id ->
+        new_socket =
+          socket
+          |> assign(:room, room)
+          |> update(:round, &(&1 + 1))
+          |> Windows.open(Parts.room_window_id())
+
+        {:noreply, new_socket}
+
+      _not_here ->
+        {:noreply, Toast.push(socket, :warn, gettext("This room is not here any more."))}
+    end
   end
 
   def handle_event("help", _params, socket),
@@ -284,6 +304,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
 
   defp label(%{assigns: %{info: info}}), do: info.label
 
+  # A room that was told or saved comes without the name of who lives there.
+  defp lived(room, %{assigns: %{current_user: user}}),
+    do: Ash.load!(room, :lives_here, tenant: room.site_id, actor: user)
+
   @impl true
   def handle_info({:set_up, id, step}, %{assigns: %{account: %{id: id, step: step}}} = socket) do
     %{account: account, current_user: user} = socket.assigns
@@ -301,6 +325,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
 
   def handle_info({:form_saved, :create, %KeysForm{}}, socket),
     do: {:noreply, socket |> assign(refused: nil) |> again()}
+
+  def handle_info({:form_saved, :update, %ChannelRoom{} = room}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(Parts.room_window_id())
+      |> assign(:room, nil)
+      |> stream_insert(:rooms, lived(room, socket))
+      |> Toast.push(:ok, gettext("The room {$name} was saved.", name: Parts.room_name(room)))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, ChannelRoom}, socket),
+    do: {:noreply, socket |> Windows.close(Parts.room_window_id()) |> assign(:room, nil)}
 
   # Another tab, the door, or the inbox moved an account of this site.
   def handle_info(
@@ -320,7 +358,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
         %{assigns: %{account: %{id: id}}} = socket
       ) do
     case room.out_at do
-      nil -> {:noreply, stream_insert(socket, :rooms, room, at: 0)}
+      nil -> {:noreply, stream_insert(socket, :rooms, lived(room, socket), at: 0)}
       _out -> {:noreply, stream_delete(socket, :rooms, room)}
     end
   end
@@ -393,6 +431,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
         plugin={@info.plugin}
       />
       <.steps :if={@account} {assigns} />
+      <Parts.room_window
+        :if={@room}
+        room={@room}
+        roles?={Accounts.roles?(@account)}
+        user={@current_user}
+        round={@round}
+      />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
