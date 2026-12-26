@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Hooks.ChatKeeps do
   @moduledoc """
   Hears "keep" in a room whose marked messages go into the notes (`MishkaAutomation.Knowledge.Source.ChatRoom`,
   #46), before a workflow and a bot hear the message (priority 25, `"automation:channel:heard"`), and says that it is
-  kept. The source itself keeps it on its next run.
+  kept, or that the message a "keep" answers was not heard, as one written before the room was told, or one a bot that
+  hears only its name did not get. The source itself keeps it on its next run.
 
   In a room with no such source, or before the room was told, "keep" is a word like any other.
   """
@@ -25,16 +26,15 @@ defmodule MishkaAutomation.Hooks.ChatKeeps do
           state
       )
       when kind in [:mention, :reply, :command] and is_binary(id) do
-    case marks?(heard) && source(heard) do
-      %{} = source -> {:reply, %{state | outcome: kept(source, heard)}}
-      _nothing -> {:reply, state}
+    with marks when marks != nil <- ChatRoom.marks(heard),
+         %{} = source <- source(heard) do
+      {:reply, %{state | outcome: kept(source, heard, marks)}}
+    else
+      _a_word_like_any -> {:reply, state}
     end
   end
 
   def call(state), do: {:reply, state}
-
-  defp marks?(%{kind: :command, command: command}), do: command == "keep"
-  defp marks?(%{text: text}), do: ChatRoom.marked(text) != nil
 
   defp source(%{site_id: site_id, room: %{id: room_id}}) do
     KnowledgeSource
@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Hooks.ChatKeeps do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
-  defp kept(%{whose: :linked}, %{from: %{user_id: nil}} = heard) do
+  defp kept(%{whose: :linked}, %{from: %{user_id: nil}} = heard, _marks) do
     Channels.tell(
       heard,
       gettext("I keep only what people wrote who linked their account of the site.")
@@ -54,7 +54,31 @@ defmodule MishkaAutomation.Hooks.ChatKeeps do
     %{by: "automation", note: "A person who is not linked marked a message for the notes."}
   end
 
-  defp kept(_source, heard) do
+  defp kept(source, heard, :answered) do
+    keep =
+      heard
+      |> Map.take([:site_id, :account_id, :reply_to])
+      |> Map.put(:room_external_id, heard.room.external_id)
+
+    case ChatRoom.answered(keep, source.told_at) do
+      [_message] ->
+        keeps(heard)
+
+      [] ->
+        Channels.tell(
+          heard,
+          gettext(
+            "I did not hear that message, so I cannot keep it. Write \"keep\" to me with the words behind it."
+          )
+        )
+
+        %{by: "automation", note: "A message that was not heard was marked for the notes."}
+    end
+  end
+
+  defp kept(_source, heard, _words), do: keeps(heard)
+
+  defp keeps(heard) do
     Channels.tell(heard, gettext("I keep it for the notes."))
     %{by: "automation", note: "A message was marked for the notes."}
   end

@@ -214,7 +214,8 @@ defmodule MishkaAutomation.Knowledge.Source.ChatRoom do
       |> Ash.Query.filter(
         account_id == ^room.account_id and room_external_id == ^room.external_id
       )
-      |> Ash.Query.filter(not from_bot? and not is_nil(text) and text != "")
+      |> Ash.Query.filter(not from_bot? and not is_nil(from_external_id))
+      |> Ash.Query.filter((not is_nil(text) and text != "") or command == "keep")
 
   defp kinds(:marked), do: @said_to_the_bot
   defp kinds(_every_message), do: @heard
@@ -235,7 +236,7 @@ defmodule MishkaAutomation.Knowledge.Source.ChatRoom do
   end
 
   defp entry(event, :links, _room, _since) do
-    for [link] <- Regex.scan(@link, event.text) do
+    for [link] <- Regex.scan(@link, event.text || "") do
       url = String.replace(link, ~r/[.,;:!?]+\z/, "")
 
       %{
@@ -248,33 +249,35 @@ defmodule MishkaAutomation.Knowledge.Source.ChatRoom do
     end
   end
 
+  defp entry(%{text: blank}, :all, _room, _since) when blank in [nil, ""], do: []
   defp entry(event, :all, room, _since), do: [note(event, event.text, room)]
 
-  defp entry(%{kind: :command, command: command}, :marked, _room, _since) when command != "keep",
-    do: []
-
   defp entry(event, :marked, room, since) do
-    said = if event.kind == :command, do: "keep " <> event.text, else: event.text
-
-    case marked(said) do
+    case marks(event) do
       nil -> []
-      :answered -> answered(event, room, since)
+      :answered -> event |> answered(since) |> Enum.map(&note(&1, &1.text, room))
       words -> [note(event, words, room)]
     end
   end
 
-  # The message a "keep" answers, when the account heard it since the room was told.
-  defp answered(%{reply_to: nil}, _room, _since), do: []
+  @doc "What the message `heard` marks, as `marked/1` says it: its words, or those behind the command `/keep`."
+  @spec marks(%{optional(atom()) => term()}) :: String.t() | :answered | nil
+  def marks(%{kind: :command, command: "keep", text: text}), do: marked("keep #{text}")
+  def marks(%{kind: :command}), do: nil
+  def marks(%{text: text}), do: marked(text)
 
-  defp answered(%{reply_to: message_id}, room, since) do
+  @doc "The message a \"keep\" answers, in a list of one, or none: when it answers none, or one that was not heard since the room was told."
+  @spec answered(%{optional(atom()) => term()}, DateTime.t()) :: [ChannelEvent.t()]
+  def answered(%{reply_to: nil}, _since), do: []
+
+  def answered(%{reply_to: message_id, account_id: account_id} = keep, since) do
     ChannelEvent
-    |> Ash.Query.for_read(:engine_read, %{}, tenant: room.site_id, context: @engine)
-    |> Ash.Query.filter(account_id == ^room.account_id and room_external_id == ^room.external_id)
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: keep.site_id, context: @engine)
+    |> Ash.Query.filter(account_id == ^account_id and room_external_id == ^keep.room_external_id)
     |> Ash.Query.filter(message_id == ^message_id and inserted_at > ^since and not from_bot?)
-    |> Ash.Query.filter(kind in ^@heard and state == :told and not is_nil(text))
+    |> Ash.Query.filter(kind in ^@heard and state == :told and not is_nil(text) and text != "")
     |> Ash.Query.limit(1)
     |> Ash.read!(page: false)
-    |> Enum.map(&note(&1, &1.text, room))
   end
 
   defp note(event, text, room),

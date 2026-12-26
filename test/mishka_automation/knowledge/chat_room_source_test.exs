@@ -121,12 +121,17 @@ defmodule MishkaAutomation.Knowledge.ChatRoomSourceTest do
     source = told!(ctx)
     [before | _more] = for %{text: "Before" <> _rest} = event <- events(ctx.chat), do: event
     write(ctx, "@Shop helper keep this", reply_to: before.message_id)
+    assert group_says(ctx) =~ "I did not hear that message"
+    write(ctx, "@Shop helper keep")
+    assert group_says(ctx) =~ "I did not hear that message"
     write(ctx, "Parcels leave at noon", as: @omar)
     parcels = ctx.chat |> events() |> List.last()
-    write(ctx, "keep", reply_to: parcels.message_id)
+    write(ctx, "/keep", reply_to: parcels.message_id)
+    assert group_says(ctx) == "I keep it for the notes."
+    write(ctx, "/keep Letters leave at ten")
 
     run_source!(source)
-    assert texts(ctx) == ["Parcels leave at noon"]
+    assert texts(ctx) == ["Letters leave at ten", "Parcels leave at noon"]
   end
 
   test "keeps every message of everybody when it says so, and never a link code", ctx do

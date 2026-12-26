@@ -249,7 +249,7 @@ memory of a project or of the site, never in a personal one. It is off until a p
 
 | What is kept | A note is |
 |---|---|
-| Messages marked with "keep" (default) | `@bot keep: the shop is closed on Friday`, or the message a "keep" answers. The bot says that it keeps it |
+| Messages marked with "keep" (default) | `@bot keep: the shop is closed on Friday`, or the message a "keep" answers. The bot says that it keeps it, or that it did not hear that message |
 | Every link someone posts | the page behind each `https://` link, read as a link you add yourself |
 | Every message the bot hears | each message. Which ones it hears is set where the chat is connected |
 
