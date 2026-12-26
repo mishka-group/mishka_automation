@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
+  builder does.
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
 - Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how

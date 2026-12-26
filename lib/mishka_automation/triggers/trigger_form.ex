@@ -18,8 +18,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.StartDraft
-  alias MishkaAutomation.Triggers.{Events, TriggerForm}
+  alias MishkaAutomation.Triggers.{Events, HowOften, TriggerForm}
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -48,6 +47,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         group :settings do
           fields [
             :how_often,
+            :weekday,
+            :at,
             :timezone,
             :cron,
             :missed,
@@ -105,7 +106,29 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           end
         end
 
+        field :weekday, :select do
+          default "1"
+          options &HowOften.weekdays/0
+          visible &TriggerForm.often?(&1, ["week"])
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "On") end
+          end
+        end
+
+        field :at, :select do
+          default "02:00"
+          mode :search
+          options &HowOften.times(&1.defaults[:at])
+          visible &TriggerForm.often?(&1, ["day", "week"])
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "At") end
+          end
+        end
+
         field :timezone, :select do
+          mode :search
           options &WorkflowParts.timezone_options/0
           visible &TriggerForm.schedule?/1
 
@@ -125,13 +148,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Cron line") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Five fields: minute, hour, day, month, weekday. \"0 2 * * *\" is every night at 02:00."
-              )
-            end
+            placeholder "0 9 * * 1"
           end
         end
 
@@ -354,6 +371,13 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       end
 
       layout do
+        notice :next_starts do
+          position {:after_group, :settings}
+          type :neutral
+          content fn state -> state |> HowOften.chosen("day") |> HowOften.note() end
+          show_when &TriggerForm.schedule?/1
+        end
+
         notice :answers do
           position {:after_group, :settings}
           type :info
@@ -391,6 +415,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         :trigger_id,
         :kind,
         :how_often,
+        :weekday,
+        :at,
         :timezone,
         :cron,
         :missed,
@@ -419,6 +445,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     attribute :trigger_id, :string, public?: true
     attribute :kind, :string, public?: true
     attribute :how_often, :string, public?: true
+    attribute :weekday, :string, public?: true
+    attribute :at, :string, public?: true
     attribute :timezone, :string, public?: true
     attribute :cron, :string, public?: true
     attribute :missed, :string, public?: true
@@ -443,6 +471,11 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   @doc "Whether the form shows a schedule's fields."
   @spec schedule?(map()) :: boolean()
   def schedule?(state), do: FormState.value(state, :kind, "schedule") == "schedule"
+
+  @doc "Whether the form of `state` is a schedule that starts as often as one of `often`."
+  @spec often?(map(), [String.t()]) :: boolean()
+  def often?(state, often),
+    do: schedule?(state) and FormState.value(state, :how_often, "day") in often
 
   @doc "Whether the form shows the limits of a trigger that gathers its events."
   @spec gathers?(map()) :: boolean()
@@ -628,6 +661,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       site_id: site_id,
       kind: "schedule",
       how_often: "day",
+      weekday: "1",
+      at: "02:00",
       timezone: site["timezone"],
       missed: site["missed"],
       cron: "0 2 * * *",
@@ -646,11 +681,15 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   defp values(nil), do: %{}
 
   defp values(%{settings: settings} = trigger) do
+    asked = HowOften.asked(settings)
+
     %{
       trigger_id: trigger.id,
       kind: trigger.type,
       dedupe: trigger.dedupe,
-      how_often: StartDraft.how_often(settings["cron"]),
+      how_often: asked["how_often"],
+      weekday: asked["weekday"],
+      at: asked["at"],
       cron: settings["cron"],
       timezone: settings["timezone"],
       missed: settings["missed"],
@@ -680,8 +719,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.StartDraft
   alias MishkaAutomation.Scope
+  alias MishkaAutomation.Triggers.HowOften
 
   @fields %{name: :signal, type: :kind, settings: :kind}
 
@@ -738,7 +777,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
 
   defp settings("schedule", typed) do
     %{
-      "cron" => StartDraft.cron(typed[:how_often] || "day", typed[:cron]),
+      "cron" => HowOften.cron(typed),
       "timezone" => typed[:timezone],
       "missed" => typed[:missed]
     }

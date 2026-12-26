@@ -361,6 +361,8 @@ defmodule MishkaAutomation.Workflow do
       end
 
       argument :how_often, :string, constraints: [match: ~r/^(15m|hour|day|week|cron)$/]
+      argument :weekday, :string, constraints: [match: ~r/^[0-6]$/]
+      argument :at, :string, constraints: [match: ~r/^([01]\d|2[0-3]):[0-5]\d$/]
       argument :timezone, :string, constraints: [max_length: 64]
       argument :cron, :string, constraints: [max_length: 120]
       argument :event, :string, constraints: [max_length: 120]
@@ -449,6 +451,8 @@ defmodule MishkaAutomation.Workflow do
       end
 
       argument :how_often, :string, constraints: [match: ~r/^(15m|hour|day|week|cron)$/]
+      argument :weekday, :string, constraints: [match: ~r/^[0-6]$/]
+      argument :at, :string, constraints: [match: ~r/^([01]\d|2[0-3]):[0-5]\d$/]
       argument :timezone, :string, constraints: [max_length: 64]
       argument :cron, :string, constraints: [max_length: 120]
       argument :event, :string, constraints: [max_length: 120]

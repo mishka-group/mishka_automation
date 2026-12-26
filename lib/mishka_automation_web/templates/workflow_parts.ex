@@ -552,6 +552,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp trigger_text(%{key: "signal"}), do: gettext("Another workflow or an extension sends one.")
   defp trigger_text(%{summary: summary}), do: summary
 
+  @doc "Whether the \"New workflow\" form of `state` starts it on a schedule, as often as one of `often`."
+  @spec scheduled?(map(), [String.t()]) :: boolean()
+  def scheduled?(state, often),
+    do:
+      FormState.value(state, :trigger_type, "manual") == "schedule" and
+        FormState.value(state, :how_often, "day") in often
+
   @doc "How often a scheduled workflow starts."
   @spec how_often_options() :: [{String.t(), String.t()}]
   def how_often_options do
