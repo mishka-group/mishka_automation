@@ -33,9 +33,12 @@ Discord takes 1,000 sign-ins a day from an application: one that passes them los
    what mentions the bot or is written to it alone, and leaves every other text empty. `GUILDS` is left out, since it would
    send a description of every server at each sign-in, and nothing reads one.
 8. **What is not for the bot is dropped unread:** another bot's message, a webhook's, and a server's message that does not
-   name the bot itself. A mention of everybody or of a role is not one of the bot.
-9. **The token is opened for one frame.** It is not in the state of the process, in a log, in telemetry or in the report of a
-   crash.
+   name the bot itself. A mention of everybody or of a role is not one of the bot. A message of a thread names only
+   the thread, so Discord is asked for its channel, whose rules hold there; without that answer it is not kept.
+9. **A flood holds up nobody.** The socket is read one packet at a time. 20 messages of an account are kept at once,
+   200 wait, and the rest are dropped and counted. The heartbeat waits for none of it.
+10. **The token is opened for one frame.** It is not in the state of the process, in a log, in telemetry or in the report
+    of a crash.
 
 ## What was not chosen
 

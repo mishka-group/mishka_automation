@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Channels.Door do
     6. `c:MishkaAutomation.Channels.Platform.answer/2`, for a platform that shows the person what it is
        answered; for any other the answer is empty.
 
+  What came over a connection the site keeps itself (`take/3`) is proven by that connection. It goes
+  through steps 2 and 5 alone, and nobody waits for an answer.
+
   A refused request is a line in the channel's log, with why and nothing of what it said, at most 60
   a minute for one account; the rest are only counted by the telemetry.
 
@@ -66,7 +69,9 @@ defmodule MishkaAutomation.Channels.Door do
   @doc "Answers `request`, which reached the address of `site` for `platform` with `token`."
   @spec open(struct(), String.t(), String.t(), Request.t()) :: answer()
   def open(site, platform, token, request) do
-    with {:ok, account} <- account(site.id, platform, token),
+    address = Ash.Query.filter(ChannelAccount, platform == ^platform and token == ^token)
+
+    with {:ok, account} <- account(address, site.id),
          {:ok, module} <- Accounts.platform(account) do
       account |> allowed(module) |> answered(account, module, request, site.host)
     else
@@ -74,10 +79,36 @@ defmodule MishkaAutomation.Channels.Door do
     end
   end
 
-  defp account(site_id, platform, token) do
-    ChannelAccount
+  @doc """
+  Keeps what `request` says, which came over the connection of the account `account_id` of the site
+  `site_id`: the two are the connection's own, and nothing in the request chooses them.
+  """
+  @spec take(String.t(), String.t(), Request.t()) ::
+          :ok | :unknown | :unreadable | {:busy, pos_integer()}
+  def take(site_id, account_id, request) do
+    works = Ash.Query.filter(ChannelAccount, id == ^account_id and state in [:connected, :paused])
+
+    with {:ok, account} <- account(works, site_id),
+         {:ok, module} <- Accounts.platform(account) do
+      case allowed(account, module) do
+        {:allow, _count} -> taken(account, module, request)
+        {:deny, ms} -> busy(account, ms)
+      end
+    else
+      _not_here -> :unknown
+    end
+  end
+
+  defp taken(account, module, request) do
+    case module.heard(request, Accounts.value(account, module, nil)) do
+      {:ok, told} -> keep_all(told, account)
+      {:error, sentence} -> unreadable(account, sentence)
+    end
+  end
+
+  defp account(query, site_id) do
+    query
     |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, context: @engine)
-    |> Ash.Query.filter(platform == ^platform and token == ^token)
     |> Ash.read_one!()
     |> case do
       nil -> :unknown
@@ -93,10 +124,12 @@ defmodule MishkaAutomation.Channels.Door do
     end
   end
 
-  defp answered({:deny, ms}, account, _module, _request, _host) do
+  defp busy(account, ms) do
     arrived(account, :busy)
     {:busy, ms |> div(1_000) |> max(1)}
   end
+
+  defp answered({:deny, ms}, account, _module, _request, _host), do: busy(account, ms)
 
   defp answered({:allow, _count}, account, module, request, host) do
     value = Accounts.value(account, module, host)
@@ -104,7 +137,7 @@ defmodule MishkaAutomation.Channels.Door do
     with :ok <- proven(module, request, value),
          :none <- shaken(module, request, value),
          {:ok, told} <- module.heard(request, value) do
-      told |> meant(account) |> Enum.map(&keep/1) |> kept(account)
+      :ok = keep_all(told, account)
       said(module, request, value)
     else
       {:error, reason} when reason in [:unsigned, :wrong, :old] -> refuse(account, reason)
@@ -138,6 +171,9 @@ defmodule MishkaAutomation.Channels.Door do
     arrived(account, :handshake)
     reply
   end
+
+  defp keep_all(told, account),
+    do: told |> meant(account) |> Enum.map(&keep/1) |> kept(account)
 
   # In a room a person keeps to what is meant for the account (`MishkaAutomation.ChannelRoom`,
   # `mentions_only?`), the rest is dropped before anything of it is kept.

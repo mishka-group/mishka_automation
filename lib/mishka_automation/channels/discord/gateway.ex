@@ -23,13 +23,16 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
       connection, or an intent it does not allow ends the process with the reason.
     * **It hands on a message to the bot** (`MishkaAutomation.Channels.Discord.Gateway.Payload.for_us?/2`) and drops
       every other event unread.
+    * **It is never late for its heartbeat.** Each message is handed on in a task, 20 at a time and up to 200
+      waiting; past those it is dropped and counted. On its way out it waits for the tasks it started.
     * **It opens the token for one frame** and keeps it nowhere: not in its state, not in a log, not in the report
       of a crash.
 
   ## Options
 
   `:site_id` and `:account_id` say whose it is; `:token` is a function that answers the token of the account, or
-  nil; `:hear` is handed each message, and answers at once; `:leads?` says whether this node is the one that
+  nil; `:hear` is handed each message, as the body of a request
+  (`MishkaAutomation.Channels.Discord.Written.body/2`), in a task of the supervisor `:tasks`; `:leads?` says whether this node is the one that
   keeps the connections, asked before each try; `:session` is where another process of this account stopped.
   `:wire` and `:pauses` (in milliseconds) are for a stand-in.
 
@@ -38,16 +41,20 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   `[:mishka_cms, :automation_channel, :socket]` when its state changes and after each try, with `:wait_ms` until its next try, and
   `:site_id`, `:account_id`, `:platform`, `:state` and `:why`. The states are `:connecting`, `:ready`,
   `:reconnecting`, `:resting` and `:stopped`.
+
+  `[:mishka_cms, :automation_channel, :socket_dropped]` with `:count` for a message that was not handed on, and
+  the first three of these.
   """
 
   @behaviour :gen_statem
 
-  alias MishkaAutomation.Channels.Discord.Api
+  alias MishkaAutomation.Channels.Discord.{Api, Written}
   alias MishkaAutomation.Channels.Discord.Gateway.{Payload, Wire}
 
   require Logger
 
   @event [:mishka_cms, :automation_channel, :socket]
+  @dropped [:mishka_cms, :automation_channel, :socket_dropped]
   @first "wss://gateway.discord.gg"
   @version "/?v=10&encoding=json"
 
@@ -56,6 +63,9 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   @for_good 1_000
 
   @few_left 100
+  @at_once 20
+  @most_waiting 200
+  @last_words_ms 4_000
   @pauses %{first: 1_000, most: 300_000, again: 5_000, steady: 60_000, answer: 20_000}
 
   @stops %{
@@ -68,7 +78,7 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   }
   @new_session [4_007, 4_009]
 
-  @enforce_keys [:site_id, :account_id, :token, :hear]
+  @enforce_keys [:site_id, :account_id, :token, :hear, :tasks]
   defstruct @enforce_keys ++
               [
                 :link,
@@ -79,7 +89,9 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
                 wire: Wire.Mint,
                 pauses: @pauses,
                 answered?: true,
-                tries: 0
+                tries: 0,
+                running: %{},
+                waiting: :queue.new()
               ]
 
   @typedoc "Why a connection ended for good."
@@ -88,6 +100,10 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   @doc "The telemetry event of a change of its state."
   @spec event() :: [atom()]
   def event, do: @event
+
+  @doc "The telemetry event of a message that was not handed on."
+  @spec dropped_event() :: [atom()]
+  def dropped_event, do: @dropped
 
   @doc false
   def alone, do: true
@@ -160,6 +176,15 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   end
 
   def handle_event(:info, {:EXIT, _of_the_wire, _reason}, _state, _data), do: :keep_state_and_data
+
+  def handle_event(:info, {ref, _kept}, _state, data) when is_map_key(data.running, ref) do
+    Process.demonitor(ref, [:flush])
+    {:keep_state, next_one(data, ref)}
+  end
+
+  def handle_event(:info, {:DOWN, ref, :process, _pid, _reason}, _state, data)
+      when is_map_key(data.running, ref),
+      do: {:keep_state, next_one(data, ref)}
 
   def handle_event(:info, _late, _state, %{link: nil}), do: :keep_state_and_data
 
@@ -269,8 +294,12 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   defp told(%{op: 0, t: "RESUMED"} = frame, :signing, data), do: data |> passed(frame) |> ready()
 
   defp told(%{op: 0, t: "MESSAGE_CREATE", d: message} = frame, _state, %{session: %{}} = data) do
-    if Payload.for_us?(message, data.session.me), do: :ok = data.hear.(message)
-    {:keep_state, passed(data, frame)}
+    new_data =
+      if Payload.for_us?(message, data.session.me),
+        do: hand_on(data, Written.body(message, data.session.me)),
+        else: data
+
+    {:keep_state, passed(new_data, frame)}
   end
 
   defp told(%{op: 0} = frame, _state, %{session: %{}} = data),
@@ -284,6 +313,37 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   defp ready(data) do
     new_data = %{data | ready_at: System.monotonic_time(:millisecond)}
     {:next_state, :ready, report(new_data, :ready, nil)}
+  end
+
+  ## What it hands on
+
+  defp hand_on(data, body) when map_size(data.running) < @at_once do
+    task = in_task(data, body)
+    put_in(data.running[task.ref], task)
+  end
+
+  defp hand_on(data, body) do
+    case :queue.len(data.waiting) < @most_waiting do
+      true -> %{data | waiting: :queue.in(body, data.waiting)}
+      false -> dropped(data)
+    end
+  end
+
+  defp in_task(%{hear: hear, tasks: tasks}, body),
+    do: Task.Supervisor.async_nolink(tasks, fn -> hear.(body) end)
+
+  defp next_one(data, ref) do
+    data = %{data | running: Map.delete(data.running, ref)}
+
+    case :queue.out(data.waiting) do
+      {{:value, body}, waiting} -> hand_on(%{data | waiting: waiting}, body)
+      {:empty, _none} -> data
+    end
+  end
+
+  defp dropped(data) do
+    :telemetry.execute(@dropped, %{count: 1}, about(data))
+    data
   end
 
   ## What it says
@@ -377,7 +437,11 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   end
 
   @impl true
-  def terminate(_reason, _state, data), do: hang_up(data, @back_soon)
+  def terminate(_reason, _state, data) do
+    :ok = hang_up(data, @back_soon)
+    late = Enum.map(:queue.to_list(data.waiting), &in_task(data, &1))
+    Task.yield_many(late ++ Map.values(data.running), @last_words_ms)
+  end
 
   @doc false
   @impl true
@@ -395,14 +459,15 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   end
 
   defp report(data, state, why, wait_ms \\ 0) do
-    :telemetry.execute(@event, %{wait_ms: wait_ms}, %{
-      site_id: data.site_id,
-      account_id: data.account_id,
-      platform: "discord",
-      state: state,
-      why: why
-    })
+    :telemetry.execute(
+      @event,
+      %{wait_ms: wait_ms},
+      Map.merge(about(data), %{state: state, why: why})
+    )
 
     data
   end
+
+  defp about(data),
+    do: %{site_id: data.site_id, account_id: data.account_id, platform: "discord"}
 end

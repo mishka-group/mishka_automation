@@ -43,6 +43,10 @@ defmodule MishkaAutomation.Channels.Discord.Commands do
   @spec bare() :: [String.t()]
   def bare, do: [@person, @forget]
 
+  @doc "The names of every command a person types."
+  @spec names() :: [String.t()]
+  def names, do: [@ask, @link | bare()]
+
   @doc "The name of the command that stands in the menu of a message."
   @spec give() :: String.t()
   def give, do: @give

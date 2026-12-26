@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
 
   defp connect(ctx, opts \\ []) do
     test = self()
+    tasks = ctx[:tasks] || start_supervised!(Task.Supervisor, id: make_ref())
 
     start_supervised!(
       {Gateway,
@@ -37,10 +38,8 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
            site_id: "one",
            account_id: ctx.account,
            token: fn -> ctx.token end,
-           hear: fn message ->
-             send(test, {:heard, message["id"]})
-             :ok
-           end,
+           tasks: tasks,
+           hear: &send(test, {:heard, JSON.decode!(&1)["message"]["id"]}),
            wire: Discord,
            pauses: %{first: 2, most: 4, again: 1}
          ],
@@ -261,6 +260,78 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
     test "when the account has no token any more", ctx do
       connect(ctx, token: fn -> nil end)
       assert %{why: :token} = change(ctx, :stopped)
+    end
+  end
+
+  describe "handing on" do
+    # Each task tells the test which message it has, and holds it until it is let go or the test is over.
+    defp held(ctx) do
+      test = self()
+
+      ready(ctx,
+        hear: fn body ->
+          over = Process.monitor(test)
+          send(test, {:has, self(), JSON.decode!(body)["message"]["id"]})
+
+          receive do
+            :go -> :ok
+            {:DOWN, ^over, :process, _test, _why} -> :ok
+          end
+        end
+      )
+    end
+
+    defp tell(ctx, ids),
+      do: for(id <- ids, do: Discord.tell(ctx.token, "MESSAGE_CREATE", message(to_string(id))))
+
+    defp has(ids) do
+      for id <- ids do
+        id = to_string(id)
+        assert_receive {:has, pid, ^id}
+        pid
+      end
+    end
+
+    test "is 20 at a time, and the next one goes when one is done", ctx do
+      held(ctx)
+      tell(ctx, 1..21)
+      [first | _more] = has(1..20)
+      Discord.act(ctx.token, :beat)
+      assert_receive {:discord, {:heartbeat, 22}}
+      refute_received {:has, _pid, "21"}
+      send(first, :go)
+      has([21])
+    end
+
+    test "of a flood stops at 200 waiting, says how many it dropped, and keeps its heartbeat",
+         ctx do
+      ref = :telemetry_test.attach_event_handlers(self(), [Gateway.dropped_event()])
+      on_exit(fn -> :telemetry.detach(ref) end)
+      held(ctx)
+      tell(ctx, 1..5_000)
+      event = Gateway.dropped_event()
+      account = ctx.account
+
+      for _dropped <- 1..4_780,
+          do: assert_receive({^event, ^ref, %{count: 1}, %{account_id: ^account}})
+
+      refute_received {^event, ^ref, _count, _about}
+      Discord.act(ctx.token, :beat)
+      assert_receive {:discord, {:heartbeat, 5_001}}
+    end
+
+    test "goes on when a task breaks, and is waited for when the connection ends", ctx do
+      pid = held(ctx)
+      tell(ctx, 1..21)
+      [broken | rest] = has(1..20)
+      Process.exit(broken, :kill)
+      last = has([21])
+      down = Process.monitor(pid)
+      :ok = Gateway.turn_off(pid)
+      assert_receive {:discord, {:hung_up, 1_000}}
+      refute_received {:DOWN, ^down, _process, _pid, _why}
+      for task <- rest ++ last, do: send(task, :go)
+      assert_receive {:DOWN, ^down, :process, ^pid, {:shutdown, {:stopped, :off}}}
     end
   end
 

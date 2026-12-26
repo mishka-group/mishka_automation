@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Channels.Discord.Gateway.Payload do
 
   @guild_messages bsl(1, 9)
   @direct_messages bsl(1, 12)
+  @several 3
 
   @typedoc "One frame of Discord's: its number, its data, and for an event its place and its name."
   @type frame :: %{op: integer(), d: term(), s: non_neg_integer() | nil, t: String.t() | nil}
@@ -76,15 +77,18 @@ defmodule MishkaAutomation.Channels.Discord.Gateway.Payload do
 
   @doc """
   Whether `message` is for the bot with the id `me`: a person wrote it to the bot alone, or named it. A
-  name of everybody or of a role is not the bot's.
+  name of everybody or of a role is not the bot's. A private chat of several people is no message to the
+  bot alone, so there too it has to be named.
   """
   @spec for_us?(term(), String.t()) :: boolean()
   def for_us?(%{"author" => %{"bot" => true}}, _me), do: false
   def for_us?(%{"webhook_id" => id}, _me) when is_binary(id), do: false
 
-  def for_us?(%{"guild_id" => guild} = message, me) when is_binary(guild),
-    do: message["mentions"] |> List.wrap() |> Enum.any?(&match?(%{"id" => ^me}, &1))
-
+  def for_us?(%{"guild_id" => guild} = message, me) when is_binary(guild), do: names?(message, me)
+  def for_us?(%{"channel_type" => @several} = message, me), do: names?(message, me)
   def for_us?(%{"author" => %{"id" => id}}, me), do: id != me
   def for_us?(_another, _me), do: false
+
+  defp names?(message, me),
+    do: message["mentions"] |> List.wrap() |> Enum.any?(&match?(%{"id" => ^me}, &1))
 end
