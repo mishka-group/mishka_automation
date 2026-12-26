@@ -132,7 +132,13 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
            )
 
     assert view |> element("[data-testid=coding-key-note]", "Read only off") |> has_element?()
-    assert has_element?(view, "#coding-key-command[data-copy^='export MISHKA_MCP_KEY=']")
+
+    assert has_element?(
+             view,
+             "#coding-key-command[data-copy='read -rs MISHKA_MCP_KEY && export MISHKA_MCP_KEY']"
+           )
+
+    assert has_element?(view, "[data-testid=coding-owner]", "The machine is yours")
     assert steps(view) == ~w(key terminal add tell see work)
 
     assert copied(view, "coding-work") == [

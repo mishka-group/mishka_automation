@@ -478,7 +478,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   @doc """
   The drawer that shows a new key once (`made/2`): the key with Copy, then how to connect an agent
-  with it (`MishkaAutomationWeb.Hub.Connect`, the key written into the lines), and what it is.
+  with it (`MishkaAutomationWeb.Hub.Connect`, whose lines read it from `MISHKA_MCP_KEY`), and what it is.
   "I saved it" and closing it send the page `hub_key_done`, which drops the key for good, or the
   component `target` when one draws it (a person's Agent access).
 
@@ -520,7 +520,6 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
             address={@new_key.address}
             path={@new_key.path}
             ways={[:key]}
-            token={@new_key.token}
             registration?={@registration?}
           />
         </Components.drawer_section>

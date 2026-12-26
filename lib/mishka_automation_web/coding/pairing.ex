@@ -219,7 +219,6 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       address: address,
       name: @server,
       way: if(registration?, do: :browser, else: :key),
-      token: nil,
       registration?: registration?
     }
 
@@ -415,6 +414,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     </UIAdapter.drawer>
     """
   end
+
   defp title(nil), do: ""
   defp title(%{paired?: true, name: name}), do: gettext("Paired: {$name}", name: name)
   defp title(%{name: name}), do: gettext("Pair \"{$name}\"", name: name)
@@ -424,7 +424,6 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   defp sub(_open),
     do: gettext("Do this on the machine. The code works once and ends in 10 minutes.")
 
-
   attr(:new_code, :map, required: true)
 
   defp steps(assigns) do
@@ -432,13 +431,13 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     {_step, starts} = Enum.find(steps, fn {step, _number} -> step.key == :tell end)
     assigns = assign(assigns, steps: steps, starts: starts, group: @group)
 
+    ~H"""
     <p
       class="m-0 mb-2 text-[12px] font-bold leading-[1.5] text-[#3a382f]"
       data-testid="coding-owner"
     >
       {whose(@new_code.owner)}
     </p>
-    ~H"""
     <p class="m-0 mb-3 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
       {gettext("Did you add this site to {$agent} before? Then start at step {$number}.",
         agent: @new_code.agent,
@@ -481,6 +480,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     </ol>
     """
   end
+
   # The hub refuses every other agent with the words of a wrong code, so it is said before.
   defp whose(nil),
     do: gettext("It is a shared machine: the agent of any person of the site may use the code.")
@@ -498,7 +498,6 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         "The machine belongs to {$name}, so the agent must act as {$name}. An agent that acts as anybody else is refused.",
         name: name
       )
-
 
   defp steps_of(%{key?: key?, login: login} = new_code) do
     keyed = if key?, do: [key_step(), terminal_step()], else: []
@@ -522,10 +521,10 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     do: %{
       key: :terminal,
       title: gettext("Open a terminal and set the key there"),
-      note: gettext("Only this terminal knows the key, so stay in it for the next steps."),
+      note: Hub.Connect.key_note(),
       id: "coding-key-command",
       where: gettext("In the terminal"),
-      code: "export #{Hub.Connect.key_variable()}='#{gettext("paste the key here")}'"
+      code: Hub.Connect.key_line()
     }
 
   defp add_step(new_code),

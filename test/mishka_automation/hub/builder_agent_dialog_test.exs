@@ -171,7 +171,8 @@ defmodule MishkaAutomation.Hub.BuilderAgentDialogTest do
                  key(ctx.site, actor)
 
         assert name =~ ~r/\Aclaude-code-builder-[0-9a-f]{4}\z/
-        assert Enum.any?(blocks, &(&1.text =~ token))
+        assert [%{text: "read -rs MISHKA_MCP_KEY" <> _set} | _lines] = blocks
+        refute inspect(blocks) =~ token
 
         client = Ash.get!(HubClient, id, authorize?: false, tenant: ctx.site.id)
         assert %HubClient{kind: :key, group: "content", read_only: false} = client

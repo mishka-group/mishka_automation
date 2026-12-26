@@ -26,8 +26,8 @@ defmodule MishkaAutomation.Hooks.HubConnect do
     * Any client: Streamable HTTP, `POST` only, shown as a `curl` of `tools/list`; without a key
       the `401` names the sign-in.
 
-  The real key is written only when the setup carries it (the drawer that shows a new key once);
-  every other line names `MISHKA_MCP_KEY`.
+  No line holds a real key: each names `MISHKA_MCP_KEY`, which `MishkaAutomation.Hub.Connect.lines/2` sets
+  first.
   """
 
   use MishkaInstaller.Event.Hook, event: "hub:connect", initial: %{priority: 10}
@@ -74,8 +74,8 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   end
 
   def claude_code(%{way: :key} = setup) do
-    header = Connect.bearer(setup.token, "$" <> Connect.key_variable())
-    json_header = Connect.bearer(setup.token, "${" <> Connect.key_variable() <> "}")
+    header = Connect.bearer("$" <> Connect.key_variable())
+    json_header = Connect.bearer("${" <> Connect.key_variable() <> "}")
 
     [
       %{
@@ -142,38 +142,22 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   def codex(%{way: :key} = setup) do
     table = setup.name
 
-    keep =
-      case setup.token do
-        nil ->
-          []
-
-        token ->
-          [
-            %{
-              title: gettext("Keep the key"),
-              sub: gettext("In the shell Codex starts from"),
-              text: "export #{Connect.key_variable()}=#{token}"
-            }
-          ]
-      end
-
-    keep ++
-      [
-        %{
-          title: gettext("Codex: add it"),
-          sub: "~/.codex/config.toml",
-          text:
-            "[mcp_servers.#{table}]\nurl = #{JSON.encode!(setup.address)}\nbearer_token_env_var = #{JSON.encode!(Connect.key_variable())}"
-        },
-        %{
-          title: gettext("Good to know"),
-          note: true,
-          text:
-            gettext(
-              "Codex reads the key from an environment variable; it has no place for the key itself."
-            )
-        }
-      ]
+    [
+      %{
+        title: gettext("Codex: add it"),
+        sub: "~/.codex/config.toml",
+        text:
+          "[mcp_servers.#{table}]\nurl = #{JSON.encode!(setup.address)}\nbearer_token_env_var = #{JSON.encode!(Connect.key_variable())}"
+      },
+      %{
+        title: gettext("Good to know"),
+        note: true,
+        text:
+          gettext(
+            "Codex reads the key from an environment variable; it has no place for the key itself."
+          )
+      }
+    ]
   end
 
   def codex(setup) do
@@ -201,7 +185,7 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   end
 
   def opencode(%{way: :key} = setup) do
-    header = Connect.bearer(setup.token, "{env:" <> Connect.key_variable() <> "}")
+    header = Connect.bearer("{env:" <> Connect.key_variable() <> "}")
 
     [
       %{
@@ -261,7 +245,7 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   end
 
   def cursor(%{way: :key} = setup) do
-    header = Connect.bearer(setup.token, "${env:" <> Connect.key_variable() <> "}")
+    header = Connect.bearer("${env:" <> Connect.key_variable() <> "}")
 
     [
       %{
@@ -272,6 +256,14 @@ defmodule MishkaAutomation.Hooks.HubConnect do
             {"mcpServers",
              [{setup.name, [{"url", setup.address}, {"headers", [{"Authorization", header}]}]}]}
           ])
+      },
+      %{
+        title: gettext("Good to know"),
+        note: true,
+        text:
+          gettext(
+            "Start Cursor from the same terminal (cursor .): opened from the Dock or a menu, it does not know the key."
+          )
       }
     ]
   end
@@ -324,7 +316,7 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   end
 
   def any_client(%{way: :key} = setup) do
-    header = Connect.bearer(setup.token, "$" <> Connect.key_variable())
+    header = Connect.bearer("$" <> Connect.key_variable())
 
     [
       %{
