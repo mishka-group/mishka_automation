@@ -105,10 +105,12 @@ defmodule MishkaAutomation.Knowledge.ScriptApiTest do
 
   test "a script step keeps a note of its run in the project's memory, waiting for a person",
        ctx do
-    assert {:ok, %{result: %{"id" => id, "state" => "needs_approval"}}} =
+    assert {:ok, %{result: %{"id" => id, "state" => "needs_approval", "said" => said}}} =
              script(ctx, ~S"""
              return assert(knowledge.save({ title = "Asked today", text = "A customer asked about refunds." }))
              """)
+
+    assert said =~ "until then search does not find it"
 
     note = Ash.get!(KnowledgeNote, id, tenant: ctx.site.id, authorize?: false, load: [:memory])
 

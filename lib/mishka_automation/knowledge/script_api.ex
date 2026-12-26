@@ -23,8 +23,9 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
       :add`, a master's `:master_add`): `title`, `text`, and `scope` (`"run"` unless named), with
       `tags`, `summary`, `source`, `kind`, and `memory_id` (the run's project memory unless
       named). The run's ids fill what the scope names. A note a run keeps is an agent's: it waits
-      for a person while the memory says so (`bot_notes_wait`). Answers `{ id, state }` (`state`
-      is `"needs_approval"` when it waits), or `nil` and a sentence. In a sandbox run it keeps
+      for a person while the memory says so (`bot_notes_wait`). Answers `{ id, state, said }`
+      (`state` is `"needs_approval"` when it waits, `said` the same in words), or `nil` and a
+      sentence. In a sandbox run it keeps
       nothing: it answers `{ state = "recorded", title, memory_id, scope }` with no id and logs a
       line, as Keep a note writes down what it would keep.
 
@@ -48,7 +49,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
   alias MishkaAutomation.Hub.{Call, Rules}
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.RunReaders
+  alias MishkaAutomation.Knowledge.{BeforeSave, RunReaders}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Script}
   alias MishkaAutomation.Script.Tables
   alias MishkaCmsCore.Accounts.AdminSite
@@ -77,7 +78,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
       "save" =>
         {"knowledge.save({ title = …, text = …, scope = \"run\", tags = {} })",
          gettext(
-           "Keeps a note as the run's person, in the project's memory unless memory_id names another; it waits for a person while the memory says so. Answers its id and state, or nil and why."
+           "Keeps a note as the run's person, in the project's memory unless memory_id names another; it waits for a person while the memory says so. Answers its id, its state and said (the state in words), or nil and why."
          )}
     }
 
@@ -251,7 +252,10 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
         context: context
       )
 
-  defp stated({:ok, note}), do: {:ok, %{id: note.id, state: note.state}}
+  defp stated({:ok, note}),
+    do:
+      {:ok,
+       %{id: note.id, state: note.state, said: BeforeSave.said(note.state == :needs_approval)}}
 
   defp stated({:error, error}),
     do: {:error, MishkaGervaz.Errors.format_flash_message(error, KnowledgeNote)}

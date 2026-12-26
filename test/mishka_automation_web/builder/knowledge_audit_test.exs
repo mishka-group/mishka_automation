@@ -29,6 +29,8 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAuditTest do
     "settings" => %{"query" => "refunds"}
   }
 
+  @waits "knowledge_waits"
+
   setup :automation_site
 
   setup ctx do
@@ -67,7 +69,10 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAuditTest do
       "settings" => Map.merge(%{"title" => "A note", "text" => "Its text."}, settings)
     }
 
-  defp found(draft, ctx) do
+  # The tip that a note waits is a test of its own.
+  defp found(draft, ctx), do: draft |> all_found(ctx) |> Enum.reject(&(&1.rule == @waits))
+
+  defp all_found(draft, ctx) do
     {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
 
     graph
@@ -166,6 +171,64 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAuditTest do
 
     assert found(read, ctx) == []
     assert found(draft([@search, save(%{})]), ctx) == [], "no reads named: it reads every memory"
+  end
+
+  describe "a note that waits for a person" do
+    defp tips(draft, ctx), do: draft |> all_found(ctx) |> Enum.filter(&(&1.rule == @waits))
+
+    defp at_once!(memory, ctx),
+      do:
+        memory
+        |> Ash.Changeset.for_update(:update, %{bot_notes_wait: false}, opts(ctx))
+        |> Ash.update!()
+
+    test "is said beforehand on Keep it in, with where to turn it off, and holds no publish",
+         ctx do
+      assert [%{level: :note, node: "keep", field: "memory_id"} = tip] =
+               tips(draft([save(%{})]), ctx)
+
+      assert unmarked(tip.message) =~ "What it keeps in #{ctx.project_memory.name} waits"
+      assert unmarked(tip.suggestion) =~ "A note from a bot waits for a person"
+      refute MishkaAutomation.Builder.Publishing.holds?(tip)
+
+      at_once!(ctx.project_memory, ctx)
+      assert tips(draft([save(%{})]), ctx) == []
+    end
+
+    test "is about the memory the step writes: its own, the workflow's, or the site's for the site",
+         ctx do
+      at_once!(ctx.project_memory, ctx)
+
+      for draft <- [
+            draft([save(%{"scope" => "site"})]),
+            draft([save(%{"memory_id" => ctx.site_memory.id})]),
+            draft([save(%{})], %{"reads" => [], "writes" => ctx.site_memory.id})
+          ] do
+        assert [%{message: message}] = tips(draft, ctx)
+        assert message =~ ctx.site_memory.name
+      end
+    end
+
+    test "is said of a step that keeps its answer too, with two reads for the draft", ctx do
+      asks = %{
+        "id" => "ask",
+        "group" => "g",
+        "type" => "ai.generate",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Write it", "keep" => %{"on" => true}}
+      }
+
+      assert {[%{node: "ask"}], [_writable, _memories]} =
+               queries(fn -> tips(draft([asks]), ctx) end)
+
+      assert {[_unread, _tip], [_may, _named]} =
+               queries(fn ->
+                 all_found(
+                   draft([@search, save(%{})], %{"reads" => [ctx.site_memory.id]}),
+                   ctx
+                 )
+               end)
+    end
   end
 
   test "a draft opened in the builder keeps what it reads and writes", ctx do

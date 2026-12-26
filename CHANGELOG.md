@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
+  the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.
 - A run's Input and output are names and values, a person by their name, with the JSON behind "Show as JSON".

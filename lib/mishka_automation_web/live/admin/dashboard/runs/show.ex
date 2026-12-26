@@ -71,6 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   alias MishkaAutomation.{
     CardClass,
+    KnowledgeNote,
     People,
     Receipt,
     Receipts,
@@ -92,7 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
-  alias MishkaAutomationWeb.Run.{InputOutput, Page, Parts, StepVerdicts, Words}
+  alias MishkaAutomationWeb.Run.{InputOutput, KeptNote, Page, Parts, StepVerdicts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
@@ -147,6 +148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         cost: AsyncResult.loading(),
         cost_of: nil,
         named: {[], %{}},
+        kept_note: nil,
         calls_shown: @calls,
         all: false,
         form_round: 0,
@@ -172,7 +174,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     do:
       Topics.cards(site_id) ++
         Topics.runs(site_id) ++
-        Topics.workflows(site_id) ++ Topics.spend(site_id) ++ Topics.events(site_id)
+        Topics.workflows(site_id) ++
+        Topics.spend(site_id) ++ Topics.events(site_id) ++ Topics.knowledge_notes(site_id)
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
@@ -231,7 +234,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       outside: Page.outside(run),
       stopped_by: Page.stopped_by(run, user),
       needs: MishkaAutomationWeb.Needs.of_run(run, user),
-      read_notes: read_notes(run, user, lane)
+      read_notes: read_notes(run, user, lane),
+      kept_note: KeptNote.read(step, run.site_id, user)
     )
     |> read_log(step)
     |> read_journal(run)
@@ -451,6 +455,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     case id in Page.receipt_ids(run) or receipt.operation == Page.items_tool(run, step) do
       true -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
       false -> to_tab(message, socket)
+    end
+  end
+
+  # A note of the site changed: this page's when the shown step kept it.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %{data: %KnowledgeNote{id: id}}} = message,
+        socket
+      ) do
+    case KeptNote.id(socket.assigns.step) do
+      ^id -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+      _another -> {:noreply, socket}
     end
   end
 
