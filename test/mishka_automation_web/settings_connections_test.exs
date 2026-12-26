@@ -300,7 +300,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
 
     # A browser alone measures it: this keeps the two facts the fit hangs on, a table whose columns
     # follow its own width, and the health never among what a narrow one leaves out.
-    test "reads a table that leaves out the secret, then the last use, before it cuts the health",
+    test "reads a table that leaves out other values before it cuts the name or the health",
          ctx do
       for conn <- [ctx.conn, ctx.site_conn] do
         {:ok, view, _html} = live(conn, @path)
@@ -319,7 +319,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
         left_out =
           for {"span", attrs, _inside} <- cells, do: attrs |> Map.new() |> Map.get("class", "")
 
-        assert [false, false, false, true, true, false] ==
+        assert [false, true, true, true, true, false] ==
                  Enum.map(left_out, &(&1 =~ ~r/@max-\[\d+px\]:hidden/))
       end
     end

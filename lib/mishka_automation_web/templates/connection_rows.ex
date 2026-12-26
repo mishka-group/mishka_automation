@@ -37,14 +37,14 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   alias MishkaGervaz.Table.Templates.Shared
 
   # The columns follow the width of the card, not the screen: the sidebar and the settings' own menu
-  # take their share. Under 860px the Secret goes, which says the same on every row, and under 700px
-  # Last used goes too, so the health is never cut and the table never scrolls sideways. A phone's
-  # and a tablet's cards, under 981px of screen, show each in its line.
-  @grid "grid-cols-[minmax(0,1.5fr)_122px_100px_104px_88px_168px] " <>
-          "@max-[859px]:grid-cols-[minmax(0,1.5fr)_122px_100px_88px_168px] " <>
-          "@max-[699px]:grid-cols-[minmax(0,1.5fr)_122px_92px_168px]"
-  @secret_hidden "min-[981px]:@max-[859px]:hidden"
-  @used_hidden "min-[981px]:@max-[699px]:hidden"
+  # take their share. Under 860px the Secret goes, which reads the same on every row, and under 620px
+  # only the name and the health stay, so the health is never cut and the table never scrolls
+  # sideways. The cards of a tablet and a phone, under 981px of screen, show every value.
+  @grid "grid-cols-[minmax(0,1.5fr)_122px_100px_104px_88px_148px] " <>
+          "@max-[859px]:grid-cols-[minmax(0,1fr)_114px_92px_80px_148px] " <>
+          "@max-[619px]:grid-cols-[minmax(0,1fr)_148px]"
+  @narrow_hidden "min-[981px]:@max-[859px]:hidden"
+  @tight_hidden "min-[981px]:@max-[619px]:hidden"
   @skeleton ["62%", "48%", "70%", "54%"]
   @segments [{"all", "All"}, {"look", "Needs a look"}, {"paused", "Paused"}]
 
@@ -136,10 +136,10 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
             Components.card_mode(:head)
           ]}>
             <span>{gettext("Name")}</span>
-            <span>{gettext("Kind")}</span>
-            <span>{gettext("Used by")}</span>
-            <span class={secret_hidden()}>{gettext("Secret")}</span>
-            <span class={used_hidden()}>{gettext("Last used")}</span>
+            <span class={tight_hidden()}>{gettext("Kind")}</span>
+            <span class={tight_hidden()}>{gettext("Used by")}</span>
+            <span class={narrow_hidden()}>{gettext("Secret")}</span>
+            <span class={tight_hidden()}>{gettext("Last used")}</span>
             <span>{gettext("Health")}</span>
           </div>
 
@@ -261,7 +261,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
           />
         </span>
       </span>
-      <span class={Components.card_mode(:cell)}>
+      <span class={[Components.card_mode(:cell), tight_hidden()]}>
         <Components.card_label>{gettext("Kind")}</Components.card_label>
         <span
           class="inline-flex items-center gap-1.5 rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold whitespace-nowrap text-[#3a382f]"
@@ -271,7 +271,11 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
         </span>
       </span>
       <span
-        class={["text-xs font-semibold text-[#5c5a54]", Components.card_mode(:cell)]}
+        class={[
+          "text-xs font-semibold text-[#5c5a54]",
+          Components.card_mode(:cell),
+          tight_hidden()
+        ]}
         data-testid="connection-used"
       >
         <Components.card_label>{gettext("Used by")}</Components.card_label>
@@ -280,7 +284,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
           count: @used
         )}
       </span>
-      <span class={[Components.card_mode(:cell), secret_hidden()]}>
+      <span class={[Components.card_mode(:cell), narrow_hidden()]}>
         <Components.card_label>{gettext("Secret")}</Components.card_label>
         <span class={[
           "flex items-center gap-2 text-[11px] whitespace-nowrap text-[#5c5a54]",
@@ -294,7 +298,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
           "text-[11px] text-[#5c5a54]",
           Components.mono_font(),
           Components.card_mode(:cell),
-          used_hidden()
+          tight_hidden()
         ]}
         data-testid="connection-last-used"
       >
@@ -325,10 +329,10 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       "max-[980px]:bg-white"
     ]}>
       <span class="mk-skel h-7 rounded-[7px]" style={"width: #{@width}"}></span>
-      <span class="mk-skel h-5 rounded-[7px]"></span>
-      <span class="mk-skel h-3.5 rounded-[7px]"></span>
-      <span class={["mk-skel h-3.5 rounded-[7px]", secret_hidden()]}></span>
-      <span class={["mk-skel h-3.5 rounded-[7px]", used_hidden()]}></span>
+      <span class={["mk-skel h-5 rounded-[7px]", tight_hidden()]}></span>
+      <span class={["mk-skel h-3.5 rounded-[7px]", tight_hidden()]}></span>
+      <span class={["mk-skel h-3.5 rounded-[7px]", narrow_hidden()]}></span>
+      <span class={["mk-skel h-3.5 rounded-[7px]", tight_hidden()]}></span>
       <span class="mk-skel h-[22px] rounded-[20px]"></span>
     </div>
     """
@@ -348,8 +352,8 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
     """
   end
 
-  defp secret_hidden, do: @secret_hidden
-  defp used_hidden, do: @used_hidden
+  defp narrow_hidden, do: @narrow_hidden
+  defp tight_hidden, do: @tight_hidden
 
   defp filtered?(q, look), do: not is_nil(q) or look != "all"
 
