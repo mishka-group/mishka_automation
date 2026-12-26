@@ -99,9 +99,14 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
       text: request.why || "",
       asks: [@answerer | List.wrap(task.made_by_id && "user:" <> task.made_by_id)],
       fields: fields(request.wants),
-      link: Routes.coding_job_path(task.id, "approvals")
+      link: Routes.coding_job_path(task.id, "approvals"),
+      workflow: workflow(task)
     }
   end
+
+  # A step's task keeps the name of its workflow as its source; any other task has none.
+  defp workflow(%{kind: :step, source: name}) when is_binary(name), do: String.slice(name, 0, 120)
+  defp workflow(_task), do: nil
 
   defp fields(:yes), do: []
 

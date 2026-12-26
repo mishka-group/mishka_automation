@@ -223,11 +223,15 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   @doc """
   A group of fields without the stock box: the design lays a form's fields straight in the
-  window's body. A `class` given by the group's `ui` still wins.
+  window's body. A `class` given by the group's `ui` still wins. A hidden field takes no cell of its
+  columns, on a page as in a window.
   """
   def field_group(assigns) do
     assigns
-    |> assign_new(:class, fn -> "m-0 border-0 p-0" end)
+    |> assign(:class, [
+      assigns[:class] || "m-0 border-0 p-0",
+      "[&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden"
+    ])
     |> super()
   end
 

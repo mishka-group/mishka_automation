@@ -90,7 +90,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           :if={@task.output not in [nil, %{}]}
           id="job-output"
           title={gettext("Its values")}
-          code={@task.output |> :json.format() |> IO.iodata_to_binary() |> String.trim()}
+          code={Parts.json(@task.output)}
         />
         <Components.drawer_code
           :for={file <- @task.files}

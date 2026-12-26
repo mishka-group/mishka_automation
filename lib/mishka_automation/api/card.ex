@@ -21,6 +21,8 @@ defmodule MishkaAutomation.API.Card do
     * `why`: why a person is asked, the card's "Why it asks"; a general sentence without one.
     * `text`, more words under the question, and `link`, the extension's page about it, a path of
       the site's admin.
+    * `workflow`: the name of the workflow the extension asks for, when it is one's: Decisions shows
+      it where every card shows its workflow.
     * `fields`: none for Approve and Reject; else the form the person answers, as
       `MishkaAutomation.Schema` takes its fields.
 
@@ -60,6 +62,7 @@ defmodule MishkaAutomation.API.Card do
     field :text, String.t(), default: "", derives: "validate(string, max_len=10000)"
     field :link, String.t(), derives: "validate(optional=[string, max_len=500])"
     field :why, String.t(), derives: "validate(optional=[string, max_len=1000])"
+    field :workflow, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :fields, list(map()), default: [], derives: "validate(list, max_len=20)"
   end
 
@@ -147,6 +150,7 @@ defmodule MishkaAutomation.API.Card do
       "extension" => asked.extension,
       "key" => asked.key,
       "link" => asked.link,
+      "workflow_name" => asked.workflow,
       "form" => form(asked.fields)
     }
   end

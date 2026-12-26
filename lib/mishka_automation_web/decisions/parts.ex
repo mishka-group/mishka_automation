@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, ToolKey}
+  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Draft, ToolKey}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -561,6 +561,65 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec workflow_name(map()) :: String.t()
   def workflow_name(%{decision: %{"workflow_name" => name}}) when is_binary(name), do: name
   def workflow_name(_card), do: ""
+
+  @most_rows 6
+  @most_letters 160
+  @most_lines 4
+
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  slot(:all, required: true, doc: "the way to the whole, drawn when something is cut")
+
+  @doc """
+  What a card asks about, when its own words show none of it: the values the step before it handed on, by
+  name, each cut after #{@most_lines} lines (`MishkaAutomation.Decisions.Card`, its `look` with `on_card`). Test ids:
+  `card-handed-on`, each `card-handed-row`.
+  """
+  def handed_on(%{card: %{decision: %{"look" => %{"on_card" => true} = look}}} = assigns) do
+    rows = look["rows"] || []
+
+    assigns =
+      assign(assigns,
+        title: look["title"],
+        rows: Enum.take(rows, @most_rows),
+        cut?: length(rows) > @most_rows or is_binary(look["text"]) or Enum.any?(rows, &long?/1)
+      )
+
+    ~H"""
+    <div
+      class={["border-s-2 border-[#ecebe6] ps-3 [overflow-wrap:anywhere]", @class]}
+      data-testid="card-handed-on"
+    >
+      <div class="text-[10.5px] font-bold text-[#6f6d68]">{@title}</div>
+      <dl class="m-0 mt-1.5 flex flex-col gap-2">
+        <div :for={row <- @rows} data-testid="card-handed-row">
+          <dt class="text-[11.5px] font-bold text-[#17161a]">{row["name"]}</dt>
+          <dd
+            class="m-0 line-clamp-4 whitespace-pre-line text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+            phx-no-format
+          >{shown(row["value"])}</dd>
+        </div>
+      </dl>
+      <div :if={@cut?} class="mt-1.5">{render_slot(@all)}</div>
+    </div>
+    """
+  end
+
+  def handed_on(assigns), do: ~H""
+
+  defp long?(%{"value" => value}) when is_binary(value),
+    do:
+      String.length(value) > @most_letters or
+        length(String.split(value, "\n")) > @most_lines or Draft.html(value) != nil
+
+  defp long?(_row), do: false
+
+  # A page's text reads as its words here; the whole shows it as it is written.
+  defp shown(value) when is_binary(value),
+    do: if(Draft.html(value), do: Draft.opening(value), else: value)
+
+  defp shown(value), do: value
 
   @doc """
   The lines the agent added under its request while the card waits

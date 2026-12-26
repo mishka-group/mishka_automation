@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Settings
+  alias MishkaCmsCore.Test.Text
 
   @agents "admin:dashboard:automation:agents"
 
@@ -131,7 +132,13 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
            )
 
     assert view |> element("[data-testid=coding-key-note]", "Read only off") |> has_element?()
-    assert has_element?(view, "#coding-key-command[data-copy^='export MISHKA_MCP_KEY=']")
+
+    assert has_element?(
+             view,
+             "#coding-key-command[data-copy='read -rs MISHKA_MCP_KEY && export MISHKA_MCP_KEY']"
+           )
+
+    assert has_element?(view, "[data-testid=coding-owner]", "The machine is yours")
     assert steps(view) == ~w(key terminal add tell see work)
 
     assert copied(view, "coding-work") == [
@@ -151,6 +158,62 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert steps(view) == ~w(add login tell see work)
     assert has_element?(view, "[data-step=add]", "It has no key in it")
     assert copied(view, "coding-login") == ["claude mcp login mishka"]
+  end
+
+  test "the drawer names whose agent may use the code, and changes once it was used", ctx do
+    keys = "admin:dashboard:automation:hub:keys"
+    lena = create_user_with_permissions!([@agents, keys], site_id: ctx.site.id)
+    master = create_user_with_permissions!(["*"])
+    :ok = AdminSite.keep(master, ctx.site.id)
+
+    for {conn, name} <- [{ctx.conn, "Desk"}, {log_in(build_conn_for_host(), master), "Rack"}],
+        page <- [:list, :machine] do
+      machine = machine!(ctx, name: name, owner_id: lena.id)
+      burnt!(ctx, machine)
+      view = with_code(conn, page, machine)
+
+      %{owner_text: owner} = Ash.load!(machine, :owner_text, actor: ctx.admin)
+      assert view |> element("[data-testid=coding-owner]") |> render() =~ owner
+      code = view |> element("[data-testid=coding-code]") |> render()
+      [code] = Regex.run(~r/[2-9A-Z]{3}-[2-9A-Z]{3}/, code)
+
+      key = hub_key!(group: "dev", actor: lena, tenant: ctx.site.id)
+      caller = %{site_id: ctx.site.id, client_id: key.id, user_id: lena.id}
+      assert {:ok, machine} = Machines.pair_agent(caller, code)
+      _read = render_async(view)
+
+      drawer = view |> element("#coding-code-drawer") |> render() |> Text.unmarked()
+      assert drawer =~ "Paired: #{name}"
+      assert has_element?(view, "[data-testid=coding-paired]")
+      refute render(view) =~ code
+      refute has_element?(view, "[data-testid=coding-code]")
+      way = "[data-testid=coding-code-open][href='#{Routes.machine_path(machine.id)}']"
+      assert has_element?(view, way) == (page == :list)
+      {:ok, _gone} = CodingMachine.change(machine, :unpair, %{why: "Sold"}, ctx.admin)
+    end
+  end
+
+  defp burnt!(ctx, machine) do
+    machine
+    |> Ash.Changeset.for_update(:burn, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.update!()
+  end
+
+  defp with_code(conn, :list, machine) do
+    view = open(conn, Routes.agents_path())
+
+    view
+    |> element("[data-testid=coding-machine-pair][data-machine='#{machine.id}']")
+    |> render_click()
+
+    answer(view)
+    view
+  end
+
+  defp with_code(conn, :machine, machine) do
+    view = open(conn, Routes.machine_path(machine.id))
+    press(view, "machine-pair")
+    view
   end
 
   defp steps(view), do: attributes(view, "#coding-code-drawer", "[data-step]", "data-step")
@@ -258,15 +321,58 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert outside.id in offered.(put_in(state, [:defaults, :owner_id], outside.id))
   end
 
-  test "a paused machine whose agent is open says so", ctx do
+  test "a machine that a person's agent serves says its last call, never that the agent is open",
+       ctx do
     machine = paired!(ctx)
     {:ok, _paused} = CodingMachine.change(machine, :pause, %{}, ctx.admin)
     view = open(ctx.conn, Routes.machine_path(machine.id))
 
     assert has_element?(view, "[data-testid=machine-pill]", "Paused")
-    assert has_element?(view, "[data-testid=machine-stat-seen]", "the agent is open")
+    assert has_element?(view, "[data-testid=machine-stat-seen]", "its agent's last call")
     assert has_element?(view, "[data-testid=machine-now]", "Live")
     assert has_element?(view, "[data-testid=machine-back][href='#{Routes.agents_path()}']")
+
+    # Claude Code left three minutes ago: the site heard no goodbye, so it says what it knows.
+    called!(ctx, machine, 3)
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    seen = view |> element("[data-testid=machine-stat-seen]") |> render() |> Text.unmarked()
+    assert seen =~ "3 min ago"
+    refute render(view) =~ "agent is open"
+  end
+
+  defp called!(ctx, machine, minutes) do
+    HubClient
+    |> Ash.get!(machine.hub_client_id, tenant: ctx.site.id, authorize?: false)
+    |> Ash.Seed.update!(%{last_used_at: DateTime.add(DateTime.utc_now(), -minutes, :minute)})
+  end
+
+  test "its Facts, its pause and its settings say the same of a step that waits for it", ctx do
+    machine = paired!(ctx)
+
+    facts = fn ->
+      open(ctx.conn, Routes.machine_path(machine.id))
+      |> element("[data-testid=machine-facts]")
+      |> render()
+    end
+
+    # Only an AI step has a model to go to: a Coding agent step never has.
+    assert facts.() =~ "Then an AI step uses the API model, and a Coding agent step ends as late"
+
+    {:ok, _edited} =
+      CodingMachine.change(machine, :edit, %{wait_hours: 0, when_off: :stop}, ctx.admin)
+
+    assert facts.() =~ "A step does not wait: it stops and tells its owner"
+
+    settings = open(ctx.conn, Routes.machine_path(machine.id, "settings"))
+    assert render(settings) =~ "A Coding agent step ends as late: no model does its work."
+
+    # The values nobody sees take no cell before the name.
+    hidden = "> div > [data-role=gervaz-hidden-field]:only-child"
+
+    assert has_element?(
+             settings,
+             "[data-testid=machine-settings] [data-group=machine] fieldset[class*='gervaz-hidden-field'] .grid #{hidden}"
+           )
   end
 
   test "no card of its page asks for twelve columns in a grid that has two", ctx do

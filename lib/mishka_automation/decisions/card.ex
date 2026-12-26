@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Decisions.Card do
 
     * `subject`, `body`, `chips` and `look`: what it wants to do, from the step type, else the
       prompt, or on a card the level gate opened the step's name and what its type does; the whole behind the card's button (`look`) is a `text`, `code`, or `rows`, a list of
-      names and values;
+      names and values. A card of a person's step whose words name no value of the run has as `look` what
+      the step before it handed on, else what the run started with, and shows it itself (`on_card`);
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
       `tone` (`ok`, `warn` or `bad`; none for a fact nobody judged);
     * `next`: what happens after an approval, each step (its `id`, its group and name) with the word of its
@@ -93,14 +94,17 @@ defmodule MishkaAutomation.Decisions.Card do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.CardClass
+  alias MishkaAutomation.Decisions.AskedAbout
   alias MishkaAutomation.Engine.{Needs, StepChecks, Walk}
   alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.StepType
+  alias MishkaAutomation.StepType.Human
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.WaitReason
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.Routes
 
   @no_run ~w(cap share level alert extension)
@@ -135,6 +139,10 @@ defmodule MishkaAutomation.Decisions.Card do
         field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
         field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
       end
+
+      field :on_card, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "Whether the card shows the rows itself, not only behind its button."
     end
 
     field :handed, String.t(),
@@ -168,8 +176,9 @@ defmodule MishkaAutomation.Decisions.Card do
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=160)"
 
       field :effect, String.t(),
-        derives: "validate(enum=String[public::outside::own::change::risky::read::model])",
-        doc: "What the step touches: `read` only reads, `model` asks a model, `own` neither."
+        derives: "validate(enum=String[public::outside::own::change::risky::read::model::agent])",
+        doc:
+          "What the step touches: `read` only reads, `model` asks a model, `agent` a coding agent, `own` none of these."
 
       field :later, boolean(),
         default: false,
@@ -242,10 +251,14 @@ defmodule MishkaAutomation.Decisions.Card do
   itself, listed before the steps after the card, and its `then` (`"on"` and `"text"`) says how its
   step ends after that: only the steps the outcome `on` leads to are listed, under `text`. Its
   `outcome` is the one a step ended on before a person looks at its result: an approval follows it.
+  `branch` is the run's branch the step waits in, nil outside one: what its own steps answered is not
+  among the run's yet.
   Answers the card map and its class.
   """
-  @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
-  def build(decision, definition, step_id, run) do
+  @spec build(map(), struct(), String.t(), map(), map() | nil) ::
+          {:ok, map(), String.t()} | {:error, term()}
+  def build(decision, definition, step_id, run, branch \\ nil) do
+    near = beside(run, branch)
     step = Enum.find(definition.steps, &(&1.id == step_id))
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
     {first, given} = Map.pop(given, "first", [])
@@ -254,12 +267,13 @@ defmodule MishkaAutomation.Decisions.Card do
     gate? = given["level_gate"] == true or given["review"] == "error"
     allowed = ending_on(definition, step, finish["on"] || ended)
     after_steps = covers(gate?, step, allowed, run.site_id)
-    input = run |> from_input() |> Map.merge(from_steps(definition, step_id, run))
+    input = run |> from_input() |> Map.merge(from_steps(definition, step_id, near))
     class = class_of(step, after_steps, given["card_class"], run.site_id)
 
     card =
       definition
       |> read(step, step_id, after_steps, run)
+      |> Map.put("job_path", job_path(definition, step_id, near))
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
       |> Map.merge(wants(given, step, run.site_id))
@@ -267,6 +281,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
       )
+      |> Map.merge(asked_about(given, input, step, definition, {near, branch}))
       |> Map.merge(input)
       |> Map.update("chips", passed(run.data, step_id), &(passed(run.data, step_id) ++ &1))
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
@@ -334,8 +349,8 @@ defmodule MishkaAutomation.Decisions.Card do
   @refusals ["rejected", "timed_out", "changes"]
 
   defp refusals(%{type: type}) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> @refusals ++ StepType.failures(MishkaAutomation.Plugins.values(module))
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> @refusals ++ StepType.failures(Plugins.values(module))
       :error -> ["error" | @refusals]
     end
   end
@@ -363,6 +378,29 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp card_words(card),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+  # Inside a branch the steps done are the run's and the branch's own, as its steps read them.
+  defp beside(run, %{data: %{"steps" => %{} = own}}),
+    do: %{run | data: Map.update(run.data || %{}, "steps", own, &Map.merge(&1 || %{}, own))}
+
+  defp beside(run, _no_branch), do: run
+
+  # What a person's step asks about, when neither its words nor a card before it shows any of it.
+  defp asked_about(%{"level_gate" => true}, _input, _step, _definition, _from), do: %{}
+  defp asked_about(%{"review" => _look}, _input, _step, _definition, _from), do: %{}
+  defp asked_about(_given, %{"look" => _own}, _step, _definition, _from), do: %{}
+  defp asked_about(_given, %{"body" => _own}, _step, _definition, _from), do: %{}
+
+  defp asked_about(_given, _input, %{id: id, settings: %Human{} = settings}, definition, from) do
+    {run, branch} = from
+
+    case AskedAbout.look(settings, definition, id, run, branch) do
+      nil -> %{}
+      look -> %{"look" => look}
+    end
+  end
+
+  defp asked_about(_given, _input, _step, _definition, _from), do: %{}
 
   defp class_of(step, after_steps, named, site_id) do
     facts = %{
@@ -392,8 +430,7 @@ defmodule MishkaAutomation.Decisions.Card do
       "workflow_id" => run.workflow_id,
       "workflow_name" => run.workflow.name,
       "project_name" => project && project.name,
-      "run_number" => run.number,
-      "job_path" => job_path(definition, step_id, run)
+      "run_number" => run.number
     }
   end
 
@@ -401,8 +438,7 @@ defmodule MishkaAutomation.Decisions.Card do
     done = get_in(run.data || %{}, ["steps"]) || %{}
     types = Map.new(definition.steps, &{&1.id, &1.type})
 
-    definition.edges
-    |> ancestors([step_id], MapSet.new([step_id]), [step_id])
+    [step_id | Definition.before(definition, step_id)]
     |> Enum.find_value(&job_page(types[&1], get_in(done, [&1, "output"])))
   end
 
@@ -444,7 +480,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp info(nil, _site_id), do: nil
 
   defp info(%{type: type} = step, site_id) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         module.info() |> Map.from_struct() |> Map.merge(Gate.of(step, site_id))
 
@@ -527,8 +563,8 @@ defmodule MishkaAutomation.Decisions.Card do
     done = MapSet.new(done)
     by_id = Map.new(definition.steps, &{&1.id, &1})
 
-    definition.edges
-    |> ancestors([step_id], MapSet.new([step_id]), [])
+    definition
+    |> Definition.before(step_id)
     |> Enum.filter(&MapSet.member?(done, &1))
     |> Enum.map(&Map.get(by_id, &1))
     |> Enum.reject(&(is_nil(&1) or human?(&1)))
@@ -536,18 +572,10 @@ defmodule MishkaAutomation.Decisions.Card do
   end
 
   defp human?(%{type: type}) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> MishkaAutomation.Plugins.values(module).kind == :human
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end
-  end
-
-  defp ancestors(_edges, [], _seen, found), do: found
-
-  defp ancestors(edges, [id | queue], seen, found) do
-    sources = for %{from: from, to: ^id} <- edges, not MapSet.member?(seen, from), do: from
-    sources = Enum.uniq(sources)
-    ancestors(edges, queue ++ sources, Enum.into(sources, seen), found ++ sources)
   end
 
   defp step_number(own, step_id) do
@@ -659,7 +687,7 @@ defmodule MishkaAutomation.Decisions.Card do
   # The outcome a step's card ends with when nobody answered: its step type says
   # (`timeout_outcome/1`), else it is a rejection.
   defp timeout_outcome(%{type: type, settings: settings}) do
-    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
          true <- function_exported?(module, :timeout_outcome, 1) do
       module.timeout_outcome(settings)
     else
@@ -1199,7 +1227,7 @@ defmodule MishkaAutomation.Decisions.Card do
   def look_name(_decision), do: nil
 
   defp rule_label(key) do
-    case MishkaAutomation.Plugins.fetch(:join_rules, key || "all") do
+    case Plugins.fetch(:join_rules, key || "all") do
       {:ok, module} -> module.info().label
       :error -> key
     end
