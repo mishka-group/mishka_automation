@@ -90,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @channels Events.channels()
   @channel_heard Events.channel_heard()
   @channel_reply Events.channel_reply()
+  @channel_forget Events.channel_forget()
   @receipt_finished Events.receipt_finished()
   @receipt_links Events.receipt_links()
   @hub_tools Events.hub_tools()
@@ -1363,6 +1364,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@channel_reply),
     do: gettext("makes an answer in a chat ask a person first")
+
+  defp other_event_text(@channel_forget),
+    do: gettext("lets go of what it keeps of somebody in a chat")
 
   defp other_event_text(@hub_tools), do: gettext("adds tools an agent calls through the MCP hub")
   defp other_event_text(@hub_groups), do: gettext("adds tool groups of the MCP hub")

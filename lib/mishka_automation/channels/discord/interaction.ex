@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   | `/ask` | `:command` | the question, so the room sees what was asked |
   | an `/ask` that holds what looks like a code | `:command`, `alone?` | that it arrived, to its writer alone |
   | `/link` | `:command`, `alone?` | that an answer comes, to its writer alone |
+  | `/person` | `:command` | that it arrived, to its writer alone: a bot answers in the room, or nobody does |
+  | `/forget` | `:command`, `alone?` | that it arrived, to its writer alone |
   | "Give to the team" on a message | `:mention`, with the words of that message | that it was given, to its giver alone |
   | a button under one of the bot's messages | `:press` | nothing: the message is changed once it was answered |
 
@@ -102,7 +104,7 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   defp told(%{"type" => @command, "data" => %{"type" => 1, "name" => name} = data}) do
     text = typed(data)
 
-    if name in [Commands.ask(), Commands.link()] and text != "",
+    if name in Commands.bare() or (name in [Commands.ask(), Commands.link()] and text != ""),
       do: %{kind: :command, command: name, text: text, alone?: private?(name, text)}
   end
 
@@ -135,7 +137,9 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
 
   # What only its writer sees: nobody else reads a code in it.
   defp private?(name, text),
-    do: name == Commands.link() or text |> String.split() |> Enum.any?(&People.code?/1)
+    do:
+      name in [Commands.link(), Commands.forget()] or
+        text |> String.split() |> Enum.any?(&People.code?/1)
 
   defp room(%{"channel" => %{"type" => type, "parent_id" => parent, "id" => id}})
        when type in @threads and is_binary(parent),
@@ -212,6 +216,9 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
         %{"type" => 5, "data" => %{"flags" => @only_theirs}}
 
       %{alone?: true} ->
+        alone(gettext("It arrived. Only you see this."))
+
+      %{command: "person"} ->
         alone(gettext("It arrived. Only you see this."))
 
       %{text: text} ->

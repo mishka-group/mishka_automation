@@ -35,8 +35,7 @@ Picked memories, with their line in `TODO.md` under "Bots".
 
 ## Next
 
-A chat wakes a bot since then (`Bots.Chat`, [In a chat](../bots.md#in-a-chat)). In a chat a guest cannot yet ask for a
-person, is not told first that a bot answers, and cannot have what they wrote forgotten.
+A chat wakes a bot since then (`Bots.Chat`, [In a chat](../bots.md#in-a-chat)).
 
 ## Good to know
 

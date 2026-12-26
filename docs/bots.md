@@ -36,6 +36,8 @@ mailbox, one budget and a lead. How both are built and why:
 | `Hooks.BotSignIn`, `Hooks.BotPassword`, `Hooks.BotMail` | nobody signs in as a bot, it keeps no password, no email goes to it |
 | `Hooks.BotGuest` | what the wake of an item may use for whoever wrote it |
 | `Hooks.BotHears`, `Bots.Chat` | a message in a room where a bot lives, and what is said back there |
+| `Hooks.BotWords`, `Bots.Forget` | somebody in a chat asks for a person, or to be forgotten |
+| `Bots.Earlier` | what a wake is told of the talk before |
 | `Bots.Rooms` | the rooms a team or a bot lives in, and a rule for all of them on one platform |
 | `Hooks.BotPage`, `Hooks.BotTeamPage` | the tabs and buttons of one bot's and one team's page, on `"dashboard:page_parts"` (`automation.bot`, `automation.bot_team`) |
 
@@ -104,6 +106,22 @@ wakes that bot, or the lead of that team:
 What a person writes in the bot's place goes to the chat too, once they press it. If the chat is gone, the page says
 so and keeps the item open. A held team keeps its mail; with "Tell them" on, the chat hears once that it takes longer.
 A person and a room have a limit for each day, after which the chat hears one fixed sentence.
+
+A wake is told what was said before in the same talk: the last six messages of 24 hours at most, with their answers.
+
+The first answer to a writer begins with what a bot is: that an AI writes its answers, how to reach a person, how long
+what they write is kept, and how to have it deleted. Two things need no model (`Hooks.BotWords`). Both work as the
+whole message, in English or in the site's language, and as a command:
+
+| They write | Then |
+|---|---|
+| "Talk to a person", `/person` | The bot is silent for them, not for others in the room. Their wish stands in the mailbox, and whoever answers for the bot is told which room they wait in. The talk is the bot's again as in [A person in its place](#a-person-in-its-place) |
+| "Forget me", `/forget` | What they wrote on that account goes, with the answers and the link to their account of the site, and they are told what stays. An item is emptied at once and deleted a day later, so today's limits still count it (`Bots.Forget`) |
+
+What stays after "Forget me" holds none of their words: that a message came, how a run ended and what it cost, and the
+receipts. A card a person decided on stays as it is, and so does what a workflow made of a message. An extension that
+keeps words of a chat deletes them on `"automation:channel:forget"`. Why it is so:
+[ADR 0094](adr/0094-a-writer-of-a-chat-can-reach-a-person-and-be-forgotten.md).
 
 "Rooms" on a team's page shows, for one platform, who may do what there. A rule set there is set for each of the
 team's rooms on it, and is never looser than the account's own. "Pause the team here" rests those rooms alone.
@@ -235,4 +253,4 @@ Notifications.
 
 ## Not built yet
 
-Signals that wake a bot, earlier messages of a talk in a wake, notes a site marks for its visitors, and picked memories. Each is pale on the pages with what it waits for, and in [TODO.md](../TODO.md) under "Bots".
+Signals that wake a bot, notes a site marks for its visitors, and picked memories. Each is pale on the pages with what it waits for, and in [TODO.md](../TODO.md) under "Bots".

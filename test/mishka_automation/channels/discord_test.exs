@@ -225,6 +225,17 @@ defmodule MishkaAutomation.Channels.DiscordTest do
     refute content =~ code
   end
 
+  test "/person and /forget take no words, and only their writer sees that they arrived" do
+    for {name, alone?} <- [{"person", false}, {"forget", true}] do
+      asked = interaction(%{"type" => 2, "data" => %{"type" => 1, "name" => name}})
+      assert [heard] = assert_heard(Discord, asked, app())
+      assert %{kind: :command, command: ^name, text: "", alone?: ^alone?} = heard
+
+      assert %{"type" => 4, "data" => %{"flags" => 64, "content" => "It arrived." <> _rest}} =
+               said(asked)
+    end
+  end
+
   test "a message that is given to the team is heard with its words, and answered under it" do
     assert [
              %{
@@ -527,7 +538,7 @@ defmodule MishkaAutomation.Channels.DiscordTest do
     assert {:error, "Discord did not answer." <> _rest} = check.()
   end
 
-  test "it tells Discord its three commands, and takes them back" do
+  test "it tells Discord its commands, and takes them back" do
     commands = "/api/v10/applications/#{@application}/commands"
     answers(200, %{})
     assert {:ok, [_sentence]} = Discord.setup(app())
@@ -536,10 +547,13 @@ defmodule MishkaAutomation.Channels.DiscordTest do
     assert [
              %{"name" => "ask", "type" => 1, "options" => [%{"required" => true}]},
              %{"name" => "link", "type" => 1},
+             %{"name" => "person", "type" => 1} = person,
+             %{"name" => "forget", "type" => 1} = forget,
              %{"name" => "Give to the team", "type" => 3} = give
            ] = told
 
     refute is_map_key(give, "description")
+    for bare <- [person, forget], do: refute(is_map_key(bare, "options"))
     for command <- told, do: assert(command["contexts"] == [0, 1])
 
     answers(400, refused(50_035))

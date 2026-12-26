@@ -90,8 +90,20 @@ defmodule MishkaAutomation.Channels.Inbox do
       note: outcome && String.slice(outcome.note, 0, 500)
     }
 
-    ended(event, account, room, if(outcome[:hide], do: Map.put(attrs, :text, nil), else: attrs))
+    ended(event, account, room, Map.merge(attrs, unkept(outcome || %{}, event)))
   end
+
+  # What is not kept of a message: the code in it, or anything of who wrote it.
+  defp unkept(%{forget: true}, event),
+    do: %{
+      text: nil,
+      from_name: nil,
+      from_external_id: nil,
+      room_name: if(event.room_kind == :direct, do: nil, else: event.room_name)
+    }
+
+  defp unkept(%{hide: true}, _event), do: %{text: nil}
+  defp unkept(_outcome, _event), do: %{}
 
   # The step of connecting that waits for the first message ends with it.
   defp first_heard(%{state: :connecting, heard_at: nil} = account),
@@ -107,7 +119,7 @@ defmodule MishkaAutomation.Channels.Inbox do
 
     row =
       event
-      |> Ash.Changeset.for_update(:told, Map.merge(attrs, named), call(event))
+      |> Ash.Changeset.for_update(:told, Map.merge(named, attrs), call(event))
       |> Ash.update!()
 
     :telemetry.execute(

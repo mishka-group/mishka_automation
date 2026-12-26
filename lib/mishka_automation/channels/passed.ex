@@ -9,13 +9,23 @@ defmodule MishkaAutomation.Channels.Passed do
   (`fetch/3`), and sending again what was not delivered (`again/2`).
 
   A line is a `MishkaAutomation.ChannelEvent` that was heard, a
-  `MishkaAutomation.ChannelDelivery` that was sent, or a card a person looks at first
-  (`MishkaAutomation.Channels.Held`). Its `id` names which: `"in-<id>"`, `"out-<id>"` or `"card-<id>"`.
+  `MishkaAutomation.ChannelDelivery` that was sent, or a card or an answer of a bot that a person looks at first
+  (`MishkaAutomation.Channels.Held`). Its `id` names which: `"in-<id>"`, `"out-<id>"`, `"card-<id>"` or
+  `"item-<id>"`.
   """
 
   require Ash.Query
 
-  alias MishkaAutomation.{ChannelAccount, ChannelDelivery, ChannelEvent, ChannelRoom, Scope, Wait}
+  alias MishkaAutomation.{
+    BotItem,
+    ChannelAccount,
+    ChannelDelivery,
+    ChannelEvent,
+    ChannelRoom,
+    Scope,
+    Wait
+  }
+
   alias MishkaAutomation.Channels.Held
 
   @numbers [
@@ -32,7 +42,7 @@ defmodule MishkaAutomation.Channels.Passed do
   @page 30
   @at_once 200
 
-  @type line :: ChannelEvent.t() | ChannelDelivery.t() | Wait.t()
+  @type line :: ChannelEvent.t() | ChannelDelivery.t() | Wait.t() | BotItem.t()
 
   @doc "The views of the log: everything, what waits for somebody or something, and what was refused."
   @spec views() :: [String.t()]
@@ -96,9 +106,9 @@ defmodule MishkaAutomation.Channels.Passed do
   end
 
   @doc """
-  The newest `count` messages of `accounts` in `view` (`views/0`), both ways, the newest first. Five
-  queries at most: what was heard, what was sent, the rooms it was sent to, what a person looks at first, and
-  their names.
+  The newest `count` messages of `accounts` in `view` (`views/0`), both ways, the newest first. Seven
+  queries at most: what was heard, what was sent, the rooms it was sent to, what a person looks at first of
+  a workflow and of a bot, and their names and rooms.
   """
   @spec list([ChannelAccount.t()], map(), String.t(), pos_integer()) :: [line()]
   def list([], _actor, _view, _count), do: []
@@ -116,7 +126,10 @@ defmodule MishkaAutomation.Channels.Passed do
       |> Ash.Query.load(:room)
       |> Ash.read!(call)
 
-    held = if view == "refused", do: [], else: Held.list(ids, site_id, actor, count)
+    held =
+      if view == "refused",
+        do: [],
+        else: Held.list(ids, site_id, actor, count) ++ Held.drafts(ids, site_id, count)
 
     (heard ++ sent ++ held)
     |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime})
@@ -145,6 +158,7 @@ defmodule MishkaAutomation.Channels.Passed do
   def id(%ChannelEvent{id: id}), do: "in-" <> id
   def id(%ChannelDelivery{id: id}), do: "out-" <> id
   def id(%Wait{id: id}), do: "card-" <> id
+  def id(%BotItem{id: id}), do: "item-" <> id
 
   @doc "The line `id` of one of `accounts` with its room, or nil. At most two queries."
   @spec fetch([ChannelAccount.t()], map(), String.t()) :: line() | nil
@@ -153,6 +167,9 @@ defmodule MishkaAutomation.Channels.Passed do
 
   def fetch([%{site_id: site_id} | _rest] = accounts, actor, "card-" <> id),
     do: accounts |> Enum.map(& &1.id) |> Held.fetch(site_id, actor, id)
+
+  def fetch([%{site_id: site_id} | _rest] = accounts, _actor, "item-" <> id),
+    do: accounts |> Enum.map(& &1.id) |> Held.draft(site_id, id)
 
   def fetch(_accounts, _actor, _another), do: nil
 

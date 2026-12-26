@@ -38,8 +38,9 @@ defmodule MishkaAutomation.Bots.Chat do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Bot, BotItem, ChannelRoom, Channels}
-  alias MishkaAutomation.Bots.{Mail, Page, Teams}
-  alias MishkaAutomation.Channels.{Heard, People, Reply, Rules, Taking}
+  alias MishkaAutomation.Bots.{Forget, Mail, Page, Teams}
+  alias MishkaAutomation.Channels.{Accounts, Heard, People, Reply, Rooms, Rules, Taking}
+  alias MishkaAutomation.Hooks.BotWords
 
   require Ash.Query
 
@@ -109,6 +110,87 @@ defmodule MishkaAutomation.Bots.Chat do
     end
   end
 
+  @doc """
+  Somebody asked for a person (`MishkaAutomation.Hooks.BotWords`): the bot of the room is silent for them, their
+  wish stands in its mailbox, and whoever answers for it is told where they wait. It is their talk alone: others in
+  the room are still answered. Nil where no bot lives, so a workflow may take the message.
+  """
+  @spec person(Heard.t()) :: Channels.outcome() | nil
+  def person(%{room: %{id: id}} = heard) when is_binary(id) do
+    with false <- Map.get(heard, :alone?, false),
+         room = Taking.room(heard),
+         {:lives, bot_id} <- lives(room) do
+      person(bot_id, room, heard)
+    else
+      _nobody_or_nothing -> nil
+    end
+  end
+
+  def person(_no_room), do: nil
+
+  defp person(bot_id, %{account: account} = room, heard) do
+    cond do
+      known?(heard) ->
+        note("A person was asked for.")
+
+      Rules.reply(account, room) == "never" ->
+        note("No answer goes out in this room, so no person was asked.")
+
+      whose = Taking.over(heard, Rules.of(account)) ->
+        Taking.told_enough(heard, whose)
+        note("A person was asked for, and today's limit is reached.")
+
+      true ->
+        said =
+          bot_id
+          |> said(room, heard, gettext("Asks to talk to a person."))
+          |> Map.put(:wake, false)
+
+        {:ok, item} = Mail.hear(heard.site_id, said)
+        Mail.wants_person(item, Rooms.label(room, account))
+
+        aside(
+          item,
+          gettext(
+            "A person takes over. Their answer comes here, and I am silent until they give the talk back to me."
+          ),
+          "person"
+        )
+
+        note("They asked for a person, and the bot is silent for them.")
+    end
+  end
+
+  @doc """
+  Lets go of what whoever wrote `heard` said on its account, and tells them alone what went and what stays
+  (`MishkaAutomation.Bots.Forget`). It is the site that answers, as to a link code, so a room's rule for answers
+  does not silence it.
+  """
+  @spec forget(Heard.t()) :: Channels.outcome()
+  def forget(%{site_id: site_id, account_id: account_id, room: room, from: from} = heard) do
+    kept =
+      Forget.writer(%{site_id: site_id, account_id: account_id, external_id: from.external_id})
+
+    # In a private chat there is nobody else, and nothing is written of who they are.
+    alone = if room.kind == :direct, do: %{}, else: %{only_for: from.external_id}
+
+    message =
+      Map.merge(alone, %{
+        text: Enum.join([forgotten() | kept], " "),
+        handle: heard.handle,
+        thread: room.thread
+      })
+
+    Channels.deliver(site_id, room.id, message, "forgot:" <> Taking.event_key(heard))
+    Map.put(note("Somebody asked to be forgotten, and what they wrote is gone."), :forget, true)
+  end
+
+  defp forgotten,
+    do:
+      gettext(
+        "What you wrote to me is deleted, with my answers to it and the link to your account if there was one. What stays has none of your words: that a message came, and what I did and when, which the site has to keep. What a person of the site decided or wrote down stays with them."
+      )
+
   defp known?(heard) do
     BotItem
     |> Ash.Query.filter(event_key == ^Taking.event_key(heard))
@@ -154,11 +236,13 @@ defmodule MishkaAutomation.Bots.Chat do
     end
   end
 
-  defp hash(id),
+  @doc "What a writer is known by in the name of their talk."
+  @spec hash(String.t()) :: String.t()
+  def hash(id),
     do: :sha256 |> :crypto.hash(id) |> Base.encode16(case: :lower) |> String.slice(0, 32)
 
   defp taken, do: note("A bot has it in its mailbox.")
-  defp note(sentence), do: %{by: "automation", note: sentence}
+  defp note(sentence), do: %{by: "bot", note: sentence}
 
   ## Answering
 
@@ -212,7 +296,7 @@ defmodule MishkaAutomation.Bots.Chat do
   @spec ended(BotItem.t(), :bot | :person | :nobody) :: :ok | {:error, String.t()}
   def ended(%{event_key: nil}, _by), do: :ok
 
-  def ended(item, :bot), do: put(item, item.answer)
+  def ended(item, :bot), do: own_words(item)
 
   def ended(%{state: :closed} = item, :person) do
     case way(item, closed()) do
@@ -224,7 +308,7 @@ defmodule MishkaAutomation.Bots.Chat do
   def ended(item, :person) do
     case way(item, item.answer) do
       {:never, why} -> {:error, why}
-      _looked_at -> put(item, item.answer)
+      _looked_at -> if item.answered_by_id, do: put(item, item.answer), else: own_words(item)
     end
   end
 
@@ -242,6 +326,52 @@ defmodule MishkaAutomation.Bots.Chat do
   def aside(item, text, what) do
     if way(item, text) == :alone, do: put(item, text, what)
     :ok
+  end
+
+  # The first thing a bot says to somebody begins with what it is.
+  defp own_words(item) do
+    case introduced?(item) do
+      true ->
+        put(item, item.answer)
+
+      false ->
+        with :ok <- put(item, introduction(item) <> "\n\n" <> item.answer) do
+          item
+          |> Ash.Changeset.for_update(:introduced, %{}, tenant: item.site_id, authorize?: false)
+          |> Ash.update!()
+
+          :ok
+        end
+    end
+  end
+
+  defp introduced?(%{talk: talk, bot_id: bot_id, site_id: site_id}) do
+    BotItem
+    |> Ash.Query.filter(bot_id == ^bot_id and talk == ^talk and introduced)
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  defp introduction(item) do
+    %{account: account} = room(item)
+    {person, forget} = words(account)
+
+    gettext(
+      ~s(I am a bot: an AI writes my answers. For a person write "{$person}". What you write here is kept for up to {$days} days; write "{$forget}" and it is deleted now.),
+      person: person,
+      forget: forget,
+      days: max(account.keep_days, BotItem.keep_days())
+    )
+    |> MishkaCmsCore.Localized.unmark()
+  end
+
+  # A platform that hears no plain message hears a command.
+  defp words(account) do
+    with {:ok, platform} <- Accounts.platform(account),
+         false <- :direct in platform.info().hears do
+      {"/person", "/forget"}
+    else
+      _it_hears_words -> {BotWords.person(), BotWords.forget()}
+    end
   end
 
   # An item that is opened again and ends once more says something new.

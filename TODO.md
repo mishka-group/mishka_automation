@@ -89,9 +89,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 - [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
 - [ ] **No signal wakes a bot** yet. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/mail.ex`
-- [ ] **A wake reads one message:** what was said earlier in the talk is not in it, so "and for shoes?" is asked alone. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/wakes.ex`
-- [ ] **A guest of a chat cannot ask for a person there**, is not told first that a bot answers, and cannot have what they wrote forgotten. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/chat.ex`
-- [ ] **An answer of a bot that waits for a person** stands in the mailbox, and not in the log of the chat. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `channels/held.ex`
 - [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
 ## Chats
@@ -105,6 +102,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **Discord was never asked for real:** it is written from the documentation, and its samples are not recorded. One application on a test server answers it (#53), and shows whether a bot that never opened the gateway may write in a channel with its token. Issue: [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/discord/`
 - [ ] **A mention and a direct message on Discord are not heard:** they need one kept connection for each account, and the connect page shows commands as its only way. Issue: [#51](https://github.com/mishka-group/mishka_automation/issues/51). `channels/discord.ex` `guide/1`
 - [ ] **A role of a Discord server is no rule yet** ("A role there"): the rules know linked people and editors. Issues: [#50](https://github.com/mishka-group/mishka_automation/issues/50), [#60](https://github.com/mishka-group/mishka_automation/issues/60). `channels/rules.ex`
+- [ ] **How long a chat keeps its messages has no field** (`keep_days` of an account): it is 90 days, and the page of a chat only follows it. Issue: [#60](https://github.com/mishka-group/mishka_automation/issues/60). `resources/channel_account.ex`
 - [ ] **An answer to `/ask` stands below the question, not under it as a reply:** Discord tells the id of the message that shows the question only when it is asked for it. Issue: [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/discord/interaction.ex`
 
 ## Coding agents

@@ -162,8 +162,19 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
   defp told(%{"kind" => "command", "command" => name, "text" => text}, commands) do
     option = %{"type" => 3, "name" => "text", "value" => text}
 
-    if name in commands and text != "",
-      do: %{"type" => 2, "data" => %{"type" => 1, "name" => name, "options" => [option]}}
+    cond do
+      name not in commands ->
+        nil
+
+      name in Commands.bare() ->
+        %{"type" => 2, "data" => %{"type" => 1, "name" => name}}
+
+      text != "" ->
+        %{"type" => 2, "data" => %{"type" => 1, "name" => name, "options" => [option]}}
+
+      true ->
+        nil
+    end
   end
 
   defp told(_not_sent, _commands), do: nil

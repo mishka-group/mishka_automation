@@ -40,7 +40,7 @@ defmodule MishkaAutomation.ChannelRoom do
 
   @writers ["admin:dashboard:automation:channels:write", "admin:api:automation:channels:write"]
   @readers ["admin:dashboard:automation:channels", "admin:api:automation:channels"] ++ @writers
-  @engine [:engine_read, :see, :left, :trimmed]
+  @engine [:engine_read, :see, :left, :forget, :trimmed]
 
   @one_there gettext_noop("Pick a team or a bot, not both.")
   @team_here {OnSite,
@@ -114,6 +114,12 @@ defmodule MishkaAutomation.ChannelRoom do
       description "The inbox: the account was taken out of the room."
       accept []
       change set_attribute(:out_at, &DateTime.utc_now/0)
+    end
+
+    update :forget do
+      description "The person of a private chat asked to be forgotten: the chat loses their name (`MishkaAutomation.Bots.Forget`)."
+      accept []
+      change set_attribute(:name, nil)
     end
 
     destroy :trimmed do

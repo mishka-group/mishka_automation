@@ -91,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     new_socket =
       socket
       |> assign(:may_connect?, AccessPermissions.match?(user, %{}, permissions: writes))
+      |> assign(:may_bots?, SidebarMenu.opens?(user, "automation.bot"))
       |> assign(:may_decide?, AccessPermissions.match?(user, %{}, permissions: decides))
       |> assign(all: [], accounts: [], numbers: nil, view: "all", line: nil)
       |> assign(room: nil, round: 0, code?: false, made: nil)
@@ -846,6 +847,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         accounts={@accounts}
         may_write?={@may_connect?}
         may_decide?={@may_decide?}
+        may_bots?={@may_bots?}
       />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

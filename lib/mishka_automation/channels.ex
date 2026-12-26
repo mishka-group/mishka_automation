@@ -48,7 +48,8 @@ defmodule MishkaAutomation.Channels do
   @type outcome :: %{
           required(:by) => String.t(),
           required(:note) => String.t(),
-          optional(:hide) => boolean()
+          optional(:hide) => boolean(),
+          optional(:forget) => boolean()
         }
 
   @doc """

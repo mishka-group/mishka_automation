@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Bots.Body do
 
   @prompt """
   {{input.rules}}
+  {{input.before}}
   {{input.from}} writes to you. It is {{input.what}}.
 
   {{input.text}}

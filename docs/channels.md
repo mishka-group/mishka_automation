@@ -5,9 +5,9 @@ What a chat platform tells a site and what a site says in a chat pass one door
 **Built today:** the contract of a platform, the two shapes, the events, a site's accounts and the steps
 that connect one, the address a platform calls, the rows and the job that tells them, the rooms an
 account is seen in, the queue of each room, a workflow that starts from a chat message, a step and an
-alert that write to a room, linked people, decision cards in a chat, the page of a platform, Telegram,
-Slack, Discord, and the practice chat. **Not built yet:** bots that hear a room, and mentions and direct
-messages on Discord (#51).
+alert that write to a room, linked people, decision cards in a chat, bots that hear a room, the page of a
+platform, Telegram, Slack, Discord, and the practice chat. **Not built yet:** mentions and direct messages on
+Discord (#51).
 
 ```text
 platform ── request ──▶ verify ▶ handshake ▶ heard ──▶ a row ──▶ "automation:channel:heard" ──▶ who takes it
@@ -116,7 +116,7 @@ the first unfinished row of the room, then starts the next one (`MishkaAutomatio
 - **An alert goes to a room** (`MishkaAutomation.Hooks.ChatAlerts`), once for each time it is raised.
 
 Who takes a message is asked in this order on `"automation:channel:heard"`: 10 a link code or a card
-(`Hooks.ChatPeople`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
+(`Hooks.ChatPeople`), 20 who asks for a person or to be forgotten (`Hooks.BotWords`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
 
 ## An answer in the chat that asked
 
@@ -251,7 +251,7 @@ recorded.**
 |---|---|
 | Way in | the account's web address, for commands and buttons. Not the gateway: that keeps a connection open for each site, which one node of the site has to hold, and any host that serves a site can take a request. The gateway is what mentions and direct messages need, and comes with them (#51) |
 | Proof | `X-Signature-Ed25519` over the time and the raw body, with the public key of the application; older than 5 minutes is refused. Discord sends wrong signatures on purpose, and removes an address that takes one |
-| It hears | `/ask` and `/link`, in a channel or in the direct chat with the bot, "Give to the team" in the menu of a message, a button. Discord sends nothing else over HTTP |
+| It hears | `/ask`, `/link`, `/person` and `/forget`, in a channel or in the direct chat with the bot, "Give to the team" in the menu of a message, a button. Discord sends nothing else over HTTP |
 | At once | Discord waits three seconds, so the door says something first (`answer/2`): the question of an `/ask` for the whole room, a word to its writer alone for the others, and nothing for a button |
 | It writes | Discord's Markdown from the five marks of a message, every other sign escaped, and `allowed_mentions` empty, so no text calls anybody; the buttons in the last part, five in a row |
 | Where it answers | in the channel or thread of the command; under the message that was given. A thread belongs to its channel, so the rules of the channel hold in it |
@@ -267,6 +267,7 @@ recorded.**
   that has commands of its own loses them: give the site one of its own. Disconnecting takes them away.
 - **The invite link asks for three rights:** to see channels, to send messages and to send them in threads.
 - **`/ask` with what looks like a link code is not repeated to the room.**
+- **An application that was connected before a command was added learns it when it is connected again.**
 - Its step is "Send a Discord message" (`discord.send_message`), and its plugin `mishka_automation_discord`.
 - **With no account:** the practice chat plays Discord. "Make an application of Discord's" gives the three
   values, tests the address as Discord does, and has "Give to the team" under each message

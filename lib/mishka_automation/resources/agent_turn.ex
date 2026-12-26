@@ -158,6 +158,15 @@ defmodule MishkaAutomation.AgentTurn do
         :updated_at
       ]
     end
+
+    update :forget do
+      description "Whoever wrote in a chat asked to be forgotten: what the turn said and called goes, its numbers stay (`MishkaAutomation.Bots.Forget`)."
+      accept []
+      change set_attribute(:parts, [])
+      change set_attribute(:text, nil)
+      change set_attribute(:calls, [])
+      change set_attribute(:pending, [])
+    end
   end
 
   policies do
@@ -165,11 +174,11 @@ defmodule MishkaAutomation.AgentTurn do
       authorize_if always()
     end
 
-    bypass [action(:save), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:save, :forget]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action(:save) do
+    policy action([:save, :forget]) do
       forbid_if always()
     end
 

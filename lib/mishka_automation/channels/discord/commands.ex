@@ -4,15 +4,19 @@
 
 defmodule MishkaAutomation.Channels.Discord.Commands do
   @moduledoc """
-  The three commands of an application on Discord (#50): `/ask` and `/link`, which a person types, and
-  "Give to the team", which stands in the menu of a message under Apps. They are the application's own,
-  so every server it is in has them, and so has the direct chat with its bot.
+  The commands of an application on Discord (#50): `/ask`, `/link`, `/person` and `/forget`, which a person
+  types, and "Give to the team", which stands in the menu of a message under Apps. They are the application's
+  own, so every server it is in has them, and so has the direct chat with its bot.
+
+  `/person` and `/forget` take no words. What they do is `MishkaAutomation.Hooks.BotWords`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @ask "ask"
   @link "link"
+  @person "person"
+  @forget "forget"
   @give "Give to the team"
   @typed 1
   @on_a_message 3
@@ -26,6 +30,18 @@ defmodule MishkaAutomation.Channels.Discord.Commands do
   @doc "The name of the command that links an account."
   @spec link() :: String.t()
   def link, do: @link
+
+  @doc "The name of the command that asks for a person in place of the bot."
+  @spec person() :: String.t()
+  def person, do: @person
+
+  @doc "The name of the command that deletes what its writer wrote."
+  @spec forget() :: String.t()
+  def forget, do: @forget
+
+  @doc "The names of the commands that take no words."
+  @spec bare() :: [String.t()]
+  def bare, do: [@person, @forget]
 
   @doc "The name of the command that stands in the menu of a message."
   @spec give() :: String.t()
@@ -49,6 +65,8 @@ defmodule MishkaAutomation.Channels.Discord.Commands do
         "description" => gettext("The code an admin of the site gave you"),
         "max_length" => 100
       }),
+      typed(@person, gettext("Talk to a person, not to the bot")),
+      typed(@forget, gettext("Delete what you wrote to the bot. Only you see the answer")),
       Map.merge(@everywhere, %{"type" => @on_a_message, "name" => @give})
     ]
   end
@@ -60,11 +78,14 @@ defmodule MishkaAutomation.Channels.Discord.Commands do
       |> Map.update!("description", &String.slice(&1, 0, 100))
       |> Map.merge(%{"type" => @text, "required" => true})
 
-    Map.merge(@everywhere, %{
-      "type" => @typed,
-      "name" => name,
-      "description" => String.slice(description, 0, 100),
-      "options" => [option]
-    })
+    name |> typed(description) |> Map.put("options", [option])
   end
+
+  defp typed(name, description),
+    do:
+      Map.merge(@everywhere, %{
+        "type" => @typed,
+        "name" => name,
+        "description" => String.slice(description, 0, 100)
+      })
 end

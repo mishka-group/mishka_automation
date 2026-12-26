@@ -89,7 +89,14 @@ defmodule MishkaAutomation.Channels.DiscordWorkflowTest do
     refute inspect(account) =~ ctx.chat.token
 
     {:ok, bot} = World.bot(ctx.chat.token)
-    assert Enum.map(bot.commands, & &1["name"]) == ["ask", "link", "Give to the team"]
+
+    assert Enum.map(bot.commands, & &1["name"]) == [
+             "ask",
+             "link",
+             "person",
+             "forget",
+             "Give to the team"
+           ]
 
     assert ask(ctx.chat, "Hi") == 200
     assert World.again(ctx.chat.token) == 200
