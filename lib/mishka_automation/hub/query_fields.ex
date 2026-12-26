@@ -16,6 +16,10 @@ defmodule MishkaAutomation.Hub.QueryFields do
       tenant with nothing that holds it to the site (`MishkaAutomation.Hub.Parity.skips_tenant?/2`),
       and one to a resource with no policies.
 
+  An aggregate may not name a field whose words are another's for each reader, those of a decision
+  card (`MishkaAutomation.Resources.Preparations.Veiled`): the database would answer the smallest of
+  them before the read says whose they are.
+
   Everything else is Ash's to judge: an unknown field, an operator, the policies of a related
   read and the field policies of what a filter names. `offered/1` leaves the same fields out of
   what a tool's schema lists. Read from the compiled resources: no query.
@@ -27,6 +31,7 @@ defmodule MishkaAutomation.Hub.QueryFields do
 
   alias Ash.Resource.Info
   alias MishkaAutomation.Hub.{Limits, Parity}
+  alias MishkaAutomation.Resources.Preparations.Veiled
 
   @groups ~w(and or not)
   @kinds [:filterable_fields, :sortable_fields, :aggregatable_fields]
@@ -127,11 +132,11 @@ defmodule MishkaAutomation.Hub.QueryFields do
 
   @doc """
   `tool`, an `AshAi.Tool`, listing only the fields a read may be asked about, for its input
-  schema; as it is when its resource has no sensitive public field.
+  schema; as it is when its resource has no sensitive public field and none said to each reader.
   """
   @spec offered(struct()) :: struct()
   def offered(%{resource: resource, action: %{type: :read}} = tool) do
-    case Enum.any?(Info.public_fields(resource), &sensitive?/1) do
+    case by_reader(resource) != [] or Enum.any?(Info.public_fields(resource), &sensitive?/1) do
       true -> Enum.reduce(@kinds, tool, &Map.put(&2, &1, open(resource, &1)))
       false -> tool
     end
@@ -142,8 +147,13 @@ defmodule MishkaAutomation.Hub.QueryFields do
   defp open(resource, kind) do
     for field <- AshAi.Tool.query_fields(resource, kind),
         not sensitive?(field),
+        not (kind == :aggregatable_fields and field.name in by_reader(resource)),
         do: field.name
   end
+
+  # The fields of `resource` that say to each reader what they may open.
+  defp by_reader(MishkaAutomation.Wait), do: Veiled.words()
+  defp by_reader(_resource), do: []
 
   defp sensitive?(field), do: Map.get(field, :sensitive?, false) == true
 
@@ -191,8 +201,12 @@ defmodule MishkaAutomation.Hub.QueryFields do
 
   defp sort_names(_sorts, _resource, _mode), do: nil
 
-  defp aggregated(%{"field" => name}, resource, mode) when is_binary(name),
-    do: named(name, resource, mode)
+  defp aggregated(%{"field" => name}, resource, mode) when is_binary(name) do
+    case name in Enum.map(by_reader(resource), &Atom.to_string/1) do
+      true -> name
+      false -> named(name, resource, mode)
+    end
+  end
 
   defp aggregated(_type, _resource, _mode), do: nil
 

@@ -396,6 +396,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       argument :person_id, :uuid, allow_nil?: false
     end
 
+    calculate :deck_end,
+              :utc_datetime_usec,
+              expr(if deck_group(person_id: ^arg(:person_id)) == 3, do: until) do
+      description "When the card ends, for one that stands in the deck by its end; nil for any other."
+      argument :person_id, :uuid, allow_nil?: false
+    end
+
     calculate :run_state,
               :atom,
               expr(if run.state == :succeeded and run.warned, do: :warned, else: run.state) do

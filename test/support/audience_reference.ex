@@ -94,19 +94,25 @@ defmodule MishkaAutomation.Test.AudienceReference do
 
   @doc "What locks the MCP hub `card` for `person`: `:none`, `:rights` or `:master_only`."
   @spec lock(map(), map(), map()) :: :none | :rights | :master_only
-  def lock(%{purpose: :hub, decision: decision}, person, world) do
+  def lock(%{purpose: :hub, decision: decision} = card, person, world) do
     acts_as = decision["acts_as"]
     acting = Enum.find(world.people, &(&1.id == acts_as))
 
     cond do
       acts_as == person.id -> :none
-      reaches?(person, acting) and AccessPermissions.beyond(person, held(acting)) == [] -> :none
+      reaches?(person, acting) and covers?(person, card.acts_with, held(acting)) -> :none
       is_nil(person.site_id) or match?(%{site_id: site} when is_binary(site), acting) -> :rights
       true -> :master_only
     end
   end
 
   def lock(_card, _person, _world), do: :none
+
+  # The rights of then, when the card kept them; an older card's are those of now, and nobody but a
+  # master knows them once they are none.
+  defp covers?(%{site_id: site_id}, nil, []) when is_binary(site_id), do: false
+  defp covers?(person, nil, now), do: AccessPermissions.beyond(person, now) == []
+  defp covers?(person, held, _now), do: AccessPermissions.beyond(person, held) == []
 
   defp reaches?(%{site_id: nil}, _acting), do: true
   defp reaches?(%{site_id: site_id}, %{site_id: site_id}) when is_binary(site_id), do: true

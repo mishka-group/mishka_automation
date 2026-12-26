@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
-  alias MishkaAutomation.Resources.Preparations.MayAnswer
+  alias MishkaAutomation.Resources.Preparations.{MayAnswer, Veiled}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.StepType.Page.Numbers.Median
@@ -582,9 +582,12 @@ defmodule MishkaAutomationWeb.People.Page do
     end
   end
 
-  defp deck(person, site_id),
+  # The cards that wait for `person`, as `reader` may read each.
+  defp deck(person, site_id, reader),
     do:
-      Ash.Query.for_read(Wait, :deck_waiting, %{},
+      Wait
+      |> Veiled.for_reader(reader)
+      |> Ash.Query.for_read(:deck_waiting, %{},
         actor: person.user,
         authorize?: false,
         tenant: site_id
@@ -600,7 +603,7 @@ defmodule MishkaAutomationWeb.People.Page do
           %{cards: [map()], more?: boolean()}
   def waiting(person, site_id, offset, reader, now \\ DateTime.utc_now()) do
     person
-    |> deck(site_id)
+    |> deck(site_id, reader)
     |> Ash.Query.calculate(
       :workflow_name,
       :string,
@@ -893,19 +896,22 @@ defmodule MishkaAutomationWeb.People.Page do
   `"run"`): `limit` entries from `offset`, `%{entries: [...], more?:}`, each with a readable
   reference to its record (`ref`: "Run #1417", "Version 3", "Card: …"). Each
   source is read for its newest `offset + limit + 1` entries and they are merged, so a page costs
-  one read of each source the kind takes: cards answered (`card`), levels changed and versions
+  one read of each source the kind takes: cards answered (`card`, as `reader` may read each), levels changed and versions
   published (`change`), runs started (`run`).
   """
-  @spec activity(map(), String.t() | nil, String.t(), non_neg_integer(), DateTime.t()) ::
+  @spec activity(map(), String.t() | nil, String.t(), non_neg_integer(), map(), DateTime.t()) ::
           %{entries: [map()], more?: boolean()}
-  def activity(person, site_id, kind, offset, now \\ DateTime.utc_now()) do
+  def activity(person, site_id, kind, offset, reader, now \\ DateTime.utc_now()) do
     take = offset + @per + 1
     since = since(now)
 
     entries =
       kind
       |> sources()
-      |> Enum.flat_map(&source(&1, person.id, site_id, take, {since, now}))
+      |> Enum.flat_map(fn
+        :card -> answered(person.id, site_id, take, reader, {since, now})
+        kind -> source(kind, person.id, site_id, take, {since, now})
+      end)
       |> Enum.sort_by(& &1.at, {:desc, DateTime})
 
     %{
@@ -923,8 +929,9 @@ defmodule MishkaAutomationWeb.People.Page do
   # the last 30 days.
   defp since(now), do: DateTime.add(now, -30, :day)
 
-  defp source(:card, id, site_id, take, {since, now}) do
+  defp answered(id, site_id, take, reader, {since, now}) do
     Wait
+    |> Veiled.for_reader(reader)
     |> Ash.Query.filter(answered_by_id == ^id and answered_at >= ^since)
     |> Ash.Query.select([:id, :title, :answer_kind, :answered_at, :waited_seconds, :purpose])
     |> Ash.Query.sort(answered_at: :desc, id: :desc)

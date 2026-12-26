@@ -16,7 +16,8 @@ defmodule MishkaAutomation.HubCall do
       same call again while its card waits),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
       `rejected`, `expired`, `taken_back` (the agent took its question back), `server_removed`
-      (its outside server was removed while its card waited), `window_closed` (a person tried it
+      (its outside server was removed while its card waited), `person_gone` (its person could use
+      the hub no more while its card waited), `window_closed` (a person tried it
       and closed the window before its card was answered), `changed` (the record was no longer as
       the card showed it), `lapsed` (the yes was older than it lasts), `paused` (the outside server of its tool is),
       `too_many_waiting` (its key's or its person's questions that wait were at their most), `not_waiting` (it

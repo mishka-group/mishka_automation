@@ -18,7 +18,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   nothing waits, and "See every card" opens the same tab with no pick. An MCP hub card whose call
   acts as someone with more rights than the reader, such as a master's card on a site admin's
   deck, is shown to be read only: the line of
-  `MishkaAutomation.Resources.Validations.MayAnswer.locks/2` stands where its answers would be.
+  `MishkaAutomation.Resources.Validations.MayAnswer.locks/2` stands where its answers would be, and
+  the card, open or ended, says none of its record's words
+  (`MishkaAutomation.Resources.Preparations.Veiled`).
 
   The page is thin. A card is its wait (ADR 0007); the deck reads only the cards the person may
   answer (`MishkaAutomation.Wait`'s `:deck_waiting`, `:deck_answered`, `:deck_expired`), counted
@@ -103,7 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Knowledge.ShareCard
-  alias MishkaAutomation.Resources.Preparations.MayAnswer
+  alias MishkaAutomation.Resources.Preparations.{DeckOrder, MayAnswer}
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.Resources.Validations.MayTakeBack
   alias MishkaAutomation.{Scope, Topics}
@@ -361,8 +363,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     Ash.Query.for_read(Wait, action, opts[:args] || %{}, Keyword.take(opts, [:actor, :tenant]))
   end
 
-  # What the page draws of a card, and its group, by which its place in the deck is counted.
-  defp loads(opts), do: Parts.run_loads() ++ [deck_group: %{person_id: opts[:actor].id}]
+  # What the page draws of a card, and its group and its end, by which its place in the deck is counted.
+  defp loads(opts) do
+    person = %{person_id: opts[:actor].id}
+    Parts.run_loads() ++ [deck_group: person, deck_end: person]
+  end
 
   defp same_tab?(%{key: key}, %{key: key}), do: true
   defp same_tab?(_was, _now), do: false
@@ -519,34 +524,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp beyond(_chosen, _cards, _counts, _opts), do: nil
 
-  # In the deck's own order (`MishkaAutomation.Resources.Preparations.DeckOrder`): the group, then
-  # as they came.
-  defp before(%{inserted_at: at, id: id, deck_group: group}, opts) do
-    person_id = opts[:actor].id
-
+  # In the deck's own order (`MishkaAutomation.Resources.Preparations.DeckOrder`).
+  defp before(card, opts) do
     :deck_waiting
     |> query(opts)
-    |> Ash.Query.filter(
-      deck_group(person_id: ^person_id) < ^group or
-        (deck_group(person_id: ^person_id) == ^group and
-           (inserted_at < ^at or (inserted_at == ^at and id < ^id)))
-    )
+    |> DeckOrder.before(card, opts[:actor].id)
     |> Ash.count!(Keyword.take(opts, [:actor, :tenant]))
   end
 
-  defp after_id(%{inserted_at: at, id: id, deck_group: group}, opts) do
-    person_id = opts[:actor].id
+  defp after_id(%{id: id} = card, opts) do
     waiting = query(:deck_waiting, opts)
 
-    later =
-      Ash.Query.filter(
-        waiting,
-        deck_group(person_id: ^person_id) > ^group or
-          (deck_group(person_id: ^person_id) == ^group and
-             (inserted_at > ^at or (inserted_at == ^at and id > ^id)))
-      )
-
-    first_id(later, opts) || waiting |> Ash.Query.filter(id != ^id) |> first_id(opts)
+    waiting |> DeckOrder.later(card, opts[:actor].id) |> first_id(opts) ||
+      waiting |> Ash.Query.filter(id != ^id) |> first_id(opts)
   end
 
   defp first_id(query, opts) do
@@ -1789,6 +1779,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       class="flex flex-col gap-[18px]"
       data-testid={if(@card.state == :cancelled, do: "drawer-gone", else: "drawer-taken-back")}
     >
+      <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
           {lately_then(@card)}. {never_answered(@card,
@@ -1813,6 +1804,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-expired">
+      <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
           {gettext("Nobody answered in time: it ended {$ago}, after {$waited}.",
@@ -1837,6 +1829,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-answer">
+      <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("The answer")}>
         <Components.drawer_rows rows={[
           {gettext("Answer"), Parts.answer_entry(@card.answer_kind).label, nil},
@@ -2367,12 +2360,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             >
               {@d["subject"]}
             </div>
+            <p
+              :if={since = Card.since(@card)}
+              class="m-0 mt-2 text-[13px] font-medium leading-[1.6] text-[#8a6d1f]"
+              data-testid="chosen-since"
+            >
+              {since}
+            </p>
             <div
               :if={@d["body"]}
               class="mt-2 whitespace-pre-line text-[13px] font-medium leading-[1.6] text-[#3a382f]"
               data-testid="chosen-body"
               phx-no-format
             >{@d["body"]}</div>
+            <Parts.veiled card={@card} class="mt-2" />
             <Parts.handed_on card={@card} class="mt-3">
               <:all><.look_button card={@card} /></:all>
             </Parts.handed_on>

@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Calculations.DeckGroup do
   |---|---|
   | 1 | was given to the person |
   | 2 | is one that somebody waits for right now: a call through the MCP hub, a coding agent that asks, or a caller the run has not answered yet (`"caller"` on the card, `MishkaAutomation.Decisions.Card`) |
-  | 3 | ends by itself at a time |
+  | 3 | ends by itself at a time; the one that ends soonest stands first |
   | 4 | has no end, such as a note that asks to be shared |
 
   The database answers it, so the deck is sorted by it in its own query

@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Hub.SeenTest do
     assert {:asked, _still} = Call.status(agent(ctx), older)
     now = Ash.get!(Wait, older_card.id, authorize?: false, tenant: ctx.site.id)
     assert now.state == :open
-    assert text(now) =~ "Changed since this was asked: name"
+    assert now.decision["since"] =~ "Changed since this was asked: name"
     assert text(now) =~ "as it is now: Newer"
     refute text(now) =~ "Shop"
     assert unmarked(now.title) =~ ~r/Newer.*Older/

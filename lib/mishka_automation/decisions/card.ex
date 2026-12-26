@@ -1065,16 +1065,23 @@ defmodule MishkaAutomation.Decisions.Card do
 
   def taken_back_text(%{decision: decision}) do
     back = (decision || %{})["taken_back"] || %{}
+    took_back(agent_name(back["by"]), back["why"])
+  end
 
+  defp took_back(agent, "" <> why) do
     plain("default", gettext_noop("{$agent} took this question back: \"{$why}\""),
-      agent: agent_name(back["by"]),
-      why: String.trim_trailing(back["why"] || "", ".")
+      agent: agent,
+      why: String.trim_trailing(why, ".")
     )
   end
 
+  defp took_back(agent, nil),
+    do: plain("default", gettext_noop("{$agent} took this question back"), agent: agent)
+
   @doc """
   Why `card` can't be answered any more, without the last period: the outside server of its tool was
-  removed (`MishkaAutomation.Hub.AskedCard.server_removed/1`), or the extension that asked needs no
+  removed (`MishkaAutomation.Hub.AskedCard.server_removed/1`), the person it acts as may use the hub
+  no more (`MishkaAutomation.Hub.AskedCard.person_gone/2`), or the extension that asked needs no
   answer (`MishkaAutomation.API.withdraw/4`).
   """
   @spec gone_text(map()) :: String.t()
@@ -1083,6 +1090,14 @@ defmodule MishkaAutomation.Decisions.Card do
   def gone_text(%{decision: %{"withdrawn" => _no_words}}),
     do: plain("default", gettext_noop("Its answer is not needed any more"), [])
 
+  def gone_text(%{decision: %{"gone" => %{"person" => true}}}),
+    do:
+      plain(
+        "default",
+        gettext_noop("The person this agent acted for can no longer use the hub"),
+        []
+      )
+
   def gone_text(%{decision: decision}) do
     plain(
       "default",
@@ -1090,6 +1105,25 @@ defmodule MishkaAutomation.Decisions.Card do
       server: get_in(decision || %{}, ["gone", "server"]) || "—"
     )
   end
+
+  @doc """
+  What changed since `card` was asked, for whoever decides it now: the line it was drawn again with
+  (`MishkaAutomation.Hub.AskedCard.look_again/1`). Nil for a card that is as it was asked, and once
+  it ended.
+  """
+  @spec since(map() | nil) :: String.t() | nil
+  def since(%{state: :open, decision: %{"since" => "" <> since}}), do: since
+  def since(_as_asked_or_ended), do: nil
+
+  @doc """
+  What stands in the place of the words of `card` for a reader who may not open its record
+  (`MishkaAutomation.Resources.Preparations.Veiled`); nil for a card they read whole.
+  """
+  @spec veiled_text(map() | nil) :: String.t() | nil
+  def veiled_text(%{decision: %{"veiled" => true}}),
+    do: gettext("This card is about a record you may not open, so its words are not shown.")
+
+  def veiled_text(_read_whole), do: nil
 
   @doc "The lines the agent that asked added under its request, oldest first, each with its writer and time."
   @spec added_lines(map() | nil) :: [%{text: String.t(), by: String.t(), at: DateTime.t() | nil}]
