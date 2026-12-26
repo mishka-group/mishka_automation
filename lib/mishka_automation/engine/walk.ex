@@ -1354,7 +1354,8 @@ defmodule MishkaAutomation.Engine.Walk do
   # "After" and "If it fails": the step is settled, and a person looks at it before the run goes
   # on. The card is a look's (`purpose: :review`, `review` on the card), under a key of its own; what
   # it waits on is kept in the cursor's data under `reviewing`, so the answer goes on from there
-  # without running the step again (`reviewed/3`).
+  # without running the step again (`reviewed/3`). Both are written in one transaction: a cursor that
+  # says it waits for a look finds its card, whenever its server was lost.
   defp look_at(state, piece, step_run, review, card \\ nil) do
     id = piece.step["id"]
     on = review["on"]
@@ -1368,10 +1369,15 @@ defmodule MishkaAutomation.Engine.Walk do
       held_workflow_id: if(on == "checks", do: state.run.workflow_id)
     }
 
-    state
-    |> put_in_data(["reviewing", id], Map.put(review, "visit", piece.visit))
-    |> progress(true)
-    |> parked(piece, step_run, asked)
+    state = put_in_data(state, ["reviewing", id], Map.put(review, "visit", piece.visit))
+
+    [MishkaAutomation.Run, MishkaAutomation.Branch, MishkaAutomation.Wait]
+    |> Ash.transact(fn -> state |> progress(true) |> parked(piece, step_run, asked) end)
+    |> moved()
+    |> case do
+      {:ok, parked} -> parked
+      :stale -> state.owner.over(state)
+    end
   end
 
   # A sandbox run is never held by a person's look, as the level gate never holds it.

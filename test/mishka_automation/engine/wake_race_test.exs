@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
   The end of a run, and what wakes a waiting one, at the worst moment: a server is lost right after it
   wrote a run's end, or while its run parks and the run it waits for has already ended; a person answers
   before Oban wrote down that the job which parked the run is done; two runs a group waits for end at
-  the same instant; a group is met while one inside it opens. Each run goes on at once, and ends with its one last line.
+  the same instant; a group is met while one inside it opens; a server is lost as a run comes to wait
+  for a person's look at a result. Each run goes on at once, and ends with its one last line.
   """
   use MishkaAutomation.Test.RealQueues, async: false
 
@@ -140,6 +141,31 @@ defmodule MishkaAutomation.Engine.WakeRaceTest do
     kill_server!()
     start_server!()
     finishes!(id)
+  end
+
+  for {what, worker, group} <- [
+        {"run", MishkaAutomation.Engine.Workers.Advance, %{"key" => "main", "name" => "Main"}},
+        {"branch", MishkaAutomation.Engine.Workers.Branch,
+         %{"key" => "main", "name" => "Main", "mode" => "together"}}
+      ] do
+    test "a server lost as a #{what} comes to wait for a look at a result still asks for it",
+         ctx do
+      steps = [Map.put(log("said"), "review", "result")]
+      workflow = workflow!(ctx, "Looks", steps, [unquote(Macro.escape(group))])
+      stand_after!(&(&1.query =~ "UPDATE" and inspect(&1.params) =~ "reviewing"))
+      %{id: id} = start!(ctx, workflow)
+      assert_hears({:stands, _written})
+
+      kill_server!()
+      holds_done!(unquote(worker))
+      start_server!()
+      assert {:done, job} = assert_hears({:done, _job})
+      send(job, :go)
+
+      assert [%{state: :open, purpose: :review} = card] = MishkaAutomation.list_waits!(ctx.opts)
+      MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, ctx.opts)
+      finishes!(id)
+    end
   end
 
   test "a server lost right after it wrote a run's end says nothing, and the run ends once",

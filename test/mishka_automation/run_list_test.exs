@@ -323,7 +323,25 @@ defmodule MishkaAutomation.RunListTest do
                      %{range: "today"}}
   end
 
-  test "the waiting tile counts the runs of the range waiting for a person, as its list does",
+  test "a run that goes on is counted and listed whatever the range, one that ended within it",
+       ctx do
+    long_ago = DateTime.add(DateTime.utc_now(), -40, :day)
+    going = run(ctx, ctx.digest, %{state: :running, inserted_at: long_ago})
+    run(ctx, ctx.restock, %{state: :failed, inserted_at: long_ago})
+
+    for range <- RunList.ranges() do
+      assert list(ctx, %{state: "running", range: range}) == [going.number]
+
+      assert %{running: 1, failed: 0, total: 0} =
+               tiles = RunList.tiles(ctx.admin, range: range)
+
+      assert RunList.run_counts(ctx.admin, range).running == tiles.running
+    end
+
+    assert %{running: 0} = RunList.tiles(ctx.admin, workflow_id: ctx.restock.id)
+  end
+
+  test "the waiting tile counts every run that waits for a person, as its list does",
        ctx do
     today = run(ctx, ctx.digest, %{state: :waiting})
     today_card = wait!(ctx, today, :decision, 900)
@@ -347,15 +365,12 @@ defmodule MishkaAutomation.RunListTest do
 
     tiles = RunList.tiles(ctx.admin, range: "today")
     assert tiles.waiting == length(list(ctx, %{state: "waiting", range: "today"}))
-    assert tiles.waiting == 1
-    assert tiles.soonest_until == today_card.until
+    assert tiles.waiting == 2
+    assert RunList.run_counts(ctx.admin, "today").waiting == 2
+    assert DateTime.compare(tiles.soonest_until, today_card.until) == :lt
 
-    week = RunList.tiles(ctx.admin, range: "week")
-    assert week.waiting == length(list(ctx, %{state: "waiting", range: "week"}))
-    assert week.waiting == 2
-    assert DateTime.compare(week.soonest_until, today_card.until) == :lt
-
-    assert %{waiting: 1} = RunList.tiles(ctx.admin, range: "week", workflow_id: ctx.digest.id)
+    digest = RunList.tiles(ctx.admin, range: "today", workflow_id: ctx.digest.id)
+    assert {digest.waiting, digest.soonest_until} == {1, today_card.until}
   end
 
   test "rows and their loads cost the same few queries for 3 runs or 12", ctx do
