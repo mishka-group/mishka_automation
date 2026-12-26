@@ -275,7 +275,10 @@ defmodule MishkaAutomation.Channels.SlackTest do
     assert %{"text" => ^written, "unfurl_links" => false} = payload
 
     assert [
-             %{"type" => "section", "text" => %{"type" => "mrkdwn", "text" => ^written}},
+             %{
+               "type" => "section",
+               "text" => %{"type" => "mrkdwn", "text" => ^written, "verbatim" => true}
+             },
              %{
                "type" => "actions",
                "elements" => [

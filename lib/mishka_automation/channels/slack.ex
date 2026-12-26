@@ -390,10 +390,13 @@ defmodule MishkaAutomation.Channels.Slack do
 
   defp blocks(_part, []), do: nil
 
+  # Slack looks for names in the text of a block on its own (`@channel`), but not in a `verbatim` one.
   defp blocks(part, buttons) do
     texts =
-      for text <- sections(part),
-          do: %{"type" => "section", "text" => %{"type" => "mrkdwn", "text" => text}}
+      for text <- sections(part) do
+        words = %{"type" => "mrkdwn", "text" => text, "verbatim" => true}
+        %{"type" => "section", "text" => words}
+      end
 
     texts ++ [%{"type" => "actions", "elements" => Enum.with_index(buttons, &button/2)}]
   end

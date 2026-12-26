@@ -191,7 +191,7 @@ documentation of December 2026; its samples in the tests are from there, not rec
 | Way in | the account's web address, for events and for buttons. Not Socket Mode: that keeps a connection open for each site and needs one more token with more rights, and any host that serves a site can take a request |
 | Proof | `X-Slack-Signature`, an HMAC of the version, the time and the raw body with the app's signing secret; older than 5 minutes is refused |
 | It hears | a mention in a channel, a direct message, a button. It never asks for a scope that reads what is not meant for it, and the check says when an app has one |
-| It writes | Slack's marks from the five of a message, with `&`, `<` and `>` escaped, so no text calls a whole channel; the buttons in the last part |
+| It writes | Slack's marks from the five of a message, with `&`, `<` and `>` escaped and blocks sent `verbatim`, so no text calls a whole channel; the buttons in the last part |
 | Where it answers | in the thread of the message that asked; in a direct message only when that one was in a thread |
 | One person alone | an ephemeral message, in a direct message a usual one |
 | Names | its events carry ids, so a room and a person are asked for once (`named/2`) |
