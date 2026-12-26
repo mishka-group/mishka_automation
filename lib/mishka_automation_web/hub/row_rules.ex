@@ -281,11 +281,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
       {:error, error} ->
         case why_refused(error) do
           nil ->
-            Toast.push(
-              socket,
-              :error,
-              gettext("It could not be taken away. Say why, then try again.")
-            )
+            Toast.push(socket, :error, refused(error))
 
           message ->
             socket
@@ -294,6 +290,16 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
         end
     end
   end
+
+  # Why this person may not take it away, in the rule's own words when it says so.
+  defp refused(%Ash.Error.Invalid{errors: errors}) do
+    case Enum.find(errors, &(Map.get(&1, :field) == :rule)) do
+      %{message: message} when is_binary(message) -> message
+      _none -> gettext("It could not be taken away. Say why, then try again.")
+    end
+  end
+
+  defp refused(_error), do: gettext("It could not be taken away. Say why, then try again.")
 
   # A why the line refuses (too long), in the words the Add window uses under its field; nil for
   # any other refusal.
