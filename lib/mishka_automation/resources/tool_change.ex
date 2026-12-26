@@ -24,6 +24,10 @@ defmodule MishkaAutomation.ToolChange do
   (`:closed_sites`, `from` and `to` the counts) or of their ceilings (`:open_limits`), written by
   `MishkaAutomation.Hub.OpenSwitch`. Only a master writes the last two.
 
+  `:cards_ended` keeps a line of the waiting cards of an agent that ended because its person may use
+  the hub no more (`tool` is `hub:cards`, `to` how many), written by
+  `MishkaAutomation.Hub.AskedCard.person_gone/2`; nobody calls it.
+
   `:hub_group` turns a built-in MCP off or on for the site, or for every site by a master on All
   sites (`:group_off`, `:group_on`, `tool` its `mcp:<key>`, ADR 0028): it writes
   `automation.hub.group_off.<key>` (`MishkaAutomation.Hub.Settings.group_off?/2`) and keeps the
@@ -174,6 +178,14 @@ defmodule MishkaAutomation.ToolChange do
       change relate_actor(:by, allow_nil?: true)
     end
 
+    create :cards_ended do
+      description "Keeps a line of the waiting cards of an agent that ended because the person it acts as may use the hub no more (`MishkaAutomation.Hub.AskedCard`)."
+      accept [:to]
+      change set_attribute(:tool, "hub:cards")
+      change set_attribute(:kind, :cards_ended)
+      change relate_actor(:by, allow_nil?: true)
+    end
+
     create :closed_sites do
       description "Names the sites closed to MCPs without sign-in (every other site may have them), on All sites for every site, kept as one line of the activity log; a why is needed when a site is taken off."
       accept [:reason]
@@ -222,6 +234,10 @@ defmodule MishkaAutomation.ToolChange do
 
     policy action(:rule) do
       authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action(:cards_ended) do
+      forbid_if always()
     end
 
     policy action([:hub_open, :closed_sites, :open_limits, :hub_group]) do
@@ -273,7 +289,8 @@ defmodule MishkaAutomation.ToolChange do
                     :closed_sites,
                     :open_limits,
                     :group_off,
-                    :group_on
+                    :group_on,
+                    :cards_ended
                   ]
     end
 

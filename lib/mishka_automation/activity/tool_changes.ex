@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   A built-in MCP turned off (`tool_group_off`) or on again (`tool_group_on`, a warning) for a
   site or for every site (#198, ADR 0028) links to the MCP's page.
+
+  The waiting cards of an agent that ended because its person may use the hub no more
+  (`tool_cards_ended`) say how many, never whose: who changed the account and when stand on the line.
   """
 
   use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
@@ -38,7 +41,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   @resource to_string(MishkaAutomation.ToolChange)
   @rule_actions ~w(tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted)a
-  @actions ~w(tool_policy tool_off tool_on tool_reads_confirmed tool_reads_withdrawn tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on)a
+  @actions ~w(tool_policy tool_off tool_on tool_reads_confirmed tool_reads_withdrawn tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on tool_cards_ended)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -64,7 +67,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_closed_sites", gettext("The sites closed to MCPs without sign-in were changed")},
       {"tool_open_limits", gettext("The limits of MCPs without sign-in were changed")},
       {"tool_group_off", gettext("A built-in MCP was turned off")},
-      {"tool_group_on", gettext("A built-in MCP was turned on")}
+      {"tool_group_on", gettext("A built-in MCP was turned on")},
+      {"tool_cards_ended",
+       gettext("Waiting questions of an agent ended with its person's access")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -129,8 +134,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
        when action in @rule_actions and is_binary(id),
        do: MishkaAutomationWeb.Routes.hub_client_path(id, "rules")
 
-  defp link(action, _tool, _payload, _site_id) when action in @rule_actions,
-    do: MishkaAutomationWeb.Routes.hub_path()
+  defp link(action, _tool, _payload, _site_id)
+       when action in @rule_actions or action == :tool_cards_ended,
+       do: MishkaAutomationWeb.Routes.hub_path()
 
   defp link(action, "mcp:" <> key, _payload, _site_id)
        when action in [:tool_mcp_opened, :tool_group_off, :tool_group_on],
@@ -179,6 +185,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_open_limits), do: gettext("LIMITS")
   defp badge(:tool_group_off), do: gettext("OFF")
   defp badge(:tool_group_on), do: gettext("ON")
+  defp badge(:tool_cards_ended), do: gettext("ENDED")
 
   defp message(action, payload) do
     what = action |> what(payload) |> placed(action, payload)
@@ -287,6 +294,13 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   defp what(:tool_group_on, payload) do
     gettext("The built-in MCP {$key} was turned on.", key: mcp_key(payload))
+  end
+
+  defp what(:tool_cards_ended, payload) do
+    gettext(
+      "Waiting questions ended: {$count}. The person their agent acted for can no longer use the hub.",
+      count: payload["to"] || "0"
+    )
   end
 
   defp mcp_key(payload), do: String.replace_prefix(payload["tool"] || "", "mcp:", "")

@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec taken_back_entry() :: map()
   def taken_back_entry, do: entry(:mute, "undo", gettext("Taken back"))
 
-  @doc "The look of a card whose call can't happen any more: its outside server was removed."
+  @doc "The look of a card whose call can't happen any more: its outside server, or the right of its person, is gone."
   @spec gone_entry() :: map()
   def gone_entry, do: entry(:mute, "x", gettext("Can't happen any more"))
 
@@ -152,6 +152,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def unanswered_text(%{state: :cancelled, decision: %{"withdrawn" => _why}}),
     do: gettext("no answer is needed")
+
+  def unanswered_text(%{state: :cancelled, decision: %{"gone" => %{"person" => true}}}),
+    do: gettext("its person can't use the hub")
 
   def unanswered_text(%{state: :cancelled}), do: gettext("its server is gone")
   def unanswered_text(_expired), do: gettext("nobody answered")

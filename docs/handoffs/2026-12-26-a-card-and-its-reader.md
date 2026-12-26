@@ -18,5 +18,11 @@
   `Decisions.Card.since/1`: while the card is open, and never on an ended one.
 - **A press** is compared with the card as its reader reads it (`Press`, `as_read/2` of the Decisions page). The
   preparation gives both the same card, since both are read with the same reader.
+- **The rights a card is held to** are those its person had when it asked, in `acts_with` of `Wait` (ADR 0061 point 8).
+  Only `Decisions.Audience.hub_lock/1` reads them, in SQL. Keep the column out of `decision`, of every read, answer and
+  message: it says what a person holds. A host needs `mix ash.codegen` and `mix ash.migrate` for it and its index.
+- **A person who may use the hub no more** ends their open cards: `Hub.AskedCard.person_gone/2`, from
+  `Hooks.PeoplePermissions` and the three `Hooks.AccountRemoved*`. A site that closes its hub to its users, or a person
+  taken off an MCP's own list, writes no account, so those cards wait for their time; nobody can run them meanwhile.
 - Tests: `test/mishka_automation_web/card_reader_test.exs`. The deck makes 14 queries with an open card and 7 on
   Answered, a run page 14, as before.

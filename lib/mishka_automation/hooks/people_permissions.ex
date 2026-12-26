@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Hooks.PeoplePermissions do
   account's site; a master's account (no site) is a master of every site whatever they hold, so
   its change moves nothing People shows and is not broadcast. Registered in
   `MishkaAutomation.Application`.
+
+  The waiting MCP hub cards that act as the account end when it may use the hub no more
+  (`MishkaAutomation.Hub.AskedCard.person_gone/2`). A master always may, so theirs are not read.
   """
 
   alias MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook
@@ -25,12 +28,13 @@ defmodule MishkaAutomation.Hooks.PeoplePermissions do
     initial: %{priority: 60}
 
   @impl true
-  def call(%{site_id: site_id, id: id} = user, _meta) when is_binary(site_id) do
+  def call(%{site_id: site_id, id: id} = user, meta) when is_binary(site_id) do
     for topic <- MishkaAutomation.Topics.people(site_id) do
       message = %Phoenix.Socket.Broadcast{topic: topic, event: "changed", payload: %{user_id: id}}
       Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, topic, message)
     end
 
+    :ok = MishkaAutomation.Hub.AskedCard.person_gone(id, meta[:actor])
     {:reply, user}
   end
 

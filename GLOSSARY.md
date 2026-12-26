@@ -614,7 +614,8 @@ _Avoid_: assignees, approvers list, recipients (a mail's are the notices')
 **Veiled card**:
 An MCP hub call's card as someone reads it who could not open its record themselves: which agent
 asks, for whom, with which tool, about what kind of record and who answers it, and none of the
-record's words (`MishkaAutomation.Resources.Preparations.Veiled`, ADR 0061 point 7).
+record's words (`MishkaAutomation.Resources.Preparations.Veiled`, ADR 0061 point 7). Who may open it is
+decided by the rights its person had when it asked (point 8).
 _Avoid_: hidden card, redacted card, locked card (that is who may answer it, `hub_lock`)
 
 **Held spell**:

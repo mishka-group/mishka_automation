@@ -21,6 +21,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
   the server's name, nobody answers it, and the agent reads why (`server_removed`). The card of a
   run's step that asks about such tools ends the same way, and its run goes on without them.
 
+  `person_gone/2` ends every open card of a person who may use the hub no more: they left the site,
+  lost what let them in, or their account was removed. Their keys stop at the same moment, so the call
+  can't happen any more, and nobody answers for them. The agent of a person who is let in again reads
+  why (`person_gone`) and asks anew.
+
   `tools_changed/1` draws the open cards of an outside server's tools again once the server says other
   words for them, the card of a workflow's step or of its agent that calls one too.
 
@@ -44,9 +49,10 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Asked, Call, Caller, Servers}
+  alias MishkaAutomation.Hub.{Asked, Auth, Call, Caller, Servers}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Resources.Changes.AgentOnCard
+  alias MishkaAutomation.ToolChange
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Wait
@@ -104,6 +110,87 @@ defmodule MishkaAutomation.Hub.AskedCard do
     |> Ash.Query.lock(:for_update)
     |> Ash.read!(authorize?: false, tenant: server.site_id)
     |> Enum.each(&end_card(&1, calls[&1.id], server))
+  end
+
+  @doc """
+  Ends the open cards that act as the person `user_id`, on every site, when the hub's door would
+  refuse that person for the call now (`MishkaAutomation.Hub.Auth.may_act?/3`), with their calls and
+  one line a site in the activity log, whose actor is `by`, who changed the account. One read for a
+  person no card acts as. An answer given before stands.
+  """
+  @spec person_gone(String.t(), map() | nil) :: :ok
+  def person_gone(user_id, by \\ nil) when is_binary(user_id) do
+    Wait
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(
+      purpose == :hub and state == :open and
+        fragment("(? ->> 'acts_as') = ?", decision, ^user_id)
+    )
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.read!(authorize?: false)
+    |> case do
+      [] -> :ok
+      cards -> cards |> cannot_act(user_id) |> Enum.each(&end_all(&1, by))
+    end
+  end
+
+  # The cards whose call its person may make no more, with the call, by site.
+  defp cannot_act(cards, user_id) do
+    person =
+      Ash.get!(User, user_id,
+        load: [permissions: [:name]],
+        authorize?: false,
+        not_found_error?: false
+      )
+
+    calls =
+      HubCall
+      |> Ash.Query.for_read(:engine_read)
+      |> Ash.Query.filter(
+        card_id in ^Enum.map(cards, & &1.id) and outcome == :asked and is_nil(ran_at)
+      )
+      |> Ash.read!(authorize?: false)
+
+    calls
+    |> Enum.reject(fn call ->
+      Auth.may_act?(person, call.site_id, call.group) and
+        Auth.may_act?(person, call.pending["asked_on"] || call.site_id, call.group)
+    end)
+    |> Enum.group_by(& &1.site_id, &{&1.card_id, &1})
+  end
+
+  defp end_all({site_id, calls}, by) do
+    calls = Map.new(calls)
+
+    {:ok, _ended} =
+      Ash.transact([Wait, HubCall, ToolChange], fn ->
+        Wait
+        |> Ash.Query.filter(id in ^Map.keys(calls) and state == :open)
+        |> Ash.Query.lock(:for_update)
+        |> Ash.read!(authorize?: false, tenant: site_id)
+        |> Enum.map(fn card ->
+          card
+          |> Ash.Changeset.for_update(:person_gone, %{}, tenant: site_id, authorize?: false)
+          |> Ash.update!()
+
+          Call.ended(calls[card.id], :person_gone)
+        end)
+        |> told(site_id, by)
+      end)
+
+    :ok
+  end
+
+  defp told([], _site_id, _by), do: :none
+
+  defp told(ended, site_id, by) do
+    ToolChange
+    |> Ash.Changeset.for_create(:cards_ended, %{to: to_string(length(ended))},
+      tenant: site_id,
+      actor: by,
+      authorize?: false
+    )
+    |> Ash.create!()
   end
 
   @doc """

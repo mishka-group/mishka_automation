@@ -21,9 +21,9 @@ defmodule MishkaAutomationWeb.CardReaderTest do
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, Notices, Settings}
   alias MishkaAutomation.Hooks.{BuilderAgentCards, TopbarSearch}
   alias MishkaAutomation.Hub.{AskedCard, Call}
+  alias MishkaAutomation.{HubCall, Scope, ToolChange, Wait}
   alias MishkaAutomation.People.Tiles
   alias MishkaAutomation.Resources.Preparations.Veiled
-  alias MishkaAutomation.{Scope, Wait}
   alias MishkaAutomation.Test.BlogDesk
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
@@ -425,6 +425,227 @@ defmodule MishkaAutomationWeb.CardReaderTest do
       assert said({title, decision}) =~ @new
       assert Card.veiled_text(hd(read.waits)) == nil
     end
+  end
+
+  # The person holds these permissions from now on, as the Users page writes them.
+  defp holds!(user, names, actor \\ nil) do
+    user
+    |> Ash.Changeset.for_update(
+      :assign_permissions,
+      %{permission_ids: Enum.map(names, &named_permission!(&1).id)},
+      authorize?: false,
+      actor: actor,
+      tenant: user.site_id
+    )
+    |> Ash.update!()
+  end
+
+  defp lines(site),
+    do:
+      ToolChange
+      |> Ash.Query.filter(kind == :cards_ended)
+      |> Ash.read!(authorize?: false, tenant: site.id)
+
+  # What Automation rang the bell for.
+  defp told(site),
+    do:
+      Notification
+      |> Ash.Query.filter(contains(type, "automation:"))
+      |> Ash.read!(authorize?: false, tenant: site.id)
+      |> Enum.map(& &1.id)
+
+  describe "a card and the rights its person had when it asked" do
+    test "is locked as before when its person gives some of them up", ctx do
+      writer = person!(ctx.site, [@blog, "admin:dashboard:runtime:page"])
+      %{card: %{id: id}} = asked_as!(ctx, writer, input())
+      holds!(writer, ["admin:dashboard:runtime:page"])
+
+      assert %{state: :open} = stored(ctx.site, id)
+      assert lines(ctx.site) == []
+
+      for reader <- plainly(ctx) do
+        assert [%{id: ^id, hub_lock: :rights} = read] = deck(reader, :deck_waiting)
+        assert_unsaid(read)
+      end
+
+      for reader <- [ctx.master, person!(ctx.site, ["admin:dashboard:*"])],
+          do: assert([%{id: ^id, hub_lock: :none}] = deck(reader, :deck_waiting))
+    end
+
+    test "is not locked by a right its person was given later", ctx do
+      %{card: %{id: id}} = asked!(ctx)
+      holds!(ctx.writer, [@blog, "admin:dashboard:runtime:page"])
+
+      assert [%{id: ^id, hub_lock: :none}] = deck(ctx.editor, :deck_waiting)
+    end
+
+    test "stays closed to the same people once it was answered, whatever becomes of its person",
+         ctx do
+      %{card: %{id: id} = card} = asked!(ctx)
+      refuse!(card, ctx.editor)
+
+      for names <- [[], [@blog]] do
+        holds!(ctx.writer, names)
+
+        for reader <- plainly(ctx) do
+          assert [%{id: ^id} = read] = deck(reader, :deck_answered)
+          assert_unsaid(read)
+        end
+
+        for reader <- whole(ctx),
+            do: assert([%{answer: %{"note" => @note}}] = deck(reader, :deck_answered))
+      end
+
+      assert lines(ctx.site) == []
+    end
+
+    test "is a master's alone when it kept none and its person holds nothing", ctx do
+      %{card: %{id: id} = card} = asked!(ctx)
+      refuse!(card, ctx.editor)
+      Ash.Seed.update!(card, %{acts_with: nil})
+      assert [%{answer: %{"note" => @note}}] = deck(ctx.editor, :deck_answered)
+
+      holds!(ctx.writer, [])
+
+      for reader <- [ctx.editor | plainly(ctx)] do
+        assert [%{id: ^id} = read] = deck(reader, :deck_answered)
+        assert_unsaid(read)
+      end
+
+      assert [%{answer: %{"note" => @note}}] = deck(ctx.master, :deck_answered)
+    end
+
+    test "keeps them for its lock alone: no read, page, agent or message says them", ctx do
+      topic = "automation:wait:#{ctx.site.id}:changed"
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+      %{card: %{id: id} = card} = asked!(ctx)
+      kept = Ash.load!(card, :acts_with, authorize?: false)
+      assert kept.acts_with == [@blog]
+      refute inspect(kept) =~ @blog
+
+      assert_received %{topic: ^topic, payload: %{data: %{id: ^id} = sent}}
+      refute said(Map.from_struct(sent)) =~ @blog
+
+      for reader <- whole(ctx) ++ plainly(ctx) do
+        opts = [actor: reader, tenant: reader.site_id]
+        assert [%{id: ^id} = read] = deck(reader, :deck_waiting)
+        assert %Ash.NotLoaded{} = read.acts_with
+        refute read |> Map.from_struct() |> said() =~ @blog
+
+        assert {:error, _private} =
+                 Wait |> Ash.Query.filter_input(%{acts_with: %{has: @blog}}) |> Ash.read(opts)
+      end
+
+      hub = caller(ctx.editor, ctx.site.id)
+
+      assert %{"records" => [record]} =
+               hub |> call_tool("automation:wait:cards", %{}) |> assert_allowed()
+
+      refute said(record) =~ "acts_with"
+      refute said(record) =~ @blog
+
+      hub |> call_tool("automation:wait:cards", %{"fields" => ["acts_with"]}) |> assert_denied()
+
+      view = open(ctx.editor, @path <> "?card=" <> id)
+      refute render(view) =~ @blog
+    end
+  end
+
+  describe "a card whose person may use the hub no more" do
+    test "ends by itself, with its call and one line in Activity", ctx do
+      %{card: %{id: id}, hub: hub, call: call} = asked!(ctx)
+      %{card: %{id: second}} = asked!(ctx, %{"title" => @new})
+      %{card: %{id: another}} = asked_as!(ctx, ctx.editor, %{"title" => @new})
+      drain()
+      rung = told(ctx.site)
+
+      holds!(ctx.writer, [], ctx.master)
+
+      for id <- [id, second] do
+        assert %{state: :cancelled, remind_at: nil, answered_by_id: nil} =
+                 card = stored(ctx.site, id)
+
+        assert Card.gone_text(card) ==
+                 "The person this agent acted for can no longer use the hub"
+      end
+
+      assert %{state: :open} = stored(ctx.site, another)
+
+      assert %{outcome: :refused, reason: "person_gone", pending: nil} =
+               Ash.get!(HubCall, call, authorize?: false, tenant: ctx.site.id)
+
+      assert [%{to: "2", by_id: by}] = lines(ctx.site)
+      assert by == ctx.master.id
+
+      assert [entry] =
+               %{site_id: ctx.site.id, limit: 20, resource: to_string(ToolChange)}
+               |> MishkaCmsCore.Activity.Query.page()
+
+      assert unmarked(entry.message) ==
+               "Waiting questions ended: 2. The person their agent acted for can no longer use the hub."
+
+      drain()
+      assert told(ctx.site) -- rung == []
+
+      # Its agent, let in again, reads why, and the card stays ended.
+      holds!(ctx.writer, [@blog])
+      assert {:refused, :person_gone} = Call.status(hub, call)
+      assert %{state: :cancelled} = stored(ctx.site, id)
+      assert [_one] = lines(ctx.site)
+    end
+
+    test "says on the page that it can't be answered, and its words to the same readers", ctx do
+      %{card: %{id: id}} = asked!(ctx)
+      holds!(ctx.writer, [])
+
+      for {reader, reads?} <- [{ctx.colleague, false}, {ctx.editor, true}, {ctx.master, true}] do
+        view = open(reader, @path <> "?tab=answered&card=" <> id)
+        assert has_element?(view, "[data-testid=drawer-gone]", "can no longer use the hub")
+        html = view |> render() |> unmarked()
+        assert html =~ @old == reads?
+      end
+    end
+
+    test "ends when their account is removed, by each way there is", ctx do
+      removals = [
+        &Ash.destroy!(&1, action: :tenant_destroy, authorize?: false, tenant: ctx.site.id),
+        &Ash.destroy!(&1, action: :destroy, authorize?: false),
+        &Ash.destroy!(&1, action: :table_destroy, authorize?: false, tenant: ctx.site.id)
+      ]
+
+      for remove! <- removals do
+        writer = person!(ctx.site, [@blog])
+        %{card: %{id: id}} = asked_as!(ctx, writer, %{"title" => @new})
+        remove!.(writer)
+        assert %{state: :cancelled} = stored(ctx.site, id)
+        assert [%{hub_lock: :none}] = expired(ctx.master, id)
+      end
+    end
+
+    test "leaves another site's cards as they are, and an answer given before", ctx do
+      there = person!(ctx.other, [@blog])
+      post = BlogDesk.post!(ctx.other.id, %{title: @old, content: "<p>Its old words.</p>"})
+      hub = caller(there, ctx.other.id, group: "dev", read_only: false)
+
+      assert {:asked, %{card: other}} =
+               call_tool(hub, @update, %{"id" => post.id, "input" => input()})
+
+      %{card: %{id: id} = card} = asked!(ctx)
+      answer!(card, ctx.editor, %{"answer" => "approved"})
+      holds!(ctx.writer, [])
+
+      assert %{state: :answered} = stored(ctx.site, id)
+      assert %{state: :open} = stored(ctx.other, other)
+      assert lines(ctx.other) == []
+    end
+
+    test "costs a person with no card one read more when their account is written", ctx do
+      {:ok, tables} = queries(fn -> AskedCard.person_gone(ctx.colleague.id) end)
+      assert tables == ["mishka_automation_waits"]
+    end
+
+    defp expired(reader, id),
+      do: reader |> deck(:deck_expired) |> Enum.filter(&(&1.id == id))
   end
 
   describe "a press on the page" do

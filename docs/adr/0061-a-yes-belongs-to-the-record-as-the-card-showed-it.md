@@ -48,6 +48,16 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    A workflow's card stays its run's, for whom its project lets read the run (ADR 0045). An ended
    card is what was asked and what was answered: it is never compared with the record again, and what changed
    since is told only while it is open (`Decisions.Card.since/1`).
+8. **A card is held to the rights its person had when it asked** (2026-12-26), whatever they are given
+   or give up since. `Wait` keeps the names of those permissions in a column of its own
+   (`acts_with`), not public and selected by no read, which the lock compares inside the database. A
+   card older than the column is held to the rights of now, and is a master's when there are none.
+   **When its person may use the hub no more** (`Hub.Auth.may_act?/3`: they left the site, are staff no
+   more, or their account is gone), the open card ends by itself as `cancelled` with
+   `"gone" => %{"person" => true}` and its call as `person_gone`, as their keys stop: a yes could run
+   nothing, and nobody answers for somebody who left. No bell rings; the activity log has one line.
+   The core's events of an account written or removed ask for it: one read by an index, and nothing
+   more for a person whom no open card acts as.
 
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.

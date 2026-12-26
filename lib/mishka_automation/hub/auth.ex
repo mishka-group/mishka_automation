@@ -180,6 +180,25 @@ defmodule MishkaAutomation.Hub.Auth do
   end
 
   @doc """
+  Whether the door would still take `person` (with their permissions' names) on `site_id` for the
+  group `key`: their account is there, of that site or a master's, and may use the group
+  (`may_use?/2`). A group that is paused or off says nothing of the person, so they may.
+  """
+  @spec may_act?(User.t() | nil, String.t(), String.t()) :: boolean()
+  def may_act?(nil, _site_id, _key), do: false
+
+  def may_act?(person, site_id, key) do
+    with true <- person_of?(person, site_id),
+         %Group{} = group <- Catalog.group(site_id, key),
+         {:ok, caller} <- Caller.builder(%{user: person, site_id: site_id, group: key}) do
+      refusal(caller, group) not in [:not_staff, :not_listed, :site_users_off]
+    else
+      false -> false
+      _no_group -> true
+    end
+  end
+
+  @doc """
   The people of `query` (`MishkaCmsCore.Accounts.User`, read with no tenant) who may use the MCP
   `group` that `site_id` made, as `refusal/2` answers for each, in the query's own filter: one
   read, the list of an MCP of `people` and the permissions inside it. Masters, who always may,

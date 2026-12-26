@@ -98,6 +98,12 @@ defmodule MishkaAutomation.Wait do
         where: "state = 'open' AND child_run_id IS NOT NULL",
         all_tenants?: true
 
+      # the waiting cards of one person's agents (`MishkaAutomation.Hub.AskedCard.person_gone/2`)
+      index ["(decision ->> 'acts_as')"],
+        name: "mishka_automation_waits_open_acts_as_index",
+        where: "state = 'open' AND purpose = 'hub'",
+        all_tenants?: true
+
       index [:until],
         name: "mishka_automation_waits_open_until_index",
         where: "state = 'open' AND until IS NOT NULL",
@@ -268,7 +274,7 @@ defmodule MishkaAutomation.Wait do
 
     create :open_hub do
       description "Opens an MCP hub call's card (`MishkaAutomation.Hub.Call`), with no run: the call runs once it is approved."
-      accept [:decision, :title, :asked, :until, :remind_at]
+      accept [:decision, :title, :asked, :until, :remind_at, :acts_with]
       change set_attribute(:kind, :decision)
       change set_attribute(:purpose, :hub)
       change set_attribute(:step_id, "hub")
@@ -417,6 +423,13 @@ defmodule MishkaAutomation.Wait do
       emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
       emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
+    end
+
+    update :person_gone do
+      description "The person a yes would run the call as may use the hub no more: it can't run, so the waiting MCP hub card ends (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :person_gone}
     end
 
     update :window_closed do
@@ -580,6 +593,7 @@ defmodule MishkaAutomation.Wait do
              :agent_take_back,
              :draw_again,
              :server_removed,
+             :person_gone,
              :window_closed,
              :expire,
              :release,
@@ -686,6 +700,14 @@ defmodule MishkaAutomation.Wait do
 
     attribute :until, :utc_datetime_usec, public?: true
     attribute :decision, :map, public?: true
+
+    attribute :acts_with, {:array, :string} do
+      sensitive? true
+      select_by_default? false
+
+      description "The permissions the person an MCP hub card acts as held when it was asked. Private: only the card's lock reads them, in the database (`MishkaAutomation.Decisions.Audience.hub_lock/1`)."
+    end
+
     attribute :answer, :map, public?: true
     attribute :answered_at, :utc_datetime_usec, public?: true
     create_timestamp :inserted_at, public?: true
