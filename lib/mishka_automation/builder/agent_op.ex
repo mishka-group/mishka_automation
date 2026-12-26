@@ -210,7 +210,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
       "is" => Enum.map_join(Condition.operators(), ", ", &elem(&1, 1)),
       "compared_with" => "the value it is compared with",
       "on" =>
-        "the outcome a success pipe follows, or a failure pipe for one of the step's failures, left out for all of them; an always or a condition pipe follows only ok. A group that runs together or for_each ends as one, ok or error, whatever one of its steps ended with",
+        "the outcome a success pipe follows, or a failure pipe for one of the step's failures, left out for all of them; an always or a condition pipe follows ok, or each label of a step such as ai.classify that no success pipe takes, never a refusal or an error. A group that runs together or for_each ends as one, ok or error, whatever one of its steps ended with",
       "rounds" => "2 to 5: a loop, back to an earlier group, while the condition holds"
     }
 

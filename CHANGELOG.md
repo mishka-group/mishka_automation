@@ -521,3 +521,4 @@
   ways a live version does not have yet (ADR 0092).
 - A step keeps its own effect, publishes and risk when the builder saves it, and in the Code view, where a text only
   makes a step stricter. "Compare with live" and the Publish window say when a step is held less strictly than before.
+- A condition pipe out of a group that ends with a Classify step is asked of each label, and the assistant is told so.

@@ -424,23 +424,21 @@ defmodule MishkaAutomation.AI.AssistantTest do
       assert inspect(body["messages"], printable_limit: :infinity) =~ "user:#{ctx.admin.id}"
     end
 
-    test "a branch on a label by its value, which never runs, is told to the model and the person",
+    test "a branch on a label by its value is walked, so only a refusal is told to have no path",
          ctx do
       applies(ctx, sorted(%{"kind" => "condition", "setup" => @is_complaint}))
       says(ctx, "You are told of complaints.")
       answer = asked!(ctx, "Tell me of complaints.")
 
-      assert %{"level" => "warning", "message" => why} =
-               Enum.find(answer.to_do, &(&1["step"] == "sort"))
+      assert ["Sort the message has no path for when it is refused: " <> _rest] =
+               for(%{"step" => "sort", "message" => why} <- answer.to_do, do: unmarked(why))
 
-      assert unmarked(why) =~ ~s(has no path for when it ends with "order")
-      assert unmarked(why) =~ ~s(it ends with "complaint")
       _first = AI.assert_asked(ctx.stand_in)
       assert [told] = tool_texts(AI.assert_asked(ctx.stand_in).body)
       assert told =~ "no_path"
     end
 
-    test "a pipe that follows the label is no such dead end", ctx do
+    test "a pipe that follows the label leaves that label a path", ctx do
       applies(ctx, sorted(%{"kind" => "success", "setup" => %{"on" => "complaint"}}))
       says(ctx, "You are told of complaints.")
       answer = asked!(ctx, "Tell me of complaints.")
