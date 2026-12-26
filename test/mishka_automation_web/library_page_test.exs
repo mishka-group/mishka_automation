@@ -241,7 +241,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert ~w(logic actions messages ai people knowledge engine) ==
                view |> every_shelf() |> shelves()
 
-      assert ~w(cms.notify cms.send_email cms.send_message) == shelf(view, "messages")
+      assert ~w(cms.notify cms.send_email cms.send_message telegram.send_message) ==
+               shelf(view, "messages")
+
       refute "cms.notify" in shelf(view, "actions")
       assert "http" in shelf(view, "actions")
 
@@ -257,7 +259,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
              |> unmarked() =~ "on 7 shelves"
 
       {:ok, outside, _html} = open(ctx.site_conn, @path <> "?risk=outside")
-      assert ["cms.send_email", "cms.send_message"] == shelf(outside, "messages")
+
+      assert ~w(cms.send_email cms.send_message telegram.send_message) ==
+               shelf(outside, "messages")
 
       {:ok, change, _html} = open(ctx.site_conn, @path <> "?risk=change")
       assert ["cms.notify"] == shelf(change, "messages")
@@ -279,7 +283,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeMessagesReplaced)
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
-      assert ["cms.send_email"] == shelf(view, "messages")
+      assert ["cms.send_email", "telegram.send_message"] == shelf(view, "messages")
       assert has_element?(view, "[data-testid=library-shelf][data-shelf=messages]", "Notices")
       assert "cms.notify" in shelf(view, "actions")
     end
