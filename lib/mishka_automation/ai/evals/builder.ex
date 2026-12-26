@@ -41,6 +41,8 @@ defmodule MishkaAutomation.AI.Evals.Builder do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Query
+
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.AI.Evals.Small
   alias MishkaAutomation.AI.Skill.BuildingWorkflow
@@ -49,6 +51,7 @@ defmodule MishkaAutomation.AI.Evals.Builder do
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.Usage
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.WorkflowKind
 
@@ -161,6 +164,7 @@ defmodule MishkaAutomation.AI.Evals.Builder do
     {:ok,
      %{
        cost: message.cost,
+       unpriced: unpriced?(message),
        data: %{
          "state" => to_string(message.state),
          "text" => message.text,
@@ -173,6 +177,12 @@ defmodule MishkaAutomation.AI.Evals.Builder do
        }
      }}
   end
+
+  defp unpriced?(%{run_id: run_id, site_id: site_id}),
+    do:
+      Usage
+      |> Ash.Query.filter(run_id == ^run_id and cost_from in [:none, :partial])
+      |> Ash.exists?(tenant: site_id, authorize?: false)
 
   defp start([%{"type" => type} = start]),
     do:

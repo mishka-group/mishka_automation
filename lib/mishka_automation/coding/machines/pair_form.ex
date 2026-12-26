@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
 
       groups do
         group :machine do
-          fields [:site_id, :name, :owner_id, :kind, :agent]
+          fields [:site_id, :name, :owner_id, :project_ids, :kind, :agent]
 
           ui do
             columns 2
@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
         end
 
         group :limits do
-          fields [:at_once, :hours, :wait_hours, :api_after, :project_ids]
+          fields [:at_once, :hours, :wait_hours, :api_after]
 
           ui do
             columns 2
@@ -224,7 +224,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
         field :project_ids, :relation do
           required true
           resource MishkaAutomation.Project
-          display_field :name
+          display_field &Pickers.project_label/2
           search_field :name
           mode :search_multi
           load_action :pick
@@ -234,6 +234,11 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Which projects may send it work") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "It takes no task of any other project.")
+            end
+
             placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
             empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
           end

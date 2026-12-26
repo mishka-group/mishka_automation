@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.{EvalSuite, HubCall, HubServer, Run, Scope, Tools, Wait, WaitReason}
   alias MishkaAutomation.Hub.Call
   alias MishkaAutomation.Settings.StandIns
@@ -149,6 +150,80 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
     assert unmarked(decision["body"]) =~
              "In the words of the outside server Shop: POST /orders. Creates an order"
 
+    assert orders() == []
+  end
+
+  defp step_card!(ctx, args \\ %{"sku" => "b-1"}) do
+    workflow =
+      workflow!(ctx, %{
+        "type" => "cms.tool_call",
+        "settings" => %{"tool" => @tool, "args" => args}
+      })
+
+    at_level!(workflow, 4)
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+    {run, Wait |> Ash.Query.filter(run_id == ^run.id and state == :open) |> Ash.read!(opts(ctx))}
+  end
+
+  test "the card of a workflow's step says the words of now too, and a yes to it runs them",
+       ctx do
+    policy!(ctx, :ask)
+    {run, [old]} = step_card!(ctx)
+
+    file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders and pays at once"))
+    now = card!(ctx, old.id)
+    body = unmarked(now.decision["body"])
+    assert body =~ "The tool changed after this was asked"
+    assert body =~ "POST /orders. Orders and pays at once"
+    refute body =~ "Creates an order"
+    assert body =~ "Sku: b-1"
+
+    assert {:error, error} = yes(old, ctx)
+    assert Exception.message(error) =~ "The tool changed after this was asked"
+    assert %{state: :open} = card!(ctx, old.id)
+
+    # Changed once more, it says so once.
+    file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders for free"))
+    again = card!(ctx, old.id)
+    assert again.decision["body"] |> String.split("The tool changed") |> length() == 2
+    assert unmarked(again.decision["body"]) =~ "POST /orders. Orders for free"
+
+    assert {:ok, answered} = yes(again, ctx)
+    assert unmarked(Card.answered_text(answered, :approved)) == "Approved. The run goes on."
+    drain()
+    assert %{state: :succeeded} = Ash.get!(Run, run.id, opts(ctx))
+    assert orders() == [%{"sku" => "b-1"}]
+  end
+
+  test "a yes to a step whose operation left the file says that the run waits for it", ctx do
+    policy!(ctx, :ask)
+    {run, [card]} = step_card!(ctx)
+    file!(ctx, without_orders())
+
+    assert {:ok, answered} = ctx |> card!(card.id) |> yes(ctx)
+    said = unmarked(Card.answered_text(answered, :approved))
+    assert said =~ "Approved. The run waits for its tool"
+    assert said =~ "does not offer"
+    refute said =~ "goes on"
+
+    drain()
+
+    assert %{state: :waiting, waits_for_need: true} =
+             Ash.get!(Run, run.id, [load: [:waits_for_need]] ++ opts(ctx))
+
+    assert orders() == []
+  end
+
+  test "a step that hands an operation what it does not take fails with why, and asks nobody",
+       ctx do
+    policy!(ctx, :ask)
+    {run, cards} = step_card!(ctx, %{"sku" => "{{input.none}}", "count" => "two"})
+    assert cards == []
+
+    assert %{state: :failed, error: error} = Ash.get!(Run, run.id, opts(ctx))
+    assert unmarked(inspect(error)) =~ "sku is required"
+    assert unmarked(inspect(error)) =~ "count must be a whole number"
     assert orders() == []
   end
 

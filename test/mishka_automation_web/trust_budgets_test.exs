@@ -369,7 +369,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
                    uncounted
                )
 
-        assert window?(form, "Model and tool spend, from 1 to 5,000 US dollars. " <> uncounted)
+        assert window?(form, "Model and tool spend. From 1 to 5,000 US dollars. " <> uncounted)
         refute window?(form, "An amount under")
 
         view |> element("[data-testid=trust-budget-view-today]") |> render_click()
@@ -1027,6 +1027,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         )
 
       view = open(ctx.admin, Form.path(person: person.id))
+      assert window?(view, "From 0 to 5,000 US dollars.")
 
       submit(view, %{
         "scope" => "person",
@@ -1121,7 +1122,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       for user <- readers(ctx) do
         view = open(user, @path <> "?view=model")
         view |> element("[data-testid=trust-budget-new]") |> render_click()
-        assert window?(view, "The site has $590.00 left this month.")
+        assert window?(view, "The site has $590.00 left this month. From 1 to 5,000 US dollars.")
 
         view
         |> form("[id^=trust-budget-form] form")

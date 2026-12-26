@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Hooks.CodingTools do
         default: :alone,
         needs: CodingMachine.readers(),
         summary:
-          "Pairs the machine you run on with the code a person made on the page Coding agents. Do it once."
+          "Pairs this machine with the code a person gives you, as in \"Pair this machine with the code 7K2-94Q\". Do it once, before any tasks tool."
       }
       | for {name, action, summary} <- @tasks do
           %{

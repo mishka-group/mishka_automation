@@ -93,11 +93,12 @@ defmodule MishkaAutomation.Decisions.Card do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Engine.{StepChecks, Walk}
+  alias MishkaAutomation.Engine.{Needs, StepChecks, Walk}
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.WaitReason
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Routes
 
@@ -143,6 +144,14 @@ defmodule MishkaAutomation.Decisions.Card do
     field :outside, String.t(),
       derives: "validate(optional=[string, max_len=80])",
       doc: "The prefix of the one outside server whose tools a yes runs."
+
+    sub_field :calls, struct() do
+      field :name, String.t(), enforce: true, derives: "validate(string, max_len=200)"
+
+      field :does, String.t(),
+        derives: "validate(optional=[string, max_len=2000])",
+        doc: "What an outside server says it does, as the card says it."
+    end
 
     sub_field :next, list(struct()), structs: true do
       field :id, String.t(), derives: "validate(optional=[string, max_len=40])"
@@ -886,8 +895,30 @@ defmodule MishkaAutomation.Decisions.Card do
         level: (decision || %{})["from"]
       )
 
-  def answered_text(%{decision: decision}, kind), do: answered(on_reject(decision), kind)
+  def answered_text(%{decision: decision} = card, kind) do
+    case {answered(on_reject(decision), kind), kind == :approved and tool_waited_for(card)} do
+      {_goes_on, why} when is_binary(why) ->
+        plain("default", gettext_noop("Approved. The run waits for its tool: {$why}."), why: why)
+
+      {said, _nothing_missing} ->
+        said
+    end
+  end
+
   def answered_text(nil, kind), do: answered(on_reject(nil), kind)
+
+  # The tool of a step's card may be off, or gone from its server, while the card waited: the run then
+  # waits for it (`MishkaAutomation.Engine.Needs`). A group only counts the answer.
+  defp tool_waited_for(%{site_id: site_id, decision: %{"calls" => %{"name" => name}} = decision}) do
+    with false <- match?({"group", _to, _rule}, on_reject(decision)),
+         [{_need, state}] <- ["tool:" <> name] |> Needs.missing(site_id) |> Map.to_list() do
+      WaitReason.Tool.short(name, state)
+    else
+      _it_runs_or_is_counted -> nil
+    end
+  end
+
+  defp tool_waited_for(_card), do: nil
 
   defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
 

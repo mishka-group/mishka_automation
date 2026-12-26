@@ -442,7 +442,8 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
     ~H"""
     <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
-      <div class="min-w-0">
+      <%!-- The list of projects opens below the card's end. --%>
+      <div class="min-w-0 [&>*]:overflow-visible!">
         <Components.block
           title={gettext("Settings of this machine")}
           sub={gettext("They are kept on the server. The machine itself holds only its key.")}

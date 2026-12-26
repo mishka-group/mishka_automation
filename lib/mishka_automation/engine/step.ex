@@ -208,7 +208,7 @@ defmodule MishkaAutomation.Engine.Step do
   end
 
   defp asks_again(card, mark) do
-    changed = Handed.changed(mark, card[:handed])
+    changed = Handed.changed(mark, card)
     body = [changed, card[:body]] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n\n")
 
     {:ok,

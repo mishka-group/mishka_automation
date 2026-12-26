@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
+  site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
   its Model field. A change of a bot's level reaches the workflow it runs as.
 - "Which event" puts "A blog post is published (any way)" first among a post's events, and the event of its Publish
@@ -15,8 +17,15 @@
   Overview and a person's page list them the same way, and a card that comes in never takes the open one's place.
 - The Library counts the workflows of a tool and of a step type as their own pages do: a template's try and the workflow
   a bot keeps for itself are in neither count.
+- A call of an outside server's tool with a missing, an unknown or a wrong argument is refused at once with its name,
+  and nobody is asked about it. A workflow's step that hands a tool what it refuses fails with why, and asks nobody.
+- A workflow's card about an outside server's tool says the server's new words too, once they change while it waits.
+  After a yes to a tool that its server lists no more, the toast says what the run waits for.
+- "Add a server" starts an API on a sign-in that an API can have.
+- Whoever let an outside server's tool run on its own is told when it asks first again, a master too.
 - Turning a thing on again takes away the toast that said it is off, with its Undo: a tool, a step type, a skill, a
-  workflow, a connection, a provider, a model, a plugin, a pack of checks and Automation itself.
+  workflow, a connection, a provider, a model, a plugin, a pack of checks, a server or an MCP of
+  the hub, a server of the CMS that takes memory runs and Automation itself.
 - The refusal of a classify step's labels says that "What it means" is required.
 - "Set up step by step" in the templates' Use window takes the focus to the panel, which stands under the gallery on a
   narrow page.
@@ -43,6 +52,13 @@
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
   a name inside them is wrapped in invisible direction marks.
+- A machine takes only the tasks of its projects, and "Pair a machine" asks for them on its first tab. When no machine
+  takes a task, the page of the run and of the task say why, such as "No paired machine that can take it works for the
+  project "Commerce"", with the way to the machine's settings. The agent hears the reason too.
+- The sentence that pairs an agent names the server ("… on the mishka server."), so the agent finds its tool.
+- Two projects of one name can be told apart where a project is picked: the second reads "General (2)", and a master sees
+  the site too. Who may add projects and has none on a site is offered one named after them, not a second "General".
+- "New task" and "Give it to an agent" empty the picked machine when another agent is picked.
 - The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
 - An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
   site gives tasks to runner 0.3.0 and later.
@@ -393,3 +409,10 @@
 - "Runs on" of a group says who does the work of its steps that do not choose themselves: the server, the server agent,
   or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins. A group
   inside such a group can be put back on "The server".
+- What the trial of a model cost is said also when that model has no price: not known, or at least what its priced
+  calls cost. It said nothing.
+- A question of a template that takes a number, such as what it may spend in a day, says from what to what beside it,
+  before anyone types. The amount of a budget always says it too, and 0 for a person's.
+- The samples of a development site work when they are started as their start says: a step reads what the start hands,
+  or asks for it with a value to go on with. `MishkaAutomation.Dev.Samples.renew/2` brings the samples a site has to
+  it, and leaves the ones a person changed.

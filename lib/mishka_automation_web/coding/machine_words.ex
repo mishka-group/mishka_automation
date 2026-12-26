@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   alias MishkaAutomation.{CodingMachine, Plugins}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Coding.{MachineChoices, TaskWords}
-  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.RunRows
 
@@ -201,6 +201,65 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
         name: to_string(machine.name),
         when: Words.day_at(at, DateTime.utc_now(), RunList.zone(site_id))
       )
+
+  @doc "What keeps a ready task from every machine (`MishkaAutomation.Coding.Machines.Open.held/2`), nil when nothing does."
+  @spec held({:closed, tuple()} | {:nobody, Open.nobody()} | nil, String.t()) :: String.t() | nil
+  def held(nil, _site_id), do: nil
+  def held({:closed, opens}, site_id), do: opens(opens, site_id)
+  def held({:nobody, why}, _site_id), do: nobody(why)
+
+  defp nobody(%{why: :none}), do: gettext("No machine is paired with this site yet.")
+  defp nobody(%{why: :agent}), do: gettext("No paired machine has the agent it asks for.")
+
+  defp nobody(%{why: :kind}),
+    do: gettext("No paired machine is of the kind it asks for.")
+
+  defp nobody(%{why: :paused}), do: gettext("Every machine that may take it is paused.")
+
+  defp nobody(%{why: :given_back}),
+    do:
+      gettext("Each machine that may take it gave it back. A person gives it to an agent again.")
+
+  defp nobody(%{why: :project, named?: true, machines: [machine], project: nil}),
+    do: gettext("The machine {$name} does not work for its project.", name: name(machine))
+
+  defp nobody(%{why: :project, named?: true, machines: [machine], project: project}),
+    do:
+      gettext("The machine {$name} does not work for the project \"{$project}\".",
+        name: name(machine),
+        project: project
+      )
+
+  defp nobody(%{why: :project, project: nil}),
+    do: gettext("No paired machine that can take it works for its project.")
+
+  defp nobody(%{why: :project, project: project}),
+    do:
+      gettext("No paired machine that can take it works for the project \"{$project}\".",
+        project: project
+      )
+
+  @doc """
+  Where a person changes what `held/2` says, with the words of the link: the settings of the one machine that
+  lacks only the project, else the list of machines. Nil when no machine has to change. It is for whoever may
+  change machines (`permissions`).
+  """
+  @spec fix({atom(), term()} | nil) ::
+          %{path: String.t(), label: String.t(), permissions: [String.t()]} | nil
+  def fix({:nobody, %{why: :project, machines: [machine]}}),
+    do:
+      fixed(
+        Routes.machine_path(machine.id, "settings"),
+        gettext("Open the settings of {$name}", name: name(machine))
+      )
+
+  def fix({:nobody, %{why: why}}) when why != :given_back,
+    do: fixed(Routes.agents_path(), gettext("Open the machines"))
+
+  def fix(_nothing), do: nil
+
+  defp fixed(path, label),
+    do: %{path: path, label: label, permissions: CodingMachine.writers()}
 
   @doc "What `waits/2` reads of a machine beside its own attributes."
   @spec waits_loads() :: list()

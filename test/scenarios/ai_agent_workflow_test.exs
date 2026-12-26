@@ -480,6 +480,39 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
              )
     end
 
+    test "a call an outside server's tool does not take is told to the model, and no card opens",
+         ctx do
+      schema = %{
+        "type" => "object",
+        "properties" => %{"number" => %{"type" => "integer"}},
+        "required" => ["number"]
+      }
+
+      outside = OutsideServer.start!(tools: [OutsideServer.tool("close", schema: schema)])
+
+      MishkaAutomation.HubServer
+      |> Ash.Changeset.for_create(
+        :add,
+        %{name: "Issues", url: outside.url, auth: "none", prefix: "issues"},
+        opts(ctx)
+      )
+      |> Ash.create!()
+
+      drain()
+      workflow = workflow!(ctx, %{"tools" => ["outside:issues:close"]})
+      AI.expect_call(ctx.stand_in, {:tool_calls, [{"outside-issues-close", %{"id" => 7}}]})
+      AI.expect_call(ctx.stand_in, {:text, "I need its number."})
+      run = run!(ctx, workflow)
+
+      _asked = AI.assert_asked(ctx.stand_in)
+      %{body: told} = AI.assert_asked(ctx.stand_in)
+      assert [result] = tool_results(told)
+      assert unmarked(inspect(result["content"])) =~ "number is required"
+      assert cards(ctx, run) == []
+      assert reload(ctx, run).state == :succeeded
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+    end
+
     test "a card for a removed server's tools ends and the model is told; one for others too stays",
          ctx do
       outside = OutsideServer.start!(tools: [OutsideServer.tool("close")])
