@@ -8,8 +8,10 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.PipeKind
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.{KindHost, Shell}
+  alias MishkaCmsCore.Localized
 
   @doc """
   Says `message` as a toast on the builder page (#33's confirmation sentences) and hands `socket`
@@ -314,8 +316,25 @@ defmodule MishkaAutomationWeb.Builder.Parts do
 
   def change_line(%{kind: :trigger_changed}), do: gettext("Changes how it starts")
   def change_line(%{kind: :pipes_changed}), do: gettext("Changes the pipes")
+
+  def change_line(%{kind: :ways_changed, ways: ways}), do: Enum.map_join(ways, " ", &way_line/1)
+
   def change_line(%{kind: :settings_changed}), do: gettext("Changes its limits or inputs")
   def change_line(%{kind: :about_changed}), do: gettext("Changes its name or description")
+
+  defp way_line(%{step: step, on: on, to: nil}),
+    do:
+      gettext("After {$step} a run now ends on {$outcomes}.", step: step, outcomes: outcomes(on))
+
+  defp way_line(%{step: step, on: on, to: to}),
+    do:
+      gettext("After {$step} a run now goes on to {$next} on {$outcomes} too.",
+        step: step,
+        next: to,
+        outcomes: outcomes(on)
+      )
+
+  defp outcomes(on), do: Localized.list(Enum.map(on, &PipeKind.name/1))
 
   defp joined(names), do: Enum.join(names, ", ")
 end

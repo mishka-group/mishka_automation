@@ -465,6 +465,9 @@ the step added up) and `card`.
   sandbox choice and the Builder's pipes. A line just drawn out of its group offers each label
   no other line follows yet as a chip (`StepType.own_outcomes/2`), and a press makes it that
   label's path; the step's Prompt says so under its form.
+  Inside a group the next step runs whichever label it picks, with "May answer unsure" on or off, and
+  an Otherwise pipe takes each label with no pipe of its own; only `refused` and `error` stop
+  (`Workflow.Parts.goes_on/1`, ADR 0092).
 - **Usage**: each call's row names the run, the step's run row (`:step_run_id`, now in every
   step's context), the workflow, the project (one read of the workflow), the visit and the
   person; its key is `run:step:visit:attempt:turn:call` (`Spend.key/6`; `run` is a branch's

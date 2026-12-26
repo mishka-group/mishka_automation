@@ -478,3 +478,7 @@
 - What a trial cost counts a call that timed out or gave no answer, at the most it can have cost (ADR 0073).
 - Runs: a time range that has no effect, while "Running" or "Waiting for a person" is pressed, does not look pressed.
 - A run in memory checks its input against the start's shape, as a durable one does.
+- The step after a Classify step runs whichever label it picks, with "May answer unsure" on or off: each label used to
+  end the run there, and with it off the workflow could not be published. An Otherwise pipe takes each label with no
+  pipe of its own. The card says how many answers go on, and "Compare with live" and the Publish window name the
+  ways a live version does not have yet (ADR 0092).
