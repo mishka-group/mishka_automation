@@ -87,9 +87,16 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   `{:take_back, who}`, `{:remind, times}` and `:expire` (nobody answered in time). `pattern/2` turns a line of letters into runs, as the design
   draws the last 20: `g` ended well, `a` asked a person, `r` failed, `x` stopped, `s` sandbox.
 
+  Its steps read under `input` only what its start hands, or a name its `inputs` ask for
+  (`asking/2`): each with the value of its first run as the default, so a run started by itself, or by
+  a person who fills nothing in, goes the way that run went. A name no run gave is needed, and a start
+  without it says so.
+
   Only the steps meant to fail reach the network: they call an `.invalid` address (RFC 6761), so
   they fail the same way offline and online.
   """
+
+  alias MishkaAutomation.Workflow.Definition
 
   @people [:lena, :owen, :sara, :jonas, :mina, :alex, :tara, :ben]
   @hour 3600
@@ -339,9 +346,97 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "steps" => Enum.flat_map(groups, &elem(&1, 1)),
       "pipes" => pipes
     }
+    |> asking(first_input(spec))
   end
 
   defp draft(_spec), do: nil
+
+  @doc "What the first run of the sample `spec` is given, an `item` for one that is never run."
+  @spec first_input(map()) :: map()
+  def first_input(%{history: history, now: now}) do
+    case history ++ now do
+      [run | _later] -> elem(run, 1)
+      [] -> %{"item" => "1"}
+    end
+  end
+
+  @doc """
+  `draft` with an input shape for what its steps read and its start does not hand: each name with
+  the value `input` holds as its default, and needed when it holds none. A draft whose start hands
+  all of them, or that asks for the rest already, is left as it is.
+  """
+  @spec asking(map(), map()) :: map()
+  def asking(draft, input) do
+    names = Definition.input_names(draft)
+    fields = List.wrap(draft["inputs"]["fields"])
+    known = given(draft["triggers"]) ++ Enum.map(fields, & &1["name"])
+
+    case names -- known do
+      [] ->
+        draft
+
+      _missing ->
+        missing = names -- Enum.map(fields, & &1["name"])
+        fields = fields ++ Enum.map(missing, &asked(&1, input[&1]))
+        Map.put(draft, "inputs", %{"fields" => fields})
+    end
+  end
+
+  defp asked(name, nil),
+    do: %{"name" => name, "label" => label(name), "type" => "string", "required" => true}
+
+  defp asked(name, value), do: name |> typed(value) |> Map.put("default", value)
+
+  defp typed(name, value) when is_integer(value),
+    do: %{"name" => name, "label" => label(name), "type" => "integer"}
+
+  defp typed(name, [%{} = row | _rows]) do
+    fields = for {name, value} <- row, do: typed(name, value)
+    %{"name" => name, "label" => label(name), "type" => "list", "fields" => fields}
+  end
+
+  defp typed(name, _text), do: %{"name" => name, "label" => label(name), "type" => "string"}
+
+  defp label("url"), do: "Link"
+  defp label(name), do: String.capitalize(name)
+
+  # The names the start of a draft hands its run; a person who starts one hands what they are asked.
+  defp given([%{"type" => "manual"}]), do: []
+  defp given([%{"type" => "schedule"}]), do: Map.keys(due())
+  defp given([%{"type" => type} = start]), do: Map.keys(heard(type, start["settings"], 0))
+
+  # What a schedule hands (`MishkaAutomation.TriggerType.Schedule.gives/0`).
+  defp due, do: %{"since" => "2026-01-04T06:00:00Z", "scheduled_for" => "2026-01-05T06:00:00Z"}
+
+  defp heard(type, settings, index), do: signal(type, settings || %{}, index).payload
+
+  @doc """
+  `draft`, the stored one of a sample made before, as `all/2` makes it now: a step that read `item`
+  reads what its start hands, and it asks for the rest (`asking/2`) with `input`, what its first run
+  was given.
+  """
+  @spec renewed(map(), map()) :: map()
+  def renewed(%{"triggers" => [_start] = triggers} = draft, input) do
+    {path, handed} = handed(triggers, 0)
+
+    names = Definition.input_names(draft)
+
+    case names == ["item"] and path != "input.item" do
+      true -> draft |> reading("input.item", path) |> asking(handed)
+      false -> asking(draft, input)
+    end
+  end
+
+  def renewed(draft, _input), do: draft
+
+  defp reading(value, path, path_now) when is_map(value),
+    do: Map.new(value, fn {key, inner} -> {key, reading(inner, path, path_now)} end)
+
+  defp reading(value, path, path_now) when is_list(value),
+    do: Enum.map(value, &reading(&1, path, path_now))
+
+  defp reading(path, path, path_now), do: path_now
+  defp reading(value, _path, _path_now), do: value
 
   @doc """
   The runs a line of letters stands for, oldest first: each letter is looked up in `runs`, a map of
@@ -1608,10 +1703,22 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   # A healthy workflow started by hand, then what `trust` says. One that asks to go up first ran
   # just enough at its level for the rule of `MishkaAutomation.Workflow.Trust` (its last run is the
   # one `now` starts); the others ran a few times.
-  # The path a step reads and the input of a run: a published post stands under `post`.
-  defp handed([%{"type" => "event"}], index),
-    do: {"input.post.id", %{"post" => %{"id" => "#{index}"}}}
+  # The path a step reads and the input of a run: what the start hands, or the `item` a person is
+  # asked for. A published post stands under `post`.
+  defp handed([%{"type" => "event"} = start], index) do
+    case heard("event", start["settings"], index) do
+      %{"post" => _fields} = heard -> {"input.post.id", heard}
+      heard -> {"input.id", heard}
+    end
+  end
 
+  defp handed([%{"type" => "webhook"} = start], index),
+    do: {"input.ticket", heard("webhook", start["settings"], index)}
+
+  defp handed([%{"type" => "signal"} = start], index),
+    do: {"input.id", heard("signal", start["settings"], index)}
+
+  defp handed([%{"type" => "schedule"}], _index), do: {"input.scheduled_for", due()}
   defp handed(_triggers, index), do: {"input.item", %{"item" => "#{index}"}}
 
   defp trusted(people, name, project, owner, level, thing, trust) do
