@@ -5,6 +5,7 @@
 - Initial version
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
+- The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
   version and what is still open, each with its button. A paused one stays paused.
 - In the builder's publish window the button waits while something above it comes first, and the checklist names a model
