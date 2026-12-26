@@ -241,9 +241,10 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
       assert Discord.tell(ctx.token, "MESSAGE_CREATE", message("later")) == 1
     end
 
-    test "on a node that does not lead, before it opens anything", ctx do
-      connect(ctx, leads?: fn -> false end)
-      assert %{why: :not_leading} = change(ctx, :stopped)
+    test "on a node that does not lead, before it opens or tells anything", ctx do
+      assert connect(ctx, leads?: fn -> false end) == :undefined
+      event = Gateway.event()
+      refute_received {^event, _ref, _measured, _said}
       refute_received {:discord, _anything}
     end
 

@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Channels.Sockets do
   | `:session` | what `:keep` was last handed, as JSON gives it back, or nil: where another process of this account, maybe on another node, stopped |
   | `:keep` | a function: where the connection would go on, any JSON, kept sealed. It writes before it answers, `:ok`, or `:gone` when it could not or a newer connection took over |
   | `:told` | a function: how the connection stands now, a map of `:state`, `:why`, `:code` and `:wait_ms` until its next try (`MishkaAutomation.ChannelSocket`). Answers at once |
-  | `:leads?` | a function: whether this node still keeps the connections. Ask before each try, and end when it does not |
+  | `:leads?` | a function: whether this node still keeps the connections. Ask as you start, with your name taken, and answer `:ignore` when it does not; ask before each try too, and end then |
 
   The process is told two things as messages: `{:channel_socket, :turn_off}` when a person ended it, so the platform may
   forget it, and `{:channel_socket, :leave}` when another node goes on with it. It ends by itself after both. A
@@ -87,10 +87,21 @@ defmodule MishkaAutomation.Channels.Sockets do
   @doc "The process that keeps the connection of the account `id` on this node, or nil."
   @spec whereis(String.t(), atom()) :: pid() | nil
   def whereis(id, base \\ __MODULE__) do
+    # A name stands in the registry a moment longer than its process.
     case Registry.lookup(names(base), id) do
-      [{pid, _value}] -> pid
+      [{pid, _value}] -> if Process.alive?(pid), do: pid
       [] -> nil
     end
+  end
+
+  @doc "Each account with a connection on this node, by its id, with the process that keeps it."
+  @spec running(atom()) :: %{String.t() => pid()}
+  def running(base) do
+    for {id, pid} <-
+          Registry.select(names(base), [{{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}]),
+        Process.alive?(pid),
+        into: %{},
+        do: {id, pid}
   end
 
   @doc """
@@ -99,7 +110,11 @@ defmodule MishkaAutomation.Channels.Sockets do
   """
   @spec leave(atom()) :: :ok
   def leave(base \\ __MODULE__) do
-    refs = for pid <- Keeper.leave(base), do: Process.monitor(pid)
+    # A start that was under way when it left is over with its task, and left nothing behind.
+    refs =
+      for pid <- Keeper.leave(base) ++ Task.Supervisor.children(tasks(base)),
+          do: Process.monitor(pid)
+
     timer = Process.send_after(self(), :long_enough, @last_words_ms)
     gone(refs)
     Process.cancel_timer(timer)
@@ -116,8 +131,8 @@ defmodule MishkaAutomation.Channels.Sockets do
   end
 
   @doc """
-  Starts the connection of the account `id` of the site `site_id` under `base`, unless it is there, or the
-  account may listen no more.
+  Starts the connection of the account `id` of the site `site_id` under `base`, unless it is there, the
+  account may listen no more, or this node leads no more.
   """
   @spec start(String.t(), String.t(), atom()) :: :ok
   def start(site_id, id, base) do
@@ -137,6 +152,7 @@ defmodule MishkaAutomation.Channels.Sockets do
 
   defp started({:ok, _pid}), do: :ok
   defp started({:error, {:already_started, _pid}}), do: :ok
+  defp started(:ignore), do: :ok
 
   defp link(%{site_id: site_id, id: id} = account, base) do
     link_id = Ash.UUIDv7.generate()

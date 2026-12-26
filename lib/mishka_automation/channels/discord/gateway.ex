@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   They are those of `MishkaAutomation.Channels.Sockets`. `:secrets` answers the `token` of the account; `:hear` is handed
   each message, as the body of a request (`MishkaAutomation.Channels.Discord.Written.body/2`), in a task of the
   supervisor `:tasks`; `:told` hears how it stands; `:leads?` says whether this node is the one that
-  keeps the connections, asked before each try; `:session` is what `:keep` was last handed, by whichever node: where to go on.
+  keeps the connections, asked as it starts and before each try; `:session` is what `:keep` was last handed, by whichever node: where to go on.
   `:wire` and `:pauses` (in milliseconds) are for a stand-in.
 
   ## Telemetry
@@ -163,7 +163,11 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
         Keyword.merge(opts, pauses: Map.merge(@pauses, pauses), session: session, kept: session)
       )
 
-    {:ok, :waiting, report(data, :connecting, nil), {:state_timeout, 0, :open}}
+    # Its name is taken by now, so a node that stops leading either finds it or is heard here.
+    case data.leads?.() do
+      true -> {:ok, :waiting, report(data, :connecting, nil), {:state_timeout, 0, :open}}
+      false -> :ignore
+    end
   end
 
   @impl true

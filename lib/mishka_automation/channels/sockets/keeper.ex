@@ -88,8 +88,9 @@ defmodule MishkaAutomation.Channels.Sockets.Keeper do
 
   @impl true
   def handle_call(:leave, _from, %{base: base} = state) do
-    pids = for {_id, pid} <- running(base), do: pid
-    {:reply, pids, leads(%{state | leaves?: true}, false)}
+    # Said first: one that is being started either reads it, or is among those that run.
+    new_state = leads(%{state | leaves?: true}, false)
+    {:reply, for({_id, pid} <- Sockets.running(base), do: pid), new_state}
   end
 
   @impl true
@@ -140,7 +141,7 @@ defmodule MishkaAutomation.Channels.Sockets.Keeper do
         read(new_state)
 
       false ->
-        for {_id, pid} <- running(base), do: send(pid, {:channel_socket, :leave})
+        for {_id, pid} <- Sockets.running(base), do: send(pid, {:channel_socket, :leave})
         new_state
     end
   end
@@ -157,11 +158,8 @@ defmodule MishkaAutomation.Channels.Sockets.Keeper do
   defp was_read(%{again?: true} = state), do: pass(%{state | reading: nil})
   defp was_read(state), do: %{state | reading: nil}
 
-  defp running(base),
-    do: Registry.select(Sockets.names(base), [{{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}])
-
   defp compared(wanted, base) do
-    running = Map.new(running(base))
+    running = Sockets.running(base)
     missing = Map.drop(wanted, Map.keys(running))
     over = Map.drop(running, Map.keys(wanted))
 

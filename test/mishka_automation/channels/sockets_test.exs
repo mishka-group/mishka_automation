@@ -287,6 +287,25 @@ defmodule MishkaAutomation.Channels.SocketsTest do
       assert heard(ctx) == ["Hi"]
     end
 
+    test "one that is gone counts as gone, also while its name still stands", ctx do
+      name = node!()
+      listen(ctx)
+      change(ctx, :ready)
+      # What takes the names of the dead away is held up.
+      names =
+        for {_id, pid, _type, _of} <- Supervisor.which_children(Sockets.names(name)), do: pid
+
+      Enum.each(names, &:sys.suspend/1)
+      ended = gone(ctx, name)
+      ctx.chat.account.id |> Sockets.whereis(name) |> Process.exit(:kill)
+      ended.()
+      refute Sockets.whereis(ctx.chat.account.id, name)
+      flush(name)
+      assert %{started: 1} = pass(name)
+      change(ctx, :ready)
+      Enum.each(names, &:sys.resume/1)
+    end
+
     test "a server that stops starts none any more, whatever the election says", ctx do
       name = node!()
       listen(ctx)
@@ -300,6 +319,18 @@ defmodule MishkaAutomation.Channels.SocketsTest do
       assert %{state: :ready, sealed_session: sealed} = socket(ctx)
       refute sealed =~ "seq"
     end
+  end
+
+  test "a start that is still under way when its node leads no more leaves nothing", ctx do
+    name = node!(__MODULE__.One, false)
+    listen(ctx)
+    account = ctx.chat.account
+    assert :ok = Sockets.start(account.site_id, account.id, name)
+    refute Sockets.whereis(account.id, name)
+    :ok = Sockets.leave(name)
+    # Nothing was told either: it would stand over what the node that leads wrote.
+    refute socket(ctx)
+    refute_received {:discord, {:signed_in, _intents}}
   end
 
   test "an account of another site is untouched by all of it", ctx do
