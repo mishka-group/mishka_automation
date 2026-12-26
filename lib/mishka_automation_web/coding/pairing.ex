@@ -574,7 +574,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         title: gettext("Download the runner {$version}", version: release.version),
         note:
           gettext(
-            "On a computer with Linux and Docker, x86_64 or arm64. It needs no Elixir, only the packages of OpenSSL 3 and of the certificates, which most computers have."
+            "On a computer with Docker and a Linux as new as Ubuntu 22.04 or Debian 12, x86_64 or arm64. It needs no Elixir, only the packages of OpenSSL 3 and of the certificates, which most computers have."
           ),
         id: "coding-download",
         where: gettext("In the terminal"),
@@ -597,7 +597,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     do: %{
       key: :pair,
       title: gettext("Pair it with this site"),
-      note: gettext("Within the ten minutes of the code."),
+      note:
+        gettext("Within the ten minutes of the code. A line about libsctp.so.1 does no harm."),
       id: "coding-command",
       where: gettext("In the same terminal"),
       code: new_code.command
