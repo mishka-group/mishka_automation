@@ -1015,6 +1015,7 @@ defmodule MishkaAutomation.Dev.Generator do
         kind: "anthropic",
         name: nil,
         base_url: nil,
+        embeds_url: nil,
         wire: nil,
         unattended: true,
         limits: %{},

@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- Search by meaning works with OpenCode's key with nothing more to set: a provider that embeds at another address of its
+  own host is used there. For one not known, "Address for search by meaning" stands under More beside its address; it
+  must be on the same host, since a key goes only to the host it was given for. Settings, Knowledge lists the models the
+  provider itself names, each with its price, and with no provider that can, it names the connected ones and says why.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
   by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given

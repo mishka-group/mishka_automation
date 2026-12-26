@@ -277,6 +277,32 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert "our-model-1" in Enum.map(row.models, & &1.id)
   end
 
+  test "an address for search by meaning is kept, and named when it is on another host", ctx do
+    MishkaAutomation.Test.AI.key_check()
+
+    typed = %{
+      provider: "openai_compatible",
+      face: "address",
+      name: "Our gateway",
+      address: "https://localhost:4999",
+      model: "our-model-1",
+      key: "gw-test-not-a-real-key-01",
+      wire: "anthropic",
+      unattended: true
+    }
+
+    save = &ProviderKeys.save(ctx.admin, ctx.site.id, Map.put(typed, :embeds_url, &1))
+
+    assert {:error, [{:embeds_url, sentence}]} = save.("https://elsewhere.example/v1")
+    assert unmarked(sentence) =~ "another host than the provider's address"
+    assert %{row: nil} = Providers.find(ctx.site.id, "openai_compatible")
+
+    assert {:ok, %{slug: slug}} = save.("https://localhost:4999/openai/v1")
+
+    assert %{row: %{embeds_url: "https://localhost:4999/openai/v1"}} =
+             Providers.find(ctx.site.id, slug)
+  end
+
   # A master who saves for a site they name runs the master actions, with no tenant, on records
   # read under that site's: a write tested as a site admin alone never meets that.
   for person <- [:site_admin, :master] do

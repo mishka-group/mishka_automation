@@ -11,8 +11,8 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
       may use it;
     * `"address"`: "Add the address of your model", for a model you host or another
       OpenAI-compatible address: its address, the model's name there, a key if the address needs
-      one and, under a closed "More", the wire, extra headers (never a secret) and the name of the
-      session header;
+      one and, under a closed "More", the wire, the address it embeds at when that is another one of
+      the same host, extra headers (never a secret) and the name of the session header;
     * `"replace"`: "Replace the key of <provider>", the new key and why (kept in the connection's
       history); a provider at an address of its own also changes its address there;
     * `"second"`: "Add a second key for <provider>": its name, what it is used for and the key.
@@ -26,13 +26,17 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
   as a row with `refused`, its sentence: nothing is saved, and the window opens again with every
   field but the key.
 
-  `defaults` also carries `key_label` (`:api`, the API key is needed; `:optional`, a key only if
+  `defaults` also carries `kind`, the provider's kind, `key_label` (`:api`, the API key is needed; `:optional`, a key only if
   the address needs one), `addressed?` (the provider has an address of its own), `named?` (a
   provider added under its own name gets one) and `wires` (`{label, value}` for the wire select,
   shown when there is more than one).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.ProviderKeyForm
+  alias MishkaAutomationWeb.FormState
 
   mishka_gervaz do
     form do
@@ -189,6 +193,15 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
           end
         end
 
+        field :embeds_url, :text do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Address for search by meaning") end
+            placeholder "https://models.internal.example/v1"
+            description &ProviderKeyForm.embeds_text/1
+            span 2
+          end
+        end
+
         field :headers, :key_list do
           options [
             [name: :name, type: :text, label: "Header", placeholder: "x-region"],
@@ -251,7 +264,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
         end
 
         group :more do
-          fields [:wire, :headers, :session_header]
+          fields [:wire, :embeds_url, :headers, :session_header]
           collapsible true
           collapsed true
 
@@ -295,6 +308,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
         :use,
         :unattended,
         :wire,
+        :embeds_url,
         :headers,
         :session_header
       ]
@@ -321,6 +335,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
     attribute :use, :string, public?: true, default: "spare"
     attribute :unattended, :boolean, public?: true, default: true
     attribute :wire, :string, public?: true
+    attribute :embeds_url, :string, public?: true, constraints: [max_length: 2048, trim?: true]
     attribute :headers, {:array, :map}, public?: true, default: []
     attribute :session_header, :string, public?: true, constraints: [max_length: 80, trim?: true]
 
@@ -346,6 +361,43 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
       description "Why the key was not sealed: the provider refused it, or it could not be checked. Nothing was saved."
     end
   end
+
+  @doc """
+  The line under "Address for search by meaning": where it embeds while the field is empty, from the
+  address and the wire in the form.
+  """
+  @spec embeds_text(map()) :: String.t()
+  def embeds_text(state) do
+    wire = FormState.value(state, :wire, nil)
+    address = FormState.value(state, :address, nil)
+
+    case known_address(state.defaults[:kind], wire, address) do
+      known when is_binary(known) ->
+        dgettext(
+          "mishka_gervaz",
+          "Where it turns text into vectors, on the same host. Empty: {$address}.",
+          address: known
+        )
+
+      _none ->
+        dgettext(
+          "mishka_gervaz",
+          "Where it turns text into vectors, when that is another address on the same host. It speaks the OpenAI wire. Empty: the address above."
+        )
+    end
+  end
+
+  # What the kind's plugin knows of the service at `address`.
+  defp known_address(kind, "anthropic", address) when is_binary(kind) do
+    with {:ok, module} <- Plugins.fetch(:model_providers, kind),
+         true <- function_exported?(module, :embeds_at, 1) do
+      module.embeds_at(%{wire: :anthropic, base_url: address})
+    else
+      _none -> nil
+    end
+  end
+
+  defp known_address(_kind, _wire, _address), do: nil
 end
 
 defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
@@ -372,6 +424,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
     :use,
     :unattended,
     :wire,
+    :embeds_url,
     :headers,
     :session_header
   ]

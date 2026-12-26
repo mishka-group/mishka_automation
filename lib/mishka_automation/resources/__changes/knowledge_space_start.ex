@@ -99,14 +99,25 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSpaceStart do
     live = Enum.find(spaces, &(&1.state == :live))
 
     case live do
-      %{embedder: ^key, model: ^id, settings: ^settings} ->
-        {:error, :model, gettext("This model already embeds this site.")}
+      %{embedder: ^key, model: ^id, settings: kept} when is_map(kept) ->
+        same?(kept, settings)
 
       _other ->
+        false
+    end
+    |> case do
+      true ->
+        {:error, :model, gettext("This model already embeds this site.")}
+
+      false ->
         for %{state: :building} = building <- spaces, do: retire(building)
         {:ok, live}
     end
   end
+
+  # What a provider's list says of the model may change (its price); the vectors stay the same.
+  defp same?(kept, settings),
+    do: Map.drop(kept, ["price_in", "context"]) == Map.drop(settings, ["price_in", "context"])
 
   defp retire(space) do
     space

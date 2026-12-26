@@ -40,7 +40,11 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   `[%{key: slug, label: name, models: [%{id:, name:}], any?: boolean}]` (`any?` when a model it
   does not list may be named by its id). Settings then asks for a provider first and offers its
   models, and keeps the pick as `"provider"` in the space's settings, so its settings module needs
-  a `provider` field. Its settings may have a `connection` field instead: Settings asks for one of
+  a `provider` field. `listed/2` (optional) then answers the own list of a provider with `any?` and no
+  model named here, asked over the network once as Settings opens; what it says of the picked model
+  comes with the settings as `price_in`, `context` and `dimensions` (the size to ask of a model whose
+  own is too large), kept when the settings module has those fields. `without/1` (optional) names the
+  connected providers that cannot embed, for a site that has none that can. Its settings may have a `connection` field instead: Settings asks for one of
   the site's connections.
 
   `embed/3` is handed the texts, `%{model:, purpose:, dimensions:}` (`purpose` is `:document`
@@ -81,6 +85,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{Helpers, Parser}
+  alias MishkaAutomation.KnowledgeVector
 
   @span [:mishka_cms, :automation_knowledge, :embed]
 
@@ -105,6 +110,12 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
   @typedoc "A model provider of the site an embedder or a reranker works through (`offers/1`)."
   @type offer :: %{key: String.t(), label: String.t(), models: [map()], any?: boolean()}
+
+  @typedoc """
+  A connected provider that cannot embed (`without/1`). `address?` when it is at an address of its
+  own, whose service may embed at another one of the same host.
+  """
+  @type without :: %{slug: String.t(), name: String.t(), address?: boolean()}
 
   @typedoc "What one call is asked."
   @type ask :: %{
@@ -132,6 +143,16 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
     callback :offers, [site_id :: String.t()], [offer()],
       doc: "The site's model providers it can embed with, and their models.",
+      optional: true
+
+    callback :listed,
+             [site_id :: String.t(), slug :: String.t()],
+             {:ok, [map()]} | {:error, String.t()},
+             doc: "The models that embed in the own list of the provider `slug`, asked now.",
+             optional: true
+
+    callback :without, [site_id :: String.t()], [without()],
+      doc: "The site's connected model providers that cannot embed.",
       optional: true
 
     callback :embed, [texts :: [String.t()], ask :: ask(), context :: context()], answer(),
@@ -179,7 +200,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
   @doc """
   The settings `embedder` keeps, built by its `settings` module (a guarded_struct) from `attrs`:
-  `{:ok, map}` of plain values to keep on the space, or `{:error, sentence}`. An embedder with
+  `{:ok, map}` of the plain values that are set, to keep on the space, or `{:error, sentence}`. An embedder with
   no settings module keeps none.
   """
   @spec settings(module(), map()) :: {:ok, map()} | {:error, String.t()}
@@ -190,12 +211,16 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
       module ->
         case module.builder(attrs || %{}) do
-          {:ok, built} -> {:ok, built |> Map.from_struct() |> Map.new(&kept/1)}
-          {:error, _errors} -> {:error, gettext("The embedder's settings are not right.")}
+          {:ok, built} ->
+            {:ok, built |> Map.from_struct() |> Enum.reject(&unset?/1) |> Map.new(&kept/1)}
+
+          {:error, _errors} ->
+            {:error, gettext("The embedder's settings are not right.")}
         end
     end
   end
 
+  defp unset?({_key, value}), do: is_nil(value)
   defp kept({key, value}), do: {to_string(key), value}
 
   @doc """
@@ -237,8 +262,17 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   defp checked({:ok, %{vectors: vectors} = answer}, embedder, count, dimensions)
        when is_list(vectors) do
     sizes = vectors |> Enum.map(&size/1) |> Enum.uniq()
+    largest = KnowledgeVector.largest()
 
     case {length(vectors) == count, sizes} do
+      {true, [size]} when is_integer(size) and size > largest and is_nil(dimensions) ->
+        {:error,
+         gettext(
+           "This model answers with {$size} numbers for a text, and at most {$largest} are kept. Pick another model.",
+           size: size,
+           largest: largest
+         )}
+
       {true, [size]} when is_integer(size) and size > 0 and dimensions in [nil, size] ->
         {:ok,
          %{

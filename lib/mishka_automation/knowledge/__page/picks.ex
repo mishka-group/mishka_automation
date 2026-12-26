@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Knowledge.Page.Picks do
     * any other offers its own `models/1`.
   """
 
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Knowledge.Embedder
+  alias MishkaAutomation.{KnowledgeVector, Plugins}
   alias MishkaAutomationWeb.{FormState, Pickers}
 
   @doc """
@@ -37,7 +38,56 @@ defmodule MishkaAutomation.Knowledge.Page.Picks do
   @doc "Whether `module` works through the site's model providers (it answers `offers/1`)."
   @spec provides?(module()) :: boolean()
   def provides?(module),
-    do: Code.ensure_loaded?(module) and function_exported?(module, :offers, 1)
+    do: answers?(module, :offers, 1)
+
+  defp answers?(module, name, arity),
+    do: Code.ensure_loaded?(module) and function_exported?(module, name, arity)
+
+  @doc """
+  The connected providers of `site_id` that no embedder can use (`c:MishkaAutomation.Knowledge.Embedder.without/1`),
+  for a form that offers none.
+  """
+  @spec without(String.t()) :: [Embedder.without()]
+  def without(site_id) do
+    for module <- Plugins.all(:knowledge_embedders),
+        answers?(module, :without, 1),
+        provider <- module.without(site_id),
+        uniq: true,
+        do: provider
+  end
+
+  @doc """
+  Of `offers` (`offers/2` of the embedders), `{plugin, slug}` of each provider that takes any model
+  and names none here: its plugin is asked for the provider's own list (`listed/3`).
+  """
+  @spec unlisted(%{String.t() => [map()]}) :: [{String.t(), String.t()}]
+  def unlisted(offers) do
+    for {plugin, list} <- offers,
+        {:ok, module} <- [Embedder.fetch(plugin)],
+        answers?(module, :listed, 2),
+        %{any?: true, models: [], key: slug} <- list,
+        do: {plugin, slug}
+  end
+
+  @doc "Asks the embedder `plugin` for what the provider `slug` itself names (`unlisted/1`), over the network."
+  @spec listed(String.t(), String.t(), String.t()) ::
+          {:ok, [map()]} | {:error, String.t()} | :error
+  def listed(plugin, site_id, slug) do
+    with {:ok, module} <- Embedder.fetch(plugin), do: module.listed(site_id, slug)
+  end
+
+  @doc "Puts the models each provider's own list named (`listed`, by `{plugin, slug}`) into `offers`."
+  @spec with_listed(%{String.t() => [map()]}, %{{String.t(), String.t()} => [map()]}) :: %{
+          String.t() => [map()]
+        }
+  def with_listed(offers, listed) do
+    Map.new(offers, fn {plugin, list} -> {plugin, Enum.map(list, &named(&1, plugin, listed))} end)
+  end
+
+  defp named(%{any?: true, models: [], key: slug} = offer, plugin, listed),
+    do: %{offer | models: Map.get(listed, {plugin, slug}, [])}
+
+  defp named(offer, _plugin, _listed), do: offer
 
   @doc "Whether the settings of `module` name a connection of the site."
   @spec connects?(module()) :: boolean()
@@ -122,6 +172,31 @@ defmodule MishkaAutomation.Knowledge.Page.Picks do
   end
 
   def typed(params, _state, _module), do: params
+
+  @doc """
+  What a form's `before_save` hook does after `typed/3`: `price_in` and `context` are what the list
+  of the picked provider, one that takes any model, says of the picked one, or nothing, and `dimensions` is the size to ask of it when
+  its own is larger than Knowledge keeps (`MishkaAutomation.KnowledgeVector.asked_size/1`). They are the page's own, whatever the
+  browser sent. No query.
+  """
+  @spec known(map(), map(), module() | nil) :: map()
+  def known(%{"form" => %{} = values} = params, state, module) do
+    model =
+      case module && offer(state, module, values["provider"]) do
+        %{any?: true, models: models} -> Enum.find(models, %{}, &(&1.id == values["model"]))
+        _none -> %{}
+      end
+
+    known = %{
+      "price_in" => model[:price_in],
+      "context" => model[:context],
+      "dimensions" => KnowledgeVector.asked_size(model[:dimensions])
+    }
+
+    %{params | "form" => Map.merge(values, known)}
+  end
+
+  def known(params, _state, _module), do: params
 
   @doc "Keeps of `provider` and `connection` only what `module` works with, so no stale pick is saved."
   @spec settings(module(), String.t() | nil, String.t() | nil) :: map()
