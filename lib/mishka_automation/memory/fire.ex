@@ -31,7 +31,11 @@ defmodule MishkaAutomation.Memory.Fire do
        watcher), so a caller told to come back, or whose run failed, may send it again;
     3. the live version's plan builds (`MishkaAutomation.Memory.Plan.fetch/1`), else
        `{:refused, :not_memory_capable}`;
-    4. the run starts (`MishkaAutomation.Memory.start/3`): `{:started, key}`, or, when the caller
+    4. what was heard fits the workflow's own input shape, when it has one, as a durable start asks
+       (`MishkaAutomation.Schema.cast/2`): the run reads the values the shape gives, its defaults
+       among them. Else `{:failed, sentence}`, the durable signal's word and sentence, kept as a `skipped`
+       run among the first failures of the minute;
+    5. the run starts (`MishkaAutomation.Memory.start/3`): `{:started, key}`, or, when the caller
        waits for the answer (`respond: "output"`), `{:answered, outcome, answer}` once it ended
        (`MishkaAutomation.Memory.call/3`). A start a limit refused is `{:refused, reason}`, or
        `:spill` when the workflow says to run it durable when full (`limits.memory.on_full:
@@ -52,13 +56,14 @@ defmodule MishkaAutomation.Memory.Fire do
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
   alias MishkaAutomation.Resources.Actions.Fire
+  alias MishkaAutomation.Schema
   alias MishkaAutomation.Workflow.Trigger
 
   @typedoc "What a memory fire did."
   @type fired ::
           {:started, String.t()}
           | {:answered, Memory.Run.outcome() | :answered | :crashed | :cancelled, map()}
-          | {:skipped | :repeated, String.t()}
+          | {:skipped | :repeated | :failed, String.t()}
           | {:refused, Memory.refusal() | :workflow_waits}
           | :spill
 
@@ -153,6 +158,22 @@ defmodule MishkaAutomation.Memory.Fire do
   end
 
   defp go({:ok, plan}, payload, trigger, workflow, event_id, opts) do
+    case shaped(plan.inputs, payload) do
+      {:ok, input} ->
+        begin(plan, input, trigger, workflow, event_id, opts)
+
+      {:error, errors} ->
+        Triggers.unsee(opts[:seen])
+        note = Enum.map_join(errors, " ", & &1.message)
+        {:skipped, _note} = skipped(workflow, note, trigger, payload, opts)
+        {:failed, note}
+    end
+  end
+
+  defp shaped(nil, payload), do: {:ok, payload}
+  defp shaped(shape, payload), do: Schema.cast(shape, payload)
+
+  defp begin(plan, input, trigger, workflow, event_id, opts) do
     start = [
       key: event_id,
       start_key: trigger.start_key,
@@ -167,8 +188,8 @@ defmodule MishkaAutomation.Memory.Fire do
     ]
 
     case opts[:wait] do
-      true -> plan |> Memory.call(payload, start) |> answered(plan, opts[:seen])
-      _not -> plan |> Memory.start(payload, start) |> started(plan, opts[:seen])
+      true -> plan |> Memory.call(input, start) |> answered(plan, opts[:seen])
+      _not -> plan |> Memory.start(input, start) |> started(plan, opts[:seen])
     end
   end
 

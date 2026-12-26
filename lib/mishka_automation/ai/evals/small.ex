@@ -111,7 +111,12 @@ defmodule MishkaAutomation.AI.Evals.Small do
          {:ok, copies} <- copies(small, project, suite) do
       {:ok,
        %{
-         state: %{site_id: suite.site_id, reader: reader, small: copies},
+         state: %{
+           site_id: suite.site_id,
+           reader: reader,
+           small: copies,
+           unpriced: Worst.unpriced(asking)
+         },
          version: version(suite, small, asking),
          reader_id: reader.id,
          model: asking |> Worst.models() |> Enum.join(", ") |> String.slice(0, 200),
@@ -161,7 +166,14 @@ defmodule MishkaAutomation.AI.Evals.Small do
   @spec rehearsed(struct(), map()) :: {:ok, map()} | {:error, String.t()}
   def rehearsed(suite, asked) do
     with {:ok, small, asking} <- read(suite, asked),
-         do: {:ok, %{site_id: suite.site_id, small: small, models: Worst.models(asking)}}
+         do:
+           {:ok,
+            %{
+              site_id: suite.site_id,
+              small: small,
+              models: Worst.models(asking),
+              unpriced: Worst.unpriced(asking)
+            }}
   end
 
   defp reader(%{reader_id: id}) when is_binary(id) do
@@ -370,6 +382,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
   @spec outcome(Example.t(), map(), pos_integer()) ::
           {:ok, MishkaAutomation.Evals.Subject.outcome()}
           | {:no_result, String.t()}
+          | {:no_result, String.t(), map()}
           | {:stop, String.t()}
   def outcome(example, state, seconds) do
     case state.small[mark(example.input)] do
@@ -387,10 +400,10 @@ defmodule MishkaAutomation.AI.Evals.Small do
            reads: reads
          ) do
       {:ok, %{asked: true} = tried} ->
-        {:ok, Map.take(tried, [:data, :cost, :unpriced, :kept])}
+        {:ok, Map.take(tried, [:data, :cost, :unpriced, :open, :kept])}
 
-      {:ok, %{data: %{"failed" => failed}}} ->
-        {:no_result, Read.stopped(failed)}
+      {:ok, %{data: %{"failed" => failed}} = tried} ->
+        {:no_result, Read.stopped(failed), tried}
 
       {:ok, _unasked} ->
         {:no_result, said(gettext_noop("No step asked a model, so there is nothing to grade."))}

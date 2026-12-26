@@ -1361,7 +1361,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       only = [%{kind: :steps_changed, count: 1}]
       assert second.changes == only
       workflow = Ash.load!(workflow, :live_version, ctx.opts)
-      assert %{against_live: ^only} = Page.version(workflow, first.id, ctx.admin)
+
+      assert %{against_live: [%{kind: :steps_changed, name: name, fields: [field]}]} =
+               Page.version(workflow, first.id, ctx.admin)
+
+      assert %{before: "Fetch it", now: ^name, hidden?: false} = field
 
       compared =
         MishkaAutomation.Builder.CompareVersions

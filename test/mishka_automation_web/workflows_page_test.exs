@@ -165,11 +165,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
              ~s([data-testid=workflow-cost][class*="min-[981px]:@max-[1039px]:hidden"])
            )
 
-    # the five filters are one grid row from 1180px, Project and Owner among them
+    # the six filters are one grid row from 1180px, Project and Owner among them
     filters = view |> element("[data-testid=workflows-filters]") |> render()
     assert filters =~ "min-[1180px]:grid-cols-"
 
-    for name <- ~w(q project owner level trigger),
+    for name <- ~w(q project owner level trigger version),
         do: assert(has_element?(view, "[data-testid=workflows-filter-#{name}]"))
   end
 
@@ -779,6 +779,103 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     states = Workflow |> Ash.read!(opts(ctx)) |> Map.new(&{&1.name, &1.state})
     assert %{"Only a draft" => :draft, "Paused" => :active} = states
+  end
+
+  describe "changes that are not published" do
+    defp waits(workflow, seconds) do
+      put_in(workflow.draft, ["steps", Access.at(0), "settings", "seconds"], seconds)
+    end
+
+    defp marked(view) do
+      for name <- names(view),
+          has_element?(
+            view,
+            "[data-testid=workflow-row]:has([data-testid=workflow-unpublished])",
+            name
+          ),
+          do: name
+    end
+
+    test "mark the workflow in the list and on its page until they are published", ctx do
+      live = workflow(ctx, "Live as it is")
+      changed = workflow(ctx, "Half changed")
+      workflow(ctx, "Only a draft", false)
+
+      # A save of the very draft is no change; one the builder writes in more words is none either.
+      live = MishkaAutomation.save_draft!(live, live.draft, opts(ctx))
+      changed = MishkaAutomation.save_draft!(changed, waits(changed, 9), opts(ctx))
+
+      for workflow <- [live, changed] do
+        said = Ash.load!(workflow, :live_version, opts(ctx))
+        assert workflow.unpublished == MishkaAutomation.Builder.Publishing.changed?(said)
+      end
+
+      view = open(ctx.conn)
+      assert marked(view) == ["Half changed"]
+
+      assert ctx.conn |> open(@path <> "?version=changes") |> names() == ["Half changed"]
+
+      assert ctx.conn |> open(@path <> "?version=live") |> names() == ["Live as it is"]
+      assert ctx.conn |> open(@path <> "?version=never") |> names() == ["Only a draft"]
+
+      page = open(ctx.conn, @path <> "/#{changed.id}")
+      page |> element("[data-testid=workflow-unpublished]") |> render_click()
+      field = "[data-testid=version-drawer-live] [data-testid=version-change-field]"
+      assert has_element?(page, field, "5")
+      assert has_element?(page, field, "9")
+
+      page = open(ctx.conn, @path <> "/#{live.id}")
+      refute has_element?(page, "[data-testid=workflow-unpublished]")
+
+      changed = MishkaAutomation.publish_workflow!(changed, opts(ctx))
+      assert changed.unpublished == false
+      assert marked(open(ctx.conn)) == []
+    end
+
+    test "are read with the row: a page of marked rows costs the queries of one", ctx do
+      for n <- 1..2 do
+        made = workflow(ctx, "Changed #{n}")
+        MishkaAutomation.save_draft!(made, waits(made, 9), opts(ctx))
+      end
+
+      counted = fn ->
+        SidebarStatus.changed(ctx.site.id)
+        queries_anywhere(fn -> open(ctx.conn) end)
+      end
+
+      {view, few} = counted.()
+      GenServer.stop(view.pid)
+
+      for n <- 3..8 do
+        made = workflow(ctx, "Changed #{n}")
+        MishkaAutomation.save_draft!(made, waits(made, 9), opts(ctx))
+      end
+
+      {view, many} = counted.()
+      assert length(marked(view)) == 8
+      assert Enum.frequencies(many) == Enum.frequencies(few)
+    end
+
+    test "of a workflow that was live before they were kept are said when a node starts", ctx do
+      changed = workflow(ctx, "Half changed")
+      changed = MishkaAutomation.save_draft!(changed, waits(changed, 9), opts(ctx))
+      same = workflow(ctx, "Live as it is")
+
+      [%{updated_at: at}, _same] =
+        for workflow <- [changed, same], do: Ash.Seed.update!(workflow, %{unpublished: nil})
+
+      assert %{cron: "@reboot"} = AshOban.Info.oban_scheduled_action(Workflow, :mark_unpublished)
+
+      assert :ok =
+               Oban.Testing.perform_job(MishkaAutomation.Engine.Workers.MarkUnpublished, %{},
+                 repo: Application.fetch_env!(:mishka_cms_core, :repo)
+               )
+
+      read = &Ash.get!(Workflow, &1.id, opts(ctx))
+
+      assert %{unpublished: true, updated_at: ^at} = read.(changed)
+      assert %{unpublished: false} = read.(same)
+    end
   end
 
   test "a page of rows costs the queries one row does", ctx do

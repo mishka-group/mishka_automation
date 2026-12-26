@@ -126,6 +126,10 @@ defmodule MishkaAutomation.Run.List do
   def range(word) when word in @ranges, do: word
   def range(_word), do: "today"
 
+  @doc "Whether the State filter's word `state` keeps its runs whatever the range: those that go on now."
+  @spec now?(term()) :: boolean()
+  def now?(state), do: state in @now
+
   @doc """
   When `range` starts, in UTC: for `today` the midnight that began `now`'s day in `zone` (the
   site's, `zone/1`); for `24h` the start of the clock hour 23 hours before `now`'s in `zone`, the

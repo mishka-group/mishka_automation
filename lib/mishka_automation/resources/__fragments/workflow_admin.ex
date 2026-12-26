@@ -102,6 +102,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             :project_id,
             :owner_id,
             :live_version_id,
+            :unpublished,
             :paused_at,
             :paused_reason,
             :archived_at,
@@ -188,6 +189,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           ui do
             label fn -> dgettext("mishka_gervaz", "Starts from") end
             prompt dgettext_noop("mishka_gervaz", "Any trigger")
+          end
+        end
+
+        filter :version, :select do
+          options fn -> Lanes.version_options() end
+          apply fn query, value, _assigns -> Lanes.of_version(query, value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Published") end
+            prompt dgettext_noop("mishka_gervaz", "All")
           end
         end
 

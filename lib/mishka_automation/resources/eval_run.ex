@@ -143,7 +143,7 @@ defmodule MishkaAutomation.EvalRun do
 
     update :finish do
       description "Keeps a run's counts, reports and gates once its examples ran: the suite's run's own."
-      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :ms, :left_out]
+      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :unpriced, :ms, :left_out]
       change filter(expr(state == :running))
       change set_attribute(:state, :done)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -151,7 +151,7 @@ defmodule MishkaAutomation.EvalRun do
 
     update :finish_apart do
       description "Keeps the counts of a run that is not its suite's own result, of one example or of what a person tries before they use it: the suite's run's own."
-      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :ms, :left_out]
+      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :unpriced, :ms, :left_out]
       change filter(expr(state == :running))
       change set_attribute(:state, :apart)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -174,7 +174,7 @@ defmodule MishkaAutomation.EvalRun do
 
     update :halt do
       description "Ends a running run early, with why and what ran until then: the suite's run's own."
-      accept [:failure, :gates, :passing, :unsteady, :no_result, :cost, :ms]
+      accept [:failure, :gates, :passing, :unsteady, :no_result, :cost, :unpriced, :ms]
       change filter(expr(state == :running))
       change set_attribute(:state, :stopped)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -378,6 +378,14 @@ defmodule MishkaAutomation.EvalRun do
       public? true
 
       description "What its tries and its checks cost, as they said; nil when none said."
+    end
+
+    attribute :unpriced, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether a call of one of its tries has no full price, so `cost` is less than it cost."
     end
 
     attribute :started_at, :utc_datetime_usec, public?: true

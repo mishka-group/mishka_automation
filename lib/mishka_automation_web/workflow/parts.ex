@@ -1293,8 +1293,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   ## A version
 
   @doc """
-  The drawer of a version (#56): who published it and when, its note, what it changed, and how it
-  differs from the live one ("This is the live version." for that one).
+  The drawer of a version (#56), or of the draft: who published it and when, its note, what it changed,
+  and how it differs from the live one ("This is the live version." for that one), each part by its name
+  and each field with its value there and here.
   """
   attr(:workflow, :map, required: true)
   attr(:open, :map, default: nil)
@@ -1317,7 +1318,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             {@open.version.note || gettext("No note was written.")}
           </p>
         </section>
-        <section>
+        <section :if={@open.changes}>
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What changed")}</h3>
           <div class="mt-1.5">
             <MishkaAutomationWeb.Workflow.Tabs.Versions.chips changes={@open.changes} />
@@ -1371,9 +1372,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             {gettext("Nothing is live yet.")}
           </p>
           <div :if={is_list(@open.against_live)} class="mt-1.5">
-            <MishkaAutomationWeb.Workflow.Tabs.Versions.chips changes={@open.against_live} />
+            <.told changes={@open.against_live} now={version_word(@open)} />
             <p :if={@open.against_live == []} class="m-0 text-[13px] font-medium text-[#3a382f]">
-              {gettext("The same steps as the live version.")}
+              {gettext("The same as the live version.")}
             </p>
           </div>
         </section>
@@ -1397,6 +1398,79 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     </Windows.drawer>
     """
   end
+
+  attr(:changes, :list, required: true, doc: "`MishkaAutomation.Builder.WhatChanged.told/1`")
+  attr(:now, :string, required: true, doc: "what the later one is called")
+
+  defp told(assigns) do
+    ~H"""
+    <ul class="m-0 flex list-none flex-col gap-2 p-0">
+      <li
+        :for={change <- @changes}
+        class="rounded-xl border border-[#ecebe6] bg-white px-3 py-2.5"
+        data-testid="version-change"
+        data-kind={change.kind}
+      >
+        <p class="m-0 text-[13px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+          {change_title(change)}
+        </p>
+        <div
+          :for={field <- change.fields}
+          class="mt-2 text-[12.5px] font-medium text-[#3a382f]"
+          data-testid="version-change-field"
+        >
+          <span class="block text-[11.5px] font-bold text-[#6f6d68]">{field.label}</span>
+          <span :if={field.hidden?} class="block">
+            {gettext("It changed. A secret is never shown.")}
+          </span>
+          <dl
+            :if={not field.hidden?}
+            class="m-0 mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5"
+          >
+            <dt class="text-[11.5px] text-[#6f6d68]">{gettext("Live")}</dt>
+            <dd class="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {field.before || gettext("nothing")}
+            </dd>
+            <dt class="text-[11.5px] text-[#6f6d68]">{@now}</dt>
+            <dd class="m-0 whitespace-pre-wrap font-bold [overflow-wrap:anywhere]">
+              {field.now || gettext("nothing")}
+            </dd>
+          </dl>
+        </div>
+      </li>
+    </ul>
+    """
+  end
+
+  defp version_word(%{version: %{number: number}}), do: "v#{number}"
+  defp version_word(_draft), do: gettext("Draft")
+
+  defp change_title(%{kind: :settings_changed}),
+    do: gettext("Its limits and what it is started with")
+
+  defp change_title(%{kind: :about_changed}), do: gettext("Its name and description")
+
+  defp change_title(%{how: :order, kind: :pipes_changed}),
+    do: gettext("The order its pipes are tried in")
+
+  defp change_title(%{how: :order}), do: gettext("The order of its starts")
+
+  defp change_title(%{how: how, name: name, kind: kind}),
+    do: change_title(how, part_word(kind), name)
+
+  defp change_title(:added, part, name),
+    do: gettext("{$part} added: {$name}", part: part, name: name)
+
+  defp change_title(:removed, part, name),
+    do: gettext("{$part} removed: {$name}", part: part, name: name)
+
+  defp change_title(:changed, part, name),
+    do: gettext("{$part} changed: {$name}", part: part, name: name)
+
+  defp part_word(:groups_changed), do: gettext("Group")
+  defp part_word(:trigger_changed), do: gettext("Start")
+  defp part_word(:pipes_changed), do: gettext("Pipe")
+  defp part_word(_steps), do: gettext("Step")
 
   # What its examples said before it was published; nil for the draft and for one nothing was asked of.
   defp kept(%{version: %{evals: %{} = kept}}), do: kept
