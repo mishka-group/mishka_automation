@@ -11,6 +11,11 @@
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
+- An archived workflow's page rests every button that would start or change something, with the reason on hover, and the
+  actions behind them refuse too: its triggers, settings, level and kept memory stay as they are until it is restored.
+- A decision card that waits since before titles said names is titled with its tool's name on the Decisions page.
+- Settings, Connections keeps the health in sight on a laptop: a narrower table leaves out other values
+  instead of cutting it.
 - What it costs to embed a site counts the titles and headings that are sent too, and says about how much and at most.
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.

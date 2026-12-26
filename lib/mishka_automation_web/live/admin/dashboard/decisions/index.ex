@@ -615,6 +615,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         },
         people
       )
+      |> ToolKey.titled()
     end
   end
 

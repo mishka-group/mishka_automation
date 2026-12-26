@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.MemoryNumbers
   alias MishkaAutomationWeb.Run.Parts
-  alias MishkaAutomationWeb.Templates.MemoryRows
+  alias MishkaAutomationWeb.Templates.{MemoryRows, WorkflowParts}
   alias MishkaCmsCoreWeb.Live.Admin.UrlNames
 
   @names [prefix: "mf", filters: [:workflow]]
@@ -68,6 +68,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
       assign(assigns,
         on?: on?,
         live?: workflow.live_mode == :memory,
+        rests: WorkflowParts.rests(workflow),
         site_state: site_state,
         pill: MemoryRows.row_state(site_state, workflow.memory_state),
         own_on?: workflow.memory_state in [nil, :on],
@@ -146,6 +147,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         <Components.action_button
           :if={@own_on? and not @site_held?}
           icon="pause"
+          why={@rests}
           class="h-8! px-2.5! text-[11.5px]!"
           phx-click="memory_press"
           phx-value-id={@workflow.id}
@@ -157,6 +159,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         <Components.action_button
           :if={@own_on? and not @site_held?}
           icon="swap"
+          why={@rests}
           class="h-8! px-2.5! text-[11.5px]!"
           phx-click="memory_press"
           phx-value-id={@workflow.id}
@@ -168,6 +171,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         <Components.action_button
           :if={not @own_on? and not @site_held?}
           icon="play"
+          why={@rests}
           class="h-8! px-2.5! text-[11.5px]!"
           phx-click="memory_press"
           phx-value-id={@workflow.id}
@@ -202,6 +206,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           <div class="mt-2 flex justify-end">
             <Components.action_button
               variant={:primary}
+              why={@rests}
               type="submit"
               form={@cap_form <> "-form"}
               class="h-8! text-[12.5px]!"
@@ -247,6 +252,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         <div class="mt-2 flex justify-end">
           <Components.action_button
             variant={:primary}
+            why={@rests}
             type="submit"
             form={@limits_form <> "-" <> Integer.to_string(:erlang.phash2(@limits)) <> "-form"}
             class="h-8! text-[12.5px]!"

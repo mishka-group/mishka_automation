@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Decisions.ToolKey do
   """
   use Phoenix.Component
 
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Components
 
   attr(:decision, :map, required: true, doc: "the card's `decision`")
@@ -31,6 +32,20 @@ defmodule MishkaAutomationWeb.Decisions.ToolKey do
     </span>
     """
   end
+
+  @doc """
+  `card` with its tool by the name the Library gives it now, where its title was kept with the key: a
+  card that waits since before titles said names. No query.
+  """
+  @spec titled(map()) :: map()
+  def titled(%{title: "" <> title, decision: %{} = decision} = card) do
+    case key(decision) do
+      nil -> card
+      key -> %{card | title: String.replace(title, key, Tools.name_of(key))}
+    end
+  end
+
+  def titled(card), do: card
 
   defp key(%{"tool" => "" <> key}), do: key
   defp key(%{"calls" => [%{"name" => "" <> key}]}), do: key

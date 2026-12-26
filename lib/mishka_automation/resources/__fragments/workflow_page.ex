@@ -71,6 +71,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
@@ -79,6 +80,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @archived dgettext_noop(
+              "errors",
+              "It is archived, so it can't be changed. Bring it back first."
+            )
 
   actions do
     update :update_settings do
@@ -110,7 +115,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         description "Who owns it from now on; they must hold a role in its project."
       end
 
-      validate attribute_does_not_equal(:state, :archived)
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])
       validate one_of(:card_wait_hours, [1, 4, 24, 72])
       validate one_of(:max_parallel_runs, [1, 5, 20, 100])
@@ -156,7 +161,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         description "Who owns it from now on; they must hold a role in its project."
       end
 
-      validate attribute_does_not_equal(:state, :archived)
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       validate one_of(:remind_after_minutes, [15, 30, 120, 0])
       validate one_of(:card_wait_hours, [1, 4, 24, 72])
       validate one_of(:max_parallel_runs, [1, 5, 20, 100])

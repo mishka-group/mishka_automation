@@ -112,6 +112,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   def unpublished?(_workflow), do: false
 
+  @doc """
+  Why a button that starts or changes `workflow` rests: it is archived. Nil when it is not. The
+  actions behind such buttons refuse it themselves.
+  """
+  @spec rests(map()) :: String.t() | nil
+  def rests(%{state: :archived}),
+    do: gettext("It is archived, so nothing here starts or changes it. Restore it first.")
+
+  def rests(_workflow), do: nil
+
   @doc "The words of `unpublished?/1`, on the list, the board and the workflow's page."
   @spec unpublished_words() :: String.t()
   def unpublished_words, do: gettext("Changes not published")

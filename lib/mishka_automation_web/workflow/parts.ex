@@ -1347,6 +1347,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <Components.action_button
           :if={@it}
           variant={:primary}
+          why={WorkflowParts.rests(@workflow)}
           href={Routes.builder_path(@workflow.id, step: @it.id)}
           class={Components.wide_only()}
           data-testid="step-drawer-builder"
@@ -1460,6 +1461,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         </Components.action_button>
         <Components.action_button
           variant={:primary}
+          why={WorkflowParts.rests(@workflow)}
           href={Routes.builder_path(@workflow.id)}
           class={Components.wide_only()}
           data-testid="version-drawer-builder"
