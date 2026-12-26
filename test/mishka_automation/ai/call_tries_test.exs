@@ -16,6 +16,7 @@ defmodule MishkaAutomation.AI.CallTriesTest do
 
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.AI.Evals.Tried
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.{Model, Usage}
@@ -156,6 +157,22 @@ defmodule MishkaAutomation.AI.CallTriesTest do
                "The model is turned off. No second model answered: stand-in-large did not pass Safety."
 
       assert asked_count(stand_in) == 0
+    end
+
+    test "a trial on the second models leaves out the one that did not pass Safety", ctx do
+      provider!(ctx, [], [])
+      large = model(ctx, "stand-in-large").id
+      draft = %{"steps" => [%{"id" => "a", "type" => "ai.generate", "settings" => %{}}]}
+      tried = &(draft |> Tried.put(%{"fallbacks" => true}, ctx.site.id) |> get_in(&1))
+      asked = ["steps", Access.at(0), "settings", "model_id"]
+
+      assert tried.(asked) == large
+      unsafe!(ctx, "stand-in-large")
+      assert tried.(asked) == nil
+
+      # Named on purpose, it is tried.
+      named = Tried.put(draft, %{"model" => large}, ctx.site.id)
+      assert get_in(named, asked) == large
     end
 
     test "tries 0 asks once", ctx do
