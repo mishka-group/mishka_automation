@@ -548,8 +548,8 @@ defmodule MishkaAutomation.Hub.Catalog do
         ),
         fn _name, own, declared -> Map.merge(own, declared) end
       )
-      |> Map.merge(Map.new(shadowed, &{&1.name, Map.take(&1, [:rule, :rule_when, :rule_on])}), fn
-        _name, own, rules -> Map.merge(own, rules)
+      |> Map.merge(Map.new(shadowed, &{&1.name, said(&1)}), fn _name, own, said ->
+        Map.merge(own, said)
       end)
 
     {built, dropped} =
@@ -619,6 +619,9 @@ defmodule MishkaAutomation.Hub.Catalog do
   # words, which no visitor sees. A site may still ask first.
   defp alone(%{alone: true}), do: %{default: :alone}
   defp alone(_map), do: %{}
+
+  # What the action's own extension says of when it asks holds for a tool written by hand over it too.
+  defp said(map), do: map |> Map.take([:rule, :rule_when, :rule_on]) |> Map.merge(alone(map))
 
   defp derived_reach(map),
     do: %{

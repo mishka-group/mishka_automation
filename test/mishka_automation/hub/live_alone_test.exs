@@ -41,7 +41,10 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
     defp ruled(%{name: "hub_ledger:entry:touch"} = map),
       do: Map.merge(map, %{rule: :ask, rule_when: nil, rule_on: %{status: ["final"]}})
 
-    defp ruled(%{name: "hub_ledger:entry:archive"} = map), do: Map.put(map, :alone, true)
+    # The core has a tool of its own over the second.
+    defp ruled(%{name: name} = map)
+         when name in ~w(hub_ledger:entry:archive runtime:page_draft:update),
+         do: Map.put(map, :alone, true)
 
     defp ruled(map), do: map
   end
@@ -53,7 +56,7 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
 
   setup do
     :ok = plug_in(Actions.event(), HubLedgerActions, %{priority: 10})
-    :ok = plug_in(Actions.event(), ApartRule)
+    :ok = plug_in(Actions.event(), ApartRule, %{priority: 100})
     people = people!(["admin:dashboard:automation:*"])
 
     Map.merge(people, %{
@@ -143,6 +146,11 @@ defmodule MishkaAutomation.Hub.LiveAloneTest do
 
       {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(tool.name), :ask)
       assert {:asked, _card} = call_tool(hub, tool.name, %{"id" => ctx.final.id})
+    end
+
+    test "a tool the core wrote by hand over such an action runs alone too" do
+      assert %{default: :alone, rule: nil} =
+               Enum.find(Catalog.tools(), &(&1.name == "runtime:page_draft:update"))
     end
 
     test "the words say both" do
