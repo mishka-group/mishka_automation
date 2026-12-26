@@ -388,14 +388,20 @@ defmodule MishkaAutomation.Bots.Chat do
     |> MishkaCmsCore.Localized.unmark()
   end
 
-  # A platform that hears no plain message hears a command.
+  # An account that hears no plain message hears a command.
   defp words(account) do
     with {:ok, platform} <- Accounts.platform(account),
-         false <- :direct in platform.info().hears do
+         false <- hears_words?(platform.info(), account, platform) do
       {"/person", "/forget"}
     else
       _it_hears_words -> {BotWords.person(), BotWords.forget()}
     end
+  end
+
+  # A platform that keeps a connection hears plain messages over it alone, so only of an account that has it.
+  defp hears_words?(%{hears: hears, listens: listens}, account, platform) do
+    :direct in hears and
+      (:socket not in listens or Accounts.value(account, platform, nil).listening == :socket)
   end
 
   # An item that is opened again and ends once more says something new.

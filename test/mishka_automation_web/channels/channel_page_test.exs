@@ -651,6 +651,7 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
         |> live(Routes.channel_connect_path("discord") <> "?account=" <> ctx.discord.account.id)
 
       assert said(view) =~ "Connecting to Discord"
+      assert render(view) =~ "one connection kept open"
       tell(ctx, %{state: :ready})
       assert said(view) =~ "One connection is kept open since"
       view |> element("[data-testid=connect-way][data-way=commands]") |> render_click()

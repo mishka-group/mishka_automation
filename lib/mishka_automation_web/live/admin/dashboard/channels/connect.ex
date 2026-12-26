@@ -605,6 +605,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   defp helps(nil), do: []
   defp helps(%{help: help}), do: help
 
+  defp chosen_way(accounts) do
+    case Enum.find(accounts, &(&1.state != :disconnected and &1.way)) do
+      %{way: way} -> way
+      nil -> nil
+    end
+  end
+
   # Each installed platform with how far this site is on it, from the one list the page read.
   defp cards(%{platforms: platforms, accounts: accounts, current_user: %{site_id: site_id}}) do
     Enum.map(platforms, fn module ->
@@ -615,7 +622,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       %{
         info: info,
         guide: guide,
-        way: Guide.way(guide, nil),
+        way: Guide.way(guide, chosen_way(mine)),
         progress: ConnectParts.progress(mine, length(guide.steps))
       }
     end)
