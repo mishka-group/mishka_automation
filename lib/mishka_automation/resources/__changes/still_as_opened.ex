@@ -8,12 +8,17 @@ defmodule MishkaAutomation.Resources.Changes.StillAsOpened do
   only while the database still has the value the record was read with, in the edit's own `UPDATE`, so
   no query is added and no column kept. Of two people who change one field of a record both have open,
   the database takes the first; the second is refused on a field they changed, in a sentence
-  (`MishkaAutomation.Meanwhile.stale/1`), which `MishkaAutomationWeb.Meanwhile` turns into the
+  (`MishkaAutomation.Meanwhile.stale/2`), which `MishkaAutomationWeb.Meanwhile` turns into the
   other's value in the form.
 
-  A field somebody else changed and this person did not is no matter: only what changed is written.
+  A field somebody else changed and this person did not is no matter: only what changed is written,
+  and the record the edit answers has the other's value, read again by its key in the same transaction,
+  so a page says the name the record has now.
 
-      change {StillAsOpened, fields: [:name, :description]}
+  `keys` holds a key that is only ever given anew to the one the person saw, by its field in the form
+  and the attribute it is sealed in:
+
+      change {StillAsOpened, fields: [:name, :description], keys: [secret: :sealed_secret]}
   """
 
   use Ash.Resource.Change
@@ -33,29 +38,47 @@ defmodule MishkaAutomation.Resources.Changes.StillAsOpened do
 
   @impl true
   def change(%{data: data, attributes: changed} = changeset, opts, _context) do
-    case Enum.filter(opts[:fields], &is_map_key(changed, &1)) do
-      [] -> changeset
-      [first | _more] = fields -> changeset |> held(data, fields) |> said(first)
+    {typed, untouched} = Enum.split_with(opts[:fields], &is_map_key(changed, &1))
+    keys = for {_field, kept} = key <- opts[:keys] || [], is_map_key(changed, kept), do: key
+
+    case typed ++ Keyword.keys(keys) do
+      [] ->
+        changeset
+
+      [first | _more] ->
+        changeset
+        |> held(data, typed ++ Keyword.values(keys))
+        |> as_it_is(untouched)
+        |> said(Meanwhile.stale(first, keys))
     end
   end
 
-  defp said(changeset, field) do
+  # An update answers the values the record was read with where it wrote none.
+  defp as_it_is(changeset, []), do: changeset
+
+  defp as_it_is(changeset, untouched) do
+    Ash.Changeset.after_action(changeset, fn _changeset, saved ->
+      Ash.load(saved, untouched, tenant: saved.site_id, authorize?: false)
+    end)
+  end
+
+  defp said(changeset, stale) do
     Ash.Changeset.after_transaction(changeset, fn
-      _changeset, {:error, error} -> {:error, refused(error, field)}
+      _changeset, {:error, error} -> {:error, refused(error, stale)}
       _changeset, saved -> saved
     end)
   end
 
-  defp refused(%StaleRecord{}, field), do: Meanwhile.stale(field)
+  defp refused(%StaleRecord{}, stale), do: stale
 
-  defp refused(%{errors: errors} = error, field) do
+  defp refused(%{errors: errors} = error, stale) do
     case Enum.any?(errors, &is_struct(&1, StaleRecord)) do
-      true -> Meanwhile.stale(field)
+      true -> stale
       false -> error
     end
   end
 
-  defp refused(error, _field), do: error
+  defp refused(error, _stale), do: error
 
   defp held(changeset, data, fields) do
     Enum.reduce(fields, changeset, fn field, changeset ->

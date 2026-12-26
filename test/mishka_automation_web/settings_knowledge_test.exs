@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
       see_cost(view, "concepts")
       assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
-      assert estimate =~ "concepts would embed 1 piece, about 8 tokens."
+      assert estimate =~ "concepts would embed 1 piece, about 12 tokens, 15 at most."
       assert estimate =~ "Cost under $0.0001"
       assert Spaces.live(ctx.site.id) == nil
 
@@ -130,6 +130,59 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       assert Spaces.live(ctx.site.id) == nil
       assert text(view, "[data-testid=settings-knowledge-state]") == ["Off: search by words"]
       Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, topic)
+    end
+  end
+
+  describe "a model change while the old model cannot be called" do
+    setup ctx do
+      MishkaAutomation.Test.Knowledge.stub_embedder(ctx.site, [["refund"]])
+      note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+      index!(ctx.site)
+      %{live: space!(ctx, Spaces.live(ctx.site.id).id)}
+    end
+
+    defp space!(ctx, id), do: Ash.get!(KnowledgeSpace, id, tenant: ctx.site.id, authorize?: false)
+
+    test "says that search goes by words until the new one is ready", ctx do
+      for {model, said} <- [
+            {ctx.live.model, "Search goes on with #{ctx.live.model} until"},
+            {"gone.v1", "gone.v1 does not work now, so search goes by words until"}
+          ] do
+        ctx
+        |> space!(ctx.live.id)
+        |> Ash.Seed.update!(%{model: model})
+
+        Spaces.forget(ctx.site.id)
+        view = open(ctx.keeper_conn)
+        see_cost(view, "concepts.v2")
+        view |> element("[data-testid=settings-knowledge-start]") |> render_click()
+        assert view |> render() |> unmarked() =~ said
+      end
+    end
+
+    test "hides the old model's lines while the new one builds", ctx do
+      Ash.Seed.update!(ctx.live, %{model: "gone.v1", failure: "It broke.", batch_held: "No room."})
+
+      Spaces.forget(ctx.site.id)
+      old = ~w(pick failure waits)
+
+      shown? = fn view, name ->
+        has_element?(
+          view,
+          "[data-testid=settings-knowledge-live] [data-testid=settings-knowledge-#{name}]"
+        )
+      end
+
+      view = open(ctx.keeper_conn)
+      for name <- old, do: assert(shown?.(view, name))
+
+      see_cost(view, "concepts.v2")
+      view |> element("[data-testid=settings-knowledge-start]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      assert has_element?(view, "[data-testid=settings-knowledge-building]")
+      for name <- old, do: refute(shown?.(view, name))
     end
   end
 

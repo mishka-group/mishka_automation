@@ -64,6 +64,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   (`MishkaAutomation.Topics.connection_calls/1`): a call a step makes while the page is open is put
   on top of Calls, and the numbers are read again once for a burst of them.
 
+  A save of the connection by somebody else, or in another tab, is told over the Settings form while
+  that holds unsaved words (`MishkaAutomationWeb.Meanwhile`); a form nobody typed in is drawn again with
+  what was saved.
+
   Opened from something that uses more than one connection, a workflow or a provider with a
   second key (`?from=workflow:<id>`, `?from=provider:<id>`), the page says "You came from
   something that uses N connections" under its head, with a switch between them
@@ -94,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.{Channels, Providers, SecretForm}
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter, Undo}
+  alias MishkaAutomationWeb.{Components, Leave, Meanwhile, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
@@ -123,6 +127,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         params: %{},
         came_from: %{from: nil, connections: []},
         round: 0,
+        saved: 0,
+        saved_by: nil,
         log_filter: "all",
         call: nil,
         numbers: nil,
@@ -221,6 +227,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp switched(%{assigns: %{connection: %Connection{}}} = socket, _connection) do
     socket
     |> assign(tested: nil, replaced: nil, call: nil, testing?: false, dirty_inline: MapSet.new())
+    |> assign(:saved_by, nil)
     |> update(:round, &(&1 + 1))
     |> Windows.close(@call)
   end
@@ -553,7 +560,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(:dirty_inline, MapSet.new())
+      |> assign(dirty_inline: MapSet.new(), saved_by: nil)
       |> Toast.push(:info, tone_text)
 
     {:noreply, new_socket}
@@ -651,7 +658,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(:dirty_inline, MapSet.new())
+      |> assign(dirty_inline: MapSet.new(), saved_by: nil)
       |> reload()
       |> Toast.push(:ok, gettext("The settings of \"{$name}\" are saved.", name: to_string(name)))
 
@@ -703,19 +710,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       do: {:noreply, LivePage.soon(socket, &read_use/1)}
 
   def handle_info(
-        %Phoenix.Socket.Broadcast{event: event, payload: %{data: %{id: id}}},
+        %Phoenix.Socket.Broadcast{event: event, payload: %{data: %{id: id}}} = message,
         %{assigns: %{connection: %Connection{id: id}}} = socket
       ) do
     new_socket =
       case event do
         "destroy" <> _ -> assign(socket, :gone?, true)
-        _changed -> reload(socket)
+        _changed -> socket |> reload() |> saved_elsewhere(message)
       end
 
     {:noreply, new_socket}
   end
 
+  # The form that said who saved meanwhile holds no change any more: it follows what was saved.
+  def handle_info({:form_dirty, _form, false}, %{assigns: %{saved_by: said}} = socket)
+      when is_binary(said),
+      do: {:noreply, follow_saved(socket)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The Settings form reads the connection when it is drawn, so one nobody typed in is drawn again.
+  defp saved_elsewhere(%{assigns: %{connection: %{id: id}} = assigns} = socket, message) do
+    case Meanwhile.saved_by(message, id, [:update, :master_update]) do
+      {:ok, person} ->
+        case Windows.inline_dirty?(assigns) do
+          true ->
+            assign(socket, :saved_by, Meanwhile.saved_words(person, assigns.current_user))
+
+          false ->
+            follow_saved(socket)
+        end
+
+      :none ->
+        socket
+    end
+  end
+
+  defp follow_saved(socket), do: socket |> update(:saved, &(&1 + 1)) |> assign(:saved_by, nil)
 
   defp heard_call(%{assigns: %{log_filter: "bad"}} = socket, %{outcome: :answered}), do: socket
 
@@ -762,7 +793,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         needs_secret?: connection.health in [:refused, :ended, :ends_soon],
         secret: @secret,
         call_drawer: @call,
-        form_id: "#{@inline}-#{assigns.round}",
+        form_id: "#{@inline}-#{assigns.round}-#{assigns.saved}",
         secret_form: "connection-secret-form-#{assigns.round}",
         tabs: tabs(assigns)
       )
@@ -924,6 +955,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         user={@current_user}
         form_id={@form_id}
         dirty?={Windows.inline_dirty?(assigns)}
+        saved_by={@saved_by}
       />
 
       <UIAdapter.window
@@ -1732,6 +1764,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   attr(:user, :map, required: true)
   attr(:form_id, :string, required: true)
   attr(:dirty?, :boolean, required: true)
+  attr(:saved_by, :string, default: nil)
 
   defp settings(assigns) do
     paused? = assigns.connection.health == :paused
@@ -1755,6 +1788,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             {gettext("Changes not saved")}
           </span>
         </:tools>
+        <Meanwhile.saved_notice said={@saved_by} testid="connection-saved-by" class="mt-3" />
         <div class="mt-4">
           <.live_component
             module={MishkaGervaz.Form.Web.Live}

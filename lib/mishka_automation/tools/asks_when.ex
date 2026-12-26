@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Tools.AsksWhen do
 
       AsksWhen.text(Tools.of("blog:blog_post:update"))
       #=> "Asks first for one that is published or scheduled"
+      AsksWhen.text(Tools.of("runtime:page:update"))
+      #=> "Asks first for one that is active"
       AsksWhen.text(Tools.of("runs.run:start"))
       #=> "Asks first when sandbox is false"
   """
@@ -23,6 +25,8 @@ defmodule MishkaAutomation.Tools.AsksWhen do
 
   # The inputs whose value alone says what the record is: "one that is published".
   @states ["status", "state", :status, :state]
+  # The switches whose name says it when they are on: "one that is active".
+  @switches ["active", :active]
 
   @doc "What `tool` does with the values its own rule names, one sentence with no full stop, or nil for a tool whose rule names none."
   @spec text(map()) :: String.t() | nil
@@ -59,6 +63,7 @@ defmodule MishkaAutomation.Tools.AsksWhen do
   defp state(wanted) do
     case Enum.to_list(wanted) do
       [{name, values}] when name in @states -> values(values)
+      [{name, [on]}] when name in @switches and on in [true, "true"] -> values(name)
       _others -> nil
     end
   end

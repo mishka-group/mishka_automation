@@ -23,6 +23,9 @@ defmodule MishkaAutomation.Meanwhile do
   A record whose parts mean something only together, such as a trigger's kind and its settings, is one
   value under one key.
 
+  A form that makes a record writes over one that is there already only once the person was told of it:
+  `unseen/2` names what `opened` does not hold as it is now, and `ask/2` is the refusal that says it.
+
   `MishkaAutomationWeb.Meanwhile` says a refusal in the form, and the next press keeps what is typed.
   A form of the record itself needs none of this: `MishkaAutomation.Resources.Changes.StillAsOpened`
   holds its save.
@@ -114,13 +117,43 @@ defmodule MishkaAutomation.Meanwhile do
 
   @doc """
   The refusal of an edit of the record itself, on `field`, one of those it changed, when the record is
-  not what the person saw any more (`MishkaAutomation.Resources.Changes.StillAsOpened`).
+  not what the person saw any more (`MishkaAutomation.Resources.Changes.StillAsOpened`), with the keys
+  of the record the edit gave anew, `{the form's field, the attribute that keeps it sealed}`.
   """
-  @spec stale(atom()) :: Exception.t()
-  def stale(field), do: refused(field, meanwhile: :stale)
+  @spec stale(atom(), keyword(atom())) :: Exception.t()
+  def stale(field, keys \\ []), do: refused(field, meanwhile: :stale, keys: keys)
 
-  @doc "The record as it is, which an error of `mine/3` carries: `{:ok, values}`, `{:ok, :stale}` for one of `stale/1`, or `:error` for another error."
-  @spec now(term()) :: {:ok, map() | :stale} | :error
+  @doc "The keys an error of `stale/2` carries; none for another error."
+  @spec keys(term()) :: keyword(atom())
+  def keys(%InvalidAttribute{private_vars: [meanwhile: :stale, keys: keys]}), do: keys
+  def keys(_another), do: []
+
+  @doc """
+  The keys of `values`, what is there now, which `opened` does not hold as it is now: what the person
+  was not told of.
+
+      iex> opened = MishkaAutomation.Meanwhile.opened(%{"a" => 30, "b" => 20})
+      iex> MishkaAutomation.Meanwhile.unseen(opened, %{"a" => 30, "b" => 50, "c" => 10})
+      ["b", "c"]
+  """
+  @spec unseen(String.t() | nil, map()) :: [term()]
+  def unseen(opened, values) do
+    seen = read(opened)
+    for {key, value} <- values, seen[name(key)] != mark(value), do: key
+  end
+
+  @doc "The refusal that tells `sentence` of `values` that are there already: the form keeps them in `opened`, so saving again writes over them."
+  @spec ask(String.t(), map()) :: Exception.t()
+  def ask(sentence, values) do
+    InvalidAttribute.exception(
+      field: :base,
+      message: sentence,
+      private_vars: [meanwhile: {:ask, sentence, values}]
+    )
+  end
+
+  @doc "The record as it is, which an error of `mine/3` carries: `{:ok, values}`, `{:ok, :stale}` for one of `stale/2`, `{:ok, {:ask, sentence, values}}` for one of `ask/2`, or `:error` for another error."
+  @spec now(term()) :: {:ok, map() | :stale | {:ask, String.t(), map()}} | :error
   def now(%InvalidAttribute{private_vars: [{:meanwhile, values} | _who]}), do: {:ok, values}
   def now(_another), do: :error
 

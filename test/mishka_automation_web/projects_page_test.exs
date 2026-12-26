@@ -183,6 +183,20 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert unmarked(Ash.get!(Project, ctx.project.id, opts(ctx)).name) == "Posts"
   end
 
+  test "a save of its description names it as it is now, renamed meanwhile or not", ctx do
+    view = open(ctx.admin_conn)
+    row_action(view, "project_rename", ctx.project)
+    MishkaAutomation.update_project!(ctx.project, %{name: "Posts"}, opts(ctx))
+
+    view
+    |> form("[id^=project-form] form")
+    |> render_submit(%{"form" => %{"description" => "What we write"}})
+
+    assert has_element?(view, "#gervaz-toasts", words(~s("Posts" was saved.)))
+    project = Ash.get!(Project, ctx.project.id, opts(ctx))
+    assert {unmarked(project.name), project.description} == {"Posts", "What we write"}
+  end
+
   test "Rename by two people at once: the second is told what the first made of it", ctx do
     [first, second] = for conn <- [ctx.admin_conn, ctx.conn], do: open(conn)
     for view <- [first, second], do: row_action(view, "project_rename", ctx.project)

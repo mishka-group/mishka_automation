@@ -43,9 +43,11 @@ defmodule MishkaAutomation.Knowledge.Search do
      `exact?`); with one kind of arm only, the weights are left aside. `share` is each kind's
      part of the fused score (a hit only meaning found is 100/0); `score` is how well the hit
      answers, 0 to 1, from the arms' strengths and not from its place, so a weak first hit says
-     it is weak. A hit only the words arm found whose best piece holds under a third of the
-     question's words is `weak: true`, kept in its place, so a page labels it a weak match; a
-     question that names something exactly has no weak hit.
+     it is weak. A hit that answers under half as well as a full one, or that only the words arm
+     found with a best piece holding under a third of the question's words, is `weak: true`, kept
+     in its place, so a page labels it a weak match; a question that names something exactly has
+     no weak hit. The half stands between what right hits score (0.87 to 1.0 on a site of 8,507
+     pieces) and what a question with no answer does (0.37).
   5. **Hits**: the pieces of one item fold into one hit, its best passages with it, and each hit
      carries its citation: the title, the source, the note and its version or the address (and
      a linked record's `record_id`), the piece's place and the passage.
@@ -161,6 +163,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @arm_limit 50
   @k 60
   @title 0.1
+  @weak 0.5
   @ladder [:step, :run, :workflow, :project, :site]
   @depth %{step: 4, run: 3, workflow: 2, personal: 2, project: 1, site: 0}
   @passage 300
@@ -889,7 +892,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         scope: best.scope,
         score: score,
         share: share,
-        weak: weak?(best, share),
+        weak: weak?(best, share, score),
         found: found(best, share),
         heading_path: best.heading_path,
         passages:
@@ -911,8 +914,9 @@ defmodule MishkaAutomation.Knowledge.Search do
     end
   end
 
-  # A hit only the words arm found, whose best piece holds under a third of the question's words.
-  defp weak?(best, %{meaning: meaning}), do: meaning <= 0 and strength(best) < 1 / 3
+  # A hit only the words arm found is as good as the part of the question's words it holds.
+  defp weak?(best, %{meaning: meaning}, _score) when meaning <= 0, do: strength(best) < 1 / 3
+  defp weak?(_best, _share, score), do: score < @weak
 
   # How many of the question's words the best piece of a hit only the words arm found holds.
   defp found(%{__metadata__: %{found: {held, asked}}}, %{meaning: meaning}) when meaning <= 0,

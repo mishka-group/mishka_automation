@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Hub.AskedCard
+  alias MishkaAutomation.Knowledge.ShareCard
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.Resources.Validations.MayTakeBack
@@ -318,6 +319,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       _as_shown -> card
     end
   end
+
+  # A share's card shows the note it asks about.
+  defp as_now(%{purpose: :share} = card, opts), do: ShareCard.with_note(card, opts[:actor])
 
   defp as_now(card, _opts), do: card
 
@@ -718,7 +722,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_event("look", %{"id" => id}, socket) do
     with_card(socket, id, fn card ->
-      records = NamedRecords.of(card, socket.assigns.current_user)
+      user = socket.assigns.current_user
+      card = ShareCard.with_note(card, user)
+      records = NamedRecords.of(card, user)
       named = %{card | decision: NamedRecords.put(card.decision, records)}
 
       socket |> assign(:drawer, {:look, named}) |> Windows.open(@drawer, :drawer)
@@ -1696,6 +1702,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # What the card shows itself needs no second button beside its chips.
   defp own_look?(%{"look" => %{} = look}), do: look["on_card"] != true
   defp own_look?(_decision), do: false
+
+  defp look_note(%{purpose: :share}), do: gettext("A yes shares exactly this note.")
+
+  defp look_note(%{decision: %{"level_gate" => true, "look" => %{"on_card" => true}}}),
+    do: gettext("This is what the step does with it once you let it run.")
 
   defp look_note(%{decision: %{"look" => %{"on_card" => true}}}),
     do:

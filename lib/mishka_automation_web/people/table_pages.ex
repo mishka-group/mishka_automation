@@ -45,5 +45,5 @@ defmodule MishkaAutomationWeb.People.TablePages do
   end
 
   defp matched(%{current_user: user, filter_values: kept}),
-    do: user |> Page.site_id() |> Roster.matched(kept)
+    do: user |> Page.site_id() |> Roster.matched(Map.put(kept, :reader, user))
 end

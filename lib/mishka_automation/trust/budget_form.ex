@@ -15,8 +15,9 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   policies decide who may set or raise it (the owner of the level above; `Spend.set_refused/2`,
   `Spend.raise_refused/2`), and a refusal is its sentence under the form.
 
-    * a new budget for a thing that has one for the same period already changes that one (the
-      toast says so), so a second Save never makes a second budget;
+    * a new budget for a thing that has one for the same period already says what that one is and
+      saves nothing (`MishkaAutomation.Meanwhile.ask/2`); saved again it changes that one (the toast
+      says so), so nobody's budget is replaced unseen and there is never a second one;
     * several workflows at once (the Workflows selection bar) get one budget each;
     * with `budget_id` (the page opens it from a budget row or "Change the site budget") it
       changes everything of that budget but its scope and period.
@@ -36,8 +37,8 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
   ## Queries
 
-  A new budget: one read of the budgets the save would replace, one write each, one read of their
-  names. A change: one read of the budget with what it spent, one write. Opening New budget reads
+  A new budget: one read of the budgets the save would replace (and one of their names when it asks
+  first), one write each, one read of their names. A change: one read of the budget with what it spent, one write. Opening New budget reads
   the site's month budget once for its hints (`MishkaAutomationWeb.Trust.Budgets.Form.site_hints/2`,
   again when a master picks a site), and Workflow marks the workflows that have a budget already
   ("has a budget") in the picker's own query.
@@ -529,7 +530,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
   @doc """
   What a workflow reads as in Workflow: `MishkaAutomationWeb.Pickers.workflow_label/2`, with
-  "has a budget" when it has one already, so a save there changes that budget.
+  "has a budget" when it has one already, so a save there asks before it changes that budget.
   """
   @spec workflow_label(map(), map()) :: String.t()
   def workflow_label(workflow, state) do
@@ -716,8 +717,10 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
     alias Ash.Error.Changes.InvalidAttribute
     alias MishkaAutomation.{Budget, Meanwhile, Scope, Spend}
+    alias MishkaAutomation.Spend.Page, as: Money
     alias MishkaAutomation.Trust.BudgetForm
     alias MishkaAutomationWeb.Trust.Budgets.Cells
+    alias MishkaCmsCore.Localized
 
     @impl true
     def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
@@ -811,6 +814,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       with {:ok, site_id} <- site(actor, get.(:site_id)),
            targets = targets(scope, get),
            {:ok, existing} <- existing(site_id, scope, targets, period, actor),
+           :ok <- told(get.(:opened), existing, period, site_id, actor),
            {:ok, {:ok, written}} <-
              Ash.transact(Budget, fn ->
                write(targets, existing, scope, period, fields, site_id, actor)
@@ -863,6 +867,48 @@ defmodule MishkaAutomation.Trust.BudgetForm do
         {:error, error} -> {:error, error}
       end
     end
+
+    # Another person's budget is replaced only once this one was told what it is.
+    defp told(opened, existing, period, site_id, actor) do
+      now = Map.new(existing, fn {_of, budget} -> {budget.id, kept(budget)} end)
+
+      case Meanwhile.unseen(opened, now) do
+        [] ->
+          :ok
+
+        ids ->
+          existing
+          |> Map.values()
+          |> Enum.filter(&(&1.id in ids))
+          |> Ash.load([:name], actor: actor, tenant: site_id, authorize?: false)
+          |> case do
+            {:ok, unseen} -> {:error, unseen |> there(period) |> Meanwhile.ask(now)}
+            {:error, error} -> {:error, error}
+          end
+      end
+    end
+
+    @named 5
+    defp there(budgets, period) do
+      count = length(budgets)
+
+      named =
+        budgets
+        |> Enum.map(&"#{Cells.short_name(&1)} (#{amount(&1.cap, period)})")
+        |> Localized.sort()
+        |> Enum.take(@named)
+
+      more = if count > @named, do: [gettext("{$count} more", count: count - @named)], else: []
+
+      gettext(
+        ".input {$count :number}\n.match $count\none {{There is a budget already for {$budgets}. Save again to replace it with this one.}}\n* {{There are budgets already for {$budgets}. Save again to replace them with this one.}}",
+        count: count,
+        budgets: Localized.list(named ++ more)
+      )
+    end
+
+    defp amount(cap, :day), do: gettext("{$amount} a day", amount: Money.money(cap))
+    defp amount(cap, _month), do: gettext("{$amount} a month", amount: Money.money(cap))
 
     defp of_targets(query, :site, _ids), do: Ash.Query.filter(query, is_nil(scope_id))
     defp of_targets(query, _scope, ids), do: Ash.Query.filter(query, scope_id in ^ids)

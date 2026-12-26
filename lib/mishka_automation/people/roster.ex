@@ -50,6 +50,7 @@ defmodule MishkaAutomation.People.Roster do
 
   alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.People
 
   alias MishkaAutomation.{
     Bot,
@@ -256,17 +257,19 @@ defmodule MishkaAutomation.People.Roster do
       )
 
   @doc """
-  Keeps the people of `query/3` that `args` asks for: `q` (words of their name, of a role they
-  hold, of "full access" or "full admin" for who holds all of Automation, or of "master", four
+  Keeps the people of `query/3` that `args` asks for: `q` (the words of their name or address,
+  `MishkaAutomation.People.found_by/1`, or a part of the name of a role they hold, of "full access" or "full admin" for who holds all of Automation, or of "master", four
   letters at least),
   `project` (a role in that project; who holds all of Automation holds every project), `kind`
   (`"makers"`, who own a workflow; `"approvers"`, who may answer a card, `approver/2`) and `ids`
-  (these people only, a row read again).
+  (these people only, a row read again). `reader` is who reads: a master is found by name or address
+  only by who may see those (`MishkaAutomation.People.may_read_masters?/1`) and by themselves, never
+  without a reader.
   """
   @spec narrow(Ash.Query.t(), String.t() | nil, map()) :: Ash.Query.t()
   def narrow(query, site_id, args) do
     query
-    |> words(site_id, args[:q])
+    |> words(site_id, args[:q], args[:reader])
     |> project(args[:project])
     |> kind(site_id, args[:kind])
     |> ids(args[:ids])
@@ -275,11 +278,10 @@ defmodule MishkaAutomation.People.Roster do
   defp ids(query, nil), do: query
   defp ids(query, ids), do: Ash.Query.filter(query, id in ^ids)
 
-  defp words(query, _site_id, q) when q in [nil, ""], do: query
+  defp words(query, _site_id, q, _reader) when q in [nil, ""], do: query
 
-  defp words(query, site_id, q) do
+  defp words(query, site_id, q, reader) do
     text = String.downcase(q)
-    like = "%" <> String.replace(text, ~r/[\\%_]/, "\\\\\\0") <> "%"
     roles = for role <- roles(), String.contains?(to_string(role), text), do: role
 
     holds =
@@ -287,11 +289,17 @@ defmodule MishkaAutomation.People.Roster do
 
     Ash.Query.filter(
       query,
-      ilike(type(email, :string), ^like) or
-        ilike(type(name, :string), ^like) or
-        ilike(fragment("replace(split_part(?, '@', 1), '.', ' ')", type(email, :string)), ^like) or
-        ^holds or ^named_full(text) or ^named_master(text)
+      (^People.found_by(text) and ^told(reader)) or ^holds or ^named_full(text) or
+        ^named_master(text)
     )
+  end
+
+  defp told(reader) do
+    case {People.may_read_masters?(reader), reader} do
+      {true, _reader} -> true
+      {false, %{id: id}} -> expr(not is_nil(site_id) or id == ^id)
+      {false, _nobody} -> expr(not is_nil(site_id))
+    end
   end
 
   defp named_full(text) do

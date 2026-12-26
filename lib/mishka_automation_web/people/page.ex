@@ -312,7 +312,7 @@ defmodule MishkaAutomationWeb.People.Page do
   @spec rows(map(), map(), non_neg_integer(), pos_integer(), DateTime.t()) :: [map()]
   def rows(user, args, offset, limit, now \\ DateTime.utc_now()) do
     site_id = site_id(user)
-    people = Roster.rows(site_id, args, offset, limit, now)
+    people = Roster.rows(site_id, Map.put(args, :reader, user), offset, limit, now)
     members = Roster.members(site_id, Enum.map(people, & &1.id))
 
     Enum.map(people, fn person ->

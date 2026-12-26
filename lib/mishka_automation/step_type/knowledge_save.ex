@@ -53,10 +53,21 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Knowledge.{BeforeSave, RunReaders, StepMemories, Systems}
+
+  alias MishkaAutomation.Knowledge.{
+    BeforeSave,
+    NoteScope,
+    RunReaders,
+    Share,
+    StepMemories,
+    Systems
+  }
+
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote}
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
+  alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Helpers
+  alias MishkaAutomation.Tools.Handed
   alias MishkaCmsCore.Accounts.AdminSite
 
   @impl MishkaAutomation.StepType
@@ -274,6 +285,43 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
       "waits" => true,
       "said" => BeforeSave.said(true)
     }
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  The note it would keep, on the card a person lets it run by: its title, its text, the memory and
+  who will find it, a secret hidden (`MishkaAutomation.Tools.Handed`). A memory it may not keep in
+  is left out: the step says why once it runs.
+  """
+  @spec card(struct(), map()) :: map()
+  def card(settings, context) do
+    note = filled(settings, context[:data] || %{})
+
+    look =
+      [
+        {gettext("Title"), note["title"]},
+        {gettext("Text"), note["text"]},
+        {gettext("Memory"), memory_name(settings.memory_id, note["scope"], context)},
+        {gettext("Who will find it"), Share.shared_with(reach(note["scope"]))},
+        {gettext("Summary"), note["summary"]},
+        {gettext("Link"), note["source"]},
+        {gettext("Tags"), Enum.join(note["tags"], ", ")}
+      ]
+      |> StepType.filled()
+      |> Handed.listed(gettext("Show all"))
+
+    %{look: Map.merge(look, %{"title" => gettext("The note it keeps"), "on_card" => true})}
+  end
+
+  defp reach(scope), do: Enum.find(NoteScope.scopes(), &(Atom.to_string(&1) == scope))
+
+  defp memory_name(memory_id, scope, context) do
+    with {:ok, made} <- RunReaders.for_step(context),
+         {:ok, %{name: name}} <- memory(memory_id, scope, made) do
+      name
+    else
+      _the_step_says_why -> nil
+    end
   end
 
   @impl Jido.Action

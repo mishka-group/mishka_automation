@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Request
   alias MishkaAutomation.AI.Hooks.BudgetGate
-  alias MishkaAutomation.{Budget, ModelProvider, Spend}
+  alias MishkaAutomation.{Budget, Meanwhile, ModelProvider, Scope, Spend}
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.Prices
   alias MishkaAutomation.Test.AI
@@ -82,6 +82,16 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   defp submit(view, values) do
     view |> form("[id^=trust-budget-form] form") |> render_change(%{"form" => values})
     view |> form("[id^=trust-budget-form] form") |> render_submit(%{"form" => values})
+  end
+
+  defp workflow_budget(workflow, amount) do
+    %{
+      "scope" => "workflow",
+      "workflow_ids" => [workflow.id],
+      "amount" => amount,
+      "period" => "month",
+      "warn_at" => "80"
+    }
   end
 
   # A workflow picked in the form's search box, as a person picks it.
@@ -593,39 +603,127 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   end
 
   describe "New budget" do
-    test "saves a workflow's budget with the board's toast; a second save changes it", ctx do
+    test "saves a workflow's budget with the board's toast", ctx do
       view = open(ctx.admin)
       view |> element("[data-testid=trust-budget-new]") |> render_click()
       assert window?(view, "New budget")
       pick(view, ctx.workflow)
-
-      submit(view, %{
-        "scope" => "workflow",
-        "workflow_ids" => [ctx.workflow.id],
-        "amount" => "35",
-        "period" => "month",
-        "warn_at" => "80"
-      })
+      submit(view, workflow_budget(ctx.workflow, "35"))
 
       assert toast(view) =~ "A budget of $35.00 a month is set for #{ctx.workflow.name}."
       settle(view)
       assert text(view, "[data-testid=trust-budget-amount]") == "$0.00 / $35"
+    end
 
+    test "asks before it replaces a budget somebody set, each time that one is another", ctx do
+      view = open(ctx.admin)
       view |> element("[data-testid=trust-budget-new]") |> render_click()
       pick(view, ctx.workflow)
+      hers = budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 30)
+      cap = fn -> Ash.reload!(hers, tenant: ctx.site.id, authorize?: false).cap end
 
-      submit(view, %{
-        "scope" => "workflow",
-        "workflow_ids" => [ctx.workflow.id],
-        "amount" => "50",
-        "period" => "month",
-        "warn_at" => "80"
-      })
+      submit(view, workflow_budget(ctx.workflow, "50"))
+
+      assert window?(
+               view,
+               "There is a budget already for #{ctx.workflow.name} ($30.00 a month). Save again to replace it with this one."
+             )
+
+      assert Decimal.equal?(cap.(), 30)
+
+      Scope.update(hers, :change, %{cap: 40}, ctx.master)
+      submit(view, workflow_budget(ctx.workflow, "50"))
+      assert window?(view, "($40.00 a month)")
+      assert Decimal.equal?(cap.(), 40)
+
+      submit(view, workflow_budget(ctx.workflow, "50"))
 
       assert toast(view) =~
                "There was a budget for #{ctx.workflow.name} already. It is $50.00 now."
 
       assert has_element?(view, "[data-role=gervaz-toast][data-tone=info]")
+      assert Decimal.equal?(cap.(), 50)
+    end
+
+    test "names the budgets it would replace, the first ones by name, and saves none of them",
+         ctx do
+      workflows =
+        for index <- 1..7 do
+          workflow =
+            create_workflow!(%{name: "Digest #{index}", project_id: ctx.workflow.project_id},
+              actor: ctx.admin,
+              tenant: ctx.site.id
+            )
+
+          if index != 7,
+            do: budget!(ctx.site, scope: :workflow, scope_id: workflow.id, period: :day, cap: 3)
+
+          workflow
+        end
+
+      values = %{
+        scope: :workflow,
+        workflow_ids: Enum.map(workflows, & &1.id),
+        amount: 10,
+        period: :day
+      }
+
+      save = fn values ->
+        BudgetForm
+        |> Ash.Changeset.for_create(:save, values, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.create()
+      end
+
+      assert {:error, %{errors: [error]}} = save.(values)
+
+      assert unmarked(error.message) ==
+               "There are budgets already for Digest 1 ($3.00 a day), Digest 2 ($3.00 a day), Digest 3 ($3.00 a day), Digest 4 ($3.00 a day), Digest 5 ($3.00 a day), and 1 more. Save again to replace them with this one."
+
+      caps = fn ->
+        Budget
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.map(&Decimal.to_integer(&1.cap))
+      end
+
+      assert caps.() == List.duplicate(3, 6)
+
+      assert {:ok, {:ask, _sentence, there}} = Meanwhile.now(error)
+      assert {:ok, %{count: 7}} = values |> Map.put(:opened, Meanwhile.opened(there)) |> save.()
+      assert caps.() == List.duplicate(10, 7)
+    end
+
+    test "a save elsewhere is told over what is typed and followed where nothing is", ctx do
+      budget = budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 30)
+
+      other =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      [typing, idle] =
+        for _tab <- 1..2 do
+          view = open(ctx.admin, Form.path(budget: budget.id))
+          assert field(view, "amount") == ["30"]
+          view
+        end
+
+      typing
+      |> form("[id^=trust-budget-form] form", %{"form" => %{"per_loop" => "4"}})
+      |> render_change()
+
+      {:ok, _budget} = Scope.update(budget, :change, %{cap: 40}, other)
+
+      for view <- [typing, idle], do: settle(view)
+
+      assert text(typing, "[data-testid=trust-budget-saved-by]") =~
+               MishkaAutomation.People.display(other) <> " saved this while you had it open."
+
+      assert field(typing, "amount") == ["30"]
+      assert field(typing, "per_loop") == ["4"]
+      assert field(idle, "amount") == ["40"]
+      refute has_element?(idle, "[data-testid=trust-budget-saved-by]")
+
+      submit(typing, %{"per_loop" => "4"})
+      kept = Ash.reload!(budget, tenant: ctx.site.id, authorize?: false)
+      assert {Decimal.to_integer(kept.cap), kept.per_loop} == {40, 4}
     end
 
     test "what happens at the amount, what one run and one loop may use, and why are kept", ctx do
@@ -1127,7 +1225,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         |> form("[id^=trust-budget-form] form")
         |> render_change(%{"form" => %{"scope" => "site"}})
 
-        assert window?(view, "It is $600.00 a month now. Saving here replaces it.")
+        assert window?(view, "It is $600.00 a month now. Saving here asks before it replaces it.")
         refute window?(view, "It has none yet")
       end
     end

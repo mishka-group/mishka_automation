@@ -193,28 +193,12 @@ defmodule MishkaAutomationWeb.Pickers do
 
   @doc """
   The people of `query` that `text` finds, as a person searches a picker labelled with
-  `person_label/2`: their name holds it, or their address holds every word of it, so "Qa Site"
-  finds `qa-site-admin@…`, whose name reads "Qa Site Admin" from the address
-  (`MishkaAutomation.People.display/1`). Case is ignored. Blank text finds everyone.
+  `person_label/2`: by the words of their name or address (`MishkaAutomation.People.found_by/1`), as
+  the search of the People page does.
   """
   @spec search_people(Ash.Query.t(), String.t()) :: Ash.Query.t()
-  def search_people(query, text) when is_binary(text) do
-    case String.split(text, ~r/\s+/u, trim: true) do
-      [] ->
-        query
-
-      words ->
-        whole = Ash.CiString.new(String.trim(text))
-
-        in_address =
-          Enum.reduce(words, true, fn word, acc ->
-            word = Ash.CiString.new(word)
-            Ash.Expr.expr(^acc and contains(email, ^word))
-          end)
-
-        Ash.Query.filter(query, contains(name, ^whole) or ^in_address)
-    end
-  end
+  def search_people(query, text) when is_binary(text),
+    do: Ash.Query.filter(query, ^People.found_by(text))
 
   @doc """
   What a person reads as in a picker where people of a site and masters stand side by side (an

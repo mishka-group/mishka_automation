@@ -136,7 +136,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomation.Settings.{Installed, Store}
   alias MishkaAutomation.Trust.{BudgetForm, ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Meanwhile, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Trust.{Budgets, Decide, Page, Parts, Rules}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
@@ -593,6 +593,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     |> update(:budget_round, &(&1 + 1))
     |> Windows.open(Budgets.Form.id())
   end
+
+  # The open budget was saved elsewhere: told over what is typed, and followed where nothing is.
+  defp budget_saved(
+         %{assigns: %{budget_form: %{defaults: %{budget_id: id}} = form, current_user: user}} =
+           socket,
+         message
+       ) do
+    case Meanwhile.saved_by(message, id, [:change, :master_change]) do
+      {:ok, person} ->
+        case Windows.dirty?(socket.assigns) do
+          true ->
+            said = Meanwhile.saved_words(person, user)
+            assign(socket, :budget_form, Map.put(form, :saved_by, said))
+
+          false ->
+            followed(socket, form, budget_row(user, Ash.Query.filter(Budget, id == ^id)))
+        end
+
+      :none ->
+        socket
+    end
+  end
+
+  defp budget_saved(socket, _message), do: socket
+
+  defp followed(socket, form, %Budget{} = budget),
+    do: assign(socket, :budget_form, Map.merge(form, change_form(budget)))
+
+  defp followed(socket, _form, nil), do: socket
 
   defp model_drawer(socket, part) do
     user = socket.assigns.current_user
@@ -1054,8 +1083,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   def handle_info(
         %Phoenix.Socket.Broadcast{topic: "automation:budget:" <> _rest} = message,
         socket
-      ),
-      do: {:noreply, LivePage.heard_row(socket, message, %{}, &spend_soon/1)}
+      ) do
+    new_socket =
+      socket |> budget_saved(message) |> LivePage.heard_row(message, %{}, &spend_soon/1)
+
+    {:noreply, new_socket}
+  end
 
   def handle_info({:form_saved, :create, %BlockRule{pattern: pattern}}, socket) do
     new_socket =

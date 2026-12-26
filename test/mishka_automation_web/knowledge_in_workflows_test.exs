@@ -233,6 +233,19 @@ defmodule MishkaAutomationWeb.KnowledgeInWorkflowsTest do
       assert opens?(view, Routes.knowledge_note_path(ctx.note.id))
     end
 
+    test "is read on its card in Decisions, and whole behind Show all", ctx do
+      {:ok, view, _html} = live(ctx.conn, Routes.decisions_path(ctx.request.card_id))
+      render_async(view)
+
+      assert view |> element("[data-testid=card-handed-on]") |> render() =~
+               "Refunds take fourteen days."
+
+      render_click(view, "look", %{"id" => ctx.request.card_id})
+
+      assert view |> element("[data-testid=drawer-look]") |> render() =~
+               "Refunds take fourteen days."
+    end
+
     test "opens the note for a reader who may not see its card, and the master sees the card",
          ctx do
       reader = reader(ctx.site, project: ctx.project)

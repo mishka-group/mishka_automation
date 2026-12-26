@@ -23,15 +23,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Memory.Stats
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
   alias MishkaAutomation.Workflow.Page.SettingsForm
   alias MishkaAutomation.Workflow.Readable
-  alias MishkaAutomationWeb.{Components, Leave}
-  alias MishkaAutomationWeb.People.Page, as: People
+  alias MishkaAutomationWeb.{Components, Leave, Meanwhile}
   alias MishkaAutomationWeb.Workflow.MemoryPanel
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.Toast
@@ -90,7 +88,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   def update(%{dirty: false}, socket), do: {:ok, assign(socket, dirty: false, saved_by: nil)}
 
   def update(%{saved_by: person}, %{assigns: %{dirty: true}} = socket),
-    do: {:ok, assign(socket, :saved_by, saved_by(person, socket.assigns.context.actor))}
+    do:
+      {:ok,
+       assign(socket, :saved_by, Meanwhile.saved_words(person, socket.assigns.context.actor))}
 
   def update(%{saved_by: _person}, socket), do: {:ok, socket}
   def update(%{retry: "choices"}, socket), do: {:ok, read(socket)}
@@ -153,23 +153,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     }
   end
 
-  # What the form says while it holds unsaved words and the settings were saved elsewhere.
-  defp saved_by(%{id: id}, %{id: id}),
-    do:
-      gettext(
-        "You saved these settings in another tab while this one was open. What you typed here is kept. If you changed the same thing in both, saving asks before it writes over it."
-      )
-
-  defp saved_by(person, reader) do
-    gettext(
-      "{$name} saved these settings while you had them open. What you typed is kept. If you both changed the same thing, saving asks before it writes over theirs.",
-      name: name(person, reader)
-    )
-  end
-
-  defp name(%{email: _email} = person, reader), do: People.name(person, reader)
-  defp name(_nobody, _reader), do: gettext("Somebody")
-
   defp form_id(%{round: round}), do: "workflow-settings-#{round}"
 
   @impl true
@@ -216,14 +199,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
             {gettext("Changes not saved")}
           </span>
         </div>
-        <p
-          :if={@saved_by}
-          role="status"
-          class="m-0 mt-3 rounded-[11px] bg-[#fdf3dc] px-3.5 py-2.5 text-[12.5px] font-medium text-[#8a5a00]"
-          data-testid="settings-saved-by"
-        >
-          {@saved_by}
-        </p>
+        <Meanwhile.saved_notice said={@saved_by} testid="settings-saved-by" class="mt-3" />
         <Panel.panel :let={choices} async={@choices} key={:choices} rows={6} class="mt-4">
           <fieldset disabled={!@may?} class="m-0 border-0 p-0">
             <.live_component
@@ -376,7 +352,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   def defaults(workflow, choices) do
     %{
       workflow_id: workflow.id,
-      opened: workflow |> SettingsForm.kept() |> Meanwhile.opened(),
+      opened: workflow |> SettingsForm.kept() |> MishkaAutomation.Meanwhile.opened(),
       site_id: workflow.site_id,
       name: workflow.name,
       description: get_in(Readable.of(workflow), ["meta", "description"]),
