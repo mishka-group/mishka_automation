@@ -400,3 +400,10 @@
 - "Runs on" of a group says who does the work of its steps that do not choose themselves: the server, the server agent,
   or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins. A group
   inside such a group can be put back on "The server".
+- What the trial of a model cost is said also when that model has no price: not known, or at least what its priced
+  calls cost. It said nothing.
+- A question of a template that takes a number, such as what it may spend in a day, says from what to what beside it,
+  before anyone types. The amount of a budget always says it too, and 0 for a person's.
+- The samples of a development site work when they are started as their start says: a step reads what the start hands,
+  or asks for it with a value to go on with. `MishkaAutomation.Dev.Samples.renew/2` brings the samples a site has to
+  it, and leaves the ones a person changed.

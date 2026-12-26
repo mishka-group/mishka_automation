@@ -43,7 +43,8 @@ defmodule MishkaAutomation.Evals.Trial do
 
   A step that ran more than once is read as it ended last. A run that failed has
   `"failed" => %{"step", "name", "said"}` too. `cost` is the sum of the usage rows of the run, so it is
-  what Spend shows. `asked` says whether a model was asked, or turned the request down.
+  what Spend shows, and `unpriced` is true when a call of it has no full price, so the sum is less than
+  it cost. `asked` says whether a model was asked, or turned the request down.
 
   `{:no_result, sentence}` when the model could not be asked, or the time ended: a step that failed with
   no usage row, unless it says itself that the same try would only fail again (`final` of its
@@ -82,6 +83,7 @@ defmodule MishkaAutomation.Evals.Trial do
   @type tried :: %{
           data: map(),
           cost: Decimal.t() | nil,
+          unpriced: boolean(),
           asked: boolean(),
           kept: %{optional(String.t()) => map()}
         }
@@ -334,6 +336,7 @@ defmodule MishkaAutomation.Evals.Trial do
           else: Map.put_new(data, "failed", why(run, nil, %{}))
         ),
       cost: cost(usage),
+      unpriced: Enum.any?(usage, &(&1.cost_from in [:none, :partial])),
       asked: usage != [] or turned_down?(failed),
       kept: steps |> Map.new(&{&1.step_id, &1}) |> kept(opts) |> Map.merge(told(reads, opts))
     }

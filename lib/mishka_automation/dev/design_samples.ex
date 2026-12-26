@@ -522,8 +522,7 @@ defmodule MishkaAutomation.Dev.DesignSamples do
 
   defp start(entry, input, site_id) do
     [workflow_id: entry.workflow.id, input: input, actor: entry.user, tenant: site_id]
-    |> Generator.run()
-    |> Generator.generate()
+    |> Samples.started()
     |> Samples.settled(site_id)
   end
 

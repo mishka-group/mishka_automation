@@ -1,0 +1,215 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Dev.SampleInputsTest do
+  @moduledoc """
+  What the steps of the samples read of their run's input (`MishkaAutomation.Dev.SampleWorkflows`):
+  their start hands it, or they ask for it with a value to go on with. A sample is started as its start
+  says, and goes through all its steps. The samples a site has already are brought to it by
+  `MishkaAutomation.Dev.Samples.renew/2`.
+  """
+  use MishkaAutomation.Test.Case, async: true
+
+  alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
+  alias MishkaAutomation.{Run, TriggerType, Workflow}
+  alias MishkaAutomation.Workflow.Definition
+
+  @due "2026-01-05T06:00:00Z"
+  @fillers ["auto_read", "ai_decide", "check_result", "tool_save"]
+
+  setup do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    ctx = %{site: site, admin: admin}
+    Map.put(ctx, :project, create_project!(opts(ctx)))
+  end
+
+  # Every sample, and the design's scale: each kind of workflow at each start.
+  defp samples do
+    design =
+      for kind <- ~w(healthy asks failing running paused draft)a, index <- 0..5 do
+        given = %{thing: "invoices", project: "Commerce", owner: :sara, level: 1}
+
+        given
+        |> Map.merge(%{name: "#{kind} #{index}", kind: kind, index: index})
+        |> SampleWorkflows.design(%{})
+      end
+
+    SampleWorkflows.all(%{}, 36) ++ design
+  end
+
+  defp heard(%{"type" => "manual"}), do: %{}
+
+  defp heard(%{"type" => "schedule"}),
+    do: Map.new(TriggerType.Schedule.gives(), &{&1.name, @due})
+
+  defp heard(%{"type" => type} = start),
+    do: SampleWorkflows.signal(type, start["settings"], 0).payload
+
+  # The value a run of `draft` reads at `path`, started with what its start hands and nothing else.
+  defp read(%{"triggers" => [start]} = draft, path) do
+    heard = heard(start)
+
+    input =
+      case draft["inputs"] do
+        nil ->
+          heard
+
+        # A shape hands on its own names only.
+        %{"fields" => fields} ->
+          Map.new(fields, &{&1["name"], heard[&1["name"]] || &1["default"]})
+      end
+
+    get_in(input, String.split(path, "."))
+  end
+
+  defp paths(draft) do
+    lists = for %{"rules" => %{"items" => "input." <> path}} <- draft["groups"], do: path
+    reads = Enum.flat_map(draft["steps"], &Definition.uses/1)
+    Enum.uniq(lists ++ for({"input." <> path, _at} <- reads, do: path))
+  end
+
+  test "each value a step reads is handed by its start, or has a value to go on with" do
+    missing =
+      for %{name: name, draft: draft} <- samples(),
+          path <- paths(draft),
+          is_nil(read(draft, path)),
+          do:
+            {name, path,
+             Enum.find(draft["inputs"]["fields"] || [], &(&1["name"] == path))["required"]}
+
+    # What nobody can guess is asked for by its name: a start without it is refused with that name.
+    assert missing == [
+             {"Open an issue from a ticket", "ticket", true},
+             {"Route a payment event", "type", true},
+             {"Route a payment event", "id", true}
+           ]
+  end
+
+  test "a sample started as its start says goes through all its steps", ctx do
+    healthy =
+      for(
+        %{draft: draft} = spec <- SampleWorkflows.all(%{}, 36),
+        ids(draft) == @fillers,
+        do: spec
+      )
+      |> Enum.uniq_by(&type/1)
+
+    assert Enum.sort(Enum.map(healthy, &type/1)) == ~w(event manual schedule signal webhook)
+
+    for %{draft: %{"triggers" => [start]}} = spec <- healthy do
+      run = started!(ctx, made!(ctx, spec), heard(start))
+      assert run.state == :succeeded
+      assert {spec.name, outcomes(run)} == {spec.name, List.duplicate("true", 4)}
+    end
+  end
+
+  test "a sample that needs a value is not started without it, and names it", ctx do
+    spec = Enum.find(SampleWorkflows.all(%{}, 0), &(&1.name == "Open an issue from a ticket"))
+
+    # Its other step calls a service: this one is about its start.
+    draft = Map.update!(spec.draft, "steps", &Enum.take(&1, 1))
+    workflow = made!(ctx, spec, draft)
+
+    assert_raise Ash.Error.Invalid, ~r/Ticket/, fn ->
+      MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    end
+  end
+
+  test "what a card shows is kept with a run, though no start asks for it", ctx do
+    spec = Enum.find(SampleWorkflows.all(%{}, 0), &(&1.name == "Close solved tickets"))
+    {:run, input, _waits} = hd(spec.now)
+
+    run = Samples.started([workflow_id: made!(ctx, spec).id, input: input] ++ opts(ctx))
+    kept = Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+    assert %{"ticket" => "88301", "card" => %{"title" => "Close ticket 88301" <> _}} = kept.input
+  end
+
+  describe "the samples a site has already" do
+    # As the seed made it before: each step reads an `item` nobody hands it.
+    defp before(%{draft: draft}) do
+      path = ["settings", "rules", Access.all(), "path"]
+
+      draft
+      |> Map.delete("inputs")
+      |> Map.update!("steps", fn steps -> Enum.map(steps, &put_in(&1, path, "input.item")) end)
+    end
+
+    defp scheduled do
+      Enum.filter(
+        SampleWorkflows.all(%{}, 36),
+        &(ids(&1.draft) == @fillers and type(&1) == "schedule")
+      )
+    end
+
+    defp now(ctx, workflow),
+      do: Ash.get!(Workflow, workflow.id, tenant: ctx.site.id, authorize?: false)
+
+    test "read what their start hands once renewed, and are live with it", ctx do
+      [spec, other | _more] = scheduled()
+      workflow = made!(ctx, spec, before(spec))
+      apart = made!(ctx, other, before(other))
+      own = made!(ctx, %{spec | name: "A person's own"}, before(spec))
+      assert outcomes(started!(ctx, workflow, %{"scheduled_for" => @due})) == ["false"]
+
+      assert Samples.renew(ctx.site.id, [spec.name, own.name]) == %{
+               renewed: [spec.name],
+               left: []
+             }
+
+      renewed = now(ctx, workflow)
+      assert renewed.live_version_id != workflow.live_version_id
+      assert renewed.level == 4
+
+      assert outcomes(started!(ctx, renewed, %{"scheduled_for" => @due})) ==
+               List.duplicate("true", 4)
+
+      for untouched <- [apart, own],
+          do: assert(now(ctx, untouched).draft == untouched.draft)
+
+      assert Samples.renew(ctx.site.id) == %{renewed: [other.name], left: []}
+      assert Samples.renew(ctx.site.id) == %{renewed: [], left: []}
+    end
+
+    test "are left alone when a person changed them, and named", ctx do
+      [spec, other | _more] = scheduled()
+      saved = made!(ctx, spec, before(spec))
+      published = made!(ctx, other, before(other))
+      mine = &put_in(&1.draft, ["meta", "description"], "Mine now")
+
+      saved = MishkaAutomation.save_draft!(saved, mine.(saved), opts(ctx))
+
+      published =
+        published
+        |> MishkaAutomation.save_draft!(mine.(published), opts(ctx))
+        |> MishkaAutomation.publish_workflow!(%{note: "My words"}, opts(ctx))
+
+      assert %{renewed: [], left: left} = Samples.renew(ctx.site.id)
+      assert Enum.sort(left) == Enum.sort([spec.name, other.name])
+
+      for workflow <- [saved, published] do
+        assert %{draft: draft, live_version_id: live} = now(ctx, workflow)
+        assert {draft, live} == {workflow.draft, workflow.live_version_id}
+      end
+    end
+  end
+
+  # Made and published as the seed does.
+  defp made!(ctx, spec, draft \\ nil) do
+    %{project_id: ctx.project.id, name: spec.name, draft: draft || spec.draft}
+    |> create_workflow!(opts(ctx))
+    |> MishkaAutomation.publish_workflow!(%{note: "First version"}, opts(ctx))
+    |> at_level!(4)
+  end
+
+  defp started!(ctx, workflow, input) do
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    drain()
+    Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp outcomes(run), do: Enum.map(run.data["steps"], fn {_id, step} -> step["outcome"] end)
+  defp ids(draft), do: Enum.map(draft["steps"], & &1["id"])
+  defp type(%{draft: %{"triggers" => [start]}}), do: start["type"]
+end
