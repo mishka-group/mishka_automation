@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   @moduledoc """
   Keeps how a card was answered (#30) on its wait's `:answer`: the kind of answer (`approved`,
-  `rejected` or `answered`), the kind of reason of a refusal or of a request for changes that names one, where it was answered (`admin`
-  unless the answer says), how long the run waited, and one sentence of what the run does next, read from the card
+  `rejected` or `answered`), the kind of reason of a refusal or of a request for changes that names one, where it was answered
+  (`admin`, or `chat` and which one, as `in_chat/1` in the changeset's context says: no caller names it), how long the run waited, and one sentence of what the run does next, read from the card
   (`MishkaAutomation.Decisions.Card.then_text/3`: the run went on or stopped, took its path for a
   rejection, or the group counted it). What a plugin then did with it, such as a lesson kept from
   its reason, is said on it once it is done (`MishkaAutomation.Decisions.Answered`,
@@ -27,16 +27,22 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
     "other" => :other
   }
 
+  @doc "The context of an answer that a person gives in a chat of `platform`."
+  @spec in_chat(String.t()) :: map()
+  def in_chat(platform), do: %{automation_answered_in: platform}
+
   @impl true
   def change(changeset, _opts, _context) do
     answer = Ash.Changeset.get_argument(changeset, :answer) || %{}
     kind = kind(answer)
+    chat = changeset.context[:automation_answered_in]
     waited = DateTime.diff(DateTime.utc_now(), changeset.data.inserted_at, :second)
 
     Ash.Changeset.force_change_attributes(changeset, %{
       answer_kind: kind,
       reason_kind: reason(kind, answer),
-      answered_where: :admin,
+      answered_where: if(chat, do: :chat, else: :admin),
+      answered_in: chat,
       waited_seconds: max(waited, 0),
       then_text: line(changeset.data, kind, nil)
     })

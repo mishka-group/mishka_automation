@@ -156,7 +156,7 @@ defmodule MishkaAutomation.Channels.CardsTest do
 
     drain()
     assert %{state: :answered, answer: %{"answer" => "approved"}} = card(ctx)
-    assert note(ctx) == "A decision card did not take the answer."
+    assert note(ctx) =~ "does not wait any more"
   end
 
   test "its code counts on its own message and in its own room alone", ctx do

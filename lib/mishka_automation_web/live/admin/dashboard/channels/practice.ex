@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   @moduledoc """
   The practice chat (`MishkaAutomation.Channels.Practice`) at
   `/admin/dashboard/automation/bots/channels/practice/chat`: a person makes a bot, plays both people
-  who write to it (`MishkaAutomation.Channels.Practice.Cast`), presses the buttons of its cards, sends
+  who write to it (`MishkaAutomation.Channels.Practice.Cast`), presses the buttons of its cards, answers
+  one of its messages or fills in the form a button opened, sends
   the last event again or with a wrong signature, and chooses how the bot's next messages end, so
   everything a chat platform does can be tried with no account anywhere.
 
@@ -21,7 +22,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   `practice-again`, `practice-status`, `practice-make-telegram`, `practice-privacy`,
   `practice-privacy-turn`, `practice-make-slack`, `practice-signing`, `practice-test-address`,
   `practice-say`, `practice-make-discord`, `practice-public-key`, `practice-application`,
-  `practice-address`, `practice-give`.
+  `practice-address`, `practice-give`, `practice-answer`, `practice-answering`,
+  `practice-answer-no-more`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -59,7 +61,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
         page_title: gettext("The practice chat"),
         here?: Parts.platform("practice") != nil
       )
-      |> assign(followed: nil, round: 0, status: nil, bots: [], token: nil, bot: nil)
+      |> assign(
+        followed: nil,
+        round: 0,
+        status: nil,
+        answering: nil,
+        bots: [],
+        token: nil,
+        bot: nil
+      )
       |> Toast.attach()
 
     {:ok, new_socket}
@@ -82,7 +92,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
 
     new_socket =
       socket
-      |> assign(bots: bots, token: token, bot: bot, room: room, person: person, status: nil)
+      |> assign(
+        bots: bots,
+        token: token,
+        bot: bot,
+        room: room,
+        person: person,
+        status: nil,
+        answering: nil
+      )
       |> follow(token)
 
     {:noreply, new_socket}
@@ -146,6 +164,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
       when is_binary(token) and bot.plays == Slack,
       do: {:noreply, assign(socket, :status, Slack.test_address(token))}
 
+  def handle_event("answer", %{"id" => id}, %{assigns: %{bot: %{} = bot, room: room}} = socket) do
+    line = Enum.find(lines(bot, room), &(&1.id == id))
+    {:noreply, socket |> assign(:answering, line) |> update(:round, &(&1 + 1))}
+  end
+
+  def handle_event("answer_no_more", _params, %{assigns: %{token: token}} = socket)
+      when is_binary(token) do
+    :ok = World.given(token, %{form: nil})
+    {:noreply, socket |> assign(:answering, nil) |> update(:round, &(&1 + 1))}
+  end
+
   def handle_event("answers", %{"with" => answers}, %{assigns: %{token: token}} = socket)
       when answers in @answers and is_binary(token) do
     :ok = World.answer_with(token, answers(answers))
@@ -177,7 +206,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   @impl true
   def handle_info({:form_saved, :create, %SayForm{} = said}, socket) do
     status = if said.kept?, do: :kept, else: said.answered || :nowhere
-    {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(:status, status)}
+    {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(status: status, answering: nil)}
   end
 
   def handle_info({:form_saved, :create, %PortalForm{bot: id}}, socket),
@@ -455,6 +484,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
                 </button>
               </span>
               <button
+                :if={@bot.plays != Discord and line.from[:bot?]}
+                type="button"
+                phx-click="answer"
+                phx-value-id={line.id}
+                class="mt-1 block cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#4f4bcc] hover:underline"
+                data-testid="practice-answer"
+              >
+                {if @bot.plays == Slack,
+                  do: gettext("Answer in its thread"),
+                  else: gettext("Answer it")}
+              </button>
+              <button
                 :if={@bot.plays == Discord}
                 type="button"
                 phx-click="give"
@@ -489,13 +530,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
               {text}
             </Components.action_button>
           </div>
+          <div
+            :if={@answering || @bot[:form]}
+            class="mt-3 flex items-center gap-2 rounded-[11px] border border-[#dcdad3] bg-[#faf9ff] px-3 py-2 text-[11.5px] font-semibold text-[#3a382f]"
+            data-testid="practice-answering"
+          >
+            <span class="min-w-0 flex-auto truncate" dir="auto">
+              {answering(@answering, @bot[:form])}
+            </span>
+            <Components.action_button phx-click="answer_no_more" data-testid="practice-answer-no-more">
+              {gettext("Leave it")}
+            </Components.action_button>
+          </div>
           <div class="mt-3" data-testid="practice-say">
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
-              id={"practice-say-#{@bot.id}-#{@room.id}-#{@person.id}-#{@round}"}
+              id={"practice-say-#{@bot.id}-#{@room.id}-#{@person.id}-#{@round}-#{form_of(@bot)}"}
               resource={SayForm}
               current_user={@current_user}
-              defaults={%{bot: @bot.id, room: @room.id, person: @person.id}}
+              defaults={
+                %{
+                  bot: @bot.id,
+                  room: @room.id,
+                  person: @person.id,
+                  reply_to: @answering && @answering.id,
+                  fills: @bot[:form] && @bot.form.action
+                }
+              }
             />
           </div>
         </Components.card>
@@ -523,6 +584,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   end
 
   defp written_as(_bot, _room, person), do: gettext("Written as {$name}", name: person.name)
+
+  defp answering(_line, %{title: title, label: label}),
+    do: gettext("The form that opened, {$title}: {$label}", title: title, label: label)
+
+  defp answering(%{text: text}, _no_form), do: gettext("An answer to: {$text}", text: text)
+
+  defp form_of(%{form: %{action: action}}), do: :erlang.phash2(action)
+  defp form_of(_no_form), do: 0
 
   defp chosen(true), do: "border-[#5b57d6] bg-[#faf9ff] text-[#17161a]"
   defp chosen(false), do: "border-[#ecebe6] bg-white text-[#3a382f]"

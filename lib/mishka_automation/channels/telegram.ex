@@ -308,6 +308,14 @@ defmodule MishkaAutomation.Channels.Telegram do
     ]
   end
 
+  # A press waits for its own answer, which says nothing here: the words come as a message.
+  def render(%{wants_reply: wants, handle: press} = message, account)
+      when is_binary(press) and not is_nil(wants),
+      do: [
+        %{"method" => "answerCallbackQuery", "callback_query_id" => press}
+        | render(%{message | handle: nil}, account)
+      ]
+
   def render(message, _account) do
     parts = message.text |> Marks.parts(4_096, &units/1) |> calling(message.calls)
     last = length(parts) - 1
@@ -322,7 +330,7 @@ defmodule MishkaAutomation.Channels.Telegram do
       |> put("reply_parameters", place == 0 && answers(message.reply_to))
       |> put("message_thread_id", number(message.thread))
       |> put("ephemeral_message_parameters", only_for(message.only_for))
-      |> put("reply_markup", place == last && keyboard(message.buttons))
+      |> put("reply_markup", place == last && under(message))
     end
   end
 
@@ -347,6 +355,10 @@ defmodule MishkaAutomation.Channels.Telegram do
 
   defp only_for(nil), do: nil
   defp only_for(person), do: %{"receiver_user_id" => number(person)}
+
+  # In a group Telegram would open the reply for everybody.
+  defp under(%{wants_reply: :direct}), do: %{"force_reply" => true}
+  defp under(%{buttons: buttons}), do: keyboard(buttons)
 
   defp keyboard([]), do: nil
 
@@ -389,6 +401,13 @@ defmodule MishkaAutomation.Channels.Telegram do
   defp words({:link, words, _url}), do: words
 
   @impl true
+  # One that says nothing only ends the wait of the button, so the message after it goes out however it went.
+  def send(%{"method" => "answerCallbackQuery"} = payload, _room, %{secrets: %{token: token}})
+      when not is_map_key(payload, "text") do
+    Api.call(token, "answerCallbackQuery", Map.delete(payload, "method"))
+    {:ok, "answered"}
+  end
+
   def send(%{"method" => method} = payload, room, %{secrets: %{token: token}}) do
     params = Map.delete(payload, "method")
     token |> Api.call(method, to(method, params, room)) |> Api.ended()

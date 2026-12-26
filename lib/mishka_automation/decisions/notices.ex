@@ -30,6 +30,13 @@ defmodule MishkaAutomation.Decisions.Notices do
   resolved as the bell's are (`MishkaCmsCore.Notify.Delivery.stream/2`), and the same switches
   hold: a type the site turned off, or a person turned off for themselves, sends no email.
 
+  ## In their own chat
+
+  While "Chat" is among them, as it is unless a site changes it, each of these people who linked a chat account
+  gets the card itself in their own chat with the bot (`MishkaAutomation.Channels.Cards.to_people/2`), which hears of
+  it on `"automation:decision:changed"` after the commit, so a chat that fails keeps no run from going on. A person needs
+  no email address for it.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_card, :emailed]` when a card's emails were handed to the mail
@@ -70,7 +77,7 @@ defmodule MishkaAutomation.Decisions.Notices do
       wait,
       "automation:card:given",
       gettext_noop("A card was given to you"),
-      [user: wait.given_to_id],
+      [users: [wait.given_to_id]],
       giver
     )
   end
@@ -99,6 +106,19 @@ defmodule MishkaAutomation.Decisions.Notices do
         nil
       )
 
+  @doc """
+  The people who are told that `what` happened to `wait` (`:asked`, `:given` or `:reminded`), while the site and
+  they themselves keep that notice on.
+  """
+  @spec people(map(), :asked | :given | :reminded) :: [map()]
+  def people(%{given_to_id: id} = wait, :given),
+    do: recipients(wait, "automation:card:given", users: [id])
+
+  def people(wait, :asked), do: recipients(wait, "automation:card:new", card_audience(wait))
+
+  def people(wait, :reminded),
+    do: recipients(wait, "automation:card:reminder", card_audience(wait))
+
   defp deliver(_wait, _type, _title, [], _actor), do: :ok
 
   defp deliver(wait, type, title, audience, actor) do
@@ -123,7 +143,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp email(wait, type, title, audience) do
     site_id = wait.site_id
     url = Email.address(SiteState.get(site_id), card_path(wait))
-    people = recipients(wait, type, audience)
+    people = wait |> recipients(type, audience) |> Enum.filter(& &1.email)
     Enum.each(people, &send_email(&1, wait, type, title, url))
 
     :telemetry.execute(@emailed, %{count: length(people)}, %{
@@ -147,7 +167,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         end)
         |> Stream.flat_map(&Delivery.stream(&1, []))
         |> Stream.uniq_by(& &1.id)
-        |> Enum.filter(&(&1.email && MishkaCmsCore.Settings.get_user(pref, &1.id, true)))
+        |> Enum.filter(&MishkaCmsCore.Settings.get_user(pref, &1.id, true))
 
       _off ->
         []

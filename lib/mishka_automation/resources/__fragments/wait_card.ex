@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     * `asked`: who may answer, as the step named them (`user:<id>`, `role:<role>`,
       `permission:<name>`);
     * `answer_kind` (`approved`, `changes`, `rejected`, `answered`), `reason_kind` (`wrong`,
-      `not_now`, `should_not`, `other`), `answered_where` (`admin`), `waited_seconds` and
+      `not_now`, `should_not`, `other`), `answered_where` (`admin`, or `chat` with its
+      platform in `answered_in`), `waited_seconds` and
       `then_text`: how it was answered;
     * `given_to`, `given_by`, `given_at`, `given_note`: who the card was given to (`:give`), until
       it is taken back (`:take_back`);
@@ -339,7 +340,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
     attribute :answered_where, :atom do
       public? true
-      constraints one_of: [:admin]
+      constraints one_of: [:admin, :chat]
+    end
+
+    attribute :answered_in, :string do
+      public? true
+      constraints max_length: 80
+      description "The chat platform it was answered in, by its key; empty in the admin."
     end
 
     attribute :waited_seconds, :integer, public?: true, constraints: [min: 0]

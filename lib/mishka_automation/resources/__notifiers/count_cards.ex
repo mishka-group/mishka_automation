@@ -22,7 +22,9 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
 
   Then it tells `"automation:decision:changed"` (`MishkaAutomation.Events.decision_changed/0`) with
   `%{card: wait, what: what, site_id: id}`: `:asked` for a card that waits, `:ended` for one that was
-  answered, expired or stopped, `:again` for one whose answer was taken back. Whoever shows the cards
+  answered, expired or stopped, `:again` for one whose answer was taken back, and `:changed` for one that
+  waits and asks something else now, as when its record changed (ADR 0061), `:given` for one that was
+  given to a person or passed on to them, and `:reminded` for one that waited too long. Whoever shows the cards
   elsewhere follows it, as a chat does (`MishkaAutomation.Hooks.ChatCards`). What it answers is not
   read.
 
@@ -48,7 +50,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
       when type in [:create, :update] do
     if type == :create, do: Notices.new_card(wait)
     count(wait.site_id)
-    changed(wait, what(type, was(told), wait.state))
+    changed(wait, what(type, was(told), wait.state) || waits_on(told))
   end
 
   def notify(_notification), do: :ok
@@ -60,6 +62,18 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   defp what(:update, :answered, :open), do: :again
   defp what(_type, was, state) when state != :open and was in [:open, nil], do: :ended
   defp what(_type, _was, _state), do: nil
+
+  # A card that waits on: who has it now comes first, since a card that is passed on asks others too.
+  defp waits_on(%{changeset: %{data: %{state: :open} = had}, data: %{state: :open} = now}) do
+    cond do
+      now.given_to_id not in [nil, had.given_to_id] -> :given
+      now.reminders_sent > had.reminders_sent -> :reminded
+      now.decision != had.decision -> :changed
+      true -> nil
+    end
+  end
+
+  defp waits_on(_ended_or_new), do: nil
 
   defp changed(_wait, nil), do: :ok
 

@@ -161,12 +161,14 @@ defmodule MishkaAutomation.Decisions.RemindTest do
   end
 
   test "the card settings are registered for the Settings page, with their checks" do
+    own = MishkaCmsCore.Notify.user_setting_key(Settings.chat_pref())
     keys = CardSettings.definitions() |> Enum.map(& &1.key) |> MapSet.new()
 
-    assert keys == Settings.keys() |> Map.values() |> MapSet.new()
+    assert keys == MapSet.new([own | Map.values(Settings.keys())])
     assert CardSettings.channels?(["admin", "email"])
     refute CardSettings.channels?([])
-    refute CardSettings.channels?(["chat"])
+    assert CardSettings.channels?(["admin", "chat"])
+    refute CardSettings.channels?(["fax"])
     assert Settings.defaults().ends_after == 24
     assert Settings.get(nil, nil) == Settings.get()
 

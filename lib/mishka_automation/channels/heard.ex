@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Channels.Heard do
   | `:mention` | a message in a room names the bot |
   | `:reply` | an answer to a message of the bot, or in its thread |
   | `:command` | a command (`command`, its words in `text`) |
-  | `:press` | a button under a message of the bot was pressed (`press`) |
+  | `:press` | a button under a message of the bot was pressed (`press`), with what was typed in its form in `text` |
   | `:room` | a message that names nobody, in a room where the bot may read every one |
   | `:added`, `:removed` | the bot was added to a room, or taken out of it |
 

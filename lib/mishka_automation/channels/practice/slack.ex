@@ -191,26 +191,32 @@ defmodule MishkaAutomation.Channels.Practice.Slack do
   # Slack answers a slash itself: it has no such command.
   defp told(%{"said" => "/" <> _command}, _bot), do: nil
 
-  defp told(%{"said" => said, "room" => %{"kind" => "direct"}} = event, _bot),
-    do: event |> message(said) |> Map.merge(%{"type" => "message", "channel_type" => "im"})
+  defp told(%{"said" => said, "room" => %{"kind" => "direct"}} = event, bot),
+    do: event |> message(bot, said) |> Map.merge(%{"type" => "message", "channel_type" => "im"})
 
   defp told(%{"said" => said} = event, bot) do
     named = "@" <> bot.name
 
     if String.contains?(said, named),
-      do: event |> message(said, named, itself(bot)) |> Map.put("type", "app_mention")
+      do: event |> message(bot, said, named) |> Map.put("type", "app_mention")
   end
 
-  defp message(event, said, named \\ nil, id \\ nil) do
+  defp message(event, bot, said, named \\ nil) do
     text = safe(said)
 
     %{
       "user" => user(event["from"]["id"]),
       "channel" => channel(event["room"]["id"]),
       "ts" => ts(event["message_id"]),
-      "text" => if(named, do: String.replace(text, named, "<@" <> id <> ">"), else: text)
+      "text" => if(named, do: String.replace(text, named, "<@" <> itself(bot) <> ">"), else: text)
     }
-    |> in_thread(event["reply_to"])
+    |> in_thread(event["reply_to"] && root(bot, event))
+  end
+
+  # A thread is named by the message it began with.
+  defp root(%{rooms: rooms}, %{"reply_to" => id, "room" => %{"id" => room}}) do
+    line = rooms |> get_in([room, :lines]) |> List.wrap() |> Enum.find(&(&1.id == id))
+    (line && line.reply_to) || id
   end
 
   defp in_thread(message, nil), do: message

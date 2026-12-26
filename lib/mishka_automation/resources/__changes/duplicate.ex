@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
     :max_run_seconds,
     :remind_after_minutes,
     :card_wait_hours,
+    :cards_in_chat,
     :card_then,
     :tell_owner,
     :max_parallel_runs,

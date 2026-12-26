@@ -157,7 +157,7 @@ Everybody is a guest until they link their account of the site (`MishkaAutomatio
    Slack alone, since Slack takes a text that begins with a slash for itself. On Discord `/link` works on
    the server too: nobody else sees what is typed with it (`alone?` of `MishkaAutomation.Channels.Heard`).
 3. From then on `from.user_id` of what they write is their id, and what they ask is asked as them, with
-   the rights they have at that moment. They hear of the link in the bell.
+   the rights they have at that moment. They hear of the link in the bell, and in the chat that their decision cards arrive there too.
 
 - Everybody makes a code for themselves. A code for another takes "Chats, change", and is refused for a
   person who may do more on the site than its maker, since whoever holds it acts as that person.
@@ -187,20 +187,36 @@ told so once an hour.
 
 ## A decision card in a chat
 
-A room with "Show the decision cards of this site here" gets each card that waits (`Channels.Cards`):
+A card arrives in two ways ([ADR 0096](adr/0096-a-card-reaches-a-person-in-their-own-chat.md), `Channels.Cards`):
 
-- **With buttons:** an approval, a public change and an outside action. A linked person who may answer it
-  in the admin answers it there, and nobody else.
-- **With a link to the admin alone:** a risky action, any risk class, a card with fields, a higher level
-  or cap, a call through the MCP hub, an extension's card.
-- **Never:** the card of a sandbox try, a note that asks to be shared, an alert's.
+- **In the own chat of each person it asks**, once they linked their account and wrote to the bot alone. Only they answer it
+  there. It is on as a site begins, and is turned off by the site ("Send cards to" on Decisions), by a workflow for its cards
+  ("Send its cards to people's own chats") and by the person ("Decision cards for me in my own chat" in their settings, or
+  `/cards off` in the chat, `cards off` in Slack). A reminder, and the word that a card was given to them, stand under the card
+  that is there.
+- **In a room with "Show the decision cards of this site here"**. Everybody in it reads what a card says, so only somebody
+  who reads every decision card of the site turns this on.
 
-Everybody in the room reads what a card says, so only somebody who reads every decision card of the site
-turns this on.
+| Card | Buttons (`Channels.CardButtons`) |
+|---|---|
+| an approval, a public change, an outside action | Approve, Reject, and Ask for changes where it may be sent back |
+| a question of one choice (at most 8), or of yes and no | one for each, and Reject |
+| a question of one other field | Answer, and Reject |
+| a risky action, any risk class, a form of more fields, a higher level or cap, a call through the MCP hub, an extension's | a link to the admin alone |
+| of a sandbox try, a note that asks to be shared, an alert's | in no chat |
+
+**What it says** (`Channels.CardWords`): what is asked, what runs after a yes, and how its text begins, as plain words. A
+piece with a key, an email address, a phone number or a link that leaves the site is left out, and the card says that the
+rest is in the admin.
+
+**Reject, Ask for changes and Answer want words** (`Channels.CardPress`). Discord opens a form. Elsewhere the bot asks, and
+the person answers that very message, or in Slack the thread of the card, within an hour. In a channel of Slack they name
+the bot, since it hears nothing else there.
 
 A button's code counts for its own message in its own room. The answer is the card's own `:answer` as that
 person, so it is taken once, however often a button is pressed. When the card ends, wherever, its message
-says how and loses its buttons (`Channels.change/5`). Another extension follows the cards on
+says how and loses its buttons (`Channels.change/5`), and a late press is told who answered. When it asks something else, its
+message is written anew with new buttons. Another extension follows the cards on
 `"automation:decision:changed"`. Telemetry: `[:mishka_cms, :automation_channel, :code]` and `[…, :card]`.
 
 ## Telegram

@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     :owner_id,
     :remind_after_minutes,
     :card_wait_hours,
+    :cards_in_chat,
     :tell_owner,
     :max_parallel_runs,
     :step_retries,
@@ -73,6 +74,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             :owner_id,
             :remind_after_minutes,
             :card_wait_hours,
+            :cards_in_chat,
             :tell_owner,
             :max_parallel_runs,
             :step_retries,
@@ -205,6 +207,20 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
                   "Unless its step sets its own. Then the step does what it is set to do for no answer."
                 ),
                 card_note(state)
+              )
+            end
+          end
+        end
+
+        field :cards_in_chat, :toggle do
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Send its cards to people's own chats") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Only to who linked their account, and only while the site sends cards to chats. Turn it off for cards that should not leave the site."
               )
             end
           end
@@ -445,6 +461,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     attribute :project_id, :uuid, public?: true
     attribute :owner_id, :uuid, public?: true
     attribute :remind_after_minutes, :integer, public?: true
+    attribute :cards_in_chat, :boolean, public?: true
     attribute :card_wait_hours, :integer, public?: true
     attribute :tell_owner, :atom, public?: true, constraints: [one_of: [:admin, :email, :chat]]
     attribute :max_parallel_runs, :integer, public?: true
@@ -701,6 +718,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       Map.new(@fields, fn field ->
         {field, Value.blank(Map.get(values, to_string(field), Map.get(values, field)))}
       end)
+      # A switch that is off is not posted.
+      |> Map.update!(:cards_in_chat, &(to_string(&1) == "true"))
 
     current = %{
       name: workflow.name,

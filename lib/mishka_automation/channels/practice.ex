@@ -273,7 +273,8 @@ defmodule MishkaAutomation.Channels.Practice do
           "buttons" => Enum.map(message.buttons, &button/1),
           "reply_to" => message.reply_to,
           "thread" => message.thread,
-          "only_for" => message.only_for
+          "only_for" => message.only_for,
+          "wants_reply" => message.wants_reply
         }
       ]
   end

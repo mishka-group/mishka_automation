@@ -10,6 +10,9 @@ defmodule MishkaAutomation.Hooks.CardSettings do
   (`scope: :both`). The keys and how they are read are `MishkaAutomation.Decisions.Settings`'s; the
   Decisions page edits the same keys in its own form.
 
+  Next to them, a person's own switch under Preferences: whether the cards they are asked also arrive in
+  their chat (`MishkaAutomation.Decisions.Settings.chat_pref/0`).
+
   Gated by the decision area: whoever may answer cards on a site may set when they are reminded.
   """
 
@@ -17,7 +20,7 @@ defmodule MishkaAutomation.Hooks.CardSettings do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Decisions.Settings, as: Cards
-  alias MishkaCmsCore.Settings
+  alias MishkaCmsCore.{Notify, Settings}
 
   @permission ["admin:dashboard:automation:decision", "admin:dashboard:automation:settings"]
 
@@ -122,7 +125,9 @@ defmodule MishkaAutomation.Hooks.CardSettings do
             validate: &channels?/1,
             label: gettext_noop("Send cards to"),
             description:
-              gettext_noop("admin, email: where cards and their reminders go. At least one.")
+              gettext_noop(
+                "admin, chat, email: where cards and their reminders go. At least one. A chat gets the cards of who linked their account."
+              )
           ]
       ),
       Settings.define(
@@ -137,6 +142,13 @@ defmodule MishkaAutomation.Hooks.CardSettings do
                 "Between 22:00 and 07:00 no reminder is sent. The end time keeps counting."
               )
           ]
+      ),
+      Notify.user_pref_definition(
+        Cards.chat_pref(),
+        gettext_noop("Decision cards for me in my own chat"),
+        gettext_noop(
+          "Only once you linked a chat account. Off, they wait for you in the admin alone."
+        )
       )
     ]
   end

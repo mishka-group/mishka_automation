@@ -155,7 +155,7 @@ defmodule MishkaAutomation.Channels.Inbox do
           kind: room.kind,
           thread: row.thread
         },
-        from: from(row),
+        from: from(row, room),
         text: row.text || "",
         alone?: row.alone?,
         command: row.command,
@@ -170,15 +170,15 @@ defmodule MishkaAutomation.Channels.Inbox do
     heard
   end
 
-  defp from(%{from_external_id: nil}), do: nil
+  defp from(%{from_external_id: nil}, _room), do: nil
 
-  defp from(row),
+  defp from(row, room),
     do: %{
       external_id: row.from_external_id,
       name: row.from_name,
       bot?: row.from_bot?,
       roles: row.from_roles,
-      user_id: People.user_id(row.site_id, row.account_id, row.from_external_id)
+      user_id: People.user_id(row.site_id, row.account_id, row.from_external_id, room)
     }
 
   defp press(%{press_action: nil}), do: nil

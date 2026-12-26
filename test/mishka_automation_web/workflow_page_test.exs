@@ -1709,6 +1709,19 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).card_wait_hours == nil
     end
 
+    test "its cards are kept out of people's own chats with one switch", ctx do
+      workflow = live!(ctx)
+      save = fn values -> ctx.conn |> settings(workflow) |> save_settings(values) end
+      kept = fn -> MishkaAutomation.get_workflow!(workflow.id, ctx.opts).cards_in_chat end
+
+      save.(%{"card_wait_hours" => "24"})
+      assert kept.()
+      save.(%{"cards_in_chat" => "false"})
+      refute kept.()
+      save.(%{"card_wait_hours" => "72"})
+      refute kept.()
+    end
+
     test "a site default saved elsewhere shows in its choices without a reload", ctx do
       ends_after = MishkaAutomation.Decisions.Settings.keys().ends_after
       MishkaCmsCore.Settings.put(ends_after, 4, site_id: ctx.site.id)

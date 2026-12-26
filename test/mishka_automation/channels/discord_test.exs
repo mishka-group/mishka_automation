@@ -547,6 +547,7 @@ defmodule MishkaAutomation.Channels.DiscordTest do
     assert [
              %{"name" => "ask", "type" => 1, "options" => [%{"required" => true}]},
              %{"name" => "link", "type" => 1},
+             %{"name" => "cards", "type" => 1, "options" => [%{"required" => false}]},
              %{"name" => "person", "type" => 1} = person,
              %{"name" => "forget", "type" => 1} = forget,
              %{"name" => "Give to the team", "type" => 3} = give

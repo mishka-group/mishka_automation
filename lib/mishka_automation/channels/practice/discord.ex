@@ -153,6 +153,20 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
     end
   end
 
+  # The form of a press, sent: its field stands in a label.
+  defp told(%{"kind" => "press", "press" => %{"words" => words} = press}, _commands) do
+    field = %{"type" => 4, "custom_id" => "words", "value" => words}
+
+    %{
+      "type" => 5,
+      "data" => %{
+        "custom_id" => press["action"],
+        "components" => [%{"type" => 18, "component" => field}]
+      },
+      "message" => %{"id" => press["message_id"]}
+    }
+  end
+
   defp told(%{"kind" => "press", "press" => press}, _commands),
     do: %{
       "type" => 3,
@@ -184,7 +198,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
       name not in commands ->
         nil
 
-      name in Commands.bare() ->
+      name in Commands.bare() or (name == Commands.cards() and text == "") ->
         %{"type" => 2, "data" => %{"type" => 1, "name" => name}}
 
       text != "" ->
@@ -241,12 +255,22 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
 
   defp slug(name), do: name |> String.downcase() |> String.replace(" ", "-")
 
-  @doc "Shows what the site answered an event with, as Discord shows it: a message, or nothing yet."
+  @doc "Shows what the site answered an event with, as Discord shows it: a message, a form, or nothing yet."
   @spec answered(String.t(), map(), Req.Response.t()) :: :ok
   def answered(token, event, %{status: 200, body: body}) do
     case JSON.decode(body) do
       {:ok, %{"type" => 4, "data" => data}} ->
         World.shown(token, event["room"]["id"], payload(data, event["from"]["id"]))
+
+      {:ok, %{"type" => 9, "data" => %{"components" => [field]} = form}} ->
+        opened = %{
+          title: form["title"],
+          label: field["label"],
+          action: form["custom_id"],
+          message_id: event["press"]["message_id"]
+        }
+
+        World.given(token, %{form: opened})
 
       _shown_later ->
         :ok

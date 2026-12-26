@@ -61,10 +61,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A refreshed post a person said no to comes up again** at the next time, until somebody changes it: the workflow keeps nothing between its runs. `ai/template/refresh_post.ex` (#20)
 - [ ] **Eight templates of the design are not offered**, each waits for a step or an extension: Support triage and Answer from the docs (#22), Refund helper, Late parcel, Stock sync and Abandoned cart (a shop), Describe new images (a picture in a prompt), Find flaky tests (a build's results). `ai/hooks/templates.ex` (#20)
 
-## Decisions
-
-- [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#46)
-
 ## Checks and learning
 
 - [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#25](https://github.com/mishka-group/mishka_automation/issues/25)). `evals/__page/pack_form.ex` `runners/0`
@@ -97,7 +93,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **The Evals pill on Bots is pale**, until a suite can ask a bot. Issue: [#335](https://github.com/mishka-group/mishka_automation/issues/335)
 - [ ] **GitHub and X** are pale cards on Bots that lead to empty pages, for the platform and for connecting it, until their extensions exist. Issues: [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `channels/parts.ex` `planned/0`
 - [ ] **A link code is for one person, and is handed over by hand:** a code for whoever has it, a code that is mailed, and a list of the codes that wait are not built. Issue: [#48](https://github.com/mishka-group/mishka_automation/issues/48). `resources/channel_link_code.ex`
-- [ ] **A question card is not answered in a chat**, nor is a card with a reason: they show a link to the admin. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `channels/cards.ex` `by_button?/1`
 - [ ] **Telegram was never asked for real:** it is written from the documentation, and its samples are not recorded. One bot of a test account answers it (#53). Issue: [#47](https://github.com/mishka-group/mishka_automation/issues/47). `channels/telegram/`
 - [ ] **Slack was never asked for real:** it is written from the documentation, and its samples are not recorded. One app in a test workspace answers it (#53), and shows whether Slack tells an app that it was itself added to a channel. Issue: [#49](https://github.com/mishka-group/mishka_automation/issues/49). `channels/slack/`
 - [ ] **Discord was never asked for real:** it is written from the documentation, and its samples are not recorded. One application on a test server answers it (#53), and shows whether a bot that never opened the gateway may write in a channel with its token. Issue: [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/discord/`

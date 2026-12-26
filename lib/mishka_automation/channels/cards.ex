@@ -4,112 +4,208 @@
 
 defmodule MishkaAutomation.Channels.Cards do
   @moduledoc """
-  A decision card in a chat (#22, "Answer a card from a chat"): it is put in every room that shows the
-  cards of the site (`MishkaAutomation.ChannelRoom`, `cards?`), a linked person answers it there with a
-  button, and once it ended, wherever, the message says how and has no buttons any more.
+  A decision card in a chat (#22, ADR 0096). It arrives in two ways, and once it ended or changed, wherever, its
+  message says so:
 
-  ## Which cards, and which have buttons
+    * in every room that shows the cards of the site (`MishkaAutomation.ChannelRoom`, `cards?`), for whoever is
+      there and may answer it;
+    * in the own chat of each person it asks, once they linked their account and wrote to the bot alone
+      (`MishkaAutomation.ChannelIdentity`, `direct_room`). Only they answer it there.
 
-  | Card | In the room |
-  |---|---|
-  | an approval, a public change, an outside action | with Approve and Reject |
-  | a risky action, one with a risk class, a card with fields to fill in, a request for a higher level or a higher cap, an agent's call through the MCP hub, an extension's | with a link to the admin alone |
-  | a sandbox try's, a note that asks to be shared, an alert's own | not at all |
+  What it says is `MishkaAutomation.Channels.CardWords`, which buttons it has is
+  `MishkaAutomation.Channels.CardButtons`, and what a press does is `MishkaAutomation.Channels.CardPress`.
 
-  A room or an account whose rule says "Only in the admin" (`MishkaAutomation.Channels.Rules`) shows
-  each with the link alone.
+  A sandbox try's card, a note that asks to be shared and an alert's own are in no chat. A room or an account whose
+  rule says "Only in the admin" (`MishkaAutomation.Channels.Rules`) shows each with the link to the admin alone.
 
-  ## A press
+  ## Who gets it in their own chat
 
-  It counts only when all of this holds, asked in this order:
-
-    1. its code is of a card that was put in this room of this account, and it was pressed on the
-       message of that card;
-    2. who pressed it is linked (`MishkaAutomation.Channels.People`), and the rule lets linked people
-       answer;
-    3. the card may be answered with a button, asked again of the card as it is now;
-    4. the answer itself is taken: it is the wait's own `:answer` as that person, so the rights, the
-       lock and the "answered once" of the admin hold here too.
-
-  Anything else is a short refusal to whoever pressed, and changes nothing. A card is answered once
-  however often its button is pressed.
-
-  ## Telemetry
-
-    * `[:mishka_cms, :automation_channel, :card]` for each press, with `:count`, and `:site_id`,
-      `:account_id` and `:outcome`: `:answered`, `:guest`, `:not_theirs`, `:admin_only`, `:refused` or
-      `:unknown`.
+  Whom the bell tells (`MishkaAutomation.Decisions.Notices`), while all of these are on: "Chat" among where the
+  site sends its cards, the workflow's own switch (`cards_in_chat`), and the person's
+  (`MishkaAutomation.Decisions.Settings.chat_pref/0`, or `/cards off` in the chat). A person with more than one
+  such chat gets it in the one they wrote in last. A site where nobody is linked pays one query for a card.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
-  alias MishkaAutomation.{ChannelCard, ChannelDelivery, ChannelRoom, Channels, Scope}
-  alias MishkaAutomation.Channels.{Accounts, People, Rules}
-  alias MishkaAutomation.Decisions.Notices
-  alias MishkaCmsCore.Localized
+  alias MishkaAutomation.{ChannelCard, ChannelDelivery, ChannelIdentity, ChannelRoom, Channels}
+  alias MishkaAutomation.Channels.{Accounts, CardButtons, CardWords, People, Rules}
+  alias MishkaAutomation.Decisions.{Notices, Settings}
+  alias MishkaAutomationWeb.Decisions.Press
+  alias MishkaCmsCore.{Localized, Notify}
 
-  @card [:mishka_cms, :automation_channel, :card]
   @engine %{private: %{ash_oban?: true}}
   @never_here [:alert, :share]
-  @steps [:step, :level_gate, :review]
-  @answered_here ~w(approval pub out)
-  @most_of_the_body 900
-
-  @doc "The telemetry event of a press, see the moduledoc."
-  @spec card_event() :: [atom()]
-  def card_event, do: @card
+  @on [:connected, :paused]
 
   ## A card that waits
 
   @doc "Puts the card `wait` in each room of its site that shows them. One query when none does."
   @spec asked(MishkaAutomation.Wait.t()) :: :ok
-  def asked(%{purpose: purpose}) when purpose in @never_here, do: :ok
-  def asked(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: :ok
-
   def asked(wait) do
-    ChannelRoom
-    |> Ash.Query.for_read(:engine_read, %{}, call(wait.site_id))
-    |> Ash.Query.filter(cards? and is_nil(out_at) and account.state in [:connected, :paused])
-    |> Ash.read!()
-    |> Ash.load!(:account, tenant: wait.site_id, authorize?: false)
-    |> Enum.each(&put(&1, wait))
+    if here?(wait) do
+      case showing(wait.site_id) do
+        [] ->
+          :ok
+
+        rooms ->
+          had = MapSet.new(of(wait), & &1.room_id)
+          rooms |> Enum.reject(&(&1.id in had)) |> Enum.each(&put(&1, wait, nil))
+      end
+    end
+
+    :ok
   end
 
-  defp put(room, wait) do
+  defp showing(site_id) do
+    ChannelRoom
+    |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
+    |> Ash.Query.filter(cards? and is_nil(out_at) and account.state in @on)
+    |> Ash.read!()
+    |> Ash.load!(:account, tenant: site_id, authorize?: false)
+  end
+
+  defp here?(%{purpose: purpose}) when purpose in @never_here, do: false
+  defp here?(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: false
+  defp here?(_card), do: true
+
+  @doc """
+  Puts the card `wait` in the own chat of each person who has to hear of it, `what` being why: it is asked
+  (`:asked`), was given to them (`:given`), or waited too long (`:reminded`). Where the card is there already, one
+  line under it says so. A site that sends no card to chats, or where nobody is linked, pays one query at most.
+  """
+  @spec to_people(MishkaAutomation.Wait.t(), :asked | :given | :reminded) :: :ok
+  def to_people(wait, what) do
+    if own_chats?(wait) do
+      pref = Notify.user_setting_key(Settings.chat_pref())
+      people = Notices.people(wait, what)
+      ids = for %{id: id} <- people, MishkaCmsCore.Settings.get_user(pref, id, true), do: id
+      put_all(wait, chats(wait.site_id, ids), once_more(what))
+    end
+
+    :ok
+  end
+
+  defp own_chats?(wait) do
+    here?(wait) and "chat" in Settings.get(wait.site_id).channels and
+      wait.site_id |> own_chats() |> Ash.exists?() and of_its_workflow?(wait)
+  end
+
+  defp own_chats(site_id) do
+    ChannelIdentity
+    |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
+    |> Ash.Query.filter(
+      not is_nil(direct_room_id) and is_nil(direct_room.out_at) and account.state in @on
+    )
+  end
+
+  defp of_its_workflow?(%{run_id: nil}), do: true
+
+  defp of_its_workflow?(%{run_id: run_id, site_id: site_id}),
+    do:
+      MishkaAutomation.Run
+      |> Ash.Query.filter(id == ^run_id and workflow.cards_in_chat)
+      |> Ash.exists?(tenant: site_id, authorize?: false)
+
+  defp put_all(_wait, [], _again), do: :ok
+
+  defp put_all(wait, chats, again) do
+    had = Map.new(of(wait), &{&1.room_id, &1})
+
+    Enum.each(chats, fn {user_id, %{id: room_id} = room} ->
+      case had do
+        %{^room_id => card} -> say_again(card, again)
+        _none -> put(room, wait, user_id)
+      end
+    end)
+  end
+
+  # One chat for each person: where they wrote last.
+  defp chats(_site_id, []), do: []
+
+  defp chats(site_id, ids) do
+    site_id
+    |> own_chats()
+    |> Ash.Query.filter(user_id in ^ids)
+    |> Ash.read!()
+    |> Ash.load!([direct_room: :account], tenant: site_id, authorize?: false)
+    |> Enum.sort_by(& &1.direct_room.seen_at, {:desc, DateTime})
+    |> Enum.uniq_by(& &1.user_id)
+    |> Enum.map(&{&1.user_id, &1.direct_room})
+  end
+
+  defp once_more(:asked), do: nil
+  defp once_more(:given), do: gettext("This card was given to you.")
+  defp once_more(:reminded), do: gettext("This card still waits for you.")
+
+  defp say_again(_card, nil), do: :ok
+
+  defp say_again(card, sentence) do
+    key = ChannelCard.delivery_key(card)
+    message = %{text: Localized.unmark(sentence), reply_to: card |> message_ids() |> List.last()}
+
+    Channels.deliver(
+      card.site_id,
+      card.room_id,
+      message,
+      "#{key}:more:#{System.system_time(:microsecond)}"
+    )
+  end
+
+  defp put(room, wait, person_id) do
     {code, hash} = People.new_code()
-    attrs = %{wait_id: wait.id, room_id: room.id, code_hash: hash}
+
+    attrs = %{
+      wait_id: wait.id,
+      room_id: room.id,
+      code_hash: hash,
+      person_id: person_id,
+      version: version(wait)
+    }
 
     card =
       ChannelCard
       |> Ash.Changeset.for_create(:put, attrs, call(wait.site_id))
       |> Ash.create!()
 
-    message = %{text: words(wait), buttons: buttons(wait, code, answers?(room, wait))}
-    Channels.deliver(wait.site_id, room.id, message, ChannelCard.delivery_key(card))
+    Channels.deliver(
+      wait.site_id,
+      room.id,
+      message(wait, code, choices(room, wait)),
+      ChannelCard.delivery_key(card)
+    )
   end
 
-  defp answers?(%{account: account}, wait),
-    do: Rules.of(account).answer == "linked" and by_button?(wait)
+  @doc """
+  What the message of the card `wait` shows of it, as one number (`MishkaAutomationWeb.Decisions.Press.version/1`),
+  the same for a card that was made just now and for one that was read.
+  """
+  @spec version(MishkaAutomation.Wait.t()) :: non_neg_integer()
+  def version(%{decision: decision} = wait),
+    do: Press.version(%{wait | decision: decision |> JSON.encode!() |> JSON.decode!()})
 
-  @doc "Whether a card may be answered with a button at all, see the moduledoc."
-  @spec by_button?(MishkaAutomation.Wait.t()) :: boolean()
-  def by_button?(%{purpose: purpose, card_class: class, risk_class: nil, decision: decision})
-      when purpose in @steps and class in @answered_here,
-      do: decision["form"] in [nil, %{}, []]
+  @doc "The buttons the card `wait` has in `room`, its account loaded: none where the admin alone answers."
+  @spec choices(ChannelRoom.t(), MishkaAutomation.Wait.t()) :: [CardButtons.choice()]
+  def choices(%{account: account}, wait),
+    do: if(Rules.of(account).answer == "linked", do: CardButtons.choices(wait), else: [])
 
-  def by_button?(_card), do: false
+  defp message(wait, code, choices, last \\ []) do
+    only = if choices == [], do: [admin_only()], else: []
 
-  defp buttons(wait, code, true) do
-    [
-      %{label: gettext("Approve"), action: "c:#{code}:yes", tone: :yes},
-      %{label: gettext("Reject"), action: "c:#{code}:no", tone: :no}
-      | open(wait)
-    ]
+    %{
+      text: CardWords.text(wait, only ++ last),
+      buttons: Enum.map(choices, &button(&1, code)) ++ open(wait)
+    }
   end
 
-  defp buttons(wait, _code, false), do: open(wait)
+  @doc "The sentence for a card that no chat answers."
+  @spec admin_only() :: String.t()
+  def admin_only, do: gettext("This one is answered in the admin only.")
+
+  defp button(choice, code),
+    do: choice |> Map.take([:label, :tone, :asks]) |> Map.put(:action, "c:#{code}:#{choice.word}")
 
   defp open(wait) do
     case Accounts.page_url(wait.site_id, Notices.card_path(wait)) do
@@ -118,138 +214,95 @@ defmodule MishkaAutomation.Channels.Cards do
     end
   end
 
-  defp words(%{decision: decision} = wait) do
-    [
-      "**#{wait.title || gettext("A decision")}**",
-      decision["subject"],
-      shortened(decision["body"]),
-      from(decision),
-      if(!by_button?(wait), do: gettext("This one is answered in the admin only."))
-    ]
-    |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.join("\n")
-    |> Localized.unmark()
-  end
-
-  defp shortened(text) when is_binary(text) and byte_size(text) > @most_of_the_body,
-    do: String.slice(text, 0, @most_of_the_body) <> "…"
-
-  defp shortened(text) when is_binary(text), do: text
-  defp shortened(_no_text), do: nil
-
-  defp from(%{"workflow_name" => name, "run_number" => number}) when is_binary(name),
-    do: gettext("From {$workflow}, run {$number}", workflow: name, number: to_string(number))
-
-  defp from(_no_run), do: nil
-
-  ## A button that was pressed
-
-  @doc """
-  Answers the card the pressed button of `heard` is of, and says to whoever pressed how it went, or
-  nil when the button is of no card.
-  """
-  @spec pressed(MishkaAutomation.Channels.Heard.t()) :: {atom(), String.t()} | nil
-  def pressed(%{press: %{action: "c:" <> rest}} = heard) do
-    case String.split(rest, ":") do
-      [code, word] when word in ["yes", "no"] ->
-        {outcome, sentence} = code |> found(heard) |> answered(word, heard)
-        told = %{site_id: heard.site_id, account_id: heard.account_id, outcome: outcome}
-        :telemetry.execute(@card, %{count: 1}, told)
-        {outcome, sentence}
-
-      _of_another ->
-        nil
-    end
-  end
-
-  def pressed(_heard), do: nil
-
-  # The card of the code, in this very room and message.
-  defp found(code, heard) do
-    hash = People.hash(code)
-    room_id = heard.room.id
-
-    card =
-      ChannelCard
-      |> Ash.Query.for_read(:engine_read, %{}, call(heard.site_id))
-      |> Ash.Query.filter(code_hash == ^hash and room_id == ^room_id)
-      |> Ash.read_one!()
-      |> Ash.load!([:wait, room: :account], tenant: heard.site_id, authorize?: false)
-
-    if card && heard.press.message_id in message_ids(card), do: card
-  end
-
-  defp message_ids(card) do
-    case delivery(card) do
-      nil -> []
-      delivery -> delivery.message_ids
-    end
-  end
-
-  defp delivery(card) do
-    key = ChannelCard.delivery_key(card)
-
-    ChannelDelivery
-    |> Ash.Query.for_read(:engine_read, %{}, call(card.site_id))
-    |> Ash.Query.filter(room_id == ^card.room_id and key == ^key)
-    |> Ash.read_one!()
-  end
-
-  defp answered(nil, _word, _heard),
-    do: {:unknown, gettext("This button does not work any more.")}
-
-  defp answered(card, word, heard) do
-    person = People.person(heard.from.user_id, heard.site_id)
-
-    cond do
-      is_nil(person) ->
-        {:guest,
-         gettext("You cannot answer this: your account of the site is not linked to this chat.")}
-
-      not answers?(card.room, card.wait) ->
-        {:admin_only, gettext("This one is answered in the admin only.")}
-
-      true ->
-        answer(card.wait, word, person)
-    end
-  end
-
-  defp answer(wait, word, person) do
-    case Scope.update(wait, :answer, %{answer: given(word)}, person) do
-      {:ok, _answered} when word == "yes" -> {:answered, gettext("Approved.")}
-      {:ok, _answered} -> {:answered, gettext("Rejected.")}
-      {:error, %Ash.Error.Forbidden{}} -> {:not_theirs, gettext("You cannot answer this.")}
-      {:error, refused} -> {:refused, why(refused)}
-    end
-  end
-
-  defp given("yes"), do: %{"answer" => "approved"}
-  defp given("no"), do: %{"answer" => "rejected", "note" => gettext("Rejected in a chat.")}
-
-  defp why(%{errors: [%{message: message} | _more]}) when is_binary(message),
-    do: Localized.unmark(message)
-
-  defp why(_refused), do: gettext("You cannot answer this.")
-
-  ## A card that ended
+  ## A card that ended, or is not what it was
 
   @doc """
   Says on each message of the card `wait` how it ended and takes its buttons away, or, when its
   answer was taken back, that it waits again. It is answered in the admin then.
   """
   @spec moved(MishkaAutomation.Wait.t()) :: :ok
-  def moved(%{purpose: purpose}) when purpose in @never_here, do: :ok
-
   def moved(wait) do
+    if here?(wait) do
+      {still, gone} = wait |> of() |> still_theirs(wait.site_id)
+      Enum.each(still, &change(&1, wait))
+      Enum.each(gone, &left(&1, wait))
+    end
+
+    :ok
+  end
+
+  @doc """
+  Writes the waiting card `wait` anew where what it asks is not what its message shows any more. Its buttons are
+  new too, so one of the old ones answers nothing.
+  """
+  @spec changed(MishkaAutomation.Wait.t()) :: :ok
+  def changed(wait) do
+    version = version(wait)
+
+    if here?(wait) do
+      {still, gone} =
+        wait |> of() |> Enum.reject(&(&1.version == version)) |> still_theirs(wait.site_id)
+
+      Enum.each(still, &again(&1, wait))
+      Enum.each(gone, &left(&1, wait))
+    end
+
+    :ok
+  end
+
+  # What a card says now is for a room that still shows them, and for a person who is still linked there.
+  defp still_theirs([], _site_id), do: {[], []}
+
+  defp still_theirs(cards, site_id) do
+    cards = Ash.load!(cards, [room: :account], tenant: site_id, authorize?: false)
+    rooms = for %{person_id: id, room_id: room_id} when is_binary(id) <- cards, do: room_id
+
+    linked =
+      ChannelIdentity
+      |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
+      |> Ash.Query.filter(direct_room_id in ^rooms)
+      |> Ash.Query.select([:user_id, :direct_room_id])
+      |> Ash.read!()
+      |> MapSet.new(&{&1.user_id, &1.direct_room_id})
+
+    Enum.split_with(cards, fn
+      %{person_id: nil, room: room} -> room.cards?
+      %{person_id: id, room_id: room_id} -> {id, room_id} in linked
+    end)
+  end
+
+  defp left(card, wait) do
+    message = %{text: gettext("This card is in the admin alone now."), buttons: []}
+    key = ChannelCard.delivery_key(card)
+    Channels.change(card.site_id, card.room_id, key, message, "#{key}:left:#{moment(wait)}")
+  end
+
+  @doc "Writes `card`, its room and account loaded, as `wait` is now, with new buttons."
+  @spec again(ChannelCard.t(), MishkaAutomation.Wait.t()) :: :ok
+  def again(card, wait) do
+    {code, hash} = People.new_code()
+    version = version(wait)
+
+    card
+    |> Ash.Changeset.for_update(:shown, %{version: version, code_hash: hash}, call(card.site_id))
+    |> Ash.update!()
+
+    last = ["**" <> gettext("It changed. This is how it is now.") <> "**"]
+    key = ChannelCard.delivery_key(card)
+    message = message(wait, code, choices(card.room, wait), last)
+    Channels.change(card.site_id, card.room_id, key, message, "#{key}:#{version}")
+    :ok
+  end
+
+  defp of(wait) do
     ChannelCard
     |> Ash.Query.for_read(:engine_read, %{}, call(wait.site_id))
     |> Ash.Query.filter(wait_id == ^wait.id)
     |> Ash.read!()
-    |> Enum.each(&change(&1, wait))
   end
 
   defp change(card, wait) do
-    text = words(wait) <> "\n\n" <> how(wait)
+    text = CardWords.text(wait, ["", "**" <> how(wait) <> "**"])
     buttons = if wait.state == :open, do: open(wait), else: []
     key = ChannelCard.delivery_key(card)
     new = "#{key}:#{wait.state}:#{moment(wait)}"
@@ -261,21 +314,22 @@ defmodule MishkaAutomation.Channels.Cards do
   defp moment(%{state: :open}), do: System.system_time(:microsecond)
   defp moment(_expired_or_closed), do: 0
 
-  defp how(%{state: :open}),
-    do: "**" <> gettext("Its answer was taken back, so it waits again, in the admin.") <> "**"
+  @doc "How the card `wait` ended, or that it waits again, in one sentence."
+  @spec how(MishkaAutomation.Wait.t()) :: String.t()
+  def how(%{state: :open}),
+    do: gettext("Its answer was taken back, so it waits again, in the admin.")
 
-  defp how(%{state: :answered} = wait) do
-    text =
-      gettext("{$answer} by {$name}, {$at}", answer: word(wait), name: by(wait), at: at(wait))
-
-    "**" <> Localized.unmark(text) <> "**"
+  def how(%{state: :answered} = wait) do
+    gettext("{$answer} by {$name}, {$at}", answer: word(wait), name: by(wait), at: at(wait))
+    |> Localized.unmark()
   end
 
-  defp how(%{state: :expired}), do: "**" <> gettext("Nobody answered in time.") <> "**"
-  defp how(_closed), do: "**" <> gettext("It is not asked any more.") <> "**"
+  def how(%{state: :expired}), do: gettext("Nobody answered in time.")
+  def how(_closed), do: gettext("It is not asked any more.")
 
   defp word(%{answer: %{"answer" => "approved"}}), do: gettext("Approved")
   defp word(%{answer: %{"answer" => "rejected"}}), do: gettext("Rejected")
+  defp word(%{answer: %{"answer" => "changes"}}), do: gettext("Sent back for changes")
   defp word(_another), do: gettext("Answered")
 
   defp by(%{answered_by_id: nil}), do: gettext("Automation")
@@ -291,6 +345,22 @@ defmodule MishkaAutomation.Channels.Cards do
   defp at(%{answered_at: at, site_id: site_id}),
     do:
       at |> DateTime.shift_zone!(MishkaAutomation.Run.List.zone(site_id)) |> Localized.datetime()
+
+  @doc "The ids the platform gave the message of `card`, none before it arrived."
+  @spec message_ids(ChannelCard.t()) :: [String.t()]
+  def message_ids(card) do
+    key = ChannelCard.delivery_key(card)
+
+    ChannelDelivery
+    |> Ash.Query.for_read(:engine_read, %{}, call(card.site_id))
+    |> Ash.Query.filter(room_id == ^card.room_id and key == ^key)
+    |> Ash.Query.select([:message_ids])
+    |> Ash.read_one!()
+    |> case do
+      nil -> []
+      delivery -> delivery.message_ids
+    end
+  end
 
   defp call(site_id), do: [tenant: site_id, context: @engine]
 end

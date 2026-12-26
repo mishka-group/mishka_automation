@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Channels.People do
   require Ash.Query
 
   alias MishkaAutomation.{ChannelIdentity, ChannelLinkCode, Plugins}
+  alias MishkaAutomation.Decisions.Settings
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Notify
@@ -77,19 +78,32 @@ defmodule MishkaAutomation.Channels.People do
   @spec hash(String.t()) :: String.t()
   def hash(code), do: :sha256 |> :crypto.hash(code) |> Base.encode16(case: :lower)
 
-  @doc "The id of the site's person behind the chat's person `external_id`, or nil for a guest. One query."
-  @spec user_id(String.t(), String.t(), String.t() | nil) :: String.t() | nil
-  def user_id(_site_id, _account_id, nil), do: nil
+  @doc """
+  The id of the site's person behind the chat's person `external_id` who was heard in `room`, or nil for a guest.
+  One query, and a write the first time they are heard in a private chat, where their decision cards arrive
+  from then on (`MishkaAutomation.Channels.Cards`).
+  """
+  @spec user_id(String.t(), String.t(), String.t() | nil, map()) :: String.t() | nil
+  def user_id(_site_id, _account_id, nil, _room), do: nil
 
-  def user_id(site_id, account_id, external_id) do
+  def user_id(site_id, account_id, external_id, room) do
     ChannelIdentity
     |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
     |> Ash.Query.filter(account_id == ^account_id and external_id == ^external_id)
     |> Ash.Query.filter(is_nil(user.site_id) or user.site_id == ^site_id)
-    |> Ash.Query.select([:user_id])
+    |> Ash.Query.select([:user_id, :direct_room_id, :site_id])
     |> Ash.read_one!()
+    |> writes_in(room)
     |> then(&(&1 && &1.user_id))
   end
+
+  defp writes_in(%{direct_room_id: had} = identity, %{kind: :direct, id: id}) when had != id,
+    do:
+      identity
+      |> Ash.Changeset.for_update(:writes_in, %{direct_room_id: id}, call(identity.site_id))
+      |> Ash.update!()
+
+  defp writes_in(identity, _room), do: identity
 
   @doc "The site's person `user_id` as an actor, with the permissions they hold now, or nil."
   @spec person(String.t() | nil, String.t()) :: User.t() | nil
@@ -186,12 +200,32 @@ defmodule MishkaAutomation.Channels.People do
       call(heard.site_id)
     )
     |> Ash.create!()
+    |> writes_in(heard.room)
 
     tell(code, heard)
 
-    {:linked,
-     gettext("Your account is linked. What you ask here is asked as you, with your own rights.")}
+    linked =
+      gettext("Your account is linked. What you ask here is asked as you, with your own rights.")
+
+    {:linked, Enum.join([linked | cards(heard)], " ")}
   end
+
+  # A card then leaves the site for somebody else's service, so its person hears of it here.
+  defp cards(%{site_id: site_id, room: %{kind: :direct}}) do
+    case "chat" in Settings.get(site_id).channels do
+      true ->
+        [
+          gettext(
+            "Cards for you also arrive in this chat. Write /cards off, or turn it off in your settings of the site, and they do not."
+          )
+        ]
+
+      false ->
+        []
+    end
+  end
+
+  defp cards(_others_read_it), do: []
 
   # Whoever is linked hears of it: a code that somebody else used is seen at once.
   defp tell(code, heard) do

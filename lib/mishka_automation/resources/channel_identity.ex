@@ -12,7 +12,10 @@ defmodule MishkaAutomation.ChannelIdentity do
   later code of another person takes its place. A person unlinks themselves (`:unlink`), and so does
   whoever may change the site's chats. It goes with the account and with the person.
 
-  Every write publishes `"identity"` on `MishkaAutomation.Topics.bots/1`.
+  `direct_room` is where they write to the bot alone, once they did: their decision cards arrive there
+  (`MishkaAutomation.Channels.Cards`).
+
+  Every write but that one publishes `"identity"` on `MishkaAutomation.Topics.bots/1`.
   """
 
   use Ash.Resource,
@@ -30,7 +33,7 @@ defmodule MishkaAutomation.ChannelIdentity do
 
   @writers ["admin:dashboard:automation:channels:write", "admin:api:automation:channels:write"]
   @readers ["admin:dashboard:automation:channels", "admin:api:automation:channels"] ++ @writers
-  @engine [:engine_read, :link, :trimmed]
+  @engine [:engine_read, :link, :writes_in, :trimmed]
 
   postgres do
     table "mishka_automation_channel_identities"
@@ -40,11 +43,13 @@ defmodule MishkaAutomation.ChannelIdentity do
       reference :site, on_delete: :delete
       reference :account, on_delete: :delete
       reference :user, on_delete: :delete
+      reference :direct_room, on_delete: :nilify
     end
 
     custom_indexes do
       index [:account_id], all_tenants?: true
       index [:user_id], all_tenants?: true
+      index [:direct_room_id], where: "direct_room_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -76,6 +81,11 @@ defmodule MishkaAutomation.ChannelIdentity do
       upsert_identity :one_of_the_account
       upsert_fields [:name, :user_id, :updated_at]
       change SiteFromTenant
+    end
+
+    update :writes_in do
+      description "The inbox: they wrote to the bot alone in this room."
+      accept [:direct_room_id]
     end
 
     destroy :unlink do
@@ -165,6 +175,11 @@ defmodule MishkaAutomation.ChannelIdentity do
     end
 
     belongs_to :account, MishkaAutomation.ChannelAccount, allow_nil?: false, public?: true
+
+    belongs_to :direct_room, MishkaAutomation.ChannelRoom do
+      public? true
+      description "Where they write to the bot alone; nothing until they did."
+    end
 
     belongs_to :user, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts

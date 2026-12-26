@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Channels.Platform do
   | `hears` | which kinds of `MishkaAutomation.Channels.Heard` it tells |
   | `text_limit`, `button_limit`, `room_gap_ms` | the most characters and buttons of one message, and the least time between two messages to one room |
   | `edits?`, `private?` | whether a sent message can be changed, and whether one person alone can be shown a message in a room |
+  | `forms?` | whether a button that `asks` for words opens a form of the platform's own, whose words come with the press |
 
   ## A request is nobody's until it is proven
 
@@ -133,6 +134,12 @@ defmodule MishkaAutomation.Channels.Platform do
       default: false,
       derives: "validate(boolean)",
       doc: "Whether a message in a room can be shown to one person alone (`only_for`)."
+
+    field :forms?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether a button that `asks` for words (`MishkaAutomation.Channels.Message`) opens a form of the platform's own; the press then comes with them in `text`."
 
     callback :verify,
              [request :: Request.t(), account :: Account.t()],

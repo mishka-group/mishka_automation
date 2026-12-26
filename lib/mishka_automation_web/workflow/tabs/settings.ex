@@ -348,6 +348,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       owner_id: workflow.owner_id,
       remind_after_minutes: value(workflow.remind_after_minutes),
       card_wait_hours: value(workflow.card_wait_hours),
+      cards_in_chat: workflow.cards_in_chat,
       tell_owner: value(workflow.tell_owner),
       max_parallel_runs: value(workflow.max_parallel_runs),
       step_retries: value(workflow.step_retries),

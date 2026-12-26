@@ -1566,6 +1566,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp via(%{state: state} = card) when state in [:expired, :taken_back, :cancelled],
     do: Parts.unanswered_text(card)
 
+  defp via(%{answered_in: platform}) when is_binary(platform) do
+    case MishkaAutomation.Plugins.fetch(:platforms, platform) do
+      {:ok, module} -> gettext("from {$chat}", chat: module.info().label)
+      :error -> gettext("from a chat")
+    end
+  end
+
   defp via(%{card_class: "risk"}), do: gettext("in the admin, a risky action")
   defp via(_card), do: gettext("in the admin")
 

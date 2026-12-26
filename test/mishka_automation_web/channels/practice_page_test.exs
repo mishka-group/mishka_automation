@@ -145,6 +145,42 @@ defmodule MishkaAutomationWeb.Channels.PracticePageTest do
     assert has_element?(view, "[data-testid=practice-status]", "Slack does not send this")
   end
 
+  test "a message of the bot is answered as a reply, or left", ctx do
+    %{view: view, chat: chat} = with_bot(ctx)
+    assert {:ok, id} = send_card(chat)
+    view |> element("[data-testid=practice-answer]") |> render_click()
+    assert has_element?(view, "[data-testid=practice-answering]", "Publish it?")
+    write(view, "Yes, please")
+    assert [%{reply_to: ^id, text: "Yes, please"}] = said(chat)
+    refute has_element?(view, "[data-testid=practice-answering]")
+
+    view |> element("[data-testid=practice-answer]") |> render_click()
+    view |> element("[data-testid=practice-answer-no-more]") |> render_click()
+    write(view, "Something else")
+    assert %{reply_to: nil} = chat |> said() |> List.last()
+  end
+
+  test "the form that a button opens on Discord is filled in and sent", ctx do
+    chat = connect_chat!(ctx, by: writer(ctx.site), plays: "discord")
+    asks = %{label: "Reject", action: "c:x:no", asks: :why}
+    {:ok, message} = Message.builder(%{text: "Publish it?", buttons: [asks]})
+    value = chat |> read() |> Map.fetch!(:account) |> Accounts.value(Discord, "localhost")
+    200 = say(chat, "/ask hi")
+    [payload] = Discord.render(message, value)
+    {:ok, _id} = Discord.send(payload, "241", value)
+
+    {:ok, bot} = World.bot(chat.token)
+    view = ctx.site |> admin() |> open("?bot=" <> bot.id)
+    view |> element("[data-testid=practice-press]", "Reject") |> render_click()
+    assert has_element?(view, "[data-testid=practice-answering]", "Why?")
+    write(view, "Too dark")
+
+    assert %{kind: :press, press_action: "c:x:no", text: "Too dark"} =
+             chat |> said() |> List.last()
+
+    refute has_element?(view, "[data-testid=practice-answering]")
+  end
+
   test "an application of Discord's is given its address, and a message is given to the team",
        ctx do
     by = writer(ctx.site)

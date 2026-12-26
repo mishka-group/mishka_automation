@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   the built-in value, the app config, every site's value, then the site's own.
 
       config :mishka_automation,
-        cards: [remind_after: 30, ends_after: 24, on_end: "stop", channels: ["admin"],
+        cards: [remind_after: 30, ends_after: 24, on_end: "stop", channels: ["admin", "chat"],
                 quiet_hours: true]
 
   | Key | Means | Built in |
@@ -18,12 +18,14 @@ defmodule MishkaAutomation.Decisions.Settings do
   | `automation.cards.ends_after` | hours a card waits before it ends | `24` (owner, 2026-12-02) |
   | `automation.cards.yes_lasts` | hours an agent has to run what a person said yes to on a hub card | `24` |
   | `automation.cards.on_end` | `stop` the run, ask the `next` person, or ask the `owner` | `stop` |
-  | `automation.cards.channels` | where cards and reminders go: `admin`, `email` | `["admin"]` |
+  | `automation.cards.channels` | where cards and reminders go: `admin`, `chat` (a person's own chat with the site's bot, once they linked their account, ADR 0096), `email` | `["admin", "chat"]` |
   | `automation.cards.quiet_hours` | no reminder between 22:00 and 07:00 in the site's time zone; the end keeps counting | `true` |
 
   A workflow's own settings win over its site's for its cards (`get/2`): `card_wait_hours` over
   `ends_after`, and `remind_after_minutes` over `remind_after` when it is set. A step's own
   `timeout_hours` wins over both ends (`MishkaAutomation.Resources.Changes.PutCard`).
+  A workflow with `cards_in_chat` off sends its cards to nobody's chat, and a person turns theirs off for
+  themselves (`chat_pref/0`).
   `MishkaAutomation.Hooks.CardSettings` registers the keys with the Settings page; the Decisions
   page writes them with the person as the actor.
   """
@@ -36,7 +38,7 @@ defmodule MishkaAutomation.Decisions.Settings do
     ends_after: 24,
     yes_lasts: 24,
     on_end: "stop",
-    channels: ["admin"],
+    channels: ["admin", "chat"],
     quiet_hours: true
   }
 
@@ -52,7 +54,8 @@ defmodule MishkaAutomation.Decisions.Settings do
   @remind_choices [15, 30, 120, 0]
   @end_choices [1, 4, 24, 72]
   @on_end_choices ["stop", "next", "owner"]
-  @channel_choices ["admin", "email"]
+  @channel_choices ["admin", "chat", "email"]
+  @chat_pref "automation:card:chat"
 
   @typedoc "A site's card defaults."
   @type t :: %{
@@ -67,6 +70,13 @@ defmodule MishkaAutomation.Decisions.Settings do
   @doc "The settings key of each default."
   @spec keys() :: %{atom() => String.t()}
   def keys, do: @keys
+
+  @doc """
+  The type under which a person keeps whether the cards they are asked also arrive in their own chat
+  (`MishkaCmsCore.Notify.user_setting_key/1`), on by default.
+  """
+  @spec chat_pref() :: String.t()
+  def chat_pref, do: @chat_pref
 
   @doc "The choices the form offers: minutes, hours, what happens at the end, channels."
   @spec choices() :: %{atom() => list()}

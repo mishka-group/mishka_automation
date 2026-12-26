@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
     answer_kind: nil,
     reason_kind: nil,
     answered_where: nil,
+    answered_in: nil,
     waited_seconds: nil,
     then_text: nil
   }

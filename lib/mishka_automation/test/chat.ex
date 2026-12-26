@@ -216,6 +216,33 @@ defmodule MishkaAutomation.Test.Chat do
   end
 
   @doc """
+  Answers the bot's newest message in `in:` a room with `text`, `as:` a person: a reply, or the thread it is in
+  where the platform has threads alone. Answers how the site answered.
+  """
+  @spec answer_bot(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :kept
+  def answer_bot(chat, text, opts \\ []) do
+    room = opts[:in] || @private
+    {:ok, bot} = World.bot(chat.token)
+
+    %{id: id} =
+      bot.rooms |> get_in([room.id, :lines]) |> Enum.filter(& &1.from[:bot?]) |> List.last()
+
+    say(chat, text, [reply_to: id] ++ opts)
+  end
+
+  @doc """
+  Sends the form that the last press opened, where the platform has forms (Discord), with `text` in its field.
+  Answers how the site answered.
+  """
+  @spec fill_form(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :kept
+  def fill_form(chat, text, opts \\ []) do
+    {_event, status} =
+      World.fill(chat.token, opts[:in] || @private, opts[:as] || @lena, text)
+
+    status
+  end
+
+  @doc """
   Gives the newest message of `in:` a room to the bot, `as:` a person, with the command in the menu of a
   message, where the platform has one (Discord). Answers how the site answered.
   """

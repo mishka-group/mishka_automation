@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Decisions.GiveForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Only people who may answer this kind of card are listed."
+                "Only people who may answer this kind of card are listed. They get it in the admin, and in their own chat when they linked it and the site sends cards there."
               )
             end
           end

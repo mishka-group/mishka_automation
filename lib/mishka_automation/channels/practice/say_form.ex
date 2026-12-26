@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Channels.Practice.SayForm do
   @moduledoc """
   What a person writes in the practice chat (`MishkaAutomation.Channels.Practice`): one gervaz form
-  over a resource with no table. The page hands it the bot, the room and who writes in `defaults`;
+  over a resource with no table. The page hands it the bot, the room and who writes in `defaults`, and
+  the message it answers (`reply_to`) or the action of the form it fills, which a press opened (`fills`);
   saving it says the words there, and the row it answers holds how the site answered, in `answered`, or
   that the platform of the bot does not send such words, in `kept?`.
   """
@@ -32,6 +33,8 @@ defmodule MishkaAutomation.Channels.Practice.SayForm do
         field :bot, :hidden
         field :room, :hidden
         field :person, :hidden
+        field :reply_to, :hidden
+        field :fills, :hidden
 
         field :text, :text do
           required true
@@ -63,7 +66,7 @@ defmodule MishkaAutomation.Channels.Practice.SayForm do
 
     create :save do
       description "Says something to a bot of the practice chat, as a person in it (the practice page)."
-      accept [:bot, :room, :person, :text]
+      accept [:bot, :room, :person, :text, :reply_to, :fills]
       manual MishkaAutomation.Channels.Practice.SayForm.Save
     end
   end
@@ -78,6 +81,8 @@ defmodule MishkaAutomation.Channels.Practice.SayForm do
     attribute :bot, :string, public?: true, allow_nil?: false
     attribute :room, :string, public?: true, allow_nil?: false
     attribute :person, :string, public?: true, allow_nil?: false
+    attribute :reply_to, :string, public?: true
+    attribute :fills, :string, public?: true
     attribute :text, :string, public?: true, allow_nil?: false, constraints: [max_length: 1_000]
     attribute :answered, :integer
     attribute :kept?, :boolean, default: false
@@ -103,7 +108,7 @@ defmodule MishkaAutomation.Channels.Practice.SayForm.Save do
     with {:ok, site_id} when is_binary(site_id) <- FormSite.of(changeset.tenant, actor),
          {token, _bot} <- Cast.bot(site_id, said.bot),
          {:ok, room, person} <- Cast.scene(said.room, said.person) do
-      {_event, status} = World.say(token, room, person, said.text)
+      status = say(changeset, token, room, person, said.text)
       answered = if is_integer(status), do: status
 
       {:ok,
@@ -121,4 +126,16 @@ defmodule MishkaAutomation.Channels.Practice.SayForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp say(changeset, token, room, person, text) do
+    case Changeset.get_attribute(changeset, :fills) do
+      nil -> token |> World.say(room, person, text, reply_to: reply_to(changeset)) |> status()
+      _the_action -> token |> World.fill(room, person, text) |> status()
+    end
+  end
+
+  defp status({_event, status}), do: status
+  defp status(:no_form), do: :nowhere
+
+  defp reply_to(changeset), do: Changeset.get_attribute(changeset, :reply_to)
 end

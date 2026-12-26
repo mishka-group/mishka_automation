@@ -156,14 +156,14 @@ defmodule MishkaAutomation.Channels.PeopleTest do
        ctx do
     link!(ctx.chat, ctx.person)
     %{id: account_id, site_id: site_id} = ctx.chat.account
-    assert People.user_id(site_id, account_id, "41") == ctx.person.id
-    assert People.user_id(site_id, account_id, "42") == nil
+    assert People.user_id(site_id, account_id, "41", group()) == ctx.person.id
+    assert People.user_id(site_id, account_id, "42", group()) == nil
 
     [identity] = linked(ctx)
     other = automation_site(%{})
     assert {:error, _forbidden} = Scope.destroy(identity, :unlink, other.admin)
     assert :ok = Scope.destroy(identity, :unlink, ctx.person)
-    assert People.user_id(site_id, account_id, "41") == nil
+    assert People.user_id(site_id, account_id, "41", group()) == nil
   end
 
   describe "who starts a workflow with a message" do

@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Channels.Discord do
     hears: [:mention, :command, :press],
     text_limit: 2_000,
     button_limit: 25,
+    forms?: true,
     room_gap_ms: 1_000,
     edits?: true,
     private?: true
@@ -467,7 +468,7 @@ defmodule MishkaAutomation.Channels.Discord do
       "type" => 2,
       "style" => Map.fetch!(@styles, button.tone),
       "label" => button.label,
-      "custom_id" => button.action
+      "custom_id" => Interaction.named(button)
     }
 
   @impl true

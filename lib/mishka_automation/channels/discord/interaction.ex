@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   | `/forget` | `:command`, `alone?` | that it arrived, to its writer alone |
   | "Give to the team" on a message | `:mention`, with the words of that message | that it was given, to its giver alone |
   | a button under one of the bot's messages | `:press` | nothing: the message is changed once it was answered |
+  | such a button that asks for words | nothing yet | a form with one field |
+  | that form, sent | `:press`, with its words | nothing, as for a button |
 
   Discord waits three seconds for that, and shows an error to the person without it. So it is said by
   the door, and everything else is sent later (`c:MishkaAutomation.Channels.Platform.answer/2`). A
@@ -39,14 +41,18 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   import Bitwise
 
   alias MishkaAutomation.Channels.Discord.{Commands, Words}
-  alias MishkaAutomation.Channels.{Heard, People}
+  alias MishkaAutomation.Channels.{Heard, Message, People}
   alias MishkaAutomation.Channels.Platform.Account
 
   @command 2
   @button 3
+  @form 5
+  @words "words"
+  @most_words 2_000
   @threads [10, 11, 12]
   @announcements 5
-  @direct_kinds [1, 3]
+  # A private chat of more people (3) is a room: others read there.
+  @direct_kinds [1]
   # Discord counts its ids from the first second of 2015.
   @epoch_ms 1_420_070_400_000
 
@@ -106,8 +112,9 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   defp told(%{"type" => @command, "data" => %{"type" => 1, "name" => name} = data}) do
     text = typed(data)
 
-    if name in Commands.bare() or (name in [Commands.ask(), Commands.link()] and text != ""),
-      do: %{kind: :command, command: name, text: text, alone?: private?(name, text)}
+    if name in Commands.bare() or name == Commands.cards() or
+         (name in [Commands.ask(), Commands.link()] and text != ""),
+       do: %{kind: :command, command: name, text: text, alone?: private?(name, text)}
   end
 
   defp told(%{"type" => @command, "data" => %{"target_id" => id} = data}) do
@@ -122,10 +129,52 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
          "data" => %{"component_type" => 2, "custom_id" => action},
          "message" => %{"id" => message}
        })
-       when is_binary(action) and action != "",
-       do: %{kind: :press, press: %{action: action, message_id: message}}
+       when is_binary(action) and action != "" do
+    # One that asks for words is heard with them, once its form was sent.
+    if is_nil(form_of(action)), do: %{kind: :press, press: %{action: action, message_id: message}}
+  end
+
+  defp told(%{
+         "type" => @form,
+         "data" => %{"custom_id" => action, "components" => fields},
+         "message" => %{"id" => message}
+       })
+       when is_binary(action) and action != "" and is_list(fields),
+       do: %{
+         kind: :press,
+         press: %{action: action, message_id: message},
+         text: words(fields)
+       }
 
   defp told(_not_asked_for), do: nil
+
+  # Discord wraps the field in a label.
+  defp words(fields) do
+    Enum.find_value(fields, "", fn
+      %{"component" => %{"custom_id" => @words, "value" => value}} when is_binary(value) ->
+        String.trim(value)
+
+      _another ->
+        nil
+    end)
+  end
+
+  @doc """
+  The id Discord keeps on `button`: its action, and the words it asks for when it opens a form, since what a
+  press is answered at once is made of the request alone.
+  """
+  @spec named(map()) :: String.t()
+  def named(%{asks: nil, action: action}), do: action
+  def named(%{asks: asks, action: action}), do: "form:#{asks}:" <> action
+
+  defp form_of("form:" <> rest) do
+    with [asks, action] <- String.split(rest, ":", parts: 2),
+         asks when not is_nil(asks) <- Message.asks()[asks],
+         do: {asks, action},
+         else: (_another -> nil)
+  end
+
+  defp form_of(_plain), do: nil
 
   defp typed(%{"options" => [%{"value" => text} | _none]}) when is_binary(text),
     do: String.trim(text)
@@ -140,7 +189,7 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   # What only its writer sees: nobody else reads a code in it.
   defp private?(name, text),
     do:
-      name in [Commands.link(), Commands.forget()] or
+      name in [Commands.link(), Commands.forget(), Commands.cards()] or
         text |> String.split() |> Enum.any?(&People.code?/1)
 
   defp room(%{"channel" => %{"type" => type, "parent_id" => parent, "id" => id}})
@@ -208,7 +257,14 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
     end
   end
 
-  defp said(%{"type" => @button}), do: %{"type" => 6}
+  defp said(%{"type" => @button, "data" => %{"custom_id" => action}}) do
+    case form_of(to_string(action)) do
+      {asks, action} -> form(asks, action)
+      nil -> %{"type" => 6}
+    end
+  end
+
+  defp said(%{"type" => type}) when type in [@button, @form], do: %{"type" => 6}
 
   defp said(%{"type" => @command, "data" => %{"target_id" => _message} = data}) do
     case given(data) do
@@ -234,6 +290,28 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
       %{text: text} ->
         message(%{"content" => quoted(text), "flags" => @no_previews})
     end
+  end
+
+  # Discord takes 45 letters for a title and for a label.
+  defp form(asks, action) do
+    field = %{
+      "type" => 4,
+      "custom_id" => @words,
+      "style" => 2,
+      "required" => true,
+      "max_length" => @most_words
+    }
+
+    label = asks |> Message.asked() |> String.slice(0, 45)
+
+    %{
+      "type" => 9,
+      "data" => %{
+        "custom_id" => action,
+        "title" => gettext("A decision") |> String.slice(0, 45),
+        "components" => [%{"type" => 18, "label" => label, "component" => field}]
+      }
+    }
   end
 
   defp alone(sentence), do: message(%{"content" => sentence, "flags" => @only_theirs})

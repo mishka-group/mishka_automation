@@ -9,6 +9,10 @@
   log of the chat says for whom it waits. Every other step that writes still asks.
 - A run that a chat message started reads for whoever wrote it: a guest gets what a visitor of the site may read, a linked
   person in a private chat what they may read themselves. It had read as the workflow's owner.
+- A decision card arrives in the own chat of each person it asks, once they linked their account, and is answered there:
+  with a button, with a reason, with the words or the choice a question wants. The site, a workflow and the person can turn
+  it off. It says what is asked, what runs after a yes and how the text begins; keys, addresses and links that leave the
+  site stay in the admin. A card that changed or ended does so in the chat too.
 - "Who can do what here" on the page of a chat says who may write to a bot, and for how many days the messages are
   kept. On Discord a rule can go by a role people have on the server.
 - The last step of connecting a chat picks the team of each room on the spot.

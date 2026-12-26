@@ -686,6 +686,25 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=drawer-answer]", "Counted by the group")
   end
 
+  test "a card that was answered in a chat says from which", ctx do
+    run!(ctx, "Chatted", [ask("ask", "Approve the poster")], [])
+    [card] = Ash.read!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false, page: false)
+    context = MishkaAutomation.Resources.Changes.KeepAnswer.in_chat("telegram")
+    approved = %{answer: %{"answer" => "approved"}}
+
+    {:ok, _done} =
+      MishkaAutomation.Scope.update(card, :answer, approved, ctx.admin, context: context)
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    render_async(view)
+    view |> element("[data-testid=lately-row]") |> render_click()
+    render_async(view)
+    drawer = view |> element("[data-testid=drawer-answer]") |> render()
+    assert MishkaCmsCore.Localized.unmark(drawer) =~ "from Telegram"
+  end
+
   test "an ended card of a step set to approve says the run went on, in its row and its drawer",
        ctx do
     step = put_in(ask("ask", "Approve the late post"), ["settings", "on_timeout"], "approve")
@@ -954,12 +973,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         "remind_after" => "15",
         "ends_after" => "4",
         "on_end" => "stop",
-        "channels" => ["admin"]
+        "channels" => ["admin", "chat"]
       }
     })
 
     assert render(view) =~ "The reminders and end times are saved."
-    assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 4
+
+    assert %{ends_after: 4, channels: ["admin", "chat"]} =
+             MishkaAutomation.Decisions.Settings.get(ctx.site.id)
   end
 
   test "the Reject window draws in a rejection's rose and Ask for changes keeps the indigo",

@@ -91,6 +91,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :max_run_seconds,
         :remind_after_minutes,
         :card_wait_hours,
+        :cards_in_chat,
         :tell_owner,
         :max_parallel_runs,
         :step_retries,
@@ -137,6 +138,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :max_run_seconds,
         :remind_after_minutes,
         :card_wait_hours,
+        :cards_in_chat,
         :tell_owner,
         :max_parallel_runs,
         :step_retries,
@@ -427,6 +429,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       constraints min: 1, max: 720
 
       description "How long one of its cards waits for an answer, unless its step says; empty for the site's."
+    end
+
+    attribute :cards_in_chat, :boolean do
+      allow_nil? false
+      public? true
+      default true
+
+      description "Whether the people its cards ask get them in their own chat too, where the site sends cards there."
     end
 
     attribute :card_then, :atom do

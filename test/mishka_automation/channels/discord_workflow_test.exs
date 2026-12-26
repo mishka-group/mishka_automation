@@ -93,6 +93,7 @@ defmodule MishkaAutomation.Channels.DiscordWorkflowTest do
     assert Enum.map(bot.commands, & &1["name"]) == [
              "ask",
              "link",
+             "cards",
              "person",
              "forget",
              "Give to the team"

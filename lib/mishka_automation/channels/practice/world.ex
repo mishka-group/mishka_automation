@@ -191,6 +191,33 @@ defmodule MishkaAutomation.Channels.Practice.World do
     {event, deliver(token, event)}
   end
 
+  @doc """
+  `person` sends the form that the last press opened (`form` of the bot, on a platform that has forms), with
+  `text` in its field. Nothing when none is open.
+  """
+  @spec fill(String.t(), room(), person(), String.t()) ::
+          {map(), pos_integer() | :nowhere | :kept} | :no_form
+  def fill(token, room, person, text) do
+    case bot(token) do
+      {:ok, %{form: %{action: action, message_id: message_id}}} ->
+        :ok = given(token, %{form: nil})
+
+        event =
+          room
+          |> event(person, id())
+          |> Map.merge(%{
+            "kind" => "press",
+            "press" => %{"action" => action, "message_id" => message_id, "words" => text},
+            "handle" => id()
+          })
+
+        {event, deliver(token, event)}
+
+      _none ->
+        :no_form
+    end
+  end
+
   @doc "`person` gives the message `message_id` of `room` to the bot, with the command in its menu."
   @spec give(String.t(), room(), person(), String.t()) ::
           {map(), pos_integer() | :nowhere | :kept}

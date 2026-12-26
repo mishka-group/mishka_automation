@@ -9,7 +9,11 @@ defmodule MishkaAutomation.ChannelCard do
   the key `delivery_key/1` (`MishkaAutomation.ChannelDelivery`).
 
   A press names the code. It counts only for the message the code was sent in
-  (`MishkaAutomation.Channels.Cards`). One card is in one room once, and its row goes with the card.
+  (`MishkaAutomation.Channels.CardPress`). One card is in one room once, and its row goes with the card.
+
+  `person` is whom it was sent to in their own chat, and only they answer it there; nobody for a card in a
+  room that shows them all. `version` is the card as it was shown (`MishkaAutomationWeb.Decisions.Press.version/1`):
+  one that changed since is shown again before it is answered.
 
   Only the engine writes and reads it.
   """
@@ -22,7 +26,7 @@ defmodule MishkaAutomation.ChannelCard do
 
   alias MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
 
-  @engine [:engine_read, :put]
+  @engine [:engine_read, :put, :shown]
 
   postgres do
     table "mishka_automation_channel_cards"
@@ -32,11 +36,13 @@ defmodule MishkaAutomation.ChannelCard do
       reference :site, on_delete: :delete
       reference :wait, on_delete: :delete
       reference :room, on_delete: :delete
+      reference :person, on_delete: :delete
     end
 
     custom_indexes do
       index [:room_id], all_tenants?: true
       index [:wait_id], all_tenants?: true
+      index [:person_id], where: "person_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -50,8 +56,13 @@ defmodule MishkaAutomation.ChannelCard do
 
     create :put do
       description "The engine: this card is put in this room."
-      accept [:wait_id, :room_id, :code_hash]
+      accept [:wait_id, :room_id, :code_hash, :person_id, :version]
       change SiteFromTenant
+    end
+
+    update :shown do
+      description "The engine: the card is shown there as it is now, with new buttons."
+      accept [:version, :code_hash]
     end
   end
 
@@ -81,6 +92,13 @@ defmodule MishkaAutomation.ChannelCard do
       description "The hash of the code its buttons carry."
     end
 
+    attribute :version, :integer do
+      allow_nil? false
+      default 0
+
+      description "The card as it is shown there, as one number; 0 is no card's, so it is shown anew first."
+    end
+
     create_timestamp :inserted_at, public?: true
   end
 
@@ -95,6 +113,12 @@ defmodule MishkaAutomation.ChannelCard do
 
     belongs_to :wait, MishkaAutomation.Wait, allow_nil?: false, public?: true
     belongs_to :room, MishkaAutomation.ChannelRoom, allow_nil?: false, public?: true
+
+    belongs_to :person, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      description "Whom it was sent to in their own chat; nobody in a room that shows every card."
+    end
   end
 
   identities do

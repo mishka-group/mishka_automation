@@ -4,17 +4,19 @@
 
 defmodule MishkaAutomation.Channels.Discord.Commands do
   @moduledoc """
-  The commands of an application on Discord (#50): `/ask`, `/link`, `/person` and `/forget`, which a person
-  types, and "Give to the team", which stands in the menu of a message under Apps. They are the application's
+  The commands of an application on Discord (#50): `/ask`, `/link`, `/cards`, `/person` and `/forget`, which a
+  person types, and "Give to the team", which stands in the menu of a message under Apps. They are the application's
   own, so every server it is in has them, and so has the direct chat with its bot.
 
-  `/person` and `/forget` take no words. What they do is `MishkaAutomation.Hooks.BotWords`.
+  `/person` and `/forget` take no words. What they do is `MishkaAutomation.Hooks.BotWords`. `/cards` says or changes
+  whether a person's decision cards arrive in their own chat (`MishkaAutomation.Hooks.ChatPeople`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @ask "ask"
   @link "link"
+  @cards "cards"
   @person "person"
   @forget "forget"
   @give "Give to the team"
@@ -30,6 +32,10 @@ defmodule MishkaAutomation.Channels.Discord.Commands do
   @doc "The name of the command that links an account."
   @spec link() :: String.t()
   def link, do: @link
+
+  @doc "The name of the command that turns a person's cards in their chat on or off."
+  @spec cards() :: String.t()
+  def cards, do: @cards
 
   @doc "The name of the command that asks for a person in place of the bot."
   @spec person() :: String.t()
@@ -65,6 +71,20 @@ defmodule MishkaAutomation.Channels.Discord.Commands do
         "description" => gettext("The code an admin of the site gave you"),
         "max_length" => 100
       }),
+      @cards
+      |> typed(gettext("Your decision cards in this chat. Only you see the answer"))
+      |> Map.put("options", [
+        %{
+          "type" => @text,
+          "name" => "set",
+          "description" => gettext("On or off. Nothing says how it is now"),
+          "required" => false,
+          "choices" => [
+            %{"name" => gettext("On"), "value" => "on"},
+            %{"name" => gettext("Off"), "value" => "off"}
+          ]
+        }
+      ]),
       typed(@person, gettext("Talk to a person, not to the bot")),
       typed(@forget, gettext("Delete what you wrote to the bot. Only you see the answer")),
       Map.merge(@everywhere, %{"type" => @on_a_message, "name" => @give})

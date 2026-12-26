@@ -95,6 +95,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
           options fn ->
             [
               {dgettext("mishka_gervaz", "The admin"), "admin"},
+              {dgettext("mishka_gervaz", "Chat"), "chat"},
               {dgettext("mishka_gervaz", "Email"), "email"}
             ]
           end
@@ -102,6 +103,13 @@ defmodule MishkaAutomation.Decisions.RulesForm do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Send cards to") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A card can be answered from a chat by a person who linked their account. A risky one is answered in the admin only."
+              )
+            end
           end
         end
 
