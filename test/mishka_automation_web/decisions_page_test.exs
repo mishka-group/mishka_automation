@@ -1533,7 +1533,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       name = "admin:dashboard:my_shop:refunds:approve_without_a_second_look"
       run!(ctx, "Shared", [asked("one", "For the shop", ["permission:" <> name])])
       wrapped = "[data-testid=chosen-who].\\[overflow-wrap\\:anywhere\\]"
-      assert ctx.conn |> open() |> has_element?(wrapped, name)
+
+      assert ctx.conn
+             |> open()
+             |> has_element?(wrapped, MishkaAutomation.PlainWords.permission(name))
     end
 
     test "a permission of Automation is said in words", ctx do

@@ -187,12 +187,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
           data-open={to_string(Map.get(tool, :open?, true))}
         >
           <span class="min-w-0 max-[980px]:col-span-2">
-            <span class={[
-              "block truncate text-[12.5px] font-bold text-[#17161a]",
-              Components.mono_font()
-            ]}>
-              {tool.name}
-            </span>
+            <Cells.tool_name name={tool.name} />
             <Cells.wire_name name={tool.name} full?={full?(@record)} />
             <span
               class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]"

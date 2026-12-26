@@ -1442,7 +1442,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   @command "mix automation.eval --suite my_plugin"
 
-  @doc "The dark card for a plugin developer, with where the examples of the site come from."
+  @doc "The dark card that says where the examples of the site come from, a plugin developer's command folded under it."
   attr(:cases, :map, required: true)
 
   def developer(assigns) do
@@ -1455,31 +1455,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       data-testid="evals-developer"
     >
       <div class="flex items-center gap-2 text-[13px] font-bold">
-        <Components.glyph name="plug" size={15} />{gettext("For a plugin developer")}
-      </div>
-      <div class="mt-2 text-xs font-medium leading-[1.6] text-[#b3b0a8]">
-        {gettext(
-          "Ship your cases as data with your plugin. You write no model code. They show here and run with their suite, and a part of your own brings its own suite. In your CI this stops a release whose cases do not pass. The guide is docs/evals-plugins.md."
-        )}
-      </div>
-      <div class="mt-2.5 flex items-center gap-2 rounded-[10px] border border-[#2c2a31] bg-[#1f1e24] py-2 ps-3 pe-2">
-        <span
-          class={[
-            "min-w-0 flex-auto text-[11.5px] leading-[1.6] text-[#c9c7d1] [overflow-wrap:anywhere]",
-            Components.mono_font()
-          ]}
-          dir="ltr"
-        >
-          {@command}
-        </span>
-        <button
-          type="button"
-          phx-click={LivePage.copy(@command)}
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-white/15 bg-transparent px-[9px] py-[3px] text-[10.5px] font-bold text-white"
-          data-testid="evals-copy"
-        >
-          <Components.glyph name="copy" size={11} />{gettext("Copy")}
-        </button>
+        <Components.glyph name="book" size={15} />{gettext("Where the cases come from")}
       </div>
       <div class="mt-2.5 grid grid-cols-3 gap-2">
         <div :for={{count, words} <- sources(@cases)}>
@@ -1487,6 +1463,35 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           <div class="text-[11px] font-medium text-[#a8a5a0]">{words}</div>
         </div>
       </div>
+      <details class="mt-3 border-t border-[#2c2a31] pt-3" data-testid="evals-developer-more">
+        <summary class="cursor-pointer text-xs font-bold text-white">
+          {gettext("For a plugin developer")}
+        </summary>
+        <div class="mt-2 text-xs font-medium leading-[1.6] text-[#b3b0a8]">
+          {gettext(
+            "A plugin may bring its own cases. They show here and run with their suite. This command stops a release of the plugin whose cases do not pass. The guide is docs/evals-plugins.md."
+          )}
+        </div>
+        <div class="mt-2.5 flex items-center gap-2 rounded-[10px] border border-[#2c2a31] bg-[#1f1e24] py-2 ps-3 pe-2">
+          <span
+            class={[
+              "min-w-0 flex-auto text-[11.5px] leading-[1.6] text-[#c9c7d1] [overflow-wrap:anywhere]",
+              Components.mono_font()
+            ]}
+            dir="ltr"
+          >
+            {@command}
+          </span>
+          <button
+            type="button"
+            phx-click={LivePage.copy(@command)}
+            class="inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-white/15 bg-transparent px-[9px] py-[3px] text-[10.5px] font-bold text-white"
+            data-testid="evals-copy"
+          >
+            <Components.glyph name="copy" size={11} />{gettext("Copy")}
+          </button>
+        </div>
+      </details>
     </Components.dark_block>
     """
   end

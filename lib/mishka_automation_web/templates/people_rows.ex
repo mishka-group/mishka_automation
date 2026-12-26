@@ -197,6 +197,7 @@ defmodule MishkaAutomationWeb.Templates.PeopleRows do
             <span
               class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
               data-role="role"
+              title={@person[:permission] || nil}
             >
               <Components.site_label
                 :if={@all_sites and @person.site}
@@ -206,7 +207,6 @@ defmodule MishkaAutomationWeb.Templates.PeopleRows do
               {(@person.masked? &&
                   gettext("{$role} · last seen {$seen}", role: @person.role_text, seen: @person.seen)) ||
                 @person.role_text}
-              <Parts.permission_chip key={@person[:permission]} />
             </span>
           </span>
         </span>

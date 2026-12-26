@@ -12,12 +12,12 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Catalog, Group, SignIns}
-  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.{HubCall, PlainWords}
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Decisions.Parts
-  alias MishkaAutomationWeb.{Routes, SidebarMenu}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -393,6 +393,37 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def line_tone(%{outcome: :ok}), do: "text-[#e8e6f0]"
   def line_tone(%{outcome: :asked}), do: "text-[#f0b453]"
   def line_tone(_call), do: "text-[#f08aa0]"
+
+  @doc """
+  A tool in a list: its name in words (`MishkaAutomation.PlainWords.tool/1`) with the name an agent
+  calls it by small under it. A name nothing was called by is a dash.
+  """
+  attr(:name, :any, required: true, doc: "the tool's name, nil for a call that named none")
+  attr(:class, :any, default: "text-[#17161a]", doc: "the ink of the words")
+  attr(:rest, :global)
+
+  def tool_name(assigns) do
+    ~H"""
+    <span class="block min-w-0" title={@name} {@rest}>
+      <span
+        class={["block text-[12.5px] font-bold [overflow-wrap:anywhere]", @class]}
+        data-role="words"
+      >
+        {(@name && PlainWords.tool(@name)) || "—"}
+      </span>
+      <span
+        :if={@name}
+        class={[
+          "block text-[10.5px] font-medium text-[#8a877f] [overflow-wrap:anywhere]",
+          Components.mono_font()
+        ]}
+        data-role="key"
+      >
+        {@name}
+      </span>
+    </span>
+    """
+  end
 
   @doc """
   The name an MCP client lists a tool by, under the tool's own name on a page, when the two differ

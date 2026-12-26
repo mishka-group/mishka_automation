@@ -238,9 +238,9 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       <Components.drawer_section title={gettext("Its history")} testid="eval-case-history">
         <Components.drawer_rows rows={[
           {gettext("Last {$n} runs", n: past()), Words.history(@history)},
-          {gettext("Grader"), Words.grader(@kase)},
-          {gettext("Set"), (@kase.held && gettext("Held back")) || gettext("Training")},
-          {gettext("Comes"), Words.origin(@kase)},
+          {gettext("Decided by"), Words.grader(@kase)},
+          {gettext("Set"), (@kase.held && gettext("Held back")) || gettext("For learning")},
+          {gettext("Added from"), Words.origin(@kase)},
           {gettext("Added"), WorkflowParts.ago(@kase.inserted_at)}
         ]} />
       </Components.drawer_section>

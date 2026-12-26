@@ -29,7 +29,7 @@ the rest of the space at 0.49 to 0.66, its mean 0.55.
    35% unless set. Every piece has a nearest neighbour; without a floor the arm's 50 nearest
    filled a search with noise.
 3. **Weighted RRF, `k = 60`**: `weight × strength / (60 + place)`. Meaning weighs 1, words 0.5
-   (the site's "Weight of exact words beside meaning"), three times as much for a question that
+   (the site's "How much exact words count"), three times as much for a question that
    names something exactly (a quote, a code, a number), where an embedder blurs an id into its
    neighbours. The weights are left aside when only one kind of arm answers.
 4. **The hit's score is a relevance, its share says who found it.** Score: each arm's strength

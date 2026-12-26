@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Evals.OnSkill
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomation.Skills
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
@@ -92,10 +93,10 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     <Components.banner tone={:info} icon="plug" testid="skill-plugin">
       {if @skill.plugin,
         do:
-          gettext("The package {$package} brings this skill. It is changed there, not here.",
-            package: @skill.plugin
+          gettext("The plugin {$plugin} brings this skill. It is changed there, not here.",
+            plugin: PlainWords.plugin(@skill.plugin)
           ),
-        else: gettext("A package brings this skill. It is changed there, not here.")}
+        else: gettext("A plugin brings this skill. It is changed there, not here.")}
       <:actions :if={@skill.plugin}>
         <Components.action_button
           navigate={Routes.plugin_path(@skill.plugin)}
@@ -154,9 +155,9 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       <Frame.stat
         compact
         testid="skill-stat-size"
-        label={gettext("Size when loaded")}
+        label={gettext("It adds to a call")}
         value={Frame.number(@skill.call_tokens)}
-        note={gettext("tokens a call, {$n} with all its files", n: Frame.number(@skill.tokens))}
+        note={gettext("tokens, {$n} with all its files", n: Frame.number(@skill.tokens))}
       />
       <Frame.stat
         compact
@@ -177,10 +178,10 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   end
 
   defp files_note(%{live: nil}), do: gettext("live: none, it is only a draft")
-  defp files_note(%{files: 1}), do: gettext("one SKILL.md")
+  defp files_note(%{files: 1}), do: gettext("its rules, in one file")
 
   defp files_note(%{files: files}),
-    do: gettext("one SKILL.md, {$count :number} more", count: files - 1)
+    do: gettext("its rules, and {$count :number} more beside them", count: files - 1)
 
   # What it loaded in before it was turned off says nothing of now.
   defp loaded(%{off: %{}}, _counts), do: {"0%", gettext("it is off, so no step loads it")}
@@ -223,7 +224,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         span={7}
         testid="skill-about"
       >
-        <Components.facts rows={@facts} mono={[gettext("Folder name")]} />
+        <Components.facts rows={@facts} mono={[gettext("Short name")]} />
       </Components.block>
       <.lately
         uses={if @skill.off, do: [], else: @uses}
@@ -251,7 +252,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   defp about(skill, standing) do
     [
       {gettext("Its description"), skill.summary, "skill-summary"},
-      {gettext("Folder name"), skill.slug},
+      {gettext("Short name"), skill.slug},
       {gettext("Category"), category(skill.category)},
       {gettext("Came from"), came_from(skill), "skill-source"},
       {gettext("Who may use it"), kept_for(skill.kept), "skill-kept"},
@@ -280,10 +281,10 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         of: standing.cases
       )
 
-  defp came_from(%{source: :plugin, plugin: nil}), do: gettext("A package")
+  defp came_from(%{source: :plugin, plugin: nil}), do: gettext("A plugin")
 
   defp came_from(%{source: :plugin, plugin: plugin}),
-    do: gettext("The package {$name}", name: plugin)
+    do: gettext("The plugin {$name}", name: PlainWords.plugin(plugin))
 
   defp came_from(%{source: :global}), do: gettext("A master, for every site")
   defp came_from(%{source: :site}), do: gettext("This site")
@@ -886,7 +887,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
           </span>
           <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
             <Components.card_label>{gettext("Kind")}</Components.card_label>
-            {step.type}{if step.draft_only?, do: gettext(", in a draft")}
+            {PlainWords.step_type(step.type)}{if step.draft_only?, do: gettext(", in a draft")}
           </span>
           <span class={[
             "text-right text-xs text-[#17161a]",
