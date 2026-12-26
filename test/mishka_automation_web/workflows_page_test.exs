@@ -685,6 +685,22 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  test "who has no project on a site that has some names one of their own, not a second General",
+       ctx do
+    person =
+      create_user_with_permissions!([@area, "admin:dashboard:automation:project"],
+        site_id: ctx.site.id
+      )
+
+    view = open(log_in(build_conn_for_host(), person))
+    name = "General (#{MishkaAutomation.People.display(person)})"
+
+    assert has_element?(
+             view,
+             "[id^=new-workflow-form] input[name='form[new_project]'][value='#{name}']"
+           )
+  end
+
   test "a role given while the page is open brings the button without a reload", ctx do
     person = create_user_with_permissions!([@area], site_id: ctx.site.id)
     view = open(log_in(build_conn_for_host(), person))

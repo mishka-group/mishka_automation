@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
         field :project_id, :relation do
           resource MishkaAutomation.Project
-          display_field :name
+          display_field &Pickers.project_label/2
           search_field :name
           mode :search
           load_action :pick
