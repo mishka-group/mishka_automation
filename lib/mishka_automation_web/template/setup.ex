@@ -459,6 +459,10 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   ## Drawing
 
+  @doc "The id of the panel's head, which takes the focus when a person comes to the panel."
+  @spec title_id() :: String.t()
+  def title_id, do: "template-setup-title"
+
   @impl true
   def render(assigns) do
     assigns =
@@ -481,10 +485,14 @@ defmodule MishkaAutomationWeb.Template.Setup do
       <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
         {gettext("Set up · step {$n} of 4", n: @step)}
       </div>
-      <h2 class={[
-        "m-0 mt-1.5 text-lg font-semibold tracking-[-0.01em] text-[#17161a]",
-        Components.space_font()
-      ]}>
+      <h2
+        id={title_id()}
+        tabindex="-1"
+        class={[
+          "m-0 mt-1.5 scroll-mt-16 text-lg font-semibold tracking-[-0.01em] text-[#17161a] outline-none",
+          Components.space_font()
+        ]}
+      >
         {@entry.name}
       </h2>
       <Parts.site_line :if={@step > 1} context={@context} class="mt-1" />
