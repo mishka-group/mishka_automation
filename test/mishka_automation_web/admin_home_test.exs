@@ -69,6 +69,41 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     assert view |> element("style[data-testid=automation-styles]") |> render() =~ "mk-stripes"
   end
 
+  # The number beside an entry is the whole site's. A core that knows `count_permissions` draws it for
+  # these people alone; one that does not reads the entry as it always did.
+  test "the number of an entry is for who reads all it counts" do
+    site = create_site!()
+
+    held = fn permission ->
+      create_user_with_permissions!(["admin:dashboard:automation" <> permission],
+        site_id: site.id
+      )
+    end
+
+    whole = held.(":*")
+    master = create_user_with_permissions!(["admin:dashboard:automation:workflow"])
+    items = Map.new(SidebarMenu.items(), &{&1.key, &1})
+
+    for {key, narrow, permissions} <- [
+          {"automation.workflows", ":workflow", ["admin:dashboard:automation:*"]},
+          {"automation.decisions", ":workflow", ["admin:dashboard:automation:*"]},
+          {"automation.decisions", ":decision", ["admin:dashboard:automation:*"]},
+          {"automation.bots", ":channels", SidebarMenu.permissions("automation.bot")}
+        ] do
+      person = held.(narrow)
+      assert SidebarMenu.opens?(person, key)
+      refute SidebarMenu.counts?(person, key), "#{key} of #{narrow}"
+      assert SidebarMenu.counts?(whole, key)
+      assert SidebarMenu.counts?(master, key)
+      assert Map.get(items[key], :count_permissions, permissions) == permissions
+    end
+
+    assert SidebarMenu.counts?(held.(":bots"), "automation.bots")
+
+    counted = for item <- SidebarMenu.items(), item.count_label, do: item.key
+    for key <- counted, do: assert(SidebarMenu.counts?(whole, key))
+  end
+
   test "any Automation area opens the pages, and nothing else does" do
     site = create_site!()
     gate = [permissions: MishkaAutomationWeb.SidebarMenu.permissions("automation")]

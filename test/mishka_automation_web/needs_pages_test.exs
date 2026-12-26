@@ -117,6 +117,26 @@ defmodule MishkaAutomationWeb.NeedsPagesTest do
       refute has_element?(view, "[data-testid=workflow-needs]")
     end
 
+    test "before a start waits, the last run is told of, and nothing says Healthy: #{who}", ctx do
+      on!(ctx)
+      ctx = workflow!(ctx, in_a_row())
+      order(ctx, 1)
+      drain()
+      path = Routes.workflow_path(ctx.workflow.id)
+      viewer = viewer(unquote(who), ctx)
+
+      assert viewer |> open!(path) |> said("workflow-banner") =~ "Healthy. Run #"
+
+      off!(ctx)
+      view = open!(viewer, path)
+
+      assert said(view, "workflow-needs-title") =~ "New starts will wait"
+      assert said(view, "workflow-state") =~ "Waits for a tool"
+      banner = said(view, "workflow-banner")
+      assert banner =~ ~r/Run #\d+ finished/
+      refute banner =~ "Healthy"
+    end
+
     test "a run that waits to start, and one at its step, say why: #{who}", ctx do
       user = viewer(unquote(who), ctx)
       first = three!(ctx)

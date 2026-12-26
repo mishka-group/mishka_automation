@@ -12,13 +12,16 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   drops the code, and nothing can read it again, so "Show the command" makes a new one.
 
   For a machine whose agent a person starts, the drawer is numbered steps (`steps/1`), from the key to the
-  first task; what a step copies is only what goes in the terminal, the file or the agent.
+  first task; what a step copies is only what goes in the terminal, the file or the agent. They say first
+  whose key the agent must use, since a machine that has an owner is paired by nobody else's agent. Once the
+  code was used the drawer says so by itself (`heard/2`), with the way to the machine.
 
   ## Test ids
 
   `coding-pair-window`, `coding-pair-save`, `coding-code-drawer`, `coding-code`, `coding-command`,
   `coding-key-command`, `coding-login`, `coding-tell`, `coding-work`, each `coding-step`,
-  `coding-code-copy`, `coding-code-open`, `coding-code-close`, `coding-key-note`.
+  `coding-code-copy`, `coding-code-open`, `coding-code-close`, `coding-key-note`, `coding-owner`,
+  `coding-paired`.
   """
 
   use Phoenix.Component
@@ -88,11 +91,37 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
 
   @doc "Opens the drawer over the new code of `machine`, in its metadata."
   @spec show(Phoenix.LiveView.Socket.t(), CodingMachine.t()) :: Phoenix.LiveView.Socket.t()
-  def show(socket, machine) do
+  def show(%{assigns: %{current_user: user}} = socket, machine) do
+    new_code =
+      machine |> shown(machine.__metadata__.code) |> Map.put(:owner, owner(machine, user))
+
     socket
-    |> assign(:new_code, shown(machine, machine.__metadata__.code))
+    |> assign(:new_code, new_code)
     |> Windows.open(@drawer, :drawer)
   end
+
+  # Whose agent alone may use the code, by name; nil for a shared machine.
+  defp owner(%{owner_id: nil}, _user), do: nil
+
+  defp owner(machine, user) do
+    %{owner_text: name} =
+      Ash.load!(machine, :owner_text, actor: user, tenant: machine.site_id, authorize?: false)
+
+    %{name: name, me?: machine.owner_id == user.id}
+  end
+
+  @doc """
+  The page heard `message`: once the machine of the open drawer is paired its code is worth nothing, so the
+  drawer drops it and says who was paired.
+  """
+  @spec heard(Phoenix.LiveView.Socket.t(), Phoenix.Socket.Broadcast.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def heard(%{assigns: %{new_code: %{id: id} = new_code}} = socket, %{
+        payload: %{data: %CodingMachine{id: id, paired_at: %DateTime{}}}
+      }),
+      do: assign(socket, :new_code, Map.merge(new_code, %{code: nil, tell: nil, paired?: true}))
+
+  def heard(socket, _message), do: socket
 
   @doc "Closes the drawer and forgets the code."
   @spec done(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -109,7 +138,14 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     origin = machine.site_id |> Facts.origin() |> String.trim_trailing("/")
 
     Map.merge(
-      %{id: machine.id, name: to_string(machine.name), kind: machine.kind, code: code},
+      %{
+        id: machine.id,
+        name: to_string(machine.name),
+        kind: machine.kind,
+        code: code,
+        owner: nil,
+        paired?: false
+      },
       command(machine, origin, code)
     )
   end
@@ -183,7 +219,6 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       address: address,
       name: @server,
       way: if(registration?, do: :browser, else: :key),
-      token: nil,
       registration?: registration?
     }
 
@@ -287,13 +322,39 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     ~H"""
     <UIAdapter.drawer
       id="coding-code-drawer"
-      title={(@new_code && gettext("Pair \"{$name}\"", name: @new_code.name)) || ""}
-      sub={gettext("Do this on the machine. The code works once and ends in 10 minutes.")}
+      title={title(@new_code)}
+      sub={sub(@new_code)}
       icon="laptop"
       request_close={JS.push("coding_code_done")}
       data-testid="coding-code-drawer"
     >
-      <div :if={@new_code} class="flex flex-col gap-4">
+      <div
+        :if={@new_code && @new_code.paired?}
+        class="flex flex-col gap-4"
+        role="status"
+        data-testid="coding-paired"
+      >
+        <Components.drawer_section title={gettext("What happens next")}>
+          <Components.drawer_list items={[
+            %{
+              title: gettext("It shows as \"Connected\""),
+              note: gettext("Then it can take work."),
+              tone: :ok
+            }
+          ]} />
+        </Components.drawer_section>
+        <Components.drawer_section :if={@new_code.server} title={gettext("Give it the work")}>
+          <p class="m-0 mb-2 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
+            {work_step(@new_code).note}
+          </p>
+          <Components.drawer_code
+            id="coding-work"
+            title={gettext("To the agent")}
+            code={work_step(@new_code).code}
+          />
+        </Components.drawer_section>
+      </div>
+      <div :if={@new_code && !@new_code.paired?} class="flex flex-col gap-4">
         <div class="flex flex-wrap gap-1.5">
           <Components.chip testid="coding-code">
             {gettext("Code {$code}", code: @new_code.code)}
@@ -327,7 +388,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       </div>
       <:actions>
         <Components.action_button
-          :if={@new_code && @new_code.command}
+          :if={@new_code && @new_code.command && !@new_code.paired?}
           phx-click={@new_code.command |> LivePage.copy() |> JS.push("coding_copied")}
           data-testid="coding-code-copy"
         >
@@ -354,6 +415,15 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     """
   end
 
+  defp title(nil), do: ""
+  defp title(%{paired?: true, name: name}), do: gettext("Paired: {$name}", name: name)
+  defp title(%{name: name}), do: gettext("Pair \"{$name}\"", name: name)
+
+  defp sub(%{paired?: true}), do: gettext("The code was used and is worth nothing now.")
+
+  defp sub(_open),
+    do: gettext("Do this on the machine. The code works once and ends in 10 minutes.")
+
   attr(:new_code, :map, required: true)
 
   defp steps(assigns) do
@@ -362,6 +432,12 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     assigns = assign(assigns, steps: steps, starts: starts, group: @group)
 
     ~H"""
+    <p
+      class="m-0 mb-2 text-[12px] font-bold leading-[1.5] text-[#3a382f]"
+      data-testid="coding-owner"
+    >
+      {whose(@new_code.owner)}
+    </p>
     <p class="m-0 mb-3 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
       {gettext("Did you add this site to {$agent} before? Then start at step {$number}.",
         agent: @new_code.agent,
@@ -405,6 +481,24 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     """
   end
 
+  # The hub refuses every other agent with the words of a wrong code, so it is said before.
+  defp whose(nil),
+    do: gettext("It is a shared machine: the agent of any person of the site may use the code.")
+
+  defp whose(%{me?: true, name: name}),
+    do:
+      gettext(
+        "The machine is yours, so the agent must act as you, {$name}. An agent that acts as anybody else is refused.",
+        name: name
+      )
+
+  defp whose(%{name: name}),
+    do:
+      gettext(
+        "The machine belongs to {$name}, so the agent must act as {$name}. An agent that acts as anybody else is refused.",
+        name: name
+      )
+
   defp steps_of(%{key?: key?, login: login} = new_code) do
     keyed = if key?, do: [key_step(), terminal_step()], else: []
     login = if login, do: [login_step(login)], else: []
@@ -427,10 +521,10 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     do: %{
       key: :terminal,
       title: gettext("Open a terminal and set the key there"),
-      note: gettext("Only this terminal knows the key, so stay in it for the next steps."),
+      note: Hub.Connect.key_note(),
       id: "coding-key-command",
       where: gettext("In the terminal"),
-      code: "export #{Hub.Connect.key_variable()}='#{gettext("paste the key here")}'"
+      code: Hub.Connect.key_line()
     }
 
   defp add_step(new_code),

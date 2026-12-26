@@ -150,20 +150,21 @@ defmodule MishkaAutomationWeb.Pickers do
 
   @doc """
   A picker of who has a CMS permission (`MishkaAutomation.People.HoldersForm`): the people of the form's
-  site but the ones who keep it (`defaults`, `locked`); only those who have it now (`user_ids`) when the
-  person on the page may not give it (`gives`).
+  site but the ones who keep it (`defaults`, `locked`).
   """
   @spec holders(Ash.Query.t(), map()) :: Ash.Query.t()
   def holders(query, state) do
-    given = Map.get(state, :defaults) || %{}
-    locked = List.wrap(value(given, :locked))
-    people = query |> site_people(state) |> Ash.Query.filter(id not in ^locked)
-
-    case value(given, :gives) do
-      true -> people
-      _no -> Ash.Query.filter(people, id in ^List.wrap(value(given, :user_ids)))
-    end
+    locked = state |> Map.get(:defaults) |> Kernel.||(%{}) |> value(:locked) |> List.wrap()
+    query |> site_people(state) |> Ash.Query.filter(id not in ^locked)
   end
+
+  @doc "What a person reads as in `holders/2`: `Name - email`. All of them are of the form's one site."
+  @spec holder_label(map(), map()) :: String.t()
+  def holder_label(person, _state),
+    do:
+      [People.display(person), People.address(person)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" - ")
 
   @doc """
   A picker of the person a new MCP hub key acts as: `people/2`, narrowed for an MCP the site made

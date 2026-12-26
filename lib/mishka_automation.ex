@@ -401,6 +401,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.LessonRow
     resource MishkaAutomation.PeopleRow
     resource MishkaAutomation.People.HoldersForm
+    resource MishkaAutomation.People.HoldersSearch
     resource MishkaAutomation.Settings.SiteForm
     resource MishkaAutomation.Settings.SitesForm
 

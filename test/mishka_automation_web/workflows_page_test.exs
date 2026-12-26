@@ -398,7 +398,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("#search-select-#{Index.table_id()}-#{name}-list [role=option]")
-    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
   end
 
   # A pick's reads settled, as `open/2` waits on the page's first ones.
@@ -429,16 +429,16 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     refute has_element?(view, "select[name=owner]")
 
     assert view |> open_filter("project") |> filter_options("project") == [
-             "Content · 1",
-             "Ops · 1"
+             "Content · 1 active",
+             "Ops · 1 active"
            ]
 
-    pick_filter(view, "project", other.id, "Ops · 1")
+    pick_filter(view, "project", other.id, "Ops · 1 active")
     assert_patch(view, @path <> "?project=#{other.id}")
     settle(view)
     assert names(view) == ["Restock"]
 
-    pick_filter(view, "project", other.id, "Ops · 1")
+    pick_filter(view, "project", other.id, "Ops · 1 active")
     assert_patch(view, @path)
     settle(view)
     assert Enum.sort(names(view)) == ["Publish a post", "Restock"]
@@ -460,7 +460,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view = open(log_in(build_conn_for_host(), editor))
 
-    assert view |> open_filter("project") |> filter_options("project") == ["Content · 0"]
+    assert view |> open_filter("project") |> filter_options("project") == ["Content · 0 active"]
 
     assert view |> open_filter("owner") |> filter_options("owner") |> Enum.sort() ==
              Enum.sort([person(ctx.admin, ctx), person(editor, ctx)])

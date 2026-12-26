@@ -182,9 +182,13 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   def open?(_machine), do: false
 
-  @doc "When it was seen last, in a word or two."
+  @doc """
+  When it was seen last, in a word or two. A runner calls all the time, so one that called a moment ago is
+  there now; an agent that a person starts may have left right after its last call.
+  """
   @spec seen(CodingMachine.t()) :: String.t()
   def seen(%{seen_at: nil}), do: gettext("never")
+  def seen(%{kind: :mcp, seen_at: at}), do: RunRows.ago(at)
 
   def seen(%{seen_at: at} = machine),
     do: if(open?(machine), do: gettext("now"), else: RunRows.ago(at))
@@ -409,16 +413,26 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   defp reached(%{kind: :mcp}), do: gettext("Pull: the agent claims a task")
   defp reached(_runner), do: gettext("Push: the runner takes signed tasks")
 
-  defp off(%{wait_hours: 0, when_off: :api}),
-    do: gettext("Steps use the API model at once")
+  @doc """
+  What the steps that wait for `machine` do while it is off: the site's model does an AI step's work where
+  the machine says so, and never a Coding agent step's (`MishkaAutomation.Coding.Machines.Named.model?/1`).
+  """
+  @spec off(CodingMachine.t()) :: String.t()
+  def off(%{wait_hours: 0, when_off: :api}),
+    do: gettext("An AI step uses the API model at once, and a Coding agent step ends as late")
 
-  defp off(%{wait_hours: 0}), do: gettext("Steps stop at once and tell their owner")
+  def off(%{wait_hours: 0}),
+    do: gettext("A step does not wait: it stops and tells its owner")
 
-  defp off(%{wait_hours: hours, when_off: :api}),
-    do: gettext("Steps wait {$hours} h, then use the API model", hours: hours)
+  def off(%{wait_hours: hours, when_off: :api}),
+    do:
+      gettext(
+        "A step waits {$hours} h. Then an AI step uses the API model, and a Coding agent step ends as late",
+        hours: hours
+      )
 
-  defp off(%{wait_hours: hours}),
-    do: gettext("Steps wait {$hours} h, then stop and tell their owner", hours: hours)
+  def off(%{wait_hours: hours}),
+    do: gettext("A step waits {$hours} h, then stops and tells its owner", hours: hours)
 
   defp version(%{kind: :mcp}), do: gettext("Not installed. Needed for unattended steps.")
   defp version(%{version: nil}), do: gettext("Not installed")

@@ -130,6 +130,7 @@ The people, their roles, what they made, the runs they started, the cards they a
 
 The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes with what a run costs, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
 
+- [ ] **The numbers beside Workflows, Decisions and Bots follow `count_permissions` from the core's next release.** The entries name who reads them; the core in `mix.lock` does not know the key yet and leaves it out, so there they are drawn as before. The phone's bar asks `SidebarMenu.counts?/2` itself. Done when the core that reads it is required. Issue: [#75](https://github.com/mishka-group/mishka_automation/issues/75). `sidebar_menu.ex`
 
 ## Control room
 

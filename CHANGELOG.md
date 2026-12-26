@@ -36,6 +36,34 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- A card whose own words name nothing of the run shows what it asks about: what the step before it handed on, by name,
+  with "Show all" for a long text. The page of the run shows it too.
+- A card before a coding agent's step says its workflow, its reason and what comes next, as every card does. It stood
+  there with its question alone.
+- A pairing code that is refused says every reason it can have, and that the key must act as the person the machine
+  belongs to. The window names that person before, and changes to "Paired" by itself once the code is used.
+- The connect lines of a new hub key never hold the key: one line sets it without the shell's history.
+- An agent finds the coding task a person names by its title, on a site with any number of tasks and workflows.
+- A machine that a person's agent serves says when it last called, not that the agent is open, and its page says the
+  same as its settings of what happens when it is off.
+- An agent that told no turns and no cost is said to have told none, not "0 turns, $0.00", and an empty value of a
+  coding task shows as `null`.
+- A run that waits for a coding agent names the task, and "Answered lately" names the workflow of a coding task's card.
+- A card that asks about one tool, an agent's or a workflow's, shows the tool's key small under its title.
+- The hub's address card says how to give an agent a key when the setup is shown "With a key", where its second step
+  still told to sign in.
+- A workflow whose tool or connection is missing tells of its last run without "Healthy", since the banner above says
+  that its starts wait.
+- The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
+- The key of a step type in the Library wraps to a second line, and shows whole on hover.
+- "Rotate the key" shows the new key in the window a new key has: where it goes, for each agent, and how long the old one
+  still works.
+- A refused call through the MCP hub is kept under the tool's own name, as an answered one is.
+- A tool's page names each permission it needs and each input in words, the key small beside it, and "Where it is used"
+  lists the bots that may call it. "Asked a person" over its calls counts each call a person was asked about, however it
+  ended, and "Waiting" can be pressed.
+- "Who has ..." says each person's site to a master on All sites, and opens the rest of a long list, searched and by the
+  page. Who may not give the permission sees the people and who can give it. Taking somebody's last permission says so.
 - A job's second model that did not pass Safety is left out: no run asks it, in what is live too, and the run's line
   says so when the first one refuses or fails. The publish goes on with a warning in its window and the Audit; only a
   step's own model or a job's first one stops it. A site that wants it stopped picks "Stop publishing until it is
@@ -533,3 +561,6 @@
 - What a trial cost counts a call that timed out or gave no answer, at the most it can have cost (ADR 0073).
 - Runs: a time range that has no effect, while "Running" or "Waiting for a person" is pressed, does not look pressed.
 - A run in memory checks its input against the start's shape, as a durable one does.
+- The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
+  with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
+  menu with the next release of the core.

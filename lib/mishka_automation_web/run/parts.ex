@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Needs
+  alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords, Words}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -136,6 +137,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
           <div
+            :if={question(@card)}
+            class="mt-0.5 text-[13px] font-medium text-[#17161a]"
+            data-testid="run-card-question"
+          >
+            {question(@card)}
+          </div>
+          <div
             :if={MishkaAutomation.Decisions.Card.look_name(@card.decision)}
             class="mt-0.5 text-[11.5px] font-bold text-[#4f4bcc]"
             data-testid="run-card-look"
@@ -152,6 +160,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
             />
           </div>
         </div>
+        <MishkaAutomationWeb.Decisions.Parts.handed_on :if={@card} card={@card} class="mt-2.5">
+          <:all>
+            <.link
+              navigate={Routes.decisions_path(@card.id)}
+              class="text-[12px] font-bold text-[#4f4bcc] no-underline"
+            >
+              {gettext("Show all")}
+            </.link>
+          </:all>
+        </MishkaAutomationWeb.Decisions.Parts.handed_on>
         <p :if={!@card} class="m-0 mt-1 text-[12.5px] font-medium">
           {gettext(
             "The run is parked and costs nothing while it waits. It goes on when one of the people who may answer says yes."
@@ -246,7 +264,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
             data-testid="run-outside-one"
           >
             <span class="min-w-0 shrink grow basis-[240px] [overflow-wrap:anywhere]">
-              <b class="text-[#17161a]">{wait.step}</b> {wait.text}
+              <b class="text-[#17161a]">{wait.step}</b>
+              <span :if={wait.title} data-testid="run-outside-title">
+                {gettext("\"{$title}\".", title: wait.title)}
+              </span>
+              {wait.text}
               {gettext("With no answer it goes on in")}
               <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
                 id={"run-outside-left-" <> wait.id}
@@ -721,6 +743,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp card_title(%{decision: %{"title" => title}}) when is_binary(title), do: title
   defp card_title(%{decision: %{"prompt" => prompt}}) when is_binary(prompt), do: prompt
   defp card_title(_card), do: gettext("A decision waits")
+
+  # What the step asks, when the card's title does not say it.
+  defp question(%{decision: %{"prompt" => prompt}} = card) when is_binary(prompt),
+    do: if(prompt != card_title(card), do: prompt)
+
+  defp question(_card), do: nil
 
   # What a stop that came while a step worked may have left behind: nothing takes a call back.
   defp at_work_text(lane) do

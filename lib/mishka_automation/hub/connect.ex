@@ -28,11 +28,13 @@ defmodule MishkaAutomation.Hub.Connect do
     * `way`: `:browser` (the person signs in through the browser, OAuth), `:key` (an access key
       made on the dashboard) or `:open` (an MCP open to anyone, #188 stage 7: no key, no sign-in,
       so no header and no login line);
-    * `token`: the real key, only in the drawer that shows a new key once; nil everywhere else,
-      where a line names the environment variable `MISHKA_MCP_KEY` instead (`key_variable/0`);
     * `registration?`: whether the site lets agents register themselves ("Agents may register
       themselves", `MishkaAutomation.Hub.Settings.registration?/1`), which Cursor needs to sign in
       through the browser.
+
+  No line ever holds the key itself: with `way: :key` it names the environment variable
+  `MISHKA_MCP_KEY` (`key_variable/0`), and `lines/2` puts the block that sets it before the agent's own
+  (`key_line/0`), so a key lands in no shell history, file or screenshot.
 
   It answers the blocks to show, each `%{title:, sub:, text:}` and, for a block that is a note
   rather than lines to copy, `note: true`. `lines/2` builds one agent's; `agents/0` asks the
@@ -40,6 +42,7 @@ defmodule MishkaAutomation.Hub.Connect do
   """
 
   use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   require Logger
 
@@ -53,7 +56,6 @@ defmodule MishkaAutomation.Hub.Connect do
           required(:address) => String.t(),
           required(:name) => String.t(),
           required(:way) => :browser | :key | :open,
-          optional(:token) => String.t() | nil,
           optional(:registration?) => boolean()
         }
 
@@ -70,9 +72,24 @@ defmodule MishkaAutomation.Hub.Connect do
     field :lines, function(), enforce: true, derives: "validate(function)"
   end
 
-  @doc "The environment variable every line but the shown-once drawer's reads the key from."
+  @doc "The environment variable every line reads the key from."
   @spec key_variable() :: String.t()
   def key_variable, do: @variable
+
+  @doc """
+  The line that sets the key in a terminal: `read` waits for it, shows nothing, and the shell's history
+  keeps the line alone.
+  """
+  @spec key_line() :: String.t()
+  def key_line, do: "read -rs #{@variable} && export #{@variable}"
+
+  @doc "What a person does with `key_line/0`."
+  @spec key_note() :: String.t()
+  def key_note,
+    do:
+      gettext(
+        "Run this, paste the key and press Enter: nothing shows while you paste, and the shell keeps no history of it. Only this terminal knows the key, so stay in it for the next steps."
+      )
 
   @doc """
   Every agent the plugins of `"hub:connect"` declare, in their `order`, then by label; an entry
@@ -98,9 +115,11 @@ defmodule MishkaAutomation.Hub.Connect do
   """
   @spec lines(t(), setup()) :: [map()]
   def lines(%__MODULE__{lines: lines, key: key}, setup) do
-    case lines.(Map.merge(%{token: nil, registration?: true}, setup)) do
+    case lines.(Map.merge(%{registration?: true}, setup)) do
       blocks when is_list(blocks) ->
-        Enum.filter(blocks, &(is_map(&1) and is_binary(&1[:text])))
+        blocks
+        |> Enum.filter(&(is_map(&1) and is_binary(&1[:text])))
+        |> keyed(setup)
 
       _other ->
         Logger.warning("[MishkaAutomation.Hub] the hub:connect agent #{key} answered no lines")
@@ -109,16 +128,23 @@ defmodule MishkaAutomation.Hub.Connect do
     end
   end
 
+  # The key first, for every agent of every plugin.
+  defp keyed([_one | _more] = blocks, %{way: :key}),
+    do: [
+      %{title: gettext("Set the key in a terminal"), sub: key_note(), text: key_line()} | blocks
+    ]
+
+  defp keyed(blocks, _setup), do: blocks
+
   @doc """
   The name an agent keeps the MCP at `path` under: `mishka-<path>` (`mishka-all`, `mishka-shop`).
   """
   @spec client_name(String.t()) :: String.t()
   def client_name(path), do: "mishka-" <> path
 
-  @doc "The header value a line sends: the real key in the shown-once drawer, else `variable`."
-  @spec bearer(String.t() | nil, String.t()) :: String.t()
-  def bearer(token, _variable) when is_binary(token), do: "Bearer " <> token
-  def bearer(nil, variable), do: "Bearer " <> variable
+  @doc "The header value a line sends, the key as the agent reads it from its environment (`variable`)."
+  @spec bearer(String.t()) :: String.t()
+  def bearer(variable), do: "Bearer " <> variable
 
   @doc """
   A JSON object of `pairs` (`[{key, value}]`, a value a string or another list of pairs), keys in

@@ -70,6 +70,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.StepType.{Helpers, Made}
+  alias MishkaAutomation.Tools.Handed
   alias MishkaAutomationWeb.Routes
 
   @impl MishkaAutomation.StepType
@@ -497,6 +498,20 @@ defmodule MishkaAutomation.Coding.Step.Session do
 
   defp input(rows, data),
     do: rows |> Map.new(&{&1.name, &1.value}) |> Helpers.filled(data) |> Lines.received()
+
+  @impl MishkaAutomation.StepType
+  @doc "The work itself: the values it was asked for, its files, what its commits change, and its agent's words."
+  def card_values(output) do
+    files = for %{"name" => name, "text" => text} <- output["files"] || [], do: {name, text}
+
+    changed =
+      for %{"path" => path} = file <- output["changes"] || [],
+          do: "#{path} (+#{file["added"] || 0} −#{file["removed"] || 0})"
+
+    Handed.ordered(output["output"] || %{}) ++
+      files ++
+      [{"changes", changed}, {"answer", output["answer"]}, {"why", output["why"]}]
+  end
 
   @impl MishkaAutomation.StepType
   @doc "Its run goes on without it, so its task is stopped and its agent hears that at its next call."

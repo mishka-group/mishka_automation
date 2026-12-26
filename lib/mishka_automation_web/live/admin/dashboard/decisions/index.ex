@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow}
+  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -1591,6 +1591,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp drawer_sub(_none, _me), do: ""
 
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  defp look_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="look"
+      phx-value-id={@card.id}
+      class={[
+        "cursor-pointer border-0 bg-transparent py-0 text-[12px] font-extrabold leading-[normal] text-[#4f4bcc]",
+        @class || "px-0"
+      ]}
+      data-testid="chosen-look"
+    >
+      {@card.decision["look"]["label"]}
+    </button>
+    """
+  end
+
+  # What the card shows itself needs no second button beside its chips.
+  defp own_look?(%{"look" => %{} = look}), do: look["on_card"] != true
+  defp own_look?(_decision), do: false
+
+  defp look_note(%{decision: %{"look" => %{"on_card" => true}}}),
+    do:
+      gettext(
+        "This is what the run holds at this step. The steps after the card may use it or not, as the workflow says."
+      )
+
   defp look_note(%{purpose: :hub}),
     do: gettext("A yes runs the tool with exactly these values, once.")
 
@@ -1617,7 +1647,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         title={row["name"]}
         testid="drawer-look-row"
       >
+        <Draft.draft :if={@look["on_card"]} text={row["value"]} />
         <p
+          :if={!@look["on_card"]}
           class="m-0 whitespace-pre-wrap text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]"
           phx-no-format
         >{row["value"]}</p>
@@ -1936,6 +1968,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           <h2 class={["m-0 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@card.title}
           </h2>
+          <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
         <Parts.tag entry={Parts.state_entry(@card)} />
@@ -2121,6 +2154,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           >
             {@card.title}
           </h2>
+          <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
           <div
             :if={@site}
@@ -2247,15 +2281,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-body"
               phx-no-format
             >{@d["body"]}</div>
+            <Parts.handed_on card={@card} class="mt-3">
+              <:all><.look_button card={@card} /></:all>
+            </Parts.handed_on>
             <p
-              :if={@d["look"]["text"]}
+              :if={@d["look"]["text"] && !@d["look"]["on_card"]}
               class="m-0 mt-2 line-clamp-4 border-s-2 border-[#ecebe6] ps-3 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
               data-testid="chosen-look-opening"
             >
               {Draft.opening(@d["look"]["text"])}
             </p>
             <div
-              :if={(@d["chips"] || []) != [] || @d["look"]}
+              :if={(@d["chips"] || []) != [] || own_look?(@d)}
               class="mt-2.5 flex flex-wrap items-center gap-1.5"
             >
               <Components.chip
@@ -2265,16 +2302,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               >
                 {chip}
               </Components.chip>
-              <button
-                :if={@d["look"]}
-                type="button"
-                phx-click="look"
-                phx-value-id={@card.id}
-                class="cursor-pointer border-0 bg-transparent px-1 py-0 text-[12px] font-extrabold leading-[normal] text-[#4f4bcc]"
-                data-testid="chosen-look"
-              >
-                {@d["look"]["label"]}
-              </button>
+              <.look_button :if={own_look?(@d)} card={@card} class="px-1" />
             </div>
           </div>
 

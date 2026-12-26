@@ -430,7 +430,7 @@ SPDX-License-Identifier: Apache-2.0
             Components.card_mode(:cell)
           ]}>
             <Components.card_label>{gettext("Workflow")}</Components.card_label>
-            {Parts.workflow_name(card)}
+            {with "" <- Parts.workflow_name(card), do: "—"}
           </span>
           <span class={Components.card_mode(:cell)}>
             <Components.card_label>{gettext("Answer")}</Components.card_label>

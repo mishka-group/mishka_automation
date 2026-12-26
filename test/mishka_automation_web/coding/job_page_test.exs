@@ -563,14 +563,22 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
   end
 
   test "a task with no repository shows what its agent handed in", ctx do
-    task = claimed!(ctx, repository: nil, title: "Sort the price list")
+    task =
+      claimed!(ctx,
+        repository: nil,
+        title: "Sort the price list",
+        body: "By price.",
+        input: %{"publish_at" => nil}
+      )
+
+    assert ctx.conn |> open(task) |> render() =~ "&quot;publish_at&quot;: null"
 
     {:ok, _task} =
       Tasks.hand_in(
         task,
         %{
           answer: "Sorted by price.",
-          output: %{"rows" => 12},
+          output: %{"rows" => 12, "note" => nil},
           files: [%{name: "prices.csv", text: "name,price"}]
         },
         "It handed its work in"
@@ -582,6 +590,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     handed = one("job-handed-in")
     assert has_element?(view, handed, "Sorted by price.")
     assert view |> element(handed) |> render() =~ "rows"
+    assert view |> element(handed) |> render() =~ "&quot;note&quot;: null"
     assert has_element?(view, handed, "name,price")
     refute has_element?(view, one("job-workspace"))
   end

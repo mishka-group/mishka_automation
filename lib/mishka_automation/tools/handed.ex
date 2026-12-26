@@ -346,13 +346,13 @@ defmodule MishkaAutomation.Tools.Handed do
   defp order({name, _value}),
     do: {Enum.find_index(@first, &(&1 == name)) || length(@first), name}
 
+  # The name of a file stays as it is.
   defp said_name(name) do
-    name
-    |> to_string()
-    |> String.replace("_", " ")
-    |> clean()
-    |> String.slice(0, 60)
-    |> String.capitalize()
+    name = name |> to_string() |> clean() |> String.slice(0, 60)
+
+    if String.contains?(name, "."),
+      do: name,
+      else: name |> String.replace("_", " ") |> String.capitalize()
   end
 
   defp nothing([]), do: [plain("default", gettext_noop("It sends no values."), [])]

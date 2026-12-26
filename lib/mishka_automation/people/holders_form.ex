@@ -11,9 +11,8 @@ defmodule MishkaAutomation.People.HoldersForm do
 
   The page opens it with `defaults`: `permission` (`"open"` or `"api"`), `user_ids` (who has it now and
   can lose it), `before` (the same ids in one text: only what differs from it is written, so somebody
-  given it in another tab meanwhile keeps it), `site_id`, `locked` (the ids not offered, because they
-  keep it) and `gives` (false: nobody new is offered, the reader does not hold it themselves). The record
-  it answers says what changed (`done`), for Undo.
+  given it in another tab meanwhile keeps it), `site_id` and `locked` (the ids not offered, because they
+  keep it). The record it answers says what changed (`done`), for Undo.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -42,7 +41,7 @@ defmodule MishkaAutomation.People.HoldersForm do
 
         field :user_ids, :relation do
           resource MishkaCmsCore.Accounts.User
-          display_field &Pickers.person_label/2
+          display_field &Pickers.holder_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read

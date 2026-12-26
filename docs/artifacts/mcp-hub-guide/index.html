@@ -246,7 +246,7 @@ SPDX-License-Identifier: Apache-2.0
 
 <h3>Search or Full list</h3>
 <p>Every card says in one word how an agent gets its tools: <strong>Search</strong> or <strong>Full list</strong>. It says no number of tokens: nearly every MCP sends the same few fixed tools, so a number would be the same small one on every card.</p>
-<p>A model reads its tool list every time it answers, so a long list is a cost. The hub estimates that cost as the size of the list in JSON bytes divided by 4. An MCP on Auto sends its full list while that fits the site's tool list budget (<strong>Settings, Limits</strong>), and goes over to Search by itself when it no longer does. An MCP on Search does not hand over all its tools. It hands over eight <em>door tools</em>, and the agent finds the tool it needs by asking:</p>
+<p>A model reads its tool list every time it answers, so a long list is a cost. The hub estimates that cost as the size of the list in JSON bytes divided by 4. A built-in MCP comes as Search or as Full list and has no setting for it: My account, for one, is always Search, however few its tools. An MCP you made is on Auto unless you pick another way: it sends its full list while that fits the site's tool list budget (<strong>Settings, Limits</strong>), and goes over to Search by itself when it no longer does. A built-in one on Full list goes over the same way. An MCP on Search does not hand over all its tools. It hands over eight <em>door tools</em>, and the agent finds the tool it needs by asking:</p>
 <table>
   <tr><th>Door tool</th><th>What the agent gives it</th><th>What it does</th></tr>
   <tr><td><code>find_tools</code></td><td><code>{"text": "list workflows"}</code></td><td>Searches the tools it may use.</td></tr>

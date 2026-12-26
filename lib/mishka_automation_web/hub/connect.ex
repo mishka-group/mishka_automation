@@ -16,8 +16,6 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       which names it in the agent (`mishka-shop`);
     * `ways`: the ways in it offers, `[:browser, :key]` unless told, `[:open]` for an MCP open
       to anyone (#188 stage 7), whose lines carry no key; one way shows no picker;
-    * `token`: the real key, only in the drawer that shows a new key once; the lines write it in
-      place of the environment variable;
     * `registration?`: whether the site lets agents register themselves, which Cursor's browser
       sign-in needs;
     * `more`: the page's event the dark card's "Coding agents" sends (no button without it); the
@@ -67,7 +65,6 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       |> assign(assigns)
       |> assign(:ways, ways)
       |> assign_new(:look, fn -> :light end)
-      |> assign_new(:token, fn -> nil end)
       |> assign_new(:registration?, fn -> true end)
       |> assign_new(:more, fn -> nil end)
       |> assign(:way, picked_way(socket.assigns.way, ways))
@@ -128,7 +125,6 @@ defmodule MishkaAutomationWeb.Hub.Connect do
             address: assigns.address,
             name: Connect.client_name(assigns.path),
             way: assigns.way,
-            token: assigns.token,
             registration?: assigns.registration?
           })
       end
