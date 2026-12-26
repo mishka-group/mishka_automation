@@ -229,6 +229,8 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.TelegramSteps,
     MishkaAutomation.Hooks.SlackChat,
     MishkaAutomation.Hooks.SlackSteps,
+    MishkaAutomation.Hooks.DiscordChat,
+    MishkaAutomation.Hooks.DiscordSteps,
     MishkaAutomation.Hooks.PracticeChat,
     MishkaAutomation.Hooks.ChatAccounts,
     MishkaAutomation.Hooks.ChatPeople,

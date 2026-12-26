@@ -88,6 +88,10 @@
 - Slack: connect an app of the site from a manifest that is ready to paste, hear mentions, direct messages and buttons,
   and answer in the thread that asked. "Send a Slack message" is its own step. A site can switch it off, and in a
   development site the practice chat plays it.
+- Discord: connect an application of the site, hear `/ask`, `/link`, "Give to the team" on a message and buttons, and
+  answer in the channel or under the message that was given. "Send a Discord message" is its own step. A code that is
+  sent with `/link` is seen by nobody else, so it links on the server too. A site can switch it off, and in a
+  development site the practice chat plays it.
 - A person of a chat links their account of the site with a code, made on the page of the platform for one person and
   one use. The rules there say who may start a workflow from a chat and who may answer a decision. "Unlink" ends it.
 - A room of a chat can show the decision cards of the site. A linked person approves or rejects one there, with the

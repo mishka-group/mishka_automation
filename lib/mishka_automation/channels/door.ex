@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Channels.Door do
     5. `c:MishkaAutomation.Channels.Platform.heard/2`: each event is one row
        (`MishkaAutomation.ChannelEvent`), kept before the answer. The same event again is counted and
        starts nothing. A message that is not meant for the account is kept only in a room a person
-       opened for it (`MishkaAutomation.ChannelRoom`), and dropped everywhere else.
+       opened for it (`MishkaAutomation.ChannelRoom`), and dropped everywhere else;
+    6. `c:MishkaAutomation.Channels.Platform.answer/2`, for a platform that shows the person what it is
+       answered; for any other the answer is empty.
 
   A refused request is a line in the channel's log, with why and nothing of what it said, at most 60
   a minute for one account; the rest are only counted by the telemetry.
@@ -103,7 +105,7 @@ defmodule MishkaAutomation.Channels.Door do
          :none <- shaken(module, request, value),
          {:ok, told} <- module.heard(request, value) do
       told |> meant(account) |> Enum.map(&keep/1) |> kept(account)
-      :ok
+      said(module, request, value)
     else
       {:error, reason} when reason in [:unsigned, :wrong, :old] -> refuse(account, reason)
       {:reply, _status, _type, _body} = reply -> tested(account, reply)
@@ -118,6 +120,13 @@ defmodule MishkaAutomation.Channels.Door do
     case function_exported?(module, :handshake, 2) do
       true -> module.handshake(request, value)
       false -> :none
+    end
+  end
+
+  defp said(module, request, value) do
+    case function_exported?(module, :answer, 2) do
+      true -> module.answer(request, value)
+      false -> :ok
     end
   end
 
@@ -168,6 +177,7 @@ defmodule MishkaAutomation.Channels.Door do
       room_kind: heard.room.kind,
       thread: heard.room.thread,
       text: heard.text,
+      alone?: heard.alone?,
       command: heard.command,
       message_id: heard.message_id,
       reply_to: heard.reply_to,

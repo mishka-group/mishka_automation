@@ -164,6 +164,12 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "subject" => "Hello",
       "text" => "It is here."
     },
+    "discord.send_message" => %{
+      "room" => "room.gone",
+      "text" => "It is here.",
+      "button" => "Open it",
+      "button_url" => "https://example.com"
+    },
     "slack.send_message" => %{
       "room" => "room.gone",
       "text" => "It is here.",

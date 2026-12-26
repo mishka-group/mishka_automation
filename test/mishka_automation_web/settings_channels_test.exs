@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
     assert "The engine" in titles
     assert "Autonomy levels" in titles
 
-    for id <- ~w(telegram slack),
+    for id <- ~w(telegram slack discord),
         do:
           assert(
             has_element?(view, "[data-testid=settings-plugin-mishka_automation_#{id}-switch]")

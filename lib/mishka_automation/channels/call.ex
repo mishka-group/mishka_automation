@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Channels.Call do
   @moduledoc """
   One request of this site to a chat platform, for a platform that is reached over HTTP: a JSON body
-  posted to the platform's own fixed address, tried once, and answered so that a send never guesses
+  sent to the platform's own fixed address, tried once, and answered so that a send never guesses
   (`t:MishkaAutomation.Channels.Platform.sent/0`):
 
     * `{:ok, answer}`: the platform answered, whatever it said, with its `status`, its `body` and its
@@ -49,19 +49,26 @@ defmodule MishkaAutomation.Channels.Call do
   `headers:` and `stand_in:`.
   """
   @spec post(String.t(), String.t(), String.t(), map(), keyword()) :: answer()
-  def post(platform, name, url, params, opts \\ []) do
+  def post(platform, name, url, params, opts \\ []),
+    do: request(:post, platform, name, url, params, opts)
+
+  @doc "As `post/5` with another verb; `params` is a list for a platform that takes one, nil for no body."
+  @spec request(atom(), String.t(), String.t(), String.t(), map() | [map()] | nil, keyword()) ::
+          answer()
+  def request(verb, platform, name, url, params, opts) do
     started = System.monotonic_time(:millisecond)
 
     answer =
-      [
-        {Keyword.get(opts, :as, :json), params},
-        method: :post,
+      params
+      |> body(opts)
+      |> Kernel.++(
+        method: verb,
         url: url,
         headers: Keyword.get(opts, :headers, []),
         receive_timeout: @timeout_ms,
         retry: false,
         redirect: false
-      ]
+      )
       |> Keyword.merge(Application.get_env(:mishka_automation, :req_options, []))
       |> played(opts[:stand_in])
       |> Req.request()
@@ -75,6 +82,9 @@ defmodule MishkaAutomation.Channels.Call do
 
     answer
   end
+
+  defp body(nil, _opts), do: []
+  defp body(params, opts), do: [{Keyword.get(opts, :as, :json), params}]
 
   defp played(options, nil), do: options
 

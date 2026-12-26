@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Channels.Platform do
   the raw body, compared in constant time (`MishkaAutomation.Channels.Proof`). It never trusts the address it came from or
   what the body says of itself. An account with no secret refuses every request. Then `c:handshake/2` answers a platform that only
   asks whether anybody is there, and `c:heard/2` tells what happened: an empty list when it is
-  nothing for this site.
+  nothing for this site. `c:answer/2` is for a platform that shows a person what its request was answered.
 
   ## An account is connected in steps
 
@@ -151,6 +151,13 @@ defmodule MishkaAutomation.Channels.Platform do
              {:ok, [Heard.t()]} | {:error, String.t()},
              doc:
                "What a proven request tells, or nothing when it is not for this site. An event that was asked for or came over a kept connection arrives as a request with its body alone."
+
+    callback :answer,
+             [request :: Request.t(), account :: Account.t()],
+             {:reply, 200..299, String.t(), String.t()} | :ok,
+             optional: true,
+             doc:
+               "The status, content type and body a proven request is answered with once what it told was kept, for a platform that shows it to the person at once; `:ok` for an empty one. Asks nobody anything."
 
     callback :named,
              [what :: {:room | :person, String.t()}, account :: Account.t()],

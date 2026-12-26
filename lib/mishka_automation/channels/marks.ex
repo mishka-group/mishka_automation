@@ -90,33 +90,38 @@ defmodule MishkaAutomation.Channels.Marks do
 
   @doc """
   The marks of `text` in parts of at most `limit`, as `size` measures a text: a platform counts
-  letters or its own units. A part ends at a line or a word where it can, and a mark that is cut
+  letters or its own units. `beside` is what a mark writes beside its words, for a platform whose limit
+  counts the signs and the address of a link too; it has to be less than `limit`. A part ends at a line or a word where it can, and a mark that is cut
   goes on in the next part as the same mark.
   """
-  @spec parts(String.t(), pos_integer(), (String.t() -> non_neg_integer())) :: [[mark()]]
-  def parts(text, limit, size \\ &String.length/1),
-    do: text |> read() |> fill([], 0, [], limit, size)
+  @spec parts(
+          String.t(),
+          pos_integer(),
+          (String.t() -> non_neg_integer()),
+          (mark() -> non_neg_integer())
+        ) :: [[mark()]]
+  def parts(text, limit, size \\ &String.length/1, beside \\ fn _mark -> 0 end),
+    do: text |> read() |> fill([], 0, [], %{limit: limit, size: size, beside: beside})
 
-  defp fill([], [], _used, parts, _limit, _size), do: Enum.reverse(parts)
+  defp fill([], [], _used, parts, _by), do: Enum.reverse(parts)
+  defp fill([], part, _used, parts, _by), do: Enum.reverse([Enum.reverse(part) | parts])
 
-  defp fill([], part, _used, parts, _limit, _size),
-    do: Enum.reverse([Enum.reverse(part) | parts])
-
-  defp fill([mark | rest] = marks, part, used, parts, limit, size) do
-    length = size.(words(mark))
+  defp fill([mark | rest] = marks, part, used, parts, %{limit: limit} = by) do
+    beside = by.beside.(mark)
+    length = by.size.(words(mark)) + beside
 
     cond do
       used + length <= limit ->
-        fill(rest, [mark | part], used + length, parts, limit, size)
+        fill(rest, [mark | part], used + length, parts, by)
 
       used > 0 and length <= limit and elem(mark, 0) != :plain ->
-        fill(marks, [], 0, [Enum.reverse(part) | parts], limit, size)
+        fill(marks, [], 0, [Enum.reverse(part) | parts], by)
 
       true ->
-        {fits, left} = cut(words(mark), limit - used, size, used == 0)
+        {fits, left} = cut(words(mark), limit - used - beside, by.size, used == 0)
         part = if fits == "", do: part, else: [with_words(mark, fits) | part]
         rest = if left == "", do: rest, else: [with_words(mark, left) | rest]
-        fill(rest, [], 0, [Enum.reverse(part) | parts], limit, size)
+        fill(rest, [], 0, [Enum.reverse(part) | parts], by)
     end
   end
 

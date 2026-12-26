@@ -116,6 +116,7 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
         message = %{
           text: text,
           only_for: if(what != :room, do: from.external_id),
+          handle: heard.handle,
           reply_to: heard.message_id,
           thread: room.thread
         }

@@ -151,7 +151,6 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert {:error, {:live_redirect, %{to: ^bots_path}}} = live(conn, Routes.teams_path())
 
     for {key, label} <- [
-          {"discord", "Discord"},
           {"github", "GitHub"},
           {"x", "X"}
         ] do
@@ -193,7 +192,7 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     view = ctx |> as([@bots, @channels]) |> open(Routes.bots_path())
 
     refute has_element?(view, "[data-testid=channels-planned][data-platform=telegram]")
-    assert has_element?(view, "[data-testid=channels-planned][data-platform=discord]")
+    assert has_element?(view, "[data-testid=channels-planned][data-platform=github]")
     assert has_element?(view, "[data-testid=channels-platform][data-platform='probe.telegram']")
   end
 

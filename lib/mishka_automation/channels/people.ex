@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Channels.People do
   ## The code
 
   It is long, for one person and one use, and ends after a while; only its hash is kept
-  (`MishkaAutomation.ChannelLinkCode`). One that is typed where others read it is burned. Five tries an
+  (`MishkaAutomation.ChannelLinkCode`). One that is typed where others read it is burned, and in a room
+  others do read it unless the platform shows it to nobody (`alone?` of `MishkaAutomation.Channels.Heard`). Five tries an
   hour are counted for one chat account, right or wrong, and a wrong code, a used one and one that
   ended are answered alike.
 
@@ -118,8 +119,8 @@ defmodule MishkaAutomation.Channels.People do
   ## A code that was sent
 
   @doc """
-  Uses the `code` that `heard` brought, and answers the sentence the chat is told. In a room others
-  read the code is burned, and links nobody.
+  Uses the `code` that `heard` brought, and answers the sentence the chat is told. A code that others
+  read in a room is burned, and links nobody.
   """
   @spec use_code(MishkaAutomation.Channels.Heard.t(), String.t()) :: {atom(), String.t()}
   def use_code(heard, code) do
@@ -128,7 +129,7 @@ defmodule MishkaAutomation.Channels.People do
     {outcome, sentence} =
       case RateLimitState.hit(key, @an_hour, @tries) do
         # What others read is burned however often its writer tried.
-        {:deny, _wait} when heard.room.kind == :direct ->
+        {:deny, _wait} when heard.room.kind == :direct or heard.alone? ->
           {:too_many, gettext("Too many codes. Try again in an hour.")}
 
         _tries ->
@@ -165,7 +166,7 @@ defmodule MishkaAutomation.Channels.People do
 
   defp used([], _heard), do: {:wrong, gettext("This code does not work.")}
 
-  defp used([_code], %{room: %{kind: kind}}) when kind != :direct,
+  defp used([_code], %{room: %{kind: kind}, alone?: false}) when kind != :direct,
     do:
       {:burned,
        gettext(

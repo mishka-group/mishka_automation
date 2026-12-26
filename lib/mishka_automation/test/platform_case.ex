@@ -121,15 +121,14 @@ defmodule MishkaAutomation.Test.PlatformCase do
   @doc """
   Asserts `request`, one the platform itself sent to `account`, is believed, and that none of what
   anybody else could send is. `body?: false` says that the platform proves itself with a secret in
-  a header, which says nothing about the body.
+  a header, which says nothing about the body. `key: :public_key` names the setting that proves it, for a
+  platform that signs with a key of its own and keeps no secret of the proof here.
   """
   @spec assert_proven(module(), Request.t(), Account.t(), keyword()) :: :ok
   def assert_proven(module, request, account, opts \\ []) do
-    others = Map.new(account.secrets, fn {name, secret} -> {name, "#{secret}x"} end)
-
     assert module.verify(request, account) == :ok, "the platform's own request is refused"
     refuse(module, %{request | headers: %{}}, account, "a request with no proof")
-    refuse(module, request, %{account | secrets: others}, "a proof made with another secret")
+    refuse(module, request, another(account, opts[:key]), "a proof made with another secret")
     refuse(module, request, %{account | secrets: %{}}, "a request to an account with no secret")
 
     if Keyword.get(opts, :body?, true),
@@ -137,6 +136,12 @@ defmodule MishkaAutomation.Test.PlatformCase do
 
     :ok
   end
+
+  defp another(account, nil),
+    do: %{account | secrets: Map.new(account.secrets, fn {name, one} -> {name, "#{one}x"} end)}
+
+  defp another(account, key),
+    do: %{account | settings: Map.update!(account.settings, key, &String.reverse/1)}
 
   defp refuse(module, request, account, what) do
     assert {:error, reason} = module.verify(request, account), "#{what} is believed"

@@ -17,8 +17,9 @@ defmodule MishkaAutomation.Channels.Practice.World do
   `World.again/2` sends its last event once more, as it was, with a wrong signature or with none.
 
   A bot plays the practice chat itself, or a real platform (`plays`,
-  `MishkaAutomation.Channels.Practice.Telegram`, `MishkaAutomation.Channels.Practice.Slack`): then its
-  token, the shape of its events and their proof are that platform's.
+  `MishkaAutomation.Channels.Practice.Telegram`, `MishkaAutomation.Channels.Practice.Slack`,
+  `MishkaAutomation.Channels.Practice.Discord`): then its token, the shape of its events and their proof
+  are that platform's, and so is what it shows of the site's answer to an event (`answered/3`, optional).
 
   How the next sends end is `World.answer_with/2`: `:ok`, `{:wait, seconds}` (a 429 with a time),
   `:down` (a 5xx), `:silent` (it takes the message and the answer never arrives), `:gone` (it
@@ -190,6 +191,26 @@ defmodule MishkaAutomation.Channels.Practice.World do
     {event, deliver(token, event)}
   end
 
+  @doc "`person` gives the message `message_id` of `room` to the bot, with the command in its menu."
+  @spec give(String.t(), room(), person(), String.t()) ::
+          {map(), pos_integer() | :nowhere | :kept}
+  def give(token, room, person, message_id) do
+    {:ok, bot} = bot(token)
+
+    line =
+      bot.rooms |> get_in([room.id, :lines]) |> List.wrap() |> Enum.find(&(&1.id == message_id))
+
+    given = line && %{"id" => line.id, "from" => line.from.name, "text" => line.text}
+
+    event = room |> event(person, id()) |> Map.merge(%{"kind" => "give", "given" => given})
+    {event, deliver(token, event)}
+  end
+
+  @doc "A message of the bot that came with the site's answer to an event, not with a send."
+  @spec shown(String.t(), String.t(), map()) :: :ok
+  def shown(token, room, payload),
+    do: GenServer.call(__MODULE__, {:shown, token, room, payload})
+
   @doc "The bot is added to `room` by `person`, or taken out of it (`kind`)."
   @spec move(String.t(), :added | :removed, room(), person()) ::
           {map(), pos_integer() | :nowhere | :kept}
@@ -221,7 +242,9 @@ defmodule MishkaAutomation.Channels.Practice.World do
     with {:ok, %{address: address, plays: plays} = bot} when is_binary(address) <- bot(token),
          body when is_binary(body) <- plays.body(event, bot) do
       :ok = GenServer.call(__MODULE__, {:change, token, %{last: event}})
-      request(address, body, plays.headers(body, bot.secret, opts[:sign])).status
+      answer = request(address, body, plays.headers(body, bot.secret, opts[:sign]))
+      if function_exported?(plays, :answered, 3), do: plays.answered(token, event, answer)
+      answer.status
     else
       nil -> :kept
       _no_address -> :nowhere
@@ -289,6 +312,17 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   def handle_call({:said, token, room, line}, _from, bots),
     do: {:reply, :ok, bots |> Map.update!(token, &put_line(&1, room, line)) |> changed(token)}
+
+  def handle_call({:shown, token, room_id, payload}, _from, bots) do
+    case bots do
+      %{^token => %{rooms: %{^room_id => room}} = bot} ->
+        shown = put_line(bot, room, bot_line(id(), bot, payload))
+        {:reply, :ok, bots |> Map.put(token, shown) |> changed(token)}
+
+      _no_room ->
+        {:reply, :ok, bots}
+    end
+  end
 
   def handle_call({:send, token, room_id, payload}, _from, bots) do
     case sends(bots[token], room_id) do
