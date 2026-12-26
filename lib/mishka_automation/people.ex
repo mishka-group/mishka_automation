@@ -35,6 +35,7 @@ defmodule MishkaAutomation.People do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.Bots.Account
@@ -132,6 +133,22 @@ defmodule MishkaAutomation.People do
   @spec display(String.t() | Ash.CiString.t(), String.t() | nil | term()) :: String.t()
   def display(_email, name) when is_binary(name) and name != "", do: name
   def display(email, _no_name), do: display(email)
+
+  @doc """
+  Whether an account is one `text` finds, as an expression on `MishkaCmsCore.Accounts.User`: its name
+  or its address holds each word of it, in any order and whatever the case. So "qa site" and "admin qa"
+  find `qa-site-admin@…`, whom a page names "Qa Site Admin" from the address (`display/1`). Blank text
+  finds everyone.
+  """
+  @spec found_by(String.t()) :: Ash.Expr.t()
+  def found_by(text) when is_binary(text) do
+    text
+    |> String.split(~r/\s+/u, trim: true)
+    |> Enum.map(&Ash.CiString.new/1)
+    |> Enum.reduce(true, fn word, found ->
+      Ash.Expr.expr(^found and (contains(email, ^word) or contains(name, ^word)))
+    end)
+  end
 
   @doc ~s(The initials of a name for an avatar: "LF" for "Lena Fischer", "J" for "Jonas".)
   @spec initials(String.t()) :: String.t()

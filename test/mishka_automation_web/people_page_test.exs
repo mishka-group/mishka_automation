@@ -706,6 +706,40 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute Enum.any?(rows, &(unmarked(&1) =~ name(master)))
     end
 
+    test "a search finds a master by what its reader sees of them", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      master = Ash.Seed.update!(master, %{name: "Quentin Zabel"})
+
+      {:ok, _run} =
+        MishkaAutomation.Scope.create(
+          MishkaAutomation.Run,
+          :start,
+          %{workflow_id: ctx.workflow.id},
+          master,
+          ctx.site.id
+        )
+
+      address = to_string(master.email)
+
+      search = fn conn, text ->
+        conn
+        |> open(@path <> "?" <> URI.encode_query(q: text))
+        |> texts("[data-testid=people-row]")
+        |> Enum.map(&unmarked/1)
+      end
+
+      for text <- [address, "zabel"] do
+        assert search.(as(ctx.admin), text) == []
+        assert People.Roster.matched(ctx.site.id, %{q: text, reader: ctx.admin}) == 0
+        assert [row] = search.(ctx.conn, text)
+        assert row =~ "Quentin Zabel"
+      end
+
+      assert [row] = search.(as(ctx.admin), "master")
+      assert row =~ "A master of every site"
+      refute row =~ "Zabel"
+    end
+
     test "a person of another site is not here", ctx do
       view = open(as(ctx.admin), @path <> "/" <> ctx.there.id)
       assert has_element?(view, "[data-testid=person-not-found]")
@@ -1683,6 +1717,38 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       assert Enum.any?(rows, &(&1 =~ name(holder)))
       assert Enum.any?(rows, &(&1 =~ name(runner)))
+    end
+
+    test "words of a name find a person in any order, a name only its address says too", ctx do
+      unique = System.unique_integer([:positive])
+      role = ["admin:dashboard:automation:workflow"]
+
+      derived =
+        create_user_with_permissions!(role,
+          site_id: ctx.site.id,
+          email: "quinn-site_admin.#{unique}@example.com"
+        )
+
+      named = create_user_with_permissions!(role, site_id: ctx.site.id)
+      named = Ash.Seed.update!(named, %{name: "Lena Marie Fischer #{unique}"})
+      other = person!(ctx, :runner, true)
+
+      for {typed, person} <- [
+            {"quinn site", derived},
+            {"Admin Quinn", derived},
+            {"lena fischer", named},
+            {"fischer lena #{unique}", named}
+          ] do
+        rows =
+          ctx.admin
+          |> as()
+          |> open(@path <> "?" <> URI.encode_query(q: typed))
+          |> texts("[data-testid=people-row]")
+
+        assert [row] = rows
+        assert row =~ People.display(person)
+        refute row =~ name(other)
+      end
     end
 
     test "a viewer's may answer counts nobody as an approver", ctx do

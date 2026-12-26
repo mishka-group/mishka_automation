@@ -13,6 +13,7 @@ defmodule MishkaAutomation.TopbarSearchTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Hooks.TopbarSearch
+  alias MishkaAutomation.{People, Run, Scope}
   alias MishkaCmsCore.Layouts.TopbarSearch, as: Box
   alias MishkaCmsCore.Test.Installer
 
@@ -94,6 +95,28 @@ defmodule MishkaAutomation.TopbarSearchTest do
 
     person = "/admin/dashboard/automation/people/#{ctx.admin.id}"
     assert [{_name, ^person}] = found("#{ctx.admin.email}", ctx.admin)["automation-people"]
+  end
+
+  test "a master stands in it as the reader sees them everywhere: \"A master\" to a site's people",
+       ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    {:ok, _run} = Scope.create(Run, :start, %{workflow_id: ctx.workflow.id}, master, ctx.site.id)
+    address = to_string(master.email)
+    path = "/admin/dashboard/automation/people/#{master.id}"
+
+    assert people(address, ctx.admin) == []
+    assert people("master", ctx.admin) == [%{title: "A master", detail: nil, link: path}]
+
+    name = People.display(address)
+    assert people(address, master) == [%{title: name, detail: address, link: path}]
+  end
+
+  defp people(query, user) do
+    query
+    |> Box.collect(%{current_user: load(user), current_site: nil, current_path: nil, view: nil})
+    |> Enum.filter(&(&1.id == "automation-people"))
+    |> Enum.flat_map(& &1.rows)
+    |> Enum.map(&Map.take(&1, [:title, :detail, :link]))
   end
 
   test "another site's person finds none of it, and someone without Automation finds nothing",
