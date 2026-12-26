@@ -6,10 +6,9 @@ defmodule MishkaAutomation.Resources.Calculations.BotTeamNumbers do
   @moduledoc """
   What a page says of a team of bots in numbers: `:bots`, `:mail` (the open items of its mailbox), `:working` (those
   a bot is on), `:person` (those that wait for a person), `:woke_today`, `:asked_today` (how often one of its wakes
-  asked a person today), `:done_today`, and its
-  `budgets`, each with its `:id`, `:cap`, `:spent`, `:period`, `:warn_at` and `:state`
-  (`MishkaAutomation.Spend.state/2`), the month's first. A day is the site's own. Two queries for each site
-  among the teams.
+  asked a person today), `:done_today`, and its `budgets`, each with its `:id`, `:cap`, `:spent`, `:period`,
+  `:warn_at` and `:state` (`MishkaAutomation.Spend.state/2`), the month's first. A day is the site's own. Two
+  queries for each site among the teams.
   """
 
   use Ash.Resource.Calculation
@@ -48,7 +47,7 @@ defmodule MishkaAutomation.Resources.Calculations.BotTeamNumbers do
     |> counted(:working, :items, expr(state in [:taken, :parts]))
     |> counted(:person, :items, expr(state in [:person, :draft]))
     |> counted(:woke_today, :wakes, expr(inserted_at >= ^today))
-    |> counted(:asked_today, [:bots, :asks], expr(kind == :decision and inserted_at >= ^today))
+    |> counted(:asked_today, :asks, expr(kind == :decision and inserted_at >= ^today))
     |> counted(:done_today, :items, expr(ended_at >= ^today and state == :answered))
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.map(&{&1.id, Map.put(&1.aggregates, :budgets, Map.get(budgets, &1.id, []))})
