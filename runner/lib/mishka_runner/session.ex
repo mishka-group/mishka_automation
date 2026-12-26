@@ -29,6 +29,10 @@ defmodule MishkaRunner.Session do
   The agent may only read the settings it was started with, and what it wrote beside them is gone at its next
   start, but for its conversations.
 
+  **A site that is away** is waited for. An agent that ended without handing in, or found no tools of the site,
+  is judged only when the site took a report. If one was not taken since the agent began, it goes on where it
+  was and nothing is held against it. The minutes of the task go on.
+
   A secret this program knows (the machine's key, the task's token, the model's key) is taken out of
   every line before it is kept or sent, though the agent should never have seen one.
   """
@@ -81,6 +85,8 @@ defmodule MishkaRunner.Session do
     :last_turn,
     :code,
     wait: nil,
+    away?: false,
+    asks_site?: false,
     part: "",
     dirty?: false
   ]
@@ -376,7 +382,7 @@ defmodule MishkaRunner.Session do
         env: env
       })
 
-    %{session | port: port, result: nil, code: nil}
+    %{session | port: port, result: nil, code: nil, away?: false}
   end
 
   defp folders(session), do: %{work: work(session), config: config(session)}
@@ -411,6 +417,7 @@ defmodule MishkaRunner.Session do
     do: put_try(session, %{session.try | cost: (session.try.cost || 0) + dollars})
 
   defp event({:run_refused, why}, session), do: halt(session, {"failed", why})
+  defp event({:hub_lost, _why} = lost, session), do: halt(%{session | result: lost}, :alone)
 
   defp event(ended, session), do: %{session | result: ended}
 
@@ -443,7 +450,7 @@ defmodule MishkaRunner.Session do
   defp exited(%{code: 0, halt: halt} = session) do
     case {handed_in?(session), halt} do
       {true, _any} -> over(session, "done", nil)
-      {false, nil} -> hand_in(session)
+      {false, nil} -> ask_site(session)
       {false, _why} -> halted(session)
     end
   end
@@ -453,6 +460,7 @@ defmodule MishkaRunner.Session do
       {:run_limited, why} -> over(session, "limit", why)
       {:run_failed, why} -> over(session, "failed", why)
       {:session_gone, _why} -> session |> put_try(Try.afresh(session.try)) |> crashed()
+      _nothing_said when session.away? -> ask_site(session)
       _nothing_said -> crashed(session)
     end
   end
@@ -460,7 +468,29 @@ defmodule MishkaRunner.Session do
   defp exited(session), do: halted(session)
 
   defp halted(%{halt: :again} = session), do: launch(%{session | halt: nil})
+  defp halted(%{halt: :alone} = session), do: ask_site(%{session | halt: nil})
   defp halted(%{halt: {ended, why}} = session), do: over(session, ended, why)
+
+  # A report that is taken says that the site is there; one is asked for at once.
+  defp ask_site(session) do
+    session = %{session | asks_site?: true, dirty?: true}
+
+    if session.sending,
+      do: session,
+      else: send_report(%{session | flush: session.flush && not_now(session.flush)})
+  end
+
+  defp not_now(timer) do
+    Process.cancel_timer(timer)
+    nil
+  end
+
+  defp site_there(%{asks_site?: false} = session), do: session
+  defp site_there(session), do: go_on(%{session | asks_site?: false})
+
+  defp go_on(%{away?: true} = session), do: launch(session)
+  defp go_on(%{result: {:hub_lost, _why}} = session), do: crashed(session)
+  defp go_on(session), do: hand_in(session)
 
   defp handed_in?(session), do: session.try.handed_in? or Door.handed_in?(session.door)
 
@@ -470,6 +500,9 @@ defmodule MishkaRunner.Session do
     do: session |> put_try(%{session.try | asked?: true}) |> keep() |> launch()
 
   defp crashed(session), do: crashed(session, session.try.crashes + 1)
+
+  defp crashed(%{result: {:hub_lost, why}} = session, crashes) when crashes > @most_crashes,
+    do: over(session, "failed", why)
 
   defp crashed(session, crashes) when crashes > @most_crashes,
     do: over(session, "failed", "The agent stopped #{crashes} times. #{last_error(session)}")
@@ -488,7 +521,7 @@ defmodule MishkaRunner.Session do
 
   defp over(session, ended, why) do
     why = why && why |> hidden(session.secrets) |> String.trim() |> String.slice(0, 500)
-    session = session |> committed() |> counted()
+    session = %{session | asks_site?: false} |> committed() |> counted()
     session = session |> put_try(%{session.try | ended: ended, why: why}) |> keep()
     listed(session.try.envelope.task, session.try)
     for name <- ["token", "input", "errors", "full"], do: File.rm(Path.join(session.folder, name))
@@ -528,11 +561,9 @@ defmodule MishkaRunner.Session do
     session =
       keep(%{session | try: Try.taken(session.try, report), wait: session.shared.report_ms})
 
-    cond do
-      report["ended"] -> {:stop, :normal, finished(session)}
-      session.try.unsent != [] -> {:noreply, later(session, 0)}
-      true -> {:noreply, flush(session)}
-    end
+    if report["ended"],
+      do: {:stop, :normal, finished(session)},
+      else: {:noreply, session |> next_report() |> site_there()}
   end
 
   defp sent({:error, :unpaired}, _report, session) do
@@ -543,8 +574,11 @@ defmodule MishkaRunner.Session do
   defp sent({:error, why}, _report, session) do
     Logger.warning("A report of the task #{session.try.envelope.task} was not taken. #{why}")
     wait = Site.longer(session.wait, session.shared.retry_ms)
-    {:noreply, later(%{session | wait: wait, dirty?: true}, wait)}
+    {:noreply, later(%{session | wait: wait, dirty?: true, away?: true}, wait)}
   end
+
+  defp next_report(%{try: %{unsent: []}} = session), do: flush(session)
+  defp next_report(session), do: later(session, 0)
 
   defp finished(session) do
     keep(%{session | try: %{session.try | finished: now()}})

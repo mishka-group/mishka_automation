@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- "Run it in memory" in the Audit of a workflow that is to answer a CMS event, but is durable: a window says what a
+  run in memory gives up, sets how the workflow runs, and takes it back with "Undo". The help of "How it runs" on the
+  Settings tab names this case too.
+- "Only when" of a CMS event takes `title contains "sale"`, beside `is` and `is not`, and a condition it cannot read
+  is answered with the words it knows.
+- The record of a step on a run's page calls its kind what the table of steps calls it.
 - The Audit says when another live workflow answers the same CMS event, with its name for a person who may see it,
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
@@ -12,6 +18,12 @@
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
   that has them, and a round without a result names the check that said nothing and why.
 - A machine without Docker or without its image says that it has no sandbox to start.
+- A coding task goes on when the site was away while its agent worked. Before, it failed.
+- What a prompt kept in the cache for an hour costs is counted at its own price.
+- "New task" on Coding agents searches the repository in its connection, and the machine can be picked. The page of
+  a task names the addresses its sandbox may not reach.
+- A build that Codex starts on a machine reaches the addresses on the task's list, as with the other agents.
+- `docs/coding.md` says how to get from an empty computer to a machine that works.
 - A value of the wrong kind in a workflow (`"sandbox": "run"`), or one that is not allowed (`"max_cost": -1`), is
   refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
   template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,

@@ -28,6 +28,20 @@ defmodule MishkaAutomation.Triggers.OnlyWhenTest do
     refute OnlyWhen.holds?(text, %{"status" => "failed", "source" => "job"})
   end
 
+  test "contains looks inside a text and in a list, joined with the others too" do
+    text = ~s(title contains "sale" and status is not "draft" and tags contains "news")
+    post = %{"title" => "Summer sale", "status" => "live", "tags" => ["news", "shop"]}
+
+    assert OnlyWhen.holds?(text, post)
+    refute OnlyWhen.holds?(text, %{post | "title" => "Summer"})
+    refute OnlyWhen.holds?(text, %{post | "status" => "draft"})
+    refute OnlyWhen.holds?(text, %{post | "tags" => ["shop"]})
+    refute OnlyWhen.holds?(text, Map.delete(post, "title"))
+
+    assert OnlyWhen.parse(~s(title contains "")) == :error
+    assert OnlyWhen.parse(~s(title is contains "sale")) == :error
+  end
+
   test "an empty one always holds, and one that cannot be read never does" do
     assert OnlyWhen.holds?(nil, %{})
     assert OnlyWhen.holds?("  ", %{})

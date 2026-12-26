@@ -64,8 +64,11 @@ defmodule MishkaAutomation.Spend do
     tokens_out: :output,
     cache_read: :cache_read,
     cache_write: :cache_write,
+    cache_write_hour: :cache_write_hour,
     reasoning: :reasoning
   ]
+  # What a maker lists for writing into its cache for an hour.
+  @hour "token.cache_write.1h"
   @sums for index <- 0..9, do: :"budget_#{index}"
   @scoped [
     project: :project_id,
@@ -158,7 +161,8 @@ defmodule MishkaAutomation.Spend do
   costs 0 (`:none`). `cut: true` says the call was ended before it answered: its tokens are only those
   the provider had reported, so their cost is the least it was (`:partial`), and with none reported
   its cost is not known (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
-  moment.
+  moment. `:cache_write_hour` says how many of the `:cache_write` tokens are kept for an hour, which some makers
+  take more for.
 
   Answers `{:ok, usage}` for a row kept now, `{:ok, :duplicate}` for a key already kept (nothing
   written, nothing told), or `{:error, error}`.
@@ -184,7 +188,7 @@ defmodule MishkaAutomation.Spend do
     {cost, cost_from} = attrs |> cost() |> cut(attrs[:cut])
 
     attrs
-    |> Map.drop([:site_id, :at, :cost, :cost_from, :cut])
+    |> Map.drop([:site_id, :at, :cost, :cost_from, :cut, :cache_write_hour])
     |> Map.put_new_lazy(:day, fn -> today(site_id, Map.get(attrs, :at, DateTime.utc_now())) end)
     |> Map.put_new_lazy(:person_id, fn -> starter(attrs) end)
     |> Map.merge(%{cost: cost, cost_from: cost_from})
@@ -271,14 +275,35 @@ defmodule MishkaAutomation.Spend do
 
   defp listed({:ok, model}) do
     case Prices.listed(model) do
-      %{cost: %{} = cost} -> {:ok, cost}
+      %{cost: %{} = cost} = model -> {:ok, Map.put(cost, :cache_write_hour, for_an_hour(model))}
       _no_price -> :error
     end
   end
 
   defp listed(_unknown), do: :error
 
-  defp priced(attrs, prices) do
+  # A maker without a price for the hour takes the one it has.
+  defp for_an_hour(%{cost: cost, pricing: %{components: [_one | _more] = parts}}) do
+    case Enum.find(parts, &(&1.id == @hour)) do
+      %{multiplier: times} when is_number(times) and is_number(cost.input) ->
+        Decimal.mult(decimal(cost.input), decimal(times))
+
+      %{rate: rate} when is_number(rate) ->
+        rate
+
+      _none ->
+        cost[:cache_write]
+    end
+  end
+
+  defp for_an_hour(%{cost: cost}), do: cost[:cache_write]
+
+  defp priced(%{cache_write_hour: hour, cache_write: all} = attrs, prices) when hour > 0,
+    do: attrs |> Map.merge(%{cache_write: max(all - hour, 0)}) |> sum(prices)
+
+  defp priced(attrs, prices), do: sum(attrs, prices)
+
+  defp sum(attrs, prices) do
     Enum.reduce(@priced, {Decimal.new(0), :price_list}, fn {tokens, price}, {sum, from} ->
       case {Map.get(attrs, tokens, 0), prices[price]} do
         {0, _any} -> {sum, from}
