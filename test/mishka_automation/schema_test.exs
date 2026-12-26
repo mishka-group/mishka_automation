@@ -429,13 +429,18 @@ defmodule MishkaAutomation.SchemaTest do
       }
 
       assert Schema.input_rows(shape) == [
-               %{name: "addresses", placeholder: ~s([{"address":"…"}]), kind: :lines},
-               %{name: "tags", placeholder: ~s(["…"]), kind: :lines},
-               %{name: "who", placeholder: ~s({"email":"…"}), kind: :lines},
-               %{name: "note", placeholder: "value"}
+               %{
+                 name: "addresses",
+                 placeholder: ~s([{"address":"…"}]),
+                 kind: :lines,
+                 optional?: true
+               },
+               %{name: "tags", placeholder: ~s(["…"]), kind: :lines, optional?: true},
+               %{name: "who", placeholder: ~s({"email":"…"}), kind: :lines, optional?: true},
+               %{name: "note", placeholder: "value", optional?: true}
              ]
 
-      assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value"}]
+      assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value", optional?: true}]
     end
 
     test "a long text is a box, a file is picked, and a field with help shows it" do
@@ -447,8 +452,13 @@ defmodule MishkaAutomation.SchemaTest do
       }
 
       assert Schema.input_rows(shape) == [
-               %{name: "said", placeholder: "Paste the transcript.", kind: :lines},
-               %{name: "file", placeholder: "value", kind: :file}
+               %{
+                 name: "said",
+                 placeholder: "Paste the transcript.",
+                 kind: :lines,
+                 optional?: true
+               },
+               %{name: "file", placeholder: "value", kind: :file, optional?: true}
              ]
     end
 
@@ -460,8 +470,33 @@ defmodule MishkaAutomation.SchemaTest do
                %{name: "days", placeholder: "value"}
              ]
 
-      assert Schema.input_rows(shape, ["library"]) == [%{name: "topic", placeholder: "value"}]
-      assert Schema.input_rows(nil, []) == [%{name: "input", placeholder: "value"}]
+      assert Schema.input_rows(shape, ["library"]) == [
+               %{name: "topic", placeholder: "value", optional?: true}
+             ]
+
+      assert Schema.input_rows(nil, []) == [
+               %{name: "input", placeholder: "value", optional?: true}
+             ]
+    end
+
+    test "a row is called as its field is, and says whether it may stay empty" do
+      shape = %{
+        "fields" => [
+          %{"name" => "order_id", "label" => "Order", "type" => "string", "required" => true},
+          %{
+            "name" => "days",
+            "label" => "days",
+            "type" => "integer",
+            "required" => true,
+            "default" => 7
+          }
+        ]
+      }
+
+      assert Schema.input_rows(shape) == [
+               %{name: "order_id", label: "Order", placeholder: "value"},
+               %{name: "days", placeholder: "7", optional?: true}
+             ]
     end
 
     test "a name the steps read into is a box of JSON that names what they read" do
@@ -522,10 +557,10 @@ defmodule MishkaAutomation.SchemaTest do
       }
 
       assert Schema.input_rows(shape) == [
-               %{name: "lang", placeholder: "en"},
-               %{name: "count", placeholder: "3"},
-               %{name: "tags", placeholder: ~s(["a"]), kind: :lines},
-               %{name: "note", placeholder: "value"}
+               %{name: "lang", placeholder: "en", optional?: true},
+               %{name: "count", placeholder: "3", optional?: true},
+               %{name: "tags", placeholder: ~s(["a"]), kind: :lines, optional?: true},
+               %{name: "note", placeholder: "value", optional?: true}
              ]
     end
   end
