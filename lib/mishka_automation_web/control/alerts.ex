@@ -392,7 +392,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   defp maker_chip(%{user_id: id}, %{id: id}), do: {:mute, gettext("Made by you")}
 
   defp maker_chip(%{user: %{} = maker}, _user),
-    do: {:mute, gettext("Made by {$name}", name: maker.name || to_string(maker.email))}
+    do: {:mute, gettext("Made by {$name}", name: MishkaAutomation.People.display(maker))}
 
   defp maker_chip(_alert, _user), do: {:mute, gettext("Made by someone who left")}
 

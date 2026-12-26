@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     {settings, _html} = open(ctx.master_conn, Routes.eval_suite_path("knowledge", "settings"))
 
     assert text(settings, "[data-testid=eval-settings] > p") =~
-             "It reads as #{ctx.master.email}"
+             "It reads as #{MishkaAutomation.People.display(ctx.master)}"
 
     {settings, _html} =
       open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "settings"))

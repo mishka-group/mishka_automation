@@ -362,9 +362,9 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     do: gettext("A suite of a part cannot be deleted. Change what it stops instead.")
 
   # The reader is read as the person on the page, so a master is not readable by a site's people:
-  # the master sees their own address, the others that a master's account is read as.
-  defp reads_as(%{reader: %{email: email}}, _actor), do: reads_as_person(email)
-  defp reads_as(%{reader_id: id}, %{id: id, email: email}), do: reads_as_person(email)
+  # the master sees their own name, the others that a master's account is read as.
+  defp reads_as(%{reader: %{email: _read} = reader}, _actor), do: reads_as_person(reader)
+  defp reads_as(%{reader_id: id}, %{id: id} = actor), do: reads_as_person(actor)
 
   defp reads_as(%{reader_id: id}, _actor) when is_binary(id),
     do: gettext("It reads as a master's account: it finds only what they may find.")
@@ -372,10 +372,10 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
   defp reads_as(_suite, _actor),
     do: gettext("It reads as nobody yet. Run it now to read as you.")
 
-  defp reads_as_person(email),
+  defp reads_as_person(person),
     do:
       gettext("It reads as {$person}: it finds only what they may find.",
-        person: to_string(email)
+        person: MishkaAutomation.People.display(person)
       )
 
   defp path(at, filters) do

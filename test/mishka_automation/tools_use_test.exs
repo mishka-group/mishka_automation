@@ -174,7 +174,7 @@ defmodule MishkaAutomation.ToolsUseTest do
              call
 
     assert {call.run_id, call.workflow_id, call.acts_as} ==
-             {run.id, workflow.id, ctx.admin.email |> to_string()}
+             {run.id, workflow.id, {:person, MishkaAutomation.People.display(ctx.admin)}}
 
     assert is_integer(n) and is_integer(call.ms)
     assert call.sent =~ @create
@@ -232,7 +232,7 @@ defmodule MishkaAutomation.ToolsUseTest do
         ],
         {viewer, said} <- [{ctx.admin, "A master"}, {nil, "A master"}, {master, name}] do
       {{:ok, [call]}, tables} = queries(fn -> read.(@create, ctx.site.id, viewer) end)
-      assert call.acts_as == said
+      assert call.acts_as == {:person, said}
       assert tables == before ++ ["users"]
     end
   end

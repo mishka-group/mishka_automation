@@ -9,6 +9,13 @@
   Safety, one whose type is turned off, and examples that stop the draft or did not check it yet. A model that failed
   Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
   whose reader is known only when it runs is, and what is live goes on.
+- Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
+  and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
+  it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.
+- The effort and the fallback of a job without a model cannot be changed before a model is picked, and the row says so.
+  They were taken and dropped with "saved" before.
+- A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
+  bot's account is shown nowhere.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
   publishes a workflow whose step asks that job until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
