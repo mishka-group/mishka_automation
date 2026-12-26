@@ -253,7 +253,7 @@ defmodule MishkaAutomationWeb.KnowledgeInWorkflowsTest do
       assert {%{path: ^card_path}, reads} =
                queries(fn -> KeptNote.read(step, ctx.site.id, master) end)
 
-      assert length(reads) <= 3
+      assert Enum.drop(reads, 3) == []
 
       other = create_site!()
 
