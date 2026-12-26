@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | Answer | When |
   |---|---|
   | `202` | `respond: "started"`: the run started, `%{result: "started", run: key}` (the key is the event id when the call sent one) |
-  | `200` | `respond: "output"`: `%{result: "answered" or "ended", answer: map or null}`; or nothing started: `%{result: "skipped" or "repeated", note: sentence}` |
+  | `200` | `respond: "output"`: `%{result: "answered" or "ended", answer: map or null}`; or nothing started: `%{result: "skipped", "repeated" or "failed", note: sentence}`, `failed` for a body the workflow's input shape does not take |
   | `502` | `respond: "output"`: the run `failed` or was `stopped` |
   | `504` | `respond: "output"`: the run ran past its time limit, `timeout` |
   | `429` | a limit of the workflow, the site or the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1`; when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
@@ -243,7 +243,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   defp memory_reply(conn, {:answered, _failed, _inner}),
     do: reply(conn, 502, %{result: "failed", answer: nil})
 
-  defp memory_reply(conn, {kind, note}) when kind in [:skipped, :repeated],
+  defp memory_reply(conn, {kind, note}) when kind in [:skipped, :repeated, :failed],
     do: reply(conn, 200, %{result: to_string(kind), note: note})
 
   defp memory_reply(conn, {:refused, reason}) when reason in @busy do

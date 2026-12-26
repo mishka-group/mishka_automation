@@ -1594,6 +1594,39 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert Defaults.get(ctx.site.id).groups.max_items == 1000
     end
 
+    test "hub messages show what applies, and less than twice the calls is refused with the least",
+         ctx do
+      :ok =
+        MishkaCmsCore.Runtime.States.SettingsState.put(
+          ctx.site.id,
+          "automation.hub.messages_per_minute",
+          100
+        )
+
+      view = open(ctx.site_conn, @limits)
+      row = "[data-testid=settings-limit-hub_messages]"
+      typed = &%{"form" => %{"limits" => &1}}
+
+      assert has_element?(view, row <> " input[value='240']")
+
+      view |> limits_form(typed.(%{"hub_messages" => "239"})) |> render_change()
+      view |> limits_form(typed.(%{"hub_messages" => "239"})) |> render_submit()
+      assert has_element?(view, row <> " [role=alert]", words("At least 240 messages"))
+      assert SiteLimits.hub_messages(ctx.site.id) == 240
+
+      view |> limits_form(typed.(%{"hub_messages" => "300"})) |> render_change()
+      view |> limits_form(typed.(%{"hub_messages" => "300"})) |> render_submit()
+      assert settled(view) =~ "The limits are saved."
+      assert SiteLimits.hub_messages(ctx.site.id) == 300
+
+      # More calls alone: the messages follow them, and the page shows it.
+      view = open(ctx.site_conn, @limits)
+      view |> limits_form(typed.(%{"hub_calls" => "200"})) |> render_change()
+      view |> limits_form(typed.(%{"hub_calls" => "200"})) |> render_submit()
+      _heard = settled(view)
+      assert ctx.site_conn |> open(@limits) |> has_element?(row <> " input[value='400']")
+    end
+
     test "leaving them asks first while they hold changes: another section, or a link off the page",
          ctx do
       view = open(ctx.site_conn, @limits)

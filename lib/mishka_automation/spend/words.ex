@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Spend.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Page
+  alias MishkaCmsCore.Localized
 
   @doc """
   What `cost` reads as with `places` decimals (2 unless given), `unpriced` of its calls having no
@@ -94,6 +95,15 @@ defmodule MishkaAutomation.Spend.Words do
   @spec not_counted() :: String.t()
   def not_counted,
     do: gettext("Calls whose cost is not known do not count towards the budget.")
+
+  @doc "What a money field takes, said beside it before a person types: \"From 1 to 5,000 US dollars.\""
+  @spec range(number() | Decimal.t(), number() | Decimal.t()) :: String.t()
+  def range(least, most),
+    do:
+      dgettext("mishka_gervaz", "From {$least} to {$most} US dollars.",
+        least: Localized.number(least),
+        most: Localized.number(most)
+      )
 
   @doc ~s(A cost no price is known for: "no price".)
   @spec none() :: String.t()

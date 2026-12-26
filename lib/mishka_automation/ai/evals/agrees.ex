@@ -53,6 +53,7 @@ defmodule MishkaAutomation.AI.Evals.Agrees do
         else: Verdict.fail(said.why, opts)
     else
       {:error, why} -> Verdict.no_result(why, evidence: evidence)
+      {:error, why, cost} -> Verdict.no_result(why, evidence: evidence, cost: cost)
     end
   end
 

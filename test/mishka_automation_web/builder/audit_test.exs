@@ -1443,6 +1443,24 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              Audit.fix("sandbox", "try", [], document(@draft), ctx)
   end
 
+  test "a live workflow with nothing to publish is not asked for a sandbox try; its first change is",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    live =
+      ctx.workflow
+      |> MishkaAutomation.publish_workflow!(opts)
+      |> Ash.Changeset.for_update(:update_settings, %{max_run_seconds: 900}, opts)
+      |> Ash.update!()
+
+    ctx = Map.put(ctx(ctx), :id, live.id)
+    opened = Map.put(live.draft, "limits", %{"max_run_seconds" => 900})
+    assert opened |> document() |> Audit.findings(ctx) |> ruled("sandbox") == []
+
+    changed = put_in(opened, ["steps", Access.at(0), "name"], "Another name")
+    assert [%{level: :warning}] = changed |> document() |> Audit.findings(ctx) |> ruled("sandbox")
+  end
+
   describe "Automation's pieces of the Audit" do
     defp summary(counts) do
       render_component(&UIAdapter.Audit.audit_summary/1,

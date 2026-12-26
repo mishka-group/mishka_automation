@@ -332,6 +332,32 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
+  @doc """
+  The resource whose record event `key` hands, and where in the event's data that record stands: `[]`
+  for an event that hands the record itself, `["post"]` for one that hands it under a name (its `id`
+  path, when it says whose event it is, `among`). nil for an event of no known record.
+  """
+  @spec record(String.t() | nil) :: {module(), [String.t()]} | nil
+  def record(key) do
+    case fetch(key) do
+      {:ok, %{resource: resource}} when resource != nil ->
+        {resource, []}
+
+      {:ok, %{among?: true, id: [_name | _inner] = path}} ->
+        with %{among: among} <- described()[key],
+             %{} = found <-
+               Enum.find(Discovery.events(), &String.starts_with?(&1.event, among <> ":after_")),
+             resource when resource != nil <- resource(found) do
+          {resource, Enum.map(path, &to_string/1)}
+        else
+          _not_known -> nil
+        end
+
+      _no_record ->
+        nil
+    end
+  end
+
   @doc "How event `key` is answered (`t:answer/0`), nil for one nobody waits for an answer of, or no event."
   @spec answer(String.t() | nil) :: answer() | nil
   def answer(key) do

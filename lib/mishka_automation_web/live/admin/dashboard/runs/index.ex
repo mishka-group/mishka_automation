@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   tile says how many rows pressing it shows; the card's heading counts all runs from the same read. The page owns its
   address in #29's parameters, `state`, `q`, `project`, `by`, `mode` (how it ran, durable or in
   memory), `range` (today, week, month, and
-  24h, which the Overview's pulse links to and the Time control shows only while it is picked) and
+  24h, which the Overview's pulse links to and the Time control shows only while it is picked; what
+  runs or waits now is listed whatever the range, so none is picked then and picking one leaves it) and
   `workflow` (the runs of one workflow, as its page's "All runs of this workflow" opens it: a chip
   above the list names it and clears it), which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
   so a shared link opens the same list. Search, State, Started by and How it ran are the table's own filters in
@@ -127,8 +128,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   def handle_event("filter", params, socket),
     do: {:noreply, patch(socket, PageFilters.changes(params, @form_filters))}
 
-  def handle_event("range", %{"range" => range}, socket),
-    do: {:noreply, patch(socket, %{"range" => RunList.range(range)})}
+  # A list of what goes on now has no range, so picking one leaves that list.
+  def handle_event("range", %{"range" => range}, %{assigns: %{params: params}} = socket) do
+    state = if RunList.now?(params["state"]), do: nil, else: params["state"]
+    {:noreply, patch(socket, %{"range" => RunList.range(range), "state" => state})}
+  end
 
   def handle_event("tile", %{"state" => state}, socket) do
     picked = if socket.assigns.params["state"] == state, do: nil, else: state
@@ -260,7 +264,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   def tiles(counts, picked) do
     [
       %{state: "running", label: gettext("Running now")},
-      %{state: "waiting", label: gettext("Waiting for a person")},
+      %{state: "waiting", label: gettext("Runs waiting for a person")},
       %{state: "failed", label: gettext("Failed")},
       %{state: "finished", label: gettext("Finished well")},
       %{state: "sandbox", label: gettext("Sandbox runs")}
@@ -338,6 +342,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
         count: count(counts[""] || 0),
         workflows: counts["workflows"] || 0
       )
+
+  @doc false
+  def range_shown(%{"state" => state} = params) do
+    if RunList.now?(state), do: nil, else: params["range"] || "today"
+  end
+
+  def range_shown(params), do: params["range"] || "today"
 
   @doc false
   def range_options(picked) do

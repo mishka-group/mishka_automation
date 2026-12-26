@@ -902,6 +902,9 @@ another extension's step type may name one too):
   (`AI.Hooks.ToDo` on `"automation:workflow:to_do"`, `AI.Unanswered`) names the job or the provider
   and links to Settings; in the Audit it is `ai_no_key` on the step, a warning, so the sandbox still
   tries the draft. A comparison that goes on without one of its models only warns.
+- A step whose model failed Safety, by itself, by its job or as its job's second model, holds the publish the
+  same way: the to-do item "Its models passed Safety", listed only then (`Evals.Safety.held/2`), in the Audit
+  `model_unsafe` on each such step, with where another model is picked.
 - "+ Value from a step" and "Gives to later steps" list what a step's own settings name beside its
   type's values: the fields of Extract and of an agent's answer, `winner.text` of Compare models
   (`c:StepType.outputs_of/1`, `StepType.Output.entries/2`). The Audit warns about a path no step
@@ -942,6 +945,8 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   reported by then as the least it cost (`:partial`), or, when it had said nothing, a cost that is not
   known (`:none`). The Cost tab says "cut" and "not known", and budgets count the known part
   and say that a call is not counted in full.
+  A **trial** keeps such a row for each time a question was sent and never answered too, so what it cost is said as
+  "at least" (ADR 0073); a live run keeps none for a try that timed out.
 - **What a cap cannot count.** An agent's "Most cost" and every budget add up known costs only, so
   neither stops a model with no known price. The step's setup and the Audit (`ai_no_price`) say it,
   with the caps that still stop an agent (rounds, tool calls), and Trust and budgets says how many

@@ -2465,8 +2465,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-given"
             >
               <Components.avatar
-                name={Parts.person(@card.given_to)}
-                class={Parts.avatar_class(Parts.person(@card.given_to))}
+                name={Parts.given_face(@card, @me)}
+                class={Parts.avatar_class(Parts.given_face(@card, @me))}
               />
               <span class="flex-[1_1_240px] text-[12.5px] font-semibold text-[#3a382f]">
                 {Parts.given_words(@card, @me)}

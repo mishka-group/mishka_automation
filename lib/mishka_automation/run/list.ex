@@ -130,6 +130,10 @@ defmodule MishkaAutomation.Run.List do
   def range(word) when word in @ranges, do: word
   def range(_word), do: "today"
 
+  @doc "Whether the State filter's word `state` keeps its runs whatever the range: those that go on now."
+  @spec now?(term()) :: boolean()
+  def now?(state), do: state in @now
+
   @doc """
   When `range` starts, in UTC: for `today` the midnight that began `now`'s day in `zone` (the
   site's, `zone/1`); for `24h` the start of the clock hour 23 hours before `now`'s in `zone`, the
@@ -544,14 +548,17 @@ defmodule MishkaAutomation.Run.List do
   The open decision cards `user` reads (every site's for a master on All sites) through `read`
   of `MishkaAutomation.Wait`: `:cards` (every card of the site) or `:deck_waiting` (only those the
   reader may answer, the Overview's and the Control room's): `:waiting` (how many) and
-  `:soonest_until` (the soonest end of the ones that have one, nil when none has). One aggregate
-  read. `opts`:
+  `:soonest_until` (the soonest end of the ones that have one, nil when none has), `:runs` (how
+  many runs they come from) and `:outside` (how many of them no run asked, such as a call through
+  the MCP hub or a request to share a note). One aggregate read. `opts`:
 
     * `:workflow_id` - only the cards of that workflow's runs.
   """
   @spec cards(map(), atom(), keyword()) :: %{
           waiting: non_neg_integer(),
-          soonest_until: DateTime.t() | nil
+          soonest_until: DateTime.t() | nil,
+          runs: non_neg_integer(),
+          outside: non_neg_integer()
         }
   def cards(user, read, opts \\ []) do
     counts =
@@ -561,12 +568,22 @@ defmodule MishkaAutomation.Run.List do
       |> Ash.Query.filter(kind == :decision and state == :open)
       |> card_workflow(opts[:workflow_id])
       |> Ash.aggregate(
-        [{:waiting, :count}, {:soonest_until, :min, field: :until}],
+        [
+          {:waiting, :count},
+          {:soonest_until, :min, field: :until},
+          {:runs, :count, field: :run_id, uniq?: true},
+          {:outside, :count, query: Ash.Query.filter(Wait, is_nil(run_id))}
+        ],
         Reads.reader(user)
       )
       |> Reads.counted()
 
-    %{waiting: Map.get(counts, :waiting) || 0, soonest_until: Map.get(counts, :soonest_until)}
+    %{
+      waiting: Map.get(counts, :waiting) || 0,
+      soonest_until: Map.get(counts, :soonest_until),
+      runs: Map.get(counts, :runs) || 0,
+      outside: Map.get(counts, :outside) || 0
+    }
   end
 
   defp card_workflow(query, id) when is_binary(id),

@@ -394,7 +394,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         ),
       kept_text(full),
       full.cases > 0 && gettext("It took {$time}.", time: Words.time(full.ms)),
-      full.cost && gettext("It cost {$cost}.", cost: Words.cost(full.cost))
+      run_cost_text(full)
     ]
     |> Enum.filter(& &1)
     |> Enum.join(" ")
@@ -726,12 +726,12 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   attr(:stops, :atom, required: true)
 
-  @doc "What a failure of a suite stops, as the pill of its row."
+  @doc "What a failure of a suite stops, as the pill of its row: its words go over two lines in a narrow column, so none runs under the buttons beside it."
   def gate(assigns) do
     ~H"""
     <span
       class={[
-        "inline-flex items-center whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
+        "inline-block max-w-full rounded-[12px] px-[9px] py-[3px] text-start text-[10.5px] leading-[1.35] font-bold",
         gate_class(@stops)
       ]}
       data-role="stops"
@@ -984,6 +984,13 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   defp trial_title(%{model: model}, above, judged), do: above_text(model, above, judged)
 
   @cent Decimal.new("0.01")
+
+  # What a full run cost, by `cost_text/1`; one that asked no model cost nothing.
+  defp run_cost_text(%{cost: nil, unpriced: unpriced}) when unpriced != true, do: nil
+  defp run_cost_text(full), do: cost_text(full)
+
+  defp run_cost(%{unpriced: true} = full), do: cost_text(full)
+  defp run_cost(%{cost: cost}), do: Words.cost(cost)
 
   # A sum with a call nobody knows the price of is the least it cost, and says so from a cent on. A
   # trial no call of which has a price is never said to cost nothing.
@@ -1591,7 +1598,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           {gettext("Got worse"), @full.worse},
           {gettext("No result"), @full.no_result},
           {gettext("Took"), Words.time(@full.ms)},
-          {gettext("Cost"), Words.cost(@full.cost), "evals-full-cost"},
+          {gettext("Cost"), run_cost(@full), "evals-full-cost"},
           {gettext("Models"), models_text(@runs)},
           {gettext("Next one"), next_text(@night)}
         ]} />

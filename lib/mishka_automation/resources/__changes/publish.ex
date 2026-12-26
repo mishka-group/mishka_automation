@@ -22,7 +22,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   turned off or set to Never, with the way to change it (`MishkaAutomation.Tools.Stopped`), and one that
   runs a workflow that is archived, gone or was never published (`MishkaAutomation.Workflow.Called`), and one
   that names a machine that takes no work of the workflow's project, where no API model may do the step
-  instead (`MishkaAutomation.Coding.Machines.Named`): each for a draft and for a version published again. A version that is live already stays live.
+  instead (`MishkaAutomation.Coding.Machines.Named`), and an email none of the people it names could get
+  (`MishkaAutomation.StepType.SendEmail.Recipients.nobody/3`): each for a draft and for a version published again. A version that is live already stays live.
 
   The workflow's `run_mode` is written into the version's `limits.run_mode` (a restored version
   keeps its own and the workflow takes it), and `live_mode` follows, so a version keeps the mode
@@ -74,6 +75,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
   alias MishkaAutomation.StepType.Net.Inside
+  alias MishkaAutomation.StepType.SendEmail.Recipients
   alias MishkaAutomation.Tools.Stopped
   alias MishkaAutomation.Triggers.Answering
   alias MishkaAutomation.Version
@@ -151,6 +153,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
          :ok <- tools(stored, changeset, context),
          :ok <- called(stored, changeset),
          :ok <- machines(stored, changeset),
+         :ok <- mails(stored, changeset),
          :ok <- memory(definition, stored, changeset),
          :ok <- answering(definition, changeset, context),
          do: {:ok, definition, note}
@@ -267,6 +270,16 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
          |> Enum.filter(& &1.holds?) do
       [] -> :ok
       found -> {:error, refused(changeset, Enum.map(found, &finding/1))}
+    end
+  end
+
+  # An email that none of the people it names could get would fail in every run.
+  defp mails(stored, changeset) do
+    site_id = changeset.tenant || changeset.data.site_id
+
+    case Recipients.nobody(stored, site_id, changeset.data.id) do
+      [] -> :ok
+      found -> {:error, refused(changeset, Enum.map(found, &with_way_out/1))}
     end
   end
 

@@ -56,7 +56,12 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
 
   defp change_draft(%{workflow: workflow, admin: admin, site: site}, name) do
     workflow = Ash.get!(MishkaAutomation.Workflow, workflow.id, actor: admin, tenant: site.id)
-    draft = put_in(@draft, ["steps", Access.at(0), "name"], name)
+
+    draft =
+      @draft
+      |> Map.put("meta", workflow.draft["meta"])
+      |> put_in(["steps", Access.at(0), "name"], name)
+
     MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
   end
 

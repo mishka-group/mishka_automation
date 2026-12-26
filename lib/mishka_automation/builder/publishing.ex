@@ -38,9 +38,10 @@ defmodule MishkaAutomation.Builder.Publishing do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.{Unbuilt, WhatChanged}
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
-  alias MishkaAutomation.{Scope, Version, Workflow}
+  alias MishkaAutomation.{Scope, Workflow}
   alias MishkaAutomation.Workflow.{Definition, Draft, Readable, ToDo}
 
   @impl true
@@ -114,7 +115,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   def publish(_document, _params, _ctx), do: {:error, gettext("This workflow could not be read.")}
 
   defp something_new(%{live_version: live} = workflow) do
-    case changed?(workflow, live) do
+    case changed?(workflow) do
       true -> :ok
       false -> {:error, same_as(live.number)}
     end
@@ -157,8 +158,10 @@ defmodule MishkaAutomation.Builder.Publishing do
   def says_again?(refused, %{rule: "sandbox"}),
     do: String.contains?(refused, translated(ToDo.sandbox_label()))
 
-  def says_again?(refused, %{message: message}),
-    do: String.contains?(refused, String.trim_trailing(message, "."))
+  def says_again?(refused, %{message: message} = finding),
+    do:
+      String.contains?(refused, String.trim_trailing(message, ".")) or
+        (is_binary(finding[:to_do]) and String.contains?(refused, finding.to_do))
 
   @doc """
   The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's findings
@@ -174,7 +177,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   Who answers (`field`). Another extension's item is
   listed under its own `group` with its own `rule` (its key when it names none), once for each step
   it is pinned on (`places`), so a
-  `builder:audit:fixes` plugin can offer a fix for it.
+  `builder:audit:fixes` plugin can offer a fix for it. It keeps the item's own words (`to_do`),
+  which a refused publish names it by (`says_again?/2`).
   """
   @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(draft, ctx) do
@@ -208,6 +212,7 @@ defmodule MishkaAutomation.Builder.Publishing do
       group: translated(item.group || gettext_noop("Before you publish")),
       message: translated(item.label),
       detail: item.detail,
+      to_do: translated(item.label),
       fixes: []
     }
 
@@ -307,10 +312,9 @@ defmodule MishkaAutomation.Builder.Publishing do
   @doc """
   Where the workflow `ctx.id` stands: the live version's number (`nil` before the first
   publish), the number the next publish takes, and whether the draft differs from the live
-  version: the draft is the live version while it builds to the very definition the version
-  keeps, in the shape of today (`MishkaAutomation.Workflow.Definition.today/1`), so an update of
-  Automation changes no workflow. The level is left out: it is the workflow's own and changes without
-  a publish. A draft that does not build is compared with the one its version was made of. Two
+  version: exactly when `changes/1` names something, so a stage never offers a version with nothing
+  new in it, nor calls a draft published that has a change. Where the canvas draws things is no
+  change, nor is the level: it is the workflow's own and changes without a publish. Two
   reads: the workflow with its live version, and its newest number.
   """
   @spec stage(map()) :: %{live: pos_integer() | nil, next: pos_integer(), changed?: boolean()}
@@ -338,7 +342,7 @@ defmodule MishkaAutomation.Builder.Publishing do
         %{
           live: live && live.number,
           next: Share.next(workflow),
-          changed?: changed?(workflow, live),
+          changed?: changed?(workflow),
           workflow: workflow
         }
 
@@ -361,27 +365,59 @@ defmodule MishkaAutomation.Builder.Publishing do
   @doc """
   What a publish of `workflow` (read with its `live_version`, as `read/1` hands it) changes, by
   name (`MishkaAutomation.Resources.Calculations.VersionChanges.named/2`): the draft built as the
-  version would keep it, against the live version's definition; everything is new before the first
-  publish. A draft that does not build yet is compared as it is stored. No query.
+  version would keep it, against the live version's definition in the shape of today
+  (`MishkaAutomation.Workflow.Definition.today/1`), so an update of Automation changes no workflow;
+  everything is new before the first publish. A draft that does not build is compared as it is
+  stored, with the parts that leave out more than a default
+  (`MishkaAutomation.Builder.Unbuilt`). No query.
   """
   @spec changes(Workflow.t() | nil) :: [%{kind: atom(), names: [String.t()]}]
   def changes(%Workflow{} = workflow) do
-    live = workflow.live_version && Definition.today(workflow.live_version.definition)
-
-    case definition(workflow) do
-      {:ok, definition} -> VersionChanges.named(live, definition)
-      :error -> VersionChanges.named(live, Readable.of(workflow), built?: false)
+    case compared(workflow, :parts) do
+      :same -> []
+      {live, draft} -> VersionChanges.named(live, draft)
     end
   end
 
   def changes(_workflow), do: []
 
+  @doc "`changes/1` with every part and field of it, its value on the live version and in the draft. No query."
+  @spec changed_fields(Workflow.t()) :: [WhatChanged.change()]
+  def changed_fields(%Workflow{} = workflow) do
+    case compared(workflow, :values) do
+      :same -> []
+      {live, draft} -> live |> VersionChanges.apart(draft) |> WhatChanged.told()
+    end
+  end
+
+  # The live version and the draft in one shape: two definitions, or two drafts when this one does not build.
+  defp compared(workflow, depth) do
+    stored = workflow.live_version && workflow.live_version.definition
+
+    case definition(workflow) do
+      {:ok, ^stored} -> :same
+      {:ok, definition} -> {today(stored), definition}
+      :error -> unbuilt(workflow, today(stored), depth)
+    end
+  end
+
+  defp unbuilt(workflow, nil, _depth), do: {nil, Readable.of(workflow)}
+
+  defp unbuilt(workflow, live, depth) do
+    live = Draft.of(live)
+    build = &definition(%{workflow | draft: &1})
+    {live, workflow |> Readable.of() |> Unbuilt.settled(live, build, depth)}
+  end
+
+  defp today(nil), do: nil
+  defp today(stored), do: Definition.today(stored)
+
   @doc """
-  The mark of the version a publish of `workflow` would keep: two drafts that build to the same
-  definition have the same one. No query.
+  The mark of the version a publish of `workflow` would keep: two drafts with no change between them
+  (`changes/1`) have the same one. No query.
   """
   @spec mark(Workflow.t()) :: non_neg_integer()
-  def mark(%Workflow{} = workflow), do: workflow |> built() |> :erlang.phash2()
+  def mark(%Workflow{} = workflow), do: workflow |> built() |> VersionChanges.mark()
 
   defp built(workflow) do
     case definition(workflow) do
@@ -399,19 +435,8 @@ defmodule MishkaAutomation.Builder.Publishing do
     end
   end
 
-  defp changed?(_workflow, nil), do: true
-
-  defp changed?(workflow, %Version{definition: stored}) do
-    case definition(workflow) do
-      {:ok, built} -> unlike?(built, stored) and unlike?(built, Definition.today(stored))
-      :error -> unlike?(Readable.of(workflow), Readable.of(%{draft: Draft.of(stored)}))
-    end
-  end
-
-  defp unlike?(one, other), do: unlevelled(one) != unlevelled(other)
-
-  defp unlevelled(%{"limits" => %{} = limits} = data),
-    do: %{data | "limits" => Map.delete(limits, "level")}
-
-  defp unlevelled(data), do: data
+  @doc "Whether the draft of `workflow` differs from its live version: `changes/1` names something. No query."
+  @spec changed?(Workflow.t()) :: boolean()
+  def changed?(%Workflow{live_version: nil}), do: true
+  def changed?(%Workflow{} = workflow), do: changes(workflow) != []
 end

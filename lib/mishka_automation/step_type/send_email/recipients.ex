@@ -169,6 +169,37 @@ defmodule MishkaAutomation.StepType.SendEmail.Recipients do
   defp actor_id(%{id: id}), do: id
   defp actor_id(_nobody), do: nil
 
+  @doc """
+  The "Send an email" steps of `draft` (text keys) that name only people and roles none of whom can be
+  written to, so that every run would fail there: what refuses a publish of the workflow and what the
+  editor's Audit says before it. One that names an address, one the run gives (`{{path}}`) or who started
+  the run is never one of them, since who gets it is known only then. What is live runs on. One read of the people each such step names, and one of the project's
+  members when it names a role.
+  """
+  @spec nobody(map() | nil, String.t(), String.t() | nil) :: [
+          %{id: String.t(), name: String.t() | nil, message: String.t(), suggestion: String.t()}
+        ]
+  def nobody(draft, site_id, workflow_id) do
+    for %{"type" => "cms.send_email", "id" => id, "settings" => %{"to" => to}} = step
+        when is_binary(to) <- List.wrap((draft || %{})["steps"]),
+        parts = parts(to),
+        parts != [] and Enum.all?(parts, &match?({kind, _name} when kind in [:user, :role], &1)),
+        [] == reached(parts, site_id, workflow_id) do
+      %{
+        id: id,
+        name: step["name"],
+        message: gettext("Nobody would get this email"),
+        suggestion: gettext("Pick somebody else in the step's Setup, or write an address there.")
+      }
+    end
+  end
+
+  defp reached(parts, site_id, workflow_id) do
+    named = for {:user, id} <- parts, do: id
+    roles = for {:role, role} <- parts, do: role
+    people(named ++ Notices.role_members(roles, site_id, workflow_id), site_id)
+  end
+
   @doc "The people `ids` with a confirmed address who are of the site or masters. One read, none for nobody."
   @spec people([String.t() | nil], String.t() | nil) :: [recipient()]
   def people(ids, site_id) do
