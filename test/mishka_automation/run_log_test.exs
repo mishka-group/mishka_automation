@@ -23,7 +23,7 @@ defmodule MishkaAutomation.RunLogTest do
             chunk_step log check_info check_warn model_call mishka_blog.post_published
             tool_called tool_slow tool_refused tool_failed agent_session agent_failed agent_stopped
             connection_refused connection_failed connection_slow level_dropped budget_held budget_near
-            server_stopped)
+            server_stopped channel_refused channel_uncertain channel_failing)
 
   setup ctx do
     draft = %{
@@ -88,6 +88,7 @@ defmodule MishkaAutomation.RunLogTest do
     assert system == Enum.sort(["mishka_blog.post_published" | Log.system_kinds()])
     assert length(read(ctx, %{source: "tool"})) == 4
     assert length(read(ctx, %{source: "agent"})) == 3
+    assert length(read(ctx, %{source: "channel"})) == 3
     assert [%{kind: "model_call", level: :info}] = read(ctx, %{source: "model"})
     checks = read(ctx, %{source: "check"})
 

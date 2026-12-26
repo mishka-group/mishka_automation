@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Channels.Outbox do
 
   alias MishkaAutomation.{ChannelDelivery, ChannelRoom}
   alias MishkaAutomation.Channels.{Accounts, Message, Secrets}
+  alias MishkaAutomation.Run.SiteLines
 
   # How soon what waits for a plugin the site switched off is looked at again.
   @off_pause 300
@@ -255,6 +256,7 @@ defmodule MishkaAutomation.Channels.Outbox do
         else: %{refusals: refusals}
 
     spoken(account, attrs)
+    if attrs[:state] == :failing, do: SiteLines.channel(:failing, delivery, sentence)
     waits(delivery, :denied, pause(delivery), %{note: sentence})
   end
 
@@ -275,9 +277,14 @@ defmodule MishkaAutomation.Channels.Outbox do
 
     row = write(delivery, :ended, Map.merge(attrs, %{send_after: nil, down_since: nil}))
     tried(row, account, outcome)
+    not_taken(row, outcome)
     next(row)
     {:ok, row}
   end
+
+  defp not_taken(row, :failed), do: SiteLines.channel(:refused, row, row.note)
+  defp not_taken(row, :uncertain), do: SiteLines.channel(:uncertain, row, nil)
+  defp not_taken(_row, _taken), do: :ok
 
   # An account a person held or ended meanwhile stays as they left it.
   defp spoken(account, attrs) do

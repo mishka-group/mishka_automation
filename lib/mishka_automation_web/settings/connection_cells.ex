@@ -51,7 +51,8 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   @doc """
   What a connection is for, as the Kind cell of its row says it: "Model provider" when a model
   provider signs in with it, "Chat channel" or "OAuth app" when one of `channels` (the platforms
-  installed plugins add, `MishkaAutomation.Settings.Channels.all/0`) does, else "Webhook secret"
+  installed plugins add, `MishkaAutomation.Settings.Channels.all/0`) does, "Chat channel" when a channel the site made
+  itself sends with it (`for_channel`), else "Webhook secret"
   or "HTTP key" by how it signs in. Its page names how it signs in instead (`kind_label/1`).
   """
   @spec service(map(), [Channels.Channel.t()]) :: %{
@@ -68,6 +69,9 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
       channel = Channels.of_connection(channels, name) ->
         channel_service(channel.service)
+
+      Map.get(connection, :for_channel) == true ->
+        channel_service(:chat)
 
       Map.get(connection, :kind) == "webhook_secret" ->
         %{label: gettext("Webhook secret"), tone: :g, icon: "link"}

@@ -97,6 +97,9 @@ defmodule MishkaAutomationWeb.Control.LineFacts do
        "plug"}
     ]
 
+  defp named({"channel", "" <> platform}, _line),
+    do: [{gettext("The page of the chat"), Routes.channel_path(platform), "chat"}]
+
   defp named({"task_id", "" <> id}, _line),
     do: [{gettext("Its task"), Routes.coding_job_path(id), "code"}]
 

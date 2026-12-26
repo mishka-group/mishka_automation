@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Run.SiteLines do
   @moduledoc """
   The lines of the Control room's log (`MishkaAutomation.Run.Log`) that something beside a run's own
-  steps writes: a connection, a level, a budget or a coding agent. Most belong to no run, and the
+  steps writes: a connection, a level, a budget, a chat or a coding agent. Most belong to no run, and the
   log says "no run" where a run's line names its trace.
 
   | Kind | When | Written by |
@@ -15,11 +15,13 @@ defmodule MishkaAutomation.Run.SiteLines do
   | `connection_slow` | it answered after `slow_ms/0` or later | the same |
   | `level_dropped` | a workflow lost a level by itself | the ledger (`MishkaAutomation.LevelChange :record`) |
   | `budget_held`, `budget_near` | a budget is spent, or at its warning line | `MishkaAutomation.Spend.Told.tell/2` |
+  | `channel_refused`, `channel_uncertain` | a chat did not take a message, or nobody knows whether it did | the end of a message (`MishkaAutomation.Channels.Outbox`) |
+  | `channel_failing` | a chat refuses the secret of an account, which is held | the same |
   | `agent_session`, `agent_failed`, `agent_stopped` | a coding agent's work is over | a task that ends (`MishkaAutomation.CodingTask`) |
 
   A call of a run and a session of a run's step are lines of that run. A run's calls through one
   connection say the same thing once for each step, and calls of no run once a minute, so a
-  connection in a loop can't fill the log.
+  connection in a loop can't fill the log. A room of a chat says so once a minute too.
 
   Slow is two seconds. Another number:
 
@@ -32,6 +34,7 @@ defmodule MishkaAutomation.Run.SiteLines do
 
   require Ash.Query
 
+  alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomation.{Connection, ConnectionCall, LevelChange, Plugins, StepRun}
   alias MishkaAutomation.Engine.{Journal, Lines}
   alias MishkaAutomation.Spend.Words
@@ -237,6 +240,54 @@ defmodule MishkaAutomation.Run.SiteLines do
 
   defp session_said(%{state: :stopped}, agent),
     do: plain("default", gettext_noop("The session of {$agent} was stopped"), agent: agent)
+
+  @doc """
+  The line of a message a chat did not take (`:refused`), of one nobody knows of (`:uncertain`), or of an account the
+  chat refuses (`:failing`), with `why`. It holds none of the message's words. The page of the platform has the message.
+  """
+  @spec channel(:refused | :uncertain | :failing, map(), String.t() | nil) :: :ok
+  def channel(moment, %{account: account, room: room} = delivery, why) do
+    kind = "channel_#{moment}"
+
+    case RateLimitState.hit("automation_log:#{kind}:#{room.id}", @minute, 1) do
+      {:allow, _count} ->
+        write(%{site_id: delivery.site_id}, kind,
+          message: channel_said(moment, Rooms.label(named(room), account), why),
+          meta: %{"channel" => account.platform, "account_id" => account.id, "room" => room.id}
+        )
+
+      _said_this_minute ->
+        :ok
+    end
+  end
+
+  # A private chat goes by the name of its person, which is not everyone's to read.
+  defp named(%{kind: :direct} = room), do: %{room | name: gettext("A private chat")}
+  defp named(room), do: room
+
+  defp channel_said(:refused, room, why),
+    do:
+      plain("default", gettext_noop("{$room} did not take a message: {$why}"),
+        room: room,
+        why: Lines.received_text(why || "")
+      )
+
+  defp channel_said(:uncertain, room, _why),
+    do:
+      plain(
+        "default",
+        gettext_noop("Nobody knows whether {$room} took a message, so it is not sent again"),
+        room: room
+      )
+
+  defp channel_said(:failing, room, why),
+    do:
+      plain(
+        "default",
+        gettext_noop("The chat of {$room} refuses the account of the site: {$why}"),
+        room: room,
+        why: Lines.received_text(why || "")
+      )
 
   @doc """
   What a coding agent told of its session, its `turns` and its `cost` in dollars, the cost with `places`

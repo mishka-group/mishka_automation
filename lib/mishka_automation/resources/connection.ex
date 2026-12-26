@@ -803,6 +803,13 @@ defmodule MishkaAutomation.Connection do
       multitenancy :bypass
       description "The slug of the first model provider it is a key of; nil: none."
     end
+
+    exists :for_channel, MishkaAutomation.Channel do
+      public? true
+      multitenancy :bypass
+      filter expr(connection == parent(name) and site_id == parent(site_id))
+      description "Whether a channel the site made itself sends with it."
+    end
   end
 
   identities do

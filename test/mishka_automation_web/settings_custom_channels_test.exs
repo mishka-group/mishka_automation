@@ -16,6 +16,8 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  require Ash.Query
+
   @path "/admin/dashboard/automation/settings?section=channels"
   @secret "pager-secret-for-the-page"
   @body ~s({"text": "{{text}}"})
@@ -78,6 +80,16 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
         %{name: name, connection: "Pager API", path: "/v2/messages", body: @body},
         opts
       )
+
+  test "the connection it sends with is called a chat channel in the list", ctx do
+    channel!(ctx.opts)
+
+    assert %{for_channel: true} =
+             MishkaAutomation.Connection
+             |> Ash.Query.filter(name == "Pager API")
+             |> Ash.Query.load(:for_channel)
+             |> Ash.read_one!(ctx.opts)
+  end
 
   test "a channel is added in its window, a bad path refused under its field", ctx do
     view = open(ctx.site_conn)

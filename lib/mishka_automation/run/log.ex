@@ -14,8 +14,8 @@ defmodule MishkaAutomation.Run.Log do
 
   | Level | Kinds |
   |---|---|
-  | error | `run_failed`, `step_failed`, `log_error`, `tool_failed`, `agent_failed`, `connection_refused` |
-  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn`, `check_warn`, `starts_turned_away`, `starts_waiting`, `tool_slow`, `tool_refused`, `agent_stopped`, `connection_failed`, `connection_slow`, `level_dropped`, `budget_held`, `budget_near` |
+  | error | `run_failed`, `step_failed`, `log_error`, `tool_failed`, `agent_failed`, `connection_refused`, `channel_refused`, `channel_failing` |
+  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn`, `check_warn`, `starts_turned_away`, `starts_waiting`, `tool_slow`, `tool_refused`, `agent_stopped`, `connection_failed`, `connection_slow`, `level_dropped`, `budget_held`, `budget_near`, `channel_uncertain` |
   | debug | `step_started`, `step_done`, `step_kept`, `chunk_step`, `gate_opened`, `log_debug` |
   | info | every other kind |
 
@@ -27,12 +27,12 @@ defmodule MishkaAutomation.Run.Log do
   | agent | `agent_*`: a coding agent whose task is over (`MishkaAutomation.Run.SiteLines`) |
   | check | `check_*`: what the checks of a step said (`MishkaAutomation.Engine.StepChecks`) |
   | decision | `wait_opened`, `card_passed`, `card_answered` |
+  | channel | `channel_*`: what a chat did not take, and an account it refuses (`MishkaAutomation.Run.SiteLines`) |
   | step | `step_*`, `gate_*`, `chunk_step`, `log`, `log_*` |
   | system | `connection_*`, `level_*`, `budget_*` (`MishkaAutomation.Run.SiteLines`), and an extension's kind (`name.kind`) |
   | an extension's own | its kinds, once it names the source (`MishkaAutomation.Run.LogSources`) |
 
-  The channels are listed so the page draws their chip, and count nothing until a plugin writes
-  their kinds.
+  What a chat heard and took is on the page of its platform alone, or a busy one would fill the log.
 
   Who wrote a line (`by_of/1`): a person, whose answer to a card is their act too, a coding agent, the
   engine for a run's line, or the system for a line of no run.
@@ -53,9 +53,11 @@ defmodule MishkaAutomation.Run.Log do
   alias MishkaAutomation.Run.Helpers
   alias MishkaAutomation.Run.LogSources
 
-  @errors ~w(run_failed step_failed log_error tool_failed agent_failed connection_refused)
+  @errors ~w(run_failed step_failed log_error tool_failed agent_failed connection_refused
+             channel_refused channel_failing)
   @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn check_warn starts_turned_away starts_waiting
-            tool_slow tool_refused agent_stopped connection_failed connection_slow level_dropped budget_held budget_near server_stopped)
+            tool_slow tool_refused agent_stopped connection_failed connection_slow level_dropped budget_held budget_near server_stopped
+            channel_uncertain)
   @debugs ~w(step_started step_done step_kept chunk_step gate_opened log_debug)
   @decision_kinds ~w(wait_opened card_passed card_answered)
   @step_kinds ~w(step_started step_done step_retried step_failed step_late step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)
@@ -161,6 +163,7 @@ defmodule MishkaAutomation.Run.Log do
   def source_of("tool_" <> _rest), do: :tool
   def source_of("agent_" <> _rest), do: :agent
   def source_of("check_" <> _rest), do: :check
+  def source_of("channel_" <> _rest), do: :channel
   def source_of(kind) when kind in @system_kinds, do: :system
   def source_of(kind) when kind in @decision_kinds, do: :decision
   def source_of(kind) when kind in @step_kinds, do: :step

@@ -176,6 +176,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
                   string_starts_with(kind, "tool_") -> :tool
                   string_starts_with(kind, "agent_") -> :agent
                   string_starts_with(kind, "check_") -> :check
+                  string_starts_with(kind, "channel_") -> :channel
                   kind in ^@system_kinds -> :system
                   kind in ^@decision_kinds -> :decision
                   kind in ^@step_kinds -> :step

@@ -34,6 +34,15 @@ defmodule MishkaAutomation.Channels.OutboxTest do
 
   defp states(ctx), do: ctx.chat |> deliveries() |> Enum.map(& &1.state)
 
+  # What the log of the Control room says of the chat.
+  defp logged(ctx) do
+    MishkaAutomation.RunEvent
+    |> Ash.Query.for_read(:log, %{source: "channel"}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.Query.load(:level)
+    |> Ash.read!(page: false)
+    |> Enum.map(&{&1.kind, &1.level, &1.message})
+  end
+
   # The time a message waits for has passed: its own job comes, and the minute's scheduler.
   defp later(ctx) do
     query = from(row in ChannelDelivery, where: row.account_id == ^ctx.chat.account.id)
@@ -120,6 +129,12 @@ defmodule MishkaAutomation.Channels.OutboxTest do
     drain()
     assert states(ctx) == [:failed, :sent]
     assert said(ctx) == ["Second"]
+
+    # The log says it once, with nobody's name and none of the words.
+    assert [{"channel_refused", :error, line}] = logged(ctx)
+    assert line =~ "A private chat"
+    refute line =~ "Lena"
+    refute line =~ "First"
   end
 
   test "a message with no answer is never sent again by itself, only by a person", ctx do
@@ -130,6 +145,7 @@ defmodule MishkaAutomation.Channels.OutboxTest do
     later(ctx)
     assert [%{state: :uncertain} = delivery] = deliveries(ctx.chat)
     assert said(ctx) == ["First"]
+    assert [{"channel_uncertain", :warn, _line}] = logged(ctx)
 
     assert {:ok, %{state: :queued}} = Scope.update(delivery, :again, %{}, ctx.admin)
     drain()
@@ -176,6 +192,8 @@ defmodule MishkaAutomation.Channels.OutboxTest do
 
     assert %{state: :failing, failure: "The practice chat does not know" <> _} =
              read(ctx.chat).account
+
+    assert [{"channel_failing", :error, _line}] = logged(ctx)
 
     # Turned on again, it waits for no time any more.
     answer_with(ctx.chat, :ok)
