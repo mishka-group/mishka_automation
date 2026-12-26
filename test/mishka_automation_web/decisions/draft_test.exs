@@ -59,6 +59,15 @@ defmodule MishkaAutomationWeb.Decisions.DraftTest do
     assert words =~ "Picture: A teapot"
   end
 
+  test "its opening keeps the words of a picture, a link and a paragraph apart" do
+    text =
+      ~s(<h2>Tea</h2><img src="https://tea.test/pot.png"><a href="/admin">bad</a>) <>
+        ~s(<a href="https://tea.test">web</a><p>Hot and b<b>old</b></p><ul><li>One</li><li>Two</li></ul>)
+
+    assert text |> Draft.opening() |> unmarked() ==
+             "Tea Picture: https://tea.test/pot.png badweb Hot and bold One Two"
+  end
+
   test "its HTML can be read as written, escaped; a text with none is drawn line by line" do
     text = "<p>Tea</p><script>alert(1)</script>"
     drawn = render_component(&Draft.draft/1, text: text)
