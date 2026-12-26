@@ -35,7 +35,7 @@ defmodule MishkaRunner.Agents.CodexTest do
           ~s(approval_policy = "never"),
           "project_doc_max_bytes = 0",
           "[features]\nhooks = false\napps = false\nremote_plugin = false",
-          ~s([shell_environment_policy]\ninherit = "core")
+          ~s([shell_environment_policy]\ninherit = "all")
         ],
         do: assert(settings =~ line)
   end
