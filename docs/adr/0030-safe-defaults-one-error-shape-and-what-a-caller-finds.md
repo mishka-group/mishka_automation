@@ -49,6 +49,10 @@ guarded_struct's `__derive_ops__`.
    when the rule could still make the verdict stricter. A record that is not there or that the
    person may not read leaves the call to its action's usual answer; a read that fails asks. A
    plugin's rule with `when` stays about the input alone.
+   What the call leaves out counts as the action gives it: a new record its default, so a page made
+   with no word of `active` is active and asks; a changed record only its `update_default`. A
+   default that is a function, or an attribute a `create` sets with `set_attribute`, holds: nobody
+   knows it before the call runs.
 4. **The catalogue leaves out what a caller certainly cannot run, with no query.**
    `Hub.Reach.plan/2` keeps each action's policies when the catalogue builds. `refused?/2` then
    runs, per caller, only the checks it can answer without a record or a query:
