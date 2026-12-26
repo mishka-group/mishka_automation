@@ -158,6 +158,8 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
         end
 
         field :work, :select do
+          default ""
+
           options fn _state ->
             [
               {dgettext("mishka_gervaz", "As its account says"), ""}

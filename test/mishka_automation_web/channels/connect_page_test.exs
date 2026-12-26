@@ -152,9 +152,12 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
     assert has_element?(view, row <> "paused]")
     refute has_element?(view, "[data-testid=channel-head-pause]")
     assert has_element?(view, "[data-testid=channel-paused]", "We are moving")
+    assert has_element?(view, "#gervaz-toasts", "Undo")
     say(chat, "Are you there?")
     press(view, "channel-resume")
     assert has_element?(view, row <> "connected]")
+    # The Undo of the pause would do nothing now, so its toast went.
+    refute has_element?(view, "#gervaz-toasts", "Undo")
 
     assert [
              %{

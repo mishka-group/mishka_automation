@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   alias MishkaAutomation.Channels.{Accounts, Passed, Rules}
   alias MishkaAutomation.Channels.Platform.Guide
   alias MishkaAutomationWeb.Channels.{Log, Parts, PeopleParts}
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter, Undo}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
@@ -432,10 +432,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   defp act(socket, account, step, params, said, opts \\ []) do
     case Scope.update(account, step, params, socket.assigns.current_user) do
       # A read under way is older than the change, so a new one takes its place.
-      {:ok, changed} -> socket |> put(changed) |> read() |> Toast.push(:ok, said, opts)
-      {:error, refused} -> socket |> read() |> Toast.push(:warn, Parts.refusal(refused))
+      {:ok, changed} ->
+        socket
+        |> put(changed)
+        |> read()
+        |> Undo.forget(&stale?(&1, step, account.id))
+        |> Toast.push(:ok, said, opts)
+
+      {:error, refused} ->
+        socket |> read() |> Toast.push(:warn, Parts.refusal(refused))
     end
   end
+
+  # The Undo of an earlier change, which this one of the same account replaced.
+  defp stale?({:resume, id}, step, id), do: step != :rule
+  defp stale?({:rules, id, _rules}, step, id), do: step == :rule
+  defp stale?(_another, _step, _id), do: false
 
   defp identity(%{assigns: %{current_user: user}}, id) do
     case Ash.get(ChannelIdentity, id, tenant: user.site_id, actor: user, error?: false) do
