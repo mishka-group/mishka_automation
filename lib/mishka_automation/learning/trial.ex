@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Learning.Trial do
 
   alias MishkaAutomation.{EvalRun, Evals, EvalSuite, KnowledgeNote}
   alias MishkaAutomation.Evals.{OnModel, Sentences}
+  alias MishkaAutomation.Hub.Error.Raised
 
   @why "lesson"
   @days 1
@@ -88,7 +89,7 @@ defmodule MishkaAutomation.Learning.Trial do
 
       not_asked ->
         Logger.info(
-          "[mishka_automation] the lesson #{note.id} was not tried on its examples: #{inspect(not_asked)}"
+          "[mishka_automation] the lesson #{note.id} was not tried on its examples: #{Raised.kinds(not_asked)}"
         )
 
         :none

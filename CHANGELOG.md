@@ -7,6 +7,12 @@
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
   by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
   to somebody else reminds that person too, from the start.
+- A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
+  and the kind of failure.
+- A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
+  error of a job stays in its own row.
+- On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a
+  step wrote, and decides whether the case passed.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
   version and what is still open, each with its button. A paused one stays paused.
 - In the builder's publish window the button waits while something above it comes first, and the checklist names a model

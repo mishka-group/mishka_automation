@@ -128,6 +128,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
   alias Ash.Resource.Info
   alias MishkaAutomation.Hooks.ResourceEvents
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.Discovery
 
@@ -463,7 +464,7 @@ defmodule MishkaAutomation.Triggers.Events do
     do: [given]
 
   defp described(given) do
-    Logger.warning("dropped a malformed trigger event #{inspect(given)}")
+    Logger.warning("dropped a malformed trigger event #{Raised.entry(given)}")
     []
   end
 

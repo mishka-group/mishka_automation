@@ -43,6 +43,8 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.StartCount
   alias MishkaAutomation.Triggers.{Gather, Waiting}
 
@@ -159,7 +161,7 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
       {:error, error} ->
         Logger.warning(
           "Automation could not write the calls counted for the trigger #{trigger_id} (#{inspect(counts)}): " <>
-            Exception.message(error)
+            Raised.kinds(error)
         )
     end
   end

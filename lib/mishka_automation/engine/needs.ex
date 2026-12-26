@@ -45,6 +45,8 @@ defmodule MishkaAutomation.Engine.Needs do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Engine.Workers.ReleaseNeeding
   alias MishkaAutomation.{Plugins, Shapes, Version, Wait, Workflow}
   alias MishkaAutomation.WaitReason.Said
@@ -222,13 +224,13 @@ defmodule MishkaAutomation.Engine.Needs do
   defp keys(reasons), do: reasons |> Enum.map(&Plugins.key/1) |> Enum.sort()
 
   # A plugin's own code, on the way of every start: what it raises is told, and `otherwise` stands.
-  defp asked(reason, call, arguments, otherwise) do
-    apply(reason, call, arguments)
+  defp asked(module, call, arguments, otherwise) do
+    apply(module, call, arguments)
   rescue
     error ->
       Logger.warning(
-        "[mishka_automation] the reason to wait #{inspect(reason)} raised in #{call}: " <>
-          Exception.message(error)
+        "[mishka_automation] the reason to wait #{inspect(module)} raised in #{call}: " <>
+          Raised.kinds({error, __STACKTRACE__})
       )
 
       otherwise

@@ -227,7 +227,8 @@ defmodule MishkaAutomation.Hub.CallTest do
     assert {:refused, {:check, sentence}} = result
     assert sentence =~ inspect(RaisingCheck)
     refute sentence =~ "blocked on this site"
-    assert log =~ "a check's own bug"
+    assert log =~ inspect(RaisingCheck)
+    refute log =~ "a check's own bug"
     assert projects(ctx) == []
   end
 

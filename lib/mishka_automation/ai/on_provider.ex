@@ -494,6 +494,7 @@ defmodule MishkaAutomation.AI.OnProvider do
         %{
           site_id: site_id,
           provider: provider,
+          model: found.model.id,
           options: Auth.options(base, http),
           heard: [timeout: timeout] ++ Keyword.take(opts, [:slow_down, :could_not]),
           fun: fun
@@ -530,6 +531,12 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp heard({:ok, result}, _call, _secret), do: {:ok, result}
 
   defp heard({:error, error}, call, secret) do
+    Said.warn(error, %{
+      provider: call.provider.slug,
+      model: call.model,
+      site_id: call.site_id
+    })
+
     case {Said.heard(error, [secret: secret] ++ call.heard), error} do
       {{:snooze, seconds}, %{status: 429}} -> {:over_limit, seconds}
       {heard, _error} -> heard

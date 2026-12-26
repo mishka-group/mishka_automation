@@ -7,9 +7,9 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   "Add a case" and "Edit the case" on the page of a workflow's eval suite (#330, design board Suite):
   its name, what the workflow is started with, asked as its own start asks it
   (`MishkaAutomationWeb.FieldTypes.RunInput`) or typed as data, the rules its answer is held to, one row
-  each (`MishkaAutomation.Evals.Page.RuleRows`), the rules a judge reads, one a line
-  (`MishkaAutomation.Evals.Judged`), and whether it is held back. A verifier decides in a later step, so
-  its card is pale. A judge's rules must pass only once that judge has proven itself on them; until then
+  each (`MishkaAutomation.Evals.Page.RuleRows`), the verifiers that run something real on it
+  (`MishkaAutomation.Evals.Page.VerifierRows`) or the rules a judge reads, one a line
+  (`MishkaAutomation.Evals.Judged`), and whether it is held back. A judge's rules must pass only once that judge has proven itself on them; until then
   the form says what is missing.
 
   As data it is the example's whole input: `"start"`, `"start_key"` and `"given"`, the answers of steps
@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Evals.{Judged, Trial}
-  alias MishkaAutomation.Evals.Page.{RuleRows, WorkflowCaseForm}
+  alias MishkaAutomation.Evals.Page.{RuleRows, VerifierRows, WorkflowCaseForm}
   alias MishkaAutomation.Helpers.RunStart
   alias MishkaAutomation.{Schema, Workflow}
   alias MishkaAutomation.Tools.Use
@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
             :file_id,
             :data,
             :grader,
+            :verified,
             :judged,
             :judged_must,
             :rules,
@@ -165,6 +166,21 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
           end
         end
 
+        field :verified, :key_list do
+          visible &WorkflowCaseForm.verifier?/1
+          options &WorkflowCaseForm.verifier_keys/1
+
+          row_label fn _row, index ->
+            dgettext("mishka_gervaz", "Verifier {$n}", n: index + 1)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What it runs") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add a verifier") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+          end
+        end
+
         field :judged, :textarea do
           visible &WorkflowCaseForm.judge?/1
 
@@ -262,6 +278,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
         :file_id,
         :data,
         :grader,
+        :verified,
         :judged,
         :judged_must,
         :rules,
@@ -296,7 +313,9 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     attribute :grader, :atom,
       public?: true,
       default: :rule,
-      constraints: [one_of: [:rule, :judge]]
+      constraints: [one_of: [:rule, :verifier, :judge]]
+
+    attribute :verified, {:array, :map}, public?: true, default: []
 
     attribute :judged, :string, public?: true, constraints: [max_length: 3000]
     attribute :judged_must, :boolean, public?: true, default: false
@@ -326,6 +345,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     |> Map.merge(started(draft, (kase && kase.input) || %{}))
     |> Map.merge(ruled(draft, suite, (kase && kase.expect) || []))
     |> Map.merge(judged(suite, (kase && kase.expect) || []))
+    |> verified((kase && kase.expect) || [])
   end
 
   defp written(nil), do: %{case_id: nil, name: nil, held: "false"}
@@ -372,11 +392,27 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     end
   end
 
+  # A case a judge decides too opens on the judge; its verifiers stay as they are.
+  defp verified(defaults, expect) do
+    case {VerifierRows.rows(expect), defaults.grader} do
+      {[], _grader} ->
+        first = with [{_words, key} | _more] <- VerifierRows.offered(), do: [%{"check" => key}]
+        Map.put(defaults, :verified, first)
+
+      {rows, grader} ->
+        grader = if grader == "rule", do: "verifier", else: grader
+        Map.merge(defaults, %{verified: rows, grader: grader})
+    end
+  end
+
   defp ruled(draft, suite, expect) do
     picked = RuleRows.rows(expect)
 
     %{
-      looks: draft["steps"] |> RuleRows.looks(suite.site_id) |> with_picked(picked),
+      looks:
+        draft["steps"]
+        |> RuleRows.looks(suite.site_id)
+        |> with_picked(picked ++ VerifierRows.rows(expect)),
       rules: if(picked == [], do: [first_rule(suite, draft)], else: picked)
     }
   end
@@ -472,6 +508,34 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
     ]
   end
 
+  @doc "What one verifier asks: which one, what it looks at, and whether it only advises."
+  @spec verifier_keys(map()) :: [keyword()]
+  def verifier_keys(state) do
+    [
+      [
+        name: :check,
+        type: :select,
+        span: 2,
+        label: dgettext("mishka_gervaz", "Verifier"),
+        options: VerifierRows.offered()
+      ],
+      [
+        name: :path,
+        type: :select,
+        mode: :search,
+        span: 2,
+        label: dgettext("mishka_gervaz", "What it looks at"),
+        placeholder: dgettext("mishka_gervaz", "Pick a step or one of its values"),
+        options: state.defaults[:looks] || []
+      ],
+      [
+        name: :soft,
+        type: :toggle,
+        label: dgettext("mishka_gervaz", "The case may pass without it")
+      ]
+    ]
+  end
+
   @doc "The starts of the workflow, for one that has more than one."
   @spec starts(map()) :: [{String.t(), String.t()}]
   def starts(state), do: state.defaults[:starts] || []
@@ -511,8 +575,14 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
 
   @doc "Whether a judge decides too, as the form stands."
   @spec judge?(map()) :: boolean()
-  def judge?(state),
-    do: to_string(FormState.value(state, :grader, state.defaults[:grader] || "rule")) == "judge"
+  def judge?(state), do: grader(state) == "judge"
+
+  @doc "Whether a verifier decides too, as the form stands."
+  @spec verifier?(map()) :: boolean()
+  def verifier?(state), do: grader(state) == "verifier"
+
+  defp grader(state),
+    do: to_string(FormState.value(state, :grader, state.defaults[:grader] || "rule"))
 
   @doc "Whether the judge has proven itself on every rule the case has for it, so they may be set to must pass."
   @spec proven?(map()) :: boolean()
@@ -549,8 +619,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
         "A new rule only warns: it counts once the judge agreed with enough answers your people marked."
       )
 
-  # TODO: a verifier decides once Automation has the checks that run something real (#25)
-  @doc "Who decides: a rule, or a judge beside the rules; a verifier, pale, in a later step."
+  @doc "Who decides: a rule, or a verifier or a judge beside the rules; one that is not installed is pale."
   @spec grader_options() :: [keyword()]
   def grader_options,
     do: [
@@ -563,8 +632,9 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       [
         value: "verifier",
         label: dgettext("mishka_gervaz", "A verifier"),
-        description: dgettext("mishka_gervaz", "Comes with the checks that run something real."),
-        disabled: true
+        description:
+          dgettext("mishka_gervaz", "Runs something real, like opening every link, and reads it."),
+        disabled: VerifierRows.offered() == []
       ],
       [
         value: "judge",
@@ -581,7 +651,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
   Saves `MishkaAutomation.Evals.Page.WorkflowCaseForm`: a new case through `MishkaAutomation.EvalCase
   :add` (`:master_add` for a master), or the case of `case_id` through `:edit` (`:master_edit`), as
   the person on the page. The answers of steps the case does not run and its checks no row can say
-  are kept as they are.
+  are kept as they are: with a judge its verifiers too, which "A rule" takes off.
   """
 
   use Ash.Resource.ManualCreate
@@ -590,10 +660,10 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{EvalCase, EvalSuite}
   alias MishkaAutomation.Evals.Judged
-  alias MishkaAutomation.Evals.Page.{RuleRows, WorkflowCaseForm}
+  alias MishkaAutomation.Evals.Page.{RuleRows, VerifierRows, WorkflowCaseForm}
   alias MishkaAutomation.Helpers.RunStart
 
-  @fields ~w(suite_id site_id case_id name typed start_key input file_id data grader judged judged_must rules held)a
+  @fields ~w(suite_id site_id case_id name typed start_key input file_id data grader verified judged judged_must rules held)a
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -632,11 +702,28 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
     before = kase && kase.expect
 
     with {:ok, judged} <- judged(values, suite, before),
-         {:ok, rows} <- rows(values.rules || [], judged != []) do
-      others = before |> RuleRows.others() |> Enum.reject(&(&1["check"] == Judged.check()))
-      {:ok, rows ++ judged ++ others}
+         {:ok, verified} <- verified(values, before),
+         {:ok, rows} <- rows(values.rules || [], judged ++ verified != []) do
+      {:ok, rows ++ verified ++ judged ++ others(before, values.grader)}
     end
   end
+
+  defp others(before, grader) do
+    before
+    |> RuleRows.others()
+    |> Enum.reject(
+      &(&1["check"] == Judged.check() or (grader != :judge and VerifierRows.ours?(&1)))
+    )
+  end
+
+  defp verified(%{grader: :verifier, verified: rows}, before) do
+    case VerifierRows.expect(rows || [], before) do
+      {:ok, checks} -> {:ok, checks}
+      {:error, why} -> {:error, InvalidAttribute.exception(field: :verified, message: why)}
+    end
+  end
+
+  defp verified(_values, _before), do: {:ok, []}
 
   defp judged(%{grader: :judge} = values, suite, before) do
     bench = if values.judged_must, do: Judged.bench(suite)
@@ -649,9 +736,9 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
 
   defp judged(_values, _suite, _before), do: {:ok, []}
 
-  # A case a judge decides needs no row: one left as it opened is none.
-  defp rows(rows, judged?) do
-    rows = if judged?, do: Enum.reject(rows, &(&1["path"] in [nil, ""])), else: rows
+  # A case a judge or a verifier decides needs no row: one left as it opened is none.
+  defp rows(rows, decided?) do
+    rows = if decided?, do: Enum.reject(rows, &(&1["path"] in [nil, ""])), else: rows
 
     case RuleRows.expect(rows) do
       {:ok, expect} -> {:ok, expect}

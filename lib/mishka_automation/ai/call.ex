@@ -934,6 +934,12 @@ defmodule MishkaAutomation.AI.Call do
 
     unheard(error, sent)
 
+    Said.warn(error, %{
+      provider: sent.chosen.provider.slug,
+      model: sent.chosen.model.model_id,
+      site_id: sent.request.site_id
+    })
+
     case {Said.heard(error, opts), error} do
       {{:snooze, seconds}, %ReqLLM.Error.API.Request{status: 429}} -> {:over_limit, seconds}
       {{:error, sentence}, error} -> ended(sentence, Said.passing?(error))

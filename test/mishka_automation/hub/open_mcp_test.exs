@@ -612,7 +612,8 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert {:error, error} = result
       assert Exception.message(error) =~ inspect(RaisingGate)
       refute Exception.message(error) =~ HubOpenGateShut.sentence()
-      assert log =~ "an open gate's own bug"
+      assert log =~ inspect(RaisingGate)
+      refute log =~ "an open gate's own bug"
       refute_received {:open_gate, _seen}
 
       assert [] ==
