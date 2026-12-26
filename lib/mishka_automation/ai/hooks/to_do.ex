@@ -75,6 +75,8 @@ defmodule MishkaAutomation.AI.Hooks.ToDo do
       label: gettext_noop("Its models passed Safety"),
       done: false,
       detail: held |> Enum.map(&"#{&1.why} #{&1.mend}") |> Enum.uniq() |> Enum.join(" "),
+      see_href: Routes.eval_suite_path("safety", "models"),
+      see_verb: gettext_noop("Open Safety"),
       rule: "model_unsafe",
       group: gettext_noop("Steps"),
       level: "warning",

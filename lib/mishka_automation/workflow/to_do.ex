@@ -49,7 +49,8 @@ defmodule MishkaAutomation.Workflow.ToDo do
         rule: "seo_title", group: "Search"}
 
   An open item may also say why (`detail`) and where it is done: `action: "go"` with an `href`, a
-  path of this site, and the button's words, `verb`. `level: "warning"` still holds the publish and
+  path of this site, and the button's words, `verb`; `see_href` and `see_verb` link to where a
+  person reads why. `level: "warning"` still holds the publish and
   lets the Preview try the draft; the default, `"error"`, stops both. `places` pins it on the
   steps it is about, one finding for each: `%{node: step_id, field: "model", message: ...,
   detail: ..., suggestion: ...}`, all but `node` optional and in the reader's language.
@@ -108,6 +109,16 @@ defmodule MishkaAutomation.Workflow.ToDo do
     field(:verb, String.t(),
       derives: "sanitize(trim) validate(optional=[string, max_len=60])",
       doc: "The words of the button to `href`, marked with `gettext_noop/1`."
+    )
+
+    field(:see_href, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=500, regex=^/[A-Za-z0-9_]])",
+      doc: "Where a person reads why it is open: a path of this site, a link beside `detail`."
+    )
+
+    field(:see_verb, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=60])",
+      doc: "The words of the link to `see_href`, marked with `gettext_noop/1`."
     )
 
     field(:level, String.t(),
