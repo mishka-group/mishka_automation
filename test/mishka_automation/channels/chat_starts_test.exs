@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Channels.ChatStartsTest do
   alias MishkaAutomation.{Alert, Run, Signal, Wait}
   alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomation.StepType.SendMessage
+  alias MishkaAutomation.Triggers.{Answering, TriggerForm}
   alias MishkaAutomation.Trust.Gate
 
   setup :serve_localhost!
@@ -127,6 +128,14 @@ defmodule MishkaAutomation.Channels.ChatStartsTest do
     say(ctx.chat, "@Shop helper and here", in: group())
     drain()
     assert [_direct, _mention] = runs(ctx)
+  end
+
+  test "a message holds nobody up, so its workflow may wait and ask a person", ctx do
+    assert waits!(ctx, here(ctx)).state == :active
+    assert Answering.starts([%{"type" => "chat", "settings" => here(ctx)}]) == []
+
+    chat = Enum.find(TriggerForm.kind_options(), &(&1[:value] == "chat"))
+    refute "#{chat[:label]} #{chat[:description]}" =~ "at once"
   end
 
   test "a workflow switched off, of another room or of another site hears nothing", ctx do
