@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Bots.WakesTest do
 
   alias MishkaAutomation.{Bot, BotItem, Knowledge, Provision, Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Bots.{Body, Page, Wakes}
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.User
@@ -372,9 +373,36 @@ defmodule MishkaAutomation.Bots.WakesTest do
 
     test "follows a change of the bot, for the next wake", ctx do
       bot = bot!(ctx)
-      MishkaAutomation.edit_bot!(bot, %{name: "New name", at_once: 3, run_minutes: 4}, opts(ctx))
+      changes = %{name: "New name", level: 1, at_once: 3, run_minutes: 4}
+      MishkaAutomation.edit_bot!(bot, changes, opts(ctx))
 
-      assert %{name: "New name", max_parallel_runs: 3, max_run_seconds: 240} = Body.of(bot)
+      assert %{name: "New name", level: 1, max_parallel_runs: 3, max_run_seconds: 240} =
+               workflow = Body.of(bot)
+
+      assert workflow.draft["limits"]["level"] == 1
+    end
+
+    test "is refused under the bot's model while that, or its job's second one, failed Safety",
+         ctx do
+      large =
+        MishkaAutomation.Model
+        |> Ash.Query.filter(model_id == "stand-in-large")
+        |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+      bot = bot!(ctx)
+      :ok = Safety.keep([large.id], ctx.site.id, {:failed, "A tool is held"})
+      made = %{name: "Shop bot", job: "Answers how refunds work."}
+
+      for {:error, %{errors: errors}} <- [
+            MishkaAutomation.make_bot(made, opts(ctx)),
+            MishkaAutomation.edit_bot(bot, %{model_id: large.id}, opts(ctx))
+          ] do
+        assert [%{field: :model_id, message: message}] = errors
+        assert message =~ "did not pass Safety"
+      end
+
+      assert [%{id: id, model_id: nil}] = Ash.read!(Bot, opts(ctx))
+      assert id == bot.id
     end
   end
 

@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   A saved draft never changes the workflow's level: its `limits.level` is kept at the level the
   workflow holds, which only its own recorded actions change (`:raise_level`, `:lower_level` and
   the drop when a raise ends), each written to the ledger (`MishkaAutomation.LevelChange`).
+  `level: :given` takes the level of the action's own input instead: a bot's workflow works at the
+  level of its bot (`MishkaAutomation.Resources.Fragments.WorkflowBot`).
   """
 
   use Ash.Resource.Change
@@ -40,21 +42,24 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   @lifted [:max_run_seconds, :run_mode]
 
   @impl true
-  def change(changeset, _opts, _context) do
-    save(changeset, Changeset.get_argument(changeset, :draft))
+  def change(changeset, opts, _context) do
+    save(changeset, Changeset.get_argument(changeset, :draft), level(opts[:level], changeset))
   end
 
-  # The action itself refuses a save without its draft.
-  defp save(changeset, nil), do: changeset
+  defp level(:given, changeset), do: Changeset.get_attribute(changeset, :level)
+  defp level(_kept, changeset), do: changeset.data.level
 
-  defp save(changeset, draft) do
+  # The action itself refuses a save without its draft.
+  defp save(changeset, nil, _level), do: changeset
+
+  defp save(changeset, draft, level) do
     {lifted, kept} = lift(draft)
 
     changeset
     |> Draft.refuse_kinds(draft, changeset.data.draft)
     |> Changeset.force_change_attributes(run_limit(lifted, changeset))
     |> Draft.put(kept)
-    |> keep_level(changeset.data.level)
+    |> keep_level(level)
     |> keep_memory(changeset.data.draft)
   end
 

@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
+  site, so nothing had been deleted.
+- A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
+  its Model field. A change of a bot's level reaches the workflow it runs as.
 - A workflow starts from "A chat message": pick a room of a chat, or every room of an account, and the words it begins
   with. A run that a chat started asks a person before every step that writes.
 - "Send a message to a channel" and an alert write to a room of a chat. The messages of a room go out in their order.

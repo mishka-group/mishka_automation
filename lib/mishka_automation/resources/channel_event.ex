@@ -198,7 +198,9 @@ defmodule MishkaAutomation.ChannelEvent do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy always() do
+    # Of a person's actions alone, which only read: one that held for every action would refuse the
+    # nightly trim, whose bypass stands in its fragment, behind it.
+    policy action_type(:read) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end

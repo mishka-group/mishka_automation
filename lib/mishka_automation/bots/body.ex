@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Bots.Body do
   """
 
   alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{Bot, Plugins, Run, Shapes, Workflow}
 
   require Ash.Query
@@ -57,7 +58,10 @@ defmodule MishkaAutomation.Bots.Body do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
-  @doc "Writes the workflow of `bot` and publishes it as `person`, in the caller's transaction."
+  @doc """
+  Writes the workflow of `bot` and publishes it as `person`, in the caller's transaction. A model that did not
+  pass Safety, the bot's own or one of the site's job it uses, refuses it under the bot's `model_id`.
+  """
   @spec keep(Bot.t(), map() | nil) :: {:ok, Workflow.t()} | {:error, term()}
   def keep(bot, person) do
     with {:ok, workflow} <- bot |> of() |> written(bot) do
@@ -67,9 +71,22 @@ defmodule MishkaAutomation.Bots.Body do
         actor: of_site(person),
         authorize?: false
       )
-      |> Ash.update()
+      # The refusal is worded here first; the caller's transaction then ends with it.
+      |> Ash.update(rollback_on_error?: false)
+      |> published()
     end
   end
+
+  # A bot's workflow has no examples, so all that a publish says under that name is about its model.
+  defp published({:error, %{errors: [_one | _more] = errors} = invalid}),
+    do: {:error, %{invalid | errors: Enum.map(errors, &of_model/1)}}
+
+  defp published(result), do: result
+
+  defp of_model(%{field: :examples, message: message}),
+    do: InvalidAttribute.exception(field: :model_id, message: message)
+
+  defp of_model(error), do: error
 
   @doc """
   Pauses, resumes, archives or restores the workflow of `bot` with it. Archiving also stops the runs
