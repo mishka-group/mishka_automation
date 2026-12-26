@@ -309,38 +309,14 @@ defmodule MishkaAutomationWeb.Settings.Models do
           </.link>
         </div>
 
-        <div class="mt-[18px] flex flex-wrap items-center justify-between gap-2.5">
-          <div>
-            <div class={["text-sm font-semibold text-[#17161a]", Components.space_font()]}>
-              {gettext("Which model does which job")}
-            </div>
-            <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
-              {gettext(
-                "A step names a job, not a model. Change the model here and every step with that job follows."
-              )}
-            </div>
+        <div class="mt-[18px]">
+          <div class={["text-sm font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Which model does which job")}
           </div>
-          <div :if={@dirty?} class="mk-in flex items-center gap-2" data-testid="settings-jobs-dirty">
-            <span class="inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]">
-              {gettext("Changes not saved")}
-            </span>
-            <Components.action_button
-              phx-click="discard"
-              phx-target={@myself}
-              class="h-8!"
-              data-testid="settings-jobs-discard"
-            >
-              {gettext("Discard")}
-            </Components.action_button>
-            <Components.action_button
-              variant={:primary}
-              type="submit"
-              form={@form_id <> "-form"}
-              class="h-8! text-[12.5px]!"
-              data-testid="settings-jobs-save"
-            >
-              {gettext("Save the jobs")}
-            </Components.action_button>
+          <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "A step names a job, not a model. Change the model here and every step with that job follows."
+            )}
           </div>
         </div>
 
@@ -364,6 +340,35 @@ defmodule MishkaAutomationWeb.Settings.Models do
               }
             }
           />
+        </div>
+
+        <%!-- Under the rows and stuck to the foot of the screen, above the phone's bar, so it is
+              in sight from every row that is changed. --%>
+        <div
+          :if={@dirty?}
+          class="mk-in sticky bottom-3 z-10 mt-3 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-[#f0e1b8] bg-white px-3 py-2 shadow-[0_6px_18px_rgba(30,28,24,0.12)] max-[640px]:bottom-[76px]"
+          data-testid="settings-jobs-dirty"
+        >
+          <span class="me-auto inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]">
+            {gettext("Changes not saved")}
+          </span>
+          <Components.action_button
+            phx-click="discard"
+            phx-target={@myself}
+            class="h-8!"
+            data-testid="settings-jobs-discard"
+          >
+            {gettext("Discard")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            type="submit"
+            form={@form_id <> "-form"}
+            class="h-8! text-[12.5px]!"
+            data-testid="settings-jobs-save"
+          >
+            {gettext("Save the jobs")}
+          </Components.action_button>
         </div>
 
         <div class="mt-[13px] flex flex-wrap gap-1.5">

@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   bars are radios, so a press is a change of the form like any other; a row that differs from
   what is saved has the amber edge. A job with no model holds neither an effort nor a fallback
   (`MishkaAutomation.ModelJob` is one row with its model, and a step of a job without one stops), so both
-  are off until a model is picked, and the row says so. A refused job (`key_errors?/0`) has the rose edge and
+  are off until a model is picked, and the row says so; both are still posted, hidden, so a job put
+  back as it was is no change. A refused job (`key_errors?/0`) has the rose edge and
   `data-refused`, and its sentence is said above the table with the job's name. The stock label
   above the field is not drawn (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
 
@@ -121,6 +122,16 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           data-refused={row.errors != []}
           data-testid={"settings-job-" <> row.job.id}
         >
+          <%!-- What is off posts nothing, and a job put back as it was would then differ from what
+                is saved. --%>
+          <input
+            :for={{key, value} <- [effort: row.effort, fallback: row.fallback]}
+            :if={!row.held?}
+            type="hidden"
+            name={"#{@name}[#{row.job.id}][#{key}]"}
+            value={value}
+            disabled={@disabled}
+          />
           <div class="flex min-w-0 items-center gap-[9px] @max-[779px]:col-span-full">
             <Frame.tile tone={row.job.tone} icon={row.job.icon} size={28} radius="rounded-lg" />
             <span class="min-w-0">
