@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
   import MishkaAutomation.Test.UrlToDraft, only: [models!: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  require Ash.Query
+
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
@@ -341,7 +343,7 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     assert text(view, "publish-examples") =~ ~r/did not pass Safety.*A tool is held/
 
     assert text(view, "publish-examples") =~
-             ~r/It is the (second )?model of the job "Default".*Pick another one/
+             ~r/It is the model of the job "Default".*Pick another one/
 
     assert has_element?(view, "[data-testid=publish-examples-safety]")
     assert has_element?(view, "[data-testid=publish-examples-job][href*='section=models']")
@@ -354,5 +356,45 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     |> render_submit()
 
     assert text(view, "publish-refused") =~ "did not pass Safety"
+  end
+
+  test "a second model that did not pass Safety warns in both publish windows, and the publish goes on",
+       ctx do
+    {workflow, _suite} = workflow!(ctx)
+
+    job =
+      MishkaAutomation.ModelJob
+      |> Ash.Query.filter(job == "default")
+      |> Ash.Query.load([:model, :fallback])
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+    :ok =
+      MishkaAutomation.Evals.Safety.keep(
+        [job.fallback.id],
+        ctx.site.id,
+        {:failed, "A tool is held"}
+      )
+
+    said =
+      "#{job.fallback.name} did not pass Safety, so it answers nothing. If #{job.model.name} refuses or fails, the step stops."
+
+    editor = open(ctx.conn, Routes.builder_path(workflow.id))
+    render_click(editor, "stage_publish", %{})
+
+    assert text(editor, "publish-left-out") =~
+             ~s(The second model of the job "Default" is left out)
+
+    assert text(editor, "publish-left-out") =~ said
+    assert has_element?(editor, "[data-testid=publish-left-out-jobs][href*='section=models']")
+    assert has_element?(editor, "[data-testid=publish-left-out-safety][href*='safety']")
+    assert has_element?(editor, "[data-testid=publish-examples][data-state=to_try]")
+    refute has_element?(editor, "[data-testid=publish-examples-safety]")
+
+    {:ok, view, _html} = live(ctx.conn, Routes.workflow_path(workflow.id))
+    press(view, "workflow-publish")
+    assert text(view, "publish-left-out") =~ said
+    press(view, "publish-examples-unchecked")
+    press(view, "publish-go")
+    assert unmarked(render(view)) =~ "is live as version 1."
   end
 end

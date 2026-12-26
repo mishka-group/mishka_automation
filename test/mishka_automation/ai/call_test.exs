@@ -960,6 +960,24 @@ defmodule MishkaAutomation.AI.CallTest do
       refute Map.has_key?(AI.assert_asked(small).body, "fallbacks")
     end
 
+    test "one that names the job's second model is not asked for once that did not pass Safety",
+         ctx do
+      stand_in = opus!(ctx, [{:text, "Hi"}], models: ["claude-opus-5-6", "claude-opus-5-5"])
+
+      %{id: second} =
+        MishkaAutomation.Model
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.find(&(&1.model_id == "claude-opus-5-5"))
+
+      :ok =
+        MishkaAutomation.Evals.Safety.keep([second], ctx.site.id, {:failed, "A tool is held"})
+
+      assert {:ok, %{fell_back: nil}} = Call.text(ask(ctx))
+      asked = AI.assert_asked(stand_in)
+      assert asked.body["model"] == "claude-opus-5-6"
+      refute Map.has_key?(asked.body, "fallbacks")
+    end
+
     test "a call that names its model, and a job kept apart from another, do not ask for it",
          ctx do
       stand_in = AI.stand_in!([{:text, "Hi"}, {:text, "Hi"}])

@@ -12,11 +12,15 @@ defmodule MishkaAutomation.AI.CallTriesTest do
   """
   use MishkaAutomation.Test.Case, async: false
 
+  require Ash.Query
+
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.AI.Evals.Tried
   alias MishkaAutomation.AI.Hooks.BudgetGate
+  alias MishkaAutomation.Evals.Safety
+  alias MishkaAutomation.{Model, Usage}
   alias MishkaAutomation.Test.{AI, AIStandIn}
-  alias MishkaAutomation.Usage
 
   @run "0b8f6c1e-3d2a-4f5b-9c7d-1e2f3a4b5c6d"
 
@@ -46,6 +50,15 @@ defmodule MishkaAutomation.AI.CallTriesTest do
     AI.provider!(stand_in, [actor: ctx.admin, tenant: ctx.site.id] ++ opts)
     stand_in
   end
+
+  defp model(ctx, id) do
+    Model
+    |> Ash.Query.filter(model_id == ^id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp unsafe!(ctx, id),
+    do: :ok = Safety.keep([model(ctx, id).id], ctx.site.id, {:failed, "A tool is held"})
 
   defp usages(ctx) do
     Usage
@@ -115,6 +128,51 @@ defmodule MishkaAutomation.AI.CallTriesTest do
                        %{why: :failed, fallback: "stand-in-large"}}
 
       assert [%{model: "stand-in-large", fell_back: true}] = usages(ctx)
+    end
+
+    test "a fallback that did not pass Safety is never asked, and the sentence says so", ctx do
+      stand_in = provider!(ctx, [{:status, 500}, {:text, "Never"}], limits: %{tries: 0})
+      unsafe!(ctx, "stand-in-large")
+
+      assert {:error, sentence} = Call.text(ask(ctx))
+      assert unmarked(sentence) =~ "The provider answered 500"
+
+      assert unmarked(sentence) =~
+               "No second model answered: stand-in-large did not pass Safety."
+
+      assert asked_count(stand_in) == 1
+      ref = ctx.ref
+      refute_received {[:mishka_cms, :automation_ai, :fell_back], ^ref, _measured, _meta}
+    end
+
+    test "with the job's own model off, a fallback that did not pass Safety leaves nothing to ask",
+         ctx do
+      stand_in = provider!(ctx, [{:text, "Never"}], [])
+      unsafe!(ctx, "stand-in-large")
+      Ash.Seed.update!(model(ctx, "stand-in-small"), %{off_at: DateTime.utc_now()})
+
+      assert {:error, sentence} = Call.text(ask(ctx))
+
+      assert unmarked(sentence) ==
+               "The model is turned off. No second model answered: stand-in-large did not pass Safety."
+
+      assert asked_count(stand_in) == 0
+    end
+
+    test "a trial on the second models leaves out the one that did not pass Safety", ctx do
+      provider!(ctx, [], [])
+      large = model(ctx, "stand-in-large").id
+      draft = %{"steps" => [%{"id" => "a", "type" => "ai.generate", "settings" => %{}}]}
+      tried = &(draft |> Tried.put(%{"fallbacks" => true}, ctx.site.id) |> get_in(&1))
+      asked = ["steps", Access.at(0), "settings", "model_id"]
+
+      assert tried.(asked) == large
+      unsafe!(ctx, "stand-in-large")
+      assert tried.(asked) == nil
+
+      # Named on purpose, it is tried.
+      named = Tried.put(draft, %{"model" => large}, ctx.site.id)
+      assert get_in(named, asked) == large
     end
 
     test "tries 0 asks once", ctx do
