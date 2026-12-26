@@ -109,7 +109,8 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   @doc """
   What `now` changed against `before` (two definitions or drafts, `before` nil for the first): a
-  list of `%{kind: kind, count: n}`, the kinds in a fixed order, a kind with nothing left out.
+  list of `%{kind: kind, count: n}`, the kinds in a fixed order, a kind with nothing left out. A step
+  a pipe's condition makes (`MishkaAutomation.Workflow.Draft.made?/1`) is the pipe's and is no step here.
   """
   @spec diff(map() | nil, map() | nil) :: [map()]
   def diff(before, now) do
@@ -549,9 +550,11 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp flag(before, now, keys),
     do: if(Enum.any?(keys, &(before[&1] != now[&1])), do: :changed, else: [])
 
+  # The steps a person placed, as the version's own `step_count` counts them.
   defp steps(definition) do
     definition
     |> list("steps")
+    |> Enum.reject(&Draft.made?/1)
     |> Map.new(&{&1["id"], Map.take(&1, ~w(name type settings group))})
   end
 
