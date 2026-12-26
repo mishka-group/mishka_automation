@@ -99,6 +99,11 @@ defmodule MishkaAutomation.Hub.Asked do
   @spec marks(map()) :: %{String.t() => String.t()}
   def marks(tool), do: %{"tool" => mark(tool)}
 
+  @doc "The mark of a card about several outside servers' tools, from each one's `{name, mark/1}`; nil for none."
+  @spec seal([{String.t(), String.t()}]) :: String.t() | nil
+  def seal([]), do: nil
+  def seal(marks), do: marks |> Enum.map(&Tuple.to_list/1) |> Enum.sort() |> Handed.seal()
+
   @doc "The name a call gives its change: its `label`, else its `name` argument; nil for none."
   @spec what(map()) :: String.t() | nil
   def what(args) when is_map(args) do

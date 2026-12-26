@@ -41,7 +41,6 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.StepType.Agent.Review
   alias MishkaAutomation.Hub.{Asked, Call, Caller, Servers}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Resources.Changes.AgentOnCard
@@ -202,7 +201,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
   end
 
   defp marks_now(%{"card_class" => "tool_review"}, tools),
-    do: tools |> Enum.map(&{&1.name, Asked.mark(&1)}) |> Review.seal()
+    do: tools |> Enum.map(&{&1.name, Asked.mark(&1)}) |> Asked.seal()
 
   defp marks_now(%{"handed" => mark}, [tool]), do: Handed.reseal(mark, Asked.marks(tool))
 

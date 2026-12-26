@@ -29,7 +29,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.Servers
+  alias MishkaAutomation.Hub.{Asked, Servers}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Handed
 
@@ -78,7 +78,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
 
   # What a yes holds to of the outside servers' tools the calls ask for; nil with none.
   defp marked(pending, facts),
-    do: seal(for %{"tool" => id} <- pending, mark = facts[id][:mark], uniq: true, do: {id, mark})
+    do:
+      Asked.seal(
+        for %{"tool" => id} <- pending, mark = facts[id][:mark], uniq: true, do: {id, mark}
+      )
 
   # Those tools with the words the card says of each, so it is drawn again once a server changes one.
   defp outside_calls(pending, facts),
@@ -89,11 +92,6 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
         uniq: true,
         do: %{name: id, does: does}
       )
-
-  @doc "The mark of a card about the outside servers' tools `marks`, `{id, mark}` (`MishkaAutomation.Hub.Asked.mark/1`); nil for none."
-  @spec seal([{String.t(), String.t()}]) :: String.t() | nil
-  def seal([]), do: nil
-  def seal(marks), do: marks |> Enum.map(&Tuple.to_list/1) |> Enum.sort() |> Handed.seal()
 
   # Each tool the calls ask for, once, with how many calls ask for it.
   defp tools(pending, facts) do
