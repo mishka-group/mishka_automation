@@ -656,18 +656,31 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         >
           {gettext("Refresh its tools")}
         </Components.action_button>
+        <Components.action_button
+          :if={"pick" in @heads}
+          icon="sliders"
+          phx-click={JS.push("head_pick")}
+          data-testid="hub-server-pick-tools"
+        >
+          {gettext("Pick its tools")}
+        </Components.action_button>
       </:actions>
     </.live_component>
     """
   end
 
-  defp no_tool(%{spec_facts: %{"listed" => listed, "left" => left}}) do
-    case listed - left > OpenApi.without_picking() do
+  defp no_tool(%{health: :reading, picked: [_one | _more]}),
+    do: gettext("The hub reads its tools now.")
+
+  defp no_tool(%{picked: [_one | _more]}),
+    do: gettext("None of the operations picked can be a tool now. Pick others.")
+
+  defp no_tool(%{spec_facts: %{"listed" => listed, "left" => left}, picked: picked}) do
+    case is_list(picked) or listed - left > OpenApi.without_picking() do
       true ->
         gettext(
-          "Its file has {$count :number} operations. Up to {$most :number} become tools by themselves, so none of these did.",
-          count: listed,
-          most: OpenApi.without_picking()
+          ".input {$count :number}\n.match $count\none {{Its file lists 1 operation. Pick it to make it a tool.}}\n* {{Its file lists {$count} operations. Pick the ones that become tools.}}",
+          count: listed
         )
 
       false ->

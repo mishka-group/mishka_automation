@@ -35,7 +35,8 @@ defmodule MishkaAutomation.Triggers.Answering do
   alias MishkaAutomation.Triggers.Answer.Shape
   alias MishkaAutomation.Triggers.Events
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Called, Definition}
+  alias MishkaAutomation.Workflow.Trigger, as: Start
 
   @engine %{private: %{ash_oban?: true}}
   @waits ~w(delay flow.subflow)
@@ -50,20 +51,48 @@ defmodule MishkaAutomation.Triggers.Answering do
           optional(:trigger) => String.t()
         }
 
+  @typedoc "An answering start: its key, its event and how long its action waits, nil for the site's own."
+  @type start :: {String.t() | nil, String.t(), pos_integer() | nil}
+
+  @doc """
+  The answering starts among `triggers`, built or as a draft stores them, where the first is the main
+  start and has no key yet; one that does not build is left out.
+  """
+  @spec starts([Start.t() | map()]) :: [start()]
+  def starts(triggers) do
+    for {{:ok, %{type: "event", settings: %{delivery: "answer"} = settings} = start}, n} <-
+          triggers |> Enum.map(&built/1) |> Enum.with_index(),
+        do: {key(start, n), settings.event, settings.timeout_ms}
+  end
+
+  defp key(_main, 0), do: Start.main_key()
+  defp key(%{key: key}, _n), do: key
+
+  defp built(%Start{} = start), do: {:ok, start}
+  defp built(raw), do: Start.build(raw)
+
+  @doc """
+  The findings that read the answering `starts` alone, of a workflow in `run_mode`: what a draft that
+  does not build can still be told, since every other rule follows the built line from step to step.
+  """
+  @spec start_findings([start()], String.t(), String.t() | nil) :: [finding()]
+  def start_findings(starts, run_mode, site_id) do
+    longest = Defaults.answer_max_ms(site_id)
+
+    Enum.flat_map(starts, fn {key, _event, timeout_ms} ->
+      durable(run_mode, key) ++ time(timeout_ms, longest, key)
+    end)
+  end
+
   @doc """
   Every finding of the answering starts of `definition` on `site_id`, and of `extra`, the settings
   of answering triggers added beside the builder's, which begin where the main start does. No query.
   """
   @spec findings(Definition.t(), String.t() | nil, [map()]) :: [finding()]
   def findings(%Definition{} = definition, site_id, extra \\ []) do
-    own =
-      for %{type: "event", settings: %{delivery: "answer"} = settings} = trigger <-
-            definition.triggers,
-          do: {trigger.key, settings.event, settings.timeout_ms}
-
     added = for settings <- extra, do: {nil, settings["event"], settings["timeout_ms"]}
 
-    (own ++ added)
+    (starts(definition.triggers) ++ added)
     |> Enum.flat_map(&start(&1, definition, site_id))
     |> Enum.uniq_by(&{&1.rule, &1[:step] || &1[:trigger]})
   end
@@ -72,22 +101,21 @@ defmodule MishkaAutomation.Triggers.Answering do
   @spec refusals([finding()]) :: [finding()]
   def refusals(findings), do: Enum.filter(findings, &(&1.level == :error))
 
-  defp start({key, event, timeout_ms}, definition, site_id) do
+  defp start({key, event, timeout_ms} = start, definition, site_id) do
     longest = Defaults.answer_max_ms(site_id)
     wait = min(timeout_ms || Defaults.answer_ms(nil, site_id), longest)
     line = Definition.line(definition, key)
     steps = Enum.filter(definition.steps, &MapSet.member?(line, &1.id))
 
-    durable(definition, key) ++
-      time(timeout_ms, longest, key) ++
+    start_findings([start], definition.limits.run_mode, site_id) ++
       Enum.flat_map(steps, &step(&1, wait, site_id)) ++
       says(steps, Events.answer(event)) ++
       silent(definition, key)
   end
 
-  defp durable(%{limits: %{run_mode: "memory"}}, _key), do: []
+  defp durable("memory", _key), do: []
 
-  defp durable(_definition, key) do
+  defp durable(_run_mode, key) do
     [
       error(
         "answer_durable",
@@ -265,51 +293,62 @@ defmodule MishkaAutomation.Triggers.Answering do
 
   @doc """
   The answering triggers of `site_id` that are switched on: those of every live workflow, and those
-  of the workflow `workflow_id` whatever its state, each with its workflow's name. One query.
+  of the workflow `workflow_id` whatever its state, nil for one not saved yet. One query.
   """
-  @spec triggers(String.t(), String.t()) :: [Trigger.t()]
+  @spec triggers(String.t(), String.t() | nil) :: [Trigger.t()]
   def triggers(site_id, workflow_id) do
     Trigger
     |> Ash.Query.for_read(:engine_read)
     |> Ash.Query.filter(
       type == "event" and on == true and is_nil(removed_at) and
-        fragment("? ->> 'delivery'", settings) == "answer" and
-        (workflow_id == ^workflow_id or workflow.state == :active)
+        fragment("? ->> 'delivery'", settings) == "answer"
     )
-    |> Ash.Query.load(workflow: [:name])
+    |> of_live(workflow_id)
     |> Ash.read!(tenant: site_id, context: @engine, authorize?: false)
   end
 
+  defp of_live(query, nil), do: Ash.Query.filter(query, workflow.state == :active)
+
+  defp of_live(query, id),
+    do: Ash.Query.filter(query, workflow_id == ^id or workflow.state == :active)
+
   @doc """
   One `answer_twice` finding for each of `events` a trigger of `triggers` (`triggers/2`) of another
-  workflow than `workflow_id` answers already.
+  workflow than `workflow_id` answers already. It names that workflow when `viewer` may see it: one
+  query for each finding, none without one.
   """
-  @spec twice([String.t()], [Trigger.t()], String.t()) :: [finding()]
-  def twice(events, triggers, workflow_id) do
+  @spec twice([String.t()], [Trigger.t()], String.t() | nil, map() | nil) :: [finding()]
+  def twice(events, triggers, workflow_id, viewer) do
     others =
       for %{workflow_id: id} = trigger <- triggers,
           id != workflow_id,
           event <- Events.covers(trigger.settings["event"]),
           into: %{},
-          do: {event, trigger.workflow.name}
+          do: {event, trigger}
 
     for event <- events,
-        name = Enum.find_value(Events.covers(event), &others[&1]),
+        other = Enum.find_value(Events.covers(event), &others[&1]),
         uniq: true do
-      error(
-        "answer_twice",
-        %{},
-        gettext(
-          "Another workflow already answers this event: {$name}. Pause it, or take its trigger off first.",
-          name: name
-        )
-      )
+      names = Called.names([other.workflow_id], other.site_id, viewer)
+      error("answer_twice", %{}, taken(names[other.workflow_id]))
     end
   end
+
+  defp taken(nil),
+    do:
+      gettext(
+        "Another workflow already answers this event, one of a project you do not see. Ask an admin of the site to pause it, or to take its trigger off."
+      )
+
+  defp taken(name),
+    do:
+      gettext(
+        "Another workflow already answers this event: {$name}. Pause it, or take its trigger off first.",
+        name: name
+      )
 
   @doc "The answering events among the starts of `definition`."
   @spec events(Definition.t()) :: [String.t()]
   def events(%Definition{triggers: triggers}),
-    do:
-      for(%{type: "event", settings: %{delivery: "answer", event: event}} <- triggers, do: event)
+    do: for({_key, event, _timeout_ms} <- starts(triggers), do: event)
 end

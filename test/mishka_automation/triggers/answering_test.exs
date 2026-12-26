@@ -173,6 +173,30 @@ defmodule MishkaAutomation.Triggers.AnsweringTest do
       assert unmarked(Exception.message(error)) =~ "already answers this event: The second"
     end
 
+    test "names the workflow that answers already only to a person who may see it" do
+      ctx = AnswerDesk.site!(AnswerDesk.draft(@before))
+      triggers = Answering.triggers(ctx.site.id, nil)
+
+      outsider =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      told = fn viewer ->
+        assert [%{rule: "answer_twice", level: :error, message: message}] =
+                 Answering.twice([@before], triggers, nil, viewer)
+
+        unmarked(message)
+      end
+
+      assert told.(ctx.admin) =~ "already answers this event: Banned words"
+      assert told.(outsider) =~ "one of a project you do not see"
+      refute told.(outsider) =~ "Banned words"
+
+      assert Answering.twice([@before], triggers, ctx.workflow.id, ctx.admin) == []
+      assert Answering.twice([@price], triggers, nil, ctx.admin) == []
+    end
+
     test "adds an answering trigger beside the builder's only to a memory workflow" do
       ctx = live_workflow()
 

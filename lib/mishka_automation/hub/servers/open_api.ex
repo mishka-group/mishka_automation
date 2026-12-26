@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
   tools by `MishkaAutomation.Hub.Servers.OpenApi.Description`. With at most 50 operations each one
   that can be a tool is one; a longer description gives only those `picked` on the server, at most
   200. `spec_facts` and `offered` say what was found, for the server's page. The same text read
-  with the same setup answers the tools the row has.
+  with the same setup answers the tools the row has, and a service that names its text (`ETag`) is
+  asked for a changed one only.
 
   ## Calling it (`call/4`)
 
@@ -69,25 +70,48 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
   @spec without_picking() :: pos_integer()
   def without_picking, do: @without_picking
 
+  @doc """
+  The names of the operations that are tools on `server`: those a person picked, or, with nobody
+  picking, the ones its last read gave.
+  """
+  @spec picks(map()) :: [String.t()]
+  def picks(%{picked: nil, tools: tools}), do: Enum.map(tools, & &1["name"])
+  def picks(%{picked: picked}), do: picked
+
   ## Reading its tools
 
   @impl true
   def tools(server, auth) do
-    with {:ok, text, type} <- described(server, auth) do
-      hash = hash(server, text)
+    kept = server.spec_facts || %{}
+    setup = setup(server)
+    tag = if(kept["setup"] == setup, do: kept["etag"])
 
-      case server.spec_facts do
-        %{"hash" => ^hash} -> {:ok, server.tools, %{}}
-        _changed -> listed(server, text, type, hash)
-      end
+    case described(server, auth, tag) do
+      {:ok, text, type, tag} ->
+        now = %{setup: setup, hash: hash(text), etag: tag}
+
+        case kept["setup"] == setup and kept["hash"] == now.hash do
+          true -> {:ok, server.tools, %{}}
+          false -> listed(server, text, type, now)
+        end
+
+      :same ->
+        {:ok, server.tools, %{}}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  defp described(server, auth) do
+  # `tag` is what the service named the text by that the hub read last with this setup; one that
+  # still has it answers 304 and sends nothing.
+  defp described(server, auth, tag) do
+    headers = %{"accept" => "application/json, application/yaml, */*;q=0.5"}
+
     request = %{
       method: "GET",
       url: server.spec,
-      headers: %{"accept" => "application/json, application/yaml, */*;q=0.5"},
+      headers: if(tag, do: Map.put(headers, "if-none-match", tag), else: headers),
       most: @description_bytes,
       raw: true,
       timeout_ms: server.give_up_after * 1000
@@ -95,8 +119,11 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
 
     with {:ok, signed} <- signed(server.spec, own(server, auth)),
          {:ok, %{status: 200} = response} <- request |> Map.merge(signed) |> Net.request() do
-      {:ok, response.body, type(response)}
+      {:ok, response.body, type(response), etag(response)}
     else
+      {:ok, %{status: 304}} when is_binary(tag) ->
+        :same
+
       {:ok, %{status: status}} ->
         {:error,
          plain(
@@ -118,20 +145,21 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
     {scheme, String.downcase(host || ""), port}
   end
 
-  defp hash(server, text) do
-    setup = {@reader, server.url, server.spec, server.key_header, server.picked}
+  # What the tools are made of beside the text: a change of it reads the same text again.
+  defp setup(server),
+    do:
+      {@reader, server.url, server.spec, server.key_header, server.picked}
+      |> :erlang.term_to_binary()
+      |> hash()
 
-    :sha256
-    |> :crypto.hash([:erlang.term_to_binary(setup), text])
-    |> Base.url_encode64(padding: false)
-  end
+  defp hash(text), do: :sha256 |> :crypto.hash(text) |> Base.url_encode64(padding: false)
 
-  defp listed(server, text, type, hash) do
+  defp listed(server, text, type, now) do
     opts = [type: type, url: server.url, spec: server.spec, header: server.key_header]
 
     with {:ok, read} <- Description.read(text, opts) do
       {tools, unfit} = Description.tools(read, wanted(server, read.operations))
-      {:ok, tools, facts(read, Map.new(unfit), hash)}
+      {:ok, tools, facts(read, Map.new(unfit), now)}
     end
   end
 
@@ -139,14 +167,13 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
   defp wanted(server, operations) do
     callable = for %{left: nil, name: name} <- operations, do: name
 
-    case {server.picked, length(callable) <= @without_picking} do
-      {nil, true} -> callable
-      {nil, false} -> Enum.map(server.tools, & &1["name"])
-      {picked, _any} -> Enum.take(picked, @max_tools)
+    case is_nil(server.picked) and length(callable) <= @without_picking do
+      true -> callable
+      false -> server |> picks() |> Enum.take(@max_tools)
     end
   end
 
-  defp facts(%{operations: operations, facts: facts}, unfit, hash) do
+  defp facts(%{operations: operations, facts: facts}, unfit, now) do
     offered =
       for operation <- operations do
         operation
@@ -158,11 +185,9 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
       for %{left: why, name: name} when is_binary(why) <- offered, do: %{name: name, why: why}
 
     spec_facts =
-      Map.merge(facts, %{
-        hash: hash,
-        left: length(left),
-        reasons: Enum.take(left, @reasons_kept)
-      })
+      facts
+      |> Map.merge(now)
+      |> Map.merge(%{left: length(left), reasons: Enum.take(left, @reasons_kept)})
 
     %{spec_facts: spec_facts, offered: offered}
   end
@@ -457,6 +482,12 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
       {:ok, data} -> data
       {:error, _reason} -> nil
     end
+  end
+
+  # A name of the text as a header may carry it back, or nil.
+  defp etag(response) do
+    tag = response |> Req.Response.get_header("etag") |> List.first("")
+    if byte_size(tag) <= 200 and tag =~ ~r/\A(W\/)?"[!#-~]*"\z/, do: tag
   end
 
   defp type(response) do

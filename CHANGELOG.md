@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- The Audit says when another live workflow answers the same CMS event, with its name for a person who may see it,
+  before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
+- The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
+  a name inside them is wrapped in invisible direction marks.
 - An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
   site gives tasks to runner 0.3.0 and later.
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
@@ -25,6 +29,8 @@
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
+  tick them and make them tools, up to 200.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
   about 31 minutes. Now it is cut in time, the next server takes the run on, and its log says that the server
   stopped. `docs/when-a-step-runs-twice.md` says how long a host should wait before it kills the server.

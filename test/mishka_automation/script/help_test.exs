@@ -67,6 +67,18 @@ defmodule MishkaAutomation.Script.HelpTest do
     assert Help.search(entries, "  ") == entries
   end
 
+  # The words say "Lists the site's \u2068post\u2069 records.": the marks round a value are not seen.
+  test "a search finds an entry by the words it shows, typed or pasted" do
+    entries = [
+      %{name: "blog.posts.list", summary: "Lists the site's \u2068post\u2069 records."},
+      %{name: "blog.tags.list", summary: "يعرض سجلات \u2068وسم\u2069 للموقع."}
+    ]
+
+    assert names(Help.search(entries, "site's POST records")) == ["blog.posts.list"]
+    assert names(Help.search(entries, "\u2068post\u2069 records")) == ["blog.posts.list"]
+    assert names(Help.search(entries, "سجلات وسم للموقع")) == ["blog.tags.list"]
+  end
+
   test "the list pages, and a page past the end shows the last one", ctx do
     entries = Help.entries(:script, ctx.site.id) ++ Help.entries(:expression, nil)
     per = Help.per_page()

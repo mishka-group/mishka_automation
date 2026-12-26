@@ -7,6 +7,8 @@ defmodule MishkaAutomation.Resources.Changes.ServerToolsChanged do
   An outside server was added, or lists other tools than before: once that is committed a workflow that waited
   for one of them goes on (`MishkaAutomation.Engine.Needs.changed/0`), and the eval suites whose work may call
   one are asked (`MishkaAutomation.Evals.AfterChange`).
+
+  A read puts the tools on the row as it is written, so whether they are others is asked of the row it wrote.
   """
 
   use Ash.Resource.Change
@@ -18,19 +20,25 @@ defmodule MishkaAutomation.Resources.Changes.ServerToolsChanged do
   @impl true
   def change(changeset, _opts, _context) do
     changeset
-    |> Ash.Changeset.after_action(fn _changeset, server ->
-      :ok = Needs.changed()
+    |> Ash.Changeset.after_action(fn changeset, server ->
+      if others?(changeset, server), do: :ok = Needs.changed()
       {:ok, server}
     end)
     |> Ash.Changeset.after_transaction(fn
-      _changeset, {:ok, server} = done ->
-        start = Servers.tools_start(server.prefix)
-        :ok = AfterChange.tool(server.site_id, &String.starts_with?(&1, start))
+      changeset, {:ok, server} = done ->
+        if others?(changeset, server), do: :ok = asked(server)
         done
 
       _changeset, not_done ->
         not_done
     end)
+  end
+
+  defp others?(%{data: data}, server), do: (Map.get(data, :tools) || []) != server.tools
+
+  defp asked(server) do
+    start = Servers.tools_start(server.prefix)
+    AfterChange.tool(server.site_id, &String.starts_with?(&1, start))
   end
 
   @impl true

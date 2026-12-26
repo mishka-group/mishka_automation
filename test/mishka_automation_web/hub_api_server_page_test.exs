@@ -56,6 +56,32 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
   end
 
   defp row(ctx, id), do: Ash.get!(HubServer, id, authorize?: false, tenant: ctx.site.id)
+  defp tools(server), do: server.tools |> Enum.map(& &1["name"]) |> Enum.sort()
+
+  # The window's table: the operations it draws, a word in its search, a tick and a press.
+  defp operations(page) do
+    page
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=hub-operation]")
+    |> LazyHTML.attribute("data-operation")
+  end
+
+  defp found(page, word) do
+    page |> element("#hub-operations-window form") |> render_change(%{"q" => word})
+    render_async(page)
+  end
+
+  defp tick(page),
+    do: page |> element("#hub-operations-window [phx-click=toggle_select]") |> render_click()
+
+  defp press(page, action) do
+    page
+    |> element("#hub-operations-window [phx-click=bulk_action][phx-value-action=#{action}]")
+    |> render_click()
+
+    render_async(page)
+  end
 
   describe "Add a server" do
     test "asks an API for its file and offers no sign-in of each person", ctx do
@@ -175,8 +201,77 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
       for conn <- [ctx.site_admin_conn, ctx.master_conn] do
         {:ok, page, _html} = open_hub(conn, :server, server, tab: "tools")
         none = page |> element("[data-testid=hub-server-tools-none]") |> render() |> unmarked()
-        assert none =~ "Its file has 60 operations."
+        assert none =~ "Its file lists 60 operations. Pick the ones that become tools."
       end
+    end
+
+    test "picks tools in a window: found by a word, ticked, made tools and taken out", ctx do
+      OutsideApi.set!(ctx.api, :description, OutsideApi.description(OutsideApi.many(60)))
+      server = added!(ctx)
+
+      for {conn, name} <- [{ctx.site_admin_conn, "thing41"}, {ctx.master_conn, "thing42"}] do
+        {:ok, page, _html} = open_hub(conn, :server, server, tab: "tools")
+        page |> element("[data-testid=hub-server-pick-tools]") |> render_click()
+        render_async(page)
+        assert length(operations(page)) == 20
+
+        found(page, name)
+        assert operations(page) == [name]
+        tick(page)
+        settled(page, fn -> press(page, "make_tools") end)
+        assert render(page) =~ "1 operation becomes a tool. The hub reads it now."
+        assert has_element?(page, "[data-testid=hub-operation-state][data-state=tool]")
+
+        settled(page, fn -> Engine.drain() end)
+        assert has_element?(page, "[data-testid=hub-server-tool]", "outside:shop:#{name}")
+      end
+
+      assert ["thing41", "thing42"] = ctx |> row(server.id) |> tools()
+
+      {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, server)
+      page |> element("[data-testid=hub-server-head-pick]") |> render_click()
+      render_async(page)
+      found(page, "thing42")
+      tick(page)
+      settled(page, fn -> press(page, "take_out") end)
+      Engine.drain()
+      assert ["thing41"] = ctx |> row(server.id) |> tools()
+    end
+
+    test "says when none of the rows ticked can move, and keeps them ticked", ctx do
+      server = added!(ctx)
+      {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, server, tab: "tools")
+      page |> element("[data-testid=hub-server-pick-tools]") |> render_click()
+      render_async(page)
+      found(page, "readOrder")
+      tick(page)
+      press(page, "make_tools")
+      assert render(page) =~ "None of them can become a tool."
+      assert has_element?(page, "[phx-click=bulk_action][phx-value-action=take_out]")
+      assert %{picked: nil} = row(ctx, server.id)
+    end
+
+    test "offers no picking to a person who only reads the hub, nor on a paused API", ctx do
+      server = added!(ctx)
+      button = "[data-testid=hub-server-pick-tools]"
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:hub"], site_id: ctx.site.id)
+
+      tab = fn conn ->
+        {:ok, page, _html} = open_hub(conn, :server, server, tab: "tools")
+        assert has_element?(page, "[data-testid=hub-server-tool]")
+        page
+      end
+
+      assert has_element?(tab.(ctx.site_admin_conn), button)
+      refute has_element?(tab.(log_in(build_conn_for_host(), reader)), button)
+
+      server
+      |> Ash.Changeset.for_update(:pause, %{}, actor: ctx.site_admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      refute has_element?(tab.(ctx.site_admin_conn), button)
     end
 
     test "says how an API is kept safe, and reads its tools again on a press", ctx do

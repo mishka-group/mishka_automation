@@ -639,6 +639,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubCall
     resource MishkaAutomation.HubClaim
     resource MishkaAutomation.HubServer
+    resource MishkaAutomation.HubOperationRow
     resource MishkaAutomation.HubSignIn
     resource MishkaAutomation.HubDoor
     resource MishkaAutomation.Hub.Page.ScopeForm

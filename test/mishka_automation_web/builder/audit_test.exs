@@ -2271,5 +2271,46 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert Enum.any?(waits.nodes, &(&1.id == start))
       assert Enum.all?(rows, &(&1.level == :error))
     end
+
+    test "names the live workflow that answers the event already, as a publish would refuse it" do
+      yes = AnswerDesk.step("yes", "flow.answer", %{"values" => %{"allow" => "yes"}})
+      draft = AnswerDesk.draft("cms_core:page:before_create", %{}, [yes], [])
+      ctx = AnswerDesk.site!(draft)
+      second = document(draft)
+      viewer = %{actor: ctx.admin, site_id: ctx.site.id}
+
+      assert [taken] = second |> Audit.findings(viewer) |> ruled("answer_twice")
+      assert %{level: :error, group: "Answer the caller", node: start} = taken
+      assert Enum.any?(second.nodes, &(&1.id == start))
+      assert unmarked(taken.detail) =~ "already answers this event: Banned words"
+
+      own = Map.put(viewer, :id, ctx.workflow.id)
+      assert second |> Audit.findings(own) |> ruled("answer_twice") == []
+
+      MishkaAutomation.pause_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
+      assert second |> Audit.findings(viewer) |> ruled("answer_twice") == []
+    end
+
+    test "tells what is wrong with the start beside another step's empty setting" do
+      yes = AnswerDesk.step("yes", "flow.answer", %{"values" => %{"allow" => "yes"}})
+      event = "cms_core:page:before_create"
+      ctx = AnswerDesk.site!(AnswerDesk.draft(event, %{}, [yes], []))
+
+      empty = AnswerDesk.step("call", "http", %{"url" => "", "method" => "get"})
+
+      found =
+        event
+        |> AnswerDesk.draft(%{"timeout_ms" => 4_000}, [empty, yes], [
+          %{"from" => "call", "to" => "yes"}
+        ])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [%{node: "call"} | _more] = ruled(found, "step_setting")
+
+      for rule <- ["answer_durable", "answer_time", "answer_twice"] do
+        assert [%{node: "" <> _start, level: :error}] = ruled(found, rule), rule
+      end
+    end
   end
 end

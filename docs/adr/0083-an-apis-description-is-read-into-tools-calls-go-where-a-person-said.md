@@ -31,7 +31,9 @@ It says where to send a call and which sign-in to use, and the hub holds the sit
 7. **What cannot be a tool is left out with a reason** a person reads on the server's page: a file, a
    cookie, another address, a sign-in the hub has none for, an operation the service gave up.
 8. **At most 50 operations become tools by themselves.** More of them would fill an agent's list with
-   what nobody asked for.
+   what nobody asked for, so a person picks, at most 200. The picks are names. One the description no
+   longer lists stays picked and is no tool, so a file that is broken for an hour loses nobody's picks.
+   No agent may pick: which operations of an outside service exist on the site is a person's choice.
 
 ## What was looked at
 

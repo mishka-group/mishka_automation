@@ -1144,6 +1144,17 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert asked == ["mishka_automation_hub_servers"]
     end
 
+    # A skill turned off says "This site, turned off" with invisible marks round the first words.
+    test "finds a skill by the words its card shows", ctx do
+      slug = skill!(ctx, "Resting style", true)
+      shelf = Shelf.read(:skills, ctx.site.id, ctx.admin)
+      off = Enum.map(shelf, &%{&1 | source: "\u2068#{&1.source}\u2069, turned off"})
+
+      for typed <- ["resting site, turned", "resting \u2068This site\u2069, turned off"] do
+        assert [%{name: ^slug}] = Shelf.found(off, typed)
+      end
+    end
+
     test "says which tool the site never allows in a workflow", ctx do
       {:ok, _rule} = MishkaAutomation.block_step("runtime:page:*", "A person does it.", opts(ctx))
       shelf = Shelf.read(:tools, ctx.site.id, ctx.admin)
