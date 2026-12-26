@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
 
   alias MishkaAutomation.Channels.Discord.{Commands, Interaction}
   alias MishkaAutomation.Channels.Practice.{Cast, World}
+  alias MishkaAutomation.Channels.Practice.Discord.Gateway
 
   @json "application/json"
   @guild "9000000000000000001"
@@ -304,6 +305,8 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
          "verify_key" => bot.public_key,
          "flags" => 0
        }}
+
+  defp asked(:get, ["gateway", "bot"], _params, token, _bot), do: {200, Gateway.told(token)}
 
   defp asked(:put, ["applications", _id, "commands"], commands, token, _bot) do
     :ok = World.given(token, %{commands: commands})

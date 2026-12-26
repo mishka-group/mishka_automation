@@ -44,6 +44,10 @@ defmodule MishkaAutomation.Channels.Discord.Api do
   @spec answer(String.t(), atom(), String.t(), String.t(), map()) :: answer()
   def answer(token, verb, name, path, params), do: ask(token, verb, name, path, params, %{})
 
+  @doc "Where the kept connection of the bot with `token` goes, and how many sign-ins it has left today."
+  @spec gateway(String.t()) :: answer()
+  def gateway(token), do: call(token, :get, "gateway", "/gateway/bot")
+
   defp ask(token, verb, name, path, params, proof) do
     verb
     |> Call.request("discord", name, @host <> path, params,

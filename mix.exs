@@ -194,6 +194,7 @@ defmodule MishkaAutomation.MixProject do
       mishka_dep(:guarded_struct, "~> 0.1.12", override: true),
       {:crontab, "~> 1.2"},
       {:req, "~> 0.7.5"},
+      {:mint_web_socket, "~> 1.0"},
       {:telemetry, "~> 1.4"},
       {:lazy_html, "~> 0.1.17"},
       {:toml, "~> 0.7.0"},
