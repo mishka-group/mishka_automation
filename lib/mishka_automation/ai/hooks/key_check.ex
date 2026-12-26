@@ -25,8 +25,9 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   and the user agent go with it (`MishkaAutomation.AI.Provider.headers/3`).
 
   The key is cut out of every log line while the call runs (`MishkaAutomation.AI.Auth.unlogged/2`)
-  and out of the sentence (`MishkaAutomation.AI.Said.without/2`). The call is not retried and
-  waits at most 10 seconds. A host's `config :mishka_automation, #{inspect(__MODULE__)},
+  and out of the sentence (`MishkaAutomation.AI.Said.without/2`). The call is not retried, follows
+  no redirect and waits at most 10 seconds. `list/5` is that call alone, for whoever reads the list
+  itself (`MishkaAutomation.AI.OnProvider.listed/2`). A host's `config :mishka_automation, #{inspect(__MODULE__)},
   req_options: [...]` is merged into its Req options; the suite sends it to a `Req.Test` stub of
   this module's name.
 
@@ -76,7 +77,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
         headers: data[:headers]
       }
 
-      {waited, answer} = Auth.timed(key, fn -> listed(module, row, key, base) end)
+      {waited, answer} = Auth.timed(key, fn -> list(module, row, key, base) end)
       heard(answer, key, waited)
     else
       :error -> :ok
@@ -88,9 +89,19 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   defp address(typed, own) when typed in [nil, own], do: {:ok, [base_url: own]}
   defp address(typed, _own), do: Auth.address(typed)
 
-  defp listed(_module, %{base_url: nil}, _key, _checked), do: :unchecked
+  @doc """
+  The one listing call: the models of the provider row `row` (`kind`, `wire`, `base_url` and
+  `headers`) of the kind `module`, signed with `key` (nil: unsigned), at `checked`, the address
+  `MishkaAutomation.AI.Auth.address/1` passed. `:unchecked` with no address. It waits at most
+  `timeout` milliseconds.
+  """
+  @spec list(module(), map(), String.t() | nil, keyword(), pos_integer()) ::
+          {:ok, Req.Response.t()} | {:error, Exception.t()} | :unchecked
+  def list(module, row, key, checked, timeout \\ @timeout)
 
-  defp listed(module, %{wire: wire, base_url: base} = row, key, checked) do
+  def list(_module, %{base_url: nil}, _key, _checked, _timeout), do: :unchecked
+
+  def list(module, %{wire: wire, base_url: base} = row, key, checked, timeout) do
     options =
       Keyword.merge(
         [
@@ -98,7 +109,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
           headers: Provider.headers(module, row, %{}) ++ signed(wire, key),
           retry: false,
           redirect: false,
-          receive_timeout: @timeout
+          receive_timeout: timeout
         ],
         req_options()
       )
@@ -110,7 +121,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   defp path(:google, base), do: base <> "/v1beta/models"
   defp path(_openai, base), do: base <> "/models"
 
-  defp signed(_wire, nil), do: []
+  defp signed(_wire, none) when none in [nil, ""], do: []
   defp signed(:anthropic, key), do: [{"x-api-key", key}, {"anthropic-version", "2023-06-01"}]
   defp signed(:google, key), do: [{"x-goog-api-key", key}]
   defp signed(_openai, key), do: [{"authorization", "Bearer " <> key}]

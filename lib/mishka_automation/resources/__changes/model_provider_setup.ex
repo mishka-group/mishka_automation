@@ -11,6 +11,9 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
     * `wire` is one the kind speaks (its own, or one of its `wires`);
     * `base_url`, when given, is an http or https address with a host, kept without its trailing
       `/`;
+    * `embeds_url`, when given, is such an address too, on the host of the provider's own address
+      (`MishkaAutomation.Connection.Address.same_host?/2`): its key goes to no other host. A changed
+      `base_url` is held against it as well;
     * `headers` are at most 20, each a header name (letters, digits and `-`) with a text value of at
       most 500 characters, and never one whose name says it carries a secret (an
       `authorization`, an `api-key`, a `token`, a `secret`, a `password` or a `cookie` in it, such
@@ -28,6 +31,7 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
   import MishkaAutomation.Resources.Changes.Helpers, only: [unless_given: 3, refuse: 3]
 
   alias Ash.Changeset
+  alias MishkaAutomation.Connection.Address
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Net
 
@@ -37,7 +41,9 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
   def change(changeset, _opts, _context) do
     changeset
     |> kind()
-    |> base_url()
+    |> address(:base_url)
+    |> address(:embeds_url)
+    |> embeds_on_its_host()
     |> headers()
     |> session_header()
     |> turned_off()
@@ -74,8 +80,8 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
     end
   end
 
-  defp base_url(changeset) do
-    case Changeset.get_attribute(changeset, :base_url) do
+  defp address(changeset, field) do
+    case Changeset.get_attribute(changeset, field) do
       nil ->
         changeset
 
@@ -84,13 +90,42 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
           true ->
             Changeset.force_change_attribute(
               changeset,
-              :base_url,
+              field,
               String.trim_trailing(typed, "/")
             )
 
           false ->
-            refuse(changeset, :base_url, gettext("An address like https://models.example/v1."))
+            refuse(changeset, field, gettext("An address like https://models.example/v1."))
         end
+    end
+  end
+
+  defp embeds_on_its_host(changeset) do
+    embeds = Changeset.get_attribute(changeset, :embeds_url)
+    own = Changeset.get_attribute(changeset, :base_url) || kind_address(changeset)
+
+    # One that is no address was named already.
+    named? = Enum.any?(changeset.errors, &(Map.get(&1, :field) == :embeds_url))
+
+    case is_nil(embeds) or named? or (is_binary(own) and Address.same_host?(own, embeds)) do
+      true ->
+        changeset
+
+      false ->
+        refuse(
+          changeset,
+          :embeds_url,
+          gettext(
+            "This is on another host than the provider's address. Its key goes only to the host it was given for."
+          )
+        )
+    end
+  end
+
+  defp kind_address(changeset) do
+    case Plugins.fetch(:model_providers, Changeset.get_attribute(changeset, :kind)) do
+      {:ok, module} -> Plugins.values(module).base_url
+      :error -> nil
     end
   end
 

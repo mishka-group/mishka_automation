@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- Search by meaning works with OpenCode's key with nothing more to set: a provider that embeds at another address of its
+  own host is used there. For one not known, "Address for search by meaning" stands under More beside its address; it
+  must be on the same host, since a key goes only to the host it was given for. Settings, Knowledge offers the
+  models the provider itself names, at its price, and with no provider that can, it names the connected ones and says why.
 - Two people who have the same settings open no longer write over each other: the settings of a workflow, a suite, a
   machine, a client and an outside server's limits, a budget, a trigger, an example, a connection, a project, an MCP and a
   source keep what each of them changed. What both changed is saved by nobody until the second has seen the other's value

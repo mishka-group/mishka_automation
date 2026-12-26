@@ -44,7 +44,7 @@ defmodule MishkaAutomation.AI.Provider do
       Provider page's Limits tab.
 
   And its callbacks, each handed the provider row as a plain map (`kind`, `base_url`, `wire`,
-  `headers`, `session_header`):
+  `headers`, `session_header`, `embeds_url`):
 
     * `models/1` the models it offers, read from `llm_db` (`catalog/1`) for a hosted provider, none
       for one whose models are added by hand. Each is a `t:model/0`.
@@ -63,6 +63,7 @@ defmodule MishkaAutomation.AI.Provider do
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
+  alias MishkaAutomation.Connection.Address
   alias MishkaAutomation.Spend.Prices
   alias ReqLLM.ModelHelpers
 
@@ -170,6 +171,11 @@ defmodule MishkaAutomation.AI.Provider do
       optional: true,
       doc:
         "The models the row embeds with; `{:any, listed}` when a model it does not list may embed too, by its id. Left out: it does not embed."
+
+    callback :embeds_at, [provider :: map()], String.t() | nil,
+      optional: true,
+      doc:
+        "Where a row of this kind embeds when that is known and not its own address (`embeds_at/1`), for the key window to say so."
 
     callback :reranks, [provider :: map()], [knowledge_model()],
       optional: true,
@@ -412,6 +418,100 @@ defmodule MishkaAutomation.AI.Provider do
   @spec listed_at(String.t() | nil) :: atom() | nil
   def listed_at(url) when is_binary(url), do: url |> URI.parse() |> at_uri()
   def listed_at(_none), do: nil
+
+  @doc """
+  Where the provider row `provider` embeds when that is not its own address: the address typed for
+  it (`embeds_url`); else, for a row on the Anthropic wire, which has no embeddings, the OpenAI
+  address `llm_db` lists for the same service at the same host. Nil: at its own address.
+
+      iex> MishkaAutomation.AI.Provider.embeds_at(%{wire: :anthropic, base_url: "https://opencode.ai/inference/go/anthropic"})
+      "https://opencode.ai/inference/go/openai/v1"
+      iex> MishkaAutomation.AI.Provider.embeds_at(%{wire: :openai_chat, base_url: "https://opencode.ai/inference/go/openai/v1"})
+      nil
+      iex> MishkaAutomation.AI.Provider.embeds_at(%{wire: :anthropic, base_url: "https://models.example/anthropic"})
+      nil
+  """
+  @spec embeds_at(map()) :: String.t() | nil
+  def embeds_at(%{embeds_url: url}) when is_binary(url), do: url
+
+  def embeds_at(%{wire: :anthropic, base_url: base}) when is_binary(base) do
+    with id when not is_nil(id) <- listed_at(base),
+         {:ok, %{base_url: url}} when is_binary(url) <- LLMDB.provider(id),
+         true <- openai?(url) and Address.same_host?(base, url) do
+      url
+    else
+      _none -> nil
+    end
+  end
+
+  def embeds_at(_provider), do: nil
+
+  # What `llm_db` lists at an Anthropic address speaks that wire, which embeds nothing.
+  defp openai?(url) do
+    %URI{host: host, path: path} = URI.parse(url)
+    not String.contains?("#{host}#{path}", "anthropic")
+  end
+
+  @doc """
+  The models that embed among what a provider answered to `GET /models` (the OpenAI wire's list),
+  at most 200: the ones it says embed (`type`), or, when it says no type, the ones named so
+  (`nomic-embed-text`). Each with its name, its context and price in when the list says them, and
+  the size of its vectors when `llm_db` knows a model of that name anywhere.
+  """
+  @spec embedding_list(term()) :: [knowledge_model()]
+  def embedding_list(%{"data" => listed}) when is_list(listed) do
+    sizes = embedding_sizes()
+
+    listed
+    |> Enum.filter(&(is_map(&1) and embedding?(&1)))
+    |> Enum.take(200)
+    |> Enum.map(fn %{"id" => id} = model ->
+      %{
+        id: id,
+        name: named(model["name"], id),
+        spec: embedding_spec(id),
+        dimensions: sizes[bare(id)],
+        price_in: number(model, ["cost", "text", "input", "price"], &(&1 >= 0 and &1 <= 10_000)),
+        context: number(model, ["limit", "context"], &(is_integer(&1) and &1 in 1..100_000_000))
+      }
+    end)
+  end
+
+  def embedding_list(_no_list), do: []
+
+  # The sizes `llm_db` names, by the model's id without its maker (`qwen/qwen3-embedding-8b`): the
+  # size is the model's own, at whichever provider.
+  defp embedding_sizes do
+    for %{id: provider} <- LLMDB.providers(),
+        %{id: id, capabilities: %{embeddings: %{default_dimensions: size}}} when is_integer(size) <-
+          LLMDB.models(provider),
+        into: %{},
+        do: {bare(id), size}
+  end
+
+  defp bare(id), do: id |> String.split("/") |> List.last() |> String.downcase()
+
+  defp embedding?(%{"id" => id} = model) when is_binary(id) and byte_size(id) in 1..200 do
+    case model["type"] do
+      type when is_binary(type) -> String.starts_with?(type, "embedding")
+      _unsaid -> id |> String.downcase() |> String.contains?("embed")
+    end
+  end
+
+  defp embedding?(_model), do: false
+
+  defp named(name, _id) when is_binary(name) and byte_size(name) in 1..200, do: name
+  defp named(_name, id), do: id
+
+  # A number of a list from outside, wherever its maps stop.
+  defp number(model, path, number?) do
+    found =
+      Enum.reduce_while(path, model, fn key, at ->
+        if is_map(at), do: {:cont, at[key]}, else: {:halt, nil}
+      end)
+
+    if is_number(found) and number?.(found), do: found
+  end
 
   @thinking_room %{low: 1024, medium: 4096, high: 8192, max: 16_384}
   @above_budget 201

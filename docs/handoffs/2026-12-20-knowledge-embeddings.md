@@ -35,13 +35,35 @@ The plan is #228 (`docs/knowledge.md`, "Embedding", rewritten as built; ADR 0037
   files, so the 50 ms bar is near its edge on this Mac. The meaning arm's vector query is
   about 14 ms; it was 25 ms before it named the site and ranked as the system (FRICTION).
 
+### On a real provider (2026-12-26)
+
+OpenCode Go, on a row of the Anthropic wire that embeds at its OpenAI address on the same host with
+nothing set. Five short notes of a shop (returns, delivery times, opening hours, a recipe, a holiday
+rule), five questions in other words ("can I send my shoes back?") and one that no note answers.
+
+| | By words alone | `text-embedding-3-small` | `qwen3-embedding-8b` |
+|---|---|---|---|
+| The right note first | 0 of 5 | 5 of 5 | 4 of 5, the fifth is second |
+| Found for the question nothing answers | none | none | all five notes |
+| Size of a vector | | 1,536 | 3,072, asked of its own 4,096 |
+| The five notes embedded | | 121 tokens, 3.0 s, $0.0000024 | 128 tokens, 1.3 s, $0.0000013 |
+| A question | 0.01 to 0.03 s | 6 to 11 tokens, 0.8 to 1.1 s | 7 to 12 tokens, 0.8 to 1.2 s |
+
+- The seconds are the whole search with one call over the internet, one run each. A question asked
+  before is on the node and makes no call.
+- The cost is the tokens at the price the provider's own list names; its answers name the same
+  (`list_cost`).
+- `test/mishka_automation/ai/embeddings_recorded_test.exs` replays the first model with no key and
+  records it again.
+- With `qwen3-embedding-8b` every note passed the floor: its similarities start higher, and a space of
+  fewer than 20 vectors has no centre to measure them against (`Knowledge.Retriever.Meaning`). See
+  TODO.md.
+
 ## Open
 
-- **#236 stays open** for its two hand checks: a real provider and a local model, with numbers
-  here. Neither was possible on this Mac (no provider key in a site connection, no Ollama or LM
-  Studio). To do one: connect the provider in Settings, Models and providers, then
-  `KnowledgeSpace :start` with `embedder: "req_llm"`, `model: "text-embedding-3-small"`,
-  `settings: %{"provider" => "openai"}` (its slug, #271), and read the space's `embedded`, `tokens`, `cost`.
+- **#236 stays open** for one hand check: a local model (Ollama or LM Studio), with its numbers here.
+  To do it: connect the server in Settings, Models and providers, pick its model in Settings,
+  Knowledge, then read the space's `embedded`, `tokens` and `cost`.
 - Settings has no board for the embedding part; the memory form's model needs per-memory
   spaces; the eval gate before a swap is #242; a large site's HNSW scan under a strict filter
   (iterative scans) is #245. All in TODO.md.
