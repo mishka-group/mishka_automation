@@ -282,7 +282,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp read(nil), do: nil
 
   defp read(definition) do
-    definition = filled(definition)
+    definition = definition |> filled() |> built(definition)
     first = Draft.start_group(definition["groups"] || [])
 
     definition
@@ -293,6 +293,10 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     |> without("limits", ~w(level))
     |> without("metadata", @drawn)
   end
+
+  # Only a draft that builds has edges, also where no step leads to another one.
+  defp built(filled, %{"edges" => []}), do: Map.put(filled, "edges", [])
+  defp built(filled, _definition), do: filled
 
   # What is empty says nothing: the builder writes it, a template leaves it out.
   defp filled(value) when is_map(value) and not is_struct(value) do

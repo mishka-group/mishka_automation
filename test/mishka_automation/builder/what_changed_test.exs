@@ -281,14 +281,35 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
     end
 
     test "is not told when a person takes out or puts in the only step it leads to", ctx do
-      full = to_a_group(ctx.draft)
-      empty = Map.update!(full, "steps", &List.delete_at(&1, -1))
+      first = %{
+        "id" => "first",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "First",
+        "settings" => %{"seconds" => 1}
+      }
 
-      assert [%{kind: :steps_removed, names: ["Wait"]}] =
-               Publishing.changes(%{live_of(full, ctx) | draft: empty})
+      alone = to_a_group(ctx.draft)
 
-      assert [%{kind: :steps_added, names: ["Wait"]}] =
-               Publishing.changes(%{live_of(empty, ctx) | draft: full})
+      for full <- [alone, Map.update!(alone, "steps", &[first | &1])] do
+        empty = Map.update!(full, "steps", &List.delete_at(&1, -1))
+
+        assert [%{kind: :steps_removed, names: ["Wait"]}] =
+                 Publishing.changes(%{live_of(full, ctx) | draft: empty})
+
+        assert [%{kind: :steps_added, names: ["Wait"]}] =
+                 Publishing.changes(%{live_of(empty, ctx) | draft: full})
+      end
+    end
+
+    test "is told of a live version where no step led to another one at all", ctx do
+      workflow = live_of(Map.update!(ctx.draft, "steps", &Enum.take(&1, 2)), ctx)
+      assert Publishing.changes(workflow) == []
+
+      workflow = put_in(workflow.live_version.definition["edges"], [])
+      assert [%{kind: :ways_changed, ways: [way]}] = Publishing.changes(workflow)
+      assert %{step: "Sort it", to: "Tell us"} = way
+      assert Enum.sort(way.on) == ["praise", "question", "unsure"]
     end
 
     test "is told of a group whose step stays, in the group itself or in one inside it", ctx do
