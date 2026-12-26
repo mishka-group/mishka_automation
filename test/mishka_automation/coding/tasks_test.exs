@@ -33,6 +33,8 @@ defmodule MishkaAutomation.Coding.TasksTest do
 
   doctest Tasks, import: true
 
+  @agents "admin:dashboard:automation:agents"
+
   setup do
     people = people!(["admin:dashboard:automation:*"])
     project = create_project!([name: "Shop"], actor: people.admin, tenant: people.site.id)
@@ -135,7 +137,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
             {"tasks.claim", %{"task_id" => Ash.UUIDv7.generate()}}
           ] do
         said = refused(ctx.agent, tool, input)
-        assert said =~ ~s("You are not a machine of this site yet.)
+        assert said =~ ~s("This machine is not paired with this site yet.)
       end
     end
 
@@ -158,6 +160,51 @@ defmodule MishkaAutomation.Coding.TasksTest do
 
       assert %{yours: [%{title: "Second"}], ready: [], why: why} = call!(ctx.agent, "tasks.list")
       assert why =~ "as many tasks as it may"
+    end
+
+    test "say why a task is not for this machine, as far as its person may read", ctx do
+      by = [actor: ctx.admin, tenant: ctx.site.id]
+      commerce = create_project!([name: "Commerce"], by)
+      task = task!(ctx, project_id: commerce.id, title: "Say hello")
+
+      assert %{ready: [], why: why} = call!(ctx.agent, "tasks.list")
+      why = MishkaCmsCore.Test.Text.unmarked(why)
+
+      assert why =~
+               ~s(The task "Say hello" waits: This machine does not work for the project "Commerce".)
+
+      claim = fn actor, id -> Tasks.claim(ctx.machine, id, actor: actor) end
+      assert {:error, said} = claim.(ctx.admin, task.id)
+      assert MishkaCmsCore.Test.Text.unmarked(said) =~ ~s(the project "Commerce")
+
+      # May read the tasks, and is no member of the project.
+      coder = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      assert {:error, said} = claim.(coder, task.id)
+      assert said =~ "does not work for its project"
+      refute said =~ "Commerce"
+      assert %{ready: [], why: listed} = Tasks.offered(ctx.machine, nil, coder)
+      refute listed =~ "Commerce"
+
+      # May read no task, so hears of none.
+      nobody = create_user_with_permissions!(["admin:dashboard"], site_id: ctx.site.id)
+      assert claim.(nobody, task.id) == claim.(ctx.admin, Ash.UUIDv7.generate())
+      assert %{ready: [], why: nil} = Tasks.offered(ctx.machine, nil, nobody)
+    end
+
+    test "say that another has it, that it is over, or that they gave it back", ctx do
+      other = agent!(ctx)
+      claim = fn task -> Tasks.claim(ctx.machine, task.id, actor: ctx.admin) end
+
+      task = task!(ctx)
+      {:ok, _held} = Tasks.claim(other.machine, task.id)
+      assert {:error, "Another machine has this task." <> _more} = claim.(task)
+
+      mine = claimed!(ctx)
+      {:ok, _ready} = Tasks.give_back(mine, "No access")
+      assert {:error, "You gave this task back." <> _more} = claim.(mine)
+
+      named = task!(ctx, agent: "codex")
+      assert {:error, "This machine has another agent."} = claim.(named)
     end
 
     test "give a task to one of two machines that ask at once", ctx do
@@ -320,7 +367,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert last_line(task) =~ "gave it back: No access."
 
       assert %{ready: [], yours: []} = call!(ctx.agent, "tasks.list")
-      assert refused(ctx.agent, "tasks.claim", %{"task_id" => task.id}) =~ "not ready for you"
+      assert refused(ctx.agent, "tasks.claim", %{"task_id" => task.id}) =~ "gave this task back"
       assert refused(ctx.agent, "tasks.release", given) =~ "not yours"
 
       call!(other.agent, "tasks.claim")

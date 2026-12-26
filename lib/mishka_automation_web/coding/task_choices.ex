@@ -152,6 +152,18 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   end
 
   @doc """
+  The `on_validate` hook of both forms: the machine picked for one agent goes when another agent is picked, and
+  the list of machines with it, so nobody saves one that runs something else. It runs in the page's process.
+  """
+  @spec agent_picked(map(), map()) :: map()
+  def agent_picked(%{"_target" => ["form", "agent"]} = params, %{static: %{id: id}}) do
+    MishkaGervaz.Form.Web.Live.put_values(id, %{machine_id: nil})
+    params
+  end
+
+  def agent_picked(params, _state), do: params
+
+  @doc """
   The machines a step of the form's workflow may name (`MishkaAutomation.Coding.Machines.Named`), by name: the
   paired ones of its site whose page lets the workflow's project send them work. The server runner has a
   choice of its own. One read of the workflow.

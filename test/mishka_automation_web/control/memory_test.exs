@@ -326,6 +326,21 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
       assert has_element?(view, "[data-testid='memory-node-close-#{name}']")
     end
 
+    test "a server that takes memory runs again by its own button has no Undo left", _ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master)
+      name = to_string(node())
+
+      view |> element("[data-testid='memory-node-close-#{name}']") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => "A deploy"})
+      assert has_element?(view, "[data-role=gervaz-toast-undo]")
+
+      render_click(view, "memory_node", %{"node" => name, "do" => "opened"})
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      refute MishkaAutomation.Memory.Admission.closed?()
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+    end
+
     test "the Workflows and Servers switch is the Automation underlined tabs, switching in the browser",
          _ctx do
       master = create_user_with_permissions!(["admin:dashboard:*"])

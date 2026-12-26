@@ -398,6 +398,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
         end
       end
 
+      hooks do
+        on_validate &Facts.fitting_auth/2
+      end
+
       presentation do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter

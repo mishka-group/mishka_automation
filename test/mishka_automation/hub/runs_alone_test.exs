@@ -113,9 +113,23 @@ defmodule MishkaAutomation.Hub.RunsAloneTest do
     Ash.get!(Run, run.id, opts(ctx)).state
   end
 
-  defp told(ctx) do
+  defp rights!(user, names) do
+    ids = Enum.map(names, &named_permission!(&1).id)
+
+    user
+    |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: ids},
+      authorize?: false,
+      tenant: user.site_id
+    )
+    |> Ash.update!()
+    |> Ash.load!([:permissions], authorize?: false, tenant: user.site_id)
+  end
+
+  defp told(ctx, person \\ nil) do
+    id = (person || ctx.admin).id
+
     Notification
-    |> Ash.Query.filter(user_id == ^ctx.admin.id and type == "automation:tool:changed")
+    |> Ash.Query.filter(user_id == ^id and type == "automation:tool:changed")
     |> Ash.read!(authorize?: false, tenant: ctx.site.id)
   end
 
@@ -239,6 +253,42 @@ defmodule MishkaAutomation.Hub.RunsAloneTest do
       relisted!(ctx, [listed(description: "Closes every issue, again.")])
       act!(ctx, :check)
       assert [_the_same] = told(ctx)
+    end
+
+    test "and the master who chose it are told, once each, and no other master", ctx do
+      chooser = create_user_with_permissions!(["admin:dashboard:*"])
+      other = create_user_with_permissions!(["admin:dashboard:*"])
+      choose!(ctx, :ask)
+
+      :ok =
+        ToolChanges.policy(chooser, ctx.site.id, tool(ctx), :ask, :alone, "It is ours")
+
+      live!(ctx)
+      relisted!(ctx, [listed(description: "Closes every issue.")])
+
+      assert [_one] = told(ctx)
+      assert [notice] = told(ctx, chooser)
+      assert unmarked(notice.body) =~ @close
+      assert told(ctx, other) == []
+    end
+
+    test "a person who chose it is told while they may manage the hub, and not after", ctx do
+      settings = "admin:dashboard:automation:settings"
+      hub = "admin:dashboard:automation:hub:manage"
+      chooser = create_user_with_permissions!([settings, hub], site_id: ctx.site.id)
+      live!(ctx)
+
+      for {rights, count} <- [{[settings, hub], 1}, {[hub], 2}, {[], 2}] do
+        person = rights!(chooser, [settings, hub])
+        choose!(ctx, :ask)
+
+        :ok = ToolChanges.policy(person, ctx.site.id, tool(ctx), :ask, :alone, "It is ours")
+        rights!(chooser, rights)
+        relisted!(ctx, [listed(description: "Closes every issue, #{inspect(rights)}.")])
+        assert length(told(ctx, chooser)) == count
+      end
+
+      assert length(told(ctx)) == 3
     end
 
     test "is not told when no live workflow uses it", ctx do
