@@ -3,6 +3,16 @@
 ## 0.0.1
 
 - Initial version
+- A page with a Save bar asks "Discard your changes?" before a link leaves it, not only before another tab of it.
+- A workflow whose web step calls an address inside this network has an error in the Audit, since every run of it would
+  fail; it was a warning.
+- A machine whose hub key was revoked says so at once, on its page and in the list, with the way to a new key.
+- "Try a model" says one thing in its line, its cell and its button. "Run it on another model" offers only other models,
+  opens beside the case and says how the case ended. A model that does a suite's work already is not tried on it.
+- The Policy tab of a tool shows what is in force. A choice of the site that a rule holds back is named beside it.
+- The Audit tells a workflow's owner to sign in to a server of the MCP hub where each person signs in by themselves.
+- "Back to the defaults" of the limits names each value that changes, the old one and the new one. Turning a tool off
+  asks why, as turning a skill off does. A question about something that has no Undo says that it cannot be taken back.
 - A run that waits for another workflow's run goes on also when the server went down at the moment that run ended,
   and a run left waiting that way before goes on within a minute. A run that ended always has its last line in the
   journal. An answer given in the instant a run starts to wait brings it on at once, not up to five minutes later.
