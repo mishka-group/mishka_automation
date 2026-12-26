@@ -87,8 +87,8 @@ defmodule MishkaAutomation.Bots.Wakes do
     end
   end
 
-  @doc "The bot of `item`, locked until the transaction ends, so nothing begins for it meanwhile."
-  @spec locked(BotItem.t()) :: Bot.t()
+  @doc "The bot that `item`, or anything else of a bot, names, locked until the transaction ends, so nothing begins for it meanwhile."
+  @spec locked(%{bot_id: String.t(), site_id: String.t(), optional(atom()) => term()}) :: Bot.t()
   def locked(item) do
     Bot
     |> Ash.Query.filter(id == ^item.bot_id)
