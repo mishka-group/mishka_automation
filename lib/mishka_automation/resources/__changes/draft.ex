@@ -47,6 +47,22 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   end
 
   @doc """
+  Refuses on `:draft` a key typed into a step's headers that the workflow's draft `held` does not
+  have (`MishkaAutomation.Workflow.TypedKeys.refused/2`), said with its step: a draft that is
+  saved, started, copied or kept under a name never takes one in.
+  """
+  @spec refuse_keys(Changeset.t(), map() | nil, map() | nil) :: Changeset.t()
+  def refuse_keys(changeset, draft, held \\ nil) do
+    case Workflow.TypedKeys.refused(draft, held) do
+      nil ->
+        changeset
+
+      {step, n, sentence} ->
+        Changeset.add_error(changeset, field: :draft, message: said(sentence, "steps", step, n))
+    end
+  end
+
+  @doc """
   What is wrong with a draft, one plain map per problem (`"message"`, and `"field"`, `"group"`,
   `"step"`, `"pipe"` or `"trigger"`, a trigger's place from 1, when the problem has one). A draft that builds has only its
   warnings (`Workflow.Draft.warnings/3` for the site `site_id`, marked `"warning" => true`), or
