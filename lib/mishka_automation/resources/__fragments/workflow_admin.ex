@@ -135,7 +135,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           apply fn query, value, _assigns -> Ash.Query.filter(query, project_id == ^value) end
 
           display_field fn project, state ->
-            "#{Pickers.seen_project(project, state)} · #{project.active_workflow_count}"
+            gettext("{$project} · {$count} active",
+              project: Pickers.seen_project(project, state),
+              count: project.active_workflow_count
+            )
           end
 
           preload do
