@@ -336,12 +336,34 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
         folder: source.name
       )
 
+  def keeps(%{kind: "chat_room"} = source) do
+    since =
+      case source.told_at do
+        nil -> gettext("The room is not told yet, so nothing is kept.")
+        at -> gettext("The room was told on {$at}.", at: at(at, ""))
+      end
+
+    Enum.join([kept_of_room(source), from_whom(source), since], " ")
+  end
+
   def keeps(source),
     do:
       gettext(
         "What {$name} finds. Each one goes through the same steps as a note you add by hand.",
         name: source.name
       )
+
+  defp kept_of_room(%{keeps: :marked, name: name}),
+    do: gettext("What people mark with \"keep\" for the bot in {$room}.", room: name)
+
+  defp kept_of_room(%{keeps: :links, name: name}),
+    do: gettext("The pages behind the links people post in {$room}.", room: name)
+
+  defp kept_of_room(%{name: name}),
+    do: gettext("Every message the bot hears in {$room}.", room: name)
+
+  defp from_whom(%{whose: :everybody}), do: gettext("From everybody there.")
+  defp from_whom(_linked), do: gettext("Only from people who linked their account of the site.")
 
   defp depth_text(depth) do
     Enum.find_value(SourceForm.depth_options(), "", fn {label, value} ->

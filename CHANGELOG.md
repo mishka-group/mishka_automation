@@ -25,6 +25,13 @@
   its mailbox as data, the same event wakes it once, and its limits, pause and quiet hours hold as for any wake.
 - A bot, and a step, with a model of its own can name the one that answers when that model is down. One that did not pass
   Safety is left out and said so.
+- "Codes that wait" on the page of a chat lists the link codes that still work and ends one. A code can be for whoever has
+  it, for as many uses as you say: they sign in on the site and get a code of their own. The code of one person can go by
+  email.
+- A chat room is a source of Knowledge: what people mark with "keep", the pages behind the links they post, or every
+  message the bot hears. The bot tells the room first, nothing older is kept, and "Forget me" deletes the notes too.
+- "Channels" in the log of the Control room says what a chat did not take and when it refuses the account of the site.
+- A connection that a channel of the site sends with is called a chat channel in the list of connections.
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
 - A room of a chat has the team of bots or the one bot that lives there. A message there wakes the bot, or the lead of
   the team, once, and the answer goes out under it as the room allows: by itself, after a person looked, or not at all.

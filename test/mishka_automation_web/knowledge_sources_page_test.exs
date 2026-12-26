@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
       assert has_element?(view, "[id^=knowledge-source-form] form")
 
       assert view |> render() |> unmarked() =~
-               "A chat room in Telegram, Slack or Discord is one more card here once a chat channel plugin adds it."
+               "A chat room"
 
       view
       |> form("[id^=knowledge-source-form] form")

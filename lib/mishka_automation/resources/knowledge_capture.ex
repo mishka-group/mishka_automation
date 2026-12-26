@@ -43,7 +43,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
   ]
-  @engine [:engine_read, :run, :advance, :placed, :cancel, :fail, :from_source]
+  @engine [:engine_read, :run, :advance, :placed, :cancel, :fail, :from_source, :forget]
   @started [:source, :title, :hold_private, :asked_place, :memory_id, :workflow_id]
 
   postgres do
@@ -200,6 +200,10 @@ defmodule MishkaAutomation.KnowledgeCapture do
       description "Takes a capture that failed or was cancelled off the person's own list: Captured today's Remove. A note it kept stays."
       require_atomic? false
       validate attribute_in(:state, [:failed, :cancelled])
+    end
+
+    destroy :forget do
+      description "Whoever wrote it in a chat asked to be forgotten (`MishkaAutomation.Bots.Forget`)."
     end
   end
 

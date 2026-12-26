@@ -31,7 +31,7 @@ guide for a plugin's author is `docs/knowledge-plugins.md`.
 |---|---|
 | Memory | A shelf of notes with its own readers and writers: shared with the site, of one project, or one person's. Not a memory run (`GLOSSARY.md`). |
 | Note | One kept thing a person, a source or an agent saved: a title, a summary, tags, a text, a scope. An edit adds a version. |
-| Source | What brings text in. A **capturing** source makes notes (a link, a pasted text, a file, a chat message, a crawl, a feed, a folder). A **linked** source indexes an extension's own records where they are (published pages, posts, documents) and makes no note. |
+| Source | What brings text in. A **capturing** source makes notes (a link, a pasted text, a file, a chat message, a crawl, a feed, a folder, a chat room). A **linked** source indexes an extension's own records where they are (published pages, posts, documents) and makes no note. |
 | Item | One indexed thing: the live version of a note, or one record of a linked source. Every source ends in items, so the rest of the pipeline has one shape. |
 | Piece | A part of an item's text, about 300 tokens, with its place and its heading path. Search finds pieces and answers items. |
 | Embedder | A plugin that turns texts into vectors. None is needed. |
@@ -76,7 +76,7 @@ compiles.
 
 | Kind | Event | Contract | Built in |
 |---|---|---|---|
-| Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`; linked: none here (the core's `cms.pages`, Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories) |
+| Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`, `chat_room`; linked: none here (the core's `cms.pages`, Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories) |
 | Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
 | Chunker | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure` (default), `fixed` |
 | Enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
@@ -215,7 +215,7 @@ files may upload a new one in Capture, File, through the core Media `:upload` ac
 capture reads it.
 
 A source that captures by itself (built, #238) is a `KnowledgeSource` row: a site to crawl, a
-feed, or a folder of the media library (a core `MediaCategory`), its memory, when it is read
+feed, a folder of the media library (a core `MediaCategory`) or a room of a chat, its memory, when it is read
 (every hour, night at 03:00 or Monday, in the site's time zone) and at most how many notes a day.
 Its job (`:run`, on `knowledge_capture`, a scheduler every 5 minutes on `automation`) runs it as
 the person who added it: the source module's `entries/2` answers what it found, each with a key
@@ -241,6 +241,25 @@ source allows others, and stops at 500 pages or 50 MB; what it leaves out is tol
 refused, at most 200 entries. A folder reads up to 1000 files of the formats `file` takes, and a
 file with another size or time is changed. A plugin source captures by itself by adding
 `entries/2` (and `check_source/1` for its form) to its module.
+
+### A chat room
+
+"A chat room" (`Source.ChatRoom`, #46) keeps what people write in one group or channel where a team or a bot lives, in a
+memory of a project or of the site, never in a personal one. It is off until a person adds it.
+
+| What is kept | A note is |
+|---|---|
+| Messages marked with "keep" (default) | `@bot keep: the shop is closed on Friday`, or the message a "keep" answers. The bot says that it keeps it |
+| Every link someone posts | the page behind each `https://` link, read as a link you add yourself |
+| Every message the bot hears | each message. Which ones it hears is set where the chat is connected |
+
+- **The room is told first.** The bot writes what is kept, for which site, and how to have it deleted. Nothing written before
+  that is kept, and nothing at all while the message does not arrive. Another choice is told again.
+- **From people who linked their account**, or from everybody. In an open room the second lets a stranger write into what
+  your site finds.
+- A note names the platform and the room, never who wrote it. "Forget me" deletes the notes of what somebody wrote. A page
+  behind a link they posted stays.
+- Commands, link codes and what other bots write are never kept.
 
 ### Parsing
 

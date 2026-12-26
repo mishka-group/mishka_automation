@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Bots.Forget do
   | the items of the bots, with their answers; the emptied items themselves a day later | until then, that the bot answered so often today: the limits of a day hold |
   | what a wake and a run they started held: its input, the steps, the turns of its agents, its log, its searches | the run's own row with how it ended and what it cost |
   | the messages the site sent to them alone, and the bots' answers to them | what is not sent yet |
+  | the notes a source of Knowledge kept of what they wrote in a room (`MishkaAutomation.Knowledge.Source.ChatRoom`) | the page behind a link they posted, which is not theirs |
   | the link to their account of the site | the account |
   | the name of their private chat | the chat itself, or nobody could answer them |
 
@@ -43,7 +44,10 @@ defmodule MishkaAutomation.Bots.Forget do
     ChannelIdentity,
     ChannelRoom,
     Events,
+    KnowledgeCapture,
+    KnowledgeNote,
     KnowledgeSearch,
+    KnowledgeSourceEntry,
     Run,
     RunEvent,
     Signal,
@@ -51,6 +55,7 @@ defmodule MishkaAutomation.Bots.Forget do
   }
 
   alias MishkaAutomation.Engine.Hooks
+  alias MishkaAutomation.Knowledge.Source.ChatRoom
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
@@ -77,6 +82,7 @@ defmodule MishkaAutomation.Bots.Forget do
         bots_forget(items, writer)
         runs_forget(woken(items, writer.site_id) ++ started(writer), writer.site_id)
         signals(writer)
+        notes_forget(writer)
         chat_forgets(writer, Enum.map(items, & &1.id))
       end)
 
@@ -234,6 +240,22 @@ defmodule MishkaAutomation.Bots.Forget do
     )
     |> destroy(:trimmed, site_id)
   end
+
+  defp notes_forget(%{site_id: site_id, account_id: account_id, external_id: external_id}) do
+    kept =
+      KnowledgeSourceEntry
+      |> Ash.Query.filter(writer == ^ChatRoom.writer(account_id, external_id))
+      |> Ash.Query.load(:capture)
+      |> Ash.read!(call(site_id))
+
+    notes = Enum.flat_map(kept, &[&1.note_id, &1.capture && &1.capture.note_id])
+
+    KnowledgeNote |> of(notes) |> destroy(:purge, site_id)
+    KnowledgeCapture |> of(Enum.map(kept, & &1.capture_id)) |> destroy(:forget, site_id)
+    KnowledgeSourceEntry |> of(Enum.map(kept, & &1.id)) |> destroy(:forget, site_id)
+  end
+
+  defp of(resource, ids), do: Ash.Query.filter(resource, id in ^Enum.reject(ids, &is_nil/1))
 
   ## The chat
 

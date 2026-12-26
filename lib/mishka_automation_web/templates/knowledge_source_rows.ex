@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
   def icon, do: "hero-link"
 
   @impl true
-  def description, do: gettext("The site's crawls, feeds and folders, one row each")
+  def description, do: gettext("The site's crawls, feeds, folders and chat rooms, one row each")
 
   @impl true
   def render(assigns) do
@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
         data-testid="knowledge-sources-empty"
       >
         {gettext(
-          "No source captures by itself yet. A site to crawl, a feed or a folder of files brings notes in on its own."
+          "No source captures by itself yet. A site to crawl, a feed, a folder of files or a chat room brings notes in on its own."
         )}
       </div>
       <div
@@ -142,9 +142,10 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
     """
   end
 
-  @doc "The glyph of a source's kind: a globe for a crawl and a feed, a folder for a folder."
+  @doc "The glyph of a source's kind: a globe for a crawl and a feed, a folder for a folder, a chat for a room."
   @spec icon(String.t()) :: String.t()
   def icon("folder"), do: "folder"
+  def icon("chat_room"), do: "chat"
   def icon(_kind), do: "globe"
 
   @doc """

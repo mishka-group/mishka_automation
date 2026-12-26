@@ -10,9 +10,9 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
   ## The form
 
   "Add a source" runs `:add` (`:master_add` for a master on All sites), and the drawer's Edit runs
-  `:edit` on the same form. What is it (a site to crawl, a feed, a folder of files, and a plugin's
+  `:edit` on the same form. What is it (a site to crawl, a feed, a folder of files, a chat room, and a plugin's
   own: `MishkaAutomation.Knowledge.SourceForm.kind_options/0`), its address (a crawl and a feed),
-  when it is read, how far a crawl follows links, its folder, the memory its notes go to, at most
+  when it is read, how far a crawl follows links, its folder, its room with what is kept and from whom, the memory its notes go to, at most
   how many notes a day, and whether it holds back what looks private.
 
   ## The list
@@ -58,6 +58,9 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
             :site_id,
             :kind,
             :address,
+            :room_id,
+            :keeps,
+            :whose,
             :every,
             :depth,
             :folder_id,
@@ -93,13 +96,6 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "What is it?") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A chat room in Telegram, Slack or Discord is one more card here once a chat channel plugin adds it."
-              )
-            end
           end
         end
 
@@ -116,10 +112,72 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
           end
         end
 
+        field :room_id, :select do
+          required true
+          mode :search
+          page_size 15
+          options &SourceForm.room_options/1
+          visible &SourceForm.room?/1
+          show_on :create
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Room") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the rooms by name") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No team and no bot lives in a room of a chat yet.")
+            end
+
+            no_match_text fn -> dgettext("mishka_gervaz", "No room has this name.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Only rooms where a team or a bot lives. The bot first tells the room what is kept. Nothing written before that is."
+              )
+            end
+          end
+        end
+
+        field :keeps, :select do
+          default "marked"
+          options &SourceForm.keeps_options/0
+          visible &SourceForm.room?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What is kept") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Changed later, the room is told again. Which messages the bot hears is set where the chat is connected."
+              )
+            end
+          end
+        end
+
+        field :whose, :select do
+          default "linked"
+          options &SourceForm.whose_options/0
+          visible &SourceForm.room?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "From whom") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "In a room anybody can join, what a stranger writes would be found as your own notes."
+              )
+            end
+          end
+        end
+
         field :every, :select do
           default "night"
           options &SourceForm.every_options/0
-          visible &SourceForm.addressed?/1
+          visible &SourceForm.timed?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Read it") end

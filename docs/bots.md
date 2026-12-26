@@ -116,7 +116,7 @@ whole message, in English or in the site's language, and as a command:
 | They write | Then |
 |---|---|
 | "Talk to a person", `/person` | The bot is silent for them, not for others in the room. Their wish stands in the mailbox, and whoever answers for the bot is told which room they wait in. The talk is the bot's again as in [A person in its place](#a-person-in-its-place) |
-| "Forget me", `/forget` | What they wrote on that account goes, with the answers and the link to their account of the site, and they are told what stays. An item is emptied at once and deleted a day later, so today's limits still count it (`Bots.Forget`) |
+| "Forget me", `/forget` | What they wrote on that account goes, with the answers, the notes a chat room gave to Knowledge and the link to their account of the site, and they are told what stays. An item is emptied at once and deleted a day later, so today's limits still count it (`Bots.Forget`) |
 
 What stays after "Forget me" holds none of their words: that a message came, how a run ended and what it cost, and the
 receipts. A card a person decided on stays as it is, and so does what a workflow made of a message. An extension that

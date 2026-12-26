@@ -317,7 +317,8 @@ defmodule MishkaAutomation.Plugins do
         Source.ChatMessage,
         Source.Crawl,
         Source.Feed,
-        Source.Folder
+        Source.Folder,
+        Source.ChatRoom
       ]
     },
     knowledge_parsers: %{

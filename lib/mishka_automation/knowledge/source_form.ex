@@ -6,15 +6,15 @@ defmodule MishkaAutomation.Knowledge.SourceForm do
   @moduledoc """
   The choices of Knowledge's "Add a source" (#238,
   `MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin`): what it is (every source that
-  captures by itself, `MishkaAutomation.Knowledge.Source.running/0`; a chat room only once a
-  channel plugin registers one, #46), when it is read, how far a crawl follows links, the folder,
+  captures by itself, `MishkaAutomation.Knowledge.Source.running/0`), when it is read, how far a crawl follows links, the folder, the chat room (#46) with what of it is kept and from whom,
   and the memory its notes go to.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.ChannelRoom
   alias MishkaAutomation.Knowledge.{NoteForm, Source}
-  alias MishkaAutomation.Knowledge.Source.Folder
+  alias MishkaAutomation.Knowledge.Source.{ChatRoom, Folder}
   alias MishkaAutomationWeb.{FormState, Pickers}
 
   @addressed ["crawl", "feed"]
@@ -39,6 +39,51 @@ defmodule MishkaAutomation.Knowledge.SourceForm do
   @doc "Whether the form asks for a folder of the media library."
   @spec folder?(map()) :: boolean()
   def folder?(state), do: kind(state) == "folder"
+
+  @doc "Whether the form asks for a room of a chat."
+  @spec room?(map()) :: boolean()
+  def room?(state), do: kind(state) == "chat_room"
+
+  @doc "Whether the form asks when it is read: an address and a room."
+  @spec timed?(map()) :: boolean()
+  def timed?(state), do: addressed?(state) or room?(state)
+
+  @doc "\"Room\": the rooms of the form's site where a team or a bot lives, as the person may read them. One read."
+  @spec room_options(map()) :: [{String.t(), String.t()}]
+  def room_options(state) do
+    case {Map.get(state, :current_user), Pickers.site_id(state)} do
+      {%{} = user, site_id} when is_binary(site_id) ->
+        ChannelRoom
+        |> ChatRoom.open()
+        |> Ash.Query.load(:account)
+        |> Ash.Query.sort(name: :asc, id: :asc)
+        |> Ash.read(actor: user, tenant: site_id, page: false)
+        |> case do
+          {:ok, rooms} -> Enum.map(rooms, &{ChatRoom.name(&1), &1.id})
+          {:error, _may_not} -> []
+        end
+
+      _no_site ->
+        []
+    end
+  end
+
+  @doc "\"What is kept\" of a room."
+  @spec keeps_options() :: [{String.t(), String.t()}]
+  def keeps_options,
+    do: [
+      {gettext("Messages marked with \"keep\""), "marked"},
+      {gettext("Every link someone posts"), "links"},
+      {gettext("Every message the bot hears"), "all"}
+    ]
+
+  @doc "\"From whom\" in a room."
+  @spec whose_options() :: [{String.t(), String.t()}]
+  def whose_options,
+    do: [
+      {gettext("People who linked their account"), "linked"},
+      {gettext("Everybody in the room"), "everybody"}
+    ]
 
   defp kind(state), do: FormState.value(state, :kind, "feed")
 

@@ -5,13 +5,15 @@
 defmodule MishkaAutomation.KnowledgeSource do
   @moduledoc """
   A source that captures by itself (#238, `MishkaAutomation.Knowledge.Sources`): a site to crawl,
-  a feed or a folder of the media library (a capturing source with `entries/2`,
+  a feed, a folder of the media library or a room of a chat (a capturing source with `entries/2`,
   `MishkaAutomation.Knowledge.Source.running/0`), the memory its notes go to, and its rules: at
   most `cap` notes a day, hold back what looks private (`hold_private`), on or off (`on`).
 
     * `kind` is the source's key (`crawl`, `feed`, `folder` or a plugin's); `address` is a crawl's
       or a feed's first page, `depth` how far a crawl follows links (`:page`, `:near`, `:site`),
       `other_sites` whether it may leave its site, `folder_id` a folder's media folder;
+    * a chat room's (`MishkaAutomation.Knowledge.Source.ChatRoom`) is `room_id`, with `keeps`, what of it becomes a
+      note, `whose`, from whom, and `told_at`, when the people of the room were told, since when anything is kept;
     * `every` is when it runs (`:hour`, `:night` at 03:00, `:week` on Mondays at 03:00) in the
       site's time zone (`MishkaAutomation.Triggers.Defaults`); `next_run_at` is when its job comes
       next, `last_run_at` and `last_run` what its last run found, kept, held to the next day and
@@ -70,11 +72,14 @@ defmodule MishkaAutomation.KnowledgeSource do
     :depth,
     :other_sites,
     :folder_id,
+    :room_id,
+    :keeps,
+    :whose,
     :memory_id,
     :cap,
     :hold_private
   ]
-  @editable [:every, :depth, :other_sites, :memory_id, :cap, :hold_private]
+  @editable [:every, :depth, :other_sites, :keeps, :whose, :memory_id, :cap, :hold_private]
 
   postgres do
     table "mishka_automation_knowledge_sources"
@@ -85,19 +90,22 @@ defmodule MishkaAutomation.KnowledgeSource do
       reference :by, on_delete: :delete
       reference :memory, on_delete: :delete
       reference :folder, on_delete: :nilify
+      reference :room, on_delete: :nilify
     end
 
     custom_indexes do
       index [:inserted_at]
       index [:memory_id], all_tenants?: true
       index [:folder_id], where: "folder_id IS NOT NULL", all_tenants?: true
+      index [:room_id], where: "room_id IS NOT NULL", all_tenants?: true
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
       index [:next_run_at], where: "\"on\" AND archived_at IS NULL", all_tenants?: true
       index [:archived_at], where: "archived_at IS NOT NULL", all_tenants?: true
     end
 
     identity_wheres_to_sql one_address: "archived_at IS NULL AND address IS NOT NULL",
-                           one_folder: "archived_at IS NULL AND folder_id IS NOT NULL"
+                           one_folder: "archived_at IS NULL AND folder_id IS NOT NULL",
+                           one_room: "archived_at IS NULL AND room_id IS NOT NULL"
   end
 
   oban do
@@ -231,7 +239,7 @@ defmodule MishkaAutomation.KnowledgeSource do
     update :ran do
       description "Keeps what a run found and when the next one comes: its job's own."
       require_atomic? false
-      accept [:state, :last_run, :last_run_at, :next_run_at, :name]
+      accept [:state, :last_run, :last_run_at, :next_run_at, :name, :told_at]
     end
 
     update :fail do
@@ -338,6 +346,31 @@ defmodule MishkaAutomation.KnowledgeSource do
       description "Whether a crawl follows links to other sites (still each site's robots.txt)."
     end
 
+    attribute :keeps, :atom do
+      allow_nil? false
+      public? true
+      default :marked
+      constraints one_of: [:marked, :links, :all]
+
+      description "What of a chat room becomes a note: what people mark for the bot with \"keep\", the pages behind the links they post, or every message the bot hears there."
+    end
+
+    attribute :whose, :atom do
+      allow_nil? false
+      public? true
+      default :linked
+      constraints one_of: [:linked, :everybody]
+
+      description "Whose messages of a chat room: of the people who linked their account of the site, or of everybody."
+    end
+
+    attribute :told_at, :utc_datetime_usec do
+      public? true
+      writable? true
+
+      description "When the people of the chat room were told that it is kept; nothing written before is."
+    end
+
     attribute :cap, :integer do
       allow_nil? false
       public? true
@@ -393,6 +426,11 @@ defmodule MishkaAutomation.KnowledgeSource do
       public? true
     end
 
+    belongs_to :room, MishkaAutomation.ChannelRoom do
+      public? true
+      description "The room of a chat whose messages it keeps."
+    end
+
     has_many :entries, MishkaAutomation.KnowledgeSourceEntry do
       destination_attribute :source_id
       public? true
@@ -413,5 +451,9 @@ defmodule MishkaAutomation.KnowledgeSource do
     identity :one_folder, [:memory_id, :kind, :folder_id],
       where: expr(is_nil(archived_at) and not is_nil(folder_id)),
       message: "This memory already follows that folder."
+
+    identity :one_room, [:memory_id, :kind, :room_id],
+      where: expr(is_nil(archived_at) and not is_nil(room_id)),
+      message: "This memory already follows that room."
   end
 end

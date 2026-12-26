@@ -1137,6 +1137,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp source_sub(%{kind: "crawl"}), do: gettext("A site it crawls")
   defp source_sub(%{kind: "feed"}), do: gettext("A feed it reads")
   defp source_sub(%{kind: "folder"}), do: gettext("A folder of files it reads")
+  defp source_sub(%{kind: "chat_room"}), do: gettext("A chat room it keeps from")
   defp source_sub(_source), do: gettext("A source that captures by itself")
 
   defp area(%{area: area}) when area in ~w(top pair side main foot), do: area

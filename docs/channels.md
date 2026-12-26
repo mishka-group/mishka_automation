@@ -117,7 +117,7 @@ the first unfinished row of the room, then starts the next one (`MishkaAutomatio
 - **An alert goes to a room** (`MishkaAutomation.Hooks.ChatAlerts`), once for each time it is raised.
 
 Who takes a message is asked in this order on `"automation:channel:heard"`: 10 a link code or a card
-(`Hooks.ChatPeople`), 20 who asks for a person or to be forgotten (`Hooks.BotWords`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
+(`Hooks.ChatPeople`), 20 who asks for a person or to be forgotten (`Hooks.BotWords`), 25 a "keep" for the notes (`Hooks.ChatKeeps`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
 
 ## An answer in the chat that asked
 
@@ -151,8 +151,9 @@ never both), picked in the form of the room. With neither, its plain messages re
 
 Everybody is a guest until they link their account of the site (`MishkaAutomation.Channels.People`):
 
-1. "Make a link code" on the page of the platform makes a code for one person, for one use, and until
-   15 minutes, an hour or a day later. It is shown once; the site keeps its hash.
+1. "Make a link code" on the page of the platform makes a code for one person, or for whoever has it, for one use unless you say
+   more, and until 15 minutes, an hour or a day later. It is shown once; the site keeps its hash. The code of one person can go
+   to the email of their account instead, through the site's own mail.
 2. The person sends it to the bot in a private chat, as `/link CODE`, with Telegram's own link, or in
    Slack alone, since Slack takes a text that begins with a slash for itself. On Discord `/link` works on
    the server too: nobody else sees what is typed with it (`alone?` of `MishkaAutomation.Channels.Heard`).
@@ -161,6 +162,11 @@ Everybody is a guest until they link their account of the site (`MishkaAutomatio
 
 - Everybody makes a code for themselves. A code for another takes "Chats, change", and is refused for a
   person who may do more on the site than its maker, since whoever holds it acts as that person.
+- **A code for whoever has it links nobody by itself.** Sent to the bot, it is answered with the page `/automation/link` of
+  the site. There a signed-in person types it and gets a code of their own for 15 minutes, which they send to the bot. So
+  each person proves both accounts, and an address that is passed around links nobody to a stranger's chat.
+- "Codes that wait" lists the codes that still work, with for whom, by whom, how often and until when, and ends one at
+  once. A person sees and ends their own.
 - A code typed in a group is burned, with its command or among other words. A wrong, a used and an ended code are answered alike, and after five
   tries in an hour none is taken.
 - An admin or the person themselves ends a link with "Unlink". The people of an account that was

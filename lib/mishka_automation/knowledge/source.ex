@@ -111,8 +111,9 @@ defmodule MishkaAutomation.Knowledge.Source do
   with a `key` that stays the same between runs, a `hash` of its text, the capturing source that
   keeps it (`source`, often its own key) and that source's `input`. A new key becomes a capture, a
   changed hash a new version of its note, and with `complete: true` a key no longer found is
-  marked gone. `check_source/1` looks at the row's settings before it is kept. Automation's own
-  are `crawl`, `feed` and `folder`:
+  marked gone. `check_source/1` looks at the row's settings before it is kept. An entry that holds the words of a
+  person of a chat names them with `writer`, `MishkaAutomation.Knowledge.Source.ChatRoom.writer/2`, so that "Forget me"
+  finds it. Automation's own are `crawl`, `feed`, `folder` and `chat_room`:
 
       @impl true
       def check_source(%{address: "https://" <> _rest}), do: :ok

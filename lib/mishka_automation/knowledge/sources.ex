@@ -411,6 +411,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
       key: entry.key,
       title: entry[:title],
       hash: entry.hash,
+      writer: entry[:writer],
       state: values.state,
       capture_id: values[:capture_id],
       note_id: values[:note_id],

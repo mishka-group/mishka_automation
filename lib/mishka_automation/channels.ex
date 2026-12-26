@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Channels do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Channels.{Heard, Message, Outbox}
+  alias MishkaAutomation.Channels.{Heard, Message, Outbox, People}
   alias MishkaAutomation.Events
   alias MishkaInstaller.Event.Hook
 
@@ -85,6 +85,24 @@ defmodule MishkaAutomation.Channels do
          :ok <- named(key),
          {:ok, delivery} <- Outbox.put(site_id, room_id, message, key),
          do: {:ok, delivery.id}
+  end
+
+  @doc """
+  Answers whoever wrote `heard` with one `sentence`, alone where the chat can: a press is answered as one, and what
+  was written in a room under its message. The same event is answered once.
+  """
+  @spec tell(Heard.t(), String.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def tell(%Heard{} = heard, sentence) do
+    message = %{
+      text: sentence,
+      only_for: heard.from.external_id,
+      handle: heard.handle,
+      thread: heard.room.thread,
+      reply_to: if(heard.room.kind == :direct, do: nil, else: heard.message_id)
+    }
+
+    key = "said:" <> People.hash(heard.account_id <> ":" <> heard.event_id)
+    deliver(heard.site_id, heard.room.id, message, key)
   end
 
   @doc """

@@ -13,12 +13,16 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
     * its memory is one the person may add notes to on the site
       (`MishkaAutomation.Knowledge.NoteForm.writable/2`), and its folder is of the site: one read
       each, only when they are given or change;
+    * a chat room is one a source may keep from, as the person may read it
+      (`MishkaAutomation.Knowledge.Source.ChatRoom.room/3`), and its memory is no personal one: people who are told
+      that a room is kept are not told that one person keeps it;
     * the memory does not follow the same address (or folder) already, a removed source aside
       ("This memory already follows that address."): one read on an add, and on an edit that
       moves it to another memory;
     * on add, its name (the site and path of its address, or `Media · <folder>`), its person
-      (`by`) and its first time (`MishkaAutomation.Knowledge.Sources.next_run/3`); on an edit
-      that changes `every`, the next time again.
+      (`by`) and its first time (`MishkaAutomation.Knowledge.Sources.next_run/3`, a room's at once, since it is told
+      first); on an edit that changes `every`, the next time again, and one that changes what of a room is kept has it
+      told again.
   """
 
   use Ash.Resource.Change
@@ -29,6 +33,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.{NoteForm, Source, Sources}
+  alias MishkaAutomation.Knowledge.Source.ChatRoom
   alias MishkaAutomation.KnowledgeSource
   alias MishkaCmsCore.Runtime.MediaCategory
 
@@ -44,8 +49,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
            :ok <- checked(changeset, source),
            :ok <- memory(changeset, actor, site_id),
            :ok <- followed(changeset, site_id),
+           {:ok, room} <- room(changeset, actor, site_id),
            {:ok, folder} <- folder(changeset, actor, site_id) do
-        filled(changeset, source, folder, actor_id, site_id)
+        changeset |> filled(source, folder, actor_id, site_id) |> of_room(room)
       else
         {:error, field, sentence} ->
           Changeset.add_error(changeset, field: field, message: sentence)
@@ -107,18 +113,24 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
       address: Changeset.get_attribute(changeset, :address),
       folder_id: Changeset.get_attribute(changeset, :folder_id),
       depth: Changeset.get_attribute(changeset, :depth),
-      other_sites: Changeset.get_attribute(changeset, :other_sites)
+      other_sites: Changeset.get_attribute(changeset, :other_sites),
+      room_id: Changeset.get_attribute(changeset, :room_id),
+      keeps: Changeset.get_attribute(changeset, :keeps)
     }
 
     case function_exported?(module, :check_source, 1) and module.check_source(facts) do
       {:error, sentence} ->
-        {:error, if(facts.folder_id || source.key == "folder", do: :folder_id, else: :address),
-         sentence}
+        {:error, asked(facts), sentence}
 
       _ok ->
         :ok
     end
   end
+
+  defp asked(%{kind: "chat_room"}), do: :room_id
+  defp asked(%{kind: "folder"}), do: :folder_id
+  defp asked(%{folder_id: id}) when is_binary(id), do: :folder_id
+  defp asked(_facts), do: :address
 
   defp memory(changeset, actor, site_id) do
     case Changeset.changing_attribute?(changeset, :memory_id) do
@@ -128,9 +140,20 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
       true ->
         id = Changeset.get_attribute(changeset, :memory_id)
 
-        case Enum.any?(NoteForm.writable(actor, site_id), &(&1.id == id)) do
-          true -> :ok
-          false -> {:error, :memory_id, gettext("Pick a memory you may add notes to.")}
+        room? = Changeset.get_attribute(changeset, :kind) == "chat_room"
+
+        case Enum.find(NoteForm.writable(actor, site_id), &(&1.id == id)) do
+          nil ->
+            {:error, :memory_id, gettext("Pick a memory you may add notes to.")}
+
+          %{kind: :personal} when room? ->
+            {:error, :memory_id,
+             gettext(
+               "A chat room goes into the memory of a project or of the site, not your own."
+             )}
+
+          _writable ->
+            :ok
         end
     end
   end
@@ -150,11 +173,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
     memory_id = Changeset.get_attribute(changeset, :memory_id)
     kind = Changeset.get_attribute(changeset, :kind)
 
-    {field, value} =
-      case Changeset.get_attribute(changeset, :folder_id) do
-        nil -> {:address, Changeset.get_attribute(changeset, :address)}
-        folder_id -> {:folder_id, folder_id}
-      end
+    field =
+      Enum.find([:folder_id, :room_id], :address, &Changeset.get_attribute(changeset, &1))
+
+    value = Changeset.get_attribute(changeset, field)
 
     KnowledgeSource
     |> Ash.Query.filter(memory_id == ^memory_id and kind == ^kind and is_nil(archived_at))
@@ -168,10 +190,48 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
       true when field == :address ->
         {:error, :address, gettext("This memory already follows that address.")}
 
+      true when field == :room_id ->
+        {:error, :room_id, gettext("This memory already follows that room.")}
+
       true ->
         {:error, :folder_id, gettext("This memory already follows that folder.")}
     end
   end
+
+  # A room is picked once; what is kept of it may change, and is told again then.
+  defp room(%{action_type: :update}, _actor, _site_id), do: {:ok, nil}
+
+  defp room(changeset, actor, site_id) do
+    with id when is_binary(id) <- Changeset.get_attribute(changeset, :room_id),
+         {:error, sentence} <- ChatRoom.room(id, actor, site_id) do
+      {:error, :room_id, sentence}
+    else
+      nil -> {:ok, nil}
+      {:ok, room} -> {:ok, room}
+    end
+  end
+
+  defp of_room(changeset, %{} = room),
+    do:
+      Changeset.force_change_attributes(changeset, %{
+        name: ChatRoom.name(room),
+        next_run_at: DateTime.utc_now()
+      })
+
+  defp of_room(%{action_type: :update} = changeset, nil) do
+    case Enum.any?([:keeps, :whose], &Changeset.changing_attribute?(changeset, &1)) do
+      true ->
+        Changeset.force_change_attributes(changeset, %{
+          told_at: nil,
+          next_run_at: DateTime.utc_now()
+        })
+
+      false ->
+        changeset
+    end
+  end
+
+  defp of_room(changeset, nil), do: changeset
 
   defp folder(changeset, actor, site_id) do
     case {Changeset.get_attribute(changeset, :folder_id), changeset.action_type} do

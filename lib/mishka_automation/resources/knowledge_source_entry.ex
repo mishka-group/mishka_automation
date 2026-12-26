@@ -49,6 +49,7 @@ defmodule MishkaAutomation.KnowledgeSourceEntry do
       index [:source_id, :kept_at], all_tenants?: true
       index [:capture_id], where: "capture_id IS NOT NULL", all_tenants?: true
       index [:note_id], where: "note_id IS NOT NULL", all_tenants?: true
+      index [:site_id, :writer], where: "writer IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -60,13 +61,29 @@ defmodule MishkaAutomation.KnowledgeSourceEntry do
       upsert? true
       upsert_identity :one_key
       upsert_fields [:title, :hash, :state, :capture_id, :note_id, :kept_at, :seen_at]
-      accept [:source_id, :key, :title, :hash, :state, :capture_id, :note_id, :kept_at, :seen_at]
+
+      accept [
+        :source_id,
+        :key,
+        :title,
+        :hash,
+        :state,
+        :capture_id,
+        :note_id,
+        :kept_at,
+        :seen_at,
+        :writer
+      ]
     end
 
     update :gone do
       description "Marks what a complete run no longer found: the run's own."
       accept []
       change set_attribute(:state, :gone)
+    end
+
+    destroy :forget do
+      description "Whoever wrote it in a chat asked to be forgotten (`MishkaAutomation.Bots.Forget`)."
     end
   end
 
@@ -84,7 +101,7 @@ defmodule MishkaAutomation.KnowledgeSourceEntry do
       authorize_if {KnowledgeReach, of: :entry}
     end
 
-    policy action([:keep, :gone]) do
+    policy action([:keep, :gone, :forget]) do
       forbid_if always()
     end
   end
@@ -113,6 +130,10 @@ defmodule MishkaAutomation.KnowledgeSourceEntry do
       default :kept
       constraints one_of: [:kept, :waiting, :gone]
     end
+
+    # Whose words of a chat it holds, as a hash (`MishkaAutomation.Knowledge.Source.ChatRoom.writer/2`), so that they
+    # can be forgotten.
+    attribute :writer, :string, constraints: [max_length: 64]
 
     attribute :kept_at, :utc_datetime_usec, public?: true
     attribute :seen_at, :utc_datetime_usec, public?: true

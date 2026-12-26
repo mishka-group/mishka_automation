@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Hooks.ChatPeople do
         used(state, text)
 
       {false, "link"} ->
-        say(
+        Channels.tell(
           heard,
           gettext("Ask an admin of the site for a code, and send it here as /link CODE.")
         )
@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Hooks.ChatPeople do
   def call(state), do: {:reply, state}
 
   defp told(%{heard: heard} = state, {outcome, sentence}) do
-    if sentence, do: say(heard, sentence)
+    if sentence, do: Channels.tell(heard, sentence)
     {:reply, %{state | outcome: %{by: "automation", note: note(outcome)}}}
   end
 
@@ -120,22 +120,8 @@ defmodule MishkaAutomation.Hooks.ChatPeople do
 
   defp used(%{heard: heard} = state, code) do
     {outcome, sentence} = People.use_code(heard, code)
-    say(heard, sentence)
+    Channels.tell(heard, sentence)
     {:reply, %{state | outcome: %{by: "automation", note: note(outcome), hide: true}}}
-  end
-
-  # The words are for one person: a press is answered as one, and a command to its message.
-  defp say(heard, sentence) do
-    message = %{
-      text: sentence,
-      only_for: heard.from.external_id,
-      handle: heard.handle,
-      thread: heard.room.thread,
-      reply_to: if(heard.room.kind == :direct, do: nil, else: heard.message_id)
-    }
-
-    key = "said:" <> People.hash(heard.account_id <> ":" <> heard.event_id)
-    Channels.deliver(heard.site_id, heard.room.id, message, key)
   end
 
   defp note(:linked), do: "A person linked their account."

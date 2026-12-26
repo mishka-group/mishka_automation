@@ -1633,7 +1633,7 @@ share request.
 _Avoid_: move (that is from one memory to another, `:move`), share
 
 **Source that captures by itself**:
-A `KnowledgeSource`: a site to crawl, a feed or a folder of the media library that brings notes
+A `KnowledgeSource`: a site to crawl, a feed, a folder of the media library or a room of a chat that brings notes
 into one memory on its schedule, as the person who added it, each through the capture's steps
 (`Knowledge.Sources`, a source module with `entries/2`). A changed page becomes a new version of
 its note; a page gone keeps its note.
