@@ -30,4 +30,4 @@
 
 ## Open
 
-- The builder's own "Compare two versions" lists the names only ([#370](https://github.com/mishka-group/mishka_automation/issues/370)).
+- The builder's own "Compare two versions" draws the same list (`MishkaAutomationWeb.Workflow.Parts.told/1`).
