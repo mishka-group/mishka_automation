@@ -445,3 +445,5 @@
   only what a person changed, and a workflow's own level is no change of its draft.
 - "Cards waiting for you" on the Overview says from how many runs its cards come and how many were asked outside a run,
   such as a call through the MCP hub, so it is told from "Runs waiting for a person" on Runs, whose tile has that name.
+- Settings, Chat channels says "No chat platform is installed." and that the channels of one's own work without one: the
+  menu counts these too.

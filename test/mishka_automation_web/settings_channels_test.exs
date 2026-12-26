@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
       view = open(conn)
       html = unmarked(render(view))
 
-      assert has_element?(view, "[data-testid=settings-channels-empty]", "No channel plugin")
+      assert has_element?(view, "[data-testid=settings-channels-empty]", "No chat platform")
       assert has_element?(view, "[data-testid=settings-channels-empty]", "automation:channels")
       refute has_element?(view, "[data-testid=settings-channel]")
       assert has_element?(view, "[data-testid=settings-menu-channels-count]", "0")
