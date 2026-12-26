@@ -575,3 +575,5 @@
   for "only read" where it refused them. An MCP that only reads lists reading alone in its own document.
 - A built-in MCP's page says "This MCP is built in" where it said "This page is read only", which read as if the MCP were.
 - "Pair a machine" names the hub's MCP as the hub does (`mishka-green-shop-dev`), in its command and its sentences.
+- A machine whose agent a person starts says "Connected" for a minute after a call, then when the last call was. An
+  agent that had left stood there as connected for five minutes.

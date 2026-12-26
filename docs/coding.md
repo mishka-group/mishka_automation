@@ -345,7 +345,7 @@ itself: "Paired", with the way to the machine and the sentence that gives an age
 | State | When |
 |---|---|
 | `:waiting`, `:not_paired` | its code still works, or ended before it was used |
-| `:connected`, `:idle` | it called in the last five minutes, or not |
+| `:connected`, `:idle` | it called in the last five minutes, or not. An agent that a person starts says nothing when it leaves, so its pill says "Connected" for a minute after a call, then when the last one was |
 | `:paused` | a person paused it: it takes no new work |
 | `:key_ended` | the hub key its agent signs in with was revoked or ended: it cannot call until it gets a new key |
 | `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good |

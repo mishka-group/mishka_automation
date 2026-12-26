@@ -24,9 +24,20 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   @spec loads() :: list()
   def loads, do: [:state, :seen_at, :owner_text, :key_name, site: [:name]]
 
-  @doc "The pill of its state, as `MishkaAutomationWeb.Components.pill/1` draws one."
+  @doc """
+  The pill of its state, as `MishkaAutomationWeb.Components.pill/1` draws one. An agent that a person
+  starts says nothing when it leaves, so from a minute after its last call on the pill says when that was.
+  """
   @spec state(CodingMachine.t()) :: map()
   def state(%{state: :connected, kind: :server}), do: entry(:ok, gettext("Healthy"), "mk-pulse-g")
+
+  def state(%{state: :connected, kind: :mcp, seen_at: at}) do
+    case DateTime.diff(DateTime.utc_now(), at) < 60 do
+      true -> entry(:ok, gettext("Connected"), "mk-pulse-g")
+      false -> entry(:ok, gettext("Last call {$when}", when: RunRows.ago(at)))
+    end
+  end
+
   def state(%{state: :connected}), do: entry(:ok, gettext("Connected"), "mk-pulse-g")
   def state(%{state: :idle}), do: entry(:mute, gettext("Idle"))
   def state(%{state: :paused}), do: entry(:mute, gettext("Paused"))
