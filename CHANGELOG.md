@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A master who looks at one site makes a bot there with nobody picked under "Who answers for it", and answers for it
+  themselves; the site reads "A master". Somebody of the site still gives no bot to a master.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
