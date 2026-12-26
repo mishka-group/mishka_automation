@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
   alias MishkaAutomation.{BotItem, BotTeam}
   alias MishkaAutomation.Bots.Page.MailSearch
   alias MishkaAutomation.People.Roster
-  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Words}
+  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaCmsCore.Localized
 
@@ -325,7 +325,8 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
     do: [
       {"all", gettext("All")},
       {"question", gettext("Questions")},
-      {"work", gettext("Work")}
+      {"work", gettext("Work")},
+      {"rule", gettext("Rules")}
     ]
 
   @doc "The address of the mailbox of `team` with `changes` to what the page shows; another folder or kind closes the open item."
@@ -737,6 +738,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
             {gettext("It gets what is written to the team, and stays in it until another leads.")}
           </p>
         </Components.card>
+        <Rules.card record={@record} user={@context.actor} />
         <Components.later
           icon="route"
           title={gettext("Handing work on, and quiet hours")}

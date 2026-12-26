@@ -89,10 +89,10 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Bots
 
 - [ ] **A lead of a team hands nothing on by itself:** a person gives an item to another bot. How deep it may, three wakes with no progress and quiet hours are pale in the team's settings. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
-- [ ] **A team's level is set when it is made:** lowering it, or asking to go up, is pale under Budget and level. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
-- [ ] **A guest of a chat is told nothing from the notes** (`Hooks.BotGuest` refuses every tool): a site cannot mark yet what a visitor may read. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `hooks/bot_guest.ex`
+- [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
 - [ ] **The rooms of a team are pale** until a chat wakes a bot. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
-- [ ] **Only a person wakes a bot, and it only reads:** a chat, a schedule or a signal does not reach one, and no tool that writes can be given (`Bots.Tools.all/0`). Skills, single memories and rooms are pale on What it may use. Issues: [#59](https://github.com/mishka-group/mishka_automation/issues/59), [#48](https://github.com/mishka-group/mishka_automation/issues/48). `bots/tabs.ex`, `bots/tools.ex`
+- [ ] **Only a person wakes a bot:** a chat, a schedule or a signal does not reach one, so single rooms are pale on What it may use. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
+- [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
 ## Chats
 

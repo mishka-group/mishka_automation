@@ -39,11 +39,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Bot, BotItem, Scope, Topics}
+  alias MishkaAutomation.{Bot, BotItem, BotRule, Scope, Topics}
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Bots.Page.BotMoveForm
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Uses, Words}
+  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Uses, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -76,6 +76,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       |> ItemActs.attach(&load/1)
       |> Uses.attach(&load/1)
       |> Levels.attach(&load/1)
+      |> Rules.attach(&load/1)
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
 
@@ -278,18 +279,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %BotItem{wake: wake?}}, socket) do
-    text =
-      case wake? do
-        true -> gettext("Sent. The answer comes here and in your notifications.")
-        false -> gettext("Sent. It reads it when something else wakes it.")
-      end
-
+  def handle_info({:form_saved, :create, %BotItem{} = item}, socket) do
     new_socket =
       socket
       |> closed()
       |> load()
-      |> Toast.push(:ok, text)
+      |> Toast.push(:ok, Rules.sent(item))
       |> push_patch(to: Routes.bot_path(socket.assigns.id, "mail"))
 
     {:noreply, new_socket}
@@ -309,6 +304,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     case data do
       %Bot{id: ^id} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       %BotItem{bot_id: ^id} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
+      %BotRule{} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       _another -> {:noreply, socket}
     end
   end

@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   alias Ash.Changeset
   alias Ash.Error.Changes.StaleRecord
   alias MishkaAutomation.{Bot, BotItem, People, Run, Spend, StepRun}
-  alias MishkaAutomation.Bots.{Body, Mail, Sources, Teams, Tools}
+  alias MishkaAutomation.Bots.{Body, Mail, Rules, Sources, Teams, Tools}
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.Sources, as: Clock
@@ -198,7 +198,12 @@ defmodule MishkaAutomation.Bots.Wakes do
         workflow_id: Body.of(bot).id,
         started_by_label: bot.name,
         reason: reason(item),
-        input: %{"from" => writer(item), "what" => what(item), "text" => item.text}
+        input: %{
+          "rules" => Rules.told(bot),
+          "from" => writer(item),
+          "what" => what(item),
+          "text" => item.text
+        }
       },
       actor: account,
       tenant: bot.site_id,

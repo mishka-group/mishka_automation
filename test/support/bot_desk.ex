@@ -146,6 +146,17 @@ defmodule MishkaAutomation.Test.BotDesk do
         {:tool_call, "give_answer", %{"reply" => text, "notes" => sources}}
       )
 
+  @doc "What the stand-in model was sent since the last look, as one text."
+  @spec told() :: String.t()
+  def told do
+    receive do
+      {:ai_stand_in, _port, %{body: body}} ->
+        inspect(body, limit: :infinity, printable_limit: :infinity) <> told()
+    after
+      0 -> ""
+    end
+  end
+
   @doc "`record` as it stands."
   @spec now(struct()) :: struct()
   def now(%resource{} = record),

@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Bots.Body do
   | `run_minutes` | the run's time limit |
   | `owner` | its owner, who hears of a run that failed |
 
-  A wake hands it `from` (who wrote), `what` (work or a question) and `text`. It ends with a `reply`
+  A wake hands it `rules` (what people gave it to keep, `MishkaAutomation.Bots.Rules`), `from` (who wrote), `what` (work
+  or a question) and `text`. It ends with a `reply`
   and the notes it answered from, which `MishkaAutomation.Bots.Sources` checks against what its searches
   really found.
   """
@@ -39,6 +40,7 @@ defmodule MishkaAutomation.Bots.Body do
   @card_hours 24
 
   @prompt """
+  {{input.rules}}
   {{input.from}} writes to you. It is {{input.what}}.
 
   {{input.text}}

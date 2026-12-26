@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
   import MishkaAutomation.Test.BotDesk, only: [now: 1, say!: 2, say!: 3, team!: 2]
 
   alias MishkaAutomation.{Bot, BotItem, BotTalk, BotTeam, Provision, Scope}
-  alias MishkaAutomation.Bots.Wakes
+  alias MishkaAutomation.Bots.{Rules, Wakes}
   alias MishkaAutomationWeb.Bots.Duty
   alias MishkaAutomationWeb.Routes
 
@@ -252,7 +252,9 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
       view = open(ctx.conn, item_path(team, item))
 
       press(view, "item-answer")
-      save(view, "item-window", %{"answer" => "Fourteen days, says Kim."})
+      told = %{"answer" => "Fourteen days, says Kim.", "rule" => "A refund takes 14 days."}
+      save(view, "item-window", told)
+      assert [%{text: "A refund takes 14 days."}] = Rules.all(team)
       assert %{state: :answered, answer: "Fourteen days, says Kim."} = now(item)
       assert text(view, "team-thread") =~ "Fourteen days, says Kim."
       assert [%BotTalk{}] = Ash.read!(BotTalk, opts(ctx))

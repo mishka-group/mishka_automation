@@ -86,15 +86,6 @@ defmodule MishkaAutomation.Bots.ToolsTest do
     |> Ash.read_one!(tenant: item.site_id, authorize?: false)
   end
 
-  defp told do
-    receive do
-      {:ai_stand_in, _port, %{body: body}} ->
-        inspect(body, limit: :infinity, printable_limit: :infinity) <> told()
-    after
-      0 -> ""
-    end
-  end
-
   describe "a tool given" do
     test "gives the bot's account the least it needs, and is taken away with it", ctx do
       bot = bot!(ctx)

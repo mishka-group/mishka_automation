@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Bots.Uses do
   alias MishkaAutomation.Bots.Page.{SkillGiveForm, ToolGiveForm}
   alias MishkaAutomation.{BotTool, Scope}
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.Parts
+  alias MishkaAutomationWeb.Bots.{Parts, Rules}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
@@ -271,58 +271,61 @@ defmodule MishkaAutomationWeb.Bots.Uses do
           )}
         </p>
       </Components.card>
-      <Components.card>
-        <div class="flex items-center justify-between gap-2">
-          <h2 class={["m-0", @label]}>{gettext("Skills")}</h2>
-          <Components.action_button
-            :if={@may_write? and length(@record.skills) < 10}
-            phx-click="give_skill"
-            data-testid="bot-give-skill"
-          >
-            {gettext("Add a skill")}
-          </Components.action_button>
-        </div>
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          <span
-            :for={skill <- @skills}
-            class="inline-flex items-center gap-1 rounded-[8px] bg-[#f2f1ec] px-2 py-1 text-[11.5px] font-semibold text-[#3a382f]"
-            data-testid="bot-skill"
-            data-skill={skill.name}
-          >
-            <.link navigate={Routes.skill_path(skill.name)} class="text-inherit no-underline">
-              {skill.title}
-            </.link>
-            <span :if={!skill.live?} class="text-[#a23a52]">{gettext("not live")}</span>
-            <button
-              :if={@may_write?}
-              type="button"
-              phx-click="ask_drop_skill"
-              phx-value-skill={skill.name}
-              aria-label={gettext("Take the skill {$skill} away", skill: skill.title)}
-              class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-[#6f6d68]"
-              data-testid="bot-skill-drop"
+      <div class="flex min-w-0 flex-col gap-4">
+        <Components.card>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class={["m-0", @label]}>{gettext("Skills")}</h2>
+            <Components.action_button
+              :if={@may_write? and length(@record.skills) < 10}
+              phx-click="give_skill"
+              data-testid="bot-give-skill"
             >
-              <Components.glyph name="x" size={11} />
-            </button>
-          </span>
-          <span :if={@skills == []} class="text-xs font-medium text-[#6f6d68]">
-            {gettext("No skill yet.")}
-          </span>
-        </div>
-        <h2 class={["mt-4 mb-0", @label]}>{gettext("Memories it may read")}</h2>
-        <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
-          {gettext(
-            "With knowledge.search it reads what every person of the site's Knowledge reads: the memories shared with the whole site. For a guest of a chat it reads only what a visitor of the site may read."
-          )}
-          <.link navigate={Routes.knowledge_path()} class="font-bold text-[#4f4bcc] no-underline">
-            {gettext("Knowledge")}
-          </.link>
-        </p>
-        <h2 class={["mt-4 mb-0", @label]}>{gettext("Where it may talk")}</h2>
-        <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
-          {gettext("In no chat. It gets work from the admin, a schedule or a signal.")}
-        </p>
-      </Components.card>
+              {gettext("Add a skill")}
+            </Components.action_button>
+          </div>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            <span
+              :for={skill <- @skills}
+              class="inline-flex items-center gap-1 rounded-[8px] bg-[#f2f1ec] px-2 py-1 text-[11.5px] font-semibold text-[#3a382f]"
+              data-testid="bot-skill"
+              data-skill={skill.name}
+            >
+              <.link navigate={Routes.skill_path(skill.name)} class="text-inherit no-underline">
+                {skill.title}
+              </.link>
+              <span :if={!skill.live?} class="text-[#a23a52]">{gettext("not live")}</span>
+              <button
+                :if={@may_write?}
+                type="button"
+                phx-click="ask_drop_skill"
+                phx-value-skill={skill.name}
+                aria-label={gettext("Take the skill {$skill} away", skill: skill.title)}
+                class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-[#6f6d68]"
+                data-testid="bot-skill-drop"
+              >
+                <Components.glyph name="x" size={11} />
+              </button>
+            </span>
+            <span :if={@skills == []} class="text-xs font-medium text-[#6f6d68]">
+              {gettext("No skill yet.")}
+            </span>
+          </div>
+          <h2 class={["mt-4 mb-0", @label]}>{gettext("Memories it may read")}</h2>
+          <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "With knowledge.search it reads what every person of the site's Knowledge reads: the memories shared with the whole site. For a guest of a chat it reads only what a visitor of the site may read."
+            )}
+            <.link navigate={Routes.knowledge_path()} class="font-bold text-[#4f4bcc] no-underline">
+              {gettext("Knowledge")}
+            </.link>
+          </p>
+          <h2 class={["mt-4 mb-0", @label]}>{gettext("Where it may talk")}</h2>
+          <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
+            {gettext("In no chat. It gets work from the admin, a schedule or a signal.")}
+          </p>
+        </Components.card>
+        <Rules.card record={@record} user={@context.actor} />
+      </div>
     </div>
     """
   end

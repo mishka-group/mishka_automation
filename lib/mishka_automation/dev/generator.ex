@@ -62,6 +62,7 @@ defmodule MishkaAutomation.Dev.Generator do
     Bot,
     BotHold,
     BotItem,
+    BotRule,
     BotTalk,
     BotTeam,
     BotTool,
@@ -186,6 +187,21 @@ defmodule MishkaAutomation.Dev.Generator do
       BotTool,
       twin(BotTool, :give, opts),
       options(opts, bot_id: nil, name: "knowledge.search", policy: :ask, why: nil, site_id: nil)
+    )
+  end
+
+  @doc "A rule the bot `bot_id`, or the team `team_id`, keeps (`MishkaAutomation.BotRule`, `:keep`)."
+  @spec bot_rule(keyword()) :: Ash.Generator.stream_data()
+  def bot_rule(opts \\ []) do
+    changeset_generator(
+      BotRule,
+      twin(BotRule, :keep, opts),
+      options(opts,
+        bot_id: nil,
+        team_id: nil,
+        text: sequence(:automation_bot_rule, &"Name the price with its tax, rule #{&1}."),
+        site_id: nil
+      )
     )
   end
 

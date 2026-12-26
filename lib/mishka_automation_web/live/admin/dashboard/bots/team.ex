@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Bots.Page.{AddForm, LeadForm, TeamEndForm}
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.{Holds, ItemActs, Levels, Parts, TeamTabs, Words}
+  alias MishkaAutomationWeb.Bots.{Holds, ItemActs, Levels, Parts, Rules, TeamTabs, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -76,6 +76,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       |> Holds.attach(&load/1)
       |> ItemActs.attach(&load/1)
       |> Levels.attach(&load/1)
+      |> Rules.attach(&load/1)
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
 
@@ -308,12 +309,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %BotItem{}}, socket) do
+  def handle_info({:form_saved, :create, %BotItem{} = item}, socket) do
     new_socket =
       socket
       |> closed()
       |> load()
-      |> Toast.push(:ok, gettext("Sent. The answer comes here and in your notifications."))
+      |> Toast.push(:ok, Rules.sent(item))
       |> push_patch(to: Routes.team_path(socket.assigns.id, "mail"))
 
     {:noreply, new_socket}

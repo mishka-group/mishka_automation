@@ -172,6 +172,11 @@ defmodule MishkaAutomation do
       define :take_bot_tool, action: :take
     end
 
+    resource MishkaAutomation.BotRule do
+      define :give_bot_rule, action: :keep
+      define :take_bot_rule, action: :take_away
+    end
+
     resource MishkaAutomation.BotTalk do
       define :give_talk_back, action: :give_back
     end

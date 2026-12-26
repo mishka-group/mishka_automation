@@ -3,6 +3,15 @@
 ## 0.0.1
 
 - Initial version
+- A bot has a policy for each of its tools: it runs alone, asks a person first, or is never used. A tool is given by a
+  person who may use it, with why, and taken away with Undo. A bot may now be given tools that write.
+- A guest of a chat gets no tool that changes something, and reads only what a visitor of the site may. What a chat
+  asks for asks a person first before it changes anything.
+- A reply of a bot can wait for a person, who sends it, changes it or drops it.
+- A bot and a team ask for their next level with the evidence of their wakes, and are lowered at once with why. None of
+  the bots of a team works above it.
+- "A rule to keep" in "Talk to it": each later wake is told it, for the whole team when the bot is in one. An answer in a
+  bot's place can keep one too.
 - Teams of bots: a few bots with one mailbox, one budget and a lead, on a page of their own. A person holds a team with
   why; a held team, and one whose budget is spent, starts nothing and loses no mail. "Bots on duty" on the Overview
   and the teams on the live map are real.

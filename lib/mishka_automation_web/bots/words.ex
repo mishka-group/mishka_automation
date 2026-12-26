@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Bots.Words do
   @doc "What an item is."
   @spec kind(map()) :: String.t()
   def kind(%{kind: :question}), do: gettext("Question")
+  def kind(%{kind: :rule}), do: gettext("Rule")
   def kind(_item), do: gettext("Work")
 
   @doc "What a bot holds, for a row."

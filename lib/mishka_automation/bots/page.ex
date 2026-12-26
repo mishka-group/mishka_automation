@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Bots.Page do
     Bot,
     BotHold,
     BotItem,
+    BotRule,
     BotTalk,
     BotTeam,
     BotTool,
@@ -373,17 +374,23 @@ defmodule MishkaAutomation.Bots.Page do
 
   @doc "The tool `id` of a bot as `person` may read it, or nil when it is not here."
   @spec tool(map(), String.t()) :: BotTool.t() | nil
-  def tool(person, id) do
+  def tool(person, id), do: one_of(BotTool, person, id)
+
+  defp one_of(resource, person, id) do
     case Ash.get(
-           BotTool,
+           resource,
            id,
            [action: one_read(person), not_found_error?: false] ++
              Scope.opts(person, person.site_id)
          ) do
-      {:ok, tool} -> tool
+      {:ok, record} -> record
       {:error, _not_an_id} -> nil
     end
   end
+
+  @doc "The rule `id` of a bot or a team as `person` may read it, or nil when it is not here."
+  @spec rule(map(), String.t()) :: BotRule.t() | nil
+  def rule(person, id), do: one_of(BotRule, person, id)
 
   @doc "The names of the tools of `bot`. One query."
   @spec tool_names(Bot.t()) :: [String.t()]
@@ -525,6 +532,14 @@ defmodule MishkaAutomation.Bots.Page do
         label: gettext("Work"),
         value: "work",
         description: gettext("Something to do. It answers when it is done.")
+      ],
+      [
+        label: gettext("A rule to keep"),
+        value: "rule",
+        description:
+          gettext(
+            "It still holds after this talk, for its whole team when it is in one. It needs no wake."
+          )
       ],
       [
         label: gettext("A question"),

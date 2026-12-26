@@ -151,6 +151,43 @@ defmodule MishkaAutomationWeb.BotUsesPageTest do
     end
   end
 
+  describe "a rule to keep" do
+    test "is given with Talk to it, shown with who gave it, and taken away with Undo", ctx do
+      bot = bot!(ctx)
+
+      for conn <- [ctx.conn, ctx.master] do
+        view = open(conn, Routes.bot_path(bot.id, "uses"))
+        refute has_element?(view, "[data-testid=bot-rule]")
+        press(view, "bot-head-talk")
+        save(view, "bot-talk-window", %{"text" => "Name prices with tax.", "kind" => "rule"})
+
+        view = open(conn, Routes.bot_path(bot.id, "uses"))
+        assert text(view, "bot-rule") =~ "Name prices with tax. Given by"
+        press(view, "bot-rule-take")
+        refute has_element?(view, "[data-testid=bot-rule]")
+        view |> element("button", "Undo") |> render_click()
+        settled(view)
+        assert text(view, "bot-rule") =~ "Name prices with tax."
+        press(view, "bot-rule-take")
+      end
+    end
+
+    test "stands on the settings of its team, and a reader takes none away", ctx do
+      team = team!(ctx, name: "Desk")
+      MishkaAutomation.give_bot_rule!(%{team_id: team.id, text: "Say please."}, opts(ctx))
+
+      view = open(ctx.conn, Routes.team_path(team.id, "settings"))
+      assert text(view, "bot-rule") =~ "Say please."
+
+      view = ctx |> reader() |> open(Routes.bot_path(lead(team).id, "uses"))
+      assert text(view, "bot-rule") =~ "for the whole team"
+      refute has_element?(view, "[data-testid=bot-rule-take]")
+      [rule] = MishkaAutomation.Bots.Rules.all(now(team))
+      render_click(view, "take_rule", %{"id" => rule.id})
+      assert [_still] = MishkaAutomation.Bots.Rules.all(now(team))
+    end
+  end
+
   describe "a reply that is ready" do
     setup ctx do
       team = team!(ctx, name: "Desk")

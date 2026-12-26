@@ -37,8 +37,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     Bot,
     BotHold,
     BotItem,
+    BotRule,
     BotTalk,
     BotTeam,
+    BotTool,
     Branch,
     CheckPack,
     CodingFile,
@@ -796,6 +798,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.bot_item()
     |> Generator.generate()
 
+    # A rule it keeps, beside the tool it is made with.
+    [bot_id: bot.id] |> Keyword.merge(opts) |> Generator.bot_rule() |> Generator.generate()
+
     # A team that a person holds, and a talk of the bot that a person has (#58).
     team = opts |> Generator.bot_team() |> Generator.generate()
 
@@ -1343,6 +1348,30 @@ defmodule MishkaAutomation.CrossSiteTest do
          [item] = BotItem |> rows(home.site.id) |> Enum.filter(&(&1.bot_id == bot.id))
          Scope.update(item, :give, %{bot_id: there.bot_team.lead_id}, actor)
        end},
+      {BotTool, [:give, :master_give], "gives a tool to a bot of another site",
+       fn actor, home, there ->
+         told = %{bot_id: there.bot.id, name: "knowledge.ask"}
+         Scope.create(BotTool, :give, told, actor, home.site.id)
+       end},
+      {BotRule, [:keep, :master_keep], "gives a rule to a bot of another site",
+       fn actor, home, there ->
+         Scope.create(BotRule, :keep, %{bot_id: there.bot.id, text: "Hi."}, actor, home.site.id)
+       end},
+      {BotRule, [:keep, :master_keep], "gives a rule to a team of another site",
+       fn actor, home, there ->
+         told = %{team_id: there.bot_team.id, text: "Hi."}
+         Scope.create(BotRule, :keep, told, actor, home.site.id)
+       end},
+      {Bot, [:ask_up, :master_ask_up], "asks a person of another site to raise a bot",
+       fn actor, home, there ->
+         told = %{to_id: there.admin.id, why: "It did well."}
+         Scope.update(fresh(home, Bot, home.bot.id), :ask_up, told, actor)
+       end, control: false},
+      {BotTeam, [:ask_up, :master_ask_up], "asks a person of another site to raise a team",
+       fn actor, home, there ->
+         told = %{to_id: there.admin.id, why: "It did well."}
+         Scope.update(fresh(home, BotTeam, home.bot_team.id), :ask_up, told, actor)
+       end, control: false},
       {BotTeam, [:create, :master_create], "makes a team in a project of another site",
        fn actor, home, there ->
          told = %{name: "Theirs", job: "Answers.", project_id: there.project.id}
@@ -2301,6 +2330,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     {BotItem, :pass},
     {BotItem, :to_team},
     {BotTeam, :led},
+    # The level of a bot follows the workflow it runs as (`MishkaAutomation.Bots.Levels`).
+    {Bot, :leveled},
+    {BotTeam, :leveled},
+    # The tools a bot is made with are the ones its form named (`MishkaAutomation.Resources.Changes.BotMade`).
+    {BotTool, :made_with},
     {BotTalk, :take},
     {Run, :wake_bot},
     # The workflow a bot runs as is kept by the bot's own actions (`MishkaAutomation.Bots.Body`).

@@ -32,6 +32,11 @@ defmodule MishkaAutomation.BotItem do
   key waits for the bot, a second is the same wake: its text takes the place of the first and
   `times` counts it.
 
+  ## A rule to keep
+
+  An item of the kind `:rule` is kept as a `MishkaAutomation.BotRule` and answered as it comes, without a wake. Whoever
+  answers in the bot's place may give it one with the answer. Nothing a chat writes becomes a rule.
+
   ## From a chat
 
   `:hear` is the door a chat writes through, by Automation alone: `talk`, `room` and `guest` name the talk, the room and the
@@ -67,7 +72,14 @@ defmodule MishkaAutomation.BotItem do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Actions.{BeginWake, EndWake}
-  alias MishkaAutomation.Resources.Changes.{BotItemArrives, BotItemMoves, BotItemWakes}
+
+  alias MishkaAutomation.Resources.Changes.{
+    BotItemArrives,
+    BotItemMoves,
+    BotItemRule,
+    BotItemWakes
+  }
+
   alias MishkaAutomation.Resources.Checks.BotAnswers
   alias MishkaAutomation.Resources.Validations.{BotItemMove, MayAskBot}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -250,7 +262,7 @@ defmodule MishkaAutomation.BotItem do
     end
 
     create :say do
-      description "Writes to a bot: work to do or a question. It wakes for it now, or reads it when something else wakes it."
+      description "Writes to a bot: work to do, a question or a rule to keep. It wakes for it now, or reads it when something else wakes it; a rule wakes nobody."
       primary? true
       accept @said
       validate {TenantContext, require_master: false}
@@ -258,6 +270,7 @@ defmodule MishkaAutomation.BotItem do
       validate MayAskBot
       validate string_length(:text, max: @most)
       change BotItemArrives
+      change BotItemRule
       change BotItemWakes
     end
 
@@ -271,6 +284,7 @@ defmodule MishkaAutomation.BotItem do
       validate MayAskBot
       validate string_length(:text, max: @most)
       change BotItemArrives
+      change BotItemRule
       change BotItemWakes
     end
 
@@ -279,6 +293,7 @@ defmodule MishkaAutomation.BotItem do
       accept @said ++ [:talk, :room, :guest, :guest_name, :wake_key, :from_id, :asks_first]
       validate {TenantContext, require_master: false}
       validate MayAskBot
+      validate attribute_in(:kind, [:work, :question])
       upsert? true
       upsert_identity :one_wake
       upsert_fields [:text, :guest_name, :updated_at]
@@ -292,10 +307,12 @@ defmodule MishkaAutomation.BotItem do
       require_atomic? false
       accept [:answer]
       require_attributes [:answer]
+      argument :rule, :string, constraints: [max_length: 600]
       validate {TenantContext, require_master: false}
       validate string_length(:answer, max: 800)
       validate {BotItemMove, to: :answer}
       change {BotItemMoves, to: :answer}
+      change BotItemRule
     end
 
     update :master_answer do
@@ -303,12 +320,14 @@ defmodule MishkaAutomation.BotItem do
       require_atomic? false
       accept [:answer]
       require_attributes [:answer]
+      argument :rule, :string, constraints: [max_length: 600]
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate string_length(:answer, max: 800)
       validate {BotItemMove, to: :answer}
       change {BotItemMoves, to: :answer}
+      change BotItemRule
     end
 
     update :give do
@@ -653,7 +672,8 @@ defmodule MishkaAutomation.BotItem do
       allow_nil? false
       public? true
       default :work
-      constraints one_of: [:work, :question]
+      constraints one_of: [:work, :question, :rule]
+      description "Work to do, a question, or a rule to keep (`MishkaAutomation.BotRule`)."
     end
 
     attribute :state, :atom do

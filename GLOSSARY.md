@@ -389,7 +389,7 @@ it (`MishkaAutomation.Bot`). It runs as a workflow nobody opens.
 _Avoid_: agent (that is a step, or an outside client of the hub), assistant (the builder's)
 
 **Item** (of a bot's mailbox):
-One thing that reached a bot, a question or work, with its answer once there is one
+One thing that reached a bot, a question, work or a rule, with its answer once there is one
 (`MishkaAutomation.BotItem`).
 _Avoid_: message (that is what a chat holds), task, card (that is a decision)
 
@@ -412,6 +412,20 @@ _Avoid_: pause (that is one bot or a workflow), freeze
 What one writer and one bot say to each other. A person can **take it over**: the bot is silent in it until it is
 given back (`MishkaAutomation.BotTalk`).
 _Avoid_: thread, session, conversation
+
+**Rule** (a bot keeps):
+A sentence a person gave a bot or a team that every later wake is told before its message
+(`MishkaAutomation.BotRule`).
+_Avoid_: instruction (that is the bot's job and words), note (that is Knowledge), memory
+
+**Policy** (of a bot's tool):
+What one bot does with one tool: runs alone, asks first, or never (`MishkaAutomation.BotTool`). It only tightens the
+site's rule of the tool and the bot's level.
+_Avoid_: permission (that is what an account holds)
+
+**Reply ready**:
+An answer of a bot that waits for a person to send it, change it or drop it.
+_Avoid_: draft (that is a workflow or a post)
 
 **Channel** (a channel of your own, Custom):
 A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the

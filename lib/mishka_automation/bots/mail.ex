@@ -153,6 +153,8 @@ defmodule MishkaAutomation.Bots.Mail do
     :ok
   end
 
+  def arrived(%{kind: :rule}), do: :ok
+
   def arrived(%{team_id: team_id, from_id: from_id} = item)
       when is_binary(team_id) and is_binary(from_id) do
     slow? =

@@ -49,6 +49,26 @@ defmodule MishkaAutomation.Bots.Page.ItemAnswerForm do
             end
           end
         end
+
+        field :rule, :textarea do
+          max_length 600
+
+          ui do
+            rows 2
+            label fn -> dgettext("mishka_gervaz", "Keep this as a rule") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "A refund takes five working days, also in summer.")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Leave it empty for none. With one, the next item like this needs no person."
+              )
+            end
+          end
+        end
       end
 
       presentation do
@@ -61,8 +81,8 @@ defmodule MishkaAutomation.Bots.Page.ItemAnswerForm do
     defaults [:read]
 
     create :save do
-      accept [:record_id, :answer]
-      manual {Act, of: BotItem, action: :answer, params: [:answer]}
+      accept [:record_id, :answer, :rule]
+      manual {Act, of: BotItem, action: :answer, params: [:answer, :rule]}
     end
   end
 
@@ -70,5 +90,6 @@ defmodule MishkaAutomation.Bots.Page.ItemAnswerForm do
     uuid_primary_key :id
     attribute :record_id, :uuid, allow_nil?: false, public?: true
     attribute :answer, :string, allow_nil?: false, public?: true, constraints: [max_length: 800]
+    attribute :rule, :string, public?: true, constraints: [max_length: 600]
   end
 end
