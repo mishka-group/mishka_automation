@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Channels.CodeMail do
     |> Mail.email(
       to: to_string(person.email),
       subject: gettext("Your link code for {$platform}", platform: platform.info().label),
-      html: html([about, hint.text, code], hint.url) <> Email.paragraphs(warned),
+      html: in_paragraphs([about, hint.text, code], hint.url) <> Email.paragraphs(warned),
       text: Enum.join(Enum.reject([about, hint.text, code, hint.url, warned], &is_nil/1), "\n\n")
     )
     |> Mail.deliver(
@@ -52,8 +52,8 @@ defmodule MishkaAutomation.Channels.CodeMail do
     )
   end
 
-  defp html(parts, nil), do: parts |> Enum.join("\n\n") |> Email.paragraphs()
+  defp in_paragraphs(parts, nil), do: parts |> Enum.join("\n\n") |> Email.paragraphs()
 
-  defp html(parts, url),
-    do: html(parts, nil) <> Email.html("", url, gettext("Open the chat with the code"))
+  defp in_paragraphs(parts, url),
+    do: in_paragraphs(parts, nil) <> Email.html("", url, gettext("Open the chat with the code"))
 end

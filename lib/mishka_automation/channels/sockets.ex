@@ -76,13 +76,17 @@ defmodule MishkaAutomation.Channels.Sockets do
   end
 
   @doc false
-  def names(base), do: Module.concat(base, Names)
+  def names(base), do: named(base, Names)
   @doc false
-  def tasks(base), do: Module.concat(base, Tasks)
+  def tasks(base), do: named(base, Tasks)
   @doc false
-  def links(base), do: Module.concat(base, Links)
+  def links(base), do: named(base, Links)
   @doc false
-  def keeper(base), do: Module.concat(base, Keeper)
+  def keeper(base), do: named(base, Keeper)
+
+  # `base` is a name in code, of the host's supervisor or a test's, never what somebody sent.
+  # sobelow_skip ["DOS.ModuleConcat"]
+  defp named(base, part), do: Module.concat(base, part)
 
   @doc "The process that keeps the connection of the account `id` on this node, or nil."
   @spec whereis(String.t(), atom()) :: pid() | nil
