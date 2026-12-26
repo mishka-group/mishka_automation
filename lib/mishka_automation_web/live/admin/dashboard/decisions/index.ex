@@ -1592,7 +1592,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         title={row["name"]}
         testid="drawer-look-row"
       >
+        <Draft.draft :if={@look["on_card"]} text={row["value"]} />
         <p
+          :if={!@look["on_card"]}
           class="m-0 whitespace-pre-wrap text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]"
           phx-no-format
         >{row["value"]}</p>

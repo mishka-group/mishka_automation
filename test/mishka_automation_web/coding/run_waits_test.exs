@@ -170,10 +170,20 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
       drain()
       %{task_id: id} = take!(ctx.agent)
 
+      # The agent is a stranger to whoever approves: nothing of its page may run or load in the admin.
+      hostile =
+        ~s|<p onclick="x()">Open</p><script>stolen()</script><a href="javascript:x()">Read</a>| <>
+          ~s|<form action="/admin"><input name="q"></form><img src="https://evil.test/seen.png">|
+
       hand_in!(ctx.agent, id, %{
         "answer" => "Written.",
         "output" => %{"subject" => "News of May"},
-        "files" => [%{"name" => "letter.md", "text" => String.duplicate("The kiln is hot. ", 30)}]
+        "files" => [
+          %{
+            "name" => "letter.md",
+            "text" => String.duplicate("<p>The kiln is hot. </p>", 30) <> hostile
+          }
+        ]
       })
 
       drain()
@@ -190,9 +200,17 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
 
       refute handed =~ id
       view |> element("[data-testid=chosen-look]", "Show all") |> render_click()
-      assert has_element?(view, "[data-testid=drawer-look-row]", "The kiln is hot")
+      assert has_element?(view, "[data-testid=drawer-look-row] p", "The kiln is hot")
+      assert has_element?(view, "[data-testid=drawer-look-row] p", "Open")
+
+      for bad <- ~w([onclick] script [href] form input img),
+          do: refute(has_element?(view, "[data-testid=drawer-look-row] #{bad}"), bad)
+
+      # What is approved is the text as it was written, and it can be read so.
+      assert has_element?(view, "[data-testid=drawer-look-source] pre", hostile)
 
       run_page = open(ctx, %{id: card.run_id})
+      assert has_element?(run_page, "[data-testid=run-card-question]", "Is it good?")
 
       assert has_element?(
                run_page,
@@ -210,7 +228,6 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     end
 
     test "the job whose agent asks, and no second link to the same page", ctx do
-      assert has_element?(run_page, "[data-testid=run-card-question]", "Is it good?")
       _run = waiting!(ctx, ["Dubai"])
       %{task_id: id} = take!(ctx.agent)
 
