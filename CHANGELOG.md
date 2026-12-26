@@ -525,3 +525,4 @@
   its page and on its person's, where it still said "Active now". One whose token was used twice says that.
 - The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
   master and staff of the site. It lists the tools of each. The connect box says so before.
+- The development samples run on a fresh site: the workflow they raise twice has its runs over the days a raise asks for.
