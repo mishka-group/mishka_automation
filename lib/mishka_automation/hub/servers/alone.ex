@@ -13,8 +13,9 @@ defmodule MishkaAutomation.Hub.Servers.Alone do
       reads the settings' memory and writes only when one has none.
     * `tell/2` tells whoever may change what a tool does, in their bell, that tools a live workflow
       uses ask first again: one notice for one change of the server, and none for a tool that asked
-      first already. It reads nothing when the server's address and tools are the same, and one query
-      when a choice no longer holds. A switch on the CMS's Settings page turns it off
+      first already. The person who let one run alone is told as well, a master too, while they may still
+      manage the hub. It reads nothing when the server's address and tools are the same, one query
+      when a choice no longer holds, and two more for who made it. A switch on the CMS's Settings page turns it off
       (`MishkaAutomation.Hooks.NoticeSettings`).
   """
 
@@ -29,6 +30,8 @@ defmodule MishkaAutomation.Hub.Servers.Alone do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{ToolChange, Workflow}
   alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Notify
 
   @type_name "automation:tool:changed"
@@ -88,9 +91,9 @@ defmodule MishkaAutomation.Hub.Servers.Alone do
         do: tool.name
   end
 
-  defp alone?(tool, policies), do: policies[tool.name] == :alone and holds?(tool.claim)
+  defp alone?(tool, policies), do: policies[tool.name] == :alone and same?(tool.claim)
 
-  defp holds?(%ReadClaim{alone_changed: changed}), do: changed == []
+  defp same?(%ReadClaim{alone_changed: changed}), do: changed == []
 
   defp live(names, site_id) do
     Workflow
@@ -114,9 +117,43 @@ defmodule MishkaAutomation.Hub.Servers.Alone do
         metadata: %{"server_id" => server.id, "tools" => names}
       },
       tenant_permissions: ToolChange.writers(),
+      users: choosers(names, server.site_id),
       site_id: server.site_id
     )
   end
+
+  # Who let one of the tools run alone, but for those told by their right: a notice to two audiences
+  # would reach one person twice.
+  defp choosers(names, site_id) do
+    ids =
+      ToolChange
+      |> Ash.Query.filter(tool in ^names and kind == :policy)
+      |> Ash.Query.distinct([:tool])
+      |> Ash.Query.distinct_sort(at: :desc)
+      |> Ash.Query.select([:by_id, :to])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Enum.flat_map(&if(&1.to == "alone" and &1.by_id, do: [&1.by_id], else: []))
+
+    for user <- people(ids), told_as_chooser?(user, site_id), do: user.id
+  end
+
+  defp people([]), do: []
+
+  defp people(ids) do
+    User
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.load(permissions: [:name])
+    |> Ash.read!(authorize?: false)
+  end
+
+  defp told_as_chooser?(%{site_id: nil}, _site_id), do: true
+
+  defp told_as_chooser?(user, site_id),
+    do:
+      user.site_id == site_id and holds?(user, ToolChange.managers()) and
+        not holds?(user, ToolChange.writers())
+
+  defp holds?(user, names), do: AccessPermissions.match?(user, %{}, permissions: names)
 
   defp body(server, names, workflows),
     do:

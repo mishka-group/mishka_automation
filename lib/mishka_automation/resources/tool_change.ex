@@ -99,6 +99,10 @@ defmodule MishkaAutomation.ToolChange do
   @spec writers() :: [String.t()]
   def writers, do: @write
 
+  @doc "The permission names whose holders manage the MCP hub of a site."
+  @spec managers() :: [String.t()]
+  def managers, do: @manage
+
   actions do
     defaults [:read]
 
