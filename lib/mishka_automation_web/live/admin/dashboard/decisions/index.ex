@@ -100,7 +100,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
-  alias MishkaAutomation.Decisions.{Card, CardForm, RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.Resources.Validations.MayTakeBack
@@ -287,12 +288,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     named = named(cards ++ lately, opts[:actor])
     cards = Enum.map(cards, named)
     everywhere = everywhere(opts)
-    chosen = chosen(tab, cards, card_id, everywhere)
+    chosen = tab |> chosen(cards, card_id, everywhere) |> as_now(everywhere)
 
     %{
       counts: counts,
       cards: cards,
       chosen: chosen,
+      records: NamedRecords.of(chosen, user),
       beyond: beyond(chosen, cards, counts, opts),
       ended: ended(chosen, card_id, everywhere),
       locked: locked(chosen, user),
@@ -304,6 +306,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       sites: sites(user, cards ++ lately ++ List.wrap(chosen))
     }
   end
+
+  # An open card that changes a record says what the record holds now: one that changed since the
+  # card was drawn is drawn again before it is shown, as a yes to it would do.
+  defp as_now(%{state: :open, purpose: :hub} = card, opts) do
+    with true <- AskedCard.changes_record?(card),
+         {:changed, _sentence} <- AskedCard.look_again(card),
+         %{} = drawn <- card_of([], card.id, [:deck_waiting], opts) do
+      drawn
+    else
+      _as_shown -> card
+    end
+  end
+
+  defp as_now(card, _opts), do: card
 
   # A card opened by its address is read where the person may answer it: a master's on every site,
   # whatever site they picked. The card names its site.
@@ -702,7 +718,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_event("look", %{"id" => id}, socket) do
     with_card(socket, id, fn card ->
-      socket |> assign(:drawer, {:look, card}) |> Windows.open(@drawer, :drawer)
+      records = NamedRecords.of(card, socket.assigns.current_user)
+      named = %{card | decision: NamedRecords.put(card.decision, records)}
+
+      socket |> assign(:drawer, {:look, named}) |> Windows.open(@drawer, :drawer)
     end)
   end
 
@@ -1352,6 +1371,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   ## What the template draws
+
+  # Whose defaults a save of the window writes, said before it: a master on All sites writes every
+  # site's.
+  defp rules_for(%{site_id: nil}),
+    do:
+      gettext(
+        "You are on All sites: a save sets the defaults of every site. A site that set its own keeps them, and a workflow can set its own."
+      )
+
+  defp rules_for(%{site_id: site_id} = user) do
+    with true <- AdminSite.master?(user),
+         {:ok, %{name: name}} <- SiteState.get(site_id) do
+      gettext("The defaults for every card on {$site}. A workflow can set its own.", site: name)
+    else
+      _their_own_site ->
+        gettext("The defaults for every card on this site. A workflow can set its own.")
+    end
+  end
 
   defp deck_counts(%{ok?: true, result: %{counts: counts}}), do: counts
   defp deck_counts(_deck), do: nil
@@ -2158,10 +2195,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   )
 
   attr(:guarded, :boolean, default: false, doc: "it came by itself a moment ago (`Press`)")
+  attr(:records, :map, default: %{}, doc: "the names of the records it names (`NamedRecords`)")
 
   defp chosen_card(assigns) do
     card = assigns.card
-    d = card.decision || %{}
+    d = NamedRecords.put(card.decision, assigns.records) || %{}
     options = Parts.options(card)
 
     assigns =

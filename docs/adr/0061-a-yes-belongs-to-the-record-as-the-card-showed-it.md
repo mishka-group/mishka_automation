@@ -17,7 +17,8 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    record again and asks again.
    The record is compared at the press too: when it changed while the card waited, the yes answers
    nothing, the same card is drawn again with what changed and the values of now, and the person reads
-   it again (`Resources.Changes.AsShown`, before the answer's own transaction). The card and the
+   it again (`Resources.Changes.AsShown`, before the answer's own transaction). A card opened on the
+   Decisions page is compared too, so it is drawn with the values of now before anyone answers. The card and the
    call's marks are written together, and an answer counts only for the drawing it was read on.
 2. **The write takes the same record.** Between that look and the write another change may land, so
    the change itself carries the record's update time as its condition. When it is met, the record is

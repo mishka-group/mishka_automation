@@ -64,6 +64,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   @hidden "•••"
   @hidden_value "[hidden]"
   @names [:name, :title, :label, :subject, :slug, :key, :path]
+  @own_numbers ["number", "version", "revision", "count", "position"]
 
   @type answer :: {:ok, map()} | {:invalid, String.t()} | {:refused, :forbidden}
   @typep built :: {map(), Ash.Changeset.t() | Ash.Query.t() | Ash.ActionInput.t(), struct() | nil}
@@ -232,10 +233,12 @@ defmodule MishkaAutomation.Hub.DryRun do
   # to a person, so neither is said; a workflow's draft is, in words (`beside/4`).
   defp set(%{type: type}, changeset, record, input) when type in [:create, :update, :destroy] do
     site = Info.multitenancy_attribute(changeset.resource)
+    kept = own_numbers(changeset.resource)
 
     for {name, value} <- changeset.attributes,
         attribute = Info.attribute(changeset.resource, name),
         attribute.public? and name != site and name not in changeset.defaults,
+        name not in kept,
         key = to_string(name),
         said_alone?(attribute, changeset.resource),
         not is_map_key(input, key) and (is_nil(record) or Map.get(record, name) != value),
@@ -245,12 +248,25 @@ defmodule MishkaAutomation.Hub.DryRun do
 
   defp set(_action, _subject, _record, _input), do: %{}
 
+  # The numbers a record keeps for itself, such as its version: no action takes them, so nobody
+  # decides by them.
+  defp own_numbers(resource) do
+    taken = resource |> Info.actions() |> Enum.flat_map(&(Map.get(&1, :accept) || []))
+
+    for %{name: name, type: Ash.Type.Integer} <- Info.attributes(resource),
+        name not in taken,
+        name |> to_string() |> String.split("_") |> List.last() |> Kernel.in(@own_numbers),
+        do: name
+  end
+
   defp said_alone?(%{name: :draft}, Workflow), do: true
 
   defp said_alone?(%{type: type}, _resource),
     do: type not in [Ash.Type.UUID, Ash.Type.UUIDv7, Ash.Type.Map, {:array, Ash.Type.Map}]
 
-  defp as_it_is_now(name),
+  @doc "The name of the value the record holds now, beside the one a call writes under `name`."
+  @spec as_it_is_now(String.t()) :: String.t()
+  def as_it_is_now(name),
     do: plain("default", gettext_noop("{$name}, as it is now"), name: name)
 
   # A workflow's draft is said as a person reads it, not as the data it is.
@@ -357,33 +373,53 @@ defmodule MishkaAutomation.Hub.DryRun do
     ids = value |> List.wrap() |> Enum.filter(&uuid?/1)
 
     with [_id | _more] <- ids,
-         destination when not is_nil(destination) <- named_by(key, resource, action),
-         [id_name] <- Info.primary_key(destination),
-         %{} <- Info.primary_action(destination, :read),
+         destination when not is_nil(destination) <- named_by(key, resource, action) do
+      called(value, names(destination, ids, opts))
+    else
+      _names_none -> value
+    end
+  end
+
+  @doc """
+  What a person calls each record of `resource` with an id of `ids`, by id: in one read, as the
+  `:actor` of `opts`. A record they may not read, or with no words of its own, is left out.
+  """
+  @spec names(module(), [String.t()], keyword()) :: %{String.t() => String.t()}
+  def names(resource, ids, opts) do
+    with [id_name] <- Info.primary_key(resource),
+         %{} <- Info.primary_action(resource, :read),
          {:ok, records} <-
-           destination
+           resource
            |> Ash.Query.filter(^Ash.Expr.ref(id_name) in ^ids)
            |> Ash.read(Keyword.put(opts, :page, false)) do
-      called(value, Map.new(records, &{to_string(Map.get(&1, id_name)), named(&1)}))
+      for record <- records,
+          name = named(record),
+          into: %{},
+          do: {to_string(Map.get(record, id_name)), name}
     else
-      _no_name -> value
+      _not_read -> %{}
     end
   end
 
   defp uuid?(id), do: is_binary(id) and match?({:ok, _id}, Ecto.UUID.cast(id))
 
-  defp called(ids, names) when is_list(ids), do: Enum.map(ids, &called(&1, names))
+  @doc "`id` with its record's name of `names/3` before it, or as it is: \"Autumn news (2f6c…)\"."
+  @spec called(term(), %{String.t() => String.t()}) :: term()
+  def called(ids, names) when is_list(ids), do: Enum.map(ids, &called(&1, names))
 
-  defp called(id, names) do
+  def called(id, names) do
     case names[id] do
       nil -> id
       name -> "#{name} (#{id})"
     end
   end
 
-  # The resource an input names by id: through its own `belongs_to`, or the relationship an argument
-  # of the action manages.
-  defp named_by(key, resource, action) do
+  @doc """
+  The resource the input `key` of `action` names by id, or nil: through its own `belongs_to`, or the
+  relationship an argument of the action manages.
+  """
+  @spec named_by(String.t(), module(), map()) :: module() | nil
+  def named_by(key, resource, action) do
     own = Enum.find(Info.relationships(resource), &(to_string(source(&1)) == key))
     if own, do: own.destination, else: managed(key, resource, action)
   end

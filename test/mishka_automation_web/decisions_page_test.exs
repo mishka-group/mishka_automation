@@ -2465,8 +2465,31 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     end
   end
 
+  describe "whose defaults the reminders window sets" do
+    test "is said before the save: every site's, the site a master picked, or one's own", ctx do
+      master = create_user_with_permissions!(["*"])
+      window = "#rules-window"
+      own = &live(log_in(build_conn_for_host(), &1), @path)
+
+      {:ok, view, _html} = own.(master)
+      assert has_element?(view, window, "sets the defaults of every site")
+      refute has_element?(view, window, "this site")
+
+      :ok = AdminSite.keep(master, ctx.site.id)
+      {:ok, view, _html} = own.(master)
+
+      assert view |> element(window) |> render() |> unmarked() =~
+               "every card on #{ctx.site.name}."
+
+      {:ok, view, _html} = own.(ctx.admin)
+      assert has_element?(view, window, "every card on this site")
+    end
+  end
+
   describe "an agent's card about a document" do
-    defp hub_card!(ctx, about, acts_as \\ nil) do
+    @project_tool "automation:project:update"
+
+    defp hub_card!(ctx, about, acts_as \\ nil, more \\ %{}) do
       acts_as = acts_as || ctx.admin
 
       decision = %{
@@ -2479,6 +2502,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         "acts_as" => acts_as.id,
         "answered_by" => ["user:" <> acts_as.id]
       }
+
+      decision = Map.merge(decision, more)
 
       MishkaAutomation.Wait
       |> Ash.Changeset.for_create(
@@ -2507,6 +2532,67 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                  "builder:document:apply"
                )
       end
+    end
+
+    test "says the name of a record it names by id, and its button still takes the answer", ctx do
+      id = ctx.project.id
+
+      more = %{
+        "tool" => "automation:workflow:create",
+        "body" => "Project id: #{id}",
+        "look" => %{
+          "label" => "What it hands the tool",
+          "rows" => [%{"name" => "Project id", "value" => id}]
+        }
+      }
+
+      card = hub_card!(ctx, %{}, ctx.admin, more)
+      {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+      render_async(view)
+
+      named = "Project id: #{ctx.project.name} (#{id})"
+      assert has_element?(view, "[data-testid=chosen-body]", named)
+
+      view |> element("[data-testid=chosen-look]") |> render_click()
+      assert has_element?(view, "[data-testid=drawer-look]", "#{ctx.project.name} (#{id})")
+
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      render_async(view)
+
+      assert %{state: :answered} =
+               Ash.get!(MishkaAutomation.Wait, card.id, authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "of a change shows what the record holds now, changed since the agent asked", ctx do
+      Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@project_tool), :ask)
+      args = %{"id" => ctx.project.id, "input" => %{"name" => "Store"}}
+
+      agent =
+        MishkaAutomation.Test.HubLua.caller(ctx.admin, ctx.site.id,
+          group: "all",
+          read_only: false
+        )
+
+      assert {:asked, %{card: card}} = MishkaAutomation.Hub.Call.run(agent, @project_tool, args)
+
+      ctx.project
+      |> Ash.Changeset.for_update(:update, %{name: "Market"}, ctx.opts)
+      |> Ash.update!()
+
+      {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card)
+
+      # Drawing the card again is a change the page hears while it reads: it reads once more.
+      render_async(view)
+      render_async(view)
+      body = view |> element("[data-testid=chosen-body]") |> render() |> unmarked()
+
+      assert body =~ "Changed since this was asked: name"
+      assert body =~ "as it is now: Market"
+      refute body =~ ctx.project.name
+
+      assert %{state: :open} =
+               Ash.get!(MishkaAutomation.Wait, card, authorize?: false, tenant: ctx.site.id)
     end
 
     test "a workflow's card names the key of its one tool, and a card of several or none shows none" do
