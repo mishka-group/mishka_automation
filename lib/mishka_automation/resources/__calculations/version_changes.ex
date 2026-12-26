@@ -23,8 +23,11 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   # The parts `named/2` says under a kind of their own, and the edges, which follow from the pipes.
   @told ~w(steps groups triggers pipes edges meta)
   @by_name [:steps_added, :steps_removed, :steps_changed, :groups_changed, :ways_changed]
-  # Where the canvas draws things, and what a build marks of a step it filled itself.
-  @drawn ["placed", "pipe_ids", Draft.tried_mark(), RunsOn.mark()]
+  # What a draft keeps of how it was made and drawn, which no run reads: where the canvas draws
+  # things, how the workflow was started, the template it is from with the budgets that came with it,
+  # and what a build marks of a step it filled itself.
+  @drawn ["placed", "pipe_ids", "started", "template", "template_name", "budgets"] ++
+           ["step_type_try", Draft.tried_mark(), RunsOn.mark()]
 
   @impl true
   def load(_query, _opts, _context), do: [:workflow_id, :number, :definition]

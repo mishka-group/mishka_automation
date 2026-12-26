@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     sent = remind!(ctx, ctx.card, day)
 
     assert sent.reminders_sent == 1
-    next = DateTime.add(day, Settings.get().remind_after * 60, :second)
+    next = DateTime.add(day, 2 * Settings.get().remind_after, :minute)
     assert DateTime.compare(sent.remind_at, next) == :eq
     assert_receive {[:mishka_cms, :automation_card, :reminded], ^ref, %{sent: 1}, _meta}
 
@@ -95,6 +95,55 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     assert DateTime.compare(night_there.remind_at, ~U[2026-12-03 22:00:00Z]) == :eq
   end
 
+  # The card's reminders, each at the time the one before set: what each left.
+  defp remind_all!(ctx, card, first) do
+    Stream.unfold({card, first}, fn
+      {_card, nil} -> nil
+      {card, at} -> ctx |> remind!(card, at) |> then(&{&1, {&1, &1.remind_at}})
+    end)
+    |> Enum.map(&{&1.reminders_sent, &1.remind_at && DateTime.truncate(&1.remind_at, :second)})
+  end
+
+  test "a card reminds three times, each later than the one before, then is quiet", ctx do
+    assert remind_all!(ctx, ctx.card, ~U[2026-12-02 12:30:00Z]) == [
+             {1, ~U[2026-12-02 13:30:00Z]},
+             {2, ~U[2026-12-02 15:30:00Z]},
+             {3, nil}
+           ]
+  end
+
+  test "a site that reminds once sets no second one", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().remind_most, 1, site_id: ctx.site.id)
+    assert remind_all!(ctx, ctx.card, ~U[2026-12-02 12:30:00Z]) == [{1, nil}]
+  end
+
+  test "a card that had its reminders already sends nothing and is not looked at again", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().remind_most, 5, site_id: ctx.site.id)
+
+    due =
+      for at <- [~U[2026-12-02 12:30:00Z], ~U[2026-12-02 13:30:00Z], ~U[2026-12-02 15:30:00Z]],
+          reduce: ctx.card,
+          do: (card -> remind!(ctx, card, at))
+
+    assert {due.reminders_sent, due.remind_at != nil} == {3, true}
+
+    MishkaCmsCore.Settings.put(Settings.keys().remind_most, 3, site_id: ctx.site.id)
+
+    ref =
+      watch_telemetry([
+        [:mishka_cms, :automation_card, :reminded],
+        [:mishka_cms, :automation_card, :reminders_ended]
+      ])
+
+    # In the quiet hours too: there is nothing to hold.
+    ended = remind!(ctx, due, ~U[2026-12-02 23:30:00Z])
+
+    assert {ended.reminders_sent, ended.remind_at} == {3, nil}
+    assert ended.until == ctx.card.until
+    assert_received {[:mishka_cms, :automation_card, :reminders_ended], ^ref, %{sent: 3}, _meta}
+    refute_received {[:mishka_cms, :automation_card, :reminded], ^ref, _sent, _meta}
+  end
+
   test "the next reminder comes when the card's workflow says, or never", ctx do
     MishkaAutomation.update_workflow_settings!(ctx.workflow, %{remind_after_minutes: 15},
       actor: ctx.admin,
@@ -103,14 +152,17 @@ defmodule MishkaAutomation.Decisions.RemindTest do
 
     day = ~U[2026-12-02 12:00:00Z]
     sent = remind!(ctx, ctx.card, day)
-    assert DateTime.compare(sent.remind_at, ~U[2026-12-02 12:15:00Z]) == :eq
+
+    assert remind_all!(ctx, sent, sent.remind_at) == [{2, ~U[2026-12-02 13:30:00Z]}, {3, nil}]
+    assert DateTime.compare(sent.remind_at, ~U[2026-12-02 12:30:00Z]) == :eq
 
     MishkaAutomation.update_workflow_settings!(ctx.workflow, %{remind_after_minutes: 0},
       actor: ctx.admin,
       tenant: ctx.site.id
     )
 
-    assert is_nil(remind!(ctx, sent, ~U[2026-12-02 12:15:00Z]).remind_at)
+    never = remind!(ctx, sent, ~U[2026-12-02 12:30:00Z])
+    assert {never.reminders_sent, never.remind_at} == {1, nil}
   end
 
   test "the menu count follows the open cards of the site", ctx do
@@ -168,6 +220,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     refute CardSettings.channels?([])
     refute CardSettings.channels?(["chat"])
     assert Settings.defaults().ends_after == 24
+    assert Settings.defaults().remind_most == 3
     assert Settings.get(nil, nil) == Settings.get()
 
     assert %{ends_after: 1, remind_after: 15} =

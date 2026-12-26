@@ -81,6 +81,7 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
         run_mode: run_mode(source)
       })
     )
+    |> Draft.refuse_keys(draft)
     |> Draft.put(draft)
     |> Changeset.force_change_attribute(:level, 1)
   end

@@ -515,6 +515,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
     test "a site admin's agent saves its own site's cards' reminders, never another site's",
          ctx do
       before = Decisions.Settings.get(ctx.other.id)
+      MishkaCmsCore.Settings.put(Decisions.Settings.keys().remind_most, 5, site_id: ctx.site.id)
       hub = hub(ctx.admin, ctx.site)
 
       assert {:asked, %{call: _call}} =
@@ -524,7 +525,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       |> approved("automation:decisions_rules_form:save", %{"input" => @rules})
       |> assert_allowed()
 
-      assert %{remind_after: 120, ends_after: 4, on_end: "next"} =
+      # What the call does not name stays.
+      assert %{remind_after: 120, remind_most: 5, ends_after: 4, on_end: "next"} =
                Decisions.Settings.get(ctx.site.id)
 
       assert Decisions.Settings.get(ctx.other.id) == before

@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Builder.CompareVersions.Compare do
            from.definition
            |> Definition.today()
            |> VersionChanges.apart(Definition.today(to.definition))
-           |> WhatChanged.told()
+           |> WhatChanged.told(%{actor: actor, site_id: workflow.site_id})
        )}
     else
       {:error, message} when is_binary(message) -> refused(message)

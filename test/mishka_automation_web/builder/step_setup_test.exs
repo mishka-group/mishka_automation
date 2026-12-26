@@ -120,6 +120,53 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a key typed into a web call's headers is said under them and never saved; the rest is", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:http", "container" => "main"})
+
+    view |> element("#pb-graph-node-http") |> render_click()
+
+    type = fn settings ->
+      view
+      |> form("#step-setup-http-form", %{"form" => %{"settings" => settings}})
+      |> render_change()
+
+      saved = MishkaAutomationWeb.Builder.Document.to_draft(session(workflow).document)
+
+      {view |> element("#step-setup-http-form") |> render() |> unmarked(),
+       Enum.find(saved["steps"], &(&1["id"] == "http"))["settings"]}
+    end
+
+    refused = ~s(carries a secret. Save it as a connection in Settings)
+    url = "https://example.com/orders"
+
+    # As it is typed letter by letter: the value may come before the name is whole.
+    for headers <- [
+          ~s({"accept": "text/plain", "Authorization": "made-up-wor),
+          ~s({"accept": "text/plain", "Authorization": "made-up-word"}),
+          ~s({"accept": "text/plain", "x-note": "Bearer made-up-word"})
+        ] do
+      {html, settings} = type.(%{"url" => url, "headers" => headers})
+      assert html =~ refused
+      assert html =~ "made-up-wor", "what was typed is still in its field"
+      assert settings["url"] == url
+      refute inspect(settings) =~ "made-up-wor"
+    end
+
+    refute inspect(session(workflow)) =~ "made-up-wor", "nor the undo list, nor another page"
+
+    {html, settings} = type.(%{"url" => url, "headers" => ~s({"accept": "text/plain"})})
+    refute html =~ refused
+    assert settings["headers"] == %{"accept" => "text/plain"}
+    assert saved_step(workflow, "http")["settings"]["headers"] == %{"accept" => "text/plain"}
+  end
+
   test "a Use a CMS tool step says who sees what it hands the tool, and another step nothing", %{
     conn: conn,
     workflow: workflow

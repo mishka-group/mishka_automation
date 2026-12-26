@@ -3,6 +3,15 @@
 ## 0.0.1
 
 - Initial version
+- A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
+  import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
+- Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
+  a draft was made (from which template, how it was started) is no change of it.
+- The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
+- A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
+  "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
+  by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
+  to somebody else reminds that person too, from the start.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
