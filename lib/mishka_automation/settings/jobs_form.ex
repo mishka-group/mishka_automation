@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Settings.JobsForm do
   sentence on that job's key, and nothing is saved: a toast names the job and the model
   (`MishkaAutomationWeb.Settings.Models.refused/2`). A job left as it is saved is never checked, so
   one whose model was turned off since does not stop another from being saved.
+
+  Under the jobs it asks what a publish does when a job's second model did not pass Safety
+  (`MishkaAutomation.Settings.SecondModel`), saved with them; the form's `defaults` give what is kept as `second`.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -43,6 +46,23 @@ defmodule MishkaAutomation.Settings.JobsForm do
             label fn -> dgettext("mishka_gervaz", "Which model does which job") end
           end
         end
+
+        field :second, :select do
+          options fn -> MishkaAutomation.Settings.SecondModel.choices() end
+
+          ui do
+            label fn ->
+              dgettext("mishka_gervaz", "When a job's second model did not pass Safety")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It never answers, in what is live too. This only says whether a workflow on that job is still published."
+              )
+            end
+          end
+        end
       end
 
       hooks do
@@ -59,8 +79,8 @@ defmodule MishkaAutomation.Settings.JobsForm do
     defaults [:read]
 
     create :save do
-      description "Saves which model does each job of the site, with its effort and what it falls back to; a job that falls back to its own model saves nothing."
-      accept [:jobs]
+      description "Saves which model does each job of the site, with its effort and what it falls back to; a job that falls back to its own model saves nothing. `second` says what a publish does when a job's second model did not pass Safety: `leave_out` or `stop`."
+      accept [:jobs, :second]
       manual MishkaAutomation.Settings.JobsForm.Save
     end
   end
@@ -73,6 +93,11 @@ defmodule MishkaAutomation.Settings.JobsForm do
   attributes do
     uuid_primary_key :id
     attribute :jobs, :map, public?: true
+
+    attribute :second, :string do
+      public? true
+      constraints match: ~r/^(leave_out|stop)$/
+    end
   end
 end
 
@@ -81,15 +106,17 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
   use Ash.Resource.ManualCreate
 
   alias MishkaAutomation.Helpers.FormSite
-  alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.Settings.{Providers, SecondModel}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     typed = Ash.Changeset.get_attribute(changeset, :jobs) || %{}
+    second = Ash.Changeset.get_attribute(changeset, :second)
 
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
-         {:ok, _count} <- Providers.save_jobs(actor, site_id, typed) do
-      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed})}
+         {:ok, _count} <- Providers.save_jobs(actor, site_id, typed),
+         {:ok, _kept} <- SecondModel.put(actor, site_id, second) do
+      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed, second: second})}
     else
       {:error, %{job: job, model_id: model_id, sentence: sentence}} ->
         {:error,

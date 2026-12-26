@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.CodingMachine
-  alias MishkaAutomation.Settings.{JobsForm, Providers}
+  alias MishkaAutomation.Settings.{JobsForm, Providers, SecondModel}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Helpers, Leave, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
@@ -358,6 +358,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
                 rows: @jobs,
                 models: @models,
                 jobs: stored(@jobs),
+                second: SecondModel.of(@site_id),
                 calls: @numbers && @numbers.job_calls,
                 test_it: test_it(@providers)
               }

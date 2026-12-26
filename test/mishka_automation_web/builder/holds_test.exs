@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.{Model, Tools}
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.{SecondModel, StandIns}
   alias MishkaAutomation.Test.{AI, AnswerDesk}
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
@@ -62,6 +62,7 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
     {"a job with no model", "ai_no_key", {:step, @ask}},
     {"a model that failed Safety, of a job", "model_unsafe", :unsafe_job},
     {"a model that failed Safety, of the step", "model_unsafe", :unsafe_step},
+    {"a second model that failed Safety, on a strict site", "model_unsafe", :strict_second},
     {"examples that did not check it", "examples", :examples},
     {"another extension's item", "page_title", :plugin}
   ]
@@ -113,6 +114,34 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
     ready = MishkaAutomation.save_draft!(workflow, draft(safe), opts(ctx))
     assert holding(ctx, ready) == []
     assert {:ok, _live} = publish(ctx, ready)
+  end
+
+  test "a job's second model that failed Safety is left out: a warning, a publish, and no run asks it, in what was live too",
+       ctx do
+    stand_in = AI.stand_in!(List.duplicate({:status, 500}, 3))
+    %{large: large} = models!(ctx, stand_in, limits: %{tries: 0})
+    workflow = workflow!(ctx, draft([@ask]))
+    assert {:ok, _live} = publish(ctx, workflow)
+    assert audit(ctx, workflow) |> Enum.filter(&(&1.rule == "model_left_out")) == []
+
+    # What was live before Safety failed it still fell back to it.
+    run!(ctx, workflow)
+    assert asked(stand_in) == ["stand-in-small", "stand-in-large"]
+
+    unsafe!(ctx, large)
+    [%{state: :failed, error: error} | _more] = ctx |> run!(workflow) |> step_runs(opts(ctx))
+    assert "stand-in-large" not in asked(stand_in)
+    assert unmarked(error) =~ "No second model answered: stand-in-large did not pass Safety."
+
+    changed = {"ai.generate", %{"job" => "default", "prompt" => "Write briefly."}}
+    later = MishkaAutomation.save_draft!(reload(ctx, workflow), draft([changed]), opts(ctx))
+    assert holding(ctx, later) == []
+
+    assert [%{level: :warning, node: "s1"} = left_out] =
+             Enum.filter(audit(ctx, later), &(&1.rule == "model_left_out"))
+
+    assert unmarked(left_out.message) == ~s(The second model of the job "Default" is left out)
+    assert {:ok, _live} = publish(ctx, later)
   end
 
   test "a step type that goes off is nothing to fix on a live workflow until it is changed",
@@ -236,6 +265,12 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   end
 
   defp made!(:unsafe_job, ctx) do
+    unsafe!(ctx, models!(ctx).small)
+    workflow!(ctx, draft([@ask]))
+  end
+
+  defp made!(:strict_second, ctx) do
+    {:ok, _kept} = SecondModel.put(ctx.admin, ctx.site.id, "stop")
     unsafe!(ctx, models!(ctx).large)
     workflow!(ctx, draft([@ask]))
   end
@@ -265,9 +300,24 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
     workflow!(ctx, draft([@log]))
   end
 
+  defp run!(ctx, workflow) do
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+    run
+  end
+
+  # The models the stand-in was asked, in order.
+  defp asked(%{port: port} = stand_in, seen \\ []) do
+    receive do
+      {:ai_stand_in, ^port, %{body: %{"model" => model}}} -> asked(stand_in, [model | seen])
+    after
+      0 -> Enum.reverse(seen)
+    end
+  end
+
   # The default job asks the small model, and the large one when it fails.
-  defp models!(ctx) do
-    AI.provider!(AI.stand_in!(), opts(ctx))
+  defp models!(ctx, stand_in \\ AI.stand_in!(), more \\ []) do
+    AI.provider!(stand_in, opts(ctx) ++ more)
     models = Ash.read!(Model, tenant: ctx.site.id, authorize?: false, page: false)
     named = &Enum.find(models, fn model -> model.model_id == &1 end)
     %{small: named.("stand-in-small"), large: named.("stand-in-large")}
@@ -304,14 +354,14 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   defp publish(ctx, workflow, params \\ %{}),
     do: Publishing.publish(%{}, params, %{id: workflow.id, actor: ctx.admin})
 
+  defp holding(ctx, workflow), do: ctx |> audit(workflow) |> Enum.filter(&Publishing.holds?/1)
+
   # The Audit of the stored draft, with what plugins add to it, as its tab and the publish window read it.
-  defp holding(ctx, workflow) do
+  defp audit(ctx, workflow) do
     seen = %{actor: ctx.admin, site_id: ctx.site.id, id: workflow.id, params: %{}, token: nil}
     {:ok, graph} = reload(ctx, workflow).draft |> Document.to_graph() |> Graph.builder()
     document = Graph.dump(graph)
 
-    WorkflowKind
-    |> KindAudit.findings(Document.problems(document, seen), document, seen)
-    |> Enum.filter(&Publishing.holds?/1)
+    KindAudit.findings(WorkflowKind, Document.problems(document, seen), document, seen)
   end
 end

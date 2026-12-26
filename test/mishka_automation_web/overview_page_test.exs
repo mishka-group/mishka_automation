@@ -176,6 +176,31 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert [:waiting] = Page.reads(person)
     end
 
+    # They read the workflows of the projects they have a role in, here none. The month's spend is the
+    # site's one budget: whoever reads workflows or runs reads it (`MishkaAutomation.Usage.readers/0`).
+    test "a person of no project reads zeros, and the site's spend", ctx do
+      person =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      view = open(person)
+
+      for number <- ~w(workflows running waiting today failed) do
+        assert value(view, "overview-band-#{number}") == "0", number
+      end
+
+      assert value(open(ctx.admin), "overview-band-workflows") == "4"
+      assert MishkaAutomation.Spend.Page.reads?(person)
+      assert value(view, "overview-band-spend") == value(open(ctx.admin), "overview-band-spend")
+
+      assert {:ok, %{asks: 0, dropped: 0, by_checks: 0}} = Page.fetch(:trust, person)
+      assert {:ok, []} = Page.squares(person)
+      assert {:ok, []} = Page.lanes(person)
+      assert {:ok, bars} = Page.pulse(person, "7d")
+      assert Enum.all?(bars, &(&1.total == 0))
+    end
+
     test "a person who may open one page of settings gets its link and no number", ctx do
       person =
         create_user_with_permissions!(["admin:dashboard:automation:settings"],

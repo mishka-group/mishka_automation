@@ -33,7 +33,8 @@ defmodule MishkaAutomation.Evals.Publish do
 
   A suite whose "A failure stops" is "Nothing, it warns" stops nothing: its `:stop` is a `:warn`, and what
   it could not check goes on and says so (`holds?/1`). An earlier version published again waits for no example, since it is the way back. A model that failed Safety
-  stops a publish for everyone, with a reason or without.
+  stops a publish for everyone, with a reason or without; the second model of a job is left out instead
+  (`left_out`), and stops one only where the site says so (`MishkaAutomation.Settings.SecondModel`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -59,7 +60,7 @@ defmodule MishkaAutomation.Evals.Publish do
   @typedoc "What a failure of a suite stops: the suite itself, or its `stops` alone."
   @type stops :: %{:stops => atom(), optional(atom()) => term()}
 
-  @typedoc "Where a workflow stands (`look/1`), `job` the model job a model that failed Safety is picked for."
+  @typedoc "Where a workflow stands (`look/1`), `job` the model job a model that failed Safety is picked for, and `left_out` its jobs whose second model is left out, each once."
   @type t :: %{
           state: :unsafe | :nothing | :no_example | :to_try | :waits | :running | :tried,
           changed: [%{id: String.t(), name: String.t()}],
@@ -68,7 +69,8 @@ defmodule MishkaAutomation.Evals.Publish do
           run: EvalRun.t() | nil,
           said: said(),
           why: [String.t()],
-          job: String.t() | nil
+          job: String.t() | nil,
+          left_out: [Safety.held()]
         }
 
   @doc "The fewest examples both versions must have answered before a comparison is worth reading."
@@ -136,10 +138,16 @@ defmodule MishkaAutomation.Evals.Publish do
   def look(workflow, definition, live) do
     dumped = Definition.dump(definition)
 
-    case Safety.refusal(dumped, workflow.site_id) do
-      nil -> by_examples(workflow, definition, live)
-      unsafe -> unsafe(unsafe)
-    end
+    {held, left_out} =
+      dumped["steps"] |> Safety.found(workflow.site_id) |> Enum.split_with(& &1.holds?)
+
+    look =
+      case held do
+        [] -> by_examples(workflow, definition, live)
+        [first | _more] -> unsafe(first)
+      end
+
+    %{look | left_out: Enum.uniq_by(left_out, & &1.job)}
   end
 
   defp unsafe(%{why: why, mend: mend, job: job}),
@@ -166,7 +174,8 @@ defmodule MishkaAutomation.Evals.Publish do
       run: nil,
       said: :open,
       why: [],
-      job: nil
+      job: nil,
+      left_out: []
     }
 
   defp drafted(changed, suite, _definition, _workflow)
