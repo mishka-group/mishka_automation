@@ -95,6 +95,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   require Ash.Query
 
+  alias Ash.Resource.Info
   alias AshPostgres.DataLayer.Info, as: DataLayerInfo
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Dev.{DesignSamples, Generator, SampleWorkflows}
@@ -231,9 +232,11 @@ defmodule MishkaAutomation.Dev.Samples do
   workflow of `names` (all of them by default) whose steps read what its start does not hand gets the
   draft `MishkaAutomation.Dev.SampleWorkflows.renewed/2` answers, saved and published by its owner.
 
-  One a person changed is not touched: its draft holds something that is not live, or a version of it is
-  not the seed's. An archived one is not read. No run, card or version there is changed, and a second
-  call finds nothing to do. Answers how many it `renewed`, and the names of those it `left` under why.
+  One a person changed is not touched: its draft holds something that is not live, a version of it is
+  not the seed's, its sentence is another, a setting of its Settings tab is not what a new workflow
+  has, or it has another owner. One a person gave another name is no sample any more, and an archived
+  one is not read. No run, card or version there is changed, and a second call finds nothing to do.
+  Answers how many it `renewed`, and the names of those it `left` under why.
 
       MishkaAutomation.Dev.Samples.renew(site_id)
       MishkaAutomation.Dev.Samples.renew(site_id, ["Order confirmation"])
@@ -246,14 +249,17 @@ defmodule MishkaAutomation.Dev.Samples do
     specs = SampleWorkflows.all(%{}, many([]))
     inputs = Map.new(specs, &{&1.name, SampleWorkflows.first_input(&1)})
     notes = Enum.flat_map(specs, & &1.versions) ++ [@renewed]
-    samples = Map.keys(inputs) ++ DesignSamples.names()
+    sentences = Map.merge(DesignSamples.sentences(), Map.new(specs, &{&1.name, &1.description}))
+    samples = Map.keys(sentences)
 
     outcomes =
       for workflow <- named(site_id, for(name <- names || samples, name in samples, do: name)),
           input = Map.get(inputs, workflow.name, @first_input),
           draft = SampleWorkflows.renewed(workflow.draft, input),
           draft != workflow.draft,
-          do: {workflow.name, changed_by_hand(workflow, notes) || renewed(workflow, draft)}
+          do:
+            {workflow.name,
+             changed_by_hand(workflow, notes, sentences) || renewed(workflow, draft)}
 
     {renewed, left} = Enum.split_with(outcomes, &match?({_name, :renewed}, &1))
 
@@ -267,16 +273,37 @@ defmodule MishkaAutomation.Dev.Samples do
     Workflow
     |> Ash.Query.filter(name in ^names and state != :archived and not is_nil(owner_id))
     |> Ash.Query.sort(:name)
-    |> Ash.Query.load([:owner, :live_version, versions: Ash.Query.select(Version, [:id, :note])])
+    |> Ash.Query.load([
+      :owner,
+      :live_version,
+      versions: Ash.Query.select(Version, [:id, :note, :published_by_id])
+    ])
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
   end
 
-  # What a person did to it, `nil` where the seed alone wrote it: a person's save raises the stamp of a
-  # draft that was never published, and a person's publish has a note of its own, or none.
-  defp changed_by_hand(%{live_version: nil, draft_revision: 0}, _notes), do: nil
-  defp changed_by_hand(%{live_version: nil}, _notes), do: "its draft was saved by a person"
+  # What a person did to it, `nil` where the seed alone wrote it.
+  defp changed_by_hand(workflow, notes, sentences) do
+    cond do
+      steps = steps_by_hand(workflow, notes) ->
+        steps
 
-  defp changed_by_hand(%{owner: owner, versions: versions} = workflow, notes) do
+      sentence(workflow.draft) != sentence_before(workflow, sentences) ->
+        "its description was changed"
+
+      settings_changed?(workflow) ->
+        "its settings were changed"
+
+      true ->
+        nil
+    end
+  end
+
+  # A person's save raises the stamp of a draft that was never published, and a person's publish has a
+  # note of its own, or none.
+  defp steps_by_hand(%{live_version: nil, draft_revision: 0}, _notes), do: nil
+  defp steps_by_hand(%{live_version: nil}, _notes), do: "its draft was saved by a person"
+
+  defp steps_by_hand(%{owner: owner, versions: versions} = workflow, notes) do
     cond do
       not Enum.all?(versions, &(&1.note in notes)) ->
         "a person published a version of it"
@@ -287,6 +314,22 @@ defmodule MishkaAutomation.Dev.Samples do
       true ->
         nil
     end
+  end
+
+  # A new sentence holds at once, so it is neither a change of the draft nor of its stamp.
+  defp sentence_before(%{live_version: nil, name: name}, sentences), do: sentences[name]
+  defp sentence_before(%{live_version: live}, _sentences), do: sentence(live.definition)
+
+  defp sentence(definition), do: get_in(definition, ["meta", "description"])
+
+  # The seed makes a workflow with the settings of a new one, but the run mode, which is live at once,
+  # and its owner publishes it.
+  defp settings_changed?(workflow) do
+    settings = Info.action(Workflow, :update_settings).accept -- [:name, :run_mode]
+
+    workflow.run_mode != workflow.live_mode or
+      Enum.any?(settings, &(Map.fetch!(workflow, &1) != Info.attribute(Workflow, &1).default)) or
+      Enum.any?(workflow.versions, &(&1.published_by_id != workflow.owner_id))
   end
 
   # Saved and published together, or not at all.
