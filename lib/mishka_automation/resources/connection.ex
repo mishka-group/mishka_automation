@@ -324,7 +324,7 @@ defmodule MishkaAutomation.Connection do
       change {Changes.ConnectionSkips, on: :write}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
-      change {Changes.StillAsOpened, fields: @edited}
+      change {Changes.StillAsOpened, fields: @edited, keys: [secret: :sealed_secret]}
     end
 
     update :master_update do
@@ -367,7 +367,7 @@ defmodule MishkaAutomation.Connection do
       change {Changes.ConnectionSkips, on: :write}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
-      change {Changes.StillAsOpened, fields: @edited}
+      change {Changes.StillAsOpened, fields: @edited, keys: [secret: :sealed_secret]}
     end
 
     destroy :destroy do
