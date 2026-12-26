@@ -185,6 +185,7 @@ defmodule MishkaAutomation.HubServer do
       field :left, integer(), enforce: true, derives: "validate(integer)"
       field :names, list(String.t()), derives: "validate(list, max_len=5)"
       field :asks, String.t(), derives: "validate(optional=[string, max_len=80])"
+      field :typed, list(String.t()), derives: "validate(list, max_len=20)"
 
       sub_field :reasons, list(struct()), structs: true do
         field :name, String.t(), enforce: true, derives: "validate(string, max_len=128)"

@@ -214,6 +214,15 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
             header: @facts["asks"]
           )}
         </Components.drawer_note>
+        <Components.drawer_note
+          :if={@facts["typed"] not in [nil, []]}
+          tone={:info}
+          testid="hub-server-description-typed"
+        >
+          {gettext("Its address already says {$names}, so no tool takes that as an input.",
+            names: Enum.join(@facts["typed"], ", ")
+          )}
+        </Components.drawer_note>
         <Components.drawer_list
           :if={@facts["reasons"] not in [nil, []]}
           items={

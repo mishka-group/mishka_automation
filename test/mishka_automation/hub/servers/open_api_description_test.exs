@@ -248,6 +248,21 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
              %{"X-Trace" => "header"}
   end
 
+  test "a query input the service's address already gives a value to is left out, and said" do
+    parameters =
+      for name <- ["api-version", "shop", "shop[id]", "page"], do: parameter(name, "query")
+
+    document = document(%{"/orders" => %{"get" => %{"parameters" => parameters}}})
+    address = @url <> "?api%2Dversion=2&shop%5Bname%5D=a"
+
+    assert Map.keys(inputs(tool(document, url: address))) == ["page"]
+    assert {:ok, %{facts: %{typed: typed}}} = read(document, url: address)
+    assert Enum.sort(typed) == ["api-version", "shop", "shop[id]"]
+
+    assert map_size(inputs(tool(document))) == 4
+    assert {:ok, %{facts: %{typed: []}}} = read(document)
+  end
+
   test "what cannot be a tool is left out with its reason" do
     file = %{"requestBody" => %{"content" => %{"multipart/form-data" => %{"schema" => %{}}}}}
     xml = %{"requestBody" => %{"content" => %{"application/xml" => %{"schema" => %{}}}}}
@@ -432,6 +447,79 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
     end
   end
 
+  test "paths that share an item by reference are operations of their own" do
+    item = %{
+      "parameters" => [%{"name" => "id", "in" => "path", "required" => true}],
+      "get" => %{"summary" => "Reads one"}
+    }
+
+    paths =
+      Map.new(~w(/a/{id} /b/{id} /c/{key}), &{&1, %{"$ref" => "#/components/pathItems/One"}})
+
+    document = document(paths, %{"components" => %{"pathItems" => %{"One" => item}}})
+    {:ok, read} = read(document)
+
+    assert [%{path: "/a/{id}", left: nil}, %{path: "/b/{id}", left: nil}, last] = read.operations
+    assert %{path: "/c/{key}", left: "address", inputs: [], body: nil} = last
+    assert {[%{"title" => "Reads one"}, _b], []} = Description.tools(read, :all)
+  end
+
+  test "schemas whose names are written alike keep a name each" do
+    names = ["Item", "Item!", "Item?", "Item_2", "Item_2!"]
+
+    fields = Map.new(names, &{"for " <> &1, %{"$ref" => "#/components/schemas/" <> &1}})
+    schemas = Map.new(names, &{&1, %{"type" => "string", "title" => &1}})
+
+    %{"inputSchema" => %{"$defs" => defs, "properties" => inputs}} =
+      %{"type" => "object", "properties" => fields}
+      |> json_body()
+      |> one(%{"components" => %{"schemas" => schemas}})
+      |> tool()
+
+    assert map_size(defs) == 5
+
+    for name <- names do
+      assert "#/$defs/" <> kept = inputs["for " <> name]["$ref"]
+      assert defs[kept]["title"] == name
+    end
+  end
+
+  # Twice as much of both would be four times the work if each were read for each.
+  test "a file twice as long is about twice the work, whatever it repeats" do
+    shared = fn many ->
+      item = %{
+        "parameters" => for(n <- 1..many, do: %{"$ref" => "#/components/parameters/p#{n}"}),
+        "get" => %{}
+      }
+
+      parameters = Map.new(1..many, &{"p#{&1}", %{"name" => "p#{&1}", "in" => "query"}})
+      components = %{"pathItems" => %{"All" => item}, "parameters" => parameters}
+
+      1..many
+      |> Map.new(&{"/a#{&1}", %{"$ref" => "#/components/pathItems/All"}})
+      |> document(%{"components" => components})
+    end
+
+    alike = fn many ->
+      names = for n <- 1..many, do: String.duplicate("!", n)
+      refs = for name <- names, do: %{"$ref" => "#/components/schemas/" <> name}
+
+      %{"anyOf" => refs}
+      |> json_body()
+      |> one(%{"components" => %{"schemas" => Map.new(names, &{&1, %{}})}})
+    end
+
+    assert work(fn -> read(shared.(200)) end) < 3 * work(fn -> read(shared.(100)) end)
+    assert work(fn -> tools(alike.(400)) end) < 3 * work(fn -> tools(alike.(200)) end)
+  end
+
+  defp work(fun) do
+    {:reductions, before} = Process.info(self(), :reductions)
+    fun.()
+    {:reductions, now} = Process.info(self(), :reductions)
+    now - before
+  end
+
   test "parts of the wrong kind are passed over, never raised on" do
     odd = [nil, 1, "x", [], %{}, [nil], %{"a" => 1}, true]
 
@@ -495,8 +583,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
          }}
       end)
 
-    text = JSON.encode!(document(paths))
-    _warm = tools(text)
+    # A small one the same way first, so what is counted is the words and no code loaded late.
+    {[_get, _post], []} = paths |> Enum.take(1) |> Map.new() |> document() |> tools()
     before = :erlang.system_info(:atom_count)
     {tools, []} = paths |> document() |> tools()
 

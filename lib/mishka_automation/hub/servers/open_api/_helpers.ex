@@ -60,14 +60,39 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
   """
   @spec percent_decoded(String.t()) :: binary()
   def percent_decoded(text) do
+    if String.contains?(text, "%"), do: decoded(text), else: text
+  end
+
+  defp decoded(text) do
     Regex.replace(~r/%([0-9A-Fa-f]{2})/, text, fn _whole, hex ->
       Base.decode16!(hex, case: :mixed)
     end)
   end
 
   @doc """
+  The names the query of the address `url` gives a value to, as `query_name/1` has them.
+
+      iex> query_names("https://api.shop.example/v2?api-version=2&filter%5Bshop%5D=1")
+      ["api-version", "filter"]
+      iex> query_names(nil)
+      []
+  """
+  @spec query_names(String.t() | nil) :: [String.t()]
+  def query_names(url) do
+    for pair <- String.split(URI.parse(url || "").query || "", "&", trim: true) do
+      [name | _value] = String.split(pair, "=", parts: 2)
+      name |> String.replace("+", " ") |> percent_decoded() |> query_name()
+    end
+  end
+
+  @doc "The name of a query's value without the field it is of: `filter[shop]` is `filter`."
+  @spec query_name(String.t()) :: String.t()
+  def query_name(name), do: name |> String.split("[", parts: 2) |> hd()
+
+  @doc """
   A text of the description, trimmed and cut to `most` letters, or nil for none. A number is
-  written as text: a version may be one in YAML.
+  written as text: a version may be one in YAML. Only its start is read, and what is kept holds no
+  part of the longer text in memory.
 
       iex> text(" Shop\0 ", 3)
       "Sho"
@@ -78,13 +103,23 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
   def text(held, most) when is_number(held), do: held |> to_string() |> text(most)
 
   def text(held, most) when is_binary(held) do
-    case held |> clean() |> String.trim() |> String.slice(0, most) do
+    case held |> start(8 * most) |> clean() |> String.trim() |> String.slice(0, most) do
       "" -> nil
-      text -> text
+      text -> :binary.copy(text)
     end
   end
 
   def text(_none, _most), do: nil
+
+  # A letter may be any number of bytes, so the bytes are counted first.
+  defp start(text, bytes) when byte_size(text) <= bytes, do: text
+
+  defp start(text, bytes) do
+    case text |> binary_part(0, bytes) |> :unicode.characters_to_binary() do
+      {_broken_off, whole, _rest} -> whole
+      whole -> whole
+    end
+  end
 
   @doc "`text` without the letter NUL, which the database keeps in no text."
   @spec clean(String.t()) :: String.t()

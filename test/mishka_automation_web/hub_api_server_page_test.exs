@@ -162,7 +162,12 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
   describe "its page" do
     test "says another address and another key its file names, and what cannot be a tool", ctx do
       paths = %{
-        "/a" => %{"get" => %{"operationId" => "good"}},
+        "/a" => %{
+          "get" => %{
+            "operationId" => "good",
+            "parameters" => [%{"name" => "edition", "in" => "query"}]
+          }
+        },
         "/b" => %{"get" => %{"operationId" => "gone_soon", "deprecated" => true}}
       }
 
@@ -177,7 +182,7 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
       }
 
       OutsideApi.set!(ctx.api, :description, OutsideApi.description(paths, more))
-      server = added!(ctx)
+      server = added!(ctx, %{url: ctx.api.url <> "?edition=2"})
       {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, server)
 
       words = fn testid ->
@@ -190,6 +195,7 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
                "Calls go only to https://api.shop.example/v2"
 
       assert words.("hub-server-description-asks") =~ "X-Shop-Key"
+      assert words.("hub-server-description-typed") =~ "Its address already says edition"
       assert words.("hub-server-description") =~ "2 operations, 1 of them cannot be a tool"
       assert words.("hub-server-description") =~ "gone_soon"
     end

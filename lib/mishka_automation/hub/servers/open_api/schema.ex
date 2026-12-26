@@ -173,8 +173,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
 
   defp defs(%{todo: []} = state, made), do: {made, state}
 
-  defp defs(%{todo: [{ref, name} | rest]} = state, made) do
-    {held, state} = ref |> at(state.document) |> schema(%{state | todo: rest})
+  defp defs(%{todo: [{node, name} | rest]} = state, made) do
+    {held, state} = schema(node, %{state | todo: rest})
     defs(state, Map.put(made, name, held))
   end
 
@@ -292,27 +292,36 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
 
   defp first_referred(nil, _ref, state), do: {[], %{state | why: "reference"}}
 
-  defp first_referred(_held, ref, state) do
-    name = def_name(ref, state.taken)
+  defp first_referred(node, ref, state) do
+    {name, taken} = def_name(ref, state.taken)
 
     referred(ref, %{
       state
       | names: Map.put(state.names, ref, name),
-        taken: Map.put(state.taken, name, true),
-        todo: [{ref, name} | state.todo]
+        taken: taken,
+        todo: [{node, name} | state.todo]
     })
   end
 
+  # A name of its own under `$defs`, and `taken` with it: each name with the last number it was
+  # given, so the next one like it does not count from the start.
   defp def_name(ref, taken) do
     base =
       ref
       |> String.replace_prefix("#/components/schemas/", "")
       |> String.replace(~r/[^A-Za-z0-9._-]+/, "_")
       |> String.trim("_")
-      |> String.slice(0, 100)
+      |> binary_slice(0, 100)
 
-    [base]
-    |> Stream.concat(Stream.map(Stream.iterate(2, &(&1 + 1)), &"#{base}_#{&1}"))
-    |> Enum.find(&(not is_map_key(taken, &1)))
+    case taken do
+      %{^base => last} ->
+        number = last |> Stream.iterate(&(&1 + 1)) |> Enum.find(&(not taken?(base, &1, taken)))
+        {"#{base}_#{number}", Map.merge(taken, %{base => number + 1, "#{base}_#{number}" => 2})}
+
+      _free ->
+        {base, Map.put(taken, base, 2)}
+    end
   end
+
+  defp taken?(base, number, taken), do: is_map_key(taken, "#{base}_#{number}")
 end

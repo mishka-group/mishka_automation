@@ -150,7 +150,7 @@ SPDX-License-Identifier: Apache-2.0
     <li><a href="#master">17. A master and a site admin</a></li>
     <li><a href="#phone">18. On a phone</a></li>
     <li><a href="#faq">19. Questions</a></li>
-    <li><a href="#test">20. Check the eight parts yourself</a></li>
+    <li><a href="#test">20. Check each part yourself</a></li>
     <li><a href="#gaps">21. Known gaps</a></li>
   </ol>
 </nav>
@@ -814,6 +814,9 @@ claude mcp login mishka-all</code></pre>
   <figcaption>Limits: calls a minute, when to give up, when to stop after failures, and when to try again.</figcaption>
 </figure>
 <p>"What its tools may do at first" has three choices: <strong>Ask first, except reading</strong>, <strong>Always ask first</strong> and <strong>Off until I choose</strong>. A long answer is shortened at a number of tokens you set, from 500 to 50,000. Defaults on the Limits tab: 120 calls a minute, give up after 20 seconds, stop after 5 failures, try again after 60 seconds.</p>
+<h3 id="servers-api">A web service as tools</h3>
+<p>Many services have no MCP server but publish an OpenAPI file: a list of what one can ask them. Pick <strong>An API as tools</strong> on the Address tab and give two addresses, the service's own and the one of its OpenAPI file. Each entry of the file becomes one tool. Calls go only to the service's own address, with the key you gave, whatever the file says.</p>
+<p>A file with more than 50 entries gives no tool until you pick some, so an agent's list stays short. Press <strong>Pick its tools</strong>, find the entries by a word or a tag, tick them and press <strong>Make them tools</strong>.</p>
 
 <!-- 12 -->
 <h2 id="open-to-agents">12. Open to agents</h2>
@@ -1227,8 +1230,8 @@ return names</code></pre>
 <p>Start on <strong>Read only</strong> with a read-only key. When it does what you want, make an MCP of your own with only the tools it needs.</p>
 
 <!-- 20 -->
-<h2 id="test">20. Check the eight parts yourself</h2>
-<p>One walk for each part of the hub's plan. Take them in this order, once as a master and once as a site admin; both together take about an hour. You need the site running at <code>http://localhost:4030</code> and one agent connected (section 4). Use a throwaway key and revoke it at the end.</p>
+<h2 id="test">20. Check each part yourself</h2>
+<p>One walk for each of the eight parts of the hub's plan, and one for a web service as tools. Take them in this order, once as a master and once as a site admin; both together take a bit over an hour. You need the site running at <code>http://localhost:4030</code> and one agent connected (section 4). Use a throwaway key and revoke it at the end.</p>
 <div class="step-card" id="test-1">
 <h4>1. Every part of the CMS is a tool</h4>
 <p>An agent can do what the admin can do, and nobody lists the tools by hand.</p>
@@ -1320,6 +1323,19 @@ return names</code></pre>
 </ol>
 <h4>You should see</h4>
 <p>Both people see the change, History names the agent and its person, and <strong>Undo</strong> takes it away. With agents off, the agent is refused and told where a person turns them on.</p>
+</div>
+<div class="step-card" id="test-9">
+<h4>9. A web service as tools</h4>
+<p>A service with an OpenAPI file joins the hub, and you say which of its entries are tools.</p>
+<h4>You do</h4>
+<ol>
+  <li>Open <a href="http://localhost:4030/admin/dashboard/automation/hub">the MCP hub</a>, press <strong>Add a server</strong> and pick <strong>An API as tools</strong>. Give the service's address and the address of its OpenAPI file, best one with more than 50 entries.</li>
+  <li>When it says Healthy, press <strong>Pick its tools</strong> at the top of its page. A window lists the entries of the file, twenty a page.</li>
+  <li>Find some by a word, a tag, or whether they are tools. Tick five and press <strong>Make them tools</strong>, then tick one of them and press <strong>Take them out</strong>.</li>
+  <li>Ask your agent for one of the four that are left.</li>
+</ol>
+<h4>You should see</h4>
+<p>The foot of the window counts how many of at most 200 are picked. Each press saves at once, and the Tools tab shows four tools. The agent finds the one you asked for, and a card asks you before it runs: also a tool that says it only reads asks, until you confirm that on its page.</p>
 </div>
 <p>Something else happens? Write down the page, what you pressed and what it said, and add it to <a href="https://github.com/mishka-group/mishka_automation/issues/205">#205</a>.</p>
 

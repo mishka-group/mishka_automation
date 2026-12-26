@@ -58,9 +58,10 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
 
   @reader 2
   @description_bytes 16 * 1024 * 1024
-  # What reading one may take: a large real one takes a quarter of it, one of tiny values alone more.
+  # What reading one may take beside its own text: a large real one takes a quarter of it, one of
+  # tiny values alone more.
   @reading_mb 300
-  @reading_ms 60_000
+  @reading_ms 20_000
   @max_bytes 4 * 1024 * 1024
   @max_tools 200
   @without_picking 50
@@ -176,10 +177,10 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
 
     reading = fn ->
       Process.flag(:max_heap_size, %{
-        size: div(@reading_mb * 1_048_576, :erlang.system_info(:wordsize)),
+        size: div(@reading_mb * 1_048_576 + @description_bytes, :erlang.system_info(:wordsize)),
         kill: true,
         error_logger: false,
-        include_shared_binaries: false
+        include_shared_binaries: true
       })
 
       Gettext.put_locale(MishkaCmsCore.Gettext, locale)
@@ -310,17 +311,18 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
           do: {name, place, given[name]}
     end
 
+    query =
+      places
+      |> Map.values()
+      |> Enum.filter(&String.starts_with?(&1, "query"))
+      |> of.()
+      |> Enum.flat_map(&pairs/1)
+
     with :ok <- taken(given, places),
+         :ok <- untyped(query, server.url),
          {:ok, path} <- path(recipe["path"], given),
          {:ok, headers} <- headers(of.(["header"])) do
       {body, type} = body(recipe, of.(["body"]))
-
-      query =
-        places
-        |> Map.values()
-        |> Enum.filter(&String.starts_with?(&1, "query"))
-        |> of.()
-        |> Enum.flat_map(&pairs/1)
 
       {:ok,
        %{
@@ -333,6 +335,23 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
          most: min(@max_bytes, Defaults.answer_bytes(server.site_id)),
          timeout_ms: server.give_up_after * 1000
        }}
+    end
+  end
+
+  # The fields of an object may be names of the query too, so what is sent is held to the address
+  # as well as the inputs are.
+  defp untyped(query, url) do
+    typed = Helpers.query_names(url)
+
+    case Enum.filter(query, fn {name, _value} -> Helpers.query_name(name) in typed end) do
+      [] ->
+        :ok
+
+      twice ->
+        not_sent(
+          gettext_noop("The address of the service already says {$keys}, so nothing was sent."),
+          keys: twice |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Strict.names()
+        )
     end
   end
 

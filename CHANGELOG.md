@@ -23,7 +23,8 @@
   tick them and make them tools, up to 200.
 - An operation of an API whose filter or other optional input is too big to list is a tool too. The tool's page and an
   agent read that its fields are not listed, and a change of one of them asks again. OpenAPI files in JSON may have
-  16 MiB, and one that would fill the server's memory is stopped with a sentence.
+  16 MiB, and one that would fill the server's memory is stopped with a sentence. An input the service's address already
+  says, such as `?api-version=2`, is no input of its tools.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
   about 31 minutes. Now it is cut in time, the next server takes the run on, and its log says that the server
   stopped. `docs/when-a-step-runs-twice.md` says how long a host should wait before it kills the server.

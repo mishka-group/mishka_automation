@@ -279,6 +279,60 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       assert tools == server.tools
     end
 
+    test "one whose tools would repeat a long text without end is stopped too", ctx do
+      server = added!(ctx)
+      long = String.duplicate("words ", 35_000)
+
+      text = """
+      openapi: 3.1.0
+      x: &long "\\0#{long}"
+      paths:
+        /orders:
+          get:
+            operationId: listOrders
+            parameters:
+              - name: sort
+                in: query
+                schema: {enum: [#{Enum.map_join(1..2_000, ", ", fn _one -> "*long" end)}]}
+      """
+
+      OutsideApi.set!(ctx.api, :described, fn _request -> {200, [], text} end)
+
+      assert %{last_error: error, tools: tools} = act!(server, :refresh, ctx)
+      assert error =~ "too much memory or time to read"
+      assert tools == server.tools
+    end
+
+    test "whose address has a query of its own sends each name of it once", ctx do
+      paths = %{
+        "/orders" => %{
+          "get" => %{
+            "operationId" => "listOrders",
+            "parameters" => [
+              %{"name" => "edition", "in" => "query"},
+              %{"name" => "filter", "in" => "query", "schema" => %{"type" => "object"}}
+            ]
+          }
+        }
+      }
+
+      OutsideApi.set!(ctx.api, :description, OutsideApi.description(paths))
+      server = added!(ctx, %{url: ctx.api.url <> "?edition=2"})
+      assert server.spec_facts["typed"] == ["edition"]
+      heard()
+
+      call = fn filter ->
+        Call.run(caller(ctx), "outside:shop:listorders", %{"filter" => filter}, asked: true)
+      end
+
+      assert {:ok, _answer} = call.(%{"status" => "open"})
+      assert [%{query: "edition=2&status=open"}] = heard()
+
+      assert {:failed, sentence} = call.(%{"edition" => "9"})
+      assert sentence =~ "The address of the service already says edition"
+      assert heard() == []
+    end
+
     test "with more than 50 operations gives no tool; one that grew keeps what it gave", ctx do
       OutsideApi.set!(ctx.api, :description, OutsideApi.description(OutsideApi.many(60)))
       server = added!(ctx)
