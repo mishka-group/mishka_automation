@@ -25,10 +25,20 @@ defmodule MishkaAutomation.Resources.Fragments.RunWake do
       change Changes.StartRun
       change Changes.EnqueueAdvance
     end
+
+    update :forget do
+      description "Whoever wrote in a chat asked to be forgotten: an ended run keeps nothing of what started it (`MishkaAutomation.Bots.Forget`)."
+      accept []
+
+      change set_attribute(:input, %{})
+      change set_attribute(:data, %{})
+      change set_attribute(:reason, nil)
+      change set_attribute(:started_by_label, nil)
+    end
   end
 
   policies do
-    policy action(:wake_bot) do
+    policy action([:wake_bot, :forget]) do
       forbid_if always()
     end
   end

@@ -46,7 +46,7 @@ defmodule MishkaAutomation.ChannelEvent do
     "admin:dashboard:automation:channels:write",
     "admin:api:automation:channels:write"
   ]
-  @engine [:engine_read, :keep, :refuse, :tell, :told, :give_up]
+  @engine [:engine_read, :keep, :refuse, :tell, :told, :give_up, :forget]
   @kinds MishkaAutomation.Channels.Heard.kinds()
 
   @said [
@@ -172,7 +172,18 @@ defmodule MishkaAutomation.ChannelEvent do
 
     update :told do
       description "The job: how telling it ended, and the names that were found for it."
-      accept [:state, :taken_by, :note, :room_id, :text, :room_name, :from_name]
+
+      accept [
+        :state,
+        :taken_by,
+        :note,
+        :room_id,
+        :text,
+        :room_name,
+        :from_name,
+        :from_external_id
+      ]
+
       change set_attribute(:sealed_handle, nil)
     end
 
@@ -182,6 +193,21 @@ defmodule MishkaAutomation.ChannelEvent do
       change set_attribute(:state, :told)
       change set_attribute(:sealed_handle, nil)
       change set_attribute(:note, "Reading it stopped with an error three times.")
+    end
+
+    update :forget do
+      description "Whoever wrote it asked to be forgotten: only that something was heard stays, so the same event is still known (`MishkaAutomation.Bots.Forget`)."
+      accept []
+      change set_attribute(:text, nil)
+      change set_attribute(:command, nil)
+      change set_attribute(:from_name, nil)
+      change set_attribute(:from_external_id, nil)
+      change set_attribute(:sealed_handle, nil)
+
+      change atomic_update(
+               :room_name,
+               expr(if room_kind == :direct, do: nil, else: room_name)
+             )
     end
   end
 

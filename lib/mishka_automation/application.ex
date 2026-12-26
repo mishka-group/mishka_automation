@@ -213,6 +213,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.BotPassword,
     MishkaAutomation.Hooks.BotMail,
     MishkaAutomation.Hooks.BotGuest,
+    MishkaAutomation.Hooks.BotWords,
     MishkaAutomation.Hooks.BotHears,
     MishkaAutomation.Hooks.BotAllowance,
     MishkaAutomation.Hooks.BotPage,

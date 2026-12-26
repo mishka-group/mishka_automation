@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{ChannelDelivery, ChannelEvent, Wait}
+  alias MishkaAutomation.{BotItem, ChannelDelivery, ChannelEvent, Wait}
   alias MishkaAutomation.Channels.{Held, Passed}
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -164,7 +164,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   defp said(%ChannelDelivery{} = delivery),
     do: gettext("out · {$room} · a message", room: Parts.room_name(delivery.room))
 
-  defp said(%Wait{} = card) do
+  defp said(%held{} = card) when held in [Wait, BotItem] do
     %{from: from, answer?: answer?} = told = Held.told(card)
     words = [room: held_place(told), who: from || gettext("somebody")]
 
@@ -201,6 +201,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   def ended(%ChannelEvent{state: :kept}), do: {:mute, gettext("kept, told to nobody")}
 
   def ended(%ChannelEvent{taken_by: "automation"}), do: {:ok, gettext("taken by a workflow")}
+  def ended(%ChannelEvent{taken_by: "bot"}), do: {:ok, gettext("taken by a bot")}
   def ended(%ChannelEvent{taken_by: by}) when is_binary(by), do: {:ok, gettext("taken")}
   def ended(%ChannelEvent{}), do: {:mute, gettext("nobody waited for it")}
 
@@ -210,7 +211,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   def ended(%ChannelDelivery{state: :failed}), do: {:bad, gettext("not delivered")}
   def ended(%ChannelDelivery{state: :uncertain}), do: {:warn, gettext("may have arrived")}
 
-  def ended(%Wait{} = card),
+  def ended(%held{} = card) when held in [Wait, BotItem],
     do: {:warn, gettext("waits for {$who}", who: Held.asked(card))}
 
   attr(:line, :any,
@@ -221,6 +222,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   attr(:accounts, :list, required: true)
   attr(:may_write?, :boolean, required: true)
   attr(:may_decide?, :boolean, required: true, doc: "whether the person may open the decisions")
+  attr(:may_bots?, :boolean, required: true, doc: "whether the person may open the bots")
 
   @doc "The drawer of one line."
   def drawer(assigns) do
@@ -259,6 +261,18 @@ defmodule MishkaAutomationWeb.Channels.Log do
           {gettext("Open the card")}
         </Components.action_button>
       </:footer>
+      <:footer :if={is_struct(@line, BotItem) and @may_bots?}>
+        <Components.action_button phx-click={Windows.ask_close(drawer_id())}>
+          {gettext("Close")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          navigate={Routes.bot_path(@line.bot_id, "mail")}
+          data-testid="channel-line-mailbox"
+        >
+          {gettext("Open the mailbox")}
+        </Components.action_button>
+      </:footer>
       <:footer :if={again?(@line) and @may_write?}>
         <Components.action_button phx-click={Windows.ask_close(drawer_id())}>
           {gettext("Close")}
@@ -283,7 +297,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   defp title(%ChannelEvent{} = event), do: what(event)
   defp title(%ChannelDelivery{}), do: gettext("A message of this site")
 
-  defp title(%Wait{} = card) do
+  defp title(%held{} = card) when held in [Wait, BotItem] do
     case Held.told(card) do
       %{answer?: true} -> gettext("An answer that waits for a person")
       %{answer?: false} -> gettext("A step that waits for a person")
@@ -295,7 +309,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
   defp sub(%{inserted_at: at}), do: Localized.datetime(at)
   defp sub(_none), do: nil
 
-  defp account(accounts, %Wait{} = card),
+  defp account(accounts, %held{} = card) when held in [Wait, BotItem],
     do: account(accounts, %{account_id: Held.account_id(card)})
 
   defp account(accounts, %{account_id: id}), do: Enum.find(accounts, &(&1.id == id))
@@ -341,7 +355,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
       end ++ [{gettext("Its id"), delivery.id}]
   end
 
-  defp rows(%Wait{} = card, account) do
+  defp rows(%held{} = card, account) when held in [Wait, BotItem] do
     told = Held.told(card)
 
     [
@@ -352,6 +366,12 @@ defmodule MishkaAutomationWeb.Channels.Log do
       {gettext("Waits for"), Held.asked(card)}
     ]
   end
+
+  defp note(%BotItem{}),
+    do:
+      gettext(
+        "Nobody was answered yet: a person looks first. Why, and what it says, is in the mailbox of the bot."
+      )
 
   defp note(%Wait{}),
     do:
@@ -394,6 +414,17 @@ defmodule MishkaAutomationWeb.Channels.Log do
       %{
         title: gettext("Nothing of what it said"),
         note: gettext("Only when it came and why it was refused.")
+      }
+    ]
+
+  defp kept(%BotItem{}, _account),
+    do: [
+      %{
+        title: gettext("The reply that is ready"),
+        note:
+          gettext(
+            "Whoever may change the bots sends it, changes it or drops it in the mailbox of the bot."
+          )
       }
     ]
 

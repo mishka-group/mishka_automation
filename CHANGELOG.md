@@ -12,6 +12,11 @@
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
 - A room of a chat has the team of bots or the one bot that lives there. A message there wakes the bot, or the lead of
   the team, once, and the answer goes out under it as the room allows: by itself, after a person looked, or not at all.
+- The first answer of a bot in a chat says that an AI writes it, how to reach a person and how to be forgotten. "Talk to a
+  person" silences it for whoever asked until a person gives the talk back. "Forget me" deletes what they wrote, and says
+  what stays.
+- A bot is told what was said before in the same talk. An answer of a bot that waits for a person is in the log of the
+  chat.
 - "Rooms" on the page of a team shows who may do what on each chat platform. A rule set there is set for all rooms of
   the team on it, with Undo, and the team can rest on one platform alone.
 - The tile "Bots" says how many archived bots it leaves out.

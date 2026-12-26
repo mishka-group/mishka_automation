@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Events do
   | `bot_templates/0` | `"automation:bots:templates"` | `MishkaAutomation.Bots.Templates`: what a new bot or team starts from |
   | `channel_heard/0` | `"automation:channel:heard"` | `MishkaAutomation.Channels`: a chat platform told the site something; take it, or leave it to the next |
   | `channel_reply/0` | `"automation:channel:reply"` | `MishkaAutomation.Channels.Reply`: an answer is about to go out in a chat by itself; have it wait, or say nothing |
+  | `channel_forget/0` | `"automation:channel:forget"` | `MishkaAutomation.Bots.Forget`: somebody in a chat asked to be forgotten; delete what a plugin keeps of them |
   | `trigger_events/0` | `"automation:trigger_events"` | `MishkaAutomation.Triggers.Events` |
   | `workflow_to_do/0` | `"automation:workflow:to_do"` | `MishkaAutomation.Workflow.ToDo` |
   | `export_columns/0` | `"automation:export:columns"` | `MishkaAutomation.Run.Export` |
@@ -648,6 +649,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(An answer that is about to go out in a chat by itself: `"automation:channel:reply"`.)
   @spec channel_reply() :: String.t()
   def channel_reply, do: "automation:channel:reply"
+
+  @doc ~s(Somebody in a chat asked to be forgotten: `"automation:channel:forget"`.)
+  @spec channel_forget() :: String.t()
+  def channel_forget, do: "automation:channel:forget"
 
   @doc ~s(The event of the `:coding_agents` kind: `"automation:coding:agents"`.)
   @spec coding_agents() :: String.t()

@@ -122,6 +122,10 @@ defmodule MishkaAutomation.BotTalk do
       change BotTalkBack
     end
 
+    destroy :forget do
+      description "The engine: its writer asked to be forgotten, so the talk is gone (`MishkaAutomation.Bots.Forget`)."
+    end
+
     destroy :expire do
       description "The engine: a day passed with no message, so the talk is the bot's again."
       require_atomic? false
@@ -131,11 +135,11 @@ defmodule MishkaAutomation.BotTalk do
   end
 
   policies do
-    bypass [action([:engine_read, :expire]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:engine_read, :forget, :expire]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action([:engine_read, :take, :heard, :expire]) do
+    policy action([:engine_read, :take, :heard, :forget, :expire]) do
       forbid_if always()
     end
 

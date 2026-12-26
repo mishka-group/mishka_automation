@@ -89,9 +89,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 - [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
 - [ ] **No signal wakes a bot** yet. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/mail.ex`
-- [ ] **A wake reads one message:** what was said earlier in the talk is not in it, so "and for shoes?" is asked alone. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/wakes.ex`
-- [ ] **A guest of a chat cannot ask for a person there**, is not told first that a bot answers, and cannot have what they wrote forgotten. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/chat.ex`
-- [ ] **An answer of a bot that waits for a person** stands in the mailbox, and not in the log of the chat. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `channels/held.ex`
 - [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
 ## Chats

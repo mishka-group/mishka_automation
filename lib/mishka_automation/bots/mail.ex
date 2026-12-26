@@ -225,14 +225,17 @@ defmodule MishkaAutomation.Bots.Mail do
       {gettext_noop("A message waits for you"),
        gettext_noop("\"{$bot}\" is silent in this talk until you give it back."), :warn}
 
-  defp tell(item, person_id, type, {title, body, severity}) do
+  defp tell(item, person_id, type, {title, body, severity}),
+    do: tell(item, person_id, type, {title, body, severity, []})
+
+  defp tell(item, person_id, type, {title, body, severity, words}) do
     bot = Ash.get!(Bot, item.bot_id, engine(item))
 
     Notify.deliver(
       %{
         type: type,
         title: title,
-        body: plain("default", body, bot: bot.name),
+        body: plain("default", body, [bot: bot.name] ++ words),
         icon: "hero-chat-bubble-left-right",
         severity: severity,
         link: Routes.bot_path(bot.id, "mail"),
@@ -263,15 +266,17 @@ defmodule MishkaAutomation.Bots.Mail do
     }
 
   @doc "Stops the wake that goes for `item`, if one does, and answers what the item cost with it."
-  @spec stopped(BotItem.t(), map() | nil) :: Decimal.t() | nil
-  def stopped(%{state: :taken, run_id: run_id} = item, person) when is_binary(run_id) do
+  @spec stopped(BotItem.t(), map() | nil, String.t() | nil) :: Decimal.t() | nil
+  def stopped(item, person, why \\ nil)
+
+  def stopped(%{state: :taken, run_id: run_id} = item, person, why) when is_binary(run_id) do
     run = Ash.get!(Run, run_id, [action: :engine_read, load: [:cost]] ++ engine(item))
 
     if run.state in [:held, :queued, :running, :waiting] do
       run
       |> Changeset.for_update(
         :cancel,
-        %{reason: gettext("A person took its item over.")},
+        %{reason: why || gettext("A person took its item over.")},
         [actor: of_site(person)] ++ engine(item)
       )
       # It stops with its item, in one transaction.
@@ -282,7 +287,7 @@ defmodule MishkaAutomation.Bots.Mail do
     Wakes.sum(item.cost, run.cost)
   end
 
-  def stopped(item, _person), do: item.cost
+  def stopped(item, _person, _why), do: item.cost
 
   defp of_site(%{site_id: nil}), do: nil
   defp of_site(person), do: person
@@ -307,9 +312,9 @@ defmodule MishkaAutomation.Bots.Mail do
     |> Enum.each(&write!(&1, :to_person, %{cost: stopped(&1, person)}))
   end
 
-  @doc "Somebody in a chat asked for a person: the talk of `item` waits for one, and whoever answers for the bot is told."
-  @spec wants_person(BotItem.t()) :: :ok
-  def wants_person(%{talk: key} = item) when is_binary(key) do
+  @doc "Somebody in a chat asked for a person: the talk of `item` waits for one, and whoever answers for the bot is told, with the room they wait in."
+  @spec wants_person(BotItem.t(), String.t() | nil) :: :ok
+  def wants_person(%{talk: key} = item, room \\ nil) when is_binary(key) do
     {:ok, _done} =
       Ash.transact([Bot, BotItem, BotTalk, Run], fn ->
         _bot = Wakes.locked(item)
@@ -323,9 +328,19 @@ defmodule MishkaAutomation.Bots.Mail do
         :ok
       end)
 
-    tell_person(item, nil)
+    # In a talk a person has already they were told as it came.
+    if item.state != :person, do: tell_person(item, nil, wanted(room))
     :ok
   end
+
+  defp wanted(nil), do: silent()
+
+  defp wanted(room),
+    do:
+      {gettext_noop("Somebody asks for a person"),
+       gettext_noop(
+         "They wait in {$room}. \"{$bot}\" is silent for them until you give the talk back."
+       ), :warn, [room: room]}
 
   defp taken(bot_id, key, site_id, person_id) do
     BotTalk

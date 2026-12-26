@@ -53,7 +53,13 @@ defmodule MishkaAutomation.Bots.ChatTest do
       |> Ash.Query.sort(id: :asc)
       |> Ash.read!(tenant: site_id, authorize?: false, page: false)
 
-  defp said(ctx), do: ctx.chat |> lines() |> Enum.drop(ctx.before)
+  # Without what a bot says of itself before its first answer (`chat_words_test.exs`).
+  defp said(ctx) do
+    for {who, text} <- ctx.chat |> lines() |> Enum.drop(ctx.before) do
+      {who, String.replace(text, ~r/\AI am a bot: .*\n\n/, "")}
+    end
+  end
+
   defp log(ctx), do: ctx.chat |> events() |> List.last()
   defp act(item, action, params, person), do: Scope.update(now(item), action, params, person)
 
@@ -79,7 +85,7 @@ defmodule MishkaAutomation.Bots.ChatTest do
       assert [{"Lena Fischer", _asked}, {"Shop helper", "Fourteen days."}] = said(ctx)
 
       asked = log(ctx)
-      assert %{taken_by: "automation", note: "A bot has it in its mailbox."} = asked
+      assert %{taken_by: "bot", note: "A bot has it in its mailbox."} = asked
       assert %{state: :sent, message: sent} = ctx.chat |> deliveries() |> List.last()
       assert %{"reply_to" => reply_to, "calls" => "nobody"} = sent
       assert reply_to == asked.message_id
@@ -92,7 +98,7 @@ defmodule MishkaAutomation.Bots.ChatTest do
 
       room = %{id: ctx.room.id, external_id: "p41", kind: :direct, thread: "t9"}
       {:ok, heard} = heard(ctx, %{room: room})
-      assert %{by: "automation"} = Chat.hear(heard)
+      assert %{by: "bot"} = Chat.hear(heard)
       drain()
 
       assert [%{bot_id: lead, team_id: team_id, thread: "t9"}] = items(ctx.site.id)

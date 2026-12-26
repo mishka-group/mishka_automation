@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
   import MishkaAutomation.Test.Chat
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
+  alias MishkaAutomation.Bots.Mail
   alias MishkaAutomation.{ChannelRoom, Channels, Scope, Wait}
   alias MishkaAutomation.Channels.{Passed, Rooms, Rules}
   alias MishkaAutomation.Channels.Practice.World
@@ -96,6 +97,54 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     assert has_element?(view, "[data-testid=channel-line]", "The chat took all of it.")
     refute has_element?(view, "[data-testid=channel-line-again]")
     refute render(view) =~ "secret"
+  end
+
+  test "a bot's answer that waits is in the log with whom it waits for, and opens the mailbox",
+       ctx do
+    owner = automation_site(%{site: ctx.site})
+    bot = BotDesk.bot!(owner, %{name: "Desk bot", tools: []})
+
+    {:ok, item} =
+      Mail.hear(ctx.site.id, %{
+        bot_id: bot.id,
+        text: "my secret order",
+        kind: :question,
+        wake: false,
+        room: ctx.room.id,
+        guest: ctx.chat.account.id <> ":41",
+        guest_name: "Lena Fischer",
+        event_key: ctx.chat.account.id <> ":e1"
+      })
+
+    view = open(ctx, owner.admin)
+    waits = fn id -> line("[data-line=item-#{id}]") end
+    refute has_element?(view, waits.(item.id))
+
+    item
+    |> Ash.Changeset.for_update(:introduced, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.Changeset.force_change_attributes(%{state: :draft, answer: "Our secret answer"})
+    |> Ash.update!()
+
+    settled(view)
+    words = view |> element(waits.(item.id)) |> render() |> unmarked()
+    assert words =~ "the answer to Lena Fischer"
+    assert words =~ "waits for whoever answers for Desk bot"
+    view |> element(waits.(item.id)) |> render_click()
+    assert has_element?(view, "[data-testid=channel-line]", "a person looks first")
+    path = Routes.bot_path(bot.id, "mail")
+    assert has_element?(view, "[data-testid=channel-line-mailbox][href='#{path}']")
+    refute render(view) =~ "secret"
+
+    reader = create_user_with_permissions!([@read], site_id: ctx.site.id)
+    theirs = open(ctx, reader)
+    theirs |> element(waits.(item.id)) |> render_click()
+    refute has_element?(theirs, "[data-testid=channel-line-mailbox]")
+
+    other = automation_site(%{})
+    connect_chat!(other)
+    accounts = Passed.accounts(other.site.id, other.admin)
+    assert Passed.list(accounts, other.admin, "waits", 30) == []
+    assert Passed.fetch(accounts, other.admin, "item-" <> item.id) == nil
   end
 
   test "an answer that waits for a person is in the log with whom it waits for, and opens its card",

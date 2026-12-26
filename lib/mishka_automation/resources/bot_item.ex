@@ -88,6 +88,7 @@ defmodule MishkaAutomation.BotItem do
     BotItemParts,
     BotItemRule,
     BotItemSays,
+    BotItemSwept,
     BotItemTells,
     BotItemWakes
   }
@@ -296,7 +297,12 @@ defmodule MishkaAutomation.BotItem do
         action :sweep
         read_action :engine_read
         use_tenant_from_record?(true)
-        where expr(not is_nil(ended_at) and ended_at < ago(@keep_days, :day))
+        # An emptied one goes after a day: until then the limits of the day count it.
+        where expr(
+                (not is_nil(ended_at) and ended_at < ago(@keep_days, :day)) or
+                  (not is_nil(forgotten_at) and forgotten_at < ago(1, :day))
+              )
+
         queue(:automation)
         scheduler_cron("23 3 * * *")
         max_attempts(3)
@@ -787,8 +793,42 @@ defmodule MishkaAutomation.BotItem do
       run EndWake
     end
 
+    update :introduced do
+      description "Automation's own: the first words of the bot to this writer said that it is one (`MishkaAutomation.Bots.Chat`)."
+      accept []
+      change set_attribute(:introduced, true)
+    end
+
+    update :forget do
+      description "Automation's own: whoever wrote it in a chat asked to be forgotten, so nothing they wrote and nothing they were answered stays (`MishkaAutomation.Bots.Forget`)."
+      accept [:text]
+
+      change atomic_update(
+               :state,
+               expr(if state in ^@open, do: :closed, else: state)
+             )
+
+      change atomic_update(
+               :ended_at,
+               expr(if is_nil(ended_at), do: now(), else: ended_at)
+             )
+
+      change set_attribute(:forgotten_at, &DateTime.utc_now/0)
+      change set_attribute(:answer, nil)
+      change set_attribute(:note, nil)
+      change set_attribute(:sources, [])
+      change set_attribute(:trail, [])
+      change set_attribute(:guest_name, nil)
+      change set_attribute(:thread, nil)
+      change set_attribute(:message_id, nil)
+      change set_attribute(:wake_key, nil)
+      change set_attribute(:introduced, false)
+    end
+
     destroy :sweep do
-      description "Deletes an item that ended long ago."
+      description "Deletes an item that ended long ago, or whose writer asked to be forgotten."
+      require_atomic? false
+      change BotItemSwept
     end
   end
 
@@ -798,7 +838,17 @@ defmodule MishkaAutomation.BotItem do
     end
 
     bypass [
-      action([:engine_read, :begin, :lost, :gather, :left_over, :tell_step, :sweep]),
+      action([
+        :engine_read,
+        :begin,
+        :lost,
+        :gather,
+        :left_over,
+        :tell_step,
+        :introduced,
+        :forget,
+        :sweep
+      ]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -827,6 +877,8 @@ defmodule MishkaAutomation.BotItem do
              :finish,
              :ready,
              :end_wake,
+             :introduced,
+             :forget,
              :sweep
            ]) do
       forbid_if always()
@@ -1003,6 +1055,20 @@ defmodule MishkaAutomation.BotItem do
     end
 
     attribute :guest_name, :string, public?: true, constraints: [max_length: 200]
+
+    attribute :introduced, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether its answer told the writer that a bot answers, how to reach a person and how to be forgotten."
+    end
+
+    attribute :forgotten_at, :utc_datetime_usec do
+      public? true
+
+      description "When whoever wrote it asked to be forgotten: it is empty since then, and goes a day later."
+    end
 
     attribute :wake_key, :string do
       public? true
