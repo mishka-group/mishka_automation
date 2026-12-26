@@ -10,6 +10,7 @@ defmodule MishkaRunner.CLI do
       mishka-runner run
       mishka-runner status
       mishka-runner unpair
+      mishka-runner version
 
   `main/2` answers the exit code: 0, 1 when it did not work, 2 for a command it does not know.
   """
@@ -21,13 +22,45 @@ defmodule MishkaRunner.CLI do
   mishka-runner run                                   takes work until it is stopped
   mishka-runner status                                what it is tied to and what it does
   mishka-runner unpair                                forgets the site and its key
+  mishka-runner version                               says which version this is
   """
 
   @doc "The entry of a release: its arguments, then the exit code."
   @spec release() :: no_return()
   def release do
-    {:ok, _apps} = Application.ensure_all_started(:mishka_runner)
-    System.argv() |> main() |> System.halt()
+    code =
+      case lacks() do
+        nil ->
+          {:ok, _apps} = Application.ensure_all_started(:mishka_runner)
+          main(System.argv())
+
+        why ->
+          say(why, 1)
+      end
+
+    System.halt(code)
+  end
+
+  @doc """
+  What of the computer itself is missing for a release, as a sentence, or nil: it brings its own Erlang, and not
+  OpenSSL or the certificates it knows a site by. `found` are the two answers.
+  """
+  @spec lacks({openssl? :: boolean(), certificates? :: boolean()}) :: String.t() | nil
+  def lacks(found \\ found())
+
+  def lacks({false, _certificates?}),
+    do:
+      "OpenSSL 3 is missing on this computer. Install its package: libssl3 on Debian and Ubuntu, openssl-libs on Fedora."
+
+  def lacks({true, false}),
+    do:
+      "This computer has no certificates to know a site by. Install the package ca-certificates."
+
+  def lacks({true, true}), do: nil
+
+  defp found do
+    openssl? = Code.ensure_loaded?(:crypto)
+    {openssl?, openssl? and :public_key.cacerts_load() == :ok}
   end
 
   @doc "Runs one command. `opts`: `:http`, the options of Req, and what `MishkaRunner.Loop.start/1` takes."
@@ -38,6 +71,7 @@ defmodule MishkaRunner.CLI do
       {[], ["run"], []} -> run(Pairing.read(Home.path()), opts)
       {[], ["status"], []} -> status(Pairing.read(Home.path()))
       {[], ["unpair"], []} -> unpair()
+      {[], ["version"], []} -> say(MishkaRunner.version(), 0)
       _unknown -> say(@usage, 2)
     end
   end

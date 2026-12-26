@@ -6,7 +6,7 @@
 # Take out the agents you do not use and add what your repositories need. Nobody publishes it: whoever builds
 # it takes the agents from their makers, under the terms of these.
 #
-#     docker build --tag my-runner runner/priv/image
+#     docker build --tag my-runner runner/priv/image      # in a download: ~/mishka-runner-<version>/image
 
 FROM node:26.15.1-trixie-slim
 
