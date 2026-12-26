@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
 
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Settings.{Installed, Store}
+  alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.ModuleStateCompiler
 
   @key "automation.pipeline"
@@ -121,7 +122,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
             %{
               key: hook_key(plugin.name),
               name: Installed.hook_name(plugin.name),
-              by: to_string(plugin.extension),
+              by: Extensions.humanise(plugin.extension),
               plugin: to_string(plugin.extension),
               priority: plugin.priority,
               on?: true,

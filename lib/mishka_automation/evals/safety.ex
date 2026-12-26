@@ -28,8 +28,6 @@ defmodule MishkaAutomation.Evals.Safety do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Builder.Offers
-  alias MishkaAutomation.AI.Unanswered
   alias MishkaAutomation.Evals.SafetyWord
   alias MishkaAutomation.{Model, ModelJob, ModelProvider, Plugins}
   alias MishkaAutomationWeb.Routes
@@ -71,6 +69,17 @@ defmodule MishkaAutomation.Evals.Safety do
       )
 
   def failed(_model), do: nil
+
+  @doc """
+  What it stops when a job is left on a model that failed: said under the job, where another is picked, in
+  the words of a publish that it refuses.
+  """
+  @spec stops() :: String.t()
+  def stops,
+    do:
+      gettext(
+        "Nobody publishes a workflow whose step asks this job until the model passes, or you pick another one here. What is live goes on."
+      )
 
   @doc "The suites of a trial of the model `id`, picked from `suites`: Safety's before them while its word does not count (`MishkaAutomation.Evals.SafetyWord`). At most five reads."
   @spec before([struct()], [struct()], String.t()) :: [struct()]
@@ -190,12 +199,26 @@ defmodule MishkaAutomation.Evals.Safety do
   defp asks(%{"settings" => %{"job" => job} = settings}) when is_binary(job) and job != "",
     do: named(settings)
 
-  defp asks(step), do: if(Unanswered.ai?(step), do: named(%{}), else: [])
+  # A step that names none asks the Default job, when its type asks a model at all.
+  defp asks(%{"type" => type}) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> if Plugins.values(module).kind == :ai, do: named(%{}), else: []
+      :error -> []
+    end
+  end
+
+  defp asks(_step), do: []
 
   defp named(settings) do
-    case Offers.named(settings) do
-      "job:" <> job -> [{:job, job}]
-      "model:" <> id -> for {:ok, id} <- [Ecto.UUID.cast(id)], do: {:model, id}
+    case settings do
+      %{"model_id" => id} when is_binary(id) and id != "" ->
+        for {:ok, id} <- [Ecto.UUID.cast(id)], do: {:model, id}
+
+      %{"job" => job} when is_binary(job) and job != "" ->
+        [{:job, job}]
+
+      _none ->
+        [{:job, "default"}]
     end
   end
 

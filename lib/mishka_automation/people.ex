@@ -35,11 +35,13 @@ defmodule MishkaAutomation.People do
 
   require Ash.Query
 
+  alias MishkaAutomation.Run.Log
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
 
   @user_area ["admin:dashboard:user", "admin:api:user"]
+  @answers Log.answer_kinds()
 
   @doc """
   The name of the person each of `records` points at through `relationship` (loaded with its
@@ -198,8 +200,9 @@ defmodule MishkaAutomation.People do
   end
 
   # The master a line leaves unnamed and `actor` may read: nil for any other line.
-  defp master_of(%{kind: "card_answered", meta: %{"answered_by" => "" <> id}} = line, actor),
-    do: may_name(line, id, actor)
+  defp master_of(%{kind: kind, meta: %{"answered_by" => "" <> id}} = line, actor)
+       when kind in @answers,
+       do: may_name(line, id, actor)
 
   defp master_of(%{kind: "run_started", meta: %{"started_by" => "" <> id}} = line, actor),
     do: may_name(line, id, actor)
@@ -218,7 +221,7 @@ defmodule MishkaAutomation.People do
   # The words that stand for the master, in the language the engine wrote them in
   # (`MishkaAutomation.Engine.Lines`; a line kept before that says the plain words), with what stands
   # around them: an answered card's come after its step's name, which a person wrote.
-  defp unnamed(%{kind: "card_answered", meta: meta}),
+  defp unnamed(%{kind: kind, meta: meta}) when kind in @answers,
     do: {": ", meta["unnamed"] || a_master(), " "}
 
   defp unnamed(%{meta: meta}), do: {"", meta["unnamed"] || a_master(), ""}

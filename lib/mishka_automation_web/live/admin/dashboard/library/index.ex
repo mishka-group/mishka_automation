@@ -203,7 +203,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         library: library,
         tools: Page.tools(site_id, user),
         skills: skills.(),
-        anatomy: Anatomy.read(site_id),
+        anatomy: Anatomy.read(site_id, user),
         uncallable: Catalog.uncallable(),
         dropped: Catalog.dropped()
       }

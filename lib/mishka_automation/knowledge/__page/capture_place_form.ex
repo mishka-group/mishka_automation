@@ -101,7 +101,9 @@ defmodule MishkaAutomation.Knowledge.Page.CapturePlaceForm do
     state
     |> Map.get(:current_user)
     |> Capture.project_memories(Pickers.site_id(state))
-    |> Enum.map(&[label: &1.name, value: &1.id, description: NoteForm.kind_text(&1.kind)])
+    |> Enum.map(
+      &[label: Pickers.memory_name(&1), value: &1.id, description: NoteForm.kind_text(&1.kind)]
+    )
   end
 
   @doc "Whether the form `state` places the note in one workflow: the page's `defaults` say so."

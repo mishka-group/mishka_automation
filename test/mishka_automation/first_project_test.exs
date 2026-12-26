@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.FirstProjectTest do
   use MishkaAutomation.Test.Case, async: true
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.{Project, ProjectMember, Workflow}
@@ -86,18 +88,18 @@ defmodule MishkaAutomation.FirstProjectTest do
       assert role(ctx.site, ops, maker) == :publisher
     end
 
-    test "a name the site already has makes a second project with a slug of its own", ctx do
-      shop =
-        MishkaAutomation.create_project!(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
+    test "a name the site already has is refused of the name typed, and nothing is made", ctx do
+      MishkaAutomation.create_project!(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
 
-      workflow =
-        MishkaAutomation.create_workflow!(%{name: "Digest", new_project: "Shop"},
-          actor: ctx.admin,
-          tenant: ctx.site.id
-        )
+      assert {:error, %{errors: [%{field: :new_project} = error]}} =
+               MishkaAutomation.create_workflow(%{name: "Digest", new_project: "shop"},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
 
-      assert workflow.project_id != shop.id
-      assert ctx.site |> projects() |> Enum.map(& &1.slug) |> Enum.sort() == ["shop", "shop-2"]
+      assert unmarked(Exception.message(error)) =~ ~s(has a project "shop" already)
+      assert [%{name: "Shop"}] = projects(ctx.site)
+      assert Ash.read!(Workflow, tenant: ctx.site.id, authorize?: false) == []
     end
   end
 

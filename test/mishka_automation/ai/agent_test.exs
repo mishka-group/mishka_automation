@@ -200,6 +200,7 @@ defmodule MishkaAutomation.AI.AgentTest do
 
       assert card_of([call], facts).body == words <> "\nSku: a-1"
       assert card_of([call | @pending], facts).body =~ words
+      assert card_of([call | @pending], facts).calls == [%{name: "a:b", does: words}]
     end
 
     test "holds a yes to the outside server's words it showed, and runs the card's other calls" do

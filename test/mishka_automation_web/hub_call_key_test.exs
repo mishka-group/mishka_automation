@@ -104,11 +104,13 @@ defmodule MishkaAutomationWeb.HubCallKeyTest do
   end
 
   test "with no key each call is its own; the key of one agent is not another's", ctx do
+    # A call that runs again asks for a name that is taken now; one that did not would answer the first's result.
+    taken = &assert(%{"errors" => [%{"fields" => ["name"]}]} = &1)
     assert %{"status" => "ok"} = make(ctx.agent, "Same", nil)
-    assert %{"status" => "ok"} = make(ctx.agent, "Same", nil)
-    assert %{"status" => "ok"} = make(ctx.agent, "Same", "k-1")
-    assert %{"status" => "ok"} = make(ctx.other_agent, "Same", "k-1")
-    assert length(names(ctx.site)) == 4
+    taken.(make(ctx.agent, "Same", nil))
+    assert %{"status" => "ok"} = make(ctx.agent, "Keyed", "k-1")
+    taken.(make(ctx.other_agent, "Keyed", "k-1"))
+    assert names(ctx.site) == ["Keyed", "Same"]
   end
 
   test "a key used for another call is refused, and so is one the hub does not take", ctx do

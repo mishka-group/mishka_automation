@@ -46,6 +46,19 @@ defmodule MishkaAutomation.Test.Factory do
   end
 
   @doc """
+  A second project of the name of `project` on its site, as a site may keep two from before
+  `MishkaAutomation.Resources.Validations.ProjectName` refused it: made through the action while `project`
+  goes by another name.
+  """
+  @spec twin_project!(Ash.Resource.Record.t(), keyword()) :: Ash.Resource.Record.t()
+  def twin_project!(project, opts) do
+    away = Ash.Seed.update!(project, %{name: project.name <> " (away)"})
+    twin = create_project!(%{name: project.name}, opts)
+    Ash.Seed.update!(away, %{name: project.name})
+    twin
+  end
+
+  @doc """
   A workflow, made through `MishkaAutomation.Workflow`'s `:create`; `project_id` is given
   (`MishkaAutomation.Dev.Generator.workflow/1`). With a `draft` and no `name`, it is named by its
   draft (`meta.name`), as the action names it.
@@ -136,7 +149,8 @@ defmodule MishkaAutomation.Test.Factory do
         create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
       end)
 
-    project = create_project!(name: "Triggers", actor: admin, tenant: site.id)
+    name = "Triggers #{System.unique_integer([:positive])}"
+    project = create_project!(name: name, actor: admin, tenant: site.id)
 
     workflow =
       published_workflow!(

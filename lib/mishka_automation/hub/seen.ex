@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Hub.Seen do
   alias Ash.Error.Changes.StaleRecord
   alias Ash.Resource.Info
   alias MishkaAutomation.Hub.Error
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Handed
 
   require Ash.Expr
@@ -163,6 +164,24 @@ defmodule MishkaAutomation.Hub.Seen do
     now = of(record, Map.keys(seen))
     for name <- seen |> Map.keys() |> Enum.sort(), now[name] not in [nil, seen[name]], do: name
   end
+
+  @doc """
+  Whether the record of a step's card, which kept the tool's `"name"`, the `"record"`'s id and its marks
+  (`"seen"`), is another one by now on `site_id`. False when the tool changes no record, or the record
+  cannot be read. One read, for a card with a record only.
+  """
+  @spec other?(map(), String.t() | nil) :: boolean()
+  def other?(%{"name" => name, "record" => id, "seen" => %{} = seen}, site_id)
+      when is_binary(id) do
+    with %{resource: resource} when is_atom(resource) and not is_nil(resource) <- Tools.of(name),
+         {:ok, record} <- Ash.get(resource, id, authorize?: false, tenant: site_id) do
+      changed(seen, record) != []
+    else
+      _not_read -> false
+    end
+  end
+
+  def other?(_no_record, _site_id), do: false
 
   @doc """
   What the agent reads of a yes that holds no more: the fields of `resource` it may name, and what
