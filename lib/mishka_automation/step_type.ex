@@ -763,7 +763,7 @@ defmodule MishkaAutomation.StepType do
   The keys of the step types turned off on `site_id`, which a new version may not hold, read as
   the system (one query): each one the site switched off in the Library, and every one a plugin
   brings whose package the site switched off on the Settings page
-  (`Installed.off/1`, read from memory).
+  (`MishkaAutomation.Settings.Installed.off/1`, read from memory).
   """
   @spec off_keys(String.t() | nil) :: [String.t()]
   def off_keys(nil), do: []
