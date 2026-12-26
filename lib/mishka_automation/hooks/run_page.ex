@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Hooks.RunPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Run.Parts
+  alias MishkaAutomationWeb.Run.{InputOutput, Parts}
 
   @page MishkaAutomation.Events.run_page()
 
@@ -41,7 +41,12 @@ defmodule MishkaAutomation.Hooks.RunPage do
   def tabs do
     [
       %{key: "log", label: gettext_noop("Log"), order: 10, render: {Parts, :log}},
-      %{key: "io", label: gettext_noop("Input and output"), order: 20, render: {Parts, :io}},
+      %{
+        key: "io",
+        label: gettext_noop("Input and output"),
+        order: 20,
+        render: {InputOutput, :tab}
+      },
       %{key: "config", label: gettext_noop("Config"), order: 30, render: {Parts, :config}},
       %{key: "cost", label: gettext_noop("Cost"), order: 40, render: {Parts, :cost}}
     ]

@@ -5,6 +5,7 @@
 - Initial version
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.
+- A run's Input and output are names and values, a person by their name, with the JSON behind "Show as JSON".
 - What keeps a workflow from being published because its model failed Safety links to Safety.
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.

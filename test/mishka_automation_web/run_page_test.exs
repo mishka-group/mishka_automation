@@ -621,6 +621,33 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-log-line]")
   end
 
+  test "Input and output are names and values, a person by name, the whole as JSON behind a press",
+       ctx do
+    run = run!(ctx, %{"topic" => "Garden", "answered_by" => ctx.admin.id, "api_key" => "sk-1"})
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=io")
+    rows = "[data-testid=run-io-input] [data-testid=run-io-row]"
+
+    assert has_element?(view, "[data-testid=run-io-input] h5", "What the run started with")
+    assert has_element?(view, rows, "Garden")
+    assert has_element?(view, rows, MishkaAutomation.People.display(ctx.admin))
+    refute has_element?(view, rows, ctx.admin.id)
+    refute render(view) =~ "sk-1"
+
+    json = "[data-testid=run-io-input] details[data-testid=run-io-input-json]:not([open])"
+    assert has_element?(view, json, "Show as JSON")
+    assert has_element?(view, json, ~s("topic": "Garden"))
+  end
+
+  test "a long value is cut, and Show all brings the rest of it", ctx do
+    run = run!(ctx, %{"text" => String.duplicate("a", 1_500) <> " the end"})
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=io")
+    row = "[data-testid=run-io-input] [data-testid=run-io-row]"
+
+    refute has_element?(view, row, "the end")
+    view |> element("[data-testid=run-io-input-all]") |> render_click()
+    assert has_element?(view, row, "the end")
+  end
+
   test "the log is still there after another tab", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=log")
