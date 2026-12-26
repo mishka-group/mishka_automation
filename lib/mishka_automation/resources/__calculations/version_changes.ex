@@ -16,7 +16,13 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   require Ash.Query
 
-  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomation.PipeKind
+  alias MishkaAutomation.Workflow.{Definition, Draft, RunsOn}
+
+  # The parts `named/2` says under a kind of their own, and the edges, which follow from the pipes.
+  @told ~w(steps groups triggers pipes edges meta)
+  # Where the canvas draws things, and what a build marks of a step it filled itself.
+  @drawn ["placed", "pipe_ids", Draft.tried_mark(), RunsOn.mark()]
 
   @impl true
   def load(_query, _opts, _context), do: [:workflow_id, :number, :definition]
@@ -126,20 +132,30 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   are a person's own, by id (the steps `MishkaAutomation.Workflow.Draft.compile/2` makes are left
   out), and a step changed when it runs after another one of its group, or when anything but its place
   on the canvas did; the groups by key, their place left out; the pipes as a whole, the way they are
-  drawn left out; the triggers; the limits and inputs (`settings_changed`); the name and description
-  (`about_changed`). Steps and groups carry their names; the other kinds an empty list. The Publish
-  window and Compare read it.
+  drawn left out; the triggers; the limits, the inputs, the knowledge and whatever else it keeps
+  (`settings_changed`); the name and description (`about_changed`). Steps and groups carry their
+  names; the other kinds an empty list. So two that differ in anything a run or a reader of the canvas
+  meets have a kind here, and `mark/1` is one number for "nothing differs". The Publish window and
+  Compare read it.
 
   What a save writes in other words and means the same is no change: a field left out and an empty
   one, the group a trigger starts in when it is the first anyway, the step `compile/2` enters it by. Nor
   is the level, which is the workflow's own and changes without a publish. With `built?: false`, `now`
   is a draft that does not build yet: it has none of the defaults a definition is filled with, so only
-  what it says itself is compared.
+  what it says itself is compared, but for the parts of `whole`, which leave out something that is no
+  default (`MishkaAutomation.Builder.Unbuilt`): `{"steps", id}`, `{"groups", key}` or the name of
+  another part.
   """
   @spec named(map() | nil, map() | nil, keyword()) :: [%{kind: atom(), names: [String.t()]}]
   def named(before, now, opts \\ []) do
     now = read(now)
-    before = before |> read() |> said(now, Keyword.get(opts, :built?, true))
+
+    before =
+      case Keyword.get(opts, :built?, true) do
+        true -> read(before)
+        false -> before |> read() |> cut(now, Keyword.get(opts, :whole, []))
+      end
+
     old = own_steps(before)
     new = own_steps(now)
 
@@ -150,7 +166,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
       groups_changed: groups_changed(before, keyed(before, "groups"), keyed(now, "groups")),
       trigger_changed: flag(before, now, ~w(triggers)),
       pipes_changed: flag(before, now, ~w(pipes)),
-      settings_changed: flag(before, now, ~w(limits inputs)),
+      settings_changed: rest_changed(before, now),
       about_changed: flag(before, now, ~w(meta))
     ]
     |> Enum.reject(fn {_kind, names} -> names == [] end)
@@ -158,6 +174,20 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
       {kind, :changed} -> %{kind: kind, names: []}
       {kind, names} -> %{kind: kind, names: names}
     end)
+  end
+
+  @doc "One number for a definition: two that `named/2` finds no change between have the same one."
+  @spec mark(map()) :: non_neg_integer()
+  def mark(definition) do
+    definition = read(definition)
+    steps = own_steps(definition)
+
+    :erlang.phash2({
+      Map.new(steps, fn {id, step} -> {id, data(step)} end),
+      after_which(steps, Map.keys(steps)),
+      definition |> keyed("groups") |> Map.new(fn {key, group} -> {key, data(group)} end),
+      Map.drop(definition, ~w(steps groups edges))
+    })
   end
 
   ## One way to say a thing
@@ -174,7 +204,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     |> each("steps", &Map.delete(&1, "position"))
     |> each("pipes", &pipe/1)
     |> without("limits", ~w(level))
-    |> without("metadata", ~w(placed pipe_ids))
+    |> without("metadata", @drawn)
   end
 
   # What is empty says nothing: the builder writes it, a template leaves it out.
@@ -209,25 +239,66 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp trigger(trigger, first),
     do: trigger |> Map.delete("entry") |> Map.put_new("group", first)
 
-  defp pipe(%{"condition" => %{"value" => _asked}} = pipe), do: Map.drop(pipe, ~w(route tone))
-  defp pipe(pipe), do: Map.drop(pipe, ~w(route tone condition))
+  defp pipe(%{"condition" => %{"value" => _asked}} = pipe),
+    do: pipe |> Map.drop(~w(route tone)) |> pipe_kind()
+
+  defp pipe(pipe), do: pipe |> Map.drop(~w(route tone condition)) |> pipe_kind()
+
+  # A pipe written in code names no kind, which builds to the default; the builder writes the one it
+  # reads from what the pipe holds. With an outcome to follow, that outcome says it all.
+  defp pipe_kind(%{"kind" => kind} = pipe) when kind in ~w(always success failure) do
+    case PipeKind.read_kind(Map.delete(pipe, "kind"), []) do
+      read when read in ~w(success failure) -> Map.delete(pipe, "kind")
+      "always" -> pipe
+      read when kind == "always" -> %{pipe | "kind" => read}
+      _other -> pipe
+    end
+  end
+
+  defp pipe_kind(pipe), do: pipe
+
+  # `before` with each part cut to what `now` says something of (`said/2`), but for those of `whole`.
+  defp cut(nil, _now, _whole), do: nil
+
+  defp cut(before, now, whole) do
+    before
+    |> Enum.filter(fn {part, _value} ->
+      part in ~w(steps groups) or is_map_key(now, part) or part in whole
+    end)
+    |> Map.new(fn {part, value} ->
+      {part, if(part in whole, do: value, else: cut(value, now[part] || [], part, whole))}
+    end)
+  end
+
+  defp cut([%{} | _more] = items, now, part, whole) do
+    by_id = by_id(now)
+
+    items
+    |> Enum.with_index()
+    |> Enum.map(fn {item, at} ->
+      if {part, id(item)} in whole, do: item, else: said(item, by_id[id(item) || at])
+    end)
+  end
+
+  defp cut(value, now, _part, _whole), do: said(value, now)
 
   # Of `before` only what `now` says something of: a map's fields it has too, a list's items by their id
   # or else their place, those it does not have as they are.
-  defp said(before, _now, true), do: before
+  defp said(before, now) when is_map(before) and is_map(now),
+    do: before |> Map.take(Map.keys(now)) |> Map.new(fn {key, v} -> {key, said(v, now[key])} end)
 
-  defp said(before, now, false) when is_map(before) and is_map(now),
-    do: before |> Map.take(Map.keys(now)) |> Map.new(fn {k, v} -> {k, said(v, now[k], false)} end)
-
-  defp said([%{} | _more] = before, [%{} | _others] = now, false) do
-    by_id = now |> Enum.with_index() |> Map.new(fn {item, at} -> {id(item) || at, item} end)
+  defp said([%{} | _more] = before, [%{} | _others] = now) do
+    by_id = by_id(now)
 
     before
     |> Enum.with_index()
-    |> Enum.map(fn {item, at} -> said(item, by_id[id(item) || at], false) end)
+    |> Enum.map(fn {item, at} -> said(item, by_id[id(item) || at]) end)
   end
 
-  defp said(before, _now, false), do: before
+  defp said(before, _now), do: before
+
+  defp by_id(items),
+    do: items |> Enum.with_index() |> Map.new(fn {item, at} -> {id(item) || at, item} end)
 
   defp id(%{"from" => from, "to" => to}), do: {from, to}
   defp id(item), do: item["id"] || item["key"]
@@ -282,6 +353,11 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   defp data(nil), do: nil
   defp data({_at, item}), do: item
+
+  defp rest_changed(nil, _now), do: []
+
+  defp rest_changed(before, now),
+    do: if(Map.drop(before, @told) != Map.drop(now, @told), do: :changed, else: [])
 
   defp count(before, now, keys), do: if(flag(before, now, keys) == [], do: 0, else: 1)
 
