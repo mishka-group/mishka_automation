@@ -5,9 +5,8 @@
 defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
   @moduledoc """
   From a wish to a run (#323): a person asks the assistant for a workflow, it changes the draft as
-  them, they publish it by hand and it runs, as a site admin and as a master on that site. And why a
-  branch of a Classify step follows the label's own pipe: the same draft with a condition on the label
-  runs past nobody.
+  them, they publish it by hand and it runs, as a site admin and as a master on that site. And both
+  ways to branch on a Classify step: the label's own pipe, and a condition that reads the label.
   """
   use MishkaAutomation.Test.Case, async: false
 
@@ -170,7 +169,7 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
     assert Map.has_key?(run.data["steps"], "told")
   end
 
-  test "a condition on the label leads it nowhere, which the run says too", ctx do
+  test "a condition on the label leads a complaint on too", ctx do
     run =
       sorted!(ctx, %{
         "kind" => "condition",
@@ -181,9 +180,9 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
         }
       })
 
+    assert run.state == :succeeded, inspect(run.error)
     assert run.data["steps"]["sort"]["outcome"] == "complaint"
-    refute Map.has_key?(run.data["steps"], "told")
-    assert run.data["ended_on"] == "complaint"
+    assert Map.has_key?(run.data["steps"], "told")
   end
 
   # A model asks with a step whether its rules hold, then leads on by a pipe that reads the answer.

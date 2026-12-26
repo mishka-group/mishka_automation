@@ -90,9 +90,11 @@ defmodule MishkaAutomation.Workflow.GoesOnTest do
   defp switched(type, filled) do
     case Definition.build_step(step("one", "main", type, filled)) do
       {:ok, %{settings: %_{} = built}} ->
-        for {key, value} when is_boolean(value) <- Map.from_struct(built),
-            into: [filled],
-            do: Map.put(filled, to_string(key), not value)
+        turned =
+          for {key, value} when is_boolean(value) <- Map.from_struct(built),
+              do: Map.put(filled, to_string(key), not value)
+
+        [filled | turned]
 
       _no_settings ->
         [filled]

@@ -567,7 +567,11 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
   end
 
   test "words of a description make no atom" do
-    word = fn -> "w" <> Base.encode16(:crypto.strong_rand_bytes(8)) end
+    word = fn ->
+      made = "w" <> Base.encode16(:crypto.strong_rand_bytes(8))
+      send(self(), {:word, made})
+      made
+    end
 
     paths =
       Map.new(1..500, fn _each ->
@@ -583,13 +587,15 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
          }}
       end)
 
-    # A small one the same way first, so what is counted is the words and no code loaded late.
-    {[_get, _post], []} = paths |> Enum.take(1) |> Map.new() |> document() |> tools()
-    before = :erlang.system_info(:atom_count)
     {tools, []} = paths |> document() |> tools()
 
     assert length(tools) == 1000
-    assert :erlang.system_info(:atom_count) - before < 500
+
+    # Each word is asked for itself, as the node's count of atoms is of every test that runs beside.
+    for _word <- 1..3000 do
+      assert_received {:word, made}
+      assert_raise ArgumentError, fn -> String.to_existing_atom(made) end
+    end
   end
 
   test "a NUL leaves the texts, which the database does not keep" do
