@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Needs
   alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords, Words}
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
   @cut 1200
@@ -253,6 +254,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
                 done={gettext("a moment")}
               />.
             </span>
+            <.link
+              :if={
+                wait.fix && AccessPermissions.match?(@user, %{}, permissions: wait.fix.permissions)
+              }
+              navigate={wait.fix.path}
+              class="flex-none font-bold text-[#4f4bcc] no-underline"
+              data-testid="run-outside-fix"
+            >
+              {wait.fix.label}
+            </.link>
             <.link
               :if={wait.path}
               navigate={wait.path}

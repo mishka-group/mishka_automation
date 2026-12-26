@@ -90,6 +90,20 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     assert Text.unmarked(render(view)) =~ "The machine Desk has it."
   end
 
+  test "says why no machine takes it, with the way to its settings for who may change them",
+       ctx do
+    commerce = create_project!([name: "Commerce"], actor: ctx.admin, tenant: ctx.site.id)
+    run = waiting!(%{ctx | project: commerce}, ["Dubai"])
+    view = open(ctx, run)
+
+    assert Text.unmarked(render(view)) =~
+             ~s(No paired machine that can take it works for the project &quot;Commerce&quot;.)
+
+    refute Text.unmarked(render(view)) =~ "Any machine may take it"
+    settings = Routes.machine_path(ctx.machine.id, "settings")
+    assert has_element?(view, "[data-testid=run-outside-fix][href='#{settings}']", "Desk")
+  end
+
   test "says why work from outside waits, until a person gives it to a machine", ctx do
     run = waiting!(ctx, ["Dubai"])
 

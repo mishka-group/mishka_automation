@@ -78,15 +78,15 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
   defp client_id(%{shared: %{hub: %{client_id: id}}}), do: id
   defp client_id(_context), do: nil
 
-  defp answer(:read_ready, machine, arguments, _actor) do
+  defp answer(:read_ready, machine, arguments, actor) do
     %{yours: yours, ready: ready} =
-      offered = Tasks.offered(machine, Map.get(arguments, :repository))
+      offered = Tasks.offered(machine, Map.get(arguments, :repository), actor)
 
     {:ok, %{offered | yours: Enum.map(yours, &brief/1), ready: Enum.map(ready, &brief/1)}}
   end
 
-  defp answer(:claim_task, machine, arguments, _actor) do
-    with {:ok, task} <- Tasks.claim(machine, Map.get(arguments, :task_id)) do
+  defp answer(:claim_task, machine, arguments, actor) do
+    with {:ok, task} <- Tasks.claim(machine, Map.get(arguments, :task_id), actor: actor) do
       {task, _clone, problem} = placed(task)
       if problem, do: Tasks.warn(task, problem)
 

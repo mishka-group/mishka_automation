@@ -23,6 +23,13 @@
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
   a name inside them is wrapped in invisible direction marks.
+- A machine takes only the tasks of its projects, and "Pair a machine" asks for them on its first tab. When no machine
+  takes a task, the page of the run and of the task say why, such as "No paired machine that can take it works for the
+  project "Commerce"", with the way to the machine's settings. The agent hears the reason too.
+- The sentence that pairs an agent names the server ("… on the mishka server."), so the agent finds its tool.
+- Two projects of one name can be told apart where a project is picked: the second reads "General (2)", and a master sees
+  the site too. Who may add projects and has none on a site is offered one named after them, not a second "General".
+- "New task" and "Give it to an agent" empty the picked machine when another agent is picked.
 - The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
 - An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
   site gives tasks to runner 0.3.0 and later.

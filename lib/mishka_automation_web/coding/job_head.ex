@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
 
   `job-approve`, `job-refuse`, `job-words`, `job-give`, `job-take`, `job-again`, `job-stop`, `job-pull-request`,
   `job-run`, `job-banner` (with `data-state`), `job-banner-act`, `job-progress`, `job-silent`, `job-failure`,
-  `job-step-over`.
+  `job-step-over`, `job-fix`.
   """
 
   use Phoenix.Component
@@ -145,9 +145,9 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   attr(:lines, :list, required: true)
   attr(:round, :map, default: nil, doc: "the last round of its checks")
 
-  attr(:closed, :any,
+  attr(:held, :any,
     default: nil,
-    doc: "`MishkaAutomation.Coding.Job`'s: when the first machine opens, and which"
+    doc: "`MishkaAutomation.Coding.Job`'s: what keeps it from every machine"
   )
 
   attr(:push, :any, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   end
 
   def banner(assigns) do
-    assigns = assign(assigns, :says, assigns.task |> says() |> opens(assigns))
+    assigns = assign(assigns, :says, assigns.task |> says() |> held(assigns))
 
     ~H"""
     <section
@@ -356,7 +356,17 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={title()}>{@says.title}</div>
-        <div class={text()}>{@says.text}</div>
+        <div class={text()}>
+          {@says.text}
+          <.link
+            :if={@may_write? && @says[:fix]}
+            navigate={@says.fix.path}
+            class="font-bold text-[#4f4bcc] no-underline"
+            data-testid="job-fix"
+          >
+            {@says.fix.label}
+          </.link>
+        </div>
       </div>
       <Components.action_button
         :if={@may_write? && @says[:act]}
@@ -455,10 +465,16 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
     end
   end
 
-  defp opens(says, %{closed: {_at, _machine} = closed, task: %{site_id: site_id}}),
-    do: %{says | text: MachineWords.opens(closed, site_id) <> " " <> says.text}
+  # Why it was given back is said already.
+  defp held(says, %{held: {:nobody, %{why: :given_back}}}), do: says
 
-  defp opens(says, _open), do: says
+  defp held(says, %{held: {:nobody, _why} = held, task: %{site_id: site_id}}),
+    do: Map.merge(says, %{text: MachineWords.held(held, site_id), fix: MachineWords.fix(held)})
+
+  defp held(says, %{held: {:closed, _opens} = held, task: %{site_id: site_id}}),
+    do: %{says | text: MachineWords.held(held, site_id) <> " " <> says.text}
+
+  defp held(says, _one_may_take_it), do: says
 
   defp says(%{state: :ready} = task),
     do: %{
