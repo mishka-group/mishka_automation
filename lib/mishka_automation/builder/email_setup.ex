@@ -49,7 +49,13 @@ defmodule MishkaAutomation.Builder.EmailSetup do
           ui do
             label fn -> dgettext("mishka_gervaz", "People who get it") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody of this site matches. Anyone else goes under \"Or an address\" below."
+              )
+            end
 
             description fn ->
               dgettext(

@@ -663,3 +663,4 @@
   instead"). "Run it in memory" is offered only while no step waits, and the Audit says what "durable" and "in memory" mean.
 - "Describe it" fills "What it does, in one sentence" with your sentence while you typed none there. The assistant says when
   the start and your wish do not fit, and changes the start.
+- The people picker of the Email step says, when nobody of the site matches, that anyone else goes under "Or an address" below it.
