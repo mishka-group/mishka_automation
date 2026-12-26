@@ -8,6 +8,42 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInputTest do
 
   alias MishkaAutomationWeb.FieldTypes.RunInput
 
+  @assigns %{
+    __changed__: nil,
+    id: "run_input",
+    name: "form[input]",
+    value: %{},
+    state: %{},
+    disabled: false,
+    phx_debounce: nil,
+    module: nil
+  }
+
+  defp drawn(assigns) do
+    assigns
+    |> RunInput.render(%{options: [%{name: "url"}]})
+    |> Phoenix.HTML.Safe.to_iodata()
+    |> IO.iodata_to_binary()
+    |> LazyHTML.from_fragment()
+  end
+
+  test "a record is shown field by field, its JSON behind a press and sent as it is" do
+    json = ~s({"title":"A post","tags":["a","b"],"excerpt":null})
+    page = drawn(%{@assigns | value: %{"url" => json}})
+
+    fields = page |> LazyHTML.query("[data-role=fields]") |> LazyHTML.text() |> String.split()
+    assert fields == ~w(excerpt nothing tags ["a","b"] title A post)
+
+    box = LazyHTML.query(page, "textarea.hidden[name='form[input][url]']")
+    assert LazyHTML.text(box) == json
+    assert page |> LazyHTML.query("[data-role=show-json]") |> Enum.count() == 1
+
+    # While it is typed and is no JSON yet, the box stays.
+    half = drawn(%{@assigns | value: %{"url" => ~s({"title":)}})
+    assert Enum.count(LazyHTML.query(half, "textarea:not(.hidden)[name='form[input][url]']")) == 1
+    assert Enum.empty?(LazyHTML.query(half, "[data-role=fields]"))
+  end
+
   test "a blank value is left out, and an added row joins the input by its name" do
     params = %{
       "url" => "https://example.com",
@@ -40,24 +76,9 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInputTest do
   end
 
   test "an added row is the browser's own, so a change sent while typing keeps its name and value" do
-    assigns = %{
-      __changed__: nil,
-      id: "run_input",
-      name: "form[input]",
-      value: %{},
-      state: %{},
-      disabled: false,
-      phx_debounce: nil,
-      module: nil
-    }
+    assigns = @assigns
 
-    rows =
-      assigns
-      |> RunInput.render(%{options: [%{name: "url"}]})
-      |> Phoenix.HTML.Safe.to_iodata()
-      |> IO.iodata_to_binary()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query(~s([data-role="extra-row"]))
+    rows = assigns |> drawn() |> LazyHTML.query(~s([data-role="extra-row"]))
 
     assert Enum.count(rows) == 5
 

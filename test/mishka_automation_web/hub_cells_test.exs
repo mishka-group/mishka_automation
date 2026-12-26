@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.HubCellsTest do
   """
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.People
+  alias MishkaAutomation.{HubCall, People}
   alias MishkaAutomationWeb.Hub.Cells
 
   test "a site's user_text wins" do
@@ -28,5 +28,13 @@ defmodule MishkaAutomationWeb.HubCellsTest do
   test "an account with a name is its name, and no account is someone" do
     assert Cells.who(%{user: %{email: "lena@site.test", name: "Lena F."}}) == "Lena F."
     assert Cells.who(%{user: nil}) == "someone"
+  end
+
+  test "a failed call's row says what failed, in the words its agent got" do
+    failed = %{outcome: :failed, reason: "failed"}
+    said = HubCall.failed("Nothing answers at this address.")
+
+    assert Cells.why_text(Map.put(failed, :answer, said)) == "Nothing answers at this address."
+    assert Cells.why_text(Map.put(failed, :answer, %{})) == nil
   end
 end

@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Catalog, Group}
+  alias MishkaAutomation.HubCall
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomation.Run.List, as: RunList
@@ -243,13 +244,15 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def result_tone(_refused_or_failed), do: :bad
 
   @doc """
-  What a call's row adds under its tool: why it was refused, that a repeated call answered from
-  the first, or an open MCP's minute in counts; nil for a call that answered, failed or waits.
+  What a call's row adds under its tool: why it was refused, what a failed one was answered, that a
+  repeated call answered from the first, or an open MCP's minute in counts; nil for a call that
+  answered or waits.
   """
   @spec why_text(map()) :: String.t() | nil
   def why_text(%{reason: "minute", client_id: nil} = call), do: outcome_text(call)
   def why_text(%{outcome: :ok, reason: "same_key"} = call), do: outcome_text(call)
   def why_text(%{outcome: :refused} = call), do: outcome_text(call)
+  def why_text(%{outcome: :failed} = call), do: HubCall.refusal(call)
   def why_text(_call), do: nil
 
   @doc """

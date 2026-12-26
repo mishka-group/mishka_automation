@@ -53,7 +53,8 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
           id: row_id(assigns.id, name, index),
           value: held_value(held, name),
           placeholder: key.placeholder,
-          lines?: key.type == :textarea,
+          lines?: key.type == :textarea or object?(held_value(held, name)),
+          fields: fields(held_value(held, name)),
           errors: Map.get(key_errors, name, [])
         }
       end)
@@ -96,7 +97,10 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
             placeholder={row.placeholder}
             disabled={@disabled}
             phx-debounce={@phx_debounce}
-            class="min-w-0 flex-[2] resize-y rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] py-2 font-mono text-xs leading-relaxed text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
+            class={[
+              row.fields != [] && "hidden",
+              "min-w-0 flex-[2] resize-y rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] py-2 font-mono text-xs leading-relaxed text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
+            ]}
           >{Phoenix.HTML.Form.normalize_value("textarea", row.value)}</textarea>
           <input
             :if={!row.lines?}
@@ -109,6 +113,26 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
             phx-debounce={@phx_debounce}
             class="h-[38px] min-w-0 flex-[2] rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] font-mono text-xs text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
           />
+        </div>
+        <div :if={row.fields != []} class="mt-1.5 flex flex-col items-start gap-1.5">
+          <dl
+            class="m-0 grid w-full grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2 text-xs text-[#3a382f]"
+            data-role="fields"
+          >
+            <div :for={{field, value} <- row.fields} class="contents">
+              <dt class="font-mono text-[#6f6d68] [overflow-wrap:anywhere]">{field}</dt>
+              <dd class="m-0 line-clamp-2 [overflow-wrap:anywhere]">{value}</dd>
+            </div>
+          </dl>
+          <button
+            type="button"
+            phx-click={JS.toggle_class("hidden", to: "##{row.id}")}
+            aria-controls={row.id}
+            class="min-h-6 cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#4f4bcc]"
+            data-role="show-json"
+          >
+            {gettext("Show or hide the JSON, to change it")}
+          </button>
         </div>
         <MishkaGervaz.Helpers.dynamic_component
           :if={row.errors != []}
@@ -177,6 +201,22 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   @doc "The files the picker offers: the ones of the form's site a step can read, the newest first."
   @spec files(Ash.Query.t(), map()) :: Ash.Query.t()
   defdelegate files(query, state), to: MishkaAutomation.Knowledge.Page.CaptureForm
+
+  # A record of the site comes as one JSON object, which is shown field by field.
+  defp object?(value), do: is_binary(value) and String.starts_with?(value, "{")
+
+  defp fields(value) do
+    with true <- object?(value),
+         {:ok, %{} = object} <- JSON.decode(value) do
+      for {field, held} <- Enum.sort(object), do: {field, shown(held)}
+    else
+      _no_object -> []
+    end
+  end
+
+  defp shown(value) when value in [nil, ""], do: gettext("nothing")
+  defp shown(value) when is_binary(value), do: String.slice(value, 0, 300)
+  defp shown(value), do: value |> JSON.encode!() |> String.slice(0, 300)
 
   # Show row `i` and the next button, hide this one.
   defp add(id, i) do

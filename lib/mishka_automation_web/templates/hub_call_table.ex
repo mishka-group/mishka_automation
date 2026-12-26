@@ -179,6 +179,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallTable do
         <span
           :if={why = Cells.why_text(@record)}
           class="block max-w-full truncate text-[11.5px] font-medium text-[#6f6d68]"
+          title={why}
           data-testid="hub-call-why"
         >
           {why}
