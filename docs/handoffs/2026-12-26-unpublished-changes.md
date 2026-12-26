@@ -27,7 +27,4 @@
 - **What a start hands** is `Workflow.Handed`: a schedule says every name it hands, so a step that reads another one
   holds the publish (`Changes.Publish`) and the Audit (`not_handed`). A webhook is one warning, and none when a rule of
   its line reads its input. It never runs over a live version.
-
-## Open
-
-- The builder's own "Compare two versions" lists the names only ([#370](https://github.com/mishka-group/mishka_automation/issues/370)).
+- The builder's own "Compare two versions" draws the same list (`MishkaAutomationWeb.Workflow.Parts.told/1`).

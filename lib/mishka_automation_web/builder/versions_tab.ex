@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   Above the table, **Compare two versions** (`MishkaAutomation.Builder.CompareVersions`): pick a
   From and a To version, each a searchable list of the workflow's versions (`"v3 · what it
   changed"`, read once when the tab opens and again after each compare and roll back), and the
-  tab lists what changed between them by name, read-only (`MishkaAutomationWeb.Builder.Parts.changes/1`).
+  tab lists what changed between them, field by field, read-only (`MishkaAutomationWeb.Workflow.Parts.told/1`).
   It starts on the version before the newest and the newest, and keeps the two last compared.
   A From newer than its To is compared in the order picked, and the tab says it reads backwards.
 
@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   alias MishkaAutomationWeb.Builder.{Parts, Snapshot}
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
@@ -267,14 +268,20 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
               newer: @compared.newer_number
             )}
           </p>
-          <Parts.changes
+          <p
+            :if={@compared.changes == []}
+            class="m-0 text-[12px] font-medium text-(--pb-text-2)"
+          >
+            {gettext("v{$older} and v{$newer} are the same.",
+              older: @compared.older_number,
+              newer: @compared.newer_number
+            )}
+          </p>
+          <Workflow.Parts.told
+            :if={@compared.changes != []}
             changes={@compared.changes}
-            same={
-              gettext("v{$older} and v{$newer} are the same.",
-                older: @compared.older_number,
-                newer: @compared.newer_number
-              )
-            }
+            before={"v#{@compared.older_number}"}
+            now={"v#{@compared.newer_number}"}
           />
         </div>
       </section>

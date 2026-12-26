@@ -58,28 +58,66 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
     end)
   end
 
-  test "an agent signs in from a refused call to a token that calls its group", ctx do
-    signs_in!(ctx, "dev", fn resource, _challenge ->
-      Enum.join(resource["scopes_supported"], " ")
-    end)
+  # A client such as Claude Code asks for every scope the address's own document lists.
+  defp all_listed(resource, _challenge), do: Enum.join(resource["scopes_supported"], " ")
+
+  describe "an agent that asks for all its MCP lists signs in from a refused call to its tools" do
+    setup ctx do
+      :ok =
+        plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
+
+      :ok = open_to_site_users!(ctx.site.id)
+      admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      made = [actor: admin, tenant: ctx.site.id, access: :everyone]
+      tools = ["hub_test:project:read", "hub_test:project:create"]
+      hub_mcp!([key: "shop", tools: tools, reads_only: false] ++ made)
+      hub_mcp!([key: "look", tools: tools, reads_only: true] ++ made)
+
+      %{
+        people: %{
+          master: create_user_with_permissions!(["admin:dashboard:*"]),
+          site_admin: admin,
+          member: create_user_with_permissions!([], site_id: ctx.site.id)
+        }
+      }
+    end
+
+    for {group, lists} <- [
+          {"account", ["mcp:account"]},
+          {"dev", ["mcp:dev", "mcp:dev:write"]},
+          {"shop", ["mcp:shop", "mcp:shop:write"]},
+          {"look", ["mcp:look"]}
+        ],
+        who <- [:master, :site_admin, :member],
+        {group, who} != {"dev", :member} do
+      test "#{group}: #{who}", ctx do
+        read = "mcp:" <> unquote(group)
+
+        assert %{lists: unquote(lists), scope: ^read} =
+                 signs_in!(ctx, unquote(group), &all_listed/2, person: ctx.people[unquote(who)])
+
+        # "Also change things" gives what this person may give, and nothing more.
+        gives = if unquote(who) == :member, do: read, else: Enum.join(unquote(lists), " ")
+
+        assert %{scope: ^gives} =
+                 signs_in!(ctx, unquote(group), &all_listed/2,
+                   person: ctx.people[unquote(who)],
+                   may: "change"
+                 )
+      end
+    end
   end
 
-  test "so it does on an MCP the site made, whose scope only its own address names", ctx do
-    :ok =
-      plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
-
-    admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
-
+  test "an agent finds the scope of an MCP the site made in the refused call, and only there",
+       ctx do
     hub_mcp!(
       key: "shop",
-      tools: ["hub_test:project:read", "hub_test:project:create"],
-      reads_only: false,
-      actor: admin,
+      tools: ["automation:project:list"],
+      actor: create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id),
       tenant: ctx.site.id
     )
 
-    # As Claude Code finds it: the scope the refused call asks for.
-    server =
+    %{server: server} =
       signs_in!(ctx, "shop", fn resource, challenge ->
         [_all, scope] = Regex.run(~r/scope="([^"]+)"/, challenge)
         assert scope in resource["scopes_supported"]
@@ -91,8 +129,10 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
   end
 
   # Walks the whole sign-in to `group`, asking for the scope `asks` picks from its address's
-  # document and the refused call's challenge, and answers the server's own document.
-  defp signs_in!(ctx, group, asks) do
+  # document and the refused call's challenge, as `person:` (the staff member) who answers `may:`
+  # ("read"). Answers the server's own document, the scopes the address lists and the token's scope.
+  defp signs_in!(ctx, group, asks, opts \\ []) do
+    person = Keyword.get(opts, :person, ctx.staff)
     refused = build_conn_for_host() |> call_hub(nil, group, "tools/list")
     assert refused.status == 401
 
@@ -103,7 +143,7 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
     resource =
       build_conn_for_host() |> get(path_of(metadata_url)) |> json_response(200)
 
-    assert resource["scopes_supported"] == ["mcp:#{group}", "mcp:#{group}:write"]
+    scope = asks.(resource, challenge)
 
     server =
       build_conn_for_host()
@@ -115,7 +155,8 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
       |> post(path_of(server["registration_endpoint"]), %{
         "client_name" => "Claude Code",
         "redirect_uris" => [@redirect],
-        "grant_types" => ["authorization_code", "refresh_token"]
+        "grant_types" => ["authorization_code", "refresh_token"],
+        "scope" => scope
       })
       |> json_response(201)
 
@@ -127,12 +168,12 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
       "redirect_uri" => @redirect,
       "code_challenge" => PKCE.challenge(verifier),
       "code_challenge_method" => "S256",
-      "scope" => asks.(resource, challenge),
+      "scope" => scope,
       "state" => "st-#{System.unique_integer([:positive])}",
       "resource" => resource["resource"]
     }
 
-    signed_in = fn -> build_conn_for_host() |> log_in(ctx.staff) end
+    signed_in = fn -> build_conn_for_host() |> log_in(person) end
 
     page =
       signed_in.()
@@ -155,7 +196,8 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
       signed_in.()
       |> post(path_of(server["authorization_endpoint"]), %{
         "consent_request" => sealed,
-        "action" => "approve"
+        "action" => "approve",
+        "may" => Keyword.get(opts, :may, "read")
       })
 
     assert [location] = get_resp_header(approved, "location")
@@ -166,7 +208,7 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
 
     assert state == params["state"]
 
-    assert %{"access_token" => access, "token_type" => "Bearer"} =
+    assert %{"access_token" => access, "token_type" => "Bearer", "scope" => given} =
              build_conn_for_host()
              |> post(path_of(server["token_endpoint"]), %{
                "grant_type" => "authorization_code",
@@ -181,6 +223,6 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
     assert {200, %{"tools" => [_ | _]}} =
              build_conn_for_host() |> call_hub(access, group, "tools/list") |> hub_answer()
 
-    server
+    %{server: server, lists: resource["scopes_supported"], scope: given}
   end
 end

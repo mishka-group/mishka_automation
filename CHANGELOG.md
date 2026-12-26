@@ -573,3 +573,11 @@
 - The Audit offers "Fill the default" only where a field has a default.
 - An Otherwise pipe beside the pipe of a label says "Otherwise" on the canvas. The Publish window says when a step is held
   more strictly than before, and a step's Guard shows what the step says of itself.
+- "Compare two versions" in the builder says each changed field with its value on both versions, as "Compare with live"
+  does. An AI step that names its own model says when that model did not pass Safety.
+- A person who is not staff connects an agent that asks to change things too, as Claude Code does: the page asks them
+  for "only read" where it refused them. An MCP that only reads lists reading alone in its own document.
+- A built-in MCP's page says "This MCP is built in" where it said "This page is read only", which read as if the MCP were.
+- "Pair a machine" names the hub's MCP as the hub does (`mishka-green-shop-dev`), in its command and its sentences.
+- A machine whose agent a person starts says "Connected" for a minute after a call, then when the last call was. An
+  agent that had left stood there as connected for five minutes.

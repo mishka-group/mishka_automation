@@ -320,7 +320,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   defp scopes(site_id, %{"group" => path}) do
     case Catalog.at(site_id, path) do
       %Group{access: :open} -> :missing
-      %Group{} = group -> {:ok, [OAuth.scope(group), OAuth.scope(group) <> ":write"]}
+      %Group{} = group -> {:ok, OAuth.scopes_of(group)}
       nil -> :missing
     end
   end

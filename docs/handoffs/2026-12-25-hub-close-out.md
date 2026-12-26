@@ -24,10 +24,15 @@ fails when a part has no link, or a link leads to no page.
 
 ## Left, and who does it
 
-- A security pass by somebody who did not write the hub (#186).
-- The walk in a browser as a master, a site admin, a person with no rights and a phone, and one
-  with a signed-in coding agent (#186, #205).
-- Keys found in public code (#365).
+- The full walk in a browser as a master, a site admin, a person with no rights, a second site's
+  person and a phone, with an open MCP and a page of one person's MCPs in it (#186).
+- For a later version: keys found in public code (#365), an outside server's prompts and resources
+  (#355), a long result summed up by a model (#369), an open MCP on several sites and servers
+  (#373), what waits for Ash AI (#374).
+- The host lists the hub's body parser once Automation is one of its dependencies (#223).
+
+Done since: the security pass by reviewers who did not write the hub, and a real Claude Code with a
+key and with a browser sign-in (#186, #175).
 
 ## Gotchas
 
