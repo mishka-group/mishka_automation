@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Hub.SignInsTest do
   alias MishkaAutomation.HubClient
   alias MishkaCmsCore.Accounts.AuthGate
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaInstaller.Event.Hook
 
   setup :serve_localhost!
 
@@ -101,6 +102,44 @@ defmodule MishkaAutomation.Hub.SignInsTest do
     assert [%{revoked_why: why}] = agents(ctx.person, ctx.site)
     assert why =~ "Its person was signed out everywhere."
     assert {401, _refused} = listed(token)
+  end
+
+  # As the CMS tells it, by hand: the core in use may not fire it yet.
+  defp told!(user, reason) do
+    data = %{user_id: user.id, site_id: user.site_id, reason: reason}
+    Hook.call("auth:account:signed_out", data, return: false)
+  end
+
+  test "an account the CMS says is signed out ends them with its reason, once; keys stay", ctx do
+    token = agent!(ctx.person, ctx.site)
+    key = hub_key!(group: "all", actor: ctx.person, tenant: ctx.site.id)
+    told!(ctx.person, :set_by_admin)
+
+    assert [%{revoked_at: at, revoked_why: why}] = agents(ctx.person, ctx.site)
+    assert why =~ "Somebody else set a new password for its person."
+    assert {401, _refused} = listed(token)
+    assert {200, _tools} = listed(key.__metadata__.token)
+
+    told!(ctx.person, :sign_in_closed)
+    :ok = AuthGate.sign_out(ctx.person, ctx.site.id)
+    assert [%{revoked_at: ^at, revoked_why: ^why}] = agents(ctx.person, ctx.site)
+  end
+
+  test "each reason the CMS gives is said", ctx do
+    for {reason, words} <- [
+          password_changed: "Its person has a new password.",
+          first_password: "Its person has a new password.",
+          password_reset: "Its person has a new password.",
+          password_removed: "The password of its person was removed.",
+          sign_in_closed: "Its person was signed out everywhere.",
+          one_of_later: "Its person was signed out everywhere."
+        ] do
+      person = create_user_with_permissions!(ctx.held, site_id: ctx.site.id)
+      agent!(person, ctx.site)
+      told!(person, reason)
+      assert [%{revoked_why: why}] = agents(person, ctx.site)
+      assert why =~ words
+    end
   end
 
   test "a master's end on every site they signed in to, with one read when there is none", ctx do
