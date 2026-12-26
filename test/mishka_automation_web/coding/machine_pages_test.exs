@@ -160,12 +160,6 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert copied(view, "coding-login") == ["claude mcp login mishka"]
   end
 
-  defp steps(view), do: attributes(view, "#coding-code-drawer", "[data-step]", "data-step")
-  defp copied(view, id), do: attributes(view, "[data-step]:has(##{id})", "##{id}", "data-copy")
-
-  defp attributes(view, within, selector, name) do
-    view
-    |> element(within)
   test "the drawer names whose agent may use the code, and changes once it was used", ctx do
     keys = "admin:dashboard:automation:hub:keys"
     lena = create_user_with_permissions!([@agents, keys], site_id: ctx.site.id)
@@ -222,6 +216,12 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     view
   end
 
+  defp steps(view), do: attributes(view, "#coding-code-drawer", "[data-step]", "data-step")
+  defp copied(view, id), do: attributes(view, "[data-step]:has(##{id})", "##{id}", "data-copy")
+
+  defp attributes(view, within, selector, name) do
+    view
+    |> element(within)
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query(selector)
@@ -321,15 +321,58 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert outside.id in offered.(put_in(state, [:defaults, :owner_id], outside.id))
   end
 
-  test "a paused machine whose agent is open says so", ctx do
+  test "a machine that a person's agent serves says its last call, never that the agent is open",
+       ctx do
     machine = paired!(ctx)
     {:ok, _paused} = CodingMachine.change(machine, :pause, %{}, ctx.admin)
     view = open(ctx.conn, Routes.machine_path(machine.id))
 
     assert has_element?(view, "[data-testid=machine-pill]", "Paused")
-    assert has_element?(view, "[data-testid=machine-stat-seen]", "the agent is open")
+    assert has_element?(view, "[data-testid=machine-stat-seen]", "its agent's last call")
     assert has_element?(view, "[data-testid=machine-now]", "Live")
     assert has_element?(view, "[data-testid=machine-back][href='#{Routes.agents_path()}']")
+
+    # Claude Code left three minutes ago: the site heard no goodbye, so it says what it knows.
+    called!(ctx, machine, 3)
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    seen = view |> element("[data-testid=machine-stat-seen]") |> render() |> Text.unmarked()
+    assert seen =~ "3 min ago"
+    refute render(view) =~ "agent is open"
+  end
+
+  defp called!(ctx, machine, minutes) do
+    HubClient
+    |> Ash.get!(machine.hub_client_id, tenant: ctx.site.id, authorize?: false)
+    |> Ash.Seed.update!(%{last_used_at: DateTime.add(DateTime.utc_now(), -minutes, :minute)})
+  end
+
+  test "its Facts, its pause and its settings say the same of a step that waits for it", ctx do
+    machine = paired!(ctx)
+
+    facts = fn ->
+      open(ctx.conn, Routes.machine_path(machine.id))
+      |> element("[data-testid=machine-facts]")
+      |> render()
+    end
+
+    # Only an AI step has a model to go to: a Coding agent step never has.
+    assert facts.() =~ "Then an AI step uses the API model, and a Coding agent step ends as late"
+
+    {:ok, _edited} =
+      CodingMachine.change(machine, :edit, %{wait_hours: 0, when_off: :stop}, ctx.admin)
+
+    assert facts.() =~ "A step does not wait: it stops and tells its owner"
+
+    settings = open(ctx.conn, Routes.machine_path(machine.id, "settings"))
+    assert render(settings) =~ "A Coding agent step ends as late: no model does its work."
+
+    # The values nobody sees take no cell before the name.
+    hidden = "> div > [data-role=gervaz-hidden-field]:only-child"
+
+    assert has_element?(
+             settings,
+             "[data-testid=machine-settings] [data-group=machine] fieldset[class*='gervaz-hidden-field'] .grid #{hidden}"
+           )
   end
 
   test "no card of its page asks for twelve columns in a grid that has two", ctx do

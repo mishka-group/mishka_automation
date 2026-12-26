@@ -363,6 +363,8 @@ A master changes any site's machine on that site; its owner may unpair it withou
 | When it is off, a step waits | the hours a step waits for it, from when its task was ready, or from when the machine opens again. 0: none at all for a machine that is off |
 | Then | whether the site's model may do an AI step no machine took. A Coding agent step ends as `late` |
 
+The machine's page says the same of these two in its facts, its pause and its banner (`Coding.MachineWords.off/1`).
+
 The hours a step's author gave come first. A task any machine may take waits as long as the most patient one. A
 machine that is on and busy is waited for at least as long as the site says. A step looks again when its task is
 freed or given, and when a machine's limits or pause change.

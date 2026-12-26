@@ -191,8 +191,8 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   defp now(%{kind: :mcp}),
     do:
-      {gettext("Its agent is closed"),
-       gettext("Work shows here when the agent opens again and claims a task.")}
+      {gettext("Its agent does not call"),
+       gettext("Work shows here when the agent calls again and claims a task.")}
 
   defp now(_runner),
     do:
