@@ -176,6 +176,11 @@ defmodule MishkaAutomation.Test.FilledSteps do
       "button" => "Open it",
       "button_url" => "https://example.com"
     },
+    "team.give" => %{
+      "team_id" => "0199b1f0-0000-7000-8000-000000000002",
+      "text" => "Answer {{input.title}}",
+      "hours" => 5
+    },
     "script.lua" => %{"code" => "return 1", "time_limit_ms" => 500, "memory_mb" => 16},
     "signal" => %{"name" => "order.paid", "data" => %{"id" => "{{input.id}}", "count" => 2}},
     "flow.subflow" => %{

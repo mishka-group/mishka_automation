@@ -63,7 +63,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "ai.extract" => "list",
     "ai.classify" => "list",
     "ai.answer" => "book",
-    "agent.session" => "code"
+    "agent.session" => "code",
+    "team.give" => "users"
   }
 
   @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}

@@ -274,13 +274,11 @@ defmodule MishkaAutomation.ChannelRoom do
 
     belongs_to :team, MishkaAutomation.BotTeam do
       public? true
-      read_action :read_any
       description "The team that lives there; nil for a room of one bot or of nobody."
     end
 
     belongs_to :bot, MishkaAutomation.Bot do
       public? true
-      read_action :read_any
       description "The one bot that lives there alone; nil for a room of a team or of nobody."
     end
 

@@ -446,6 +446,15 @@ What one bot does with one tool: runs alone, asks first, or never (`MishkaAutoma
 site's rule of the tool and the bot's level.
 _Avoid_: permission (that is what an account holds)
 
+**Handoff** (of a bot):
+A **part** of an item that one bot of a team gives to another and gets back (`MishkaAutomation.Bots.Handoffs`). The
+item it is of waits for it.
+_Avoid_: sub-task, child, delegation
+
+**Quiet hours** (of a team):
+When a schedule or a signal does not wake its bots. A person still does (`MishkaAutomation.Bots.Quiet`).
+_Avoid_: maintenance, freeze
+
 **Reply ready**:
 An answer of a bot that waits for a person to send it, change it or drop it.
 _Avoid_: draft (that is a workflow or a post)

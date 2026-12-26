@@ -19,9 +19,9 @@ defmodule MishkaAutomation.Channels.ReplyTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias MishkaAutomation.Bots.Guests
-  alias MishkaAutomation.{ChannelRoom, Events, Project, Run, Scope, StepRun, Wait}
+  alias MishkaAutomation.{ChannelRoom, Events, Plugins, Project, Run, Scope, StepRun, Wait}
+  alias MishkaAutomation.Channels.{Asker, Reply, Rooms, Rules}
   alias MishkaAutomation.Channels.Practice.World
-  alias MishkaAutomation.Channels.{Reply, Rooms, Rules}
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Test.{AI, BotDesk}
   alias MishkaAutomation.Test.Hooks.HubOperations
@@ -568,6 +568,20 @@ defmodule MishkaAutomation.Channels.ReplyTest do
 
       assert Ash.count!(MishkaCmsCore.Runtime.Redirect, tenant: ctx.site.id, authorize?: false) ==
                0
+    end
+
+    test "has an answer wait after whatever works on as the workflow's owner", ctx do
+      waits_on =
+        for module <- Plugins.all(:step_types),
+            %{kind: :agent, key: key} <- [Plugins.values(module)],
+            key != "ai.agent",
+            do: key
+
+      assert "team.give" in waits_on
+
+      for type <- ["flow.subflow" | waits_on], asker <- [:guest, ctx.admin] do
+        assert Asker.read_more?(asker, {[%StepRun{type: type}], %{}, ctx.site.id}), type
+      end
     end
 
     test "has an answer wait that a step read as the workflow's owner", ctx do

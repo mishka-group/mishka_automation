@@ -3,8 +3,9 @@
 A bot has one narrow job, its own limits and a person who answers for it. A team is a few of them with one
 mailbox, one budget and a lead. How both are built and why:
 [ADR 0057](adr/0057-a-bot-is-an-account-and-a-workflow-nobody-opens.md) and
-[ADR 0087](adr/0087-a-team-holds-its-bots-by-rows-and-a-budget.md) and
-[ADR 0088](adr/0088-a-bots-tools-and-rules-are-rows-and-the-run-holds-them.md). The chats people reach it from:
+[ADR 0087](adr/0087-a-team-holds-its-bots-by-rows-and-a-budget.md),
+[ADR 0088](adr/0088-a-bots-tools-and-rules-are-rows-and-the-run-holds-them.md) and
+[ADR 0089](adr/0089-a-handoff-is-an-item-and-no-run-waits-for-it.md). The chats people reach it from:
 [channels.md](channels.md).
 
 ## Who does what
@@ -14,7 +15,7 @@ mailbox, one budget and a lead. How both are built and why:
 | `Bot` | the row: who it is, its tools, level and caps; pause, resume, archive, restore |
 | `Bots.Account` | its account: made, renamed, opened for its tools, ended |
 | `Bots.Body` | the workflow it runs as, published again with each change |
-| `BotItem` | one item of its mailbox, from `waiting` over `taken` to `answered` or `failed`; `person` while a person has its talk, `closed` when it was not the bot's job |
+| `BotItem` | one item of its mailbox, from `waiting` over `taken` to `answered` or `failed`; `parts` while others of its team work on parts of it, `person` while a person has its talk, `closed` when it was not the bot's job |
 | `BotTool` | a tool of a bot with its policy: runs alone, asks first, never used |
 | `BotRule` | a rule a person gave a bot or a team to keep |
 | `BotTeam` | a team: its job, its level, its lead, what it does with mail while it is held |
@@ -28,6 +29,10 @@ mailbox, one budget and a lead. How both are built and why:
 | `Bots.Guests` | what a wake for a guest may read, and that it writes nothing |
 | `Bots.Rules` | the rules a wake is told before its message |
 | `Bots.Levels` | how a bot and a team go up and down |
+| `Bots.Handoffs` | hands parts of an item to others of the team, and wakes its bot once they are back |
+| `Bots.Quiet` | when the quiet hours of a team end |
+| `Bots.Errand`, `Bots.Step.GiveToTeam` | the step "Give to a team" of a workflow |
+| `Bots.Templates`, `Hooks.BotTemplates` | what a new bot or team starts from |
 | `Hooks.BotSignIn`, `Hooks.BotPassword`, `Hooks.BotMail` | nobody signs in as a bot, it keeps no password, no email goes to it |
 | `Hooks.BotGuest` | what the wake of an item may use for whoever wrote it |
 | `Hooks.BotPage`, `Hooks.BotTeamPage` | the tabs and buttons of one bot's and one team's page, on `"dashboard:page_parts"` (`automation.bot`, `automation.bot_team`) |
@@ -48,8 +53,9 @@ archived one ends what waits, and its account holds nothing.
 
 ## What writes to a bot
 
-A person writes with `say_to_bot`. A chat, a schedule or a signal writes with `Bots.Mail.hear/2`, and nothing else
-wakes a bot:
+A person writes with `say_to_bot`. A bot's own schedule (`schedule`, a cron line in the site's time zone) puts its one
+job in its mailbox each time it is due, and once while the last one still waits. A workflow gives a team one item with
+the step "Give to a team". A chat or a signal writes with `Bots.Mail.hear/2`:
 
 ```elixir
 {:ok, item} =
@@ -128,6 +134,54 @@ A held team starts nothing and loses no mail. A run that goes finishes. The leve
 its bots works at. Its lead stays in it until another leads. Archiving a team is for good: its mail is told, moved to
 another team or closed, and its bots go on alone or end with it.
 
+### A part of an item
+
+A bot in a team is told who else is in it. It ends its wake with an answer, or hands up to five parts to others, each
+an item of its own under the first one. Once all of them ended it wakes again with what they came to, and answers.
+Whoever wrote hears that one answer. The team says:
+
+| Setting | What it does |
+|---|---|
+| `depth` | how deep a part may go, 1 to 3. It never goes back to a bot it came through |
+| `stuck` | the third wake for one item with no answer asks a person, or gives the item back to the lead |
+| `quiet` | none, 22:00 to 07:00, or weekends: what a schedule or a signal brings waits until they end |
+
+A part is held to whoever wrote the first item, a guest too.
+
+### The step "Give to a team"
+
+`team.give` puts one item in the mailbox of a team and waits up to `hours` (24, at most 168). Its outcomes are
+`answered`, `failed`, `closed` and `late`, and its output has `answer`, `notes`, `bot`, `item_id` and `why`. The team
+works for the person the run acts as. What it spends counts on the team's budget, and the run's `max_cost` and the
+budgets of its groups hold for it too: the stricter one stops.
+
+## What a bot or a team starts from
+
+The windows "New bot" and "New team" offer templates. Yours joins them with a hook:
+
+```elixir
+defmodule MyShop.Hooks.BotTemplates do
+  use MishkaInstaller.Event.Hook, event: "automation:bots:templates", initial: %{priority: 50}
+
+  @impl true
+  def call(%{templates: templates} = data) do
+    mine = %{
+      key: "shop_answers",
+      label: "Order questions",
+      summary: "Answers where an order is.",
+      name: "Order helper",
+      job: "Answers where an order is, from the shop's own record.",
+      tools: ["shop.my_orders"]
+    }
+
+    {:reply, %{data | templates: templates ++ [mine]}}
+  end
+end
+```
+
+A team is one with `kind: :team`, the key of its `lead`, the keys of its `members` and its `rules`
+(`MishkaAutomation.Bots.Template`). A tool that whoever makes the bot may not use themselves is left out.
+
 ## Who may do what
 
 | Permission | May |
@@ -145,13 +199,11 @@ ended, and with the account of the person who wrote it.
 
 `MishkaAutomation.Topics.bots/1`: the event `bot` with a `Bot`, `team` with a `BotTeam`, `hold` with a `BotHold`, `talk` with a `BotTalk`, `item` with a
 `BotItem`, `tool` with a `BotTool`, `rule` with a `BotRule`. Telemetry
-is in `MishkaAutomation.Bots.Wakes` and names ids and numbers, never a text.
+is in `MishkaAutomation.Bots.Wakes` and `MishkaAutomation.Bots.Handoffs` and names ids and numbers, never a text.
 
 The notices `automation:bot:answered`, `automation:bot:capped`, `automation:bot:person` and `automation:bot:slow` have their switches under Settings,
 Notifications.
 
 ## Not built yet
 
-A lead that hands work on by itself, chats, schedules and signals that wake a bot, notes a site marks for its
-visitors, and picked memories. Each is
-pale on the pages with what it waits for, and in [TODO.md](../TODO.md) under "Bots".
+Chats and signals that wake a bot, notes a site marks for its visitors, and picked memories. Each is pale on the pages with what it waits for, and in [TODO.md](../TODO.md) under "Bots".

@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
 
   import MishkaAutomation.Test.Knowledge, only: [index!: 1]
 
-  alias MishkaAutomation.{Bot, BotItem, Provision}
+  alias MishkaAutomation.{Bot, BotItem, Provision, Run}
   alias MishkaAutomation.Bots.Body
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Test.AI
@@ -69,6 +69,12 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
   defp text(view, testid), do: view |> texts("[data-testid=#{testid}]") |> Enum.join(" ")
 
   defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
+
+  defp start_from(view, key) do
+    view |> element("[data-testid=start-from-card][data-key='#{key}']") |> render_click()
+    settled(view)
+  end
+
   defp rows(view), do: texts(view, "[data-testid=bots-row] [data-role=name]")
 
   defp asked(ctx, text) do
@@ -111,6 +117,36 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       assert rows(view) == ["Desk bot"]
       assert text(view, "bots-tile-bots") =~ "1"
       assert {1, :plain} = Counts.for_viewer(ctx.site.id)["automation.bots"]
+    end
+
+    test "starts from a template a person changes as they like, and wakes by its schedule", ctx do
+      view = open(ctx.conn, Routes.bots_path())
+      press(view, "bots-new")
+      assert has_element?(view, "[data-testid=start-from-card][data-key=''][aria-pressed=true]")
+
+      start_from(view, "watcher")
+      assert has_element?(view, "#bot-window input[name='form[name]'][value='Watcher bot']")
+
+      view
+      |> form("#bot-window form", %{"form" => %{"name" => "Morning look"}})
+      |> render_submit()
+
+      settled(view)
+
+      assert [%Bot{name: "Morning look", schedule: "40 9 * * 1-5"} = bot] =
+               Ash.read!(Bot, opts(ctx))
+
+      assert %DateTime{} = bot.next_wake_at
+      assert [%{name: "receipts.recent"}] = Body.tools(bot)
+
+      page = open(ctx.conn, Routes.bot_path(bot.id))
+      assert text(page, "bot-schedule") =~ "09:40"
+
+      # An empty one begins with nothing again.
+      press(view, "bots-new")
+      start_from(view, "digest")
+      start_from(view, "")
+      refute has_element?(view, "#bot-window input[name='form[name]'][value='Digest bot']")
     end
 
     test "is answered for by who makes it when nobody is picked, a master on the site too", ctx do
@@ -483,16 +519,18 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
 
       now = DateTime.utc_now()
 
-      for {bot, at} <-
-            [{busy, now}, {busy, now}, {quiet, now}] ++
-              List.duplicate({yesterday, DateTime.add(now, -2, :day)}, 3),
+      wakes =
+        [{busy, now}, {busy, now}, {quiet, now}] ++
+          List.duplicate({yesterday, DateTime.add(now, -2, :day)}, 3)
+
+      for {{bot, at}, number} <- Enum.with_index(wakes, 1),
           do:
-            Ash.Seed.seed!(BotItem, %{
-              bot_id: bot.id,
+            Ash.Seed.seed!(Run, %{
+              workflow_id: Body.of(bot).id,
               site_id: ctx.site.id,
-              text: "Hi",
-              state: :answered,
-              taken_at: at
+              state: :succeeded,
+              number: number,
+              inserted_at: at
             })
 
       master = create_user_with_permissions!(["*"])

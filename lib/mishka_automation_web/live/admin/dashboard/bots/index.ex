@@ -120,6 +120,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   def handle_event("new_team", _params, %{assigns: %{may_write?: true}} = socket),
     do: {:noreply, make(socket, :team)}
 
+  def handle_event("start_from", %{"key" => key}, %{assigns: %{making: which}} = socket)
+      when not is_nil(which),
+      do: {:noreply, socket |> assign(:start, key) |> update(:form_round, &(&1 + 1))}
+
   def handle_event("state", %{"state" => state}, socket) when state in @states,
     do: {:noreply, go(socket, %{"state" => state})}
 
@@ -138,7 +142,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
   defp make(socket, which) do
     socket
-    |> assign(:making, which)
+    |> assign(making: which, start: nil)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(@windows[which])
   end
@@ -268,9 +272,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
         :if={@making == :bot}
         user={@reader}
         round={@form_round}
+        start={@start}
         defaults={%{site_id: @reader.site_id}}
       />
-      <Parts.team_window :if={@making == :team} user={@reader} round={@form_round} />
+      <Parts.team_window
+        :if={@making == :team}
+        user={@reader}
+        round={@form_round}
+        start={@start}
+      />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -74,7 +74,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, this month's raises and drops, the site's rule), Requests with where they stand (ready, needs checks, needs runs, closing soon), their moves and their panel beside the list (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with the last 30 days, each kind's count, Search, its kind filter and Export, How levels work with this month's calls per kind, Never allowed, and Budgets (#267: This month with the site's spend, cap, projection and daily limit, the budget rows by kind with On track, Near limit and Held, Today, By model with its drawer, New budget and Budget of <name>, opened from Workflows, One workflow and One person too) read real data. Hidden until their parts exist (#168):
 
-- [ ] **Bots on each level** (the tiles' second count): not drawn. Real once Automation has bots (#168).
+- [ ] **Bots on each level** (the tiles' second count): not drawn yet: a bot stands on the level of the workflow it runs as, so the count can be read now (#168).
 - [ ] **The ready ones first** (Requests' order) counts only the checks put on record, not what the runs measured or a past expiry; the row's status says the rest. Real if the order should read every card's runs (#168). `resources/__fragments/level_request_table.ex` `ready_rank`
 
 ## Settings
@@ -87,10 +87,9 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Bots
 
-- [ ] **A lead of a team hands nothing on by itself:** a person gives an item to another bot. How deep it may, three wakes with no progress and quiet hours are pale in the team's settings. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
 - [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
 - [ ] **The rooms of a team are pale** until a chat wakes a bot. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
-- [ ] **Only a person wakes a bot:** a chat, a schedule or a signal does not reach one, so single rooms are pale on What it may use. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
+- [ ] **No chat and no signal wakes a bot** yet, so single rooms are pale on What it may use. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 - [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
 ## Chats
@@ -114,7 +113,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Library
 
-- [ ] **A skill card's bots count** is 0 until bots exist (#58). `library/parts.ex`
 - [ ] **The builder guide's Library picture still shows Send an email and Notify people in Actions:** its text names the Messages list; `images/library-actions.webp` needs a new picture of the builder's Steps tab with the Messages section. `docs/artifacts/workflow-builder-guide/index.html` (#204)
 - [ ] **The MCP hub guide's agent card and activity line pictures predate the readable-cards polish:** re-shoot `images/140-agent-edit-card.webp` and the activity line pictures of section 15 at :4030 so they show the sentence card, the fold and the lock. `docs/artifacts/mcp-hub-guide/index.html` (#204)
 - [ ] **The MCP hub guide's Connect pictures predate the agent tabs:** `images/02-address-card.webp`, `03-connect-key.webp`, `04-connect-codex.webp` and `04-connect-any.webp` still show the agent chips as radios and the ways in as two cards; re-shoot them at :4030 with the tab list, "Show setup for" and the line saying any client may connect. `docs/artifacts/mcp-hub-guide/index.html` (#36)

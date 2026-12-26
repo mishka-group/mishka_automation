@@ -490,6 +490,28 @@ defmodule MishkaAutomation.SkillsTest do
     end
   end
 
+  test "a card counts the bots that have its skill, those of its site and no archived one", ctx do
+    skill!(ctx)
+    other = create_site!()
+    admin = create_user_with_permissions!(["*"], site_id: other.id)
+    far = [actor: admin, tenant: other.id]
+    house = %{skills: ["house-style"]}
+
+    for {opts, stands} <- [
+          {opts(ctx), house},
+          {opts(ctx), Map.put(house, :archived_at, DateTime.utc_now())},
+          {opts(ctx), %{skills: []}},
+          {far, house}
+        ],
+        do:
+          %{name: "Writer", job: "Writes notes."}
+          |> MishkaAutomation.make_bot!(opts)
+          |> Ash.Seed.update!(stands)
+
+    assert %{bots: 1} = Enum.find(Skills.library(ctx.site.id).cards, &(&1.id == "house-style"))
+    assert %{bots: 1} = Enum.find(Skills.library(nil).cards, &(&1.id == "house-style"))
+  end
+
   describe "sites" do
     test "site A never reads site B's skills; a global skill is read by every site", ctx do
       skill!(ctx)

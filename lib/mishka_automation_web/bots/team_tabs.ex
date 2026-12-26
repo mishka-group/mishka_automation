@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{BotItem, BotTeam}
+  alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Bots.Page.MailSearch
   alias MishkaAutomation.People.Roster
   alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Words}
@@ -100,14 +101,12 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
                 {gettext("Nobody")}
               </p>
               <p class="mt-1 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
-                {gettext(
-                  "For now a person hands an item on. A lead that does it itself is not built yet."
-                )}
+                {gettext("The lead does the work, or hands a part to one of them and gets it back.")}
               </p>
             </Components.soft>
           </div>
           <ul class="mt-4 mb-0 flex list-none flex-col gap-2 p-0 text-xs font-medium leading-[1.55] text-[#5c5a54]">
-            <li :for={rule <- rules()} class="flex gap-2">
+            <li :for={rule <- rules(@record)} class="flex gap-2" data-testid="team-rule-kept">
               <span class="mt-px flex-none text-[#4f4bcc]"><Components.glyph name="check" size={13} /></span>
               {rule}
             </li>
@@ -209,15 +208,27 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
     """
   end
 
-  defp rules,
+  defp rules(team),
     do: [
+      gettext("A handoff goes at most {$depth} deep and never in a circle.", depth: team.depth),
       gettext("One bot holds an item at a time, so nothing is answered twice."),
+      gettext("The team has one budget and one level. A member can be lower, never higher."),
       gettext("The same reason twice is one wake, and the item counts how often it came."),
+      stuck(team),
       gettext(
         "When a person takes a talk over, the bot is silent in it until it is given back or a day passed."
       ),
       gettext("A held team starts nothing and loses no mail.")
     ]
+
+  defp stuck(%{stuck: :lead}),
+    do:
+      gettext(
+        "Three wakes on one item with no answer: the bot gives the item back to the lead, and the lead asks a person."
+      )
+
+  defp stuck(_asks),
+    do: gettext("Three wakes on one item with no answer: the bot stops and asks a person.")
 
   defp of_month(%{numbers: %{budgets: budgets}}), do: List.first(budgets)
 
@@ -326,7 +337,8 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
       {"all", gettext("All")},
       {"question", gettext("Questions")},
       {"work", gettext("Work")},
-      {"rule", gettext("Rules")}
+      {"rule", gettext("Rules")},
+      {"handoff", gettext("Handoffs")}
     ]
 
   @doc "The address of the mailbox of `team` with `changes` to what the page shows; another folder or kind closes the open item."
@@ -352,6 +364,8 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
     assigns =
       assigns
       |> assign(:thread, thread(item, actor))
+      |> assign(:depth, Words.depth(item, assigns.context.record))
+      |> assign(:family, Page.family(item, actor))
       |> assign(:run, item.run_id && Roster.owner?(actor) && Routes.run_path(item.run_id))
       |> assign(
         :card,
@@ -367,6 +381,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
       >
         <Components.chip>{Words.kind(@item)}</Components.chip>
         <span>{gettext("held by {$bot}", bot: @item.bot_name)}</span>
+        <span :if={@depth} data-testid="team-item-depth">{@depth}</span>
         <Components.chip :if={@item.times > 1}>
           {gettext("came {$count} times", count: @item.times)}
         </Components.chip>
@@ -392,6 +407,21 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
             {line.text}
           </p>
         </div>
+      </div>
+      <div :if={@family != []} class="mt-3 flex flex-col gap-1.5" data-testid="team-item-parts">
+        <.link
+          :for={{role, one} <- @family}
+          patch={mail_path(@context.record, @context, %{"item" => one.id})}
+          class="mk-row flex items-center gap-2 rounded-xl border border-[#ecebe6] px-3 py-2 text-inherit no-underline"
+          data-testid={"team-item-#{role}"}
+          data-item={one.id}
+        >
+          <span class="flex-none text-[11px] font-bold text-[#6f6d68]">
+            {(role == :whole && gettext("Part of")) || one.bot_name}
+          </span>
+          <span class="min-w-0 flex-auto truncate text-xs font-semibold text-[#3a382f]">{one.text}</span>
+          <Components.pill entry={Words.item(one)} />
+        </.link>
       </div>
       <p
         :if={Words.note(@item)}
@@ -739,17 +769,6 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
           </p>
         </Components.card>
         <Rules.card record={@record} user={@context.actor} />
-        <Components.later
-          icon="route"
-          title={gettext("Handing work on, and quiet hours")}
-          text={
-            gettext(
-              "How deep a lead may hand work on, what happens after three wakes with no progress, and when it is quiet."
-            )
-          }
-          why={gettext("Not built yet.")}
-          testid="team-later-hands"
-        />
         <Components.card class="border-[#f0d5dc]!" title={gettext("Danger zone")}>
           <Components.soft class="flex items-center gap-3 px-3 py-[11px]">
             <span class="flex-auto">

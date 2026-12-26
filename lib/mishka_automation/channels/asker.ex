@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Channels.Asker do
   @type t :: :guest | %User{}
 
   # They read as the owner, whatever they hand on, or bring what another run read.
-  @reads_as_owner ~w(flow.subflow agent.session)
+  @reads_as_owner ~w(flow.subflow agent.session team.give)
   @file_of_knowledge "knowledge.read_file"
   @tool "cms.tool_call"
   @script "script.lua"
@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Channels.Asker do
 
   @doc """
   Whether one of `step_runs`, what the run did so far, may have read more than `asker` may: a tool they
-  may not use, another workflow, a script with another extension's functions, or a step type of another
+  may not use, another workflow, a coding agent, a team of bots, a script with another extension's functions, or a step type of another
   extension that looks something up. `steps` are the run's steps by their id.
   """
   @spec read_more?(t(), {[StepRun.t()], %{String.t() => map()}, String.t()}) :: boolean()

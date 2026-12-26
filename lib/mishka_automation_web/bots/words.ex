@@ -44,8 +44,13 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def item(%{state: :waiting, put_off_by: :budget}),
     do: entry(:warn, gettext("Waits for its budget"))
 
+  def item(%{state: :waiting, put_off_by: :quiet}),
+    do: entry(:mute, gettext("Waits for the quiet hours to end"))
+
   def item(%{state: :waiting, not_before: %DateTime{}}),
     do: entry(:warn, gettext("Waits for tomorrow"))
+
+  def item(%{state: :parts}), do: entry(:info, gettext("Waits for its parts"))
 
   def item(%{state: :person}), do: entry(:warn, gettext("Waits for a person"))
   def item(%{state: :draft}), do: entry(:warn, gettext("Reply ready"))
@@ -70,6 +75,7 @@ defmodule MishkaAutomationWeb.Bots.Words do
   @spec kind(map()) :: String.t()
   def kind(%{kind: :question}), do: gettext("Question")
   def kind(%{kind: :rule}), do: gettext("Rule")
+  def kind(%{kind: :handoff}), do: gettext("Handoff")
   def kind(_item), do: gettext("Work")
 
   @doc "What a bot holds, for a row."
@@ -105,6 +111,8 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def did(%{"did" => "reword"}), do: gettext("changed the reply")
   def did(%{"did" => "drop"}), do: gettext("dropped the reply")
   def did(%{"did" => "reopen"}), do: gettext("opened it again")
+  def did(%{"did" => "hand_on"}), do: gettext("handed parts of it on")
+  def did(%{"did" => "stuck"}), do: gettext("woke three times for it and found no answer")
 
   @doc "Why an item stands as it does, or has no answer; nil when there is nothing to say."
   @spec note(map()) :: String.t() | nil
@@ -122,6 +130,15 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def note(%{state: :waiting, put_off_by: :budget}),
     do: gettext("A budget it counts against is spent. It goes on when that has room again.")
 
+  def note(%{state: :parts}),
+    do: gettext("It handed parts of it to others of its team, and answers once they are back.")
+
+  def note(%{state: :waiting, put_off_by: :quiet, not_before: %DateTime{} = at}),
+    do:
+      gettext("Its team has quiet hours until {$when}. A person still wakes it.",
+        when: Localized.datetime(at)
+      )
+
   def note(%{state: :waiting, put_off_by: :person, not_before: %DateTime{} = at}),
     do: gettext("It comes back {$when}.", when: Localized.datetime(at))
 
@@ -135,6 +152,8 @@ defmodule MishkaAutomationWeb.Bots.Words do
 
   @doc "Who wrote an item (`from_name`), as `reader` reads it."
   @spec writer(map(), map()) :: String.t()
+  def writer(%{kind: :handoff, hander_name: name}, _reader) when is_binary(name), do: name
+
   def writer(%{guest_name: name}, _reader) when is_binary(name) and name != "",
     do: gettext("{$name}, a guest", name: name)
 
@@ -143,6 +162,13 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def writer(%{from_id: id}, %{id: id}), do: gettext("You")
   def writer(%{from_name: name}, _reader) when is_binary(name), do: name
   def writer(_item, _reader), do: gettext("A person")
+
+  @doc "Where a part of an item stands in its team, for its bot's mailbox; nil for an item that is no part."
+  @spec depth(map(), map() | nil) :: String.t() | nil
+  def depth(%{through: [_one | _more] = through}, %{depth: most}),
+    do: gettext("Inside the team · depth {$depth} of {$most}", depth: length(through), most: most)
+
+  def depth(_item, _team), do: nil
 
   @doc "Who answers for a bot or a team (`owner_name`)."
   @spec owner(map()) :: String.t()

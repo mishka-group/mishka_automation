@@ -32,8 +32,8 @@ step read for a guest what the owner may read.
    may read themselves, with the tools the workflow's owner may use too, so no author reads through who asks. What the
    run keeps, it keeps as its owner.
 4. **What a step's author chose to read still reads as the owner,** and then the answer asks: "Use a CMS tool" with a tool
-   whoever asked may not use, a file of Knowledge for a guest, another workflow, a coding agent, a script with another
-   extension's functions, and any step of another extension that looks something up.
+   whoever asked may not use, a file of Knowledge for a guest, another workflow, a coding agent, a team of bots, a script with
+   another extension's functions, and any step of another extension that looks something up.
 5. **A day has an end.** 20 starts for one person and 200 for one room, counted before anything runs. Over it nothing starts,
    no model is asked, and the chat hears one fixed sentence once that day.
 6. **An answer calls nobody.** A name in it is text (`calls: :nobody` of `MishkaAutomation.Channels.Message`), and no

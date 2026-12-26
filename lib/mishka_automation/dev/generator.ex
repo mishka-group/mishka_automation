@@ -141,6 +141,7 @@ defmodule MishkaAutomation.Dev.Generator do
         guest_a_day: 20,
         room_a_day: 200,
         skills: [],
+        schedule: nil,
         team_id: nil,
         site_id: nil
       )
@@ -160,12 +161,17 @@ defmodule MishkaAutomation.Dev.Generator do
         owner_id: nil,
         level: 2,
         held_mail: :keep,
+        depth: 2,
+        stuck: :ask,
+        quiet: :none,
         lead_id: nil,
         lead_name: sequence(:automation_team_lead, &"Lead #{&1}"),
         lead_model_id: nil,
         cap: 20,
         warn_at: 80,
         at_limit: :ask,
+        from: nil,
+        members: [],
         site_id: nil
       )
     )

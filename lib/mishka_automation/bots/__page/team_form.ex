@@ -29,7 +29,12 @@ defmodule MishkaAutomation.Bots.Page.TeamForm do
     :lead_model_id,
     :cap,
     :warn_at,
-    :at_limit
+    :at_limit,
+    :depth,
+    :stuck,
+    :quiet,
+    :members,
+    :from
   ]
 
   mishka_gervaz do
@@ -57,7 +62,7 @@ defmodule MishkaAutomation.Bots.Page.TeamForm do
         end
 
         group :leads do
-          fields [:lead_id, :lead_name, :lead_model_id]
+          fields [:lead_id, :lead_name, :lead_model_id, :members, :depth, :stuck, :quiet]
 
           ui do
             columns 2
@@ -89,7 +94,7 @@ defmodule MishkaAutomation.Bots.Page.TeamForm do
           groups [:leads]
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Its lead") end
+            label fn -> dgettext("mishka_gervaz", "Its bots") end
           end
         end
 
@@ -260,6 +265,62 @@ defmodule MishkaAutomation.Bots.Page.TeamForm do
           end
         end
 
+        field :members, :multi_select do
+          default []
+          options &Page.member_options/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Members to make now") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Each keeps one narrow role, and you can change it on its page. A bot that is there already joins later, on the page of the team."
+              )
+            end
+          end
+        end
+
+        field :depth, :select do
+          default "2"
+          options &Page.depth_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A handoff may go") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Never in a circle. Deeper costs more and is harder to follow."
+              )
+            end
+          end
+        end
+
+        field :stuck, :select do
+          default "ask"
+          options &Page.stuck_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Three wakes on one item with no answer") end
+            description fn -> dgettext("mishka_gervaz", "What the bot does then.") end
+          end
+        end
+
+        field :quiet, :select do
+          default "none"
+          options &Page.quiet_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Quiet hours") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Schedules do not wake it then. A person still can.")
+            end
+          end
+        end
+
         field :cap, :number do
           default 20
 
@@ -332,5 +393,16 @@ defmodule MishkaAutomation.Bots.Page.TeamForm do
       public?: true,
       default: :ask,
       constraints: [one_of: [:ask, :cheaper]]
+
+    attribute :depth, :integer, public?: true, default: 2
+    attribute :stuck, :atom, public?: true, default: :ask, constraints: [one_of: [:ask, :lead]]
+
+    attribute :quiet, :atom,
+      public?: true,
+      default: :none,
+      constraints: [one_of: [:none, :night, :weekend]]
+
+    attribute :members, {:array, :string}, public?: true, default: []
+    attribute :from, :string, public?: true
   end
 end

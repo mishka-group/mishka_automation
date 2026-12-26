@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Events do
   | `plugin_settings/0` | `"automation:plugin:settings"` | `MishkaAutomation.Settings.PluginSettings` |
   | `alert_deliver/0` | `"automation:alert:deliver"` | `MishkaAutomation.Alert.Deliver` |
   | `channels/0` | `"automation:channels"` | `MishkaAutomation.Settings.Channels` |
+  | `bot_templates/0` | `"automation:bots:templates"` | `MishkaAutomation.Bots.Templates`: what a new bot or team starts from |
   | `channel_heard/0` | `"automation:channel:heard"` | `MishkaAutomation.Channels`: a chat platform told the site something; take it, or leave it to the next |
   | `channel_reply/0` | `"automation:channel:reply"` | `MishkaAutomation.Channels.Reply`: an answer is about to go out in a chat by itself; have it wait, or say nothing |
   | `trigger_events/0` | `"automation:trigger_events"` | `MishkaAutomation.Triggers.Events` |
@@ -720,6 +721,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of one team of bots: `"automation.team"`.)
   @spec bot_team_page() :: String.t()
   def bot_team_page, do: "automation.team"
+
+  @doc ~s(What a new bot or a new team of bots starts from: `"automation:bots:templates"`.)
+  @spec bot_templates() :: String.t()
+  def bot_templates, do: "automation:bots:templates"
 
   @doc ~s(The page key of one server behind the hub: `"automation.hub.server"`.)
   @spec hub_server_page() :: String.t()

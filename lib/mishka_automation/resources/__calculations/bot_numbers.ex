@@ -35,7 +35,9 @@ defmodule MishkaAutomation.Resources.Calculations.BotNumbers do
     Bot
     |> Ash.Query.filter(id in ^ids)
     |> Ash.Query.select([:id])
-    |> Ash.Query.aggregate(:woke_today, :count, :items, query: [filter: expr(taken_at >= ^today)])
+    |> Ash.Query.aggregate(:woke_today, :count, :wakes,
+      query: [filter: expr(inserted_at >= ^today)]
+    )
     |> Ash.Query.aggregate(:asked_today, :count, :asks,
       query: [filter: expr(kind == :decision and inserted_at >= ^today)]
     )

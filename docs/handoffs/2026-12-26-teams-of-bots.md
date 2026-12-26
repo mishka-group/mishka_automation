@@ -2,6 +2,7 @@
 
 2026-12-26. #58, #38, #59. How it works: [../bots.md](../bots.md); why: [ADR 0087](../adr/0087-a-team-holds-its-bots-by-rows-and-a-budget.md);
 [ADR 0088](../adr/0088-a-bots-tools-and-rules-are-rows-and-the-run-holds-them.md);
+[ADR 0089](../adr/0089-a-handoff-is-an-item-and-no-run-waits-for-it.md);
 the words: [../../GLOSSARY.md](../../GLOSSARY.md). Before it: [2026-12-23-one-bot.md](2026-12-23-one-bot.md).
 
 ## Done
@@ -17,22 +18,24 @@ the words: [../../GLOSSARY.md](../../GLOSSARY.md). Before it: [2026-12-23-one-bo
 - **Reply ready.** `asks_first: true` on an item keeps its answer until a person sends, changes or drops it.
 - **Rules.** "A rule to keep" and the field on an answer (`BotRule`), told to every later wake.
 - **Level.** `Bots.Levels`: asked for, given in Decisions, lowered; a team moves with its lead.
+- **Handoffs.** A bot hands parts to its team and answers once they are back (`Bots.Handoffs`); depth, no circle, three
+  wakes, quiet hours (`Bots.Quiet`).
+- **A schedule of its own** (`schedule` of a bot), through the mailbox like all else.
+- **"Give to a team"** (`team.give`, `Bots.Errand`), and templates on `"automation:bots:templates"`.
 - **Real where a sample stood:** the teams on Bots, "Bots on duty" on the Overview, the teams on the live map, a budget for a team.
 
 ## To run it on a host
 
 `mix ash.codegen <name>` and `mix ash.migrate`: the tables `mishka_automation_bot_teams`, `_bot_holds`, `_bot_talks`, `_bot_tools` and `_bot_rules`, and
-new columns on `_bots` and `_bot_items`. No new permission: a team is under `automation:bots` and `automation:bots:write`.
+new columns on `_bots` and `_bot_items` (a bot's schedule, an item's place among parts and its step). No new permission: a team is under `automation:bots` and `automation:bots:write`.
 
 ## Pale on the pages, with its reason
 
-A lead that hands work on by itself, quiet hours, three wakes with no progress;
-the rooms of a team; picked memories. Each has its line in `TODO.md` under "Bots".
+The rooms of a team; picked memories. Each has its line in `TODO.md` under "Bots".
 
 ## Next
 
-1. A lead hands a part to a member and gets it back; templates; the step "Give to a team" (#58, #38).
-2. A chat wakes a bot: a hook on `"automation:channel:heard"` that calls `Bots.Mail.hear/2` and answers with
+1. A chat wakes a bot: a hook on `"automation:channel:heard"` that calls `Bots.Mail.hear/2` and answers with
    `Bots.Mail.reply/1` (ADR 0056).
 
 ## Good to know
@@ -43,4 +46,6 @@ the rooms of a team; picked memories. Each has its line in `TODO.md` under "Bots
   `rollback_on_error?: false` (`Bots.Body.keep/2`).
 - A wake is begun, and an item is moved, with its bot locked (`Bots.Wakes.locked/1`). Whatever else changes an item takes
   that lock first.
+- Bots of one team wake on the queue of the engine's jobs, their runs' steps on the queue of runs: a test that wants one
+  wake alone runs `Wakes.begin/1` and drains without the first.
 - A team's budget is found at each call by the workflow its bot runs as (`Spend.Subject`).

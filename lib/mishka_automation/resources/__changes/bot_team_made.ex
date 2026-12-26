@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.BotTeamMade do
   @moduledoc """
   What a new `MishkaAutomation.BotTeam` is made with, in its own transaction, so all of it is there or none:
   its lead, a bot made here (`lead_name`) or one that works on its own now (`lead_id`), its budget of the
-  month, and the person who answers for it, its maker when none is given.
+  month, and the person who answers for it, its maker when none is given. Its first members and rules come from
+  templates (`members`, `from`, `MishkaAutomation.Bots.Templates`); so does what its new lead is told.
 
   The budget is set with the team, whoever makes it: a bot on its own has none, so a team never spends
   more freely than its maker could let a bot. A change of it asks the budget's own rules.
@@ -15,7 +16,7 @@ defmodule MishkaAutomation.Resources.Changes.BotTeamMade do
   use Ash.Resource.Change
 
   alias Ash.Changeset
-  alias MishkaAutomation.Bots.Teams
+  alias MishkaAutomation.Bots.{Teams, Templates}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -34,6 +35,7 @@ defmodule MishkaAutomation.Resources.Changes.BotTeamMade do
   defp made(%{arguments: given}, team, person) do
     with {:ok, _budget} <- Teams.budget(team, given, person),
          {:ok, lead} <- Teams.lead(team, given, person),
+         :ok <- Templates.join(team, given[:members] || [], given[:from], person),
          do: Teams.led(team, lead)
   end
 end

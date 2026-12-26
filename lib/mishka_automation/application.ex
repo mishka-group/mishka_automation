@@ -212,8 +212,11 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.BotPassword,
     MishkaAutomation.Hooks.BotMail,
     MishkaAutomation.Hooks.BotGuest,
+    MishkaAutomation.Hooks.BotAllowance,
     MishkaAutomation.Hooks.BotPage,
-    MishkaAutomation.Hooks.BotTeamPage
+    MishkaAutomation.Hooks.BotTeamPage,
+    MishkaAutomation.Hooks.BotSteps,
+    MishkaAutomation.Hooks.BotTemplates
   ]
 
   # The practice chat of a development site, a chat platform with no account anywhere

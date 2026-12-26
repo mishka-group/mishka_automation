@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Hooks.BotGuest do
       (`MishkaAutomation.Bots.Tools.may_use?/2`), read again at each call. The bot's own account holds the
       call too, so both must be allowed.
     * **What a chat asked for asks first** before it changes anything, whatever the bot's policy says: a chat's
-      message is easy to send in another's name.
+      message is easy to send in another's name. So does what a workflow gave a team when a stranger's words started
+      it (`MishkaAutomation.Bots.Errand`).
 
   A call of another run is left as it is, after one read by the run's id.
   """
@@ -75,5 +76,6 @@ defmodule MishkaAutomation.Hooks.BotGuest do
     end
   end
 
+  defp chat?(%{outside: true}), do: true
   defp chat?(%{room: room, guest: guest}), do: is_binary(room) or is_binary(guest)
 end

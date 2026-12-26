@@ -184,7 +184,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
         end
 
         group :wakes do
-          fields [:at_once, :wakes_a_day, :run_minutes, :guest_a_day, :room_a_day]
+          fields [:schedule, :at_once, :wakes_a_day, :run_minutes, :guest_a_day, :room_a_day]
 
           ui do
             columns 2
@@ -381,6 +381,23 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
               dgettext(
                 "mishka_gervaz",
                 "At level 1 a person lets each wake go, on a card in Decisions. At level 2 it reads and answers alone. A bot cannot raise its own level."
+              )
+            end
+          end
+        end
+
+        field :schedule, :select do
+          default ""
+          options &Page.schedule_options/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Its own schedule") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "In the site's time zone. It gets its one job as the work."
               )
             end
           end
