@@ -44,6 +44,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
   @yaml_bytes 2 * 1024 * 1024
   @inputs 200
   @few 20
+  @longest_address 2000
+  @longest_default 200
   @methods ~w(get head post put patch delete)
 
   @own_headers ~w(accept authorization connection content-length content-type cookie expect host
@@ -230,8 +232,9 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
   defp at_home(_none, _context), do: :ok
 
   # Where an address points: its scheme, host, port and path, or nil for one that names no host.
-  defp address(%{"url" => url} = server, base) when is_binary(url),
-    do: url |> filled(server["variables"]) |> address(base)
+  defp address(%{"url" => url} = server, base)
+       when is_binary(url) and byte_size(url) <= @longest_address,
+       do: url |> filled(server["variables"]) |> address(base)
 
   defp address(url, base) when is_binary(url) do
     with {:ok, uri} <- URI.new(url),
@@ -247,15 +250,18 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
   defp absolute(%URI{scheme: nil} = uri, base) when is_binary(base), do: URI.merge(base, uri)
   defp absolute(uri, _base), do: uri
 
+  # Each `{name}` of the address is its variable's default, put in once: one that names another
+  # variable stays as it is written, so an address is never longer than its parts.
   defp filled(url, %{} = variables) do
-    variables
-    |> Enum.take(@few)
-    |> Enum.reduce(url, fn
-      {name, %{"default" => value}}, url when is_binary(name) and is_binary(value) ->
-        String.replace(url, "{" <> name <> "}", value)
+    Regex.replace(~r/\{([^{}]*)\}/, url, fn whole, name ->
+      case variables do
+        %{^name => %{"default" => value}}
+        when is_binary(value) and byte_size(value) <= @longest_default ->
+          value
 
-      _no_default, url ->
-        url
+        _no_default ->
+          whole
+      end
     end)
   end
 
