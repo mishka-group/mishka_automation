@@ -525,3 +525,9 @@
   its page and on its person's, where it still said "Active now". One whose token was used twice says that.
 - The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
   master and staff of the site. It lists the tools of each. The connect box says so before.
+- The page that allows an agent, and each list of what a person's agent may call, leave out the tools that person can't
+  use, such as the list of people for who may not open Accounts. With no tool left the page says why and has no Allow
+  button.
+- "Let it connect again" shows on a revoked key only. An agent's ended sign-in says to sign in again from the agent.
+- The hub's public sign-in documents name the MCPs in code. An MCP a site made is named at its own address alone.
+- The connect lines name the MCP after its site (`mishka-green-shop-all`), so an agent that uses two sites keeps both.

@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentKey do
       blocks:
         Connect.lines(agent, %{
           address: address,
-          name: Connect.client_name(path(client.group)),
+          name: Connect.client_name(client.site_id, path(client.group)),
           way: :key
         })
     }

@@ -780,7 +780,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(
                view,
                "[data-testid=hub-connect-text]",
-               "codex mcp add mishka-all --url #{hub_address(ctx.site, "all")}"
+               "codex mcp add #{MishkaAutomation.Hub.Connect.client_name(ctx.site.id, "all")} --url #{hub_address(ctx.site, "all")}"
              )
 
       view |> element("[data-testid=hub-connect-way-key]") |> render_click()

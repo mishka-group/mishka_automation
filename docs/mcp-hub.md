@@ -172,7 +172,7 @@ extension adds its own part with `MishkaAutomation.Theme.Part`.
 With the key:
 
 ```sh
-claude mcp add --transport http mishka-all https://<site>/mcp/all \
+claude mcp add --transport http mishka-<site>-all https://<site>/mcp/all \
   --header "Authorization: Bearer <key>"
 ```
 
