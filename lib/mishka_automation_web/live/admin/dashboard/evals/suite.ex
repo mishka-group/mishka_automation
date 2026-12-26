@@ -389,7 +389,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       title: gettext("Stop this run?"),
       body:
         gettext(
-          "Cases that ran keep their result. The suite keeps the verdict of its last full run."
+          "Cases that ran keep their result. The suite keeps the verdict of its last full run. This cannot be taken back."
         ),
       tone: :danger,
       confirm_label: gettext("Stop it")

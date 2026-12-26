@@ -233,7 +233,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         MachineWords.key_ends(machine, Machines.other_use(machine)) <>
           " " <>
           gettext(
-            "The machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked."
+            "The machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked. This cannot be taken back."
           ),
       tone: :danger,
       confirm_label: gettext("Make a new key"),

@@ -444,7 +444,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           title: gettext("Remove \"{$name}\"?", name: entry.name),
           body:
             gettext(
-              "It leaves the Templates page. Workflows already made from it stay as they are."
+              "It leaves the Templates page. Workflows already made from it stay as they are. This cannot be taken back."
             ),
           tone: :danger,
           confirm_label: gettext("Remove")
