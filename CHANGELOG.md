@@ -403,3 +403,6 @@
 - A run that comes to wait for a person's look at a result always has its card, also when its server was lost in that
   moment: it waited for ever with nothing to answer. A run or a branch that waits while nothing it could wait for is
   open ends with that reason within five minutes, and can be run again from its step.
+- "Running now" says the same on the Overview, the Control room and Runs, and a press on it shows the runs it counted:
+  Runs counts and lists what is running or waits for a person now whatever the time range, as it goes on whenever it
+  began.
