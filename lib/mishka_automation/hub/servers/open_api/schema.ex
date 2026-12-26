@@ -12,15 +12,19 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
       (`nullable`, `exclusiveMinimum: true`) is written as JSON Schema writes it.
     * A reference is not expanded. What it names is attached once under `$defs`, so a schema that
       names itself ends, and a model reads it as it reads an MCP server's.
-    * At most #{10_000} parts are read for one tool, so a small text cannot be a long work; the
-      schema is then held to `MishkaAutomation.Hub.Strict`'s `schema_object`.
+    * The schema is held to `MishkaAutomation.Hub.Strict`'s `schema_object`. An input the tool can
+      be called without that makes it too big is shortened: its kind and what is said of it stay,
+      and a hash of all it takes under `MishkaAutomation.Hub.Servers.not_listed/0`, so whoever
+      holds a tool to its schema sees a change of the part that is not shown too. One it cannot be
+      called without is never shortened: the tool is left out.
+    * At most #{50_000} parts are read for one tool, so a small text cannot be a long work.
   """
 
   import MishkaAutomation.Hub.Servers.OpenApi.Helpers
 
-  alias MishkaAutomation.Hub.Strict
+  alias MishkaAutomation.Hub.{Servers, Strict}
 
-  @parts 10_000
+  @parts 50_000
   @by_name ~w(properties patternProperties dependentSchemas)
   @several ~w(allOf anyOf oneOf prefixItems)
   @one ~w(items additionalProperties not contains propertyNames if then else)
@@ -28,6 +32,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
               minItems maxItems minProperties maxProperties)
   @texts ~w(title description format pattern contentEncoding contentMediaType)
   @types ~w(string number integer boolean object array null)
+  @inside ~w(properties patternProperties items prefixItems additionalProperties)
+  @choices ~w(allOf anyOf oneOf)
 
   @doc """
   One object of `inputs`, each a map with its `name`, `schema`, whether it is `needed?` and what
@@ -37,15 +43,17 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
   @spec object([map()], map()) :: {:ok, map()} | {:left, String.t()}
   def object(inputs, document) do
     state = %{document: document, names: %{}, taken: %{}, todo: [], parts: @parts, why: nil}
-    {properties, state} = Enum.map_reduce(inputs, state, &property/2)
-    {defs, state} = defs(state, %{})
+    {may, must} = Enum.split_with(inputs, &(not &1.needed? and inside?(&1.schema, document)))
+    {whole, state} = Enum.map_reduce(must, state, &piece/2)
+    {rest, state} = shortened(may, room(whole), state)
+    pieces = whole ++ rest
 
     schema =
       %{
         "type" => "object",
-        "properties" => Map.new(properties),
+        "properties" => Map.new(pieces, &{&1.name, &1.schema}),
         "required" => for(%{needed?: true, name: name} <- inputs, do: clean(name)),
-        "$defs" => defs
+        "$defs" => Enum.reduce(pieces, %{}, &Map.merge(&2, &1.defs))
       }
       |> Map.reject(fn {key, held} -> key != "properties" and held in [[], %{}] end)
 
@@ -56,10 +64,103 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
     end
   end
 
-  defp property(input, state) do
+  # One input with the schemas it is the first to name.
+  defp piece(input, state) do
     {schema, state} = schema(input.schema, state)
-    {{clean(input.name), said(schema, input.said)}, state}
+    {defs, state} = defs(state, %{})
+    {%{name: clean(input.name), schema: said(schema, input.said), defs: defs}, state}
   end
+
+  ## Shortening
+
+  # The room is what stays once each of them is shortened; one that fits in it is then whole.
+  defp shortened(inputs, room, state) do
+    short = Enum.map(inputs, &{&1, short(&1, state.document)})
+    room = Enum.reduce(short, room, fn {_input, piece}, room -> room - size(piece) end)
+
+    {pieces, {_room, state}} =
+      Enum.map_reduce(short, {room, state}, fn {input, short}, {room, before} ->
+        {whole, state} = piece(input, before)
+        left = room + size(short) - size(whole)
+
+        case left >= 0 and shallow?(whole) do
+          true ->
+            {whole, {left, state}}
+
+          false ->
+            kept = %{before | parts: state.parts, why: state.why}
+            {put_in(short.schema[Servers.not_listed()], hash(whole)), {room, kept}}
+        end
+      end)
+
+    {pieces, state}
+  end
+
+  defp room(pieces) do
+    {most, _levels} = Strict.bound(:schema_object)
+    Enum.reduce(pieces, most, &(&2 - size(&1)))
+  end
+
+  defp size(piece), do: :erlang.external_size({piece.name, piece.name, piece.schema, piece.defs})
+
+  defp shallow?(%{name: name, schema: schema, defs: defs}),
+    do: Strict.within?(%{"properties" => %{name => schema}, "$defs" => defs}, :schema_object)
+
+  # Its hash is put in once all of it was read; the same length stands for it until then.
+  defp short(input, document) do
+    node = resolved(input.schema, document) || %{}
+    said = text(input.said, 300) || text(node["description"], 300)
+
+    schema =
+      %{"type" => kinds(node, document), "description" => said}
+      |> Map.reject(fn {_key, held} -> held in [nil, []] end)
+      |> Map.put(Servers.not_listed(), hash(nil))
+
+    %{name: clean(input.name), schema: schema, defs: %{}}
+  end
+
+  # The kinds a value of `node` may have, one level into its choices; none when one does not say.
+  defp kinds(node, document) do
+    kinds =
+      case Enum.find_value(@choices, &node[&1]) do
+        [_one | _more] = choices when not is_map_key(node, "type") ->
+          Enum.map(choices, &kind(resolved(&1, document) || %{}))
+
+        _says_it_itself ->
+          [kind(node)]
+      end
+
+    case {[] in kinds, kinds |> Enum.concat() |> Enum.uniq()} do
+      {true, _some} -> []
+      {false, [kind]} -> kind
+      {false, kinds} -> kinds
+    end
+  end
+
+  defp kind(%{"type" => type} = node) do
+    null = if node["nullable"] == true, do: ["null"], else: []
+    Enum.filter(List.wrap(type), &(&1 in @types)) ++ null
+  end
+
+  defp kind(%{"properties" => %{}}), do: ["object"]
+  defp kind(%{"items" => _any}), do: ["array"]
+  defp kind(_does_not_say), do: []
+
+  # Whether an input holds more than one plain value.
+  defp inside?(schema, document) do
+    case resolved(schema, document) do
+      %{} = node -> Enum.any?(@inside ++ @choices, &(is_map(node[&1]) or is_list(node[&1])))
+      nil -> false
+    end
+  end
+
+  defp hash(piece) do
+    :sha256
+    |> :crypto.hash(:erlang.term_to_binary(piece, [:deterministic]))
+    |> Base.url_encode64(padding: false)
+  end
+
+  ## Writing a schema
 
   defp said(%{} = schema, said) do
     case text(said, 2000) do
@@ -72,8 +173,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
 
   defp defs(%{todo: []} = state, made), do: {made, state}
 
-  defp defs(%{todo: [{ref, name} | rest]} = state, made) do
-    {held, state} = ref |> at(state.document) |> schema(%{state | todo: rest})
+  defp defs(%{todo: [{node, name} | rest]} = state, made) do
+    {held, state} = schema(node, %{state | todo: rest})
     defs(state, Map.put(made, name, held))
   end
 
@@ -191,27 +292,36 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Schema do
 
   defp first_referred(nil, _ref, state), do: {[], %{state | why: "reference"}}
 
-  defp first_referred(_held, ref, state) do
-    name = def_name(ref, state.taken)
+  defp first_referred(node, ref, state) do
+    {name, taken} = def_name(ref, state.taken)
 
     referred(ref, %{
       state
       | names: Map.put(state.names, ref, name),
-        taken: Map.put(state.taken, name, true),
-        todo: [{ref, name} | state.todo]
+        taken: taken,
+        todo: [{node, name} | state.todo]
     })
   end
 
+  # A name of its own under `$defs`, and `taken` with it: each name with the last number it was
+  # given, so the next one like it does not count from the start.
   defp def_name(ref, taken) do
     base =
       ref
       |> String.replace_prefix("#/components/schemas/", "")
       |> String.replace(~r/[^A-Za-z0-9._-]+/, "_")
       |> String.trim("_")
-      |> String.slice(0, 100)
+      |> binary_slice(0, 100)
 
-    [base]
-    |> Stream.concat(Stream.map(Stream.iterate(2, &(&1 + 1)), &"#{base}_#{&1}"))
-    |> Enum.find(&(not is_map_key(taken, &1)))
+    case taken do
+      %{^base => last} ->
+        number = last |> Stream.iterate(&(&1 + 1)) |> Enum.find(&(not taken?(base, &1, taken)))
+        {"#{base}_#{number}", Map.merge(taken, %{base => number + 1, "#{base}_#{number}" => 2})}
+
+      _free ->
+        {base, Map.put(taken, base, 2)}
+    end
   end
+
+  defp taken?(base, number, taken), do: is_map_key(taken, "#{base}_#{number}")
 end

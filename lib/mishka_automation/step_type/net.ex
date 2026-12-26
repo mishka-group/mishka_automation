@@ -245,6 +245,7 @@ defmodule MishkaAutomation.StepType.Net do
       headers: Map.to_list(Map.get(request, :headers) || %{}),
       body: Map.get(request, :body),
       receive_timeout: left,
+      request_timeout: left,
       connect_options: [timeout: left],
       retry: false,
       redirect: false,
@@ -303,7 +304,7 @@ defmodule MishkaAutomation.StepType.Net do
   defp unanswered(%{reason: :econnrefused}, _host, _kind),
     do: gettext_noop("The server {$host} takes no connection at this address.")
 
-  defp unanswered(%{reason: :timeout}, _host, _kind),
+  defp unanswered(%{reason: reason}, _host, _kind) when reason in [:timeout, :request_timeout],
     do: gettext_noop("The server {$host} did not answer in time.")
 
   defp unanswered(%{reason: reason}, _host, _kind)

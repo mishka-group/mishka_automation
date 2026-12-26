@@ -74,12 +74,19 @@ defmodule MishkaAutomation.Settings.Store do
 
   @doc """
   Keeps `value` under `key` for every site as the system, for a value Automation itself finds
-  (`MishkaAutomation.Spend.Prices`), announced as `put/4` does.
+  (`MishkaAutomation.Spend.Prices`), announced as `put/4` does; with `site_id`, for that site, which
+  may change it.
   """
-  @spec keep(String.t(), term()) :: {:ok, term()} | {:error, term()}
-  def keep(key, value) do
-    outcome = Settings.put(key, value, category: "automation", editable?: false)
-    told(nil, nil, key, outcome)
+  @spec keep(String.t(), term(), String.t() | nil) :: {:ok, term()} | {:error, term()}
+  def keep(key, value, site_id \\ nil) do
+    outcome =
+      Settings.put(key, value,
+        category: "automation",
+        editable?: is_binary(site_id),
+        site_id: site_id
+      )
+
+    told(nil, site_id, key, outcome)
     outcome
   end
 

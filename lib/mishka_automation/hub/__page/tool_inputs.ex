@@ -169,14 +169,25 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
     end
   end
 
-  defp settled(name, value, %{"enum" => [_first | _more] = values}) do
+  @doc """
+  Whether `value` is one the input `name` with `schema` takes: `{:ok, name, value}`, or
+  `{:error, name, sentence}`.
+
+      ToolInputs.settled("filter", ["a"], %{"type" => "array"})
+      #=> {:ok, "filter", ["a"]}
+  """
+  @spec settled(String.t(), term(), map()) ::
+          {:ok, String.t(), term()} | {:error, String.t(), String.t()}
+  def settled(name, value, schema)
+
+  def settled(name, value, %{"enum" => [_first | _more] = values}) do
     case Enum.find(values, :none, &(written(&1) == value)) do
       :none -> {:error, name, gettext("Pick one of the offered options.")}
       value -> {:ok, name, value}
     end
   end
 
-  defp settled(name, value, schema) do
+  def settled(name, value, schema) do
     kinds = kinds(schema)
     value = as_kind(value, kinds)
 

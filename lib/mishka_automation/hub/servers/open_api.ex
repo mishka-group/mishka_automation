@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
 
   ## Reading it (`tools/2`)
 
-  The description is asked for at `spec` (at most 8 MiB, a few checked redirects) and read into
+  The description is asked for at `spec` (at most 16 MiB, a few checked redirects) and read into
   tools by `MishkaAutomation.Hub.Servers.OpenApi.Description`. With at most 50 operations each one
   that can be a tool is one; a longer description gives only those `picked` on the server, at most
   200. `spec_facts` and `offered` say what was found, for the server's page. The same text read
@@ -50,13 +50,18 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Hub.Page.ToolInputs
+  alias MishkaAutomation.Hub.{Servers, Strict, Tool}
   alias MishkaAutomation.Hub.Servers.OpenApi.{Description, Helpers}
-  alias MishkaAutomation.Hub.Strict
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Net
 
-  @reader 1
-  @description_bytes 8 * 1024 * 1024
+  @reader 2
+  @description_bytes 16 * 1024 * 1024
+  # What reading one may take beside its own text: a large real one takes a quarter of it, one of
+  # tiny values alone more.
+  @reading_mb 300
+  @reading_ms 20_000
   @max_bytes 4 * 1024 * 1024
   @max_tools 200
   @without_picking 50
@@ -157,9 +162,44 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
   defp listed(server, text, type, now) do
     opts = [type: type, url: server.url, spec: server.spec, header: server.key_header]
 
-    with {:ok, read} <- Description.read(text, opts) do
-      {tools, unfit} = Description.tools(read, wanted(server, read.operations))
-      {:ok, tools, facts(read, Map.new(unfit), now)}
+    alone(fn ->
+      with {:ok, read} <- Description.read(text, opts) do
+        {tools, unfit} = Description.tools(read, wanted(server, read.operations))
+        {:ok, tools, facts(read, Map.new(unfit), now)}
+      end
+    end)
+  end
+
+  # `read` in a process of its own that ends with its memory, one at a time on a node: a text can be
+  # fifty times its size once it is read, so one that would be is stopped.
+  defp alone(read) do
+    locale = Gettext.get_locale(MishkaCmsCore.Gettext)
+
+    reading = fn ->
+      Process.flag(:max_heap_size, %{
+        size: div(@reading_mb * 1_048_576 + @description_bytes, :erlang.system_info(:wordsize)),
+        kill: true,
+        error_logger: false,
+        include_shared_binaries: true
+      })
+
+      Gettext.put_locale(MishkaCmsCore.Gettext, locale)
+      read.()
+    end
+
+    :global.trans({{__MODULE__, :reading}, self()}, fn -> finished(reading) end, [node()])
+  end
+
+  defp finished(reading) do
+    task = Task.Supervisor.async_nolink(Tool.tasks(), reading)
+
+    case Task.yield(task, @reading_ms) || Task.shutdown(task, :brutal_kill) do
+      {:ok, answer} ->
+        answer
+
+      _stopped ->
+        {:error,
+         gettext("Its OpenAPI file takes too much memory or time to read, so it was stopped.")}
     end
   end
 
@@ -221,7 +261,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
 
   @impl true
   def call(server, auth, name, arguments) do
-    with {:ok, recipe} <- recipe(server, name),
+    with {:ok, recipe, inputs} <- recipe(server, name),
+         :ok <- fitting(arguments, inputs),
          {:ok, request} <- request(server, recipe, arguments),
          {:ok, signed} <- signed(request.url, auth),
          {:ok, response} <- request |> Map.merge(signed) |> Net.request() do
@@ -233,8 +274,28 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
 
   defp recipe(%{tools: tools}, name) do
     case Enum.find(tools, &(&1["name"] == name)) do
-      %{"_meta" => %{"mishka/request" => %{"path" => "/" <> _path} = recipe}} -> {:ok, recipe}
-      _none -> not_sent(gettext_noop("This operation is no longer in the description."), [])
+      %{"_meta" => %{"mishka/request" => %{"path" => "/" <> _path} = recipe}} = tool ->
+        {:ok, recipe, get_in(tool, ["inputSchema", "properties"]) || %{}}
+
+      _none ->
+        not_sent(gettext_noop("This operation is no longer in the description."), [])
+    end
+  end
+
+  # A caller was not told the fields of a shortened input, so its kind at least is held to here. The
+  # service checks the rest.
+  defp fitting(arguments, inputs) do
+    wrong =
+      for {name, value} <- arguments,
+          not is_nil(value),
+          %{} = schema <- [inputs[name]],
+          is_map_key(schema, Servers.not_listed()),
+          {:error, _name, sentence} <- [ToolInputs.settled(name, value, schema)],
+          do: sentence
+
+    case wrong do
+      [] -> :ok
+      [sentence | _more] -> {:error, {:not_sent, sentence}}
     end
   end
 
@@ -250,17 +311,18 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
           do: {name, place, given[name]}
     end
 
+    query =
+      places
+      |> Map.values()
+      |> Enum.filter(&String.starts_with?(&1, "query"))
+      |> of.()
+      |> Enum.flat_map(&pairs/1)
+
     with :ok <- taken(given, places),
+         :ok <- untyped(query, server.url),
          {:ok, path} <- path(recipe["path"], given),
          {:ok, headers} <- headers(of.(["header"])) do
       {body, type} = body(recipe, of.(["body"]))
-
-      query =
-        places
-        |> Map.values()
-        |> Enum.filter(&String.starts_with?(&1, "query"))
-        |> of.()
-        |> Enum.flat_map(&pairs/1)
 
       {:ok,
        %{
@@ -273,6 +335,23 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi do
          most: min(@max_bytes, Defaults.answer_bytes(server.site_id)),
          timeout_ms: server.give_up_after * 1000
        }}
+    end
+  end
+
+  # The fields of an object may be names of the query too, so what is sent is held to the address
+  # as well as the inputs are.
+  defp untyped(query, url) do
+    typed = Helpers.query_names(url)
+
+    case Enum.filter(query, fn {name, _value} -> Helpers.query_name(name) in typed end) do
+      [] ->
+        :ok
+
+      twice ->
+        not_sent(
+          gettext_noop("The address of the service already says {$keys}, so nothing was sent."),
+          keys: twice |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Strict.names()
+        )
     end
   end
 

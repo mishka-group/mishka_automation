@@ -711,14 +711,14 @@ defmodule MishkaAutomation.Hub.Rules do
   defp person?(:site_user, who), do: not who.staff?
   defp person?(:anyone, who), do: who.nobody?
 
-  defp base(%{locked?: true, default: default} = tool, _policies),
-    do: %Rule{tool: tool.name, cap: default, source: :default}
-
   defp base(tool, policies) do
-    case Map.fetch(policies, tool.name) do
-      {:ok, policy} -> %Rule{tool: tool.name, cap: policy, source: :policy}
-      :error -> %Rule{tool: tool.name, cap: tool.default, source: :default}
-    end
+    chosen? = is_map_key(policies, tool.name) and not match?(%{locked?: true}, tool)
+
+    %Rule{
+      tool: tool.name,
+      cap: StandIns.policy_of(tool, policies),
+      source: if(chosen?, do: :policy, else: :default)
+    }
   end
 
   # The stricter of two, then the better named reason; past that, a fixed order of what a person

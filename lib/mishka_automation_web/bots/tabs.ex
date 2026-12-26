@@ -6,23 +6,24 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   @moduledoc """
   The tabs of one bot's page (#59, design board Bot), each a `:tab` part of `automation.bot`
   (`MishkaAutomation.Hooks.BotPage`) drawn with the bot as `record` and `%{actor:, site_id:, record:,
-  latest:, url_state:}` as its context. What a tab names that is not built yet is pale, with what it waits
+  latest:, url_state:, round:}` as its context. What a tab names that is not built yet is pale, with what it waits
   for (`MishkaAutomationWeb.Components.later/1`).
 
   ## Test ids
 
   `bot-overview`, `bot-words`, `bot-holds`, `bot-hold`, `bot-latest`, `bot-latest-wake`, `bot-account`,
   `bot-owner`, `bot-mail`, `bot-wakes`, `bot-wakes-<all|asked|stopped>`, `bot-uses`, `bot-tool`,
-  `bot-settings`, `bot-archive`; the items' own in `MishkaAutomationWeb.Templates.BotItems`.
+  `bot-settings`, `bot-settings-save`, `bot-settings-discard`, `bot-archive`; the items' own in `MishkaAutomationWeb.Templates.BotItems`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.BotItem
+  alias MishkaAutomation.{Bot, BotItem}
   alias MishkaAutomation.Bots.{Page, Tools}
+  alias MishkaAutomation.People.Roster
   alias MishkaAutomationWeb.Bots.{Parts, Words}
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
 
   @label "text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#6f6d68]"
   @line "flex items-center justify-between gap-2.5 border-t border-[#f0efea] py-[9px]"
@@ -44,6 +45,8 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       assigns
       |> assign(:holding, Enum.filter(latest, &(&1.state in [:waiting, :taken])))
       |> assign(:woke, Enum.reject(latest, &is_nil(&1.taken_at)))
+      |> assign(:runs?, Roster.owner?(assigns.context.actor))
+      |> assign(:people?, SidebarMenu.opens?(assigns.context.actor, "automation.people"))
 
     ~H"""
     <div
@@ -137,7 +140,17 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           <div class="mt-3 flex flex-col">
             <div class={@line}>
               <span class="text-xs font-medium text-[#6f6d68]">{gettext("Answers for it")}</span>
+              <.link
+                :if={@people? and @record.owner_id}
+                navigate={Routes.person_path(@record.owner_id)}
+                class="flex items-center gap-2 text-[12.5px] font-bold text-[#17161a] no-underline"
+                data-testid="bot-owner"
+              >
+                <Components.avatar name={Words.owner(@record)} />
+                {Words.owner(@record)}
+              </.link>
               <span
+                :if={!(@people? and @record.owner_id)}
                 class="flex items-center gap-2 text-[12.5px] font-bold text-[#17161a]"
                 data-testid="bot-owner"
               >
@@ -175,7 +188,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           <div class="mt-2.5 flex flex-col" data-testid="bot-latest">
             <.link
               :for={item <- Enum.take(@woke, 4)}
-              patch={Routes.bot_path(@record.id, "wakes")}
+              {opens(item, @record, @runs?)}
               class="mk-row flex items-center gap-2.5 border-t border-[#f0efea] px-1.5 py-2 text-xs text-inherit no-underline"
               data-testid="bot-latest-wake"
             >
@@ -194,6 +207,10 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
     </div>
     """
   end
+
+  # A wake opens its run, for whoever may read runs.
+  defp opens(%{run_id: id}, _bot, true) when is_binary(id), do: [navigate: Routes.run_path(id)]
+  defp opens(_item, bot, _runs?), do: [patch: Routes.bot_path(bot.id, "wakes")]
 
   attr(:id, :string, required: true)
   attr(:record, :map, required: true)
@@ -365,6 +382,11 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   attr(:context, :map, required: true)
 
   def settings(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "bot-settings-form-#{assigns.context.round}")
+      |> assign(:resource, Bot)
+
     ~H"""
     <div
       class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1"
@@ -379,14 +401,36 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
             "Who it is, what it may use and its limits. A change takes effect on its next wake."
           )}
         </p>
-        <Components.action_button
-          icon="edit"
-          phx-click="head_edit"
-          disabled={not is_nil(@record.archived_at)}
-          data-testid="bot-settings-edit"
+        <p
+          :if={@record.archived_at}
+          class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
+          data-testid="bot-settings-archived"
         >
-          {gettext("Change its settings")}
-        </Components.action_button>
+          {gettext("It is archived. Restore it to change its settings.")}
+        </p>
+        <div :if={is_nil(@record.archived_at)}>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={@resource}
+            current_user={@context.actor}
+            record_id={@record.id}
+            submit={:external}
+          />
+          <div class="mt-[18px] flex justify-end gap-2">
+            <Components.action_button phx-click="discard" data-testid="bot-settings-discard">
+              {gettext("Discard")}
+            </Components.action_button>
+            <Components.action_button
+              variant={:primary}
+              type="submit"
+              form={@form_id <> "-form"}
+              data-testid="bot-settings-save"
+            >
+              {gettext("Save changes")}
+            </Components.action_button>
+          </div>
+        </div>
       </Components.card>
       <Components.card class="border-[#f0d5dc]!">
         <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>

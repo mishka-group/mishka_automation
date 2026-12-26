@@ -24,7 +24,7 @@ defmodule MishkaAutomation.NoticeSettingsTest do
             automation:card:reminder automation:card:given automation:level:answered
             automation:budget:held automation:budget:near
             automation:provider:capped automation:model:unsafe
-            automation:hub:key_ending automation:hub:open_made
+            automation:hub:key_ending automation:hub:open_made automation:tool:changed
             automation:knowledge:share_answered)
 
   setup :automation_site
