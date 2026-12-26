@@ -114,10 +114,13 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   ## The ladder
 
+  # The head while it is not read yet.
+  @unread %{ladder: %{}, bots: %{}, moves: %{}, asking: nil, history: %{counts: %{}}}
+
   @doc """
   The ladder: the four levels rising, each a link to the Workflows kept to it with how many
-  workflows stand on it and their share, an arrow between two levels with how many ask to climb
-  it (a link to Requests kept to that move), the share strip, this month's raises and drops by
+  workflows stand on it and their share, how many bots do once the site has one, an arrow between
+  two levels with how many ask to climb it (a link to Requests kept to that move), the share strip, this month's raises and drops by
   themselves, and the site's rule to go up with a link to change it. `head` is the `AsyncResult`
   of `MishkaAutomationWeb.Trust.Page.head/2`, `rule` the site's
   (`MishkaAutomation.Workflow.Trust.rule/1`).
@@ -126,18 +129,18 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   attr(:rule, :map, required: true)
 
   def levels(assigns) do
-    result = assigns.head.result
-    ladder = (result && result.ladder) || %{}
-    total = ladder |> Map.values() |> Enum.sum()
+    head = assigns.head.result || @unread
 
     assigns =
       assign(assigns,
-        ladder: ladder,
-        total: total,
-        read?: result != nil,
-        moves: (result && result.moves) || %{},
-        asking: result && result.asking,
-        month: (result && result.history.counts) || %{}
+        ladder: head.ladder,
+        total: head.ladder |> Map.values() |> Enum.sum(),
+        bots: head.bots,
+        all_bots: head.bots |> Map.values() |> Enum.sum(),
+        read?: assigns.head.result != nil,
+        moves: head.moves,
+        asking: head.asking,
+        month: head.history.counts
       )
 
     ~H"""
@@ -154,7 +157,14 @@ defmodule MishkaAutomationWeb.Trust.Parts do
               "Every workflow by the level it holds today. Press a level to see its workflows, an arrow to see who asks to climb."
             )}
           </p>
-          <p :if={@read?} class={["m-0 mt-[3px]", muted()]}>
+          <p :if={@read? and @all_bots > 0} class={["m-0 mt-[3px]", muted()]}>
+            {gettext(
+              "{$workflows} and {$bots}, by the level they hold today. Press a level to see its workflows, an arrow to see who asks to climb.",
+              workflows: workflows(@total),
+              bots: bots(@all_bots)
+            )}
+          </p>
+          <p :if={@read? and @all_bots == 0} class={["m-0 mt-[3px]", muted()]}>
             {gettext(
               ".input {$count :number}\n.match $count\none {{1 workflow by the level it holds today. Press a level to see its workflows, an arrow to see who asks to climb.}}\n* {{{$count} workflows by the level they hold today. Press a level to see its workflows, an arrow to see who asks to climb.}}",
               count: @total
@@ -251,6 +261,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                 {gettext(".input {$count :number}\n.match $count\none {{workflow}}\n* {{workflows}}",
                   count: Map.get(@ladder, level, 0)
                 )}
+                <span :if={@all_bots > 0} data-testid={"trust-level-#{level}-bots"}>
+                  · {bots(Map.get(@bots, level, 0))}
+                </span>
               </span>
               <span :if={@read?} class={["ml-auto text-[11.5px] font-bold", dim(level)]}>
                 {share(Map.get(@ladder, level, 0), @total)}
@@ -356,6 +369,19 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   defp share(_count, 0), do: "0%"
   defp share(count, total), do: "#{round(count * 100 / total)}%"
+
+  defp workflows(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: count
+      )
+
+  defp bots(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 bot}}\n* {{{$count} bots}}",
+        count: count
+      )
 
   defp share_label(ladder) do
     ladder

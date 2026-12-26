@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   rows the calls counted against, and those a run began or stopped to wait for (one read of their ids). Everything else is its tables' own
   (gervaz `realtime`); a change of
   a workflow also asks Requests to count its chips again (`MishkaGervaz.Table.Web.Live.recount/1`).
-  A burst of changes reads the head (three aggregate reads) once, in the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
+  A burst of changes reads the head (four aggregate reads) once, in the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
   (`head_every`, in milliseconds, in this module's config); a read that fails shows Try again in
   its part, never a crash. This month's numbers of How levels work are read after the page
   connects, then as the step runs move. While a part reads for the first time it shows one grey shape. When the opened
@@ -208,6 +208,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp head_topics(site_id),
     do:
       Topics.workflows(site_id) ++
+        Topics.bots(site_id) ++
         Topics.level_cards(site_id) ++
         Topics.level_changes(site_id) ++
         Topics.runs(site_id) ++
@@ -1116,6 +1117,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         true -> LivePage.heard_row(socket, message, %{}, &workflows_moved/1)
         false -> socket
       end
+
+    {:noreply, new_socket}
+  end
+
+  # A bot made, ended, brought back or at another level moves the head's counts; the rest of what its topic tells,
+  # and of a bot, does not.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{event: "bot", payload: %{action: %{type: type}} = payload} =
+          message,
+        socket
+      ) do
+    moved? =
+      type == :create or Enum.any?([:level, :archived_at], &changing?(payload.changeset, &1))
+
+    new_socket =
+      if moved?, do: LivePage.heard_row(socket, message, %{}, &head_soon/1), else: socket
 
     {:noreply, new_socket}
   end

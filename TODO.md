@@ -69,7 +69,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, this month's raises and drops, the site's rule), Requests with where they stand (ready, needs checks, needs runs, closing soon), their moves and their panel beside the list (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with the last 30 days, each kind's count, Search, its kind filter and Export, How levels work with this month's calls per kind, Never allowed, and Budgets (#267: This month with the site's spend, cap, projection and daily limit, the budget rows by kind with On track, Near limit and Held, Today, By model with its drawer, New budget and Budget of <name>, opened from Workflows, One workflow and One person too) read real data. Hidden until their parts exist (#168):
 
-- [ ] **Bots on each level** (the tiles' second count): not drawn yet: a bot stands on the level of the workflow it runs as, so the count can be read now (#168).
 - [ ] **The ready ones first** (Requests' order) counts only the checks put on record, not what the runs measured or a past expiry; the row's status says the rest. Real if the order should read every card's runs (#168). `resources/__fragments/level_request_table.ex` `ready_rank`
 
 ## Settings

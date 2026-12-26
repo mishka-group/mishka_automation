@@ -16,6 +16,7 @@
 - "Who can do what here" on the page of a chat says who may write to a bot, and for how many days the messages are
   kept. On Discord a rule can go by a role people have on the server.
 - The last step of connecting a chat picks the team of each room on the spot.
+- "Autonomy levels" counts the bots of each level beside the workflows.
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
 - A room of a chat has the team of bots or the one bot that lives there. A message there wakes the bot, or the lead of
   the team, once, and the answer goes out under it as the room allows: by itself, after a person looked, or not at all.

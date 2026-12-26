@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Trust.Page do
   @moduledoc """
   What the Trust page (#168) reads for its head, and its words: how many workflows stand on each
-  level (`ladder/1`), how many ask to go up (`request_count/1`), the level names and what each
+  level (`ladder/1`) and how many bots, how many ask to go up (`request_count/1`), the level names and what each
   level lets a workflow do (`level_text/1`, true to the engine's gate,
   `MishkaAutomation.Trust.Gate`), and the gate lines a request's "Show details" lists
   (`gate_lines/1`). Every read is the person's own, so a site admin reads their site and a master
@@ -17,8 +17,8 @@ defmodule MishkaAutomationWeb.Trust.Page do
 
   ## Queries
 
-    * `head/2`: three aggregate reads, whatever the sites hold: `ladder/1` (the workflows, four
-      counts by level, archived ones left out), the open requests (all of them, and by the level
+    * `head/2`: four aggregate reads, whatever the sites hold: `ladder/1` (the workflows and the
+      bots, four counts by level each, archived ones left out), the open requests (all of them, and by the level
       each moves from) and the history (`history_counts/3`: each kind, this month's raises, drops
       by themselves and refusals, and the raises, drops and refusals of each of the last 30 days
       in the reader's site zone). A failed read is answered as an error, never raised, so the
@@ -29,10 +29,11 @@ defmodule MishkaAutomationWeb.Trust.Page do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.{Bot, LevelChange, Scope, Wait, Workflow}
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Design
@@ -71,16 +72,24 @@ defmodule MishkaAutomationWeb.Trust.Page do
   ## Reads
 
   @doc """
-  The page's head for `user` at `now`: `%{ladder: %{1 => 212, …}, asking: 349, moves: %{1 => 73,
-  2 => 197, 3 => 79}, history: history_counts/3}`. Three queries; `{:error, error}` when one
+  The page's head for `user` at `now`: `%{ladder: %{1 => 212, …}, bots: %{1 => 2, …}, asking: 349,
+  moves: %{1 => 73, 2 => 197, 3 => 79}, history: history_counts/3}`. Four queries; `{:error, error}` when one
   fails.
   """
   @spec head(map(), DateTime.t()) :: {:ok, map()} | {:error, term()}
   def head(user, now \\ DateTime.utc_now()) do
     with {:ok, ladder} <- read_ladder(user),
+         {:ok, bots} <- read_bots(user),
          {:ok, requests} <- read_requests(user),
          {:ok, history} <- history_counts(user, now) do
-      {:ok, %{ladder: ladder, asking: requests.all, moves: requests.moves, history: history}}
+      {:ok,
+       %{
+         ladder: ladder,
+         bots: bots,
+         asking: requests.all,
+         moves: requests.moves,
+         history: history
+       }}
     end
   end
 
@@ -94,18 +103,27 @@ defmodule MishkaAutomationWeb.Trust.Page do
     ladder
   end
 
-  defp read_ladder(user) do
+  defp read_ladder(user),
+    do: by_level(Workflow, RunList.read(user, :lanes), user, Ash.Expr.expr(state != :archived))
+
+  # Whoever may not read bots sees no number of them.
+  defp read_bots(user) do
+    case by_level(Bot, RunList.read(user, :list), user, Ash.Expr.expr(is_nil(archived_at))) do
+      {:error, %Ash.Error.Forbidden{}} -> {:ok, %{}}
+      counted -> counted
+    end
+  end
+
+  defp by_level(resource, read, user, there) do
     opts = Reads.reader(user)
 
     aggregates =
-      for level <- 1..4 do
-        query = Ash.Query.filter(Workflow, level == ^level and state != :archived)
-        {level, :count, query: query}
-      end
+      for level <- 1..4,
+          do: {level, :count, query: Ash.Query.filter(resource, level == ^level and ^there)}
 
-    Workflow
-    |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
-    |> Ash.Query.unset([:load])
+    resource
+    |> Ash.Query.for_read(read, %{}, opts)
+    |> Ash.Query.unset([:load, :sort])
     |> Ash.aggregate(aggregates, opts)
     |> case do
       {:ok, counts} -> {:ok, Map.new(1..4, &{&1, counts[&1] || 0})}

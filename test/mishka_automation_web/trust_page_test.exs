@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{LevelChange, People, Repo, Scope, Wait, Workflow}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Routes
@@ -251,6 +252,30 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=trust-level-2-count]", "0")
+    end
+
+    test "beside the workflows it counts the bots of each level, live, and a bot that ended no more",
+         ctx do
+      owner = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+      MishkaAutomation.Provision.install(ctx.site.id, owner)
+      view = open(as(ctx.admin))
+      refute has_element?(view, "[data-testid=trust-level-2-bots]")
+
+      bot = Generator.generate(Generator.bot(actor: owner, tenant: ctx.site.id, tools: []))
+      settle(view)
+      assert has_element?(view, "[data-testid=trust-level-2-bots]", "1 bot")
+      assert has_element?(view, "[data-testid=trust-level-3-bots]", "0 bots")
+      assert has_element?(view, "[data-testid=trust-levels]", words("1 workflow and 1 bot, by"))
+      assert has_element?(view, "[data-testid=trust-level-2-count]", "1")
+
+      other = create_site!(name: "shop")
+      %{admin: other_admin} = live_workflow(%{"type" => "manual"}, site: other)
+      assert {:ok, %{bots: none}} = MishkaAutomationWeb.Trust.Page.head(other_admin)
+      assert none == %{1 => 0, 2 => 0, 3 => 0, 4 => 0}
+      assert has_element?(open(ctx.conn), "[data-testid=trust-level-2-bots]", "1 bot")
+
+      {:ok, _ended} = Scope.update(bot, :archive, %{archive_note: "Not needed"}, owner)
+      refute has_element?(open(as(ctx.admin)), "[data-testid=trust-level-2-bots]")
     end
 
     test "a failed read of the page top and of the history each say so with Try again, and the second try works",
