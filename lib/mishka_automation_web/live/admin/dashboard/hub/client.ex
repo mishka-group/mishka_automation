@@ -60,6 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Hub.{Auth, Catalog, Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.{HubClient, Topics}
+  alias MishkaAutomation.Resources.Validations.HubActsAs
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
@@ -107,17 +108,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
     case read(user, socket.assigns.id) do
       {:ok, client} ->
-        context = %{actor: user, site_id: user.site_id, record: client}
+        gives? = client.revoked_at != nil or HubActsAs.may_give?(user, client)
+        context = %{actor: user, site_id: user.site_id, record: client, gives?: gives?}
         heads = PageParts.all(@page, :header_action, context)
 
         socket
         |> assign(client: client, page_title: client.name, origin: Facts.origin(client.site_id))
+        |> assign(gives?: gives?)
         |> assign(tabs: PageParts.all(@page, :tab, context))
         |> assign(header_parts: heads, heads: Enum.map(heads, & &1.key))
         |> read_numbers()
 
       _not_here ->
-        assign(socket, client: nil, tabs: [], header_parts: [], heads: [])
+        assign(socket, client: nil, tabs: [], header_parts: [], heads: [], gives?: true)
     end
   end
 
@@ -479,7 +482,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         numbers: assigns.numbers,
         recent: assigns.recent,
         origin: assigns.origin,
-        heads: assigns.heads
+        heads: assigns.heads,
+        gives?: assigns.gives?
       })
 
     ~H"""
@@ -558,7 +562,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         rule={@rule_edit}
       />
 
-      <.scope_window :if={@scoping?} round={@form_round} user={@current_user} client={@client} />
+      <.scope_window
+        :if={@scoping?}
+        round={@form_round}
+        user={@current_user}
+        client={@client}
+        gives?={@gives?}
+      />
       <KeyWindow.window
         :if={@making_key?}
         round={@form_round}
@@ -630,6 +640,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
   attr(:client, :map, required: true)
+  attr(:gives?, :boolean, required: true)
 
   defp scope_window(assigns) do
     client = assigns.client
@@ -644,7 +655,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         group: client.group,
         read_only: client.read_only,
         calls_a_minute: client.calls_a_minute,
-        list_mode: client.list_mode
+        list_mode: client.list_mode,
+        gives?: assigns.gives?
       })
 
     ~H"""

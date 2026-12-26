@@ -32,19 +32,17 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
 
   defp refuse(changeset) do
     case Changeset.changing_attribute?(changeset, :live_version_id) do
-      true -> refuse(changeset, StepType.off_keys(changeset.tenant))
-      false -> changeset
-    end
-  end
+      true ->
+        changeset
+        |> Changeset.get_attribute(:draft)
+        |> off(changeset.tenant)
+        |> Enum.reduce(changeset, fn step, acc ->
+          Changeset.add_error(acc, field: :draft, message: sentence(step))
+        end)
 
-  defp refuse(changeset, off) do
-    changeset
-    |> Changeset.get_attribute(:draft)
-    |> held()
-    |> Enum.filter(&(&1.type in off))
-    |> Enum.reduce(changeset, fn step, acc ->
-      Changeset.add_error(acc, field: :draft, message: sentence(step))
-    end)
+      false ->
+        changeset
+    end
   end
 
   defp sentence(step) do
@@ -56,6 +54,24 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
       step: step.name,
       type: step.type
     )
+  end
+
+  @doc """
+  The steps of `draft` whose type is turned off on `site_id`, as `held/1` gives them: what refuses a
+  new version, and what the editor's Audit says before it. One query, none for a draft with no step.
+  """
+  @spec off(map() | nil, String.t() | nil) :: [
+          %{id: String.t() | nil, name: String.t(), type: String.t()}
+        ]
+  def off(draft, site_id) do
+    case held(draft) do
+      [] ->
+        []
+
+      steps ->
+        off = StepType.off_keys(site_id)
+        Enum.filter(steps, &(&1.type in off))
+    end
   end
 
   @doc """

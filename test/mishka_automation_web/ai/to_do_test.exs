@@ -196,7 +196,7 @@ defmodule MishkaAutomationWeb.AI.ToDoTest do
     assert [%{rule: "ai_no_key", node: "pick"}] = holding(ctx, none)
   end
 
-  test "it takes four queries for every AI step at once, one when no job is set, none without one",
+  test "it takes five queries for every AI step at once, two when no job is set, none without one",
        ctx do
     provider!(ctx)
 
@@ -206,8 +206,8 @@ defmodule MishkaAutomationWeb.AI.ToDoTest do
       {Enum.any?(items, &(&1.key == "models")), length(tables)}
     end
 
-    assert asked.([step("a", %{}), step("b", %{"job" => "writing"}), step("c", %{})]) == {true, 4}
-    assert asked.([step("a", %{"job" => "writing"})]) == {true, 1}
+    assert asked.([step("a", %{}), step("b", %{"job" => "writing"}), step("c", %{})]) == {true, 5}
+    assert asked.([step("a", %{"job" => "writing"})]) == {true, 2}
 
     assert asked.([%{"id" => "say", "type" => "flow.log", "settings" => %{"message" => "Hi"}}]) ==
              {false, 0}

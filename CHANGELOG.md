@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- What a failure stops is read whole in the list of suites, over two lines where its column is narrow.
+- "Try a model" and the night of Evals say from what to what they may cost before a person types.
+- What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
+  Safety, one whose type is turned off, and examples that stop the draft or did not check it yet. A model that failed
+  Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
+  whose reader is known only when it runs is, and what is live goes on.
 - Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
   and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
   it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.

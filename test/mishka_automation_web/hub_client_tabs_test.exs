@@ -72,6 +72,18 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
     )
   end
 
+  # A key of a person of the site who may do more than its admin.
+  defp wider_key!(ctx, attrs \\ %{}) do
+    wider = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+
+    HubClient
+    |> Ash.Changeset.for_create(:issue, Map.merge(%{name: "wider", group: "read"}, attrs),
+      actor: wider,
+      tenant: ctx.site.id
+    )
+    |> Ash.create!()
+  end
+
   defp count(view, selector),
     do: view |> render() |> LazyHTML.from_document() |> LazyHTML.query(selector) |> Enum.count()
 
@@ -194,18 +206,56 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
       end
     end
 
-    test "a rotate the reader may not do says why, and shows no key", ctx do
-      wider = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    test "a key of someone who may do more offers no rotate, says why, and is still revoked",
+         ctx do
+      key = wider_key!(ctx)
 
-      key =
-        HubClient
-        |> Ash.Changeset.for_create(:issue, %{name: "wider", group: "read"},
-          actor: wider,
-          tenant: ctx.site.id
-        )
-        |> Ash.create!()
+      for {conn, offered?} <- [{ctx.master_conn, true}, {ctx.site_admin_conn, false}] do
+        view = open_tab(conn, key, "key")
+
+        for button <- [
+              "[data-testid=hub-client-key-rotate]",
+              "[data-testid=hub-client-head-rotate]"
+            ],
+            do: assert(has_element?(view, button) == offered?)
+
+        assert has_element?(view, "[data-testid=hub-client-key-not-yours]") != offered?
+      end
 
       view = open_tab(ctx.site_admin_conn, key, "key")
+      view |> element("[data-testid=hub-client-key-revoke]") |> render_click()
+      view |> element("#admin-question-dialog") |> render_submit(%{"reason" => "Not used now"})
+      assert %{revoked_at: %DateTime{}} = Ash.reload!(key, authorize?: false)
+    end
+
+    test "a key of someone who may do more can only be made to do less", ctx do
+      key = wider_key!(ctx, %{read_only: false, calls_a_minute: 60})
+      view = open_tab(ctx.site_admin_conn, key, "tools")
+      view |> element("[data-testid=hub-client-groups-change]") |> render_click()
+
+      assert has_element?(view, "#hub-scope-window", words("you can only make it do less"))
+      assert has_element?(view, "#hub-scope-window", words("At most 60."))
+
+      view
+      |> form("#hub-scope-window form", %{
+        "form" => %{
+          "read_only" => "true",
+          "calls_a_minute" => "30",
+          "why" => "It asks too often"
+        }
+      })
+      |> render_submit()
+
+      assert %{read_only: true, calls_a_minute: 30, group: "read"} =
+               Ash.reload!(key, authorize?: false)
+
+      own = open_tab(ctx.site_admin_conn, ctx.key, "tools")
+      own |> element("[data-testid=hub-client-groups-change]") |> render_click()
+      refute has_element?(own, "#hub-scope-window", words("you can only make it do less"))
+    end
+
+    test "a rotate the reader may not do says why, and shows no key", ctx do
+      view = open_tab(ctx.site_admin_conn, wider_key!(ctx), "key")
 
       assert view |> render_hook("hub_do_rotate", %{}) |> unmarked() =~
                "A key may act only as you"
