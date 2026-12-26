@@ -896,6 +896,114 @@ defmodule MishkaAutomation.Hub.ServersTest do
     end
   end
 
+  describe "a call of a server that was away for days" do
+    @list "outside:issues:list_issues"
+
+    # Off for five days, asked by the job for the last time `ago` seconds ago and again in an hour.
+    defp away(ctx, attrs \\ %{}) do
+      now = DateTime.utc_now()
+
+      away = %{
+        health: :unreachable,
+        failures: 40,
+        down_since: DateTime.add(now, -5, :day),
+        checked_at: DateTime.add(now, -120),
+        retry_at: DateTime.add(now, 3_480)
+      }
+
+      server = ctx |> add!() |> then(&read!(ctx, &1)) |> confirmed(ctx)
+      server = Ash.Seed.update!(server, Map.merge(away, attrs))
+      heard = requests()
+      assert heard != []
+      server
+    end
+
+    # What the stand-in was asked since the last time, by method.
+    defp requests do
+      receive do
+        {:outside_server, _port, %{method: method}} -> [method | requests()]
+      after
+        0 -> []
+      end
+    end
+
+    defp list(ctx), do: Call.run(caller(ctx, ctx.admin), @list, %{})
+
+    test "asks it first and goes on, when it is back", ctx do
+      server = away(ctx)
+      assert {:ok, %{"answer" => %{"text" => "2 open issues"}}} = list(ctx)
+      assert List.last(requests()) == "tools/call"
+
+      server = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+      assert %{failures: 0, down_since: nil, retry_at: nil, last_error: nil} = server
+      assert server.health in [:healthy, :slow]
+      assert [%{"outcome" => outcome}, _read] = server.checks
+      assert outcome in ["answered", "slow"]
+    end
+
+    test "asks once while it is still away, and says when a call asks again", ctx do
+      server = away(ctx)
+      OutsideServer.set!(ctx.outside, :status, 503)
+
+      for {:ok, answer} <- Task.async_stream(1..5, fn _n -> list(ctx) end) do
+        assert {:failed, "This server is off: it stopped answering" <> _until} = answer
+      end
+
+      # Every request that fails is one more failure: the five calls sent one.
+      now = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+      assert %{health: :unreachable, failures: 41, checks: [%{"outcome" => "missed"}, _]} = now
+      assert_in_delta DateTime.diff(now.retry_at, DateTime.utc_now()), 3_600, 5
+
+      time = now.checked_at |> DateTime.add(60) |> Calendar.strftime("%H:%M:%S")
+      assert {:failed, off} = list(ctx)
+      assert off =~ "until #{time} UTC"
+      again = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+      assert again.failures == 41
+    end
+
+    test "is refused at once within the server's own time to try again", ctx do
+      server = away(ctx, %{try_again_after: 300})
+      assert {:failed, off} = list(ctx)
+      time = server.checked_at |> DateTime.add(300) |> Calendar.strftime("%H:%M:%S")
+      assert off =~ "until #{time} UTC"
+      assert requests() == []
+    end
+
+    for {how, words} <- [{"with another tool of that name", "Deletes them."}, {"without it", nil}] do
+      @words words
+
+      test "sends nothing when it is back #{how}", ctx do
+        server = away(ctx, %{tools_read_at: DateTime.add(DateTime.utc_now(), -5, :day)})
+
+        tools =
+          for words <- List.wrap(@words),
+              do: OutsideServer.tool("list_issues", description: words)
+
+        OutsideServer.set!(ctx.outside, :tools, tools)
+
+        assert {:failed, "This server is back, but it changed this tool" <> _} = list(ctx)
+        assert "tools/call" not in requests()
+
+        now = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+        assert now.health in [:healthy, :slow]
+        assert length(now.tools) == length(tools)
+      end
+    end
+
+    test "has one call take the check", ctx do
+      server = away(ctx)
+
+      take = fn server ->
+        server
+        |> Ash.Changeset.for_update(:take_check, %{}, tenant: ctx.site.id, authorize?: false)
+        |> Ash.update()
+      end
+
+      assert {:ok, _taken} = take.(server)
+      assert {:error, %Ash.Error.Invalid{}} = take.(server)
+    end
+  end
+
   describe "the plugin point" do
     test "the hub's own kinds and sign-ins are on hub:server_kinds" do
       assert ["mcp", "openapi", "bridge"] = Enum.map(Servers.kinds(), & &1.key)

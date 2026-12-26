@@ -6,7 +6,8 @@
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
-  it is asked next. "Check now" still asks at once.
+  it is asked next. "Check now" still asks at once, and so does a call of one of its tools once the server's own time to
+  try again has passed: a server that is back is used at once.
 - A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
   error of a job stays in its own row.
 - On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a

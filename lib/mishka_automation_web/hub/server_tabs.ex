@@ -511,10 +511,12 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       )
 
   # When the hub asks a server that is down again, by itself.
-  defp next_check(%{health: :unreachable, retry_at: %DateTime{} = at}),
+  defp next_check(%{health: :unreachable, retry_at: %DateTime{} = at} = server),
     do:
-      gettext("The hub asks it again at {$time} UTC, less often the longer it is down.",
-        time: Calendar.strftime(at, "%H:%M")
+      gettext(
+        "The hub asks it again at {$time} UTC, less often the longer it is down. A call of its tools asks it sooner, once every {$seconds} seconds at most.",
+        time: Calendar.strftime(at, "%H:%M"),
+        seconds: server.try_again_after
       )
 
   defp next_check(_server), do: nil
