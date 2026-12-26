@@ -59,6 +59,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, HubServer, HubSignIn}
   alias MishkaAutomationWeb.Hub.{McpWindow, PickWindow}
+  alias MishkaAutomationWeb.Undo
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -144,7 +145,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
       {:ok, mcp} ->
         socket
-        |> drop_undo({:hub_mcp_resume, mcp.id})
+        |> Undo.forget(&(&1 == {:hub_mcp_resume, mcp.id}))
         |> Toast.push(
           :ok,
           gettext("\"{$name}\" is resumed. Its keys work again.", name: mcp.name)
@@ -712,13 +713,6 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> Windows.open("hub-server-window")
   end
 
-  # The toast that still offers `undo` goes: what it would take back is done by hand.
-  defp drop_undo(%{assigns: %{gervaz_toasts: toasts}} = socket, undo) do
-    toasts
-    |> Enum.filter(&(&1.undo == undo))
-    |> Enum.reduce(socket, &Toast.dismiss(&2, &1.id))
-  end
-
   @doc "Asks before the page's server is paused: its tools leave the hub until it is resumed."
   @spec ask_pause(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_pause(%{assigns: %{server: server}} = socket, _params) do
@@ -747,7 +741,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       {:ok, done} ->
         socket
         |> assign(:server, done)
-        |> drop_undo({:hub_resume, done.id})
+        |> Undo.forget(&(&1 == {:hub_resume, done.id}))
         |> Toast.push(
           :ok,
           gettext("\"{$name}\" is on again. The hub reads its tools now.", name: done.name)

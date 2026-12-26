@@ -391,6 +391,8 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     ended = text(view, id("evals-trial-ended"))
     assert ended =~ "On stand-in-large: 0 of 1 suite reaches its bar"
     assert ended =~ "Under their bar: Titles 25%"
+    # 12 calls of 100 tokens in and 20 out, at $1 and $5 a million.
+    assert ended =~ "It cost <$0.01."
     assert ended =~ "Nothing was changed."
     assert has_element?(view, id("evals-trial-use") <> "[disabled]")
     assert has_element?(view, id("evals-matrix-cell") <> "[data-in-use]", "100%")
@@ -398,6 +400,44 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
 
     press(view, id("evals-trial-close"))
     refute has_element?(view, id("evals-trial-ended"))
+  end
+
+  describe "what a trial cost, when its model" do
+    defp trial_of(ctx, prices) do
+      Model
+      |> Ash.get!(ctx.large, tenant: ctx.site.id, authorize?: false)
+      |> then(&({:ok, _model} = Scope.update(&1, :update, prices, ctx.admin)))
+
+      view = open(ctx.conn, Routes.evals_path())
+      press(view, id("evals-try-model"))
+
+      view
+      |> form("#evals-trial-window form")
+      |> render_submit(%{
+        "form" => %{"model" => "stand-in-large", "suites" => [ctx.suite.id], "cap" => "2"}
+      })
+
+      answers!(ctx, 24)
+
+      for _turn <- 1..2 do
+        Oban.drain_queue(queue: :automation, with_safety: false)
+        tried!(ctx.suite)
+      end
+
+      ctx.conn |> open(Routes.evals_path()) |> text(id("evals-trial-ended"))
+    end
+
+    test "has no price: it is not known, never zero", ctx do
+      ended = trial_of(ctx, %{price_in: nil, price_out: nil})
+      assert ended =~ "On stand-in-large"
+      assert ended =~ "What it costs isn't known: a model it asks has no price."
+      refute ended =~ "$"
+    end
+
+    test "has a price for one kind of its tokens: it cost at least their sum", ctx do
+      ended = trial_of(ctx, %{price_in: "100", price_out: nil})
+      assert ended =~ "It cost at least $0.12: a model it asks has no price."
+    end
   end
 
   test "a month that is used is said on top of Evals, with the way to its limit", ctx do

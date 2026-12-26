@@ -399,7 +399,16 @@ defmodule MishkaAutomation.Hub.Error do
       #     "errors" => [%{"code" => "unknown_key", "fields" => ["status"], "message" => "status was sent …"}]}
   """
   @spec invalid(String.t(), String.t(), [String.t()]) :: t()
-  def invalid(code, sentence, fields), do: table("invalid", [entry(code, sentence, fields)])
+  def invalid(code, sentence, fields), do: invalid([{code, sentence, fields}])
+
+  @doc "`invalid/3` for more than one refused argument, in the order they are said."
+  @spec invalid([{String.t(), String.t(), [String.t()]}]) :: t()
+  def invalid(refused),
+    do:
+      table(
+        "invalid",
+        for({code, sentence, fields} <- refused, do: entry(code, sentence, fields))
+      )
 
   @doc "The error table as an agent reads it: its JSON, the text of a tool error."
   @spec text(t()) :: String.t()

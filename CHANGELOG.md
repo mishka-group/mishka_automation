@@ -17,8 +17,15 @@
   Overview and a person's page list them the same way, and a card that comes in never takes the open one's place.
 - The Library counts the workflows of a tool and of a step type as their own pages do: a template's try and the workflow
   a bot keeps for itself are in neither count.
+- A call of an outside server's tool with a missing, an unknown or a wrong argument is refused at once with its name,
+  and nobody is asked about it. A workflow's step that hands a tool what it refuses fails with why, and asks nobody.
+- A workflow's card about an outside server's tool says the server's new words too, once they change while it waits.
+  After a yes to a tool that its server lists no more, the toast says what the run waits for.
+- "Add a server" starts an API on a sign-in that an API can have.
+- Whoever let an outside server's tool run on its own is told when it asks first again, a master too.
 - Turning a thing on again takes away the toast that said it is off, with its Undo: a tool, a step type, a skill, a
-  workflow, a connection, a provider, a model, a plugin, a pack of checks and Automation itself.
+  workflow, a connection, a provider, a model, a plugin, a pack of checks, a server or an MCP of
+  the hub, a server of the CMS that takes memory runs and Automation itself.
 - The refusal of a classify step's labels says that "What it means" is required.
 - "Set up step by step" in the templates' Use window takes the focus to the panel, which stands under the gallery on a
   narrow page.
@@ -395,3 +402,10 @@
 - "Runs on" of a group says who does the work of its steps that do not choose themselves: the server, the server agent,
   or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins. A group
   inside such a group can be put back on "The server".
+- What the trial of a model cost is said also when that model has no price: not known, or at least what its priced
+  calls cost. It said nothing.
+- A question of a template that takes a number, such as what it may spend in a day, says from what to what beside it,
+  before anyone types. The amount of a budget always says it too, and 0 for a person's.
+- The samples of a development site work when they are started as their start says: a step reads what the start hands,
+  or asks for it with a value to go on with. `MishkaAutomation.Dev.Samples.renew/2` brings the samples a site has to
+  it, and leaves the ones a person changed.
