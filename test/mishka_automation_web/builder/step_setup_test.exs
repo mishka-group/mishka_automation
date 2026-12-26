@@ -596,6 +596,9 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     render_click(view, "stage_publish", %{})
     assert has_element?(view, "[data-testid=builder-publish-window]")
 
+    # Never tried holds it, so its button waits; a press on Enter in the form is still refused with why.
+    assert has_element?(view, "[data-testid=builder-window-save][disabled][title]")
+
     view
     |> form("[data-testid=builder-publish-window] form", %{"form" => %{"note" => "Adds the loop"}})
     |> render_submit()
