@@ -435,7 +435,6 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           mode :search
           load_action :pick
           load &Choices.machines/2
-          depends_on :agent
           visible &Choices.named?/1
 
           ui do

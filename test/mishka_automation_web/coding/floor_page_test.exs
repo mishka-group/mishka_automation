@@ -269,6 +269,28 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       assert says?(view, picker, "This site has no connection to the place its code is kept.")
     end
 
+    test "offers the machines of the agent that is picked", ctx do
+      _mine = paired!(ctx, name: "Desk", agent: "claude_code")
+      _other = paired!(ctx, name: "Shelf", agent: "opencode")
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      picker = "#coding-task-window [id^=search-select-][id$=-machine_id]"
+
+      for {agent, offered, not_offered} <- [
+            {"claude_code", "Desk", "Shelf"},
+            {"opencode", "Shelf", "Desk"}
+          ] do
+        view
+        |> form("#coding-task-window form", %{"form" => %{"agent" => agent}})
+        |> render_change()
+
+        view |> element(picker) |> render_hook("relation_focus", %{"filter" => "machine_id"})
+        _read = render_async(view)
+        assert has_element?(view, picker <> " [role=option]", offered)
+        refute has_element?(view, picker <> " [role=option]", not_offered)
+      end
+    end
+
     test "keeps the connection that was picked", ctx do
       connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
       view = open(ctx.conn)
