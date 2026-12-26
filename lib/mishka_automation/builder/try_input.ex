@@ -1,0 +1,400 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.TryInput do
+  @moduledoc """
+  What the boxes of "Try the draft in the sandbox" (`MishkaAutomation.Builder.TryDraft`) open with, so
+  one press on "Start the try" runs the draft and nobody has to know what an "id" is.
+
+  `fill/3` finds a value for each name the draft reads, from the first of these that has one:
+
+    1. a record of the site, when the start is a CMS event that hands one
+       (`MishkaAutomation.Triggers.Events.record/1`): the newest one the person may read, with the
+       fields the steps read. The others are offered by title (`records`), and `picked/2` fills the
+       boxes from the one picked;
+    2. the sample of the template the draft was made from;
+    3. what the workflow's last run was started with, less a password or a token
+       (`MishkaAutomation.Engine.Lines.hides?/1`);
+    4. an example made for the field's type, or for its name. A name that may stay empty gets none.
+
+  It costs one read, a second for the record's fields, and a third only for a name still empty.
+  """
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  import Ash.Expr, only: [ref: 1]
+
+  require Ash.Query
+
+  alias Ash.Resource.Info
+  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Helpers.RunStart
+  alias MishkaAutomation.{Run, Schema, Template}
+  alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomationWeb.FieldTypes.RunInput
+
+  @records 50
+  @titles [:title, :name, :subject, :label, :email, :slug, :number]
+  @made [:inserted_at, :created_at]
+
+  @typedoc "Who tries, on which site, which workflow, and the start chosen first."
+  @type who :: %{
+          required(:site_id) => String.t() | nil,
+          optional(:actor) => map() | nil,
+          optional(:workflow_id) => String.t() | nil,
+          optional(:start_key) => String.t() | nil
+        }
+
+  @typedoc """
+  The form's `defaults`: its rows, its boxes (`input`) and the values they stand for (`input_given`),
+  the records on offer (`{title, id}`, newest first) with the one filled in, where they are read
+  (`from`), and what filled the boxes (`filled`).
+  """
+  @type filled :: %{
+          input_rows: [Schema.input_row()],
+          input: %{String.t() => String.t()},
+          input_given: map(),
+          records: [{String.t(), String.t()}],
+          record: String.t() | nil,
+          from: map() | nil,
+          file_id: String.t() | nil,
+          filled: :record | :template | :run | :made | :nothing
+        }
+
+  @doc "What the form opens with for `draft`, whose input shape is `shape`, tried by `who`."
+  @spec fill(map(), map() | nil, who()) :: filled()
+  def fill(draft, shape, who) do
+    groups = Definition.input_groups(draft)
+    rows = Schema.input_rows(shape, Definition.input_names(draft), groups)
+    from = from(draft, rows, groups, who)
+    records = records(from, who[:actor])
+    {record, handed} = first(records, from, who[:actor])
+
+    {given, filled} =
+      Enum.reduce(
+        [
+          record: fn _missing -> handed end,
+          template: fn _missing -> template(draft) end,
+          run: &last(who, &1),
+          made: &made(shape, groups, &1)
+        ],
+        {%{}, :nothing},
+        &add(&1, &2, rows)
+      )
+
+    %{
+      input_rows: labelled(rows, from, groups),
+      input: Map.new(given, fn {name, value} -> {name, RunStart.boxed(value)} end),
+      input_given: given,
+      records: records,
+      record: record,
+      from: from,
+      file_id: file(rows, who),
+      filled: filled
+    }
+  end
+
+  # The newest file of the site's library, for a name that needs one.
+  defp file(rows, who) do
+    if Enum.any?(rows, &(&1[:kind] == :file and not is_map_key(&1, :optional?))) do
+      MishkaCmsCore.Runtime.Media
+      |> Ash.Query.new()
+      |> RunInput.files(%{current_user: who[:actor], defaults: %{site_id: who.site_id}})
+      |> Ash.Query.select([:id])
+      |> Ash.Query.limit(1)
+      |> read(who, who[:actor])
+      |> Enum.find_value(& &1.id)
+    end
+  end
+
+  # Each source is asked for the names no source before it had, and only when one is left.
+  defp add({source, values}, {given, filled}, rows) do
+    case for row <- rows, not is_map_key(given, row.name), do: row do
+      [] ->
+        {given, filled}
+
+      missing ->
+        found = missing |> values.() |> Map.take(Enum.map(missing, & &1.name)) |> known()
+
+        {Map.merge(given, found),
+         if(filled == :nothing and found != %{}, do: source, else: filled)}
+    end
+  end
+
+  defp known(values), do: Map.reject(values, fn {_name, value} -> value in [nil, "", %{}, []] end)
+
+  @doc """
+  The form's `on_validate` hook: the record picked in "Take the values from" fills the boxes it has a
+  value for. Anything else leaves the params as they are.
+  """
+  @spec picked(map(), map()) :: map()
+  def picked(
+        %{"_target" => ["form", "record"], "form" => %{"record" => "" <> id} = form} = params,
+        %{defaults: %{from: %{} = from}} = state
+      )
+      when id != "" do
+    boxes = Map.new(handed(id, from, state.current_user), &boxed/1)
+    input = Map.merge(form["input"] || %{}, boxes)
+    %{params | "form" => Map.put(form, "input", input)}
+  end
+
+  def picked(params, _state), do: params
+
+  defp boxed({name, value}), do: {name, RunStart.boxed(value)}
+
+  @doc "What stands under the boxes: where their values come from, and what an empty one means."
+  @spec said(map()) :: String.t()
+  def said(%{defaults: %{filled: filled, input_rows: rows}}) do
+    [from_text(filled) | if(Enum.all?(rows, & &1[:optional?]), do: [], else: [empty_text()])]
+    |> Enum.join(" ")
+  end
+
+  def said(_state), do: empty_text()
+
+  defp from_text(:record),
+    do: dgettext("mishka_gervaz", "Filled in from the record picked above. Change what you want.")
+
+  defp from_text(:template),
+    do: dgettext("mishka_gervaz", "Filled in with the template's sample. Change what you want.")
+
+  defp from_text(:run),
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "Filled in with what its last run was started with. Change what you want."
+      )
+
+  defp from_text(:made),
+    do: dgettext("mishka_gervaz", "Filled in with examples. Change what you want.")
+
+  defp from_text(:nothing),
+    do:
+      dgettext("mishka_gervaz", "Its steps need nothing from the start, so this may stay empty.")
+
+  defp empty_text,
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "A value left empty stops the run at the step that reads it, unless it is optional."
+      )
+
+  ## A record of the site
+
+  # The first start that is an event with a record, the chosen one before the others, and what the
+  # steps read of that record.
+  defp from(draft, rows, groups, %{site_id: site_id} = who) when is_binary(site_id) do
+    draft
+    |> Draft.starts()
+    |> Enum.sort_by(&(&1.key != who[:start_key]))
+    |> Enum.find_value(fn %{trigger: trigger} ->
+      with %{"type" => "event", "settings" => %{"event" => event}} <- trigger,
+           {resource, path} <- Events.record(event),
+           true <- of_site?(resource) do
+        reads(%{resource: resource, path: path, event: event, site_id: site_id}, rows, groups)
+      else
+        _no_record -> nil
+      end
+    end)
+  end
+
+  defp from(_draft, _rows, _groups, _who), do: nil
+
+  defp of_site?(resource), do: Enum.all?([:id, :site_id], &Info.attribute(resource, &1))
+
+  defp reads(%{resource: resource, path: path} = from, rows, groups) do
+    names = for row <- rows, do: row.name
+
+    fields =
+      case path do
+        [] -> names
+        [under | _inner] -> if(under in names, do: ["id" | groups[under] || []], else: [])
+      end
+
+    known = Map.new(Info.public_attributes(resource), &{to_string(&1.name), &1})
+
+    case for name <- Enum.uniq(fields), %{sensitive?: false} = one <- [known[name]], do: one.name do
+      [] -> nil
+      fields -> Map.put(from, :fields, fields)
+    end
+  end
+
+  defp records(nil, _actor), do: []
+
+  defp records(%{resource: resource} = from, actor) do
+    title = Enum.find(@titles, &Info.public_attribute(resource, &1))
+    at = happened(from)
+
+    from
+    |> query(Enum.reject([:id, title], &is_nil/1))
+    |> Ash.Query.sort(newest(resource, at))
+    |> Ash.Query.limit(@records)
+    |> then(&if(at, do: Ash.Query.filter(&1, not is_nil(^ref(at))), else: &1))
+    |> read(from, actor)
+    |> Enum.map(&{called(&1, title), to_string(&1.id)})
+  end
+
+  defp query(%{resource: resource, site_id: site_id}, fields),
+    do:
+      resource
+      |> Ash.Query.new()
+      |> Ash.Query.filter(^ref(:site_id) == ^site_id)
+      |> Ash.Query.select(fields)
+
+  # What the person may not read, or a resource with no such read, offers nothing.
+  defp read(query, %{site_id: site_id}, actor) do
+    case Ash.read(query, actor: actor, tenant: site_id) do
+      {:ok, %{results: records}} -> records
+      {:ok, records} when is_list(records) -> records
+      {:error, _refused} -> []
+    end
+  end
+
+  # When what the event says happened to a record: `published_at` for a post that was published.
+  defp happened(%{resource: resource, event: event}) do
+    done = event |> String.split(":") |> List.last()
+
+    Enum.find_value(Info.public_attributes(resource), fn %{name: name} ->
+      if Atom.to_string(name) == done <> "_at", do: name
+    end)
+  end
+
+  defp newest(resource, at),
+    do: [{at || Enum.find(@made, :id, &Info.attribute(resource, &1)), :desc}]
+
+  defp called(record, title) do
+    case title && Map.get(record, title) do
+      nil -> to_string(record.id)
+      name -> name |> to_string() |> String.slice(0, 120)
+    end
+  end
+
+  defp first([], _from, _actor), do: {nil, %{}}
+
+  defp first([{_title, id} | _older], from, actor), do: {id, handed(id, from, actor)}
+
+  # The record as the event hands it, with no more than what the steps read.
+  defp handed(id, %{path: path, fields: fields} = from, actor) do
+    from
+    |> query(fields)
+    |> Ash.Query.filter(^ref(:id) == ^id)
+    |> read(from, actor)
+    |> case do
+      [record] -> record |> Map.take(fields) |> Events.fields() |> under(path)
+      _gone -> %{}
+    end
+  end
+
+  defp under(values, path),
+    do: path |> Enum.reverse() |> Enum.reduce(values, &%{&1 => &2})
+
+  ## What else is known
+
+  defp template(draft) do
+    case Template.fetch(get_in(draft, ["metadata", "template"]), %{}) do
+      {:ok, entry} -> entry.sample_input
+      :error -> %{}
+    end
+  end
+
+  defp last(%{workflow_id: workflow_id, site_id: site_id} = who, _missing)
+       when is_binary(workflow_id) do
+    Run
+    |> Ash.Query.filter(workflow_id == ^workflow_id)
+    |> Ash.Query.select([:id, :input])
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> read(%{site_id: site_id}, who[:actor])
+    |> case do
+      [%{input: %{} = input}] -> Map.reject(input, &Lines.hides?(Map.new([&1])))
+      _none -> %{}
+    end
+  end
+
+  defp last(_who, _missing), do: %{}
+
+  defp made(%{"fields" => fields}, _groups, missing) when is_list(fields) do
+    needed = for row <- missing, not is_map_key(row, :optional?), do: row.name
+    for %{"name" => name} = field <- fields, name in needed, into: %{}, do: {name, example(field)}
+  end
+
+  defp made(_no_shape, groups, missing) do
+    for %{name: name} = row <- missing, not is_map_key(row, :optional?), into: %{} do
+      case groups do
+        %{^name => [_one | _more] = inner} -> {name, Map.new(inner, &{&1, by_name(&1)})}
+        %{^name => []} -> {name, [by_name(name)]}
+        _one_value -> {name, by_name(name)}
+      end
+    end
+  end
+
+  defp example(%{"type" => "multi_select", "options" => [%{"value" => one} | _]}), do: [one]
+  defp example(%{"options" => [%{"value" => value} | _]}), do: value
+
+  defp example(%{"type" => type, "min" => min}) when type in ~w(integer float) and min != nil,
+    do: min
+
+  defp example(%{"type" => type}) when type in ~w(integer float), do: 1
+  defp example(%{"type" => "boolean"}), do: true
+  defp example(%{"type" => "date"}), do: Date.to_iso8601(Date.utc_today())
+  defp example(%{"type" => "datetime"}), do: now()
+  defp example(%{"type" => "group"} = field), do: inner(field)
+  defp example(%{"type" => "list", "fields" => [_ | _]} = field), do: [inner(field)]
+  defp example(%{"type" => "list"}), do: [text()]
+  defp example(%{"format" => "email"}), do: by_name("email")
+  defp example(%{"format" => "url"}), do: by_name("url")
+  defp example(%{"format" => "uuid"}), do: by_name("id")
+  defp example(%{"format" => "slug"}), do: "example"
+  defp example(%{"format" => "hostname"}), do: "example.com"
+  defp example(%{"format" => "hex_color"}), do: "#4f4bcc"
+  defp example(%{"format" => "file"}), do: nil
+  defp example(%{"min" => min}) when is_integer(min), do: String.pad_trailing(text(), min, ".")
+  defp example(_text), do: text()
+
+  defp inner(%{"fields" => fields}) when is_list(fields),
+    do: for(%{"name" => name} = field <- fields, into: %{}, do: {name, example(field)})
+
+  defp inner(_no_fields), do: %{}
+
+  # An example for a name nobody described, as such names are mostly used.
+  defp by_name(name) do
+    case name |> String.split("_") |> List.last() do
+      "id" -> "00000000-0000-4000-8000-000000000000"
+      "email" -> "ana@example.org"
+      word when word in ~w(url link address) -> "https://example.com/"
+      word when word in ~w(at date since for) -> now()
+      word when word in ~w(count number amount total days) -> 1
+      _other -> text()
+    end
+  end
+
+  defp text, do: dgettext("mishka_gervaz", "An example")
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+
+  ## The names in words
+
+  defp labelled(rows, from, groups),
+    do: Enum.map(rows, &Map.put_new(&1, :label, label(&1.name, from, groups[&1.name] || [])))
+
+  defp label(name, %{path: [], resource: resource, fields: fields}, _inner) do
+    case Enum.any?(fields, &(to_string(&1) == name)) do
+      true -> of(resource, words(name))
+      false -> capital(name)
+    end
+  end
+
+  defp label(name, %{path: [name | _], resource: resource}, [_ | _] = inner),
+    do: of(resource, Enum.map_join(inner, ", ", &words/1))
+
+  defp label(name, _from, _inner), do: capital(name)
+
+  defp of(resource, field),
+    do:
+      dgettext("mishka_gervaz", "{$thing}: {$field}",
+        thing: resource |> Info.short_name() |> to_string() |> capital(),
+        field: field
+      )
+
+  defp capital(name), do: name |> words() |> String.capitalize()
+  defp words(name), do: String.replace(name, "_", " ")
+end

@@ -273,6 +273,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
           </span>
         </span>
         <span class="mt-0.5 block truncate text-[11px] font-medium text-[#6f6d68]">{@sub}</span>
+        <span
+          :if={Parts.unpublished?(@record)}
+          class={[
+            "mt-1 inline-flex items-center rounded-[7px] border px-[7px] py-px text-[10.5px] font-semibold",
+            Parts.unpublished_class()
+          ]}
+          data-testid="board-card-unpublished"
+        >
+          {Parts.unpublished_words()}
+        </span>
         <span class="mt-2 block">
           <Chrome.segments segments={Parts.segments(@record)} height="h-[5px]" />
         </span>

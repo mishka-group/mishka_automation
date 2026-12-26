@@ -32,11 +32,16 @@ defmodule MishkaAutomation.Evals.Tally do
     }
   end
 
-  @doc "What `results` cost, nil when none said, and how long `run` has taken by now."
-  @spec took([EvalResult.t()], EvalRun.t()) :: %{cost: Decimal.t() | nil, ms: integer()}
+  @doc "What `results` cost, nil when none said, whether a call of them has no full price (their `unpriced`), and how long `run` has taken by now."
+  @spec took([EvalResult.t()], EvalRun.t()) :: %{
+          cost: Decimal.t() | nil,
+          unpriced: boolean(),
+          ms: integer()
+        }
   def took(results, run),
     do: %{
       cost: Enum.reduce(results, nil, &sum(&1.cost, &2)),
+      unpriced: Enum.any?(results, & &1.unpriced),
       ms: DateTime.diff(DateTime.utc_now(), run.started_at || run.inserted_at, :millisecond)
     }
 
@@ -57,6 +62,7 @@ defmodule MishkaAutomation.Evals.Tally do
       EvalResult
       |> Ash.Query.filter(run_id == ^run.id)
       |> Ash.Query.select([:state, :change, :cost, :reused_id, :asked_at])
+      |> Ash.Query.load(:unpriced)
       |> Ash.read!(tenant: run.site_id, authorize?: false)
 
     results

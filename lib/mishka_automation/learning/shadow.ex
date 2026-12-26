@@ -352,8 +352,8 @@ defmodule MishkaAutomation.Learning.Shadow do
 
   defp judged({:stop, sentence}, _live, _run, _shadow), do: {:stop, sentence}
 
-  defp judged({:no_result, sentence}, _live, _run, _shadow),
-    do: %{draft: :unknown, found: [sentence], cost: nil}
+  defp judged({:no_result, sentence, spent}, _live, _run, _shadow),
+    do: %{draft: :unknown, found: [sentence], cost: spent[:cost]}
 
   defp judged({:ok, %{data: %{"steps" => steps} = data, cost: cost}}, live, run, shadow) do
     case steps[shadow.step_id] do

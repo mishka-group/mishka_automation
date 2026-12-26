@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   what it changed against the one before (`MishkaAutomation.Version`'s `changes`), and its
   buttons. A version that was never live says on how many of the runs it is, or that it is on none, with what
   its runs came to (`MishkaAutomation.Learning.Share`), and cannot be rolled back to. "What is in it" and "Compare with live" open the page's version drawer; "Roll back to
-  it" asks the page why first. A workflow never published shows its draft as the one card.
+  it" asks the page why first. A workflow never published shows its draft as the one card, and one whose
+  draft has changes that are not published shows it first.
   """
 
   use Phoenix.LiveComponent
@@ -88,7 +89,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
     <div class="flex flex-col gap-3" data-testid="workflow-versions">
       <Panel.panel :let={found} async={@versions} key={:versions}>
         <div class="flex flex-col gap-3">
-          <.draft_card :if={found.total == 0} workflow={@workflow} />
+          <.draft_card
+            :if={found.total == 0 or WorkflowParts.unpublished?(@workflow)}
+            workflow={@workflow}
+          />
           <.card
             :for={version <- found.versions}
             version={version}
@@ -125,8 +129,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   attr(:workflow, :map, required: true)
 
   defp draft_card(assigns) do
+    live? = WorkflowParts.unpublished?(assigns.workflow)
+
     assigns =
-      assign(assigns, :changes, VersionChanges.diff(nil, Readable.of(assigns.workflow)))
+      assign(assigns,
+        live?: live?,
+        changes: if(live?, do: [], else: VersionChanges.diff(nil, Readable.of(assigns.workflow)))
+      )
 
     ~H"""
     <section class="rounded-2xl border border-[#ecebe6] bg-white p-5" data-testid="version-draft">
@@ -137,7 +146,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
         <.tag kind={:draft} />
         <div class="min-w-0 flex-[1_1_320px]">
           <div class="text-[13.5px] font-bold text-[#17161a]">
-            {gettext("The first draft. It was never published.")}
+            {if @live?,
+              do: gettext("The draft has changes that are not published."),
+              else: gettext("The first draft. It was never published.")}
           </div>
         </div>
         <.chips changes={@changes} />
@@ -146,7 +157,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
           phx-value-id="draft"
           data-testid="version-open-draft"
         >
-          {gettext("What is in it")}
+          {if @live?, do: gettext("Compare with live"), else: gettext("What is in it")}
         </Components.action_button>
       </div>
     </section>

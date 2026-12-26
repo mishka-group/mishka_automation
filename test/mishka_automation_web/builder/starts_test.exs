@@ -15,7 +15,10 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
   import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.Run
+  alias MishkaAutomation.Test.BlogDesk
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, Live, Preview}
   alias MishkaAutomationWeb.Routes
@@ -278,6 +281,55 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
       assert view |> try_window() |> has_element?(people <> " option[selected][value=first]")
       assert has_element?(view, people <> " option[value=ask]", "Ask me")
     end
+
+    test "opens on the newest blog post, takes another one's values, and one press starts it",
+         ctx do
+      :ok = BlogDesk.install!()
+      at = &DateTime.add(DateTime.utc_now(), &1, :day)
+      old = BlogDesk.post!(ctx.site.id, %{title: "An old post", published_at: at.(-9)})
+      new = BlogDesk.post!(ctx.site.id, %{title: "The newest post", published_at: at.(-1)})
+
+      workflow = workflow!(ctx, on_a_post("{{input.post.id}}: {{input.post.title}}"))
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+      window = "[data-testid=builder-preview-window]"
+      box = window <> " [name='form[input][post]']"
+
+      assert view |> try_window() |> element(box) |> render() =~ new.id
+      assert view |> element(window) |> render() |> unmarked() =~ "Blog post: id, title"
+      assert has_element?(view, window, "The newest post")
+
+      view
+      |> element(window <> " form")
+      |> render_change(%{
+        "_target" => ["form", "record"],
+        "form" => %{"record" => old.id, "input" => %{"post" => "{}"}}
+      })
+
+      assert view |> element(box) |> render() =~ old.id
+
+      view |> form(window <> " form") |> render_submit()
+      render(view)
+
+      assert [%{sandbox: true, input: %{"post" => %{"title" => "An old post"}}}] =
+               Run
+               |> Ash.Query.filter(workflow_id == ^workflow.id)
+               |> Ash.read!(actor: ctx.admin, tenant: ctx.site.id)
+    end
+
+    defp on_a_post(message),
+      do: %{
+        "triggers" => [%{"type" => "event", "settings" => %{"event" => "blog:post:published"}}],
+        "groups" => [%{"key" => "main", "name" => "Main", "x" => 40, "y" => 40}],
+        "steps" => [
+          %{
+            "id" => "say",
+            "group" => "main",
+            "type" => "flow.log",
+            "name" => "Say",
+            "settings" => %{"message" => message}
+          }
+        ]
+      }
 
     test "a name of the input with a default shows it as the placeholder", ctx do
       draft =

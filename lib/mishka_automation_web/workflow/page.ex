@@ -16,12 +16,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.Builder.{Publishing, WhatChanged}
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.{Readable, RunsOn, Trust, Unreadable}
+  alias MishkaAutomation.Workflow.{Definition, Readable, RunsOn, Trust, Unreadable}
   alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -413,17 +414,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc """
   One version for the version drawer (`"draft"` for the draft): the version with who published it,
-  what it changed against the one before, and what it differs in from the live one; nil when the
-  person may not read it.
+  what it changed against the one before (the draft of a live workflow has none), and field by field what it differs in
+  from the live one (`MishkaAutomation.Builder.WhatChanged`); nil when the person may not read it.
   """
   @spec version(Workflow.t(), String.t(), map()) :: map() | nil
   def version(workflow, "draft", _actor) do
-    live = workflow.live_version && workflow.live_version.definition
-
     %{
       version: nil,
-      changes: VersionChanges.diff(nil, Readable.of(workflow)),
-      against_live: if(live, do: VersionChanges.diff(live, Readable.of(workflow)), else: nil)
+      changes:
+        if(is_nil(workflow.live_version), do: VersionChanges.diff(nil, Readable.of(workflow))),
+      against_live: if(workflow.live_version, do: Publishing.changed_fields(workflow))
     }
   end
 
@@ -446,7 +446,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp against_live(%{live_version_id: id}, %{id: id}), do: :live
 
   defp against_live(%{live_version: %{definition: live}}, version),
-    do: VersionChanges.between(live, version.definition)
+    do:
+      Definition.today(live)
+      |> VersionChanges.apart(Definition.today(version.definition))
+      |> WhatChanged.told()
 
   defp against_live(_workflow, _version), do: nil
 

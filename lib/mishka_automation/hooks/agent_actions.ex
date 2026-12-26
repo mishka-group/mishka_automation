@@ -537,6 +537,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Workflow,
            [
              :count_workflows,
+             :mark_unpublished,
+             :keep_unpublished,
              :engine_read,
              :hand_over,
              :drop_level,

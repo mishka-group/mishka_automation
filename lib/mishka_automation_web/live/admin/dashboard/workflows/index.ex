@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   The page is thin. The list is `MishkaAutomation.Workflow`'s gervaz table (its templates draw
   the design); the page owns the address, in #28's own parameters (`q`, `project`, `owner`,
-  `level`, `trigger`, `state`, `view`, `scope`, `page`, `per`), which every control of the list
+  `level`, `trigger`, `version`, `state`, `view`, `scope`, `page`, `per`), which every control of the list
   changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`). `view` is the
   table's template: the table's own switcher hands its press to the page
   (`{:view_picked, name}`, `MishkaAutomationWeb.Templates.WorkflowParts.view_picked/2`), and a
@@ -101,12 +101,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @new_window "new-workflow-window"
   @run_window "run-window"
   @bulk_window "bulk-window"
-  @params ~w(q project owner level trigger state view scope page per)
-  @filters ~w(q project owner level trigger state)
-  @form_filters ~w(q level trigger)
+  @params ~w(q project owner level trigger version state view scope page per)
+  @filters ~w(q project owner level trigger version state)
+  @form_filters ~w(q level trigger version)
   @names [
     prefix: "wf",
-    filters: [:q, :project, :owner, :level, :trigger, :state, :scope],
+    filters: [:q, :project, :owner, :level, :trigger, :version, :state, :scope],
     template: {"view", %{"lanes" => :workflow_lanes, "board" => :workflow_board}},
     page: "page",
     page_size: "per",
@@ -787,7 +787,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   ## The filters on a phone
 
-  @more_filters ~w(project owner level trigger)
+  @more_filters ~w(project owner level trigger version)
 
   attr(:params, :map, required: true)
   slot(:inner_block, required: true)
