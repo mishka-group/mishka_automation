@@ -5,6 +5,8 @@
 - Initial version
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
+- Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
+  a draft was made (from which template, how it was started) is no change of it.
 - The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
