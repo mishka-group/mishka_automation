@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.PageIdsTest do
   # The pages with `id` in the path, where it can stand there, and by each name.
   defp addresses(id) do
     query = Plug.Conn.Query.encode(Map.new(@names, &{&1, id}))
-    part = id |> List.wrap() |> hd()
+    part = if is_binary(id), do: id, else: "not-an-id"
 
     for path <- paths(),
         part != "" or not String.contains?(path, "/:"),
@@ -67,7 +67,8 @@ defmodule MishkaAutomationWeb.PageIdsTest do
         broken: "not-an-id",
         nobodys: @nobodys,
         "over long": String.duplicate("x", 300),
-        "a list": ["not-an-id"]
+        "a list": ["not-an-id"],
+        "a nested value": Macro.escape(%{"a" => "not-an-id"})
       ] do
     test "every page opens with an id that is #{kind}: #{who}", ctx do
       wrong =
