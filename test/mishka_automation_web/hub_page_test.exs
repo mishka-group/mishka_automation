@@ -121,6 +121,26 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-master-site]")
     end
 
+    test "the second step follows the way picked in the setup: a sign-in, or a key" do
+      a = site_on!("site-a.localhost")
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: a.id)
+
+      {:ok, view, _html} =
+        open_hub(log_in(build_conn_for_host("site-a.localhost"), admin))
+
+      step = &(view |> element("[data-testid=hub-step][data-step-way=#{&1}]") |> render())
+
+      # What the browser hides or shows by the setup's `data-way`.
+      assert step.("browser") =~ "group-has-[[data-way=key]]/address:hidden"
+      assert step.("browser") =~ "Sign in once"
+      assert step.("key") =~ ~s(hidden group-has-[[data-way=key]]/address:block)
+      assert step.("key") =~ "MISHKA_MCP_KEY"
+      refute step.("key") =~ "Sign in once"
+
+      view |> element("#hub-address-connect [data-testid=hub-connect-way-key]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-address] #hub-address-connect[data-way=key]")
+    end
+
     test "a site admin sees their own site's host on the hub, an MCP, a client and a tool", ctx do
       a = site_on!("site-a.localhost")
       admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: a.id)
