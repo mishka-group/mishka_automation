@@ -1502,6 +1502,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     test "a tool step's card says what the tool is handed, and its button opens the whole as text",
          ctx do
       Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
       save = Tools.of("knowledge.save", ctx.site.id)
       {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
 
@@ -1544,6 +1545,39 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
         refute has_element?(view, "#{whole} b")
         refute has_element?(view, "#{whole} script")
+      end
+    end
+
+    test "a card kept with its tool's key in the title says the tool's name, wherever the page draws it",
+         ctx do
+      Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      save = Tools.of("knowledge.save", ctx.site.id)
+      {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
+
+      run!(ctx, "Notes", [
+        %{
+          "id" => "save",
+          "type" => "cms.tool_call",
+          "name" => "Save",
+          "settings" => %{
+            "tool" => "knowledge.save",
+            "args" => %{"title" => "Teapots", "text" => "Hot."}
+          }
+        }
+      ])
+
+      [card] = Ash.read!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false)
+      Ash.Seed.update!(card, %{title: ~s(Let this workflow use "knowledge.save"?)})
+      said = ~s(Let this workflow use "Knowledge: save"?)
+
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+        view = open(conn)
+        assert has_element?(view, "[data-testid=chosen-title]", said)
+        refute unmarked(render(view)) =~ "use &quot;knowledge.save"
+        assert has_element?(view, "[data-testid=card-tool-key]", "knowledge.save")
       end
     end
 
