@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Memory.Plan do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, Script, StepType}
+  alias MishkaAutomation.{Plugins, Schema, Script, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.Definition
@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Memory.Plan do
     :starts,
     :limits,
     :memory,
+    :inputs,
     knowledge: %{},
     types: [],
     lua?: false,
@@ -316,8 +317,9 @@ defmodule MishkaAutomation.Memory.Plan do
   @spec build(map()) :: {:ok, t()} | {:error, [finding()]}
   def build(%{definition: definition, site_id: site_id} = version) do
     with [] <- findings(definition, site_id, level: 4),
-         {:ok, steps} <- prepared_steps(List.wrap(definition["steps"])) do
-      {:ok, plan(version, definition, site_id, steps)}
+         {:ok, steps} <- prepared_steps(List.wrap(definition["steps"])),
+         {:ok, inputs} <- inputs(definition["inputs"]) do
+      {:ok, %{plan(version, definition, site_id, steps) | inputs: inputs}}
     else
       {:error, _found} = refused -> refused
       found -> {:error, found}
@@ -349,6 +351,21 @@ defmodule MishkaAutomation.Memory.Plan do
       lua?: Enum.any?(Map.values(steps), &(&1.module == MishkaAutomation.StepType.Script)),
       min_level: min_level(Map.values(steps), site_id)
     }
+  end
+
+  # The workflow's own input shape, built once, so a start only reads it.
+  defp inputs(nil), do: {:ok, nil}
+
+  defp inputs(stored) do
+    with {:error, _errors} <- Schema.builder(stored),
+         do:
+           {:error,
+            [
+              %{
+                rule: "memory_inputs",
+                message: gettext("What it is started with no longer builds.")
+              }
+            ]}
   end
 
   defp prepared(step) do
