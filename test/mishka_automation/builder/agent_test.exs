@@ -155,7 +155,8 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert {:ok, _landed} = apply!(ctx, ops)
       after_it = drawn.()
 
-      assert %{"get" => "http", "trigger" => starts} = lines.(after_it)
+      assert %{"get" => "Call a web address", "trigger" => starts} = lines.(after_it)
+      assert Enum.find(after_it.nodes, &(&1.id == "get")).type == "http"
       assert starts =~ "Monday"
       assert lines.(tried) == lines.(after_it)
       assert Enum.find(after_it.nodes, &(&1.id == "trigger")).icon == "clock"
