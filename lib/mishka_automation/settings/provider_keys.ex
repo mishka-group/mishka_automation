@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   holds a secret.
 
     * **Add a key** and **Add an address** make the provider's row when the site has none of its
-      kind yet, keep its address (with the wire, the extra headers and the session header) and
+      kind yet, keep its address (with the wire, the address it embeds at, the extra headers and the session header) and
       whether runs that start by themselves may use it, seal the key, add the model named at the
       address, list the models its plugin offers when it has none yet, and start its conformance
       test (`MishkaAutomation.Settings.Providers.test/2`).
@@ -289,7 +289,8 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     do: Enum.any?(params, fn {name, value} -> Map.get(row, name) != value end)
 
   # What the provider's row keeps of the window: whether runs that start by themselves may use
-  # it, and for a provider at an address of its own, the address, the wire and the headers.
+  # it, and for a provider at an address of its own, the address, the wire, the address it embeds at
+  # and the headers.
   defp setup(typed, provider) do
     unattended = typed[:unattended] != false
 
@@ -298,6 +299,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
         %{
           unattended: unattended,
           base_url: blank(typed[:address]),
+          embeds_url: blank(typed[:embeds_url]),
           headers: headers(typed[:headers]),
           session_header: blank(typed[:session_header])
         }
@@ -479,6 +481,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   defp field_of(:secret, field), do: field
   defp field_of(:name, _field), do: :name
   defp field_of(:base_url, _field), do: :address
+  defp field_of(:embeds_url, _field), do: :embeds_url
   defp field_of(:session_header, _field), do: :session_header
   defp field_of(:headers, _field), do: :headers
   defp field_of(_other, field), do: field

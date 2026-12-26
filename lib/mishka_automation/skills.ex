@@ -74,6 +74,7 @@ defmodule MishkaAutomation.Skills do
   require Logger
 
   alias MishkaAutomation.{Bot, Events, Skill, SkillFile, SkillUse}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Preparations.SkillLibrary
   alias MishkaAutomation.Skills.Folder
   alias MishkaAutomation.Spend.Gate
@@ -973,7 +974,7 @@ defmodule MishkaAutomation.Skills do
 
       {:error, error} ->
         Logger.warning(
-          "The use counts of the skill #{slug} were not read: #{Exception.message(error)}"
+          "The use counts of the skill #{slug} were not read: #{Raised.kinds(error)}"
         )
 
         %{steps: 0, runs: 0, loaded: 0}

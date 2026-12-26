@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Receipts.Writer do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Receipt, Receipts}
   alias MishkaAutomation.Receipts.{FarJobs, Finished, Merge}
 
@@ -381,7 +382,7 @@ defmodule MishkaAutomation.Receipts.Writer do
 
   defp refused(result, failed, error, name, site_id) do
     Logger.warning(
-      "#{failed} agent receipts of site #{site_id || "any"} were not saved, first: #{sentence(error)}"
+      "#{failed} agent receipts of site #{site_id || "any"} were not saved, first: #{Raised.kinds(error)}"
     )
 
     :telemetry.execute(@dropped, %{count: failed}, %{
@@ -392,7 +393,4 @@ defmodule MishkaAutomation.Receipts.Writer do
 
     %{result | refused: result.refused + failed}
   end
-
-  defp sentence(nil), do: "none"
-  defp sentence(error), do: error |> Ash.Error.to_error_class() |> Exception.message()
 end

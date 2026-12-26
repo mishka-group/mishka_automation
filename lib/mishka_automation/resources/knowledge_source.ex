@@ -46,7 +46,12 @@ defmodule MishkaAutomation.KnowledgeSource do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin]
 
-  alias MishkaAutomation.Resources.Changes.{KnowledgeSourceAdd, KnowledgeSourceRunNow}
+  alias MishkaAutomation.Resources.Changes.{
+    KnowledgeSourceAdd,
+    KnowledgeSourceRunNow,
+    StillAsOpened
+  }
+
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
@@ -198,6 +203,7 @@ defmodule MishkaAutomation.KnowledgeSource do
       require_atomic? false
       accept @editable
       change KnowledgeSourceAdd
+      change {StillAsOpened, fields: @editable}
     end
 
     update :turn do

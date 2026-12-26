@@ -12,13 +12,26 @@ defmodule MishkaAutomation.Decisions.Notices do
       the permission it names (`permission:`) and the members of the run's project its `role:`
       names reach, as the card's own rule finds them
       (`MishkaAutomation.Decisions.Audience.named_role/2`, one query);
-    * `automation:card:reminder` to the same people when it waited too long.
+    * `automation:card:reminder` to the same people, and the person it was given to, when it waited
+      too long, see below.
 
   Each waits for the person it tells, so each is a `:warn` notice, amber in the bell.
 
   Each is a switch on the CMS's Settings page, for the site and for each person
   (`MishkaAutomation.Hooks.NoticeSettings`). Each links to the card on the Decisions page. The audience is read with no actor: who may
   answer is the card's own rule, not the reader's.
+
+  ## Reminders
+
+  A person gets at most one reminder of a site in the time it waits before it reminds, however many
+  cards wait (`reminder/3`, ADR 0097). Who was told since is left out: by a notification, or by
+  one the core's fan-out has yet to write. Reminders of one site that have somebody left to tell
+  ring one after the other, each holding a Postgres advisory lock while it reads who was told and
+  hands the bell over, until the card's change commits; the emails go after that.
+
+  Somebody more than one open card waits for reads "Decisions still wait for you" with the title of
+  the oldest, and it opens the deck; the others read of the card, which it opens. One read finds
+  this for all the people of a reminder.
 
   ## By email
 
@@ -28,7 +41,8 @@ defmodule MishkaAutomation.Decisions.Notices do
   (`about: {MishkaAutomation.Wait, id}`) and with the purpose of its type
   (`automation_card_new`, `automation_card_reminder`, `automation_card_given`). The people are
   resolved as the bell's are (`MishkaCmsCore.Notify.Delivery.stream/2`), and the same switches
-  hold: a type the site turned off, or a person turned off for themselves, sends no email.
+  hold: a type the site turned off, or a person turned off for themselves, sends no email. A
+  reminder's email goes to the people its bell notice goes to, and to nobody else.
 
   ## In their own chat
 
@@ -46,6 +60,8 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ecto.Query, only: [from: 2]
+
   require Ash.Expr
   require Ash.Query
 
@@ -53,12 +69,20 @@ defmodule MishkaAutomation.Decisions.Notices do
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Wait
+  alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.{Mail, Notify}
-  alias MishkaCmsCore.Notify.Delivery
+  alias MishkaCmsCore.Notify.{Delivery, Notification}
+  alias MishkaCmsCore.Notify.Workers.FanoutWorker
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @source "mishka_automation"
   @emailed [:mishka_cms, :automation_card, :emailed]
+  @reminder "automation:card:reminder"
+  @deck "/admin/dashboard/automation/decisions"
+
+  @typedoc "The words of a notice, where it leads and what its email's button says."
+  @type said :: %{title: String.t(), body: String.t(), link: String.t(), open: String.t()}
 
   @doc "The telemetry event of a card's emails, see the moduledoc."
   @spec emailed_event() :: [atom()]
@@ -66,7 +90,7 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   @doc "The address of the card `wait` on the Decisions page."
   @spec card_path(map()) :: String.t()
-  def card_path(%{id: id}), do: "/admin/dashboard/automation/decisions?card=" <> id
+  def card_path(%{id: id}), do: @deck <> "?card=" <> id
 
   @doc "Tells the person `wait` was given to."
   @spec given(map(), map() | nil) :: :ok
@@ -76,7 +100,7 @@ defmodule MishkaAutomation.Decisions.Notices do
     deliver(
       wait,
       "automation:card:given",
-      gettext_noop("A card was given to you"),
+      of_card(wait, gettext_noop("A card was given to you")),
       [users: [wait.given_to_id]],
       giver
     )
@@ -89,26 +113,95 @@ defmodule MishkaAutomation.Decisions.Notices do
       deliver(
         wait,
         "automation:card:new",
-        gettext_noop("A decision waits for you"),
-        card_audience(wait),
-        nil
-      )
-
-  @doc "Reminds the people who may answer `wait` that it still waits."
-  @spec reminder(map()) :: :ok
-  def reminder(wait),
-    do:
-      deliver(
-        wait,
-        "automation:card:reminder",
-        gettext_noop("A decision still waits for you"),
+        of_card(wait, gettext_noop("A decision waits for you")),
         card_audience(wait),
         nil
       )
 
   @doc """
+  Reminds the people who may answer `wait` that it still waits, but who a card of the site reminded
+  in the `minutes` before `now`. Called in the transaction of the card's change; answers what was
+  said to whom, for `email_reminder/2` once it committed.
+  """
+  @spec reminder(map(), pos_integer(), DateTime.t()) :: [{said(), [struct()]}]
+  def reminder(%{site_id: site_id} = wait, minutes, now) do
+    since = DateTime.add(now, -minutes, :minute)
+    people = recipients(wait, @reminder, card_audience(wait))
+
+    people
+    |> but(told_since(people, site_id, since))
+    |> said(wait)
+    |> ring(wait, since)
+  end
+
+  @doc "Emails a reminder (`reminder/3`) to the people it rang for, when the site sends cards by email."
+  @spec email_reminder(map(), [{said(), [struct()]}]) :: :ok
+  def email_reminder(wait, rung) do
+    if email?(wait),
+      do: Enum.each(rung, fn {said, people} -> email(wait, @reminder, said, people) end),
+      else: :ok
+  end
+
+  # The bells of one site's reminders ring one after the other: who was told is read again with
+  # the lock held, so of two cards due together the second sees whom the first told.
+  defp ring([], _wait, _since), do: []
+
+  defp ring(groups, %{site_id: site_id} = wait, since) do
+    :ok = one_at_a_time(site_id)
+    told = groups |> Enum.flat_map(&elem(&1, 1)) |> told_since(site_id, since)
+
+    for {said, people} <- groups, [_ | _] = people <- [but(people, told)] do
+      bell(wait, @reminder, said, [users: Enum.map(people, & &1.id)], nil)
+      {said, people}
+    end
+  end
+
+  defp one_at_a_time(site_id) do
+    AshPostgres.DataLayer.Info.repo(Wait, :mutate).query!(
+      "SELECT pg_advisory_xact_lock(hashtext($1))",
+      ["mishka_automation_card_reminder:" <> site_id]
+    )
+
+    :ok
+  end
+
+  defp but(people, told), do: Enum.reject(people, &(&1.id in told))
+
+  # Which of `people` a card of the site reminded since. The fan-outs are read first: one that ends
+  # between the two reads has written its notifications.
+  defp told_since([], _site_id, _since), do: MapSet.new()
+
+  defp told_since(people, site_id, since) do
+    ids = Enum.map(people, & &1.id)
+    on_the_way = on_the_way(site_id)
+
+    Notification
+    |> Ash.Query.filter(user_id in ^ids and type == ^@reminder and inserted_at > ^since)
+    |> Ash.Query.select([:user_id])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> MapSet.new(& &1.user_id)
+    |> MapSet.union(on_the_way)
+  end
+
+  # Who the core's fan-out has yet to tell of a reminder of the site.
+  defp on_the_way(site_id) do
+    jobs =
+      from(j in Oban.Job,
+        where:
+          j.worker == ^inspect(FanoutWorker) and
+            j.state in ["available", "scheduled", "executing", "retryable"] and
+            fragment("? ->> 'site_id'", j.args) == ^site_id and
+            fragment("? -> 'attrs' ->> 'type'", j.args) == ^@reminder,
+        select: fragment("? -> 'audience' -> 'ids'", j.args)
+      )
+
+    Oban.config() |> Oban.Repo.all(jobs) |> List.flatten() |> MapSet.new()
+  end
+
+  @doc """
   The people who are told that `what` happened to `wait` (`:asked`, `:given` or `:reminded`), while the site and
-  they themselves keep that notice on.
+  they themselves keep that notice on. Of a reminder these are the ones it rang for (`reminder/3`), so somebody
+  with many cards is reminded once in a chat too.
   """
   @spec people(map(), :asked | :given | :reminded) :: [map()]
   def people(%{given_to_id: id} = wait, :given),
@@ -117,34 +210,98 @@ defmodule MishkaAutomation.Decisions.Notices do
   def people(wait, :asked), do: recipients(wait, "automation:card:new", card_audience(wait))
 
   def people(wait, :reminded),
-    do: recipients(wait, "automation:card:reminder", card_audience(wait))
+    do: wait |> Ash.Resource.get_metadata(:rung) |> List.wrap() |> Enum.flat_map(&elem(&1, 1))
 
-  defp deliver(_wait, _type, _title, [], _actor), do: :ok
+  # What each of `people` reads: of the card, or that more than one waits.
+  defp said([], _wait), do: []
 
-  defp deliver(wait, type, title, audience, actor) do
+  defp said(people, wait) do
+    oldest = oldest_of_more(people, wait)
+
+    people
+    |> Enum.group_by(&Map.get(oldest, &1.id))
+    |> Enum.map(fn
+      {nil, people} ->
+        {of_card(wait, gettext_noop("A decision still waits for you")), people}
+
+      {title, people} ->
+        {%{
+           title: gettext_noop("Decisions still wait for you"),
+           body: gettext("{$title} and others", title: title),
+           link: @deck,
+           open: gettext_noop("Open Decisions")
+         }, people}
+    end)
+  end
+
+  # The title of the oldest open card for each of `people` more than `wait` waits for, by their id.
+  defp oldest_of_more(people, %{id: wait_id, site_id: site_id}) do
+    ids = Enum.map(people, & &1.id)
+    open = Ash.Expr.expr(site_id == ^site_id and state == :open and kind == :decision)
+    site = {:site, site_id}
+
+    User
+    |> Ash.Query.filter(
+      id in ^ids and ^Audience.waited_by(Ash.Expr.expr(^open and id != ^wait_id), site)
+    )
+    |> Ash.Query.select([:id])
+    |> Ash.Query.calculate(
+      :oldest,
+      :string,
+      Ash.Expr.expr(
+        first(Wait,
+          field: :title,
+          tenant: ^site_id,
+          query: [
+            filter: ^open and ^Audience.waits_for(Audience.parent_person(), false, site),
+            sort: [inserted_at: :asc]
+          ]
+        )
+      )
+    )
+    |> Ash.read!(tenant: nil, authorize?: false)
+    |> Map.new(&{&1.id, &1.calculations.oldest})
+  end
+
+  defp of_card(wait, title),
+    do: %{
+      title: title,
+      body: wait.title,
+      link: card_path(wait),
+      open: gettext_noop("Open the card")
+    }
+
+  defp deliver(_wait, _type, _said, [], _actor), do: :ok
+
+  defp deliver(wait, type, said, audience, actor) do
+    bell(wait, type, said, audience, actor)
+    if email?(wait), do: email(wait, type, said, recipients(wait, type, audience))
+    :ok
+  end
+
+  defp bell(wait, type, said, audience, actor) do
     Notify.deliver(
       %{
         type: type,
-        title: title,
-        body: wait.title,
+        title: said.title,
+        body: said.body,
         icon: "hero-hand-raised",
         severity: :warn,
-        link: card_path(wait),
+        link: said.link,
         source: @source,
         metadata: %{"wait_id" => wait.id, "run_id" => wait.run_id}
       },
       audience ++ [site_id: wait.site_id, actor: actor]
     )
-
-    if "email" in Settings.get(wait.site_id).channels, do: email(wait, type, title, audience)
-    :ok
   end
 
-  defp email(wait, type, title, audience) do
+  defp email?(wait), do: "email" in Settings.get(wait.site_id).channels
+
+  defp email(wait, type, said, people) do
     site_id = wait.site_id
-    url = Email.address(SiteState.get(site_id), card_path(wait))
-    people = wait |> recipients(type, audience) |> Enum.filter(& &1.email)
-    Enum.each(people, &send_email(&1, wait, type, title, url))
+    url = Email.address(SiteState.get(site_id), said.link)
+    people = Enum.filter(people, & &1.email)
+    Enum.each(people, &send_email(&1, wait, type, said, url))
 
     :telemetry.execute(@emailed, %{count: length(people)}, %{
       site_id: site_id,
@@ -174,32 +331,32 @@ defmodule MishkaAutomation.Decisions.Notices do
     end
   end
 
-  defp send_email(person, wait, type, title, url) do
-    subject = Gettext.gettext(MishkaCmsCore.Gettext, title)
-    open = gettext("Open the card")
+  defp send_email(person, wait, type, said, url) do
+    subject = Gettext.gettext(MishkaCmsCore.Gettext, said.title)
+    open = Gettext.gettext(MishkaCmsCore.Gettext, said.open)
     key = Enum.join([type, wait.id, person.id, wait.reminders_sent, wait.given_at], ":")
 
     email =
       Mail.email(wait.site_id,
         to: to_string(person.email),
         subject: subject,
-        html: Email.html(wait.title, url, open),
-        text: Email.text(wait.title, url, open)
+        html: Email.html(said.body, url, open),
+        text: Email.text(said.body, url, open)
       )
 
     Mail.deliver(email,
       site_id: wait.site_id,
       purpose: String.replace(type, ":", "_"),
-      about: {MishkaAutomation.Wait, wait.id},
+      about: {Wait, wait.id},
       idempotency_key: key
     )
   end
 
-  # A card's audience: who it names by id and by permission, and the people its `role:` names
-  # reach by the card's own rule, read in one query when it names a role.
+  # A card's audience: who it was given to, who it names by id and by permission, and the people
+  # its `role:` names reach by the card's own rule, read in one query when it names a role.
   defp card_audience(wait) do
     {users, permissions, roles} = split(wait.asked)
-    ids = users ++ role_people(roles, wait)
+    ids = List.wrap(wait.given_to_id) ++ users ++ role_people(roles, wait)
 
     Enum.reject(
       [users: Enum.uniq(ids), tenant_permissions: permissions],
@@ -213,10 +370,8 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp role_people(_roles, %{id: wait_id, site_id: site_id}) do
     named = Audience.named_role(Audience.parent_person(), {:site, site_id})
 
-    MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(
-      site_id == ^site_id and exists(MishkaAutomation.Wait, id == ^wait_id and ^named)
-    )
+    User
+    |> Ash.Query.filter(site_id == ^site_id and exists(Wait, id == ^wait_id and ^named))
     |> Ash.Query.select([:id])
     |> Ash.read!(authorize?: false, tenant: nil)
     |> Enum.map(& &1.id)

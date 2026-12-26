@@ -26,8 +26,9 @@ defmodule MishkaAutomation.HubServer do
       row before the circuit breaker opens, `try_again_after` seconds before it is tried again,
       `shorten_after` tokens of an answer a model gets.
     * `health`: `reading` (its tools are being read), `healthy`, `slow`, `unreachable` (the
-      breaker is open: calls answer at once that it is off, until `retry_at`) or `paused`;
-      `failures` in a row, `checked_at`, `last_ms`, `last_error` (a sentence, never a body).
+      breaker is open: calls answer at once that it is off, until `try_again_after` has passed
+      since `checked_at`; the minute's job asks it again at `retry_at`) or `paused`; `failures` in
+      a row, `checked_at`, `last_ms`, `last_error` (a sentence, never a body).
     * `checks`: its last health checks, newest first, at most `kept_checks/0`, each
       `%{"at", "outcome", "ms", "error"}` (`outcome` is `answered`, `slow` or `missed`; `error` the
       failure's sentence), written by every read and check of
@@ -46,7 +47,8 @@ defmodule MishkaAutomation.HubServer do
   checks the servers of their site; a master those of any site (`:master_add` names it). Anyone
   with the hub area reads them and calls their tools (`:call_tool`, as themselves, on their own
   site). `:refresh` and `:check` are also the jobs' (the `:read_tools` and `:check` triggers);
-  `:note_failure`, `:note_refused` and `:note_answer` are the door's, run by the system after a call.
+  `:take_check` is the door's before a call of a server that is off, and `:note_failure`,
+  `:note_refused` and `:note_answer` after a call, all run by the system.
 
   A removed server (`:remove`, with a reason) keeps its row for its calls, loses its key and its
   sign-ins, and offers no tool.
@@ -77,6 +79,7 @@ defmodule MishkaAutomation.HubServer do
     HubServerPick,
     HubServerRemove,
     ServerToolsChanged,
+    StillAsOpened,
     ToolsRunAlone
   }
 
@@ -92,7 +95,15 @@ defmodule MishkaAutomation.HubServer do
           "admin:dashboard:automation:hub:keys",
           "admin:api:automation:hub:keys"
         ] ++ @manage
-  @system [:live, :engine_read, :note_failure, :note_refused, :note_answer, :put_client]
+  @system [
+    :live,
+    :engine_read,
+    :take_check,
+    :note_failure,
+    :note_refused,
+    :note_answer,
+    :put_client
+  ]
   @healths [:reading, :healthy, :slow, :unreachable, :paused]
   @setup [:name, :kind, :url, :spec, :auth, :key_header, :prefix, :group, :first_rule]
   @limits [:calls_a_minute, :give_up_after, :stop_after, :try_again_after, :shorten_after]
@@ -266,6 +277,7 @@ defmodule MishkaAutomation.HubServer do
       validate HubGroup
       change HubServerKey
       change HubServerHealth
+      change {StillAsOpened, fields: @setup ++ @limits}
     end
 
     update :master_edit do
@@ -286,6 +298,7 @@ defmodule MishkaAutomation.HubServer do
       validate HubGroup
       change HubServerKey
       change HubServerHealth
+      change {StillAsOpened, fields: @setup ++ @limits}
     end
 
     update :limits do
@@ -390,12 +403,27 @@ defmodule MishkaAutomation.HubServer do
     end
 
     update :check do
-      description "Asks the server whether it answers (\"Check now\", and the `:check` job every minute): closes or opens its circuit breaker."
+      description "Asks the server whether it answers (\"Check now\", and the `:check` job every minute, less often while it stays down): closes or opens its circuit breaker."
       require_atomic? false
       transaction? false
       accept []
       validate attribute_equals(:removed_at, nil), message: "A removed server is not checked."
       change {HubServerHealth, check: true}
+    end
+
+    update :take_check do
+      description "The door's: a call takes the one check of a server that is off, when the hub did not ask it for `try_again_after` seconds. Another call finds it taken."
+      accept []
+
+      change filter(
+               expr(
+                 health == :unreachable and
+                   (is_nil(checked_at) or
+                      datetime_add(checked_at, try_again_after, :second) <= now())
+               )
+             )
+
+      change atomic_update(:checked_at, expr(now()))
     end
 
     update :note_failure do

@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
 
   It gets a new end time as long as the one it had (held to the run's time limit when waiting
   counts) and a first reminder after the workflow's `remind_after_minutes`, else the site's
-  (`MishkaAutomation.Decisions.Settings.get/2`); the person is told
+  (`MishkaAutomation.Decisions.Settings.get/2`), the count of its reminders from zero; the person is told
   (`MishkaAutomation.Decisions.Notices.given/2`), and the journal says so. With nobody left (the list ran out, the owner had it already, no owner, no time left), it
   ends and the run stops.
 
@@ -194,7 +194,8 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
           "answered_by" => answered_by,
           "expires_at" => DateTime.to_iso8601(until)
         }),
-      remind_at: Helpers.remind_at(now, Settings.get(wait.site_id, run.workflow))
+      remind_at: Helpers.remind_at(now, Settings.get(wait.site_id, run.workflow)),
+      reminders_sent: 0
     }
   end
 

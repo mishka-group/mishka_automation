@@ -146,10 +146,15 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   @doc """
   How many chat platforms the installed plugins add and channels the site made
   (`MishkaAutomation.Settings.Channels.all/1`); on All sites every site's channels, counted in one
-  query.
+  query. Nil for none, so the menu shows no number.
   """
-  @spec channel_count(map()) :: non_neg_integer()
-  def channel_count(%{site_id: nil, actor: actor}) do
+  @spec channel_count(map()) :: pos_integer() | nil
+  def channel_count(record), do: record |> channels() |> shown()
+
+  defp shown(0), do: nil
+  defp shown(count), do: count
+
+  defp channels(%{site_id: nil, actor: actor}) do
     MishkaAutomation.Channel
     |> Ash.Query.for_read(:master_read, %{}, actor: actor)
     |> Ash.count()
@@ -159,7 +164,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
     end
   end
 
-  def channel_count(record), do: length(MishkaAutomation.Settings.Channels.all(record[:site_id]))
+  defp channels(record), do: length(MishkaAutomation.Settings.Channels.all(record[:site_id]))
 
   @doc "How many plugins are on for the site, of how many, as `on/total`."
   @spec plugin_count(map()) :: String.t()

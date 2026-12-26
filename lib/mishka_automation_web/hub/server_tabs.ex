@@ -312,7 +312,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   @doc """
   Grey while the server is paused, with why and Turn it on, or removed, with why. Amber while the
   server answers slowly or its last checks or calls failed (how many, and at which one the hub
-  stops calling it), rose while it does not answer; each with Try again now, the head's Check now. Over the numbers, on every tab. Not answering, it also says how many
+  stops calling it), rose while it does not answer, with when the hub asks it next; each with Try again now, the head's Check now. Over the numbers, on every tab. Not answering, it also says how many
   steps of the site's workflows call its tools (`numbers`' `waiting`,
   `MishkaAutomation.Hub.Numbers.server_steps/2`), once read.
   """
@@ -361,7 +361,12 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   def banner(%{server: %{health: health, failures: failures, removed_at: nil} = server} = assigns)
       when health in [:slow, :unreachable] or
              (health == :healthy and is_integer(failures) and failures > 0) do
-    assigns = assign(assigns, tone: tone(server), waiting: waiting(assigns[:numbers]))
+    assigns =
+      assign(assigns,
+        tone: tone(server),
+        waiting: waiting(assigns[:numbers]),
+        next: next_check(server)
+      )
 
     ~H"""
     <.band tone={@tone} title={banner_title(@tone)} text={banner_text(@tone, @server)}>
@@ -369,6 +374,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         <span :if={@waiting} data-testid="hub-server-waiting" data-steps={@waiting.steps}>
           {Sections.waiting_text(@waiting)}
         </span>
+        <span :if={@next} data-testid="hub-server-next-check">{@next}</span>
       </:more>
       <Components.action_button
         :if={"check" in @heads}
@@ -503,6 +509,17 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         ".input {$count :number}\n.match $count\none {{It did not answer, so the hub does not call it. Its tools wait until it answers again.}}\n* {{It failed {$count} times in a row, so the hub stopped calling it. Its tools wait until it answers again.}}",
         count: failures
       )
+
+  # When the hub asks a server that is down again, by itself.
+  defp next_check(%{health: :unreachable, retry_at: %DateTime{} = at} = server),
+    do:
+      gettext(
+        "The hub asks it again at {$time} UTC, less often the longer it is down. A call of its tools asks it sooner, once every {$seconds} seconds at most.",
+        time: Calendar.strftime(at, "%H:%M"),
+        seconds: server.try_again_after
+      )
+
+  defp next_check(_server), do: nil
 
   attr(:server, :map, required: true)
   attr(:check?, :boolean, required: true)

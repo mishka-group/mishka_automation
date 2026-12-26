@@ -199,7 +199,7 @@ A card arrives in two ways ([ADR 0096](adr/0096-a-card-reaches-a-person-in-their
   there. It is on as a site begins, and is turned off by the site ("Send cards to" on Decisions), by a workflow for its cards
   ("Send its cards to people's own chats") and by the person ("Decision cards for me in my own chat" in their settings, or
   `/cards off` in the chat, `cards off` in Slack). A reminder, and the word that a card was given to them, stand under the card
-  that is there.
+  that is there. Somebody many cards wait for is reminded once, of one of them, as at the bell.
 - **In a room with "Show the decision cards of this site here"**. Everybody in it reads what a card says, so only somebody
   who reads every decision card of the site turns this on.
 

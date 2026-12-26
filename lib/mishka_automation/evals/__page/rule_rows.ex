@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.Trial
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{PlainWords, Plugins}
   alias MishkaAutomation.StepType.{Condition, Output}
 
   @lengths %{
@@ -89,11 +89,16 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
 
   defp looks_of(module, %{kind: kind}, %{"id" => id} = step, _site) when kind in [:ai, :agent] do
     name = step["name"] || id
-    entries = Output.entries(module, step["settings"]) || Output.entries(module)
+    type = Output.entries(module)
+    entries = Output.entries(module, step["settings"]) || type
+    known = MapSet.new(type, & &1.name)
 
     [
       {name, "steps.#{id}"}
-      | for(entry <- entries, do: {"#{name} · #{entry.name}", "steps.#{id}.output.#{entry.name}"})
+      | for(
+          %{name: key} <- entries,
+          do: {"#{name} · #{value_words(key, known)}", "steps.#{id}.output.#{key}"}
+        )
     ]
   end
 
@@ -103,6 +108,9 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
     name = step["name"] || id
     if Trial.reads?(step, site_id), do: [], else: [{name, "steps.#{id}"} | would(step, name)]
   end
+
+  # A value the step type brings is said in words; one the workflow's author named stays as written.
+  defp value_words(key, known), do: if(key in known, do: PlainWords.value(key), else: key)
 
   defp would(%{"id" => id, "settings" => %{"args" => %{} = args}}, name) do
     for {arg, _value} <- Enum.sort(args) do

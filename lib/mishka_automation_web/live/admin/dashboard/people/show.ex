@@ -107,7 +107,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
+  alias MishkaAutomation.{Events, PlainWords, ProjectMember, Removal, Scope, Topics}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
@@ -334,7 +335,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     do: fn -> numbers(person, site_id, user) end
 
   defp failed(socket, part, reason) do
-    Logger.warning("The Person page could not read its #{part}: #{inspect(reason, limit: 8)}")
+    Logger.warning("The Person page could not read its #{part}: #{Raised.kinds(reason)}")
 
     :telemetry.execute(@failed_event, %{count: 1}, %{
       part: part,
@@ -1124,9 +1125,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           <Components.site_label :if={@all_sites and @person.site} name={@person.site} />
         </:pill>
         <:sub>
-          <span data-testid="person-sub">
+          <span data-testid="person-sub" title={@person[:permission] || nil}>
             {gettext("{$role} · last seen {$seen}", role: @person.role_text, seen: @person.seen)}
-            <Parts.permission_chip key={@person[:permission]} />
           </span>
         </:sub>
         <:actions>
@@ -1478,7 +1478,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       >
         <p class="m-0">
           {gettext(
-            "{$name} holds {$permission} in the CMS: every part of Automation in every project, every card, and raising levels.",
+            "{$name} holds \"{$permission}\" in the CMS: every part of Automation in every project, every card, and raising levels.",
             name: @person.name,
             permission: @names
           )}
@@ -1494,7 +1494,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           data-testid="person-full-warn"
         >
           {gettext(
-            "They would then hold no admin:dashboard:automation permission of a part, so they could not open Automation. A role given here also gives them the one that opens it."
+            "They would then hold no permission of any part of Automation, so they could not open Automation. A role given here also gives them the one that opens it."
           )}
         </p>
       </div>
@@ -1517,7 +1517,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     """
   end
 
-  defp full_names({:automation, names}), do: Enum.join(names, ", ")
+  defp full_names({:automation, names}), do: Enum.map_join(names, ", ", &PlainWords.permission/1)
   defp full_names(_other), do: ""
 
   attr(:form, :map, required: true)

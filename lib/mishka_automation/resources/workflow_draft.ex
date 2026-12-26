@@ -48,6 +48,7 @@ defmodule MishkaAutomation.WorkflowDraft do
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Resources.Validations.NoTypedKeys
   alias MishkaAutomationWeb.Builder.DraftsTab
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -210,6 +211,7 @@ defmodule MishkaAutomation.WorkflowDraft do
       primary? true
       accept [:workflow_id, :name, :draft]
       validate {TenantContext, require_master: false}
+      validate NoTypedKeys
 
       validate {TenantIsolation,
                 field: :workflow_id,
@@ -228,6 +230,7 @@ defmodule MishkaAutomation.WorkflowDraft do
       accept [:site_id, :workflow_id, :name, :draft]
       validate present(:site_id)
       validate {TenantContext, require_master: true}
+      validate NoTypedKeys
       change TenantFromSite
 
       validate {TenantIsolation,
@@ -247,6 +250,7 @@ defmodule MishkaAutomation.WorkflowDraft do
       require_atomic? false
       accept [:draft]
       validate {TenantContext, require_master: false}
+      validate NoTypedKeys
       change relate_actor(:made_by, allow_nil?: true)
     end
 
@@ -256,6 +260,7 @@ defmodule MishkaAutomation.WorkflowDraft do
       accept [:draft]
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+      validate NoTypedKeys
       change TenantFromSite
       change relate_actor(:made_by, allow_nil?: true)
     end

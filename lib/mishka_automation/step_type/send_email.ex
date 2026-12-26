@@ -48,6 +48,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Helpers.Email
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomation.StepType.SendEmail.Recipients
@@ -364,7 +365,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
 
       %{errors: errors} ->
         Logger.warning(
-          "[MishkaAutomation] the line of email step #{step_run_id} was not written: #{Enum.map_join(errors, " ", &Exception.message/1)}"
+          "[MishkaAutomation] the line of email step #{step_run_id} was not written: #{Raised.kinds(errors)}"
         )
     end
   end

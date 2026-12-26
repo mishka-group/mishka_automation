@@ -227,7 +227,11 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
             {"cms.notify", "Notify people"},
             {"delay", "Wait"}
           ] do
-        assert has_element?(view, ~s([data-testid=library-step-type][data-key="#{key}"]), label)
+        # The title is its name; the key a workflow writes stands small under it.
+        tile = ~s([data-testid=library-step-type][data-key="#{key}"])
+        assert has_element?(view, tile <> " [data-role=name]", label)
+        refute has_element?(view, tile <> " [data-role=name]", key)
+        assert has_element?(view, tile <> " [data-role=key]", key)
       end
     end
 
@@ -320,7 +324,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
-      assert has_element?(view, "[data-testid=library-missing]", "gone_type")
+      assert has_element?(view, "[data-testid=library-missing]", "Gone type")
       refute has_element?(view, "[data-testid=library-step-type][phx-mounted]")
       view |> element("[data-testid=library-shelves-more]") |> render_click()
       assert has_element?(view, ~s([data-testid=library-shelf][data-shelf=missing]))
@@ -1055,7 +1059,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert has_element?(
                view,
                ~s([data-skill="house-style"] [data-testid=library-skill-size]),
-               "tokens a call"
+               "tokens to a call"
              )
 
       # A long word of its description breaks inside its card.
@@ -1227,16 +1231,16 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     {:ok, view, render_async(view)}
   end
 
-  # The header's "N tools from M sources are offered ..., of L listed", and the source pick's
+  # The header's "L tools are listed below. N of them, from M sources", and the source pick's
   # choices but "All", as `{source, offered, listed}`, its "All M sources" checked against the
   # pick's own number of choices.
   defp source_pick(view) do
     html = view |> render() |> LazyHTML.from_fragment()
     sub = html |> LazyHTML.query("[data-testid=library-tools-sub]") |> LazyHTML.text()
 
-    [tools, sources, listed] =
+    [listed, tools, sources] =
       Regex.run(
-        ~r/([\d,]+) tools? from (\d+) sources? (?:is|are) offered .*, of the ([\d,]+) listed/,
+        ~r/([\d,]+) tools are listed below\. ([\d,]+) of them, from (\d+) sources/,
         unmarked(sub),
         capture: :all_but_first
       )

@@ -120,6 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     BlockRule,
     Budget,
     LevelChange,
+    PlainWords,
     Run,
     Scope,
     Spend,
@@ -794,7 +795,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         %{assigns: %{rule_read: %{ok?: true, result: rule}}} = socket
       ) do
     confirm = [
-      title: gettext("Lift \"{$rule}\"?", rule: rule.pattern),
+      title: gettext("Lift \"{$rule}\"?", rule: PlainWords.rule(rule.pattern)),
       body:
         gettext("Workflows may run this kind of step again, as far as their level lets them."),
       tone: :danger,
@@ -812,7 +813,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
            :ok <- Scope.destroy(rule, :destroy, user) do
         socket
         |> Windows.close(@rule_drawer)
-        |> Toast.push(:ok, gettext("\"{$rule}\" is lifted.", rule: rule.pattern))
+        |> Toast.push(:ok, gettext("\"{$rule}\" is lifted.", rule: PlainWords.rule(rule.pattern)))
       else
         _refused -> Toast.push(socket, :error, gettext("The rule could not be lifted."))
       end
@@ -1554,7 +1555,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
       <Windows.drawer
         id="trust-rule-drawer"
-        title={(@rule_read.ok? && @rule_read.result.pattern) || gettext("A rule")}
+        title={(@rule_read.ok? && PlainWords.rule(@rule_read.result.pattern)) || gettext("A rule")}
         sub={gettext("Never allowed, at any level")}
         icon="shield"
         tone={:danger}

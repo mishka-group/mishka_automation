@@ -101,8 +101,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   alias MishkaAutomation.Hub.{Catalog, Group, Open, Rule, Rules}
   alias MishkaAutomation.Hub.Page.Agent
-  alias MishkaAutomation.Tools
+  alias MishkaAutomation.{PlainWords, Tools}
   alias MishkaAutomationWeb.{Components, Pickers}
+  alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
   alias MishkaAutomationWeb.Templates.SectionsPick
   alias Phoenix.HTML.Form, as: HtmlForm
@@ -527,7 +528,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   defp matches?(_tool, []), do: true
 
   defp matches?(tool, words) do
-    text = String.downcase(tool.name <> " " <> (tool.summary || ""))
+    said = Tools.readable(tool.name, Map.get(tool, :resource))
+    text = String.downcase("#{tool.name} #{said} #{tool.summary}")
     Enum.all?(words, &String.contains?(text, &1))
   end
 
@@ -701,11 +703,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             <Components.glyph :if={@pattern in @picked} name="check" size={12} />
           </span>
           <span class="min-w-0 flex-auto">
-            <span class={[
-              Components.mono_font(),
-              "block text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]"
-            ]}>
-              {@pattern}
+            <span class="block text-[12.5px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+              {PlainWords.rule(@pattern)} · {@pattern}
             </span>
             <span class="text-[11.5px] font-medium text-[#6f6d68]">
               {gettext(
@@ -746,12 +745,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             <Components.glyph :if={tool.name in @picked} name="check" size={12} />
           </span>
           <span class="min-w-0 flex-auto">
-            <span class={[
-              Components.mono_font(),
-              "block text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]"
-            ]}>
-              {tool.name}
-            </span>
+            <Cells.tool_name name={tool.name} />
             <span :if={tool.summary} class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]">
               {tool.summary}
             </span>

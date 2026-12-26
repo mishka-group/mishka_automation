@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Triggers.Bridges do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Triggers.Events
 
@@ -156,9 +157,9 @@ defmodule MishkaAutomation.Triggers.Bridges do
       {:ok, bridge} ->
         [bridge]
 
-      {:error, message} ->
+      {:error, errors} ->
         Logger.warning(
-          "automation: a signal bridge was left out: #{inspect(message)} (#{inspect(attrs)})"
+          "automation: a signal bridge was left out: #{Raised.entry(attrs)}, #{Raised.kinds(errors)}"
         )
 
         []

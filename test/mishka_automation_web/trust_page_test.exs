@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.{LevelChange, People, Repo, Scope, Wait, Workflow}
+  alias MishkaAutomation.{LevelChange, People, PlainWords, Repo, Scope, Wait, Workflow}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -1248,7 +1248,12 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-after-check]", "After a failed check")
 
       view |> element("[data-testid=trust-kind][data-key=outside]") |> render_click()
-      assert has_element?(view, "[data-testid=trust-drawer-kind]", "http")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-drawer-kind] [title=http]",
+               "Call a web address"
+             )
 
       assert has_element?(
                view,
@@ -1259,6 +1264,19 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   end
 
   describe "Never allowed" do
+    test "a rule's row and drawer say what it holds for, its pattern small beside", ctx do
+      {:ok, _rule} = MishkaAutomation.block_step("blog:*:destroy", "Kept.", ctx.opts)
+      view = open(as(ctx.admin), @path <> "?tab=never")
+
+      said = texts(view, "#trust-rules [data-testid=trust-rule-words]")
+      assert said == ["Destroy: anything in Blog"]
+
+      view |> element("#trust-rules [data-role=gervaz-row-button]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#trust-rule-drawer h2", words(hd(said)))
+      assert has_element?(view, "[data-testid=trust-drawer-rule] code", "blog:*:destroy")
+    end
+
     test "a rule added from its form is never allowed; its drawer lifts it after asking", ctx do
       view = open(as(ctx.admin), @path <> "?tab=never")
       assert has_element?(view, "#trust-rules")
@@ -1281,7 +1299,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       |> form("[id^=trust-block-form] form")
       |> render_change(%{"form" => %{"pattern" => "HTT"}})
 
-      assert texts(view, "[id^=trust-block-form] [role=option]") == ["Step type: http"]
+      assert texts(view, "[id^=trust-block-form] [role=option]") ==
+               ["Step type: Call a web address · http"]
 
       view
       |> form("[id^=trust-block-form] form")
@@ -1290,6 +1309,13 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert unmarked(render(view)) =~ "is never allowed now, at any level."
       render(view)
       render_async(view)
+
+      assert has_element?(
+               view,
+               "#trust-rules [data-testid=trust-rule-words]",
+               "Call a web address"
+             )
+
       assert has_element?(view, "#trust-rules [data-testid=trust-rule-pattern]", words("http"))
 
       assert has_element?(
@@ -1312,7 +1338,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     test "a rule on an act with more names says them in its form and its drawer, to an admin and a master",
          ctx do
       beside =
-        "It also holds for automation:run:start, flow.subflow: other names of the same act."
+        "It also holds for #{PlainWords.rule("automation:run:start")}, #{PlainWords.rule("flow.subflow")}: other names of the same act."
 
       {:ok, _rule} = MishkaAutomation.block_step("runs.start", "A person starts it.", ctx.opts)
 

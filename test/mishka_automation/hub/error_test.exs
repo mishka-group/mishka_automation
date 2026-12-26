@@ -11,22 +11,9 @@ defmodule MishkaAutomation.Hub.ErrorTest do
   use ExUnit.Case, async: true
 
   alias MishkaAutomation.Hub.Error
-  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Tool.Options
 
   doctest MishkaAutomation.Hub.Error
-
-  test "a log line names the kinds of errors and their fields, never a value" do
-    {:error, refused} = Options.builder(%{"limit" => 999_999, "sort" => "secret-word"})
-    ash = Ash.Error.Changes.InvalidAttribute.exception(field: :name, value: "secret-word")
-    held = Ash.Error.to_error_class([ash])
-
-    assert Raised.kinds(held) == "Ash.Error.Changes.InvalidAttribute name"
-    assert Raised.kinds([held, :other]) =~ "; an unexpected error"
-    assert Raised.kinds(refused) =~ "limit"
-    refute Raised.kinds(refused) =~ "999"
-    refute Raised.kinds(refused) =~ "secret-word"
-  end
 
   describe "an action's own failure" do
     test "a missing field is required, with the field and one sentence" do

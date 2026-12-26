@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Library.SkillForm do
           live_errors true
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Folder name") end
+            label fn -> dgettext("mishka_gervaz", "Short name") end
             placeholder "house-voice"
             description fn -> dgettext("mishka_gervaz", "It cannot be changed later.") end
           end

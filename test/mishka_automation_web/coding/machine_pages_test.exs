@@ -112,8 +112,17 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert [code] = Regex.run(~r/[2-9A-Z]{3}-[2-9A-Z]{3}/, code)
     assert has_element?(view, "#coding-command[data-copy*='/mcp/dev']")
     refute has_element?(view, "#coding-command[data-copy*='#{code}']")
-    assert has_element?(view, "#coding-tell[data-copy*='#{code} on the mishka server']")
-    assert has_element?(view, "#coding-work[data-copy*='On the mishka server, do only the task']")
+
+    assert has_element?(
+             view,
+             "#coding-tell[data-copy*='#{code} on the mishka-localhost-dev server']"
+           )
+
+    assert has_element?(
+             view,
+             "#coding-work[data-copy*='On the mishka-localhost-dev server, do only the task']"
+           )
+
     assert has_element?(view, "[data-machine='#{machine.id}'][data-state=waiting]")
 
     render_click(view, "coding_code_done", %{})
@@ -142,7 +151,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert steps(view) == ~w(key terminal add tell see work)
 
     assert copied(view, "coding-work") == [
-             ~s(On the mishka server, do only the task "paste its title here".)
+             ~s(On the mishka-localhost-dev server, do only the task "paste its title here".)
            ]
 
     refute has_element?(view, "[data-step=tell]", "--standalone")
@@ -157,7 +166,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     refute has_element?(view, "[data-testid=coding-key-note]")
     assert steps(view) == ~w(add login tell see work)
     assert has_element?(view, "[data-step=add]", "It has no key in it")
-    assert copied(view, "coding-login") == ["claude mcp login mishka"]
+    assert copied(view, "coding-login") == ["claude mcp login mishka-localhost-dev"]
   end
 
   test "the drawer names whose agent may use the code, and changes once it was used", ctx do
@@ -239,8 +248,10 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
         refute text =~ ~r/[\x{2066}-\x{2069}\x{200e}\x{200f}]/u
       end
 
-      assert shown.tell == "Pair this machine with the code ABC-234 on the mishka server."
-      assert shown.command =~ ~r/\bmishka\b/
+      assert shown.tell ==
+               "Pair this machine with the code ABC-234 on the mishka-localhost-dev server."
+
+      assert shown.command =~ "mishka-localhost-dev"
     end
   end
 
@@ -251,7 +262,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     machine = %{kind: :mcp, agent: "opencode", site_id: ctx.site.id, id: "m", name: "Desk"}
     assert %{command: file, tell: told, key?: true} = Pairing.shown(machine, "ABC-234")
     assert %{"mcp" => _servers} = JSON.decode!(file)
-    assert told == "Pair this machine with the code ABC-234 on the mishka server."
+    assert told == "Pair this machine with the code ABC-234 on the mishka-localhost-dev server."
   end
 
   # The page after a machine was made on it, and the command it shows.

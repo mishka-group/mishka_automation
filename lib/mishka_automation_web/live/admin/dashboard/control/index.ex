@@ -86,6 +86,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.{Alert, LogExport, Receipt, RunEvent, Scope}
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Receipts.Links
   alias MishkaAutomation.Receipts.Log, as: ReceiptLog
   alias MishkaAutomation.Resources.Checks.ReceiptReader
@@ -470,7 +471,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def handle_async(_name, {:exit, _reason}, socket), do: {:noreply, socket}
 
   defp not_read(part, reason),
-    do: Logger.warning("The Control room could not read its #{part}: #{inspect(reason)}")
+    do: Logger.warning("The Control room could not read its #{part}: #{Raised.kinds(reason)}")
 
   ## Reading the log
 

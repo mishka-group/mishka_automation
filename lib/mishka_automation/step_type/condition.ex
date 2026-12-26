@@ -32,6 +32,8 @@ defmodule MishkaAutomation.StepType.Condition do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.ScriptLanguages
 
   @impl MishkaAutomation.StepType
@@ -232,7 +234,7 @@ defmodule MishkaAutomation.StepType.Condition do
        do: message
 
   defp failed(exception, script, language) do
-    Logger.warning("An expression failed: " <> Exception.message(exception))
+    Logger.warning("An expression failed: " <> Raised.kinds(exception))
     words = ScriptLanguages.label(language)
 
     case ScriptLanguages.refused_calls(language, script) do

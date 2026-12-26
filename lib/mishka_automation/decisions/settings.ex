@@ -9,12 +9,13 @@ defmodule MishkaAutomation.Decisions.Settings do
   the built-in value, the app config, every site's value, then the site's own.
 
       config :mishka_automation,
-        cards: [remind_after: 30, ends_after: 24, on_end: "stop", channels: ["admin", "chat"],
-                quiet_hours: true]
+        cards: [remind_after: 30, remind_most: 3, ends_after: 24, on_end: "stop",
+                channels: ["admin", "chat"], quiet_hours: true]
 
   | Key | Means | Built in |
   |---|---|---|
-  | `automation.cards.remind_after` | minutes before the people are reminded, again each time; `0` never | `30` |
+  | `automation.cards.remind_after` | minutes before the people are reminded, twice as long before each next one; `0` never. One person gets one reminder in this time, however many cards wait | `30` |
+  | `automation.cards.remind_most` | how many times a card reminds; after the last it is quiet until it ends | `3` |
   | `automation.cards.ends_after` | hours a card waits before it ends | `24` (owner, 2026-12-02) |
   | `automation.cards.yes_lasts` | hours an agent has to run what a person said yes to on a hub card | `24` |
   | `automation.cards.on_end` | `stop` the run, ask the `next` person, or ask the `owner` | `stop` |
@@ -30,11 +31,14 @@ defmodule MishkaAutomation.Decisions.Settings do
   page writes them with the person as the actor.
   """
 
+  require Ash.Query
+
   alias MishkaAutomation.Alert.Watch
   alias MishkaCmsCore.Settings
 
   @built_in %{
     remind_after: 30,
+    remind_most: 3,
     ends_after: 24,
     yes_lasts: 24,
     on_end: "stop",
@@ -44,6 +48,7 @@ defmodule MishkaAutomation.Decisions.Settings do
 
   @keys %{
     remind_after: "automation.cards.remind_after",
+    remind_most: "automation.cards.remind_most",
     ends_after: "automation.cards.ends_after",
     yes_lasts: "automation.cards.yes_lasts",
     on_end: "automation.cards.on_end",
@@ -52,6 +57,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   }
 
   @remind_choices [15, 30, 120, 0]
+  @most_choices [1, 3, 5]
   @end_choices [1, 4, 24, 72]
   @on_end_choices ["stop", "next", "owner"]
   @channel_choices ["admin", "chat", "email"]
@@ -60,6 +66,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   @typedoc "A site's card defaults."
   @type t :: %{
           remind_after: non_neg_integer(),
+          remind_most: pos_integer(),
           ends_after: pos_integer(),
           yes_lasts: pos_integer(),
           on_end: String.t(),
@@ -78,11 +85,12 @@ defmodule MishkaAutomation.Decisions.Settings do
   @spec chat_pref() :: String.t()
   def chat_pref, do: @chat_pref
 
-  @doc "The choices the form offers: minutes, hours, what happens at the end, channels."
+  @doc "The choices the form offers: minutes, times, hours, what happens at the end, channels."
   @spec choices() :: %{atom() => list()}
   def choices,
     do: %{
       remind_after: @remind_choices,
+      remind_most: @most_choices,
       ends_after: @end_choices,
       on_end: @on_end_choices,
       channels: @channel_choices
@@ -104,7 +112,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   defp valid(value, :remind_after, _default) when is_integer(value) and value >= 0, do: value
 
   defp valid(value, name, _default)
-       when name in [:ends_after, :yes_lasts] and is_integer(value) and value > 0,
+       when name in [:remind_most, :ends_after, :yes_lasts] and is_integer(value) and value > 0,
        do: value
 
   defp valid(value, :on_end, _default) when value in @on_end_choices, do: value
@@ -131,6 +139,27 @@ defmodule MishkaAutomation.Decisions.Settings do
   end
 
   def get(site_id, _no_workflow), do: get(site_id)
+
+  @doc """
+  The card defaults of the card `wait`: its workflow's, read in one query, else its site's
+  (`get/2`). A card with no run has no workflow.
+  """
+  @spec of_card(map()) :: t()
+  def of_card(%{site_id: site_id} = wait), do: get(site_id, workflow(wait))
+
+  defp workflow(%{run_id: nil}), do: nil
+
+  defp workflow(%{run_id: run_id, site_id: site_id}) do
+    query =
+      MishkaAutomation.Workflow
+      |> Ash.Query.filter(exists(runs, id == ^run_id))
+      |> Ash.Query.select([:card_wait_hours, :remind_after_minutes])
+
+    case Ash.read_one(query, tenant: site_id, authorize?: false) do
+      {:ok, workflow} -> workflow
+      {:error, _unread} -> nil
+    end
+  end
 
   @doc """
   Whether `at` falls in the quiet hours of `defaults`: 22:00 to 07:00 in `zone`, the site's time

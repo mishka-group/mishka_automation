@@ -27,6 +27,10 @@ defmodule MishkaAutomation.AI.Said do
   (`MishkaAutomation.AI.Call`), and `unheard?/1` whether the question was sent and may be billed all
   the same.
 
+  `warn/2` writes one line of a failed call to the server's log: the provider, the model, the site, the
+  status and what kind of failure it was, and nothing of what was sent or answered. ReqLLM's own
+  lines, which hold the answer, are off (`MishkaAutomation.Application`).
+
   The key is cut out of every sentence wherever the provider repeated it, as it is and
   URL-encoded (`without/2`, `cut/2`), and a sentence is at most 400 characters.
   """
@@ -34,6 +38,9 @@ defmodule MishkaAutomation.AI.Said do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Logger
+
+  alias MishkaAutomation.Hub.Error.Raised
   alias ReqLLM.Error.API
 
   @slow_down [429, 503, 529]
@@ -146,6 +153,46 @@ defmodule MishkaAutomation.AI.Said do
     do: sentence =~ ~r/The provider answered 4(00|04|13|22):/
 
   def turned_down?(_other), do: false
+
+  @doc """
+  Logs that a call failed with `error`, one warning for each time it was sent. `call` names its
+  `provider` (the slug), its `model` and its `site_id`.
+  """
+  @spec warn(term(), %{provider: String.t(), model: String.t(), site_id: String.t()}) :: :ok
+  def warn(error, call) do
+    Logger.warning(
+      "[mishka_automation] a call of a model provider failed: provider #{call.provider}, " <>
+        "model #{call.model}, site #{call.site_id}, #{kind(error)}"
+    )
+  end
+
+  @doc """
+  What kind of failure `error` is, for a log line.
+
+      iex> MishkaAutomation.AI.Said.kind(%ReqLLM.Error.API.Request{status: 502})
+      "status 502, a server error"
+      iex> MishkaAutomation.AI.Said.kind(%ReqLLM.Error.API.Request{status: 429})
+      "status 429, asked to slow down"
+      iex> MishkaAutomation.AI.Said.kind(%Finch.TransportError{reason: :timeout})
+      "no answer in time"
+  """
+  @spec kind(term()) :: String.t()
+  def kind(%API.Stream{cause: cause}) when not is_nil(cause), do: kind(cause)
+
+  def kind(%API.Request{status: status}) when is_integer(status),
+    do: "status #{status}, " <> answered(status)
+
+  def kind(%API.Request{cause: cause}) when not is_nil(cause), do: kind(cause)
+  def kind(%API.Request{provider_code: code}) when code in @passing_codes, do: "a server error"
+  def kind(%API.Timeout{}), do: "no answer in time"
+  def kind(%{reason: :timeout}), do: "no answer in time"
+  def kind(%{reason: reason}) when is_atom(reason), do: "no connection, #{inspect(reason)}"
+  def kind(error), do: Raised.kinds(error)
+
+  defp answered(status) when status in @slow_down, do: "asked to slow down"
+  defp answered(status) when status in @refused, do: "the key was refused"
+  defp answered(status) when status >= 500, do: "a server error"
+  defp answered(_status), do: "the request was turned down"
 
   @doc "The sentence of a provider that refused the key."
   @spec refused_key() :: String.t()

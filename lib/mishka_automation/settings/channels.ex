@@ -64,6 +64,8 @@ defmodule MishkaAutomation.Settings.Channels do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   @event MishkaAutomation.Events.channels()
 
   defmodule Channel do
@@ -148,7 +150,7 @@ defmodule MishkaAutomation.Settings.Channels do
         [%{built | plugin: built.plugin || package(built.key)}]
 
       _malformed ->
-        Logger.warning("dropped a malformed chat platform: #{inspect(channel, limit: 8)}")
+        Logger.warning("dropped a malformed chat platform: #{Raised.entry(channel)}")
         []
     end
   end

@@ -26,6 +26,8 @@ defmodule MishkaAutomation.Resources.Actions.StopChildren do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Run
 
   @going [:held, :queued, :running, :waiting]
@@ -75,6 +77,6 @@ defmodule MishkaAutomation.Resources.Actions.StopChildren do
   defp stopped({:error, error}, parent_id, _site_id),
     do:
       Logger.info(
-        "Automation did not stop a child of the run #{parent_id}: " <> Exception.message(error)
+        "Automation did not stop a child of the run #{parent_id}: " <> Raised.kinds(error)
       )
 end

@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Candidates the meaning index looks at | `automation.knowledge.ef_search` | candidates, 40 to 1,000 | the meaning arm's HNSW scan (`hnsw.ef_search`, `MishkaAutomation.Knowledge.Retriever.Meaning`) |
   | Keep the Knowledge search log for | `automation.knowledge.search_days` | days, 30 to 730 | the nightly purge of `MishkaAutomation.KnowledgeSearch` |
   | Closest a meaning hit must be | `automation.knowledge.meaning_floor` | percent, 0 to 90 | the meaning arm: a piece less close is not a hit (`MishkaAutomation.Knowledge.Retriever.Meaning`) |
-  | Weight of exact words beside meaning | `automation.knowledge.words_weight` | percent, 0 to 200 | search's fusion (`MishkaAutomation.Knowledge.Search`); three times as much for a question that names something exactly |
+  | How much exact words count | `automation.knowledge.words_weight` | percent, 0 to 200 | search's fusion (`MishkaAutomation.Knowledge.Search`); three times as much for a question that names something exactly |
 
   ## Another extension's row
 
@@ -81,6 +81,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Runtime.Setting
   alias MishkaCmsCore.Runtime.States.SettingsState
@@ -418,13 +419,16 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         []
 
       {:error, errors} ->
-        Logger.warning("dropped a malformed limit row #{inspect(entry)}: #{inspect(errors)}")
+        Logger.warning(
+          "dropped a malformed limit row #{Raised.entry(entry)}: #{Raised.kinds(errors)}"
+        )
+
         []
     end
   end
 
-  defp built(entry) do
-    Logger.warning("dropped a malformed limit row #{inspect(entry)}")
+  defp built(_entry) do
+    Logger.warning("dropped a malformed limit row that is no map")
     []
   end
 
@@ -887,10 +891,10 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         name: "knowledge_words_weight",
         key: @words_weight,
         type: :integer,
-        label: gettext_noop("Weight of exact words beside meaning"),
+        label: gettext_noop("How much exact words count"),
         note:
           gettext_noop(
-            "meaning counts 100; a question with a quote, a code or a number counts its words three times as much"
+            "a match in meaning counts 100; a question with a quote, a code or a number counts its words three times as much"
           ),
         unit: gettext_noop("percent"),
         min: 0,

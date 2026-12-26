@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   the head says "Testing…" and the band shows its three steps (checking the key, listing its
   models, running the conformance test) and each check as it ends, a stream heard on
   `MishkaAutomation.Topics.provider_tests/1`; at the end the band says whether every model passed,
-  and the Overview's "Conformance test" reads the row's mark.
+  and the Overview's "Provider test" reads the row's mark.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -112,7 +112,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   @tabs ~w(overview models keys limits)
   @key_window "provider-key-window"
-  @kept [:name, :address, :model, :why, :use, :unattended, :wire, :headers, :session_header]
+  @kept [
+    :name,
+    :address,
+    :model,
+    :why,
+    :use,
+    :unattended,
+    :wire,
+    :embeds_url,
+    :headers,
+    :session_header
+  ]
   @added [:model_id, :name, :price_in, :price_out, :price_cache_read, :price_cache_write]
   @model_drawer "provider-model-drawer"
   @limits "provider-limits"
@@ -703,7 +714,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       tools: gettext("Tool calls"),
       typed_output: gettext("Typed output"),
       long_input: gettext("Long inputs"),
-      thinking: gettext("Thinking set by effort"),
+      thinking: gettext("Thinks as long as the effort says"),
       prompt_cache: gettext("Prompt cache"),
       tool_search: gettext("Tool search")
     ]
@@ -996,6 +1007,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     Map.merge(row_defaults(row, provider), %{
       provider: provider.id,
+      kind: provider.kind,
       face: face,
       key_label: key_label(ProviderKeys.key_field(provider, face)),
       addressed?: provider.needs in [:address, :both],
@@ -1013,6 +1025,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do: %{
       wire: provider.wires |> List.first() |> to_string(),
       address: "",
+      embeds_url: nil,
       headers: [],
       session_header: nil,
       unattended: true
@@ -1022,6 +1035,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do: %{
       wire: to_string(row.wire || List.first(provider.wires)),
       address: row.base_url || "",
+      embeds_url: row.embeds_url,
       headers: for({name, value} <- row.headers || %{}, do: %{"name" => name, "value" => value}),
       session_header: row.session_header,
       unattended: row.unattended
@@ -1542,7 +1556,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {gettext("Address"), @provider.address || gettext("not set")},
               {gettext("Its key"), @provider.connection || gettext("none yet")},
               {gettext("Runs that start by themselves"), unattended_text(@provider, @connected?)},
-              {gettext("Conformance test"), conformance_text(@provider, @test)},
+              {gettext("Provider test"), conformance_text(@provider, @test)},
               {gettext("Comes from the plugin"), Providers.plugin_name(@provider.kind)}
             ]}
           />
@@ -2231,7 +2245,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                price_row(@model.price_cache_read, @own_hardware?)},
               {gettext("Price for 1M tokens written to the cache"),
                price_row(@model.price_cache_write, @own_hardware?)},
-              {gettext("Conformance test"), model_test_text(@model)}
+              {gettext("Provider test"), model_test_text(@model)}
             ]} />
           </Components.drawer_section>
           <Components.drawer_section

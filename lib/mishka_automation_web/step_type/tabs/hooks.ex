@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
 
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Events
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomation.StepType.Page.Record
   alias MishkaAutomationWeb.Components
 
@@ -140,13 +141,13 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
     end
   end
 
-  defp from(%{own?: true}), do: "mishka_automation"
+  defp from(%{own?: true}), do: PlainWords.plugin(:mishka_automation)
   defp from(%{module: nil}), do: gettext("Not installed")
 
   defp from(%{module: module}) do
     case Application.get_application(module) do
       nil -> inspect(module)
-      app -> "#{app} (#{inspect(module)})"
+      app -> "#{PlainWords.plugin(app)} (#{inspect(module)})"
     end
   end
 
@@ -168,11 +169,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
     <div class="flex flex-col gap-4" data-testid="step-type-hooks">
       <Components.card
         title={gettext("Around every step")}
-        sub={
-          gettext(
-            "Four places where the engine and the plugins act. A plugin developer never touches the engine."
-          )
-        }
+        sub={gettext("Four places where Automation and the plugins of this site act around a step.")}
         body_class="px-5 pt-3 pb-4"
       >
         <ol class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 xl:grid-cols-4">

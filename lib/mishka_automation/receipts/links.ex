@@ -83,23 +83,23 @@ defmodule MishkaAutomation.Receipts.Links do
 
     case MishkaInstaller.Event.Hook.call(@event, asked) do
       %{link: nil} -> nil
-      %{link: link} -> kept(link)
+      %{link: link} -> kept(link, receipt.operation)
       _other -> nil
     end
   end
 
-  defp kept(%{label: label, path: "/" <> rest = path} = link)
+  defp kept(%{label: label, path: "/" <> rest = path}, operation)
        when is_binary(label) and label != "" and byte_size(path) <= 2_000 do
     case String.starts_with?(rest, ["/", "\\"]) or String.contains?(path, ["\\", "\n", "\r"]) do
-      true -> dropped(link)
+      true -> dropped(operation)
       false -> %{label: label, path: path}
     end
   end
 
-  defp kept(link), do: dropped(link)
+  defp kept(_link, operation), do: dropped(operation)
 
-  defp dropped(link) do
-    Logger.warning("dropped a receipt link that is not a path on the site: #{inspect(link)}")
+  defp dropped(operation) do
+    Logger.warning("dropped a receipt link that is not a path on the site, of #{operation}")
     nil
   end
 

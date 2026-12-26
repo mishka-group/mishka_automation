@@ -39,6 +39,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Knowledge.{Capture, StepNotes}
   alias MishkaAutomation.Learning.{Effect, Lessons, PromptForm, Prompts, Rewrite, Wording}
   alias MishkaAutomation.{LessonRow, Topics}
@@ -284,7 +286,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   defp decided(socket, {:error, error}, _tell) do
     message = Capture.sentence(error)
-    Logger.warning("[mishka_automation] a step on a lesson was refused: " <> message)
+    Logger.warning("[mishka_automation] a step on a lesson was refused: " <> Raised.kinds(error))
     Toast.send_toast(:error, message)
     rows_again(socket)
   end

@@ -43,6 +43,8 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient}
   alias MishkaAutomation.Run.List, as: RunList
@@ -133,7 +135,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   defp missing?(_error), do: false
 
   defp logged(error, id) do
-    Logger.warning("The hub call #{id} could not be read: " <> Exception.message(error))
+    Logger.warning("The hub call #{id} could not be read: " <> Raised.kinds(error))
     {:error, :gone}
   end
 
@@ -237,9 +239,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
             class="flex w-full cursor-pointer items-baseline justify-between gap-3.5 border-0 border-b border-[#f4f3ef] bg-transparent px-3 py-[9px] text-left text-[12.5px] leading-[1.45] hover:bg-[#faf9f6]"
             data-testid="hub-call-inner-line"
           >
-            <span class={[Components.mono_font(), "min-w-0 text-[12px] font-bold wrap-anywhere"]}>
-              {row.tool}
-            </span>
+            <Cells.tool_name name={row.tool} />
             <span class="flex-none font-semibold text-[#5c5a54]">{Cells.outcome_text(row)}</span>
           </button>
         </div>

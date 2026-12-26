@@ -953,7 +953,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       {run, log} = with_log(fn -> run!(ctx, workflow!(ctx)) end)
 
       assert run.data["steps"]["agent"]["output"]["text"] == "It opens at nine."
-      assert log =~ "an end plugin's own bug"
+      assert log =~ inspect(RaisesAtTheEnd)
+      refute log =~ "an end plugin's own bug"
     end
   end
 
@@ -996,7 +997,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       told = told(ctx, run)
       assert told =~ inspect(Raises)
       refute told =~ "No new projects by agents."
-      assert log =~ "a fence plugin's own bug"
+      assert log =~ inspect(Raises)
+      refute log =~ "a fence plugin's own bug"
       assert run.state == :succeeded
     end
 

@@ -86,6 +86,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       groups do
         group :budget do
           fields [
+            :opened,
             :site_id,
             :scope,
             :project_id,
@@ -136,6 +137,8 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :budget_id, :hidden
 
         field :site_id, :relation do
@@ -355,6 +358,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       end
 
       hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
         on_validate &MishkaAutomationWeb.Pickers.site_picked/2
       end
 
@@ -369,6 +373,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
     create :save do
       accept [
+        :opened,
         :budget_id,
         :site_id,
         :scope,
@@ -421,6 +426,13 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :budget_id, :uuid, public?: true
     attribute :site_id, :uuid, public?: true
     attribute :scope, :atom, public?: true, default: :workflow, constraints: [one_of: @scopes]
@@ -703,7 +715,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
     require Ash.Query
 
     alias Ash.Error.Changes.InvalidAttribute
-    alias MishkaAutomation.{Budget, Scope, Spend}
+    alias MishkaAutomation.{Budget, Meanwhile, Scope, Spend}
     alias MishkaAutomation.Trust.BudgetForm
     alias MishkaAutomationWeb.Trust.Budgets.Cells
 
@@ -712,27 +724,39 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       get = &Ash.Changeset.get_attribute(changeset, &1)
 
       fields = %{
-        cap: get.(:amount),
+        amount: get.(:amount),
         warn_at: get.(:warn_at) || 80,
         at_limit: get.(:at_limit) || :cheaper,
         per_run: get.(:per_run),
-        per_loop: get.(:per_loop),
-        why: get.(:why)
+        per_loop: get.(:per_loop)
       }
 
       case get.(:budget_id) do
         id when is_binary(id) -> change(id, fields, get, actor)
-        nil -> set(fields, get, actor)
+        nil -> set(written(fields, get), get, actor)
       end
     end
 
     def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
+    # The form calls the cap "amount".
+    defp written(%{amount: cap} = fields, get),
+      do: fields |> Map.delete(:amount) |> Map.merge(%{cap: cap, why: get.(:why)})
+
+    @doc "What `budget` has for each field the form changes."
+    @spec kept(Budget.t()) :: map()
+    def kept(budget) do
+      budget
+      |> Map.take([:warn_at, :at_limit, :per_run, :per_loop])
+      |> Map.put(:amount, budget.cap)
+    end
+
     ## Change one budget
 
     defp change(id, fields, get, actor) do
       with {:ok, budget} <- one(id, actor),
-           {:ok, changed} <- Scope.update(budget, :change, fields, actor) do
+           {:ok, mine} <- Meanwhile.mine(get.(:opened), fields, kept(budget)),
+           {:ok, changed} <- Scope.update(budget, :change, written(mine, get), actor) do
         held? = Spend.state(budget, budget.spent) == :held
         lifted? = held? and Spend.state(changed, budget.spent) != :held
 
@@ -745,6 +769,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
            scope: budget.scope
          )}
       else
+        {:error, [_one | _more] = errors} -> {:error, errors}
         {:error, error} -> {:error, refused(error)}
       end
     end

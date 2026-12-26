@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
   """
   use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, WhatChanged}
   alias MishkaAutomation.{Version, Workflow}
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
@@ -71,6 +71,76 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
 
   test "the same draft has nothing to tell", %{workflow: workflow} do
     assert told(workflow, @draft) == []
+  end
+
+  test "who answers, memories and machines go by their name, or are said to be gone", ctx do
+    admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"],
+        site_id: ctx.workflow.site_id
+      )
+
+    gone = Ash.UUID.generate()
+
+    draft =
+      @draft
+      |> put_in(["metadata"], %{"cards" => %{"answered_by" => [admin.id, gone]}})
+      |> put_in(["knowledge"], %{"reads" => [gone]})
+      |> step(1, ["settings", "to"], ["user:" <> admin.id, "role:editor"])
+
+    changes = Publishing.changed_fields(%{ctx.workflow | draft: draft}, admin)
+    name = MishkaAutomation.People.display(admin)
+
+    assert [%{label: "Knowledge it reads"} = reads, %{label: "Who answers its cards"} = cards] =
+             Enum.find(changes, &(&1.kind == :settings_changed)).fields
+
+    assert {cards.before, unmarked(cards.now)} == {nil, "#{name}, a person who is gone"}
+    assert reads.now == "a memory that is gone or not open to you"
+
+    assert [%{now: now}] = Enum.find(changes, &(&1.name == "Tell us")).fields
+    assert unmarked(now) == "#{name}, Anyone in the project who is at least editor"
+    refute inspect(changes) =~ admin.id or inspect(changes) =~ gone
+  end
+
+  test "how a draft was made is no change, and what else it keeps is said without its path", %{
+    workflow: workflow
+  } do
+    made = %{
+      "started" => "empty",
+      "template" => "shop",
+      "template_name" => "Shop",
+      "budgets" => [%{"amount" => 5}],
+      "step_type_try" => "mine"
+    }
+
+    assert told(workflow, Map.put(@draft, "metadata", made)) == []
+
+    kept = %{
+      "sandbox_first" => false,
+      "extra" => %{"colour_code" => "red", "owner" => Ash.UUID.generate()}
+    }
+
+    assert [%{fields: fields}] = told(workflow, Map.put(@draft, "metadata", kept))
+
+    assert Enum.map(fields, &{&1.label, &1.now}) == [
+             {"Kept with it · Colour code", "red"},
+             {"Kept with it · Owner", "something that is gone"},
+             {"Try it in the sandbox first", "no"}
+           ]
+  end
+
+  test "every limit is named in words" do
+    limits = MishkaAutomation.Workflow.Definition.Limits
+    memory = GuardedStruct.Info.describe(limits).fields |> Enum.map(&to_string(&1.name))
+    set = memory |> Kernel.--(~w(level run_mode memory)) |> Map.new(&{&1, 7})
+
+    [%{fields: fields}] =
+      WhatChanged.told([%{kind: :settings_changed, items: [{%{}, %{"limits" => set}}]}], %{
+        actor: nil,
+        site_id: nil
+      })
+
+    assert length(fields) == map_size(set)
+    for %{label: label} <- fields, do: refute(label =~ ~r/Limits|^Max |seconds$/)
   end
 
   test "a step names its field with the value before and now", %{workflow: workflow} do
@@ -263,6 +333,78 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
 
       without = Map.update!(ctx.draft, "steps", &List.delete_at(&1, 1))
       assert [%{kind: :steps_removed}] = Publishing.changes(%{workflow | draft: without})
+    end
+
+    # A group that runs its steps together is a place of its own on the way, with or without steps.
+    defp to_a_group(draft) do
+      together = %{"mode" => "together", "rules" => %{"join" => "all"}}
+
+      draft
+      |> Map.update!("steps", &List.delete_at(&1, 1))
+      |> update_in(["groups", Access.at(1)], &Map.merge(&1, together))
+    end
+
+    defp live_of(draft, ctx) do
+      {:ok, built} = Draft.definition(draft, ctx.workflow.site_id, run_mode: :durable)
+      stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+      %{ctx.workflow | draft: draft, live_version: %Version{number: 1, definition: stored}}
+    end
+
+    test "is not told when a person takes out or puts in the only step it leads to", ctx do
+      first = %{
+        "id" => "first",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "First",
+        "settings" => %{"seconds" => 1}
+      }
+
+      alone = to_a_group(ctx.draft)
+
+      for full <- [alone, Map.update!(alone, "steps", &[first | &1])] do
+        empty = Map.update!(full, "steps", &List.delete_at(&1, -1))
+
+        assert [%{kind: :steps_removed, names: ["Wait"]}] =
+                 Publishing.changes(%{live_of(full, ctx) | draft: empty})
+
+        assert [%{kind: :steps_added, names: ["Wait"]}] =
+                 Publishing.changes(%{live_of(empty, ctx) | draft: full})
+      end
+    end
+
+    test "is told of a live version where no step led to another one at all", ctx do
+      workflow = live_of(Map.update!(ctx.draft, "steps", &Enum.take(&1, 2)), ctx)
+      assert Publishing.changes(workflow) == []
+
+      workflow = put_in(workflow.live_version.definition["edges"], [])
+      assert [%{kind: :ways_changed, ways: [way]}] = Publishing.changes(workflow)
+      assert %{step: "Sort it", to: "Tell us"} = way
+      assert Enum.sort(way.on) == ["praise", "question", "unsure"]
+    end
+
+    test "is told of a group whose step stays, in the group itself or in one inside it", ctx do
+      inside = %{"key" => "in", "name" => "Inside", "parent" => "last"}
+
+      nested =
+        ctx.draft
+        |> to_a_group()
+        |> Map.update!("groups", &(&1 ++ [inside]))
+        |> put_in(["steps", Access.at(-1), "group"], "in")
+
+      for draft <- [to_a_group(ctx.draft), nested] do
+        workflow = live_of(draft, ctx)
+        assert Publishing.changes(workflow) == []
+
+        edges =
+          Enum.reject(
+            workflow.live_version.definition["edges"],
+            &(&1["from"] == "ask" and &1["on"] in ~w(question praise))
+          )
+
+        workflow = put_in(workflow.live_version.definition["edges"], edges)
+        assert [%{kind: :ways_changed, ways: ways}] = Publishing.changes(workflow)
+        assert ways == [%{step: "Sort it", on: ["praise", "question"], to: "The end"}]
+      end
     end
   end
 end

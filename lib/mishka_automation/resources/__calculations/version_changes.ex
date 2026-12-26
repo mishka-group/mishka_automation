@@ -23,8 +23,11 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   # The parts `named/2` says under a kind of their own, and the edges, which follow from the pipes.
   @told ~w(steps groups triggers pipes edges meta)
   @by_name [:steps_added, :steps_removed, :steps_changed, :groups_changed, :ways_changed]
-  # Where the canvas draws things, and what a build marks of a step it filled itself.
-  @drawn ["placed", "pipe_ids", Draft.tried_mark(), RunsOn.mark()]
+  # What a draft keeps of how it was made and drawn, which no run reads: where the canvas draws
+  # things, how the workflow was started, the template it is from with the budgets that came with it,
+  # and what a build marks of a step it filled itself.
+  @drawn ["placed", "pipe_ids", "started", "template", "template_name", "budgets"] ++
+           ["step_type_try", Draft.tried_mark(), RunsOn.mark()]
 
   @impl true
   def load(_query, _opts, _context), do: [:workflow_id, :number, :definition]
@@ -135,9 +138,9 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   out), and a step changed when it runs after another one of its group, or when anything but its place
   on the canvas did; the groups by key, their place left out; the pipes as a whole, the way they are
   drawn left out; the ways on of a step with outcomes of its own (a Classify step's labels) where one led
-  nowhere before and now leads to a step both have, though no step and no pipe says so
-  (`ways_changed`); the triggers; the limits, the inputs, the knowledge and whatever else it keeps
-  (`settings_changed`); the name and description (`about_changed`). Steps and groups carry their
+  nowhere before and now leads to a step both have, or to a group with a step both have, though no step
+  and no pipe says so (`ways_changed`); the triggers; the limits, the inputs, the knowledge and
+  whatever else it keeps (`settings_changed`); the name and description (`about_changed`). Steps and groups carry their
   names; the other kinds an empty list. `ways_changed` has its `ways` too, one entry a step and
   place: the outcomes (`on`) that lead there now (`to`, a name), or nowhere any more (`to` nil).
   `steps_changed` has its `looser` when there are any: the steps held less strictly than before,
@@ -282,7 +285,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp read(nil), do: nil
 
   defp read(definition) do
-    definition = filled(definition)
+    definition = definition |> filled() |> built(definition)
     first = Draft.start_group(definition["groups"] || [])
 
     definition
@@ -293,6 +296,10 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     |> without("limits", ~w(level))
     |> without("metadata", @drawn)
   end
+
+  # Only a draft that builds has edges, also where no step leads to another one.
+  defp built(filled, %{"edges" => []}), do: Map.put(filled, "edges", [])
+  defp built(filled, _definition), do: filled
 
   # What is empty says nothing: the builder writes it, a template leaves it out.
   defp filled(value) when is_map(value) and not is_struct(value) do
@@ -411,17 +418,19 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   # The outcomes of the steps both have that led nowhere on one side and lead somewhere on the other,
   # though the place they lead to and the pipe they take are on both: only how a draft is built says so.
+  # A step taken out or put in, and the way that ends or begins by it, is told as that step alone.
   defp ways_changed({%{"edges" => _} = before, old}, {%{"edges" => _} = now, new}) do
     {was, is} = {ways_on(before, old), ways_on(now, new)}
     kept = MapSet.intersection(MapSet.new(list(before, "pipes")), MapSet.new(list(now, "pipes")))
     {places, new_places} = {places(before, old), places(now, new)}
+    stays = stays({before, old}, {now, new})
 
     both = for {id, ways} <- is, was[id] not in [nil, ways], do: id
 
     for {id, step} <- in_order(new, both),
         then = data(old[id]),
-        gone = only(was[id], is[id], outcomes(step), {new_places, kept}),
-        come = only(is[id], was[id], outcomes(then), {places, kept}),
+        gone = only(was[id], is[id], outcomes(step), {stays, kept}),
+        come = only(is[id], was[id], outcomes(then), {stays, kept}),
         gone != [] or come != [],
         do: {with_ways(then, gone, places), with_ways(step, come, new_places)}
   end
@@ -429,13 +438,36 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp ways_changed(_none, _built), do: []
 
   # The ways of one side the other has not, though it has the outcome, the place and the pipe.
-  defp only(ways, others, outcomes, {places, pipes}) do
+  defp only(ways, others, outcomes, {stays, pipes}) do
     for {on, {to, pipe}} <- ways,
         on in outcomes,
         not is_map_key(others, on),
-        is_map_key(places, to),
+        MapSet.member?(stays, to),
         pipe == nil or pipe in pipes,
         do: {on, to}
+  end
+
+  # The steps both have, and the groups that hold one of them on both sides, at any depth.
+  defp stays({before, old}, {now, new}) do
+    both = Enum.filter(Map.keys(new), &is_map_key(old, &1))
+
+    before
+    |> holding(old, both)
+    |> MapSet.intersection(holding(now, new, both))
+    |> MapSet.union(MapSet.new(both))
+  end
+
+  defp holding(definition, steps, ids) do
+    groups = definition |> keyed("groups") |> Map.new(fn {key, group} -> {key, data(group)} end)
+
+    for id <- ids,
+        key <-
+          data(steps[id])["group"]
+          |> Stream.iterate(&(groups[&1] || %{})["parent"])
+          |> Enum.take(map_size(groups)),
+        key != nil,
+        into: MapSet.new(),
+        do: {:group, key}
   end
 
   defp with_ways(step, [], _places), do: step

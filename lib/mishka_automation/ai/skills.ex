@@ -52,6 +52,7 @@ defmodule MishkaAutomation.AI.Skills do
 
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.Prompt
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Skills, SkillUse}
 
   @tool "read_skill_file"
@@ -471,7 +472,7 @@ defmodule MishkaAutomation.AI.Skills do
 
       {:error, error} ->
         Logger.warning(
-          "A skill's use was not kept: site #{request.site_id}, run #{request.run_id}, skill #{skill.slug}: #{Exception.message(error)}"
+          "A skill's use was not kept: site #{request.site_id}, run #{request.run_id}, skill #{skill.slug}: #{Raised.kinds(error)}"
         )
     end
   end

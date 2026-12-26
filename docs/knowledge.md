@@ -411,7 +411,7 @@ a `[:plugin, :dropped]` moment, never a bad row. An embedder's `models/1` and `m
 the site and the settings (`%{site_id:, settings:}`), and `model/2` may answer a sentence.
 
 The built-in `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) works on one of the site's
-**model providers** (#271, [ai.md](ai.md)). Its one setting is the provider's slug:
+**model providers** (#271, [ai.md](ai.md)). Its setting is the provider's slug:
 
 ```elixir
 %{embedder: "req_llm", model: "text-embedding-3-small", settings: %{"provider" => "openai"}}
@@ -420,9 +420,24 @@ The built-in `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) works on o
 - **Which providers.** A provider plugin says what embeds (`embeds/1`) and what reranks
   (`reranks/1`) on its row, from `llm_db` with the size and the price per million tokens. OpenAI and
   Google embed; a model on your server embeds with any id its server knows; another provider embeds
-  with any id on the OpenAI wire and with none on the Anthropic one. Anthropic has no embeddings.
+  with any id on the OpenAI wire, and on the Anthropic one when its service has an OpenAI address on
+  the same host (the next point). Anthropic has no embeddings.
   `offers/1` lists the site's providers that can, with two queries: one that is off, not connected
   or with no key for work that starts by itself is left out.
+- **Where it embeds** (`AI.Provider.embeds_at/1`). At the provider's own address, unless the row names
+  another one ("Address for search by meaning" under More in its key window, `embeds_url`), or it is
+  on the Anthropic wire and `llm_db` lists an OpenAI address of the same service on the same host:
+  OpenCode Go works with nothing set. The address is always on the host of the provider's own
+  (scheme, host and port): another one is refused when the row is saved, the rule that signs every
+  call refuses it again, and no redirect is followed, so a key goes only to the host it was given for.
+- **Its own list.** A provider that takes any id and names no model here is asked for its list
+  (`GET /models` where it embeds, `AI.OnProvider.listed/2`, the embedder's optional `listed/2`) when Settings, Knowledge opens: in the
+  background, one try, five seconds at most. The list is not kept. The models that embed are offered,
+  and the picked one's price and context are kept in the space's settings (`price_in`, `context`).
+  A model whose own vectors are larger than is kept (4,000 numbers; `qwen3-embedding-8b` has 4,096) is
+  asked for 3,072, the largest size with an index (`dimensions`, `KnowledgeVector.asked_size/1`); one
+  that answers a larger one all the same fails with a sentence that says so.
+  When it cannot be read, the exact id of a model is typed.
 - **The call** (`MishkaAutomation.AI.OnProvider`) goes to the provider's address, inside its
   requests and tokens a minute, with its headers and its keys in order, each only to the host it was typed for: a refused key, or one over
   its limit, tells `[:mishka_cms, :automation_ai, :key_refused]` and the next is tried, the spare
@@ -432,8 +447,8 @@ The built-in `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) works on o
   the last refused key; anything else fails the batch and the job retries. A 429, 503, 529 or the
   provider's own limit snoozes the batch. A space whose settings name no provider (as rows did
   before #271) opens in Settings, says so and is picked again there; search goes on by words.
-- **The price** is the site's own row of the model when it has one, else `llm_db`'s, 0 on a free
-  provider, and unknown otherwise.
+- **The price** is the site's own row of the model when it has one, else `llm_db`'s, else what the
+  provider's own list said when it was picked, 0 on a free provider, and unknown otherwise.
 - **In use.** A provider or a model that a live or building space, the site's reranker or its model
   for voice notes works with is not removed, and the refusal names it (`Validations.KnowledgeUnused`).
 - **What it costs** (#294) is counted as a chat call's is, next.
@@ -510,8 +525,8 @@ embeddings: the live space (embedder, share embedded, what Knowledge spent this
 month as Trust > Budgets > By model counts it, the last failure)
 and the one building beside it (its share, why a plugin holds it), each with Turn off or Stop
 building after a question; the form `Knowledge.Page.EmbeddingForm` (an installed embedder, one of
-the site's model providers that can embed, or why there is none, then one of its models, searched or
-typed by its id) answers `estimate/4` without keeping anything, and
+the site's model providers that can embed, or why there is none, with a link to the page of each
+connected one, then one of its models, searched or typed by its id) answers `estimate/4` without keeping anything, and
 Start asks first, then runs `KnowledgeSpace :start` (`:master_start` for a master of no site). The
 page follows `Topics.knowledge_spaces/1`, so the share moves batch by batch. Reranker:
 `Knowledge.Page.RerankerForm` keeps the pick through `Reranker.pick/3`, Turn off is `off/2`; each
@@ -606,7 +621,7 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
      hour on the node): the mean of its similarities to every piece, one dot product. A model's
      own scale (Gemini puts an unrelated piece at 0.55, a good one at 0.72) drops out. A piece
      under the site's "Closest a meaning hit must be" (35% unless set) is not a hit.
-   - **Weights**: meaning 1, words the site's "Weight of exact words beside meaning" (50%
+   - **Weights**: meaning 1, words the site's "How much exact words count" (50%
      unless set), three times as much when the question names something exactly (a quote, a
      code like `k241` or `refund-rules`, a number).
    - **The title** weighs up to a tenth more: the part of the question's words the title holds, in

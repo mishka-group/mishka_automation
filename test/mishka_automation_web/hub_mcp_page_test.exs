@@ -86,7 +86,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
         assert has_element?(
                  view,
                  "[data-testid=hub-mcp-banner][data-tone=built_in]",
-                 "This page is read only"
+                 "This MCP is built in"
                )
 
         assert has_element?(view, "[data-testid=hub-mcp-tool]")

@@ -367,7 +367,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   name (`MishkaAutomation.Resources.Calculations.VersionChanges.named/2`): the draft built as the
   version would keep it, against the live version's definition in the shape of today
   (`MishkaAutomation.Workflow.Definition.today/1`), so an update of Automation changes no workflow;
-  everything is new before the first publish. A draft that does not build is compared as it is
+  everything is new before the first publish. Its name and its sentence hold as they are saved, so
+  after it they are no change. A draft that does not build is compared as it is
   stored, with the parts that leave out more than a default
   (`MishkaAutomation.Builder.Unbuilt`). No query.
   """
@@ -381,14 +382,20 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   def changes(_workflow), do: []
 
-  @doc "`changes/1` with every part and field of it, its value on the live version and in the draft. No query."
-  @spec changed_fields(Workflow.t()) :: [WhatChanged.change()]
-  def changed_fields(%Workflow{} = workflow) do
+  @doc """
+  `changes/1` with every part and field of it, its value on the live version and in the draft, as
+  `actor` may read them. No query but for the names of what a changed field points at by id.
+  """
+  @spec changed_fields(Workflow.t(), map() | nil) :: [WhatChanged.change()]
+  def changed_fields(%Workflow{} = workflow, actor \\ nil) do
     case compared(workflow, :values) do
       :same -> []
-      {live, draft} -> live |> VersionChanges.apart(draft) |> WhatChanged.told()
+      {live, draft} -> told(live, draft, %{actor: actor, site_id: workflow.site_id})
     end
   end
+
+  defp told(live, draft, reader),
+    do: live |> VersionChanges.apart(draft) |> WhatChanged.told(reader)
 
   # The live version and the draft in one shape: two definitions, or two drafts when this one does not build.
   defp compared(workflow, depth) do
@@ -396,10 +403,17 @@ defmodule MishkaAutomation.Builder.Publishing do
 
     case definition(workflow) do
       {:ok, ^stored} -> :same
-      {:ok, definition} -> {today(stored), definition}
-      :error -> unbuilt(workflow, today(stored), depth)
+      {:ok, definition} -> steps_apart({today(stored), definition})
+      :error -> workflow |> unbuilt(today(stored), depth) |> steps_apart()
     end
   end
+
+  # Its name and its sentence are the workflow's own and hold as they are saved, so against a live
+  # version they are no change that waits for a publish.
+  defp steps_apart({nil, draft}), do: {nil, draft}
+  defp steps_apart({live, draft}), do: {held_at_once(live), held_at_once(draft)}
+
+  defp held_at_once(part), do: Map.delete(part, "meta")
 
   defp unbuilt(workflow, nil, _depth), do: {nil, Readable.of(workflow)}
 
@@ -417,7 +431,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   (`changes/1`) have the same one. No query.
   """
   @spec mark(Workflow.t()) :: non_neg_integer()
-  def mark(%Workflow{} = workflow), do: workflow |> built() |> VersionChanges.mark()
+  def mark(%Workflow{} = workflow),
+    do: workflow |> built() |> held_at_once() |> VersionChanges.mark()
 
   defp built(workflow) do
     case definition(workflow) do

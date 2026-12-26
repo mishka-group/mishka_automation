@@ -322,7 +322,10 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       {:ok, library, _html} = live(ctx.site_admin_conn, "/admin/dashboard/automation/library")
       render_async(library)
-      assert text(library, "[data-testid=library-tools-sub]") =~ "#{facts.tools} tools from"
+
+      assert text(library, "[data-testid=library-tools-sub]") =~
+               "#{facts.tools} of them, from"
+
       held = Enum.sum_by(every.server_rows, & &1.off) + 2
       assert text(library, "[data-testid=library-tools-held]") =~ ~r/\b#{held} more are listed/
     end

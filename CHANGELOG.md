@@ -77,12 +77,50 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- Search by meaning works with OpenCode's key with nothing more to set: a provider that embeds at another address of its
+  own host is used there. For one not known, "Address for search by meaning" stands under More beside its address; it
+  must be on the same host, since a key goes only to the host it was given for. Settings, Knowledge offers the
+  models the provider itself names, at its price, and with no provider that can, it names the connected ones and says why.
+- Two people who have the same settings open no longer write over each other: the settings of a workflow, a suite, a
+  machine, a client and an outside server's limits, a budget, a trigger, an example, a connection, a project, an MCP and a
+  source keep what each of them changed. What both changed is saved by nobody until the second has seen the other's value
+  and saves again.
+- The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
+- A new name or description of a published workflow holds at once and no longer asks for a publish.
+- A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
+  import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
+- Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
+  a draft was made (from which template, how it was started) is no change of it.
+- The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
+- A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
+  "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
+  by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
+  to somebody else reminds that person too, from the start.
+- A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
+  and the kind of failure.
+- A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
+  it is asked next. "Check now" still asks at once, and so does a call of one of its tools once the server's own time to
+  try again has passed: a server that is back is used at once.
+- A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
+  error of a job stays in its own row.
+- On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a
+  step wrote, and decides whether the case passed.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
   version and what is still open, each with its button. A paused one stays paused.
 - In the builder's publish window the button waits while something above it comes first, and the checklist names a model
   that did not pass Safety with where another is picked, instead of "Some steps still need something".
 - A step whose job has a second model that did not pass Safety says "If it fails: the step stops", with why and the way to
   Safety, not "fallback".
+- Pages say names in words. A step, a tool, a rule of "Never allowed" and a permission of the CMS show what they are
+  ("Destroy: anything in Blog"), and the code stands small beside them or in a hint: in the Library, the autonomy
+  levels, the MCP hub, People, Settings, Templates and Evals.
+- A step the run did not take says where the run went instead, or that its condition was not met.
+- An archived workflow no longer reads "live" beside "Archived", and the toast after a template is set up names the new
+  workflow.
+- When Knowledge's embedding model can't be asked, the page says how many pieces wait for it, with the way to its
+  settings.
+- Settings shows no number beside "Chat channels" while there is none, and says plainly that a platform comes with its
+  plugin.
 - A decision card that somebody answers in another window says who answered it and what, before the next card opens.
 - The short text of a card about a page keeps the words of its pictures and paragraphs apart.
 - "Failed today" on the Overview says beside today's failures how many workflows still fail, on a phone too, where it
@@ -270,7 +308,8 @@
 - A card that asks about an outside server's tool says all the server says of it, also in a workflow's card, and names
   the tool as the Library does. When the server changes its words while a card waits, the card says the new ones and a
   yes to the old ones is refused.
-- An agent's sign-in ends when somebody else sets its person's password, once the core tells of it.
+- The hub hears the core's event `auth:account:signed_out` and ends an agent's sign-in with its person's other sessions.
+- Coding agents counts the developers who are connected, not their machines: one person with two of them is one.
 - The catalogue of a site with a large outside server is read in a few milliseconds: 200 tools of 20 inputs took a
   second at every call.
 - A yes to an outside server's tool holds to what the server sent, so it is the same in every reader's language.
@@ -669,3 +708,7 @@
   does. An AI step that names its own model says when that model did not pass Safety.
 - A person who is not staff connects an agent that asks to change things too, as Claude Code does: the page asks them
   for "only read" where it refused them. An MCP that only reads lists reading alone in its own document.
+- A built-in MCP's page says "This MCP is built in" where it said "This page is read only", which read as if the MCP were.
+- "Pair a machine" names the hub's MCP as the hub does (`mishka-green-shop-dev`), in its command and its sentences.
+- A machine whose agent a person starts says "Connected" for a minute after a call, then when the last call was. An
+  agent that had left stood there as connected for five minutes.

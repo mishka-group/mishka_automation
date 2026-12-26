@@ -66,6 +66,7 @@ defmodule MishkaAutomation.Alert.Deliver do
   require Logger
 
   alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Changes.Helpers
 
   @event MishkaAutomation.Events.alert_deliver()
@@ -186,7 +187,7 @@ defmodule MishkaAutomation.Alert.Deliver do
         :delivered
 
       {:error, error} ->
-        Logger.warning("An alert could not open its decision card: #{inspect(error, limit: 8)}")
+        Logger.warning("An alert could not open its decision card: #{Raised.kinds(error)}")
         :skipped
     end
   end
@@ -208,7 +209,7 @@ defmodule MishkaAutomation.Alert.Deliver do
 
       _nobody ->
         Logger.warning(
-          ~s(The alert "#{alert.name}" was not sent to "#{target}": no installed plugin delivers it.)
+          ~s(The alert #{alert.id} was not sent to "#{target}": no installed plugin delivers it.)
         )
 
         :skipped

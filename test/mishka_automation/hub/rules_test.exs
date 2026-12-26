@@ -296,7 +296,8 @@ defmodule MishkaAutomation.Hub.RulesTest do
 
       assert [%Rule{tool: "*", cap: :never, source: :plugin, line: line}] = set.rules
       assert line =~ inspect(RaisingRules)
-      assert log =~ "a rules plugin's own bug"
+      assert log =~ inspect(RaisingRules)
+      refute log =~ "a rules plugin's own bug"
 
       for name <- ["hub_test:project:read", "hub_test:project:create"],
           do: assert(%Rule{cap: :never} = Rules.verdict(set, library(name), nil))

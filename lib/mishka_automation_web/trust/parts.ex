@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.BlockRule
+  alias MishkaAutomation.{BlockRule, PlainWords}
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Trust.{Cells, Charts, Page}
   alias Phoenix.LiveView.AsyncResult
@@ -860,12 +860,10 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         <div class="flex flex-wrap gap-1.5">
           <span
             :for={tool <- @kind.steps}
-            class={[
-              Components.mono_font(),
-              "rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] text-[#3a382f]"
-            ]}
+            title={tool}
+            class="rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] text-[#3a382f]"
           >
-            {tool}
+            {PlainWords.rule(tool)}
           </span>
         </div>
       </Components.drawer_section>
@@ -952,6 +950,12 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       </Components.drawer_section>
       <Components.drawer_section :if={@beside != []} title={gettext("What it covers")}>
         <p class={text_class()} data-testid="trust-rule-beside">{Cells.beside_text(@beside)}</p>
+      </Components.drawer_section>
+      <Components.drawer_section title={gettext("As it was written")}>
+        <code
+          class={[Components.mono_font(), "text-[11.5px] text-[#5c5a54] [overflow-wrap:anywhere]"]}
+          data-testid="trust-rule-pattern"
+        >{@rule.pattern}</code>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("This month")}>
         <p class={text_class()}>{Cells.refused_text(@rule.refused)}</p>

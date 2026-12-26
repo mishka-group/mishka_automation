@@ -12,6 +12,8 @@ defmodule MishkaAutomation.AI.OnProvider do
     * `offers/2` answers the providers of the site that can embed (`:embeds`), rerank
       (`:reranks`) or write out speech (`:transcribes`), each with its models (`MishkaAutomation.AI.Provider.offers/3`). One turned off,
       not connected, or with no key for work that starts by itself is left out.
+    * `without/2` names the connected ones that cannot.
+    * `listed/2` asks a provider that names no embedding model here for its own list.
     * `find/4` finds a model of the provider a space or a reranker names by its slug, with the keys
       to try, or says in a sentence what is wrong with it. A model the site also keeps as a row
       (`MishkaAutomation.Model`, added by its id) has the row's price, and is refused while that
@@ -67,8 +69,10 @@ defmodule MishkaAutomation.AI.OnProvider do
 
   alias MishkaAutomation.AI.{Auth, Call, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request}
+  alias MishkaAutomation.AI.Hooks.KeyCheck
   alias MishkaAutomation.Knowledge.Tokens
   alias MishkaAutomation.{Model, ModelProvider, Plugins, Spend}
+  alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight, Subject}
 
   @zero Decimal.new(0)
@@ -139,6 +143,21 @@ defmodule MishkaAutomation.AI.OnProvider do
   end
 
   @doc """
+  The connected providers of `site_id` with no model that can do `what`, oldest first:
+  `t:MishkaAutomation.Knowledge.Embedder.without/0`. One that can, but has no key for work that
+  starts by itself, is not among them. Two queries.
+  """
+  @spec without(String.t(), what()) :: [
+          %{slug: String.t(), name: String.t(), address?: boolean()}
+        ]
+  def without(site_id, what) when is_binary(site_id) do
+    for %{row: row} = provider <- Providers.connected(site_id),
+        {:ok, plugin} <- [Provider.fetch(row.kind)],
+        %{models: [], any?: false} <- [Provider.offers(plugin, ModelProvider.as_map(row), what)],
+        do: %{slug: row.slug, name: row.name, address?: provider.needs in [:address, :both]}
+  end
+
+  @doc """
   The model `id` of the provider with the slug `slug` on `site_id`, able to do `what`, or
   `{:error, sentence}` (see the moduledoc). Three queries at most.
   """
@@ -202,14 +221,25 @@ defmodule MishkaAutomation.AI.OnProvider do
   end
 
   defp offered(plugin, provider, id, what) do
-    %{models: models, any?: any?} = Provider.offers(plugin, ModelProvider.as_map(provider), what)
+    row = ModelProvider.as_map(provider)
+    %{models: models, any?: any?} = Provider.offers(plugin, row, what)
 
     case {Enum.find(models, &(&1.id == id)), any? and id != ""} do
-      {%{} = model, _any} -> {:ok, model, true}
-      {nil, true} -> {:ok, %{id: id, name: id, spec: unlisted(id, what)}, false}
+      {%{} = model, _any} -> {:ok, at(model, row, what), true}
+      {nil, true} -> {:ok, at(%{id: id, name: id, spec: unlisted(id, what)}, row, what), false}
       {nil, false} -> {:error, not_offered(provider.name, id, what)}
     end
   end
+
+  # A provider that embeds at another address of its host is called there.
+  defp at(model, row, :embeds) do
+    case Provider.embeds_at(row) do
+      nil -> model
+      url -> Map.put_new(model, :base_url, url)
+    end
+  end
+
+  defp at(model, _row, _what), do: model
 
   defp unlisted(id, :transcribes), do: Provider.speech_spec(id)
   defp unlisted(id, _embeds), do: Provider.embedding_spec(id)
@@ -238,6 +268,55 @@ defmodule MishkaAutomation.AI.OnProvider do
        price_minute: model[:price_minute] || free
      })}
   end
+
+  @list_timeout 5_000
+
+  @doc """
+  The models that embed in the own list of the provider with the slug `slug` on `site_id`
+  (`GET /models` where it embeds, `MishkaAutomation.AI.Provider.embedding_list/1`): one try with its
+  first key, which goes only to the host it was given for, and at most 5 seconds. A person who
+  picks a model asks it; nothing keeps the answer. `{:error, sentence}` when it could not be read,
+  with a line in the log when the provider was asked.
+  """
+  @spec listed(String.t(), String.t()) ::
+          {:ok, [Provider.knowledge_model()]} | {:error, String.t()}
+  def listed(site_id, slug) when is_binary(site_id) and is_binary(slug) do
+    with {:ok, provider} <- provider(site_id, slug, "", :embeds),
+         {:ok, keys} <- keys(provider),
+         {:ok, plugin} <- Provider.fetch(provider.kind),
+         url = Provider.embeds_at(provider) || address(%{plugin: plugin, provider: provider}),
+         {:ok, base} <- Auth.address(url),
+         {:ok, secret, _connection} <- Auth.secret(site_id, List.first(keys), url) do
+      row = %{ModelProvider.as_map(provider) | base_url: url, wire: :openai_chat}
+
+      {_waited, answer} =
+        Auth.timed(secret, fn -> KeyCheck.list(plugin, row, secret, base, @list_timeout) end)
+
+      read_list(answer, provider)
+    else
+      {:error, sentence} -> {:error, sentence}
+      :error -> {:error, not_listed(slug)}
+    end
+  end
+
+  defp read_list({:ok, %{status: 200, body: body}}, _provider),
+    do: {:ok, Provider.embedding_list(body)}
+
+  defp read_list(answer, provider) do
+    Logger.warning(
+      "[mishka_automation] a provider's list of models was not read: provider #{provider.slug}, " <>
+        "site #{provider.site_id}, #{unread(answer)}"
+    )
+
+    {:error, not_listed(provider.name)}
+  end
+
+  defp unread({:ok, %{status: status}}), do: "status #{status}"
+  defp unread({:error, error}), do: Said.kind(error)
+  defp unread(:unchecked), do: "no address"
+
+  defp not_listed(name),
+    do: gettext("The list of models of {$name} could not be read now.", name: name)
 
   @doc """
   Calls the model `found` (`find/4`) on `site_id`, as the moduledoc says: `fun` is handed the
@@ -505,6 +584,7 @@ defmodule MishkaAutomation.AI.OnProvider do
         %{
           site_id: site_id,
           provider: provider,
+          model: found.model.id,
           options: Auth.options(base, http),
           heard: [timeout: timeout] ++ Keyword.take(opts, [:slow_down, :could_not]),
           fun: fun
@@ -541,6 +621,12 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp heard({:ok, result}, _call, _secret), do: {:ok, result}
 
   defp heard({:error, error}, call, secret) do
+    Said.warn(error, %{
+      provider: call.provider.slug,
+      model: call.model,
+      site_id: call.site_id
+    })
+
     case {Said.heard(error, [secret: secret] ++ call.heard), error} do
       {{:snooze, seconds}, %{status: 429}} -> {:over_limit, seconds}
       {heard, _error} -> heard

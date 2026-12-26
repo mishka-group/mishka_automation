@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
 
       groups do
         group :rules do
-          fields [:remind_after, :ends_after, :on_end, :channels, :quiet_hours]
+          fields [:remind_after, :remind_most, :ends_after, :on_end, :channels, :quiet_hours]
 
           ui do
             columns 2
@@ -53,6 +53,27 @@ defmodule MishkaAutomation.Decisions.RulesForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Remind the people after") end
+          end
+        end
+
+        field :remind_most, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "Once"), "1"},
+              {dgettext("mishka_gervaz", "3 times"), "3"},
+              {dgettext("mishka_gervaz", "5 times"), "5"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Remind at most") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Each reminder comes later than the one before. One person gets one reminder in this time, however many cards wait. After the last one a card is quiet until it ends."
+              )
+            end
           end
         end
 
@@ -138,8 +159,8 @@ defmodule MishkaAutomation.Decisions.RulesForm do
     defaults [:read]
 
     create :save do
-      description "Saves the site's defaults for every decision card: when a reminder goes, when a card ends and what then, where cards are sent and the quiet hours."
-      accept [:remind_after, :ends_after, :on_end, :channels, :quiet_hours]
+      description "Saves the site's defaults for every decision card: when a reminder goes and how many times at most, when a card ends and what then, where cards are sent and the quiet hours. Without `remind_most` the number of times stays as it is."
+      accept [:remind_after, :remind_most, :ends_after, :on_end, :channels, :quiet_hours]
       manual MishkaAutomation.Decisions.RulesForm.Save
     end
   end
@@ -152,6 +173,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
   attributes do
     uuid_primary_key :id
     attribute :remind_after, :integer, public?: true
+    attribute :remind_most, :integer, public?: true, constraints: [min: 1]
     attribute :ends_after, :integer, public?: true
     attribute :on_end, :string, public?: true
     attribute :channels, {:array, :string}, public?: true
@@ -163,6 +185,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
   def defaults(rules) do
     %{
       remind_after: to_string(rules.remind_after),
+      remind_most: to_string(rules.remind_most),
       ends_after: to_string(rules.ends_after),
       on_end: rules.on_end,
       channels: rules.channels,
@@ -188,6 +211,7 @@ defmodule MishkaAutomation.Decisions.RulesForm.Save do
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     values = %{
       remind_after: Ash.Changeset.get_attribute(changeset, :remind_after),
+      remind_most: Ash.Changeset.get_attribute(changeset, :remind_most),
       ends_after: Ash.Changeset.get_attribute(changeset, :ends_after),
       on_end: Ash.Changeset.get_attribute(changeset, :on_end),
       channels: Ash.Changeset.get_attribute(changeset, :channels) || [],
@@ -223,7 +247,9 @@ defmodule MishkaAutomation.Decisions.RulesForm.Save do
   defp save(actor, site_id, values) do
     keys = Settings.keys()
 
-    Enum.reduce_while(values, :ok, fn {name, value}, :ok ->
+    values
+    |> Enum.reject(&(&1 == {:remind_most, nil}))
+    |> Enum.reduce_while(:ok, fn {name, value}, :ok ->
       case MishkaCmsCore.Settings.put_as(actor, keys[name], value, site_id: site_id) do
         {:ok, _saved} -> {:cont, :ok}
         {:error, _error} -> {:halt, {:error, not_saved()}}

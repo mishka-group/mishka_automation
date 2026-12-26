@@ -190,7 +190,9 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       permission: @cards,
       label: gettext_noop("Remind people of a decision that still waits"),
       description:
-        gettext_noop("Sent each time a card waits longer than the site's reminder time."),
+        gettext_noop(
+          "Sent a few times while a card waits, each later than the one before. Decisions, Reminders and end times, says when and how often."
+        ),
       own: gettext_noop("Reminders of decisions that still wait")
     },
     %{

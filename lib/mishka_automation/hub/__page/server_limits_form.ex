@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Meanwhile
+
   @limits [:calls_a_minute, :give_up_after, :stop_after, :try_again_after, :shorten_after]
 
   @doc "The limits the form changes."
@@ -24,7 +26,10 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm do
 
   @doc "What the form opens with: the `server` and its limits now."
   @spec defaults(struct()) :: map()
-  def defaults(server), do: server |> Map.take(@limits) |> Map.put(:server_id, server.id)
+  def defaults(server) do
+    limits = Map.take(server, @limits)
+    Map.merge(limits, %{server_id: server.id, opened: Meanwhile.opened(limits)})
+  end
 
   mishka_gervaz do
     form do
@@ -43,7 +48,14 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm do
 
       groups do
         group :limits do
-          fields [:calls_a_minute, :give_up_after, :stop_after, :try_again_after, :shorten_after]
+          fields [
+            :opened,
+            :calls_a_minute,
+            :give_up_after,
+            :stop_after,
+            :try_again_after,
+            :shorten_after
+          ]
 
           ui do
             columns 2
@@ -52,6 +64,8 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :calls_a_minute, :number do
           required true
 
@@ -108,6 +122,10 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -118,13 +136,20 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm do
     defaults [:read]
 
     create :save do
-      accept [:server_id | @limits]
+      accept [:server_id, :opened | @limits]
       manual MishkaAutomation.Hub.Page.ServerLimitsForm.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :server_id, :uuid, allow_nil?: false, public?: true
 
     attribute :calls_a_minute, :integer,
@@ -168,13 +193,16 @@ defmodule MishkaAutomation.Hub.Page.ServerLimitsForm.Save do
 
   alias MishkaAutomation.Hub.Page.ServerLimitsForm
   alias MishkaAutomation.Hub.Servers
+  alias MishkaAutomation.Meanwhile
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     id = Ash.Changeset.get_attribute(changeset, :server_id)
-    limits = Map.new(ServerLimitsForm.limits(), &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+    typed = Map.new(ServerLimitsForm.limits(), &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+    opened = Ash.Changeset.get_attribute(changeset, :opened)
 
     with {:ok, server} <- Servers.of_person(id, actor),
+         {:ok, limits} <- Meanwhile.mine(opened, typed, Map.take(server, Map.keys(typed))),
          {:ok, changed} <-
            server
            |> Ash.Changeset.for_update(:limits, limits, actor: actor, tenant: server.site_id)

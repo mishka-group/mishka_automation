@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   require Logger
 
   alias Ash.Changeset
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Workflow
 
   @where [:group, :step, :pipe, :trigger]
@@ -44,6 +45,22 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     for sentence <- Workflow.Readable.refusals(draft, held),
         reduce: changeset,
         do: (changeset -> Changeset.add_error(changeset, field: :draft, message: sentence))
+  end
+
+  @doc """
+  Refuses on `:draft` a key typed into a step's headers that the workflow's draft `held` does not
+  have (`MishkaAutomation.Workflow.TypedKeys.refused/2`), said with its step: a draft that is
+  saved, started, copied or kept under a name never takes one in.
+  """
+  @spec refuse_keys(Changeset.t(), map() | nil, map() | nil) :: Changeset.t()
+  def refuse_keys(changeset, draft, held \\ nil) do
+    case Workflow.TypedKeys.refused(draft, held) do
+      nil ->
+        changeset
+
+      {step, n, sentence} ->
+        Changeset.add_error(changeset, field: :draft, message: said(sentence, "steps", step, n))
+    end
   end
 
   @doc """
@@ -127,7 +144,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   # key; an admin reads which one instead, and the raw text goes to the log. A pipe's condition
   # holding a key a condition does not have is said as the pipe's admin can mend it.
   defp sentence(%{action: :authorized_fields, pipe: _pipe} = error, "condition." <> _key) do
-    Logger.info("automation draft refused: #{inspect(error)}")
+    Logger.info("automation draft refused: #{Raised.kinds(error)}")
 
     gettext(
       "This pipe's condition is not written the way a condition is. Open the pipe and set When again."
@@ -135,7 +152,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   end
 
   defp sentence(%{action: :authorized_fields, field: field} = error, _path) do
-    Logger.info("automation draft refused: #{inspect(error)}")
+    Logger.info("automation draft refused: #{Raised.kinds(error)}")
 
     plain(
       "default",
@@ -146,7 +163,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   defp sentence(%{action: action, field: field} = error, _path)
        when action in [:required_fields, :not_empty] do
-    Logger.info("automation draft refused: #{inspect(error)}")
+    Logger.info("automation draft refused: #{Raised.kinds(error)}")
     plain("default", gettext_noop("{$field} is required."), field: label(field))
   end
 

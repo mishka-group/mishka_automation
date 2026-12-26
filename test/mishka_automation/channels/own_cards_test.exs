@@ -374,10 +374,16 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
 
     at_noon = %{now: ~U[2026-12-02 12:00:00Z], private: %{ash_oban?: true}}
     as_oban = [tenant: ctx.site.id, authorize?: false, context: at_noon]
-    given |> Ash.Changeset.for_update(:remind, %{}, as_oban) |> Ash.update!()
+    reminded = given |> Ash.Changeset.for_update(:remind, %{}, as_oban) |> Ash.update!()
     a_second_later!()
     assert said(ctx) == "This card still waits for you."
-    assert Enum.count(lines(ctx.chat), fn {_who, text} -> text =~ "The mug" end) == 1
+
+    # One person hears one reminder in that time, in a chat as at the bell.
+    reminded |> Ash.Changeset.for_update(:remind, %{}, as_oban) |> Ash.update!()
+    a_second_later!()
+    told = for {_who, text} <- lines(ctx.chat), do: text
+    assert Enum.count(told, &(&1 =~ "still waits for you")) == 1
+    assert Enum.count(told, &(&1 =~ "The mug")) == 1
   end
 
   describe "a card that is not what it was" do

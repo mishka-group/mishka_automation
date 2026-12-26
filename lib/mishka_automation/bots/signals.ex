@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Bots.Signals do
   alias MishkaAutomation.{Bot, BotItem, Signal, Trigger, Workflow}
   alias MishkaAutomation.Bots.Mail
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Changes.StoreSignal
   alias MishkaAutomation.Triggers.Bridges
 
@@ -118,7 +119,7 @@ defmodule MishkaAutomation.Bots.Signals do
   # A bot archived since it was read, say: the others hear it all the same.
   defp reached?({:error, error}, bot, came) do
     Logger.warning(
-      "automation: the signal #{came.name} did not reach the bot #{bot.id}: #{Exception.message(error)}"
+      "automation: the signal #{came.name} did not reach the bot #{bot.id}: #{Raised.kinds(error)}"
     )
 
     false

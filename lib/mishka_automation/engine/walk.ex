@@ -154,7 +154,7 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Evals.Findings
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
-  alias MishkaAutomation.{BlockRule, People, Shapes, StepType}
+  alias MishkaAutomation.{BlockRule, People, PlainWords, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Triggers.Waiting
@@ -825,10 +825,10 @@ defmodule MishkaAutomation.Engine.Walk do
         plain(
           "default",
           gettext_noop(
-            "\"{$step}\" uses the tool {$tool}, which is blocked on this site: {$why}"
+            ~s("{$step}" uses the tool "{$tool}", which is blocked on this site: {$why})
           ),
           step: step_name(step),
-          tool: tool,
+          tool: PlainWords.tool(tool),
           why: why
         )
 
