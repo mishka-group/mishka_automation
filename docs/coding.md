@@ -324,8 +324,8 @@ Pair a machine ▶ a code, shown once ▶ the agent calls machines.pair   ▶ pa
                                     ▶ the runner posts it to its door ▶ paired: the answer holds its own key
 ```
 
-The window writes the sentence for the agent, "Pair this machine with the code … on the mishka server.", where
-`mishka` is the site's name in the agent's own settings. Without the name of the server an agent may not look for the
+The window writes the sentence for the agent, "Pair this machine with the code … on the mishka-<site>-dev server.",
+where `mishka-<site>-dev` is the name the hub's own lines give the MCP in the agent's settings. Without the name of the server an agent may not look for the
 tool. When no machine takes a ready task, the page of its run and its own page say why, with the way to the machine's
 settings for whoever may change them (`Coding.Machines.Open.held/2`). The agent hears why too, and the name of a project
 only when the person it works for may see it.

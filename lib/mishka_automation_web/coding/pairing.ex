@@ -42,8 +42,6 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   @drawer "coding-code-drawer"
   # The address of the hub with the tools of a coding agent.
   @group "dev"
-  # What the site is called in the settings of the agent.
-  @server "mishka"
 
   @doc "What a page starts with."
   @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -173,7 +171,11 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   defp command(%{kind: :mcp, site_id: site_id} = machine, origin, code) do
     with {:ok, module} <- Plugins.fetch(:coding_agents, machine.agent),
          %{} = line <- connect(module, Facts.address(origin, @group), site_id) do
-      Map.merge(line, %{tell: tell(code), agent: module.info().label, server: @server})
+      Map.merge(line, %{
+        tell: tell(code, server(site_id)),
+        agent: module.info().label,
+        server: server(site_id)
+      })
     else
       _gone ->
         %{
@@ -181,9 +183,9 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
           where: nil,
           key?: false,
           login: nil,
-          tell: tell(code),
+          tell: tell(code, server(site_id)),
           agent: gettext("the agent"),
-          server: @server
+          server: server(site_id)
         }
     end
   end
@@ -200,12 +202,15 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     }
   end
 
+  # What the site is called in the settings of the agent, as the hub's own lines name it.
+  defp server(site_id), do: Hub.Connect.client_name(site_id, @group)
+
   # An agent looks its tools up by their server, so it finds none for a sentence that names no server.
-  defp tell(code),
+  defp tell(code, server),
     do:
       gettext("Pair this machine with the code {$code} on the {$server} server.",
         code: code,
-        server: @server
+        server: server
       )
       |> copied()
 
@@ -217,7 +222,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
 
     setup = %{
       address: address,
-      name: @server,
+      name: server(site_id),
       way: if(registration?, do: :browser, else: :key),
       registration?: registration?
     }
