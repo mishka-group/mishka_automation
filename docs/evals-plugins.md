@@ -185,7 +185,8 @@ defmodule OutsideShop.Evals.Search do
 - `readers:` and `managers:` name the permissions of your part. Only a person who holds one of
   `readers` sees its suite at all, its row and its numbers on the Evals page included.
 - An outcome and a check may say their `cost`, in US dollars: a `Decimal` or a number, so a model
-  call's `answer.usage.cost` is handed on as it is.
+  call's `answer.usage.cost` is handed on as it is. An outcome with a call no full price is known for says
+  `unpriced: true`, so what a trial cost is said as "at least", or as not known, and never as nothing.
 - An outcome is kept with its secrets hidden and at most 32 kB of it, for as long as the site keeps
   eval results. Keep ids and titles in it rather than a person's text.
 

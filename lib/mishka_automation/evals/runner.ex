@@ -876,6 +876,7 @@ defmodule MishkaAutomation.Evals.Runner do
        %{
          data: Kept.plain(data),
          cost: outcome |> Map.get(:cost) |> Verdict.dollars(),
+         unpriced: Map.get(outcome, :unpriced) == true,
          kept: outcome |> Map.get(:kept, %{}) |> Kept.plain(),
          once: Map.get(outcome, :once) == true
        }}
@@ -901,10 +902,20 @@ defmodule MishkaAutomation.Evals.Runner do
       outcome: kept,
       cut: cut?,
       cost: Enum.reduce(verdicts, outcome.cost, &Tally.sum(&1.cost, &2)),
+      unpriced: outcome.unpriced or unpriced?(item.checks, verdicts),
       kept: outcome.kept,
       once: outcome.once,
       ms: since(started)
     }
+  end
+
+  # A check that asked a model and says no cost: its model has no price.
+  defp unpriced?(checks, verdicts) do
+    checks
+    |> Enum.zip(verdicts)
+    |> Enum.any?(fn {check, said} ->
+      said.status in [:pass, :fail] and is_nil(said.cost) and Grading.paid?(check)
+    end)
   end
 
   # Plain code reads it first: a model is asked only of an outcome that failed no rule that counts.
@@ -951,6 +962,7 @@ defmodule MishkaAutomation.Evals.Runner do
       outcome: nil,
       cut: false,
       cost: nil,
+      unpriced: false,
       ms: ms
     }
   end
@@ -1175,7 +1187,8 @@ defmodule MishkaAutomation.Evals.Runner do
       "outcome" => try.outcome,
       "cut" => try.cut,
       "ms" => try.ms,
-      "cost" => try.cost && Decimal.to_string(try.cost, :normal)
+      "cost" => try.cost && Decimal.to_string(try.cost, :normal),
+      "unpriced" => try.unpriced
     }
   end
 

@@ -369,3 +369,5 @@
 - "Runs on" of a group says who does the work of its steps that do not choose themselves: the server, the server agent,
   or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins. A group
   inside such a group can be put back on "The server".
+- What the trial of a model cost is said also when that model has no price: not known, or at least what its priced
+  calls cost. It said nothing.
