@@ -906,6 +906,25 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     end
   end
 
+  describe "a question that takes a number" do
+    @month "How much may it spend each month? (US dollars) From 1 to 500."
+    @day "And at most each day? (US dollars) From 1 to 500."
+
+    test "says from what to what before a person types, for a site admin and a master", ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+
+      for key <- ["url_to_draft", "ask_notes"],
+          {conn, site} <- [{ctx.site_conn, ""}, {ctx.conn, "&site=#{ctx.site.id}"}] do
+        {:ok, view, _html} = live(conn, @root <> "?template=#{key}&step=3" <> site)
+        said = view |> render_async() |> unmarked()
+
+        assert said =~ @month
+        assert said =~ @day
+        refute said =~ "This must be from"
+      end
+    end
+  end
+
   describe "an answer the template refuses" do
     defp under?(view, field, sentence),
       do: has_element?(view, ~s|div:has(> [data-invalid] [name="form#{field}"])|, words(sentence))

@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   (`MishkaAutomation.Builder.Typed.setup_keys/1`: the template's `setup_keys/1` when it has one,
   else every field of its questions). The resource has no table: `:check` builds the answers with
   the template (`MishkaAutomation.Template.answers/2`) and keeps nothing, so a refused answer is
-  shown under its own question with the page's sentence ("This is needed.").
+  shown under its own question with the page's sentence ("This is needed."). A question that takes a
+  number says its range from the same guarded_struct (`MishkaAutomation.StepType.Page.Fields.ranges/1`).
 
   The questions a template marks `more: true` are a second field, "More options", in a group
   that starts closed, so the few questions every person answers stay on top and every other
@@ -31,6 +32,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.Kept
   alias MishkaGervaz.Form.Types.Field.KeyMap
@@ -202,11 +204,25 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
           asks: entry.asks
         })
         |> Typed.setup_keys()
+        |> ranged(Fields.ranges(entry.questions))
 
       :error ->
         []
     end
   end
+
+  # A question that takes a number says from what to what, so a person reads it before they type.
+  defp ranged(keys, ranges) do
+    Enum.map(keys, fn key ->
+      case {key[:type], ranges[key[:name]]} do
+        {:number, range} when is_binary(range) -> Keyword.update!(key, :label, &said(&1, range))
+        _unbounded -> key
+      end
+    end)
+  end
+
+  defp said(question, range),
+    do: gettext("{$question} {$range}.", question: question, range: range)
 
   @doc """
   The form's `on_validate` hook: hands the answers typed so far (both fields as one map) and the
