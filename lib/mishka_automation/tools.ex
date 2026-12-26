@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Tools do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.{Events, RiskClass, Triggers}
+  alias MishkaAutomation.{Events, PlainWords, RiskClass, Triggers}
   alias MishkaAutomation.Hub.{Catalog, Servers}
   alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.Hub.Tool, as: HubTool
@@ -402,15 +402,15 @@ defmodule MishkaAutomation.Tools do
 
   @doc """
   The one name every page, message and bell says for the tool `name` (`readable/2`, with the tool's own
-  resource); a name nothing installed has stays as it is. No query. The id stands beside it only on the
-  tool's own page and in the Library's list.
+  resource), or the words of the name itself for one nothing installed has. No query. The id may stand
+  small beside it, never in its place.
   """
   @spec name_of(String.t()) :: String.t()
   def name_of("outside:" <> _rest = name), do: readable(name, nil)
 
   def name_of(name) when is_binary(name) do
     case of(name) do
-      %{missing?: true} -> name
+      %{missing?: true} -> readable(name, nil)
       %{resource: resource} -> readable(name, resource)
     end
   end
@@ -559,14 +559,13 @@ defmodule MishkaAutomation.Tools do
 
   @doc """
   The permissions a tool asks for (`needs`, any one of them is enough) in words, for a person: each
-  area once, the dashboard's and the API's being one. An area of Automation has its own words,
-  another extension's is read from the permission's name.
+  area once, the dashboard's and the API's being one (`MishkaAutomation.PlainWords.permission/1`).
 
       iex> hub = "automation:hub:keys"
       iex> MishkaAutomation.Tools.needs_words(["admin:dashboard:" <> hub, "admin:api:" <> hub])
       "MCP access keys"
       iex> MishkaAutomation.Tools.needs_words(["admin:dashboard:blog:blog_post"])
-      "blog, blog post"
+      "Blog, blog post"
   """
   @spec needs_words([String.t()]) :: String.t()
   def needs_words(needs), do: needs |> needs_named() |> Enum.map_join(" / ", &elem(&1, 0))
@@ -581,8 +580,8 @@ defmodule MishkaAutomation.Tools do
   """
   @spec needs_named([String.t()]) :: [{String.t(), [String.t()]}]
   def needs_named(needs) do
-    by = Enum.group_by(needs, &area_words/1)
-    needs |> Enum.map(&area_words/1) |> Enum.uniq() |> Enum.map(&{&1, by[&1]})
+    by = Enum.group_by(needs, &PlainWords.permission/1)
+    needs |> Enum.map(&PlainWords.permission/1) |> Enum.uniq() |> Enum.map(&{&1, by[&1]})
   end
 
   @doc """
@@ -597,46 +596,6 @@ defmodule MishkaAutomation.Tools do
     |> spaced()
     |> String.replace(~r/\bids?\b/, &if(&1 == "id", do: "ID", else: "IDs"))
     |> String.replace(~r/^\p{Ll}/u, &String.upcase/1)
-  end
-
-  defp area_words(name) do
-    case String.split(name, ":", trim: true) do
-      ["admin", surface | [_ | _] = area] when surface in ["dashboard", "api"] -> area_name(area)
-      _another -> name
-    end
-  end
-
-  defp area_name(["automation"]), do: gettext("Open Automation")
-  defp area_name(["automation", "*"]), do: gettext("All of Automation")
-  defp area_name(["automation", "workflow"]), do: gettext("Workflows")
-  defp area_name(["automation", "run"]), do: gettext("Runs")
-  defp area_name(["automation", "decision"]), do: gettext("Decisions")
-  defp area_name(["automation", "template"]), do: gettext("Templates")
-  defp area_name(["automation", "library"]), do: gettext("Library")
-  defp area_name(["automation", "project"]), do: gettext("Projects")
-  defp area_name(["automation", "settings"]), do: gettext("Automation settings")
-  defp area_name(["automation", "hub"]), do: gettext("MCP hub")
-  defp area_name(["automation", "hub", "keys"]), do: gettext("MCP access keys")
-  defp area_name(["automation", "hub", "manage"]), do: gettext("Manage the MCP hub")
-  defp area_name(["automation", "knowledge"]), do: gettext("Knowledge")
-  defp area_name(["automation", "knowledge", "write"]), do: gettext("Write notes in Knowledge")
-  defp area_name(["automation", "knowledge", "memory"]), do: gettext("Manage memories")
-  defp area_name(["automation", "knowledge", "share"]), do: gettext("Approve and share notes")
-  defp area_name(["automation", "script"]), do: gettext("Write scripts")
-  defp area_name(["automation", "evals"]), do: gettext("Evals")
-  defp area_name(["automation", "evals", "write"]), do: gettext("Change and run evals")
-  defp area_name(["automation", "checks"]), do: gettext("Checks and learning")
-  defp area_name(["automation", "bots"]), do: gettext("Bots")
-  defp area_name(["automation", "bots", "write"]), do: gettext("Manage bots")
-  defp area_name(["automation", "channels"]), do: gettext("Channels")
-  defp area_name(["automation", "channels", "write"]), do: gettext("Manage channels")
-  defp area_name(["automation", "agents"]), do: gettext("Coding agents")
-  defp area_name(["automation", "agents", "write"]), do: gettext("Manage coding agents")
-
-  defp area_name(area) do
-    area
-    |> Enum.reject(&(&1 == "*"))
-    |> Enum.map_join(", ", &String.replace(&1, "_", " "))
   end
 
   @doc "What a tool may do by default, in words."

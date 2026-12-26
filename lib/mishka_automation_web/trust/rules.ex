@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{Plugins, StepRun, Tools, Wait}
+  alias MishkaAutomation.{PlainWords, Plugins, StepRun, Tools, Wait}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Trust.When
 
@@ -107,7 +107,8 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   @doc """
   What a blocklist rule may name, as its form offers it: every installed step type by its key and
-  every tool by its name, `{label, value}`, the step types first. A pattern can still be typed.
+  every tool by its name, `{label, value}`, the step types first: each label says it in words with the
+  name a pattern is written with after it. A pattern can still be typed.
   """
   @spec block_options() :: [{String.t(), String.t()}]
   def block_options do
@@ -115,9 +116,19 @@ defmodule MishkaAutomationWeb.Trust.Rules do
       for %{module: module} <- Plugins.infos(:step_types),
           values = Plugins.values(module),
           is_binary(values.key),
-          do: {gettext("Step type: {$key}", key: values.key), values.key}
+          do:
+            {gettext("Step type: {$name} · {$key}",
+               name: PlainWords.step_type(values.key),
+               key: values.key
+             ), values.key}
 
-    tools = for tool <- Tools.all(), do: {gettext("Tool: {$name}", name: tool.name), tool.name}
+    tools =
+      for tool <- Tools.all(),
+          do:
+            {gettext("Tool: {$name} · {$key}",
+               name: Tools.readable(tool.name, tool.resource),
+               key: tool.name
+             ), tool.name}
 
     Enum.sort(types) ++ Enum.sort(tools)
   end

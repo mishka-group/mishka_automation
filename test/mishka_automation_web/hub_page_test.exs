@@ -960,7 +960,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
     defp counted(text) do
       [_whole, tools, sources] =
-        Regex.run(~r/(\d+) tools from (\d+) sources/, MishkaCmsCore.Test.Text.unmarked(text))
+        Regex.run(~r/(\d+) of them, from (\d+) sources/, MishkaCmsCore.Test.Text.unmarked(text))
 
       {String.to_integer(tools), String.to_integer(sources)}
     end
@@ -1224,7 +1224,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
           |> element("[data-testid=hub-client-tools]")
           |> render()
           |> LazyHTML.from_fragment()
-          |> LazyHTML.query("[data-testid=hub-client-tool] .truncate.font-bold")
+          |> LazyHTML.query("[data-testid=hub-client-tool] [data-role=key]")
           |> Enum.map(&String.trim(LazyHTML.text(&1)))
 
         assert has_element?(

@@ -27,6 +27,16 @@
   that did not pass Safety with where another is picked, instead of "Some steps still need something".
 - A step whose job has a second model that did not pass Safety says "If it fails: the step stops", with why and the way to
   Safety, not "fallback".
+- Pages say names in words. A step, a tool, a rule of "Never allowed" and a permission of the CMS show what they are
+  ("Destroy: anything in Blog"), and the code stands small beside them or in a hint: in the Library, the autonomy
+  levels, the MCP hub, People, Settings, Templates and Evals.
+- A step the run did not take says where the run went instead, or that its condition was not met.
+- An archived workflow no longer reads "live" beside "Archived", and the toast after a template is set up names the new
+  workflow.
+- When Knowledge's embedding model can't be asked, the page says how many pieces wait for it, with the way to its
+  settings.
+- Settings shows no number beside "Chat channels" while there is none, and says plainly that a platform comes with its
+  plugin.
 - A decision card that somebody answers in another window says who answered it and what, before the next card opens.
 - The short text of a card about a page keeps the words of its pictures and paragraphs apart.
 - "Failed today" on the Overview says beside today's failures how many workflows still fail, on a phone too, where it

@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomation.StepType.Page.Record
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.StepType.Parts
@@ -94,7 +95,6 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
 
   defp facts(record) do
     [
-      %{key: "key", label: gettext("Key"), value: record.key, mono: true},
       %{
         key: "risk",
         label: gettext("Risk class"),
@@ -104,8 +104,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
       %{
         key: "plugin",
         label: gettext("Comes from the plugin"),
-        value: plugin(record),
-        mono: true
+        value: plugin(record)
       },
       %{key: "builder", label: gettext("In the builder"), value: Record.in_builder(record)}
     ] ++ connection(record)
@@ -118,7 +117,8 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
     end
   end
 
-  defp plugin(%Record{plugin: app}), do: plugin_link(%{id: to_string(app), label: to_string(app)})
+  defp plugin(%Record{plugin: app}),
+    do: plugin_link(%{id: to_string(app), label: PlainWords.plugin(app)})
 
   attr(:id, :string, required: true)
   attr(:label, :string, required: true)

@@ -299,7 +299,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     assert %{error: error} = run |> step_runs(opts(ctx)) |> List.last()
 
     assert error ==
-             ~s("Use" uses the tool #{@create}, which is blocked on this site: A person does it)
+             ~s("Use" uses the tool "#{MishkaAutomation.Tools.name_of(@create)}", which is blocked on this site: A person does it)
 
     assert projects(ctx, "x") == []
   end

@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Hub.Page.Agent
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
@@ -158,8 +159,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
           </div>
           <div class={["mt-1 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@anatomy.title}
-            <span class={[Components.mono_font(), "text-[11px] font-semibold text-[#5c5a54]"]}>
-              {@anatomy.key}
+            <span class="text-[11px] font-semibold text-[#5c5a54]" title={@anatomy.key}>
+              {@anatomy.kind}
             </span>
           </div>
         </div>
@@ -369,18 +370,24 @@ defmodule MishkaAutomationWeb.Library.Parts do
               data-risk={type.risk}
             >
               <span class={["absolute inset-y-0 left-0 w-1", Page.strip(type.risk)]}></span>
-              <span class={[
-                "line-clamp-2 text-[9.5px] font-semibold leading-[1.3] [overflow-wrap:anywhere]",
-                Components.mono_font(),
-                (type.missing? && "text-[#a23a52]") || Page.key_ink(shelf.tone)
-              ]}>
-                {type.key}
-              </span>
-              <span class={[
-                "mt-[3px] block text-[11.5px] font-bold leading-[1.25]",
-                (type.missing? && "text-[#a23a52]") || "text-[#17161a]"
-              ]}>
+              <span
+                class={[
+                  "block text-[12px] font-bold leading-[1.25]",
+                  (type.missing? && "text-[#a23a52]") || "text-[#17161a]"
+                ]}
+                data-role="name"
+              >
                 {type.label}
+              </span>
+              <span
+                class={[
+                  "mt-[3px] line-clamp-2 text-[9px] font-medium leading-[1.3] [overflow-wrap:anywhere]",
+                  Components.mono_font(),
+                  (type.missing? && "text-[#a23a52]") || Page.key_ink(shelf.tone)
+                ]}
+                data-role="key"
+              >
+                {type.key}
               </span>
             </.link>
             <button
@@ -546,7 +553,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
         </span>
       </div>
       <div class="mt-2 text-xs font-medium leading-[1.55] text-[#5c5a54]">
-        <span class={[Components.mono_font(), "font-semibold text-[#a23a52]"]}>{@first.key}</span>
+        <span class="font-semibold text-[#a23a52]" title={@first.key}>{PlainWords.step_type(
+          @first.key
+        )}</span>
         {gettext(
           ".input {$count :number}\n.match $count\none {{comes from a plugin that is not installed. 1 workflow cannot publish a new version. Nothing crashes.}}\n* {{comes from a plugin that is not installed. {$count} workflows cannot publish a new version. Nothing crashes.}}",
           count: @held
@@ -626,7 +635,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Tools")}</h2>
           <div class={["mt-[3px]", muted()]} data-testid="library-tools-sub">
             {gettext(
-              ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. 1 tool from {$sources} sources is offered on {$site}, of the {$listed} listed below. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$count} tools from {$sources} sources are offered on {$site}, of the {$listed} listed below. Press a name to open it.}}",
+              ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. {$listed :number} tools are listed below. 1 of them, from {$sources} sources, may be used on {$site} now. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$listed :number} tools are listed below. {$count} of them, from {$sources} sources, may be used on {$site} now. Press a name to open it.}}",
               sources: @counted.sources,
               site: @site,
               count: @counted.tools,
@@ -1159,7 +1168,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
             >
               {gettext(".input {$count :number}\n.match $count\none {{1 file}}\n* {{{$count} files}}",
                 count: skill.files
-              )} · {gettext("{$n} tokens a call",
+              )} · {gettext("adds {$n} tokens to a call",
                 n: num(skill.call_tokens)
               )}
             </span>

@@ -229,12 +229,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
           data-risk={tool.risk}
         >
           <span class="min-w-0">
-            <span class={[
-              "block truncate text-[12.5px] font-bold text-[#17161a]",
-              Components.mono_font()
-            ]}>
-              {tool.name}
-            </span>
+            <Cells.tool_name name={tool.name} />
             <Cells.wire_name name={tool.name} full?={@full?.ok? and @full?.result} />
             <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{tool.summary}</span>
           </span>

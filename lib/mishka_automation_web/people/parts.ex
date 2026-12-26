@@ -726,8 +726,7 @@ defmodule MishkaAutomationWeb.People.Parts do
             </span>
           </span>
           <span class="min-w-0 text-xs font-medium text-[#6f6d68] @max-[620px]:col-span-full">
-            {role.text}
-            <.permission_chip key={role[:permission]} />
+            <span title={role[:permission]} data-role="allows">{role.text}</span>
             <span :if={role[:quiet?]} class="font-semibold text-[#8a5a00]" data-role="no-cards">
               {gettext("Cards of this project reach them only when a card names them.")}
             </span>
@@ -814,7 +813,7 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  @doc "A CMS permission as a small muted code chip beside the business words, nothing for nil."
+  @doc "A name the code uses as a small muted chip beside its words, on a page that a developer reads; nothing for nil."
   attr(:key, :any, required: true)
 
   def permission_chip(%{key: key} = assigns) when is_binary(key) do

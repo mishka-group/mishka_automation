@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.BlockRule
+  alias MishkaAutomation.{BlockRule, PlainWords}
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
   alias MishkaAutomationWeb.{FormState, Routes}
   alias MishkaAutomationWeb.Trust.{History, Request, When}
@@ -421,10 +421,10 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   def beside_text(names),
     do:
       gettext("It also holds for {$names}: other names of the same act.",
-        names: Enum.join(names, ", ")
+        names: names |> Enum.map(&PlainWords.rule/1) |> Enum.uniq() |> Enum.join(", ")
       )
 
-  @doc "The rule's pattern and why it is blocked."
+  @doc "What the rule holds for, in words, its pattern in the hint, and why it is blocked."
   @spec rule_pattern(map()) :: Phoenix.LiveView.Rendered.t()
   def rule_pattern(rule) do
     assigns = %{pattern: rule.pattern, why: rule.why}
@@ -432,10 +432,11 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     ~H"""
     <span class="flex min-w-0 flex-col">
       <span
-        class="truncate font-mono text-[12.5px] font-bold text-[#17161a]"
-        data-testid="trust-rule-pattern"
+        class="truncate text-[12.5px] font-bold text-[#17161a]"
+        title={@pattern}
+        data-testid="trust-rule-words"
       >
-        {@pattern}
+        {PlainWords.rule(@pattern)}
       </span>
       <span class={["truncate", muted()]}>{@why}</span>
     </span>

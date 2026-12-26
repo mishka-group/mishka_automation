@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Decisions.People do
   import Ash.Expr
 
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.PlainWords
 
   @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
@@ -155,7 +156,10 @@ defmodule MishkaAutomation.Decisions.People do
     do: gettext("Anyone who may share knowledge")
 
   defp name("permission:" <> permission),
-    do: plain("default", gettext_noop("Anyone with {$permission}"), permission: permission)
+    do:
+      plain("default", gettext_noop("Anyone who holds \"{$permission}\""),
+        permission: PlainWords.permission(permission)
+      )
 
   defp name(_other), do: nil
 end

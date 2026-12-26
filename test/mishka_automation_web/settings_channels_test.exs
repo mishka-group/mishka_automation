@@ -59,10 +59,15 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
       view = open(conn)
       html = unmarked(render(view))
 
-      assert has_element?(view, "[data-testid=settings-channels-empty]", "No chat platform")
-      assert has_element?(view, "[data-testid=settings-channels-empty]", "automation:channels")
+      assert has_element?(
+               view,
+               "[data-testid=settings-channels-empty]",
+               "No plugin brings a chat"
+             )
+
+      refute has_element?(view, "[data-testid=settings-channels-empty]", "automation:channels")
       refute has_element?(view, "[data-testid=settings-channel]")
-      assert has_element?(view, "[data-testid=settings-menu-channels-count]", "0")
+      refute has_element?(view, "[data-testid=settings-menu-channels-count]")
       for name <- @platforms, do: refute(html =~ name)
     end
   end
@@ -72,7 +77,11 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
     view |> element("[data-testid=settings-channels-connect]") |> render_click()
     drawer = view |> element("[data-testid=settings-channel-missing-drawer]") |> render()
 
-    assert unmarked(drawer) =~ "automation:channels"
+    assert unmarked(drawer) =~ "A platform comes with its plugin."
+
+    assert unmarked(drawer) =~
+             "For developers: a platform is one plugin on the event automation:channels."
+
     refute unmarked(drawer) =~ "What exists today"
     for name <- @platforms, do: refute(unmarked(drawer) =~ name)
   end
