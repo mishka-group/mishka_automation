@@ -158,6 +158,12 @@ defmodule MishkaAutomation.Coding.Step.SessionTest do
     assert [%{run_id: run_id, meta: meta} = line] = sessions(ctx)
     assert {line.kind, run_id, line.step_id} == {"agent_session", run.id, "ask"}
     assert {meta["task_id"], meta["agent"]} == {task.task_id, "Claude Code"}
+
+    # Its agent told no numbers, so none stands there.
+    assert unmarked(line.message) ==
+             "Claude Code finished its session: it told no turns and no cost"
+
+    assert {meta["turns"], meta["cost"]} == {nil, nil}
     refute inspect(line) =~ "s3cret"
   end
 
