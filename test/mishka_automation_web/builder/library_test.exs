@@ -23,10 +23,11 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
                "Answer from notes",
                "Agent",
                "Coding agent",
+               "Give to a team",
                "Compare models"
              ]
 
-    assert Enum.map(ai, & &1.icon) == ~w(spark list list book spark code spark)
+    assert Enum.map(ai, & &1.icon) == ~w(spark list list book spark code users spark)
 
     refute Enum.any?(ai, & &1[:locked])
   end

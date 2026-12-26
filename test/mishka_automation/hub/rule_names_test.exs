@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     "script.lua" => "runs code, each function of it ruled on by its own name",
     "cms.tool_call" => "calls a tool, ruled on by the tool's own name",
     "agent.session" => "gives a task to a paired machine; tasks.claim takes it there",
+    "team.give" => "puts work before a team's lead; no tool does",
     "github.pull_request" => "opens a pull request outside; no tool does",
     "github.open_work" => "reads what is open on GitHub; no tool does",
     "github.issue" => "reads an issue on GitHub; no tool does",
