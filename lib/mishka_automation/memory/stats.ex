@@ -24,8 +24,9 @@ defmodule MishkaAutomation.Memory.Stats do
       `mode: :memory` (`sample/4`). They wait in a buffer the owner process writes every second
       (`flush_samples/0`), never inside a run.
 
-  All of it is lost when the node stops: the counts of up to a minute, the ring and the samples
-  not yet written.
+  A node that stops writes its counts and samples first (`MishkaAutomation.LastWrites`); its ring is lost.
+  A node that crashes loses all of it: the counts of up to a minute, the ring and the samples not
+  yet written.
   """
 
   alias MishkaAutomation.Memory.Plan
@@ -328,9 +329,8 @@ defmodule MishkaAutomation.Memory.Stats do
   """
   @spec flush_samples() :: :ok
   def flush_samples do
-    for {ref, site_id, row} <- :ets.tab2list(@samples) do
-      :ets.delete(@samples, ref)
-
+    for {ref, _site_id, _row} <- :ets.tab2list(@samples),
+        {_ref, site_id, row} <- :ets.take(@samples, ref) do
       MishkaAutomation.Run
       |> Ash.Changeset.for_create(:keep_memory, row, tenant: site_id, context: @engine)
       |> Ash.create()
@@ -367,19 +367,7 @@ defmodule MishkaAutomation.Memory.Stats do
 
   defp flushed(row, minute, node, _now, flush)
        when tuple_size(row) == tuple_size(@empty) and is_binary(elem(elem(row, 0), 1)) do
-    {workflow_id, site_id} = key = elem(row, 0)
-
-    [row] = :ets.take(@counts, key)
-    :ets.insert(@counts, {{:prev, workflow_id, site_id}, flush, row})
-
-    attrs =
-      Map.new(@positions, fn {name, at} -> {name, elem(row, at - 1)} end)
-      |> Map.merge(%{workflow_id: workflow_id, node: node, minute: minute})
-
-    MishkaAutomation.MemoryStat
-    |> Ash.Changeset.for_create(:write, attrs, tenant: site_id, context: @engine)
-    |> Ash.create()
-
+    for row <- :ets.take(@counts, elem(row, 0)), do: counted(row, minute, node, flush)
     :ok
   end
 
@@ -389,6 +377,19 @@ defmodule MishkaAutomation.Memory.Stats do
   end
 
   defp flushed(_row, _minute, _node, _now, _started), do: :ok
+
+  defp counted(row, minute, node, flush) do
+    {workflow_id, site_id} = elem(row, 0)
+    :ets.insert(@counts, {{:prev, workflow_id, site_id}, flush, row})
+
+    attrs =
+      Map.new(@positions, fn {name, at} -> {name, elem(row, at - 1)} end)
+      |> Map.merge(%{workflow_id: workflow_id, node: node, minute: minute})
+
+    MishkaAutomation.MemoryStat
+    |> Ash.Changeset.for_create(:write, attrs, tenant: site_id, context: @engine)
+    |> Ash.create()
+  end
 
   defp row_of(workflow_id),
     do:

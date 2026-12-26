@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
   every tool it starts, `outside:<prefix>:` one outside server's) or one outcome (`outcome`,
   one of `MishkaAutomation.HubCall.outcomes/0`, or `not_done` for what was refused or failed; another
   word reads nothing) when given, and what a
-  line draws: its client's name and whom it acted as, in one site as the reader may see them
+  line draws: its client's name, the workflow whose run made it and whom it acted as, in one site as the reader may see them
   (`user_text`), on All sites the account itself and the client by `HubClient :master_of_calls`.
 
   `ended/2`, `on_tools/2` and `of_site/2` keep the same rows for the table's own filters and for the
@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
     |> ended(Ash.Query.get_argument(query, :outcome))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.load(
-      [client: client_fields(query.tenant, context.actor)] ++ who(query.tenant, context.actor)
+      [:run_workflow_name, client: client_fields(query.tenant, context.actor)] ++
+        who(query.tenant, context.actor)
     )
   end
 

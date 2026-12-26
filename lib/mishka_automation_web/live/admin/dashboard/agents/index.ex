@@ -14,8 +14,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   is not built is pale with what it waits for (`MishkaAutomationWeb.Components.later/1`), and a site
   whose plugin is off sees that alone.
 
-  Live: it follows `MishkaAutomation.Topics.coding/1`, and reads again once a minute, since a machine
-  that stops calling says nothing (`MishkaAutomationWeb.Coding.Parts.look_again/1`).
+  Live: it follows `MishkaAutomation.Topics.coding/1` and the keys of the hub, and reads again once a
+  minute, since a machine that stops calling says nothing (`MishkaAutomationWeb.Coding.Parts.look_again/1`).
 
   ## Test ids
 
@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.coding/1)
+      |> LivePage.follow(&(Topics.coding(&1) ++ Topics.hub_clients(&1)))
 
     {:ok, new_socket}
   end

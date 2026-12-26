@@ -13,11 +13,13 @@ defmodule MishkaAutomation.Triggers.PostPublishedTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Builder.StepSearch
+  alias MishkaAutomation.Dev.SampleWorkflows
   alias MishkaAutomation.Test.BlogDesk
   alias MishkaAutomation.Triggers.{Events, Taps}
   alias MishkaInstaller.Event.Hook
 
   @published "blog:post:published"
+  @button "blog:blog_post:after_publish"
 
   test "is not offered where no blog fires it" do
     refute Events.known?(@published)
@@ -39,6 +41,63 @@ defmodule MishkaAutomation.Triggers.PostPublishedTest do
       %{site: site, admin: admin} = automation_site(%{})
       found = StepSearch.search("post published", 1, %{site_id: site.id, actor: admin})
       assert JSON.encode!(found.starts) =~ "A blog post is published (any way)"
+    end
+
+    test "it stands first of a post's events, and the button's own says that it hears the button alone" do
+      choices =
+        Enum.find_value(Events.options(nil), fn {_group, choices} ->
+          if List.keyfind(choices, @published, 1), do: choices
+        end)
+
+      assert [{first, @published} | others] = choices
+      assert unmarked(first) =~ "(any way)"
+      assert {button, @button} = List.keyfind(others, @button, 1)
+      assert unmarked(button) =~ "(the button alone)"
+    end
+
+    test "the sample \"Share a published post\" starts one run however a post goes live" do
+      sample = Enum.find(SampleWorkflows.all(%{}, 0), &(&1.name == "Share a published post"))
+      ctx = live_workflow()
+
+      workflow =
+        published_workflow!(
+          name: sample.name,
+          project_id: ctx.project.id,
+          draft: sample.draft,
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      on_exit(fn ->
+        Taps.put(ctx.site.id, %{})
+        :sys.get_state(Taps)
+      end)
+
+      :sys.get_state(Taps)
+      ref = watch_telemetry([Taps.heard_event()])
+      site_id = ctx.site.id
+
+      ways = [
+        {"By its button", [@button], ctx.admin},
+        {"Saved as published", [], ctx.admin},
+        {"By its schedule", [], nil}
+      ]
+
+      for {title, before, actor} <- ways do
+        post = BlogDesk.post!(site_id, %{title: title})
+        for event <- before, do: Hook.call(event, post)
+        Hook.call(@published, %{post: post, site_id: site_id, actor: actor})
+        assert_receive {_heard, ^ref, %{queued: 1}, %{site_id: ^site_id, outcome: :queued}}
+      end
+
+      Oban.drain_queue(queue: :automation)
+
+      titles =
+        for run <- MishkaAutomation.list_runs!(actor: ctx.admin, tenant: site_id),
+            run.workflow_id == workflow.id,
+            do: run.input["post"]["title"]
+
+      assert Enum.sort(titles) == ["By its button", "By its schedule", "Saved as published"]
     end
 
     test "a person who publishes two posts starts two runs, and one post told twice starts one" do

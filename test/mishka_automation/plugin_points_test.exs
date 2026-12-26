@@ -150,6 +150,8 @@ defmodule MishkaAutomation.PluginPointsTest do
     coding_checks: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_checks, "},
     coding_boxes: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_boxes, "},
     coding_hosts: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_hosts, "},
+    decision_changed:
+      {"test/mishka_automation/channels/cards_test.exs", "plug_in(Events.decision_changed(), "},
     channel_heard:
       {"test/mishka_automation/channels_test.exs", "plug_in(Events.channel_heard(), "},
     theme_parts: {"test/outside_shop/theme_test.exs", "plug_in(:theme_parts, "},

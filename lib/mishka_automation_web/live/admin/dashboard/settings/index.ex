@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -123,8 +123,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       |> switch_state()
       |> Ask.attach()
       |> Windows.attach(
-        outside: ["site-limits", "site-jobs", "script-sites", "memory-sites", "hub-open-sites"]
+        inline: [
+          "site-limits",
+          "site-jobs",
+          "script-sites",
+          "memory-sites",
+          "hub-open-sites",
+          "settings-pipeline"
+        ]
       )
+      |> Leave.attach()
       |> Toast.attach()
       |> assign(moved: MapSet.new())
       |> MishkaAutomationWeb.Live.tables(&topics/1, &Function.identity/1, halt: false)
@@ -224,8 +232,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   def handle_event("read_retry", %{"key" => "counted"}, socket),
     do: {:noreply, start_counts(socket)}
 
-  def handle_event("section", %{"section" => key}, socket),
+  # The part that is open stays as it is, with what is typed in it.
+  def handle_event("section", %{"section" => key}, %{assigns: %{section: %{key: key}}} = socket),
     do: {:noreply, push_patch(socket, to: section_path(key))}
+
+  def handle_event("section", %{"section" => key}, socket),
+    do: {:noreply, Windows.change_tab(socket, section_path(key))}
 
   def handle_event("switch", _params, %{assigns: %{on?: true}} = socket) do
     %{site_id: site_id, site_name: name} = socket.assigns.context
@@ -287,6 +299,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       :ok ->
         socket
         |> switch_state()
+        |> Undo.forget(&(&1 == {:switch_on, site_id}))
         |> Toast.push(:ok, gettext("Automation is on again on {$site}.", site: name))
 
       {:error, _refused} ->
@@ -344,6 +357,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   def handle_info({:settings_ask, confirm, event, params}, socket) when is_binary(event),
     do: {:noreply, Ask.ask(socket, confirm, nil, event, params)}
+
+  def handle_info({:settings_forget, stale?}, socket) when is_function(stale?, 1),
+    do: {:noreply, Undo.forget(socket, stale?)}
 
   def handle_info({:settings_window, :open, id}, socket) when is_binary(id),
     do: {:noreply, Windows.open(socket, id)}
@@ -669,6 +685,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         </div>
       </div>
 
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

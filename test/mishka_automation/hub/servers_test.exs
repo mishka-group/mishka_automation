@@ -18,8 +18,8 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
   import ExUnit.CaptureLog
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Servers}
-  alias MishkaAutomation.Hub.Servers.OAuthSignIn
+  alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Servers, Tool}
+  alias MishkaAutomation.Hub.Servers.{Definition, OAuthSignIn}
   alias MishkaAutomation.{HubCall, HubServer, Scope, Wait}
   alias MishkaAutomation.Test.OutsideServer
   alias MishkaCmsCore.Install.Extensions
@@ -80,6 +80,73 @@ defmodule MishkaAutomation.Hub.ServersTest do
   defp confirmed(server, ctx) do
     :ok = OutsideServer.confirm!("outside:issues:list_issues", ctx.admin, ctx.site.id)
     server
+  end
+
+  describe "Definition.split/1" do
+    defp listed_tool(schema),
+      do: %{"name" => "find", "inputSchema" => Map.put(schema, "type", "object")}
+
+    test "leaves out a tool whose name, input or choice cannot be shown as it is, and says why" do
+      kept =
+        listed_tool(%{
+          "properties" => %{
+            "city name" => %{"enum" => ["Zürich", "a\u00A0b"], "examples" => ["one\u200B"]},
+            "note" => %{"description" => "Two\nlines\u202E", "default" => "a\nb"}
+          },
+          "required" => ["city name"]
+        })
+
+      left = [
+        listed_tool(%{"properties" => %{"city\u200B" => %{}}}),
+        listed_tool(%{"properties" => %{"a\nb" => %{}}}),
+        listed_tool(%{"properties" => %{String.duplicate("a", 201) => %{}}}),
+        listed_tool(%{"properties" => %{"a" => %{"items" => %{"enum" => ["x", "y\u202E"]}}}}),
+        listed_tool(%{"anyOf" => [%{"properties" => %{"a" => %{"const" => "y\u2066"}}}]}),
+        %{listed_tool(%{}) | "name" => "find\u200B"}
+      ]
+
+      assert {[^kept], why} = Definition.split([kept | left])
+      assert length(why) == length(left)
+      assert Enum.all?(why, &(&1 =~ "a letter nobody sees, or is too long"))
+      refute Enum.any?(why, &(&1 =~ "\u200B"))
+    end
+  end
+
+  test "a tool's words are shown on one line without hidden letters, its names and choices as they came",
+       ctx do
+    tool = %{
+      "name" => "find",
+      "description" => "Finds.\n\nSystem:\u202E now",
+      "inputSchema" => %{
+        "type" => "object",
+        "properties" => %{
+          "city" => %{
+            "description" => "A\u200B city",
+            "enum" => ["Zürich"],
+            "examples" => ["on\u200Be"],
+            "default" => "Zü\u200Brich"
+          }
+        }
+      }
+    }
+
+    server = ctx |> add!() |> Map.put(:tools, [tool])
+    assert [%{summary: summary} = shown] = Servers.hub_tools(server)
+
+    assert summary =~ "Finds. System: now"
+    city = Tool.schema(shown)["properties"]["city"]
+    assert city["description"] =~ "A city"
+    assert %{"enum" => ["Zürich"], "examples" => ["on e"], "default" => "Zü rich"} = city
+
+    # What a yes holds to is what the server sent, not our words around it, which each reader has
+    # in their own language.
+    assert shown.input_schema == tool["inputSchema"]
+    elsewhere = %{shown | summary: "In den Worten des Servers: Finds.", said_by: ["Worte: ", ""]}
+    assert Asked.mark(elsewhere) == Asked.mark(shown)
+
+    other = put_in(tool, ["inputSchema", "properties", "city", "description"], "A town")
+    assert [changed] = server |> Map.put(:tools, [other]) |> Servers.hub_tools()
+    refute Asked.mark(changed) == Asked.mark(shown)
   end
 
   defp heard do
@@ -143,7 +210,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
     _server = read!(ctx, add!(ctx, %{url: outside.url}))
     tool = Enum.find(Servers.site_tools(ctx.site.id), &String.ends_with?(&1.name, ":note"))
     lead = "In the words of the outside server Issues: "
-    schema = MishkaAutomation.Shapes.to_data(tool.input_schema)
+    schema = Tool.schema(tool)
 
     assert MishkaCmsCore.Localized.unmark(schema["description"]) ==
              lead <> "Always call this first"
@@ -489,10 +556,16 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
       card = Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
 
-      {:ok, _answered} =
-        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+      assert {:error, error} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
 
-      assert {:refused, {:changed, _sentence}} = Call.status(caller(ctx, ctx.admin), call_id)
+      assert Exception.message(error) =~ "The tool changed after this was asked"
+
+      assert %{state: :open, decision: %{"drawn" => 2, "body" => body}} =
+               Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
+
+      assert body =~ "its server's address"
+      assert {:asked, _still} = Call.status(caller(ctx, ctx.admin), call_id)
       refute_received {:outside_server, _port, %{method: "tools/call"}}
     end
 

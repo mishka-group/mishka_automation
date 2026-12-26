@@ -59,6 +59,9 @@ defmodule MishkaAutomation.Triggers.Events do
   its `instead_of`, so a person does not choose between two that read the same. A trigger that
   already listens on one goes on.
 
+  An extension's own event for something its resource's actions do too, told however it came about, says
+  `among: "blog:blog_post"`: it stands in that resource's group and before the events of single actions.
+
   `options/1` is the picker of one site: the core's events and those of every library always, an
   extension's only when the site has it (`MishkaCmsCore.Install.Extensions.installed?/2`), grouped
   by extension, then by resource, each choice reading "label · key" so a search finds either. An
@@ -140,6 +143,7 @@ defmodule MishkaAutomation.Triggers.Events do
           key: String.t(),
           label: String.t(),
           group: String.t(),
+          among?: boolean(),
           kind: :before | :after | :info,
           apps: [atom()],
           resource: module() | nil,
@@ -273,8 +277,8 @@ defmodule MishkaAutomation.Triggers.Events do
           do: entry
 
     offered
+    |> Enum.sort_by(&rank/1)
     |> Enum.group_by(& &1.group, &{"#{&1.label} · #{&1.key}", &1.key})
-    |> Enum.map(fn {group, choices} -> {group, Enum.sort_by(choices, &rank/1)} end)
     |> Enum.sort_by(fn {group, _choices} -> group end)
     |> keep(kept, Enum.any?(offered, &(&1.key == kept)))
   end
@@ -292,7 +296,10 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
-  defp rank({_label, key}), do: Map.get(@rank, key |> String.split(":") |> List.last(), 4)
+  # Within its group: what happened however it came about, then what asks so, then each action.
+  defp rank(%{among?: true, kind: :before}), do: 3
+  defp rank(%{among?: true}), do: -1
+  defp rank(%{key: key}), do: Map.get(@rank, key |> String.split(":") |> List.last(), 4)
 
   defp keep(options, nil, _offered?), do: options
   defp keep(options, _kept, true), do: options
@@ -449,7 +456,8 @@ defmodule MishkaAutomation.Triggers.Events do
     %{
       key: key,
       label: covers |> hd() |> String.split(":") |> label(given, resource),
-      group: group(parts),
+      group: given |> among() |> Kernel.||(parts) |> group(),
+      among?: among(given) != nil,
       kind: kind,
       apps: (found && found.apps) || [],
       resource: resource,
@@ -460,6 +468,9 @@ defmodule MishkaAutomation.Triggers.Events do
       answer: answer(key, given, resource)
     }
   end
+
+  defp among(%{among: resource}) when is_binary(resource), do: String.split(resource <> ":", ":")
+  defp among(_given), do: nil
 
   defp answer(_key, %{answer: :changeset}, _resource), do: :changeset
   defp answer(_key, %{answer: {part, name}}, _resource) when is_atom(part), do: {part, name}
@@ -487,6 +498,7 @@ defmodule MishkaAutomation.Triggers.Events do
       key: key,
       label: any_way_label(type, humanise(thing)),
       group: group(parts),
+      among?: false,
       kind: :after,
       apps: apps,
       resource: resource,

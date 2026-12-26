@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
   """
   use ExUnit.Case, async: true
 
+  alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Hub.Servers.{Definition, OpenApi.Description}
 
   @fixtures Path.expand("../../../support/fixtures/openapi", __DIR__)
@@ -52,6 +53,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
     tool
   end
 
+  defp inputs(tool), do: tool["inputSchema"]["properties"]
+
   defp left(document, opts \\ []) do
     {:ok, read} = read(document, opts)
     for %{left: why} when is_binary(why) <- read.operations, do: why
@@ -59,6 +62,34 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
 
   defp json_body(schema),
     do: %{"requestBody" => %{"content" => %{"application/json" => %{"schema" => schema}}}}
+
+  defp needed(operation), do: put_in(operation, ["requestBody", "required"], true)
+
+  # Lists its orders, with a filter that names `fields` fields of parts that name each other.
+  defp filtered(fields, more \\ %{}) do
+    part = fn n -> %{"type" => "string", "description" => "Field #{n} of an order."} end
+
+    parts = %{
+      "Filter" => %{
+        "type" => "object",
+        "description" => "Only the orders that fit.",
+        "properties" =>
+          Map.new(1..fields, &{"f#{&1}", part.(&1)})
+          |> Map.merge(%{"and" => %{"$ref" => "#/components/schemas/Filter"}})
+          |> Map.merge(more)
+      }
+    }
+
+    filter = %{
+      "name" => "filter",
+      "in" => "query",
+      "style" => "deepObject",
+      "schema" => %{"$ref" => "#/components/schemas/Filter"}
+    }
+
+    list = %{"parameters" => [filter, parameter("page", "query"), parameter("sort", "query")]}
+    document(%{"/orders" => %{"get" => list}}, %{"components" => %{"schemas" => parts}})
+  end
 
   defp parameter(name, place, more \\ %{}),
     do: Map.merge(%{"name" => name, "in" => place, "schema" => %{"type" => "string"}}, more)
@@ -217,6 +248,21 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
              %{"X-Trace" => "header"}
   end
 
+  test "a query input the service's address already gives a value to is left out, and said" do
+    parameters =
+      for name <- ["api-version", "shop", "shop[id]", "page"], do: parameter(name, "query")
+
+    document = document(%{"/orders" => %{"get" => %{"parameters" => parameters}}})
+    address = @url <> "?api%2Dversion=2&shop%5Bname%5D=a"
+
+    assert Map.keys(inputs(tool(document, url: address))) == ["page"]
+    assert {:ok, %{facts: %{typed: typed}}} = read(document, url: address)
+    assert Enum.sort(typed) == ["api-version", "shop", "shop[id]"]
+
+    assert map_size(inputs(tool(document))) == 4
+    assert {:ok, %{facts: %{typed: []}}} = read(document)
+  end
+
   test "what cannot be a tool is left out with its reason" do
     file = %{"requestBody" => %{"content" => %{"multipart/form-data" => %{"schema" => %{}}}}}
     xml = %{"requestBody" => %{"content" => %{"application/xml" => %{"schema" => %{}}}}}
@@ -276,6 +322,54 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
         do: refute(Description.reason(reason) == reason)
   end
 
+  describe "an input too big to list" do
+    test "that a call can do without is shortened, and the others stay whole" do
+      tool = tool(filtered(3_000))
+      assert %{"filter" => filter, "page" => page, "sort" => _sort} = inputs(tool)
+      assert %{"type" => "object", "description" => "Only the orders that fit."} = filter
+      assert Map.keys(filter) -- ["type", "description"] == [Servers.not_listed()]
+      assert page == %{"type" => "string"}
+      refute is_map_key(tool["inputSchema"], "$defs")
+      assert {[^tool], []} = Definition.split([tool])
+
+      whole = tool(filtered(30))
+      assert whole["inputSchema"]["$defs"]["Filter"]["properties"]["f30"]
+      refute inspect(whole) =~ Servers.not_listed()
+    end
+
+    test "is another one as soon as a part that is not shown is, and else the same" do
+      mark = fn document -> inputs(tool(document))["filter"][Servers.not_listed()] end
+      assert mark.(filtered(3_000)) == mark.(filtered(3_000))
+      assert mark.(filtered(3_000)) != mark.(filtered(3_001))
+
+      renamed = %{"f1" => %{"type" => "string", "description" => "Pays the order."}}
+      assert mark.(filtered(3_000)) != mark.(filtered(3_000, renamed))
+      # An example is no part of what a tool takes.
+      with_example = put_in(filtered(3_000), ["components", "schemas", "Filter", "example"], %{})
+      assert mark.(filtered(3_000)) == mark.(with_example)
+    end
+
+    test "that a call needs leaves the operation out" do
+      document =
+        update_in(filtered(3_000), ["paths", "/orders", "get", "parameters"], fn [filter | rest] ->
+          [Map.put(filter, "required", true) | rest]
+        end)
+
+      assert {[], [{"get_orders", "too_big"}]} = tools(document)
+    end
+
+    test "is shortened to the kinds its choices have" do
+      parts = %{
+        "type" => "object",
+        "properties" => Map.new(1..3_000, &{"p#{&1}", %{"type" => "string"}})
+      }
+
+      choices = %{"anyOf" => [parts, %{"type" => "array", "items" => parts}]}
+      body = tool(one(json_body(choices)))
+      assert inputs(body)["body"]["type"] == ["object", "array"]
+    end
+  end
+
   test "shapes real services write are read as they are meant" do
     # ash_json_api writes a query's style on what is in the path.
     by_id = %{"parameters" => [Map.put(parameter("id", "path"), "style", "form")]}
@@ -303,7 +397,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
       "properties" => Map.new(1..30_000, &{"p#{&1}", %{"type" => "string"}})
     }
 
-    assert {[], [{"post_orders", "too_big"}]} = tools(one(json_body(wide)))
+    assert {[], [{"post_orders", "too_big"}]} = tools(one(needed(json_body(wide))))
 
     deep =
       Enum.reduce(
@@ -312,7 +406,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
         &%{"type" => "object", "properties" => %{"p#{&1}" => &2}}
       )
 
-    assert {[], [{"post_orders", "too_big"}]} = tools(one(json_body(deep)))
+    assert {[], [{"post_orders", "too_big"}]} =
+             tools(one(json_body(Map.put(deep, "required", ["p40"]))))
   end
 
   test "a shared operationId names neither operation; two of one hub name keep the first" do
@@ -350,6 +445,79 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
       assert {:error, "There is no OpenAPI description at this address, in JSON or YAML."} =
                read(text)
     end
+  end
+
+  test "paths that share an item by reference are operations of their own" do
+    item = %{
+      "parameters" => [%{"name" => "id", "in" => "path", "required" => true}],
+      "get" => %{"summary" => "Reads one"}
+    }
+
+    paths =
+      Map.new(~w(/a/{id} /b/{id} /c/{key}), &{&1, %{"$ref" => "#/components/pathItems/One"}})
+
+    document = document(paths, %{"components" => %{"pathItems" => %{"One" => item}}})
+    {:ok, read} = read(document)
+
+    assert [%{path: "/a/{id}", left: nil}, %{path: "/b/{id}", left: nil}, last] = read.operations
+    assert %{path: "/c/{key}", left: "address", inputs: [], body: nil} = last
+    assert {[%{"title" => "Reads one"}, _b], []} = Description.tools(read, :all)
+  end
+
+  test "schemas whose names are written alike keep a name each" do
+    names = ["Item", "Item!", "Item?", "Item_2", "Item_2!"]
+
+    fields = Map.new(names, &{"for " <> &1, %{"$ref" => "#/components/schemas/" <> &1}})
+    schemas = Map.new(names, &{&1, %{"type" => "string", "title" => &1}})
+
+    %{"inputSchema" => %{"$defs" => defs, "properties" => inputs}} =
+      %{"type" => "object", "properties" => fields}
+      |> json_body()
+      |> one(%{"components" => %{"schemas" => schemas}})
+      |> tool()
+
+    assert map_size(defs) == 5
+
+    for name <- names do
+      assert "#/$defs/" <> kept = inputs["for " <> name]["$ref"]
+      assert defs[kept]["title"] == name
+    end
+  end
+
+  # Twice as much of both would be four times the work if each were read for each.
+  test "a file twice as long is about twice the work, whatever it repeats" do
+    shared = fn many ->
+      item = %{
+        "parameters" => for(n <- 1..many, do: %{"$ref" => "#/components/parameters/p#{n}"}),
+        "get" => %{}
+      }
+
+      parameters = Map.new(1..many, &{"p#{&1}", %{"name" => "p#{&1}", "in" => "query"}})
+      components = %{"pathItems" => %{"All" => item}, "parameters" => parameters}
+
+      1..many
+      |> Map.new(&{"/a#{&1}", %{"$ref" => "#/components/pathItems/All"}})
+      |> document(%{"components" => components})
+    end
+
+    alike = fn many ->
+      names = for n <- 1..many, do: String.duplicate("!", n)
+      refs = for name <- names, do: %{"$ref" => "#/components/schemas/" <> name}
+
+      %{"anyOf" => refs}
+      |> json_body()
+      |> one(%{"components" => %{"schemas" => Map.new(names, &{&1, %{}})}})
+    end
+
+    assert work(fn -> read(shared.(200)) end) < 3 * work(fn -> read(shared.(100)) end)
+    assert work(fn -> tools(alike.(400)) end) < 3 * work(fn -> tools(alike.(200)) end)
+  end
+
+  defp work(fun) do
+    {:reductions, before} = Process.info(self(), :reductions)
+    fun.()
+    {:reductions, now} = Process.info(self(), :reductions)
+    now - before
   end
 
   test "parts of the wrong kind are passed over, never raised on" do
@@ -415,8 +583,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.DescriptionTest do
          }}
       end)
 
-    text = JSON.encode!(document(paths))
-    _warm = tools(text)
+    # A small one the same way first, so what is counted is the words and no code loaded late.
+    {[_get, _post], []} = paths |> Enum.take(1) |> Map.new() |> document() |> tools()
     before = :erlang.system_info(:atom_count)
     {tools, []} = paths |> document() |> tools()
 

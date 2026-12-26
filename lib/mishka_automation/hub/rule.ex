@@ -86,6 +86,25 @@ defmodule MishkaAutomation.Hub.Rule do
     field :source, any()
   end
 
+  # How strict each cap is on a tool that reads and on any other: a Read only leaves the first alone.
+  @holds %{"never" => {3, 3}, "person" => {2, 2}, "ask" => {1, 1}, "read_only" => {0, 3}}
+
+  @doc """
+  Whether a rule changed from the cap `from` to `to` gives an agent more freedom with some tool;
+  each an atom or its word.
+
+      iex> MishkaAutomation.Hub.Rule.looser?(:read_only, :person)
+      true
+      iex> MishkaAutomation.Hub.Rule.looser?("ask", "never")
+      false
+  """
+  @spec looser?(atom() | String.t(), atom() | String.t()) :: boolean()
+  def looser?(from, to) do
+    {reads, others} = Map.fetch!(@holds, to_string(from))
+    {reads_now, others_now} = Map.fetch!(@holds, to_string(to))
+    reads_now < reads or others_now < others
+  end
+
   @doc "Every cap, the loosest first; `:alone` is only a verdict's."
   @spec caps() :: [atom()]
   def caps, do: @caps

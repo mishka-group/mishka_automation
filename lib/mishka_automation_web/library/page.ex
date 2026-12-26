@@ -179,7 +179,8 @@ defmodule MishkaAutomationWeb.Library.Page do
   defp risk(%{kind: :check}), do: :read
   defp risk(_info), do: :flow
 
-  # The step type keys of each workflow, archived ones left out: one read.
+  # The step type keys of each workflow its people see, archived ones left out, as a step type's own
+  # page counts them (`MishkaAutomation.Workflow`'s `:holding_step_type`): one read.
   defp workflows(site_id) do
     site_id
     |> held()
@@ -192,7 +193,7 @@ defmodule MishkaAutomationWeb.Library.Page do
     Workflow
     |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
     |> on_site(site_id)
-    |> Ash.Query.filter(state != :archived)
+    |> Ash.Query.filter(state != :archived and listed)
   end
 
   defp on_site(query, nil), do: query
@@ -358,10 +359,9 @@ defmodule MishkaAutomationWeb.Library.Page do
     end
   end
 
-  @doc "What `tool` may do on a site whose choices are `policies`: a locked tool keeps its own."
+  @doc "What `tool` may do on a site whose choices are `policies`: a locked tool keeps its own, and an outside one its server changed since it was let run alone asks first."
   @spec policy(Tools.t(), map()) :: atom()
-  def policy(%Tools{locked?: true, default: default}, _policies), do: default
-  def policy(%Tools{name: name, default: default}, policies), do: Map.get(policies, name, default)
+  def policy(%Tools{} = tool, policies), do: StandIns.policy_of(tool, policies)
 
   @doc """
   The tools that pass the default filter `pol` (`"all"`, `"ask"`, `"never"`, `"person"`: a

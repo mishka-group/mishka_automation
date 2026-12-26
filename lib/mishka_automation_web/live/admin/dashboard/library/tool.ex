@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(scope: Numbers.scope(user, user.site_id))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
-      |> assign(confirming: nil)
+      |> assign(confirming: nil, choosing: nil)
       |> assign(needed: Waiters.none(), said: [])
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       page_title: Tools.name_of(tool.name),
       tool: tool,
       policy: policy,
-      own_policy: StandIns.own_tool_policy(site_id, tool.name),
+      own_policy: StandIns.own_tool_policy(site_id, tool),
       confirmed_by: confirmed_by(tool, socket.assigns.current_user),
       off?: off?,
       said: ToolNeeds.said(tool.name, site_id, socket.assigns.current_user),
@@ -445,7 +445,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       body: off_text(site_id, used, needed),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
-      reason: [label: gettext("Why"), placeholder: gettext("It sent mail it should not have")]
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("It sent mail it should not have"),
+        required: true
+      ]
     ]
 
     {:noreply, Ask.ask(socket, confirm, tool, "do_off")}
@@ -531,7 +535,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       ]
     ]
 
-    Ask.ask(socket, confirm, tool, "set_policy", %{"policy" => Atom.to_string(policy)})
+    socket
+    |> assign(:choosing, tool)
+    |> Ask.ask(confirm, tool, "set_policy", %{"policy" => Atom.to_string(policy)})
   end
 
   # Takes the site's own choice back.
@@ -559,14 +565,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       ]
     ]
 
-    Ask.ask(socket, confirm, tool, "do_follow_policy")
+    socket |> assign(:choosing, tool) |> Ask.ask(confirm, tool, "do_follow_policy")
   end
 
   defp set_policy(socket, policy, reason, undo?) do
     %{current_user: user, site_id: site_id, tool: tool, site: site, policy: from} = socket.assigns
-    before = StandIns.own_tool_policy(site_id, tool.name)
+    before = StandIns.own_tool_policy(site_id, tool)
 
-    case ToolChanges.policy(user, site_id, tool, from, policy, reason) do
+    case ToolChanges.policy(user, site_id, seen(socket), from, policy, reason) do
       :ok ->
         read = reread(socket)
 
@@ -588,6 +594,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         refused(socket)
     end
   end
+
+  # What the person lets run alone is the tool as it stood when they were asked, and an Undo puts that
+  # one back.
+  defp seen(%{assigns: %{choosing: %{name: name} = choosing, tool: %{name: name}}}), do: choosing
+  defp seen(%{assigns: %{tool: tool}}), do: tool
 
   defp set_text(nil, tool, label, site),
     do:
@@ -630,7 +641,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
                )}
 
         opts = if undo?, do: [undo: {:tool_on, own_on(before)}], else: []
-        Toast.push(read, tone, text, opts)
+
+        read
+        |> Undo.forget(&match?({:tool_on, _on?}, &1))
+        |> Toast.push(tone, text, opts)
 
       {:error, _refused} ->
         refused(socket)
@@ -875,6 +889,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         site_id={@site_id}
       />
       <ToolNeeds.waits needed={@needed} said={@said} site_id={@site_id} story?={!@off?} />
+      <.changed_alone :if={ToolChanges.alone_changed?(@tool)} changed={@tool.claim.alone_changed} />
 
       <Components.read_state
         read={@use_read}
@@ -1884,7 +1899,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:off?, :boolean, required: true)
 
   defp policy(assigns) do
-    assigns = assign(assigns, :levels, levels(assigns.here, assigns.off?))
+    held? = Rules.looser?(assigns.policy, assigns.cap)
+
+    assigns =
+      assign(assigns,
+        levels: levels(assigns.here, assigns.off?),
+        held?: held?,
+        in_force: if(held?, do: assigns.cap.cap, else: assigns.policy)
+      )
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4 max-[980px]:grid-cols-1" data-testid="tool-policy">
@@ -1902,6 +1924,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         flush_top={16}
         class="col-span-12 max-[980px]:col-span-1"
       >
+        <p
+          :if={@held?}
+          class="m-0 flex flex-wrap items-center gap-2 px-5 pb-3 text-[12px] font-medium text-[#3a382f]"
+          data-testid="tool-policy-in-force"
+        >
+          <b>{gettext("In force now")}</b>
+          <Frame.pill tone={cap_tone(@cap.cap)} label={Agent.cap_text(@cap.cap)} />
+          <span>
+            {gettext(
+              ~s(by a rule: {$source}. Without that rule it would be "{$policy}".),
+              source: Agent.source_text(@cap.source, @site_name),
+              policy: Tools.default_label(@policy)
+            )}
+          </span>
+        </p>
         <div class="grid grid-cols-3 gap-[9px] px-5 pb-4 max-[640px]:grid-cols-1">
           <button
             :for={choice <- [:alone, :ask, :never]}
@@ -1910,20 +1947,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             phx-value-policy={choice}
             disabled={held?(@tool, @policy, @cap, choice)}
             aria-disabled={to_string(held?(@tool, @policy, @cap, choice))}
-            aria-pressed={to_string(@policy == choice)}
+            aria-pressed={to_string(@in_force == choice)}
             class={[
               "mk-card flex items-start gap-[9px] rounded-[13px] border px-3 py-[11px] text-left text-[#1b1a18]",
-              @policy == choice && "cursor-pointer border-[#5b57d6] bg-[#faf9ff]",
-              @policy != choice && !held?(@tool, @policy, @cap, choice) &&
+              @in_force == choice && "cursor-pointer border-[#5b57d6] bg-[#faf9ff]",
+              @in_force != choice && !held?(@tool, @policy, @cap, choice) &&
                 "cursor-pointer border-[#e2e0d9] bg-white",
-              @policy != choice && held?(@tool, @policy, @cap, choice) &&
+              @in_force != choice && held?(@tool, @policy, @cap, choice) &&
                 "cursor-not-allowed border-[#e2e0d9] bg-[#f7f6f3] opacity-60"
             ]}
             data-testid={"tool-policy-#{choice}"}
           >
             <span class={[
               "mt-px box-border h-4 w-4 flex-none rounded-full bg-white",
-              (@policy == choice && "border-[5px] border-[#5b57d6]") ||
+              (@in_force == choice && "border-[5px] border-[#5b57d6]") ||
                 "border-2 border-[#cfcdc6]"
             ]}></span>
             <span class="min-w-0 flex-auto">
@@ -1932,6 +1969,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               </span>
               <span class="mt-0.5 block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
                 {Page.policy_text(choice)}
+              </span>
+              <span
+                :if={@held? and @policy == choice}
+                class="mt-1 block text-[11px] font-bold text-[#3a382f]"
+                data-testid="tool-policy-chosen"
+              >
+                {(@follows && gettext("Chosen on {$site}, not in force", site: @site)) ||
+                  gettext("Its default, not in force")}
               </span>
               <span
                 :if={Rules.looser?(choice, @cap)}
@@ -2119,6 +2164,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp open?(%{cap: cap}), do: cap in [:alone, :ask]
 
+  attr(:changed, :list, required: true)
+
+  # Why a tool the site let run alone asks first, and where to choose again.
+  defp changed_alone(assigns) do
+    ~H"""
+    <section
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#f0e1b8] bg-[#fffdf6] px-[18px] py-3.5"
+      data-testid="tool-changed-alone"
+    >
+      <span class="min-w-0 flex-[1_1_380px]">
+        <span class="block text-[13px] font-bold text-[#17161a]">{ToolChanges.alone_text()}</span>
+        <span class="mt-0.5 block text-[12px] font-medium leading-[1.45] text-[#5c5a54]">
+          {ToolChanges.alone_why(@changed)}
+        </span>
+      </span>
+      <Components.action_button
+        phx-click="change_policy"
+        class="h-9"
+        data-testid="tool-changed-alone-choose"
+      >
+        {gettext("Choose again")}
+      </Components.action_button>
+    </section>
+    """
+  end
+
   attr(:claim, :map, required: true)
   attr(:by, :any, required: true)
 
@@ -2249,13 +2320,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         gettext(
           "What a workflow's step does with it, an AI step's call too. The level belongs to the workflow."
         ),
-        asks_why(Tools.effect(tool))
+        asks_why(Tools.effect(tool)),
+        step_beside(tool.name)
       ]
       |> Enum.reject(&is_nil/1)
       |> Enum.join(" ")
 
-  defp levels_text(_step, _tool),
-    do: gettext("What a workflow's step does with it. This rule holds at every level.")
+  defp levels_text(%{cap: cap}, tool) do
+    [
+      gettext("What a workflow's step does with it. This rule holds at every level."),
+      if(cap == :ask, do: step_beside(tool.name))
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
 
   defp asks_why(:permanent),
     do: gettext("Levels 2 and 3 ask before it, since no undo is declared for this tool.")
@@ -2264,6 +2342,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do: gettext("Levels 2 and 3 ask before it, since it reaches outside this site.")
 
   defp asks_why(_reads_or_undoable), do: nil
+
+  # A person placed the step where it stands, and an AI chose the tool by itself.
+  defp step_beside("knowledge.save"),
+    do:
+      gettext(
+        ~s(The step "Keep a note" asks nobody: a person placed it, while an AI chooses this tool by itself.)
+      )
+
+  defp step_beside(_name), do: nil
 
   defp levels(here, off?) do
     rules = [

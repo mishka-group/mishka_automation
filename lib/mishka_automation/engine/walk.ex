@@ -530,7 +530,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp before("before", _state, _step, _facts), do: :ask
 
   defp before(_review, state, step, facts) do
-    level = level(state, step)
+    level = state |> level(step) |> Gate.at(state.run.started_by_kind, facts)
     Gate.decide(level, facts, covered?(state, step), fn -> sure?(state, step, facts, level) end)
   end
 
@@ -638,9 +638,11 @@ defmodule MishkaAutomation.Engine.Walk do
       %{
         title:
           plain("default", gettext_noop("Let \"{$step}\" run?"), step: step_name(piece.step)),
-        prompt: asked_why(review(piece.step), piece.step)
+        prompt: asked_why(review(piece.step), piece.step, state.run.started_by_kind)
       }
-      |> Map.merge(Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside]))
+      |> Map.merge(
+        Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside, :calls])
+      )
       |> Map.merge(look)
       |> once_more(state, piece.step)
       |> Map.merge(%{
@@ -697,7 +699,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp held_by(_review), do: {:level_gate, ":level_gate", %{}}
 
-  defp asked_why("before", step),
+  defp asked_why("before", step, _started_by),
     do:
       plain(
         "default",
@@ -707,7 +709,17 @@ defmodule MishkaAutomation.Engine.Walk do
         step: step_name(step)
       )
 
-  defp asked_why(_review, step),
+  defp asked_why(_review, step, :chat),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "A chat message started this run, so \"{$step}\" waits for a person before it runs."
+        ),
+        step: step_name(step)
+      )
+
+  defp asked_why(_review, step, _started_by),
     do:
       plain(
         "default",

@@ -63,6 +63,44 @@ defmodule MishkaAutomation.Channels.Message do
     field :handle, String.t(), derives: "validate(optional=[string, max_len=2000])"
   end
 
+  @tones %{"plain" => :plain, "yes" => :yes, "no" => :no}
+
+  @doc """
+  `message` as its row keeps it (`MishkaAutomation.ChannelDelivery`): everything but its handle,
+  which is a short-lived secret.
+  """
+  @spec kept(t()) :: map()
+  def kept(message) do
+    message
+    |> Map.from_struct()
+    |> Map.delete(:handle)
+    |> Map.update!(:buttons, fn buttons -> Enum.map(buttons, &Map.from_struct/1) end)
+  end
+
+  @doc "The message `kept/1` made, read from its row, with its `handle`."
+  @spec stored(map(), String.t() | nil) :: t()
+  def stored(kept, handle) do
+    {:ok, message} =
+      builder(%{
+        text: kept["text"],
+        buttons: Enum.map(kept["buttons"] || [], &stored_button/1),
+        reply_to: kept["reply_to"],
+        thread: kept["thread"],
+        only_for: kept["only_for"],
+        handle: handle
+      })
+
+    message
+  end
+
+  defp stored_button(button),
+    do: %{
+      label: button["label"],
+      action: button["action"],
+      url: button["url"],
+      tone: Map.get(@tones, button["tone"], :plain)
+    }
+
   @doc "The most bytes a button's `action` may have."
   @spec action_bytes() :: pos_integer()
   def action_bytes, do: @action_bytes

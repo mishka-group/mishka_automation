@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def state(%{state: :connected}), do: entry(:ok, gettext("Connected"), "mk-pulse-g")
   def state(%{state: :idle}), do: entry(:mute, gettext("Idle"))
   def state(%{state: :paused}), do: entry(:mute, gettext("Paused"))
+  def state(%{state: :key_ended}), do: entry(:bad, gettext("Its key ended"))
   def state(%{state: :waiting}), do: entry(:warn, gettext("Waiting for its first call"))
   def state(%{state: :not_paired}), do: entry(:info, gettext("Not paired yet"))
   def state(%{state: :unpaired}), do: entry(:bad, gettext("Unpaired"))
@@ -67,6 +68,9 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
     do: gettext("It never connected, so it has no key. Its pairing code stops at once.")
 
   def key_ends(%{key_name: nil}, _use), do: gettext("Its key stops at once.")
+
+  def key_ends(%{state: :key_ended, key_name: name}, _use),
+    do: gettext("Its key \"{$name}\" does not work any more.", name: name)
 
   def key_ends(%{key_name: name}, %{count: 0}),
     do:
@@ -146,7 +150,10 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   @spec load(CodingMachine.t()) :: String.t()
   def load(%{state: :paused}), do: gettext("takes no new task")
   def load(%{state: :not_paired}), do: gettext("its code ended")
-  def load(%{state: :idle, seen_at: at}), do: gettext("last seen {$when}", when: RunRows.ago(at))
+
+  def load(%{state: state, seen_at: at}) when state in [:idle, :key_ended],
+    do: gettext("last seen {$when}", when: RunRows.ago(at))
+
   def load(%{state: :waiting} = machine), do: code_ends(machine)
 
   def load(%{at_once: count}),
@@ -224,6 +231,11 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
       not Open.now?(machine, now) ->
         opens({Open.opens(machine, now), machine}, machine.site_id)
 
+      machine.state == :key_ended ->
+        gettext("The key of the machine {$name} does not work any more: it was revoked or ended.",
+          name: name(machine)
+        )
+
       machine.state == :idle ->
         gettext("The machine {$name} is off: it was last seen {$when}.",
           name: name(machine),
@@ -253,25 +265,46 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   def step_note(%{state: :moved}), do: nil
 
-  @doc "What a step of the page of `machine` does while the machine is off."
+  @doc "What a step of the page of `machine` does while the machine is off, or since it was unpaired."
   @spec step_off(Steps.row(), CodingMachine.t()) :: String.t()
   def step_off(%{state: :moved}, _machine), do: gettext("Moved to the API model")
   def step_off(_row, %{kind: :server}), do: gettext("Runs on the API keys of the site")
 
-  def step_off(%{settings: settings, moves?: moves?}, machine) do
+  def step_off(row, %{state: :unpaired} = machine) do
+    cond do
+      not row.moves? -> gettext("Goes its way for \"late\" at once")
+      stops?(row, machine) -> gettext("The step fails")
+      true -> gettext("Uses the API model")
+    end
+  end
+
+  def step_off(%{settings: settings, moves?: moves?} = row, machine) do
     hours = settings["hours"] || machine.wait_hours
 
     cond do
       not moves? ->
         gettext("Waits {$hours :number} h, then goes its way for \"late\"", hours: hours)
 
-      settings["if_off"] == "stop" or machine.when_off == :stop ->
+      stops?(row, machine) ->
         gettext("Waits {$hours :number} h, then the step fails", hours: hours)
 
       true ->
         gettext("Waits {$hours :number} h, then the API model", hours: hours)
     end
   end
+
+  defp stops?(%{settings: settings}, machine),
+    do: settings["if_off"] == "stop" or machine.when_off == :stop
+
+  @doc """
+  Whether the page of `machine` offers "Use the API model" for a step: not when that model does it already,
+  as it does once the machine is unpaired and the step may move.
+  """
+  @spec moves?(Steps.row(), CodingMachine.t()) :: boolean()
+  def moves?(%{moves?: true, state: state} = row, machine) when state in [:here, :next],
+    do: machine.state != :unpaired or stops?(row, machine)
+
+  def moves?(_row, _machine), do: false
 
   # A person starts the agent of an MCP machine, so only a runner may lack something.
   defp not_ready(%{kind: :mcp}), do: nil

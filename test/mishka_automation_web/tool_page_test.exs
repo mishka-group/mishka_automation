@@ -297,15 +297,29 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, "[data-testid=tool-state]", "Turned off")
   end
 
+  test "a tool that asks although its own step runs alone says why at its levels", ctx do
+    beside = "asks nobody: a person placed it"
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("knowledge.save", "policy"))
+    assert unmarked(render(view)) =~ beside
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
+    refute unmarked(render(view)) =~ beside
+  end
+
   test "turning it off asks, says so on the page, and Turn it on brings it back", ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
 
     view |> element("[data-testid=tool-switch]") |> render_click()
-    render_submit(view, "question_confirm", %{})
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    refute MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
+
+    render_submit(view, "question_confirm", %{"reason" => "It sent two mails"})
 
     assert MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
     assert has_element?(view, "[data-testid=tool-band]")
     assert has_element?(view, "[data-testid=tool-state]", words("Turned off"))
+    assert has_element?(view, "#gervaz-toasts", words("is off on"))
 
     view |> element("[data-testid=tool-band-on]") |> render_click()
     render_submit(view, "question_confirm", %{"reason" => ""})
@@ -314,6 +328,10 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     render_submit(view, "question_confirm", %{"reason" => "Fixed the mail template"})
     refute MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
     refute has_element?(view, "[data-testid=tool-band]")
+
+    # The Undo of "is off" would do nothing now, so its toast went.
+    assert has_element?(view, "#gervaz-toasts", words("is on again."))
+    refute has_element?(view, "#gervaz-toasts", words("is off on"))
 
     assert [on, off] = activity(ctx.site.id)
     assert {on.action, off.action} == {:tool_on, :tool_off}

@@ -17,8 +17,9 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu}
-  alias MishkaCmsCoreWeb.Live.Admin.RecordPage
+  alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
 
   @doc "The platform an address names, `{module, its info}`, or nil when none has that key."
   @spec platform(term()) :: {module(), struct()} | nil
@@ -73,6 +74,26 @@ defmodule MishkaAutomationWeb.Channels.Parts do
 
   # An extension's key carries its own name before the platform's: `mishka_telegram.telegram`.
   defp short(key), do: key |> String.split(".") |> List.last()
+
+  attr(:label, :string, required: true)
+  attr(:plugin, :string, required: true)
+
+  @doc "Says that the site switched the plugin of a platform off, and where it is turned on."
+  def switched_off(assigns) do
+    ~H"""
+    <Components.banner tone={:warn} testid="channel-plugin-off">
+      {gettext(
+        "{$name} is switched off for this site. Nothing is heard and nothing is sent. What waits is kept.",
+        name: @label
+      )}
+      <:actions>
+        <Components.action_button navigate={Routes.plugin_path(@plugin)} icon="settings">
+          {gettext("Open its plugin")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
+  end
 
   @doc "The state of a chat account, as a page says it."
   @spec state(atom()) :: String.t()
@@ -288,6 +309,60 @@ defmodule MishkaAutomationWeb.Channels.Parts do
     """
   end
 
+  attr(:account, :map,
+    required: true,
+    doc: "one of `MishkaAutomation.Channels.Passed.accounts/2`"
+  )
+
+  attr(:way, :any, required: true, doc: "the way it listens, nil when its platform is not here")
+  attr(:may_connect?, :boolean, required: true)
+
+  @doc "The facts of one account: who connected it, how it listens and when it was last heard."
+  def account_facts(assigns) do
+    ~H"""
+    <Components.card icon="hash" title={account_name(@account)} testid="channel-account-facts">
+      <dl class="m-0 flex flex-col gap-2.5 text-[12.5px]">
+        <div :if={@account.connected_at}>
+          <dt class="font-semibold text-[#6f6d68]">{gettext("Connected")}</dt>
+          <dd class="m-0 font-bold text-[#17161a]">
+            <.moment at={@account.connected_at} />
+            <span :if={is_binary(@account.connected_by_name)}>
+              {gettext("by {$who}", who: @account.connected_by_name)}
+            </span>
+          </dd>
+        </div>
+        <div :if={@way}>
+          <dt class="font-semibold text-[#6f6d68]">{gettext("It hears")}</dt>
+          <dd class="m-0">
+            <span class="block font-bold text-[#17161a]">{@way.title}</span>
+            <span class="block text-[11.5px] font-medium text-[#6f6d68]">{@way.text}</span>
+          </dd>
+        </div>
+        <div>
+          <dt class="font-semibold text-[#6f6d68]">{gettext("Last heard")}</dt>
+          <dd class="m-0 font-bold text-[#17161a]">
+            <.moment :if={@account.heard_at} at={@account.heard_at} />
+            <span :if={is_nil(@account.heard_at)}>{gettext("nothing yet")}</span>
+          </dd>
+        </div>
+      </dl>
+      <div class="mt-3.5 flex flex-col gap-1.5 text-xs font-bold">
+        <.link
+          :if={@may_connect?}
+          navigate={Routes.channel_connect_path(@account.platform) <> "?account=" <> @account.id}
+          class="text-[#4f4bcc] no-underline hover:underline"
+          data-testid="channel-change-way"
+        >
+          {gettext("Change how it listens")}
+        </.link>
+        <.link navigate={Routes.bots_path()} class="text-[#4f4bcc] no-underline hover:underline">
+          {gettext("The bots")}
+        </.link>
+      </div>
+    </Components.card>
+    """
+  end
+
   defp listens(:webhook), do: gettext("It calls an address of this site")
   defp listens(:poll), do: gettext("This site asks it for news")
   defp listens(:socket), do: gettext("This site keeps a connection open")
@@ -300,6 +375,170 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   defp hears(:room), do: gettext("Every message of a room, when a site turns it on")
   defp hears(:added), do: gettext("Being added to a room")
   defp hears(:removed), do: gettext("Being taken out of a room")
+
+  @doc "The name of an account, or what stands in for it before its platform told one."
+  @spec account_name(map() | nil) :: String.t()
+  def account_name(%{name: name}) when is_binary(name) and name != "", do: name
+  def account_name(_unnamed), do: gettext("The account")
+
+  @doc "The name of a room, or the platform's own id of one without a name."
+  @spec room_name(map() | nil) :: String.t()
+  def room_name(%{name: name}) when is_binary(name) and name != "", do: name
+  def room_name(%{external_id: id}) when is_binary(id), do: id
+  def room_name(_gone), do: gettext("a room")
+
+  @doc "What a room is, in words."
+  @spec room_kind(atom()) :: String.t()
+  def room_kind(:direct), do: gettext("a private chat")
+  def room_kind(:group), do: gettext("a group")
+  def room_kind(:channel), do: gettext("a channel")
+
+  @doc "A moment as how long ago it was, with the whole time as its title."
+  attr(:at, :any, required: true)
+
+  def moment(assigns) do
+    ~H"""
+    <time :if={@at} datetime={DateTime.to_iso8601(@at)} title={Localized.datetime(@at)}>
+      {Localized.ago(@at)}
+    </time>
+    """
+  end
+
+  attr(:numbers, :map,
+    default: nil,
+    doc: "`MishkaAutomation.Channels.Passed.numbers/1`, nil while it is read"
+  )
+
+  @doc "The four numbers of a platform. The teams are pale until they are built."
+  def numbers(assigns) do
+    ~H"""
+    <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2" data-testid="channel-numbers">
+      <Components.stat_tile
+        label={gettext("Rooms")}
+        value={(@numbers && @numbers.rooms) || "-"}
+        note={gettext("it is in now")}
+        testid="channel-number-rooms"
+      />
+      <div class="opacity-60" title={gettext("Teams are not built yet.")}>
+        <Components.stat_tile
+          label={gettext("Teams here")}
+          value="-"
+          note={gettext("not built yet")}
+          testid="channel-number-teams"
+        />
+      </div>
+      <Components.stat_tile
+        label={gettext("Linked people")}
+        value={(@numbers && @numbers.linked) || "-"}
+        note={gettext("everybody else is a guest")}
+        testid="channel-number-people"
+      />
+      <Components.stat_tile
+        label={gettext("Messages today")}
+        value={(@numbers && @numbers.today) || "-"}
+        note={gettext("heard and sent, by the UTC day")}
+        testid="channel-number-today"
+      />
+    </div>
+    """
+  end
+
+  attr(:numbers, :map, default: nil)
+  attr(:may_write?, :boolean, required: true)
+
+  @doc "What was not delivered and why, with the way to send it again. Nothing while all of it was."
+  def failed(assigns) do
+    ~H"""
+    <Components.banner
+      :if={@numbers && @numbers.failed > 0}
+      tone={:bad}
+      testid="channel-failed"
+    >
+      <strong class="block">
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{1 message could not be sent}}\n* {{{$count} messages could not be sent}}",
+          count: @numbers.failed
+        )}
+      </strong>
+      <span :if={@numbers.why} class="block font-medium">{@numbers.why}</span>
+      <:actions :if={@may_write?}>
+        <Components.action_button phx-click="send_again" data-testid="channel-failed-again">
+          {gettext("Send them again")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    <Components.banner
+      :if={@numbers && @numbers.uncertain > 0}
+      tone={:warn}
+      testid="channel-uncertain"
+    >
+      {gettext(
+        ".input {$count :number}\n.match $count\none {{1 message may have arrived: the chat never answered. Open it below before you send it again.}}\n* {{{$count} messages may have arrived: the chat never answered. Open them below before you send them again.}}",
+        count: @numbers.uncertain
+      )}
+    </Components.banner>
+    """
+  end
+
+  attr(:room, :map, required: true)
+  attr(:user, :map, required: true)
+  attr(:round, :integer, required: true)
+
+  @doc ~s(The window "Room: <its name>".)
+  def room_window(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "channel-room-form-#{assigns.round}")
+      |> assign(:resource, MishkaAutomation.ChannelRoom)
+
+    ~H"""
+    <UIAdapter.window
+      id={room_window_id()}
+      icon="hash"
+      title={gettext("Room: {$name}", name: room_name(@room))}
+      sub={room_kind(@room.kind)}
+      request_close={Windows.ask_close(room_window_id())}
+      class="sm:w-[min(680px,calc(100vw-48px))]"
+    >
+      <Components.later
+        icon="users"
+        title={gettext("The team that lives here")}
+        text={gettext("One team for a room, which takes its work from the people there.")}
+        why={gettext("Not built yet. A workflow can wait for a message of this room today.")}
+        testid="channel-room-later"
+      />
+      <div class="mt-4">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={@resource}
+          current_user={@user}
+          record_id={@room.id}
+          submit={:external}
+          notify_dirty
+        />
+      </div>
+      <:footer>
+        <span class="flex-auto"></span>
+        <Components.action_button phx-click={Windows.ask_close(room_window_id())}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="channel-room-save"
+        >
+          {gettext("Save the room")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  @doc "The id of the window of a room."
+  @spec room_window_id() :: String.t()
+  def room_window_id, do: "channel-room-window"
 
   @doc "Why a change of an account was refused, in one sentence."
   @spec refusal(term()) :: String.t()

@@ -21,6 +21,7 @@ defmodule MishkaRunner.Agents.Codex do
   | `model_provider`, `model_providers` | the model is asked at the door of the box, with no key |
   | `approval_policy = "never"` | nothing waits for an answer |
   | `mcp_servers` | one, the site's hub; it does not start without it |
+  | `shell_environment_policy` | its shell gets what the box has: the way out and what the image sets. No key is in there |
   | `--skip-git-repo-check` | a task that changes no code has no repository |
 
   `--sandbox danger-full-access` turns off Codex's own sandbox, as its page asks inside a container: that
@@ -106,7 +107,7 @@ defmodule MishkaRunner.Agents.Codex do
     enabled = false
 
     [shell_environment_policy]
-    inherit = "core"
+    inherit = "all"
 
     [projects.#{JSON.encode!(task.work)}]
     trust_level = "untrusted"

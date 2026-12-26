@@ -92,7 +92,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.{Components, Helpers, PageFilters, PageRead, Routes, UIAdapter}
+
+  alias MishkaAutomationWeb.{
+    Components,
+    Helpers,
+    Leave,
+    PageFilters,
+    PageRead,
+    Routes,
+    UIAdapter,
+    Undo
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.{CatalogCells, ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
@@ -121,7 +132,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         tab: "overview",
         params: %{},
         round: 0,
-        limits_dirty?: false,
         model: nil,
         test: nil,
         following: nil,
@@ -151,7 +161,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       |> stream(:keys, [])
       |> stream_configure(:models, dom_id: &"provider-model-#{&1.key}")
       |> stream(:models, [])
-      |> Windows.attach(outside: [@limits], start_over: :round)
+      |> Windows.attach(inline: [@limits], start_over: :round)
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(
         &(Topics.models(&1) ++ Topics.spend(&1) ++ Topics.connections(&1))
@@ -626,7 +637,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   def handle_event("discard_limits", _params, socket) do
     text =
-      case socket.assigns.limits_dirty? do
+      case Windows.inline_dirty?(socket.assigns) do
         true -> gettext("Your changes were discarded.")
         false -> gettext("There is nothing to discard.")
       end
@@ -634,7 +645,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(:limits_dirty?, false)
+      |> assign(:dirty_inline, MapSet.new())
       |> Toast.push(:info, text)
 
     {:noreply, new_socket}
@@ -832,6 +843,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:ok, _off} when on? ->
         socket
         |> fresh()
+        |> Undo.forget(&(&1 == {:model_on, model.id}))
         |> Toast.push(:ok, gettext("{$model} can be picked again.", model: model.name))
 
       {:ok, _off} ->
@@ -943,6 +955,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:ok, _off} when on? ->
         socket
         |> fresh()
+        |> Undo.forget(&(&1 == :provider_on))
         |> Toast.push(:ok, gettext("{$provider} is on again.", provider: provider.name))
 
       {:ok, _off} ->
@@ -1085,9 +1098,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  def handle_info({:form_dirty, @limits <> _round, dirty?}, socket),
-    do: {:noreply, assign(socket, :limits_dirty?, dirty?)}
-
   def handle_info({:row_action, "provider_catalog_add", %{"id" => model_id}}, socket)
       when is_binary(model_id) do
     %{provider: provider, current_user: user} = socket.assigns
@@ -1158,7 +1168,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(:limits_dirty?, false)
+      |> assign(:dirty_inline, MapSet.new())
       |> fresh()
       |> Toast.push(
         :ok,
@@ -1222,19 +1232,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         %Phoenix.Socket.Broadcast{topic: "automation:connection" <> _} = message,
         socket
       ) do
-    case socket.assigns do
-      %{provider: %{}, limits_dirty?: false} ->
-        {:noreply, LivePage.heard_row(socket, message, %{}, &opened/1)}
-
-      _held ->
-        {:noreply, socket}
+    case still?(socket.assigns) do
+      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &opened/1)}
+      false -> {:noreply, socket}
     end
   end
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:model" <> _}, socket) do
-    case socket.assigns do
-      %{provider: %{}, limits_dirty?: false} -> {:noreply, LivePage.soon(socket, &opened/1)}
-      _held -> {:noreply, socket}
+    case still?(socket.assigns) do
+      true -> {:noreply, LivePage.soon(socket, &opened/1)}
+      false -> {:noreply, socket}
     end
   end
 
@@ -1304,6 +1311,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       )
 
   defp told(socket, %{sentence: sentence}, _provider), do: Toast.push(socket, :warn, sentence)
+
+  # A provider whose limits are being changed is not read again under the form.
+  defp still?(%{provider: %{}} = assigns), do: not Windows.inline_dirty?(assigns)
+  defp still?(_assigns), do: false
 
   # The provider read again; a kind with no row that has one now moves to the row's address.
   defp opened(%{assigns: %{provider: %{row: nil, kind: kind}, current_user: user}} = socket) do
@@ -1505,7 +1516,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </.async_result>
       </div>
 
-      <RecordPage.tabs tabs={@tabs} tab={@tab} />
+      <RecordPage.tabs tabs={@tabs} tab={@tab} guard={Windows.inline_dirty?(assigns)} />
 
       <section
         :if={@tab == "overview" and !!@jobs_read.loading}
@@ -1964,7 +1975,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       >
         <:tools>
           <span
-            :if={@limits_dirty?}
+            :if={Windows.inline_dirty?(assigns)}
             class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
           >
             {gettext("Changes not saved")}
@@ -2299,6 +2310,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:footer>
       </Windows.drawer>
 
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

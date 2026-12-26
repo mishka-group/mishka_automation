@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomation.Settings.{Installed, Pipeline, PluginSettings, StandInForm, StandIns}
   alias MishkaAutomation.Settings.Store
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.FieldTypes.SettingFields
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
@@ -113,6 +113,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @knowledge_search_after Events.knowledge_search_after()
   @knowledge_eval_cases Events.knowledge_eval_cases()
   @decision_answered Events.decision_answered()
+  @decision_changed Events.decision_changed()
   @knowledge_share_asked Events.knowledge_share_asked()
   @knowledge_share_decided Events.knowledge_share_decided()
   @spend_recorded Events.spend_recorded()
@@ -404,6 +405,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       {:ok, _off} when on? ->
         socket
         |> fresh()
+        |> Undo.forget(&(&1 == :plugin_on))
         |> Toast.push(:ok, on_toast(user, plugin))
 
       {:ok, _off} ->
@@ -1413,6 +1415,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@decision_answered),
     do: gettext("hears how a person answered a decision card")
+
+  defp other_event_text(@decision_changed),
+    do: gettext("hears that a decision card waits or ended, to show it elsewhere")
 
   defp other_event_text(@knowledge_share_asked),
     do: gettext("hears that a note asks to be shared wider")

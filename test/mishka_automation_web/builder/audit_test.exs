@@ -32,6 +32,13 @@ defmodule MishkaAutomation.Test.AuditNeverScheduled do
   end
 end
 
+defmodule MishkaAutomation.Test.AuditNoChat do
+  @moduledoc false
+
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules -- [MishkaAutomation.TriggerType.Chat]}}
+end
+
 defmodule MishkaAutomationWeb.Builder.AuditTest do
   @moduledoc """
   The workflow editor's Audit: every finding at once (E-06), each with its rule, group, detail,
@@ -523,6 +530,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
   test "a start no installed trigger type runs is a warning on it, and the draft still publishes",
        ctx do
+    :ok = plug_in(:trigger_types, MishkaAutomation.Test.AuditNoChat)
+
     draft =
       Map.put(@draft, "triggers", [%{"type" => "chat", "settings" => %{"channel" => "support"}}])
 
@@ -1461,7 +1470,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     end
 
     test "a warning never reads as nothing stopping a publish" do
-      assert summary(%{warning: 1}) =~ "No errors. Read the warnings before you publish."
+      assert summary(%{warning: 1}) =~ "No errors. A publish waits for the warnings that say so."
       assert summary(%{error: 1}) =~ "Nothing stops a publish."
       assert summary(%{}) =~ "Nothing stops a publish."
     end

@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Scenarios.EvalsUseModelTest do
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.{EvalRun, ModelJob, ModelProviderKey, Scope, Wait, Workflow}
-  alias MishkaAutomation.Evals.{Safety, UseModel}
+  alias MishkaAutomation.Evals.{OnModel, Safety, UseModel}
 
   setup :automation_site
   setup :set_req_test_to_shared
@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Scenarios.EvalsUseModelTest do
     assert_received {^event, ^ref, %{count: 1}, %{how: :live, suite_id: ^id}}
 
     assert %{state: :same} = used = part(ctx)
-    assert {:kept, "It uses this model already."} = UseModel.put(used, ctx.admin)
+    assert {:kept, "This model is in use there already."} = UseModel.put(used, ctx.admin)
   end
 
   test "a draft with other changes keeps it for its publish, and so does one nobody tried", ctx do
@@ -176,22 +176,25 @@ defmodule MishkaAutomation.Scenarios.EvalsUseModelTest do
     end
 
     # What a whole trial of the suite left: its counts are all that is read.
-    defp left!(ctx, suite, passing, cases) do
+    defp left!(ctx, suite, passing, cases, more \\ %{}) do
       now = DateTime.utc_now()
 
       Ash.Seed.seed!(
         EvalRun,
-        %{
-          suite_id: suite.id,
-          site_id: ctx.site.id,
-          why: "model",
-          state: :apart,
-          asked_for: %{"model" => ctx.large, "mark" => "m"},
-          cases: cases,
-          passing: passing,
-          started_at: now,
-          finished_at: now
-        },
+        Map.merge(
+          %{
+            suite_id: suite.id,
+            site_id: ctx.site.id,
+            why: "model",
+            state: :apart,
+            asked_for: %{"model" => ctx.large, "mark" => "m"},
+            cases: cases,
+            passing: passing,
+            started_at: now,
+            finished_at: now
+          },
+          more
+        ),
         tenant: ctx.site.id
       )
     end
@@ -219,6 +222,34 @@ defmodule MishkaAutomation.Scenarios.EvalsUseModelTest do
       assert {id, effort} == {ctx.large, before.effort}
       assert job(ctx, "fast_cheap").model_id == other.model_id
       assert %{state: :same} = part(ctx, ctx.steps)
+    end
+
+    test "is not tried on the model that does its job already", ctx do
+      assert {:error, "The steps use this model already."} = OnModel.asking(ctx.steps, ctx.small)
+      assert {:ok, %{"model" => _large}} = OnModel.asking(ctx.steps, ctx.large)
+      assert for({_name, id} <- OnModel.other_models(ctx.steps), do: id) == [ctx.large]
+      assert for({_name, id} <- OnModel.other_models(ctx.suite), do: id) == [ctx.large]
+    end
+
+    test "shows the newest answer of the model in use, its own run's or a trial's", ctx do
+      about = %{"models" => ["stand-in-small"]}
+      week = DateTime.add(DateTime.utc_now(), -7, :day)
+      own = %{why: "hand", state: :done, asked_for: %{}, about: about, finished_at: week}
+      left!(ctx, ctx.steps, 8, 10, own)
+      assert {:unsure, 8} = in_use(ctx)
+
+      left!(ctx, ctx.steps, 9, 10, %{asked_for: %{"model" => ctx.small}, about: about})
+      assert {:above, 9} = in_use(ctx)
+
+      left!(ctx, ctx.steps, 8, 10, %{own | finished_at: DateTime.utc_now()})
+      assert {:unsure, 8} = in_use(ctx)
+    end
+
+    defp in_use(ctx) do
+      %{rows: rows} = OnModel.matrix(ctx.admin)
+      %{cells: cells} = Enum.find(rows, &(&1.suite.id == ctx.steps.id))
+      assert %{in_use?: true, standing: standing, run: run} = cells[ctx.small]
+      {standing, run.passing}
     end
 
     test "keeps its job where another suite of that job fell on the model", ctx do

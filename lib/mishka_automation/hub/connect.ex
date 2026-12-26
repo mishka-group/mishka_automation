@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Hub.Connect do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaInstaller.Event.Hook
 
   @variable "MISHKA_MCP_KEY"
@@ -149,7 +150,7 @@ defmodule MishkaAutomation.Hub.Connect do
 
       {:error, errors} ->
         Logger.warning(
-          "[MishkaAutomation.Hub] the hub:connect agent #{inspect(map[:key])} was dropped: #{inspect(errors)}"
+          "[MishkaAutomation.Hub] the hub:connect agent #{inspect(map[:key])} was dropped: #{Raised.kinds(errors)}"
         )
 
         []

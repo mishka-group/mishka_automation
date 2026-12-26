@@ -22,6 +22,9 @@ defmodule MishkaRunner.Door.Wires.Anthropic do
     cache_write: "cache_creation_input_tokens"
   ]
 
+  # Of `cache_write`, those that are kept for an hour, which the maker takes more for.
+  @hour [cache_write_hour: "ephemeral_1h_input_tokens"]
+
   @impl true
   def key, do: "anthropic"
 
@@ -71,9 +74,12 @@ defmodule MishkaRunner.Door.Wires.Anthropic do
   # An answer that was made in several rounds has the sum of them beside the numbers of the last one.
   defp counts(%{"iterations" => [_first | _rest] = rounds}) do
     rounds
-    |> Enum.map(&Wire.counts(&1, @counts))
+    |> Enum.map(&counts/1)
     |> Enum.reduce(&Map.merge(&1, &2, fn _kind, one, other -> one + other end))
   end
+
+  defp counts(%{"cache_creation" => %{} = written} = usage),
+    do: usage |> Wire.counts(@counts) |> Map.merge(Wire.counts(written, @hour))
 
   defp counts(usage), do: Wire.counts(usage, @counts)
 end

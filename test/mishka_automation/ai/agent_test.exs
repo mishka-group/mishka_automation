@@ -193,6 +193,33 @@ defmodule MishkaAutomation.AI.AgentTest do
       assert [%{"value" => "3"}, %{"value" => "2"}] = decision.proof
     end
 
+    test "says what an outside server's tool does, in the server's words" do
+      words = "In the words of the outside server Shop: POST /orders. Creates an order"
+      facts = %{"a:b" => %{name: "Create order", effect: :outside, does: words}}
+      call = %{"id" => "c1", "tool" => "a:b", "arguments" => %{"sku" => "a-1"}}
+
+      assert card_of([call], facts).body == words <> "\nSku: a-1"
+      assert card_of([call | @pending], facts).body =~ words
+    end
+
+    test "holds a yes to the outside server's words it showed, and runs the card's other calls" do
+      tool = "outside:shop:order"
+      call = &%{"id" => &1, "tool" => &2, "arguments" => %{}}
+      calls = [call.("c1", tool), call.("c2", "a:b")]
+      facts = &%{tool => %{name: "Order", effect: :outside, does: "x", mark: &1}}
+      yes = %{"answer" => "approved", "handed" => card_of(calls, facts.("one")).handed}
+
+      assert %{"c1" => :approve, "c2" => :approve} =
+               Review.approvals(calls, yes, facts.("one"))
+
+      for now <- [facts.("two"), %{}] do
+        assert %{"c1" => {:deny, why}, "c2" => :approve} = Review.approvals(calls, yes, now)
+        assert why =~ "changed after the person was asked"
+      end
+
+      assert card_of(@pending).handed == nil
+    end
+
     test "says a call in words, its id only with the calls, and lists it first after a yes" do
       call = %{
         "id" => "c1",

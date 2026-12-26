@@ -7,9 +7,9 @@ defmodule MishkaAutomation.StepType.Net.Inside do
   The steps of a draft whose own address is plainly inside this network
   (`MishkaAutomation.StepType.Net.fixed_address/1`): a "Call a web address" step and a "Check a web
   address" step at `localhost` or at a private number. Every real run is refused there, so the
-  builder's Audit says it on the step (`MishkaAutomationWeb.Builder.Audit`, `inside_address`) and a
-  publish is refused with the run's own sentence (`MishkaAutomation.Resources.Changes.Publish`). A
-  try is not: it shows what the step answers.
+  builder's Audit says it on the step as an error (`MishkaAutomationWeb.Builder.Audit`,
+  `inside_address`) and a publish is refused with the run's own sentence
+  (`MishkaAutomation.Resources.Changes.Publish`).
 
   An address read from the step's data, or one only DNS can answer, is a matter of the run.
   """

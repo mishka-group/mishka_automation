@@ -10,8 +10,9 @@ defmodule MishkaAutomation.JournalTrimTest do
   # The settings cache and the app config are every test's.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.{ChannelEvent, RunEvent}
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Resources.Actions.{TrimJournal, TrimKept}
-  alias MishkaAutomation.RunEvent
   alias MishkaAutomation.Settings.SiteLimits
 
   require Ash.Query
@@ -51,6 +52,62 @@ defmodule MishkaAutomation.JournalTrimTest do
 
     assert %{failure: 0, discard: 0} =
              Oban.drain_queue(queue: :automation, with_safety: false, with_recursion: true)
+  end
+
+  test "the nightly job takes what each site's chats told longer ago than its account keeps it",
+       ctx do
+    told =
+      for site <- [ctx.site, ctx.other], into: %{} do
+        account = site |> connected() |> Generator.generate()
+        {site.id, %{old: told!(account, "Old"), new: told!(account, "New")}}
+      end
+
+    old = Enum.map(told, fn {_site_id, %{old: old}} -> Ecto.UUID.dump!(old.id) end)
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_channel_events SET inserted_at = now() - interval '91 days' WHERE id = ANY($1)",
+      [old]
+    )
+
+    AshOban.schedule(ChannelEvent, :trim)
+
+    assert %{failure: 0, discard: 0} =
+             Oban.drain_queue(queue: :automation, with_safety: false, with_recursion: true)
+
+    for {site_id, %{new: new}} <- told do
+      assert [left] = Ash.read!(ChannelEvent, tenant: site_id, authorize?: false, page: false)
+      assert left.id == new.id
+    end
+
+    by_hand = Ash.ActionInput.for_action(ChannelEvent, :trim, %{}, tenant: ctx.site.id)
+
+    for actor <- [ctx.admin, create_user_with_permissions!(["*"])],
+        do: assert({:error, %Ash.Error.Forbidden{}} = Ash.run_action(by_hand, actor: actor))
+  end
+
+  defp connected(site) do
+    writer =
+      create_user_with_permissions!(["admin:dashboard:automation:channels:write"],
+        site_id: site.id
+      )
+
+    Generator.channel_account(actor: writer, tenant: site.id)
+  end
+
+  defp told!(account, text) do
+    Ash.create!(
+      ChannelEvent,
+      %{
+        account_id: account.id,
+        event_id: text,
+        kind: :direct,
+        text: text,
+        at: DateTime.utc_now()
+      },
+      action: :keep,
+      tenant: account.site_id,
+      authorize?: false
+    )
   end
 
   test "the nightly trim takes a site's journal lines older than its days, and the runs stay",

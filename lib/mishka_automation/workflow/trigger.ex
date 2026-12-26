@@ -612,16 +612,56 @@ defmodule MishkaAutomation.Workflow.Trigger do
   end
 
   defmodule Chat do
-    @moduledoc "Starts on a chat message in a channel, optionally only one that starts with some text."
+    @moduledoc """
+    Starts on a message in a chat of the site: `channel` is one room (`"room.<id>"`) or every room of
+    an account (`"account.<id>"`, `MishkaAutomation.Channels.Rooms`), and `starts_with` leaves out
+    every message that does not start with that text, whatever its case.
+    """
     use GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    alias MishkaAutomation.Channels.Rooms
+    alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
     guardedstruct authorized_fields: true do
       field :channel, String.t(),
         enforce: true,
-        derives: "sanitize(trim) validate(string, not_empty, max_len=120)"
+        derives: "sanitize(trim) validate(string, not_empty, max_len=120)",
+        doc: "A room or every room of an account, by its key."
 
       field :starts_with, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=120])"
+    end
+
+    @doc """
+    The keys of its Setup in the builder (`MishkaAutomation.Builder.Typed.setup_keys/1`): `channel`
+    is a picker of the site's rooms, and a room that is not there any more stays among the choices.
+    """
+    @spec setup_keys(map()) :: [keyword()]
+    def setup_keys(defaults) do
+      kept = MishkaAutomation.Shapes.to_data(defaults[:settings] || %{})["channel"]
+      places = defaults[:site_id] |> Rooms.places(defaults[:actor]) |> Rooms.with_kept(kept)
+
+      for key <- GuardedKeys.keys(__MODULE__) do
+        case key[:name] do
+          :channel ->
+            Keyword.merge(key,
+              type: :select,
+              mode: :search,
+              page_size: 20,
+              options: places,
+              label: gettext("Where it listens"),
+              placeholder: gettext("Search the rooms of this site's chats"),
+              span: 2
+            )
+
+          :starts_with ->
+            Keyword.merge(key,
+              label: gettext("Only when it starts with"),
+              placeholder: "/order"
+            )
+        end
+      end
     end
   end
 

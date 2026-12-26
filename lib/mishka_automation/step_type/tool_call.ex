@@ -32,7 +32,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
   (`MishkaAutomation.Tools.Handed`), a secret hidden in both while the tool gets the real one. A
   change says its values as a hub call's card does (`MishkaAutomation.Hub.DryRun.writes/4`): the
   name of the record, each value as the tool will save it (the slug `my-post`, not "My post") and,
-  beside it, the one the record has now. What the tool's action would refuse is said as it is. The
+  beside it, the one the record has now. Values the tool certainly refuses, by its action or by the
+  schema of its outside server, open no card: the step fails with why. The
   card also keeps a mark of what the step hands on. After the yes the step fills the values again, and
   when they are no longer the ones the card showed (a plugin before the step set it otherwise, say) it
   runs nothing: it opens a new card that says so, with the values as they are now.
@@ -42,7 +43,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   asking" is the site's choice, and a level still asks before an outside or a permanent tool. When
   the level or the step's Guard asks, that card is this one (`card/2`, #310): one yes is for both,
   and "Ask first" opens no second card. A tool that no yes could let run (off, "Never", kept for a
-  person, or gone) opens no card at all: the step waits for it, or fails with why (`cannot/2`).
+  person, or gone), or that refuses its values, opens no card at all: the step waits for it, or fails with why (`cannot/2`).
 
   A yes to a change or a removal belongs to the record as the card showed it, as a yes to the card
   of a hub call does (`MishkaAutomation.Hub.Seen`): the record is read again once the answer
@@ -103,8 +104,22 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DryRun, Error, Rule, Rules, Seen, Servers}
+
+  alias MishkaAutomation.Hub.{
+    Asked,
+    Call,
+    Caller,
+    Catalog,
+    DryRun,
+    Error,
+    Rule,
+    Rules,
+    Seen,
+    Servers
+  }
+
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomation.Hub.Servers.Arguments
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Shapes
@@ -277,8 +292,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
         nil
 
       tool ->
+        data = context[:data] || %{}
+        change = change(tool, settings, data, context)
+
         tool
-        |> said(settings, context[:data] || %{}, context)
+        |> said(settings, data, context, change)
         |> Map.put(:answered_by, settings.answered_by)
     end
   end
@@ -379,13 +397,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
   end
 
   @impl MishkaAutomation.StepType
-  @doc "Why no yes lets it run now: its tool is gone, off, never allowed here or a person's only."
+  @doc """
+  Why no yes lets it run now: its tool is gone, off, never allowed here or a person's only, or refuses
+  the values it would be handed.
+  """
   def cannot(settings, context) do
-    args = Helpers.filled(settings.args, context[:data] || %{})
+    data = context[:data] || %{}
+    tool = Tools.of(settings.tool, context[:site_id])
 
-    case settings.tool |> Tools.of(context[:site_id]) |> usable(args, context) do
+    case usable(tool, Helpers.filled(settings.args, data), context) do
       {:error, %{message: why}} -> why
-      {:ok, _verdict} -> nil
+      {:ok, _verdict} -> unfit(tool, settings, data, context)
     end
   end
 
@@ -560,8 +582,18 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
-  defp asked(tool, settings, data, context, nil),
-    do: {:ok, %{wait: %{decision: decision(tool, settings, data, context)}}}
+  # Nobody is asked about values the tool refuses. What shows no change is asked first.
+  defp asked(tool, settings, data, context, nil) do
+    change = change(tool, settings, data, context)
+
+    case is_nil(change) && unfit(tool, settings, data, context) do
+      why when is_binary(why) ->
+        refused(why)
+
+      _taken ->
+        {:ok, %{wait: %{decision: decision(tool, settings, data, context, change)}}}
+    end
+  end
 
   defp asked(tool, settings, data, context, %{"answer" => "approved"} = answer) do
     change = change(tool, settings, data, context)
@@ -580,9 +612,30 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp asked(_tool, _settings, _data, _context, resume),
     do: {:ok, %{outcome: "rejected", output: Map.take(resume, ["note", "by"])}}
 
+  # What the tool itself says is wrong with the values of the step: its action, or the schema of an
+  # outside server's; nil when nothing certainly is. Of a read of the CMS it asks nothing.
+  defp unfit(%{server_id: id, name: name}, settings, data, context) when is_binary(id) do
+    with %HubTool{} = tool <-
+           context[:site_id] |> Servers.site_tools() |> Enum.find(&(&1.name == name)),
+         {:invalid, _kind, table} <-
+           Arguments.refusal(tool, Helpers.filled(settings.args, data), loose: true) do
+      Error.sentence_of(table)
+    else
+      _taken_or_gone -> nil
+    end
+  end
+
+  defp unfit(tool, settings, data, context) do
+    case dry(tool, Helpers.filled(settings.args, data), context) do
+      {:invalid, why} -> why
+      _taken_or_not_known -> nil
+    end
+  end
+
   defp asks_again(before, tool, settings, data, context) do
-    decision = decision(tool, settings, data, context)
-    changed = Handed.changed(before, decision.handed)
+    change = change(tool, settings, data, context)
+    decision = decision(tool, settings, data, context, change)
+    changed = Handed.changed(before, decision)
 
     {:ok,
      %{
@@ -591,7 +644,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
      }}
   end
 
-  defp decision(tool, settings, data, context) do
+  defp decision(tool, settings, data, context, change) do
     Human.decision(
       "approval",
       %{
@@ -603,13 +656,12 @@ defmodule MishkaAutomation.StepType.ToolCall do
       data,
       context
     )
-    |> Map.merge(said(tool, settings, data, context))
+    |> Map.merge(said(tool, settings, data, context, change))
   end
 
   # What its card says of the step, whoever asks: the step itself, or the level gate before it.
-  defp said(tool, settings, data, context) do
+  defp said(tool, settings, data, context, change) do
     name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
-    change = change(tool, settings, data, context)
     shown = shown(change, settings, data, context)
     about = about(settings.about, data)
 
@@ -619,14 +671,26 @@ defmodule MishkaAutomation.StepType.ToolCall do
       body:
         about
         |> Enum.map(fn {name, value} -> Handed.line(name, value, place(), 1_000) end)
+        |> then(&(outside_words(tool) ++ &1))
         |> Kernel.++(Handed.lines(shown, place()))
         |> Kernel.++(bounds_said(tool, settings, data, context))
         |> Enum.join("\n"),
       look: Handed.listed(about ++ shown, place()),
       handed: seal(tool, settings, data, context, change),
-      outside: Servers.only_prefix([tool.name])
+      outside: Servers.only_prefix([tool.name]),
+      calls: called(tool)
     }
   end
+
+  # An outside server's tool, whose card is drawn again when its server changes it.
+  defp called(%{server_id: id} = tool) when is_binary(id),
+    do: %{name: tool.name, does: tool |> outside_words() |> List.first()}
+
+  defp called(_own_tool), do: nil
+
+  # Nobody here wrote what an outside server's tool does, so its card says it in the server's words.
+  defp outside_words(%{server_id: id} = tool) when is_binary(id), do: [Asked.does(tool)]
+  defp outside_words(_own), do: []
 
   defp about(text, _data) when text in [nil, ""], do: []
 
@@ -645,20 +709,23 @@ defmodule MishkaAutomation.StepType.ToolCall do
   # The change the tool's own action would make, with the record it changes read once, so its card
   # says every value it writes as the card of a hub call does. nil for a read, a tool of an outside
   # server, and values the action would refuse.
-  defp change(%{risk: :read}, _settings, _data, _context), do: nil
-
-  defp change(%{name: name}, settings, data, %{site_id: site_id} = context) do
-    with %HubTool{server_id: nil} = tool <- hub_tool(name),
-         {:ok, args} <- HubTool.arranged(tool, known(settings, data)),
-         {tenant, sent} = on_site(tool, site_id, args),
-         {:ok, built} <- DryRun.check(tool, sent, actor: context[:actor], tenant: tenant) do
-      %{tool: tool, args: args, built: built}
-    else
-      _not_built -> nil
+  defp change(tool, settings, data, context) do
+    case dry(tool, known(settings, data), context) do
+      {:ok, change} -> change
+      _refused_or_not_known -> nil
     end
   end
 
-  defp change(_tool, _settings, _data, _no_site), do: nil
+  # What the tool's action makes of `args`, with nothing saved (`DryRun.check/3`), or why it refuses.
+  defp dry(%{name: name, risk: risk}, args, %{site_id: site_id} = context) when risk != :read do
+    with %HubTool{server_id: nil} = tool <- hub_tool(name),
+         {:ok, args} <- HubTool.arranged(tool, args),
+         {tenant, sent} = on_site(tool, site_id, args),
+         {:ok, built} <- DryRun.check(tool, sent, actor: context[:actor], tenant: tenant),
+         do: {:ok, %{tool: tool, args: args, built: built}}
+  end
+
+  defp dry(_a_read, _args, _context), do: nil
 
   # The marks of the record as the card showed it, nil for what changes none: the rule of a hub
   # card (`MishkaAutomation.Hub.Seen`).
@@ -698,14 +765,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp seal(tool, settings, data, context, change),
     do:
       Handed.seal(
-        [tool.name, Helpers.filled(settings.args, data), bounds(settings, data, context)] ++
-          outside(tool),
-        seen(change)
+        [tool.name, Helpers.filled(settings.args, data), bounds(settings, data, context)],
+        outside(tool) || seen(change)
       )
 
-  # A yes to an outside server's tool holds for that server and its words for the tool.
-  defp outside(%{claim: %{place: place}, summary: summary}), do: [place, summary]
-  defp outside(_own), do: []
+  # A yes to an outside server's tool holds for that server, its words for the tool and what it takes.
+  # A card drawn again keeps the rest (`MishkaAutomation.Hub.AskedCard.tools_changed/1`).
+  defp outside(%{claim: %{place: _place}} = tool), do: Asked.marks(tool)
+  defp outside(_own), do: nil
 
   defp answerers([_one | _more] = names, _actor), do: names
   defp answerers(_none, %{id: id}), do: ["user:" <> id]

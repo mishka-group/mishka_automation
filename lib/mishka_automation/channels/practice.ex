@@ -44,6 +44,27 @@ defmodule MishkaAutomation.Channels.Practice do
   @kinds Map.new(Heard.kinds(), &{to_string(&1), &1})
   @rooms %{"direct" => :direct, "group" => :group, "channel" => :channel}
 
+  @doc "A token of the practice chat, for the bot with `number`."
+  @spec token(String.t()) :: String.t()
+  def token(number) do
+    secret = 24 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+    "practice-#{number}:#{secret}"
+  end
+
+  @doc "The name of a bot, as it was given."
+  @spec username(String.t(), String.t()) :: String.t()
+  def username(name, _number), do: name
+
+  @doc "The body the practice chat sends for `event`: the event itself."
+  @spec body(map(), map()) :: String.t()
+  def body(event, _bot), do: event |> Map.delete("said") |> JSON.encode!()
+
+  @doc "The headers of `body`: signed with the bot's secret, with a wrong one, or not at all."
+  @spec headers(String.t(), String.t() | nil, atom() | nil) :: %{String.t() => String.t()}
+  def headers(_body, _secret, :none), do: %{"content-type" => "application/json"}
+  def headers(body, _secret, :wrong), do: signed(body, "another", DateTime.utc_now())
+  def headers(body, secret, _right), do: signed(body, secret, DateTime.utc_now())
+
   @doc "The headers the practice chat sends with `body`, signed with `secret`."
   @spec signed(String.t(), String.t(), DateTime.t()) :: %{String.t() => String.t()}
   def signed(body, secret, at) do
@@ -277,6 +298,9 @@ defmodule MishkaAutomation.Channels.Practice do
 
   defp ended({:uncertain, _why}),
     do: {:uncertain, gettext("The practice chat did not answer, so it may have arrived.")}
+
+  defp ended({:denied, _why}),
+    do: {:denied, gettext("The practice chat does not know this bot token any more.")}
 
   defp ended({:refused, _why}),
     do: {:refused, gettext("The practice chat does not know this room.")}

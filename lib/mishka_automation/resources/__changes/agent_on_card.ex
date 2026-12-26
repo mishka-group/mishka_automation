@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
   When the record it asks about changed while it waited, `say: :again` (`:draw_again`) puts the
   values of now, and the record's name of now in its title, in place of the card's own and counts the drawing (`"drawn"`); its call keeps the marks
   of the same look (`MishkaAutomation.HubCall :hold_to`), in one transaction, so a yes is never
-  held to a record the card does not show.
+  held to a record the card does not show. The card of a run's step that calls an outside server's tool
+  is drawn again the same way, and holds its own mark.
 
   The action locks the card first (`get_and_lock_for_update`), so an answer that was given before
   wins and a line is never lost to another one written at the same moment. A person who read the
@@ -55,6 +56,12 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
 
   defp written(changeset, %{state: :open, purpose: :hub} = card, say),
     do: said(say, changeset, card.decision || %{})
+
+  defp written(changeset, %{state: :open} = card, :again) do
+    decision = card.decision || %{}
+    now = Map.merge(decision, Changeset.get_argument(changeset, :shown))
+    put(changeset, now, "drawn", drawn_once_more(decision))
+  end
 
   defp written(changeset, %{state: :open} = card, :gone),
     do: said(:gone, changeset, card.decision || %{})
@@ -106,7 +113,7 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
     changeset
     |> Changeset.force_change_attributes(%{
       title: title,
-      decision: Map.merge(now, %{"title" => title, "drawn" => (decision["drawn"] || 1) + 1})
+      decision: Map.merge(now, %{"title" => title, "drawn" => drawn_once_more(decision)})
     })
     |> Changeset.after_action(fn _changeset, card ->
       call
@@ -129,6 +136,8 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
 
   defp said(:closed, changeset, decision),
     do: changeset |> put(decision, "window_closed", true) |> ended(:taken_back)
+
+  defp drawn_once_more(decision), do: (decision["drawn"] || 1) + 1
 
   defp ended(changeset, state) do
     Changeset.force_change_attributes(changeset, %{

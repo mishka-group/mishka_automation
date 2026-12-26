@@ -210,6 +210,7 @@ defmodule MishkaAutomation.SavedTemplate do
         end
 
         field :group, :select do
+          default ""
           show_on :create
           options fn -> MishkaAutomation.SavedTemplate.group_choices() end
 

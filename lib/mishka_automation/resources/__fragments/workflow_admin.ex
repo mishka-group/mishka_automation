@@ -843,14 +843,24 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :channel, :text do
+        field :channel, :select do
           virtual true
+          mode :search
+          page_size 20
+          options &MishkaAutomationWeb.Pickers.chat_places/1
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "chat" end
 
           ui do
             span 2
-            label fn -> dgettext("mishka_gervaz", "Which channel hears it") end
-            placeholder "support"
+            label fn -> dgettext("mishka_gervaz", "Where it listens") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Search the rooms of this site's chats")
+            end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No room of a chat: connect an account on Bots first")
+            end
           end
         end
 

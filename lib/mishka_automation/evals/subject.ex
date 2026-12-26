@@ -78,7 +78,8 @@ defmodule MishkaAutomation.Evals.Subject do
   @type case_form :: module()
 
   @typedoc """
-  What one try gave: the data the checks read, and what it cost when it cost something. `kept` is
+  What one try gave: the data the checks read, and what it cost when it cost something; `unpriced`
+  says that a call of it has no full price, so it cost more than `cost`, or nobody knows. `kept` is
   what the example keeps for the tries after it, in `example.kept`. `once` says that this example
   can only give the same again, so its other tries are not asked (read of the first try of an
   example `first_alone?/2` names).
@@ -86,6 +87,7 @@ defmodule MishkaAutomation.Evals.Subject do
   @type outcome :: %{
           required(:data) => map(),
           optional(:cost) => Decimal.t() | number() | nil,
+          optional(:unpriced) => boolean(),
           optional(:kept) => map(),
           optional(:once) => boolean()
         }

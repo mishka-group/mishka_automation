@@ -4,13 +4,21 @@
 
 defmodule MishkaAutomation.Dev.SamplesTest.BlogPostFields do
   @moduledoc false
-  @entry %{
-    key: "blog:blog_post:after_publish",
-    label: "Blog post: after publish (one action)",
-    fields: ~w(id title subtitle slug content excerpt status published_at language site_id)
-  }
+  @fields ~w(id title subtitle slug content excerpt status published_at language site_id)
+  @entries [
+    %{
+      key: "blog:post:published",
+      label: "A blog post is published (any way)",
+      fields: Enum.map(@fields, &"post.#{&1}")
+    },
+    %{
+      key: "document:section:any_create",
+      label: "Section: created (any way)",
+      fields: ~w(id title slug content language site_id)
+    }
+  ]
 
-  def call(%{events: events} = data), do: {:reply, %{data | events: events ++ [@entry]}}
+  def call(%{events: events} = data), do: {:reply, %{data | events: events ++ @entries}}
 end
 
 defmodule MishkaAutomation.Dev.SamplesTest do
@@ -365,7 +373,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert length(rules) == length(SampleWorkflows.block_rules())
   end
 
-  test "a sample started by a blog post's publish reads only fields that event hands" do
+  test "a sample started by a post or a docs page reads only fields that event hands" do
     :ok = plug_in(MishkaAutomation.Events.trigger_events(), BlogPostFields)
 
     for %{draft: %{"triggers" => [%{"type" => "event"}]} = draft} = spec <-

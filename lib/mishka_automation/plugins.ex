@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Plugins do
   | `:step_families` | `"automation:step_families"` | `MishkaAutomation.StepFamily` | `triggers`, `ai`, `logic`, `actions`, `messages`, `people` |
   | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub`, `approval`, `level`, `alert` |
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
-  | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
+  | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `chat`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
@@ -250,6 +250,7 @@ defmodule MishkaAutomation.Plugins do
         TriggerType.Schedule,
         TriggerType.Webhook,
         TriggerType.Event,
+        TriggerType.Chat,
         TriggerType.Signal
       ]
     },

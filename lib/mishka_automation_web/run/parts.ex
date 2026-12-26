@@ -654,25 +654,25 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def stop_text(%{shown_state: :needs, state: :held}),
     do:
       gettext(
-        "It waits to start, so nothing of it ran and nothing will. The run is marked as stopped by you."
+        "It waits to start, so nothing of it ran and nothing will. The run is marked as stopped by you, and this cannot be taken back."
       )
 
   def stop_text(%{shown_state: :held}),
     do:
       gettext(
-        "It waits its turn, so nothing of it ran and nothing will. The run is marked as stopped by you."
+        "It waits its turn, so nothing of it ran and nothing will. The run is marked as stopped by you, and this cannot be taken back."
       )
 
   def stop_text(%{shown_state: state}) when state in [:wait, :needs, :budget, :timer],
     do:
       gettext(
-        "It waits now, and does not go on. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
+        "It waits now, and does not go on. What is done stays done: a post that was published stays public. The run is marked as stopped by you, and this cannot be taken back."
       )
 
   def stop_text(_run),
     do:
       gettext(
-        "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
+        "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you, and this cannot be taken back."
       )
 
   @doc "Who stopped a stopped run, `name` or the reader themselves, as the panel says it."

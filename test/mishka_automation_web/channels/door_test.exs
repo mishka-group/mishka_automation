@@ -56,9 +56,9 @@ defmodule MishkaAutomationWeb.Channels.DoorTest do
 
   test "a press carries its handle, which is sealed in the row and gone once it was told", ctx do
     {%{"handle" => handle}, 200} =
-      World.press(ctx.chat.token, room(), person(), "m1", "c:9f3a:yes")
+      World.press(ctx.chat.token, room(), person(), "m1", "x:9f3a:yes")
 
-    assert [%{press_action: "c:9f3a:yes", sealed_handle: sealed} = row] = said(ctx.chat)
+    assert [%{press_action: "x:9f3a:yes", sealed_handle: sealed} = row] = said(ctx.chat)
     assert is_binary(sealed) and sealed != handle
     refute inspect(row) =~ sealed
 
@@ -151,7 +151,7 @@ defmodule MishkaAutomationWeb.Channels.DoorTest do
   test "an ended account has no secret, refuses everything, and tells what waited to nobody",
        ctx do
     assert say(ctx.chat, "Hi") == 200
-    ended = step(ctx.chat, :disconnect, ctx.admin)
+    ended = step(ctx.chat, :disconnect, ctx.admin, %{why: "We moved"})
 
     assert %{state: :disconnected, sealed_secrets: nil} = read(ended).account
     assert {:ok, %{address: nil, secret: nil}} = World.bot(ctx.chat.token)
@@ -177,6 +177,20 @@ defmodule MishkaAutomationWeb.Channels.DoorTest do
     input = Ash.ActionInput.for_action(ChannelEvent, :trim, %{}, tenant: ctx.site.id)
     assert Ash.run_action!(input, authorize?: false) == 1
     assert [%{text: "New"}] = said(ctx.chat)
+  end
+
+  test "the rooms of an account that ended are kept for 30 days, for its next connecting", ctx do
+    ended = step(ctx.chat, :disconnect, ctx.admin, %{why: "We moved"})
+    input = Ash.ActionInput.for_action(ChannelEvent, :trim, %{}, tenant: ctx.site.id)
+    Ash.run_action!(input, authorize?: false)
+    assert [_room] = rooms(ended)
+
+    read(ended).account
+    |> Ecto.Changeset.change(ended_at: DateTime.add(DateTime.utc_now(), -31, :day))
+    |> Application.fetch_env!(:mishka_cms_core, :repo).update!()
+
+    Ash.run_action!(input, authorize?: false)
+    assert rooms(ended) == []
   end
 
   test "more than 600 requests in a minute are turned away with a time", ctx do

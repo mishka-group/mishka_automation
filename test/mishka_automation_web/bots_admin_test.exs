@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
 
   alias MishkaAutomation.{Bot, BotItem, Provision}
   alias MishkaAutomation.Bots.Body
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -175,6 +176,26 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
                )
 
       assert owner == other.id
+    end
+
+    test "says under the model that it did not pass Safety, and makes no bot", ctx do
+      ctx = stand_in(ctx)
+      models = Ash.read!(MishkaAutomation.Model, tenant: ctx.site.id, authorize?: false)
+      :ok = Safety.keep(Enum.map(models, & &1.id), ctx.site.id, {:failed, "A tool is held"})
+
+      view = open(ctx.conn, Routes.bots_path())
+      press(view, "bots-new")
+
+      view
+      |> form("#bot-window form", %{
+        "form" => %{"name" => "Desk bot", "job" => "Answers how refunds work."}
+      })
+      |> render_submit()
+
+      settled(view)
+      assert [field] = texts(view, "#bot-window div:has(> [data-invalid])")
+      assert field =~ ~r/^Model .*did not pass Safety/
+      assert [] = Ash.read!(Bot, opts(ctx))
     end
 
     test "finds and narrows its list, and keeps both in the address", ctx do

@@ -4,8 +4,9 @@ What a chat platform tells a site and what a site says in a chat pass one door
 (`MishkaAutomation.Channels`, [ADR 0056](adr/0056-a-chat-is-heard-and-answered-through-one-door.md)).
 **Built today:** the contract of a platform, the two shapes, the events, a site's accounts and the steps
 that connect one, the address a platform calls, the rows and the job that tells them, the rooms an
-account is seen in, and the practice chat. **Not built yet:** the sends and the settings of a room, and
-the real platforms (#46 to #51). Until then `Channels.deliver/4` answers `{:error, sentence}`.
+account is seen in, the queue of each room, a workflow that starts from a chat message, a step and an
+alert that write to a room, the page of a platform, Telegram, and the practice chat. **Not built yet:** linked
+people, cards in a chat, the team of a room, and Slack and Discord (#49 to #51).
 
 ```text
 platform ── request ──▶ verify ▶ handshake ▶ heard ──▶ a row ──▶ "automation:channel:heard" ──▶ who takes it
@@ -31,7 +32,7 @@ platform ◀── send ◀── render ◀── the room's queue ◀── Ch
 | `check(account)` | `{:ok, %{external_id:, name:, found:}}`, who the pasted secrets belong to, asked before anything is saved, or `{:error, sentence}` |
 | `setup(account)`, `teardown(account)` (optional) | tells the platform where to call, `{:ok, [sentence]}` or `{:error, sentence}`; ends that |
 | `render(message, account)` | the platform's payloads, a long text in parts, the buttons on the last |
-| `send(payload, room, account)`, `edit(payload, room, message_id, account)` (optional) | `{:ok, id}`, `{:wait, seconds}`, `{:refused, why}`, `{:down, why}`, `{:uncertain, why}` |
+| `send(payload, room, account)`, `edit(payload, room, message_id, account)` (optional) | `{:ok, id}`, `{:wait, seconds}`, `{:refused, why}`, `{:denied, why}`, `{:down, why}`, `{:uncertain, why}` |
 | `link_hint(code, account)` | what a person does in the chat with the code that links their account |
 
 An account and a request are plain values: a platform is tested with no database and no network
@@ -76,6 +77,111 @@ sealed in the row and removed once it was told. The rows are kept for the days o
 
 Telemetry: `[:mishka_cms, :automation_channel, :arrived]` and `[…, :told]`.
 
+## What a site says: the queue of a room
+
+`Channels.deliver(site_id, room_id, message, key)` puts a row (`MishkaAutomation.ChannelDelivery`) in the
+queue of the room and answers its id. The same key in the same room is the same message. A job sends
+the first unfinished row of the room, then starts the next one (`MishkaAutomation.Channels.Outbox`).
+
+| The chat answers | The row | Then |
+|---|---|---|
+| it took every part | `sent` | the next row |
+| `{:wait, seconds}` | `queued`, not before that time | it is sent then, and the room waits behind it |
+| `{:down, why}` | `queued`, with a growing pause | `failed` after 24 hours |
+| `{:denied, why}` | `queued`, with a growing pause | the third in a row makes the account `failing`, and nothing is sent until a person turns it on |
+| `{:refused, why}` | `failed` | the next row |
+| `{:uncertain, why}`, or the server stopped meanwhile | `uncertain` | never sent again by itself; the next row |
+
+- A paused account and a held room keep their rows, and send them at once when they go on.
+- A person sends a `failed` or `uncertain` row again from the page of the platform.
+- A long text goes in parts. The ids of the parts a chat took are kept, so a second try goes on with
+  the next part.
+- The rows go at night with the days of their account. Telemetry: `[:mishka_cms, :automation_channel, :delivery]`.
+
+## A workflow and a chat
+
+- **"A chat message" starts a workflow** (`MishkaAutomation.TriggerType.Chat`): a room, or every room of an
+  account, and the words the message begins with. The run reads `{{input.text}}`, what came after the
+  first words (`{{input.rest}}`) and who wrote (`{{input.from}}`). A room that hears "only what is meant for it" starts nothing with its other messages.
+- **A run that a chat started asks a person before every step that writes**, whatever the level of the
+  workflow is (`MishkaAutomation.Trust.Gate.at/3`): what a chat says is a stranger's text.
+- **"Send a message to a channel" takes a room**, or "The chat that started the run"
+  (`MishkaAutomation.StepType.SendMessage.Room`). Its key is the step's, so a repeat sends nothing twice.
+- **An alert goes to a room** (`MishkaAutomation.Hooks.ChatAlerts`), once for each time it is raised.
+
+Who takes a message is asked in this order on `"automation:channel:heard"`: 10 a link code or a card
+(`Hooks.ChatPeople`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
+
+## Who somebody in a chat is
+
+Everybody is a guest until they link their account of the site (`MishkaAutomation.Channels.People`):
+
+1. "Make a link code" on the page of the platform makes a code for one person, for one use, and until
+   15 minutes, an hour or a day later. It is shown once; the site keeps its hash.
+2. The person sends it to the bot in a private chat, as `/link CODE` or with Telegram's own link.
+3. From then on `from.user_id` of what they write is their id, and what they ask is asked as them, with
+   the rights they have at that moment. They hear of the link in the bell.
+
+- Everybody makes a code for themselves. A code for another takes "Chats, change", and is refused for a
+  person who may do more on the site than its maker, since whoever holds it acts as that person.
+- A code typed in a group is burned, with its command or among other words. A wrong, a used and an ended code are answered alike, and after five
+  tries in an hour none is taken.
+- An admin or the person themselves ends a link with "Unlink". The people of an account that was
+  disconnected are forgotten after 30 days.
+
+**The rules of an account** (`MishkaAutomation.Channels.Rules`, "Who can do what here"):
+
+| Rule | Who | Begins as |
+|---|---|---|
+| Start a workflow with a message | everyone, linked people, linked editors (who may change that workflow), nobody | linked editors |
+| Answer a decision card | linked people, nobody | linked people |
+
+A room's own rule may be stricter than its account's, never looser. Who may not start a workflow is
+told so once an hour.
+
+## A decision card in a chat
+
+A room with "Show the decision cards of this site here" gets each card that waits (`Channels.Cards`):
+
+- **With buttons:** an approval, a public change and an outside action. A linked person who may answer it
+  in the admin answers it there, and nobody else.
+- **With a link to the admin alone:** a risky action, any risk class, a card with fields, a higher level
+  or cap, a call through the MCP hub, an extension's card.
+- **Never:** the card of a sandbox try, a note that asks to be shared, an alert's.
+
+Everybody in the room reads what a card says, so only somebody who reads every decision card of the site
+turns this on.
+
+A button's code counts for its own message in its own room. The answer is the card's own `:answer` as that
+person, so it is taken once, however often a button is pressed. When the card ends, wherever, its message
+says how and loses its buttons (`Channels.change/5`). Another extension follows the cards on
+`"automation:decision:changed"`. Telemetry: `[:mishka_cms, :automation_channel, :code]` and `[…, :card]`.
+
+## Telegram
+
+`MishkaAutomation.Channels.Telegram` is the first real platform (#47), and a plugin a site can switch off
+under Settings, Plugins. It is written from the documentation of the Bot API 10.5. **Its samples in the
+tests are from the docs, not recorded.**
+
+| | |
+|---|---|
+| Proof | the secret the site gave with `setWebhook`, in the header `x-telegram-bot-api-secret-token`; Telegram signs no body |
+| It hears | "What is meant for it": private messages, commands, answers to it. "Every message of its groups" needs the privacy mode off at BotFather, and the check says when it is not |
+| It writes | HTML from the five marks of a message (`MishkaAutomation.Channels.Marks`), 4096 of Telegram's letters in one part, buttons in rows of two |
+| One person alone | a notice on their press, or an ephemeral message in a group |
+| Order | one message a second in a room; a 429 waits what Telegram says |
+| Repeats | no key on a send, so a cut connection is `uncertain` and is not sent again by itself |
+
+- Its step "Send a Telegram message" (`telegram.send_message`) adds one button that opens a page. The
+  steps for every chat are enough for the rest.
+- **Switched off** (`mishka_automation_telegram`): a request is asked to come again, what a site says waits
+  in its queue, and a workflow with its step shows a missing step type.
+- **With no account:** the practice chat plays Telegram. "Make a bot of Telegram's" gives a token that works
+  on Connect Telegram, with its privacy mode (`MishkaAutomation.Channels.Practice.Telegram`).
+
+**Mastodon needs no platform** (#87): the template "Share a published post on Mastodon" posts through a
+connection of the site, and Mastodon honours the step's key, so it is posted once.
+
 ## The practice chat
 
 A development site has a chat platform with no account anywhere (`MishkaAutomation.Channels.Practice`).
@@ -97,4 +203,4 @@ requests and calls the site's own address, so everything meets the same door. A 
 They follow `MishkaAutomation.Topics.bots/1`. A part that is not built is drawn pale with what it waits
 for (`MishkaAutomationWeb.Components.later/1`), never left out in silence. A page nobody has begun is
 empty and says "Not built yet" (`MishkaAutomationWeb.Components.unbuilt_page/1`): a team, and
-Telegram, Slack, Discord, GitHub and X until an extension brings one, whose own pages then stand in that place.
+Slack, Discord, GitHub and X until an extension brings one, whose own pages then stand in that place.

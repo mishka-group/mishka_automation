@@ -42,7 +42,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
        to the model;
     3. the run's level (`MishkaAutomation.Trust.Gate.of_tool/1`, the reading a "Use a CMS tool"
        step has of the same tool): a read or an undoable change waits at level 1, a call that
-       reaches outside or cannot be taken back waits at levels 1 and 2 and when unsure at 3;
+       reaches outside or cannot be taken back waits at levels 1 and 2 and when unsure at 3, and
+       in a run a chat message started every call but a read waits;
     4. the step's own `ask_before`;
     5. the plugins of `"automation:ai:tool:before_call"` (`MishkaAutomation.Events.ai_tool_before_call/0`),
        in the site's pipeline (`MishkaAutomation.Engine.Hooks.call/3`: a package the site
@@ -86,7 +87,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Engine.{Hooks, Lines}
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
+  alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Tool}
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Builder.WorkflowKind
@@ -108,6 +109,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           left_out: [{String.t(), Catalog.kept_from()}],
           called: [String.t()],
           level: 1..4 | nil,
+          started_by: atom() | nil,
           sandbox: boolean(),
           told: %{optional(String.t()) => String.t()},
           ask_before: [String.t()],
@@ -149,6 +151,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            left_out: left_out,
            called: calls |> Enum.map(& &1["wire"]) |> Enum.uniq(),
            level: context[:level],
+           started_by: context[:started_by_kind],
            sandbox: context[:sandbox] == true,
            told: told(context),
            ask_before: settings.ask_before,
@@ -183,13 +186,28 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp told(_context), do: %{}
 
-  @doc "What a card says of each tool of `plan`, by its id: its readable `:name` and its `:effect`."
-  @spec facts(plan()) :: %{String.t() => %{name: String.t(), effect: atom()}}
+  @doc """
+  What a card says of each tool of `plan`, by its id: its readable `:name`, its `:effect` and, of an
+  outside server's tool, what it `:does` in the server's words and the `:mark` a yes holds to.
+  """
+  @spec facts(plan()) :: %{
+          String.t() => %{
+            required(:name) => String.t(),
+            required(:effect) => atom(),
+            optional(:does) => String.t(),
+            optional(:mark) => String.t()
+          }
+        }
   def facts(%{tools: tools}),
     do:
       Map.new(tools, fn {_wire, %{tool: tool, name: name, effect: effect}} ->
-        {name, %{name: readable(tool), effect: effect}}
+        {name, Map.merge(%{name: readable(tool), effect: effect}, outside(tool))}
       end)
+
+  defp outside(%{server_id: id} = tool) when is_binary(id),
+    do: %{does: Asked.does(tool), mark: Asked.mark(tool)}
+
+  defp outside(_own), do: %{}
 
   # An outside server's tool goes by its own name there.
   defp readable(%{remote: remote}) when is_binary(remote) and remote != "",
@@ -512,10 +530,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     cond do
       entry.name in plan.ask_before -> :ask
       is_nil(plan.level) -> :go
-      Gate.cell(plan.level, Gate.of_tool(entry.tool)) in [:wait, :unsure] -> :ask
+      waits?(plan, Gate.of_tool(entry.tool)) -> :ask
       true -> :go
     end
   end
+
+  defp waits?(plan, facts),
+    do: Gate.cell(Gate.at(plan.level, plan.started_by, facts), facts) in [:wait, :unsure]
 
   defp asked(decision, call, plan, entry, args) do
     data = %{

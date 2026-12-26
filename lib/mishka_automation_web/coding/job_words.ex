@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Coding.Dispatch.Tried
   alias MishkaAutomation.{CodingLine, CodingMessage, CodingTask}
   alias MishkaAutomationWeb.Coding.{MachineWords, TaskWords}
   alias MishkaAutomationWeb.Design
@@ -47,6 +48,15 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
   @spec turns(CodingTask.t()) :: String.t()
   def turns(%{turn: 0}), do: gettext("its agent does not say")
   def turns(%{turn: turn}), do: to_string(turn)
+
+  @doc "The addresses its agent asked for in the last attempt that are not on the site's list, or nil."
+  @spec refused(CodingTask.t()) :: String.t() | nil
+  def refused(task) do
+    case for %{"what" => "host", "name" => name} <- Tried.of(task).refused, do: name do
+      [] -> nil
+      names -> Enum.join(names, ", ")
+    end
+  end
 
   @doc "What it cost, as `turns/1` says what nobody told."
   @spec cost(CodingTask.t()) :: String.t()

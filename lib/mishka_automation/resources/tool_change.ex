@@ -95,6 +95,14 @@ defmodule MishkaAutomation.ToolChange do
     rule :hub_group, :person, line: gettext_noop("Turn a built-in MCP off or on")
   end
 
+  @doc "The permission names whose holders change what a tool may do on a site."
+  @spec writers() :: [String.t()]
+  def writers, do: @write
+
+  @doc "The permission names whose holders manage the MCP hub of a site."
+  @spec managers() :: [String.t()]
+  def managers, do: @manage
+
   actions do
     defaults [:read]
 

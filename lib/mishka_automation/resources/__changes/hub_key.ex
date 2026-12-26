@@ -20,16 +20,21 @@ defmodule MishkaAutomation.Resources.Changes.HubKey do
       the one the client acts as becomes its maker (`made_by_id`), since they were given the new key:
       it works as one they made for that person (`MishkaAutomation.Hub.Auth`).
 
+  A rotate holds the client's row until it is kept, so of two at the same moment the second waits,
+  ends the key the first one gave and leaves its own: one live key, whoever was last. One that
+  waited while the client was revoked gives none.
+
   The key rows are written by the system (`authorize?: false`): no actor may write one
   (`MishkaAutomation.HubKey`'s policies); the client's own action has already been authorized.
   """
 
   use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Key, Settings}
-  alias MishkaAutomation.HubKey
+  alias MishkaAutomation.{HubClient, HubKey}
 
   @impl true
   def change(%Ash.Changeset{action_type: :create} = changeset, _opts, _context) do
@@ -63,7 +68,8 @@ defmodule MishkaAutomation.Resources.Changes.HubKey do
       Ash.Changeset.get_argument(changeset, :overlap_minutes) ||
         Settings.rotate_overlap_minutes(client.site_id)
 
-    with :ok <- retire(client.id, overlap),
+    with :ok <- held(client),
+         :ok <- retire(client.id, overlap),
          {:ok, key} <- issue(client.id) do
       token = key.__metadata__.plaintext_api_key
 
@@ -72,6 +78,19 @@ defmodule MishkaAutomation.Resources.Changes.HubKey do
       |> Ash.Changeset.put_context(:hub_key_token, token)
     else
       {:error, error} -> Ash.Changeset.add_error(changeset, error)
+    end
+  end
+
+  defp held(client) do
+    HubClient
+    |> Ash.Query.filter(id == ^client.id and is_nil(revoked_at))
+    |> Ash.Query.select([:id])
+    |> Ash.Query.lock(:for_update)
+    |> Ash.read_one(tenant: client.site_id, authorize?: false)
+    |> case do
+      {:ok, %HubClient{}} -> :ok
+      {:ok, nil} -> {:error, gettext("A revoked key cannot be rotated.")}
+      {:error, error} -> {:error, error}
     end
   end
 

@@ -23,7 +23,8 @@ defmodule MishkaRunner.Agent do
   | `{:run_limited, why}` | it stopped at a limit it was given |
   | `{:run_failed, why}` | it says what went wrong |
   | `{:session_gone, why}` | the conversation it should go on with is not there |
-  | `{:run_refused, why}` | it may not go on, as when the hub did not answer it |
+  | `{:run_refused, why}` | it may not go on, as when it runs with other rights than it was given |
+  | `{:hub_lost, why}` | it has no tools of the site: it is started again when the site answers |
 
   A line it does not know gives no event. How a run ended is decided by the exit code of its program and by
   whether it handed in, and not by a line (`MishkaRunner.Session`). What it cost is counted by the door; an
@@ -54,8 +55,12 @@ defmodule MishkaRunner.Agent do
 
   @type event ::
           {:session_started | :turn_started | :output_text_final | :tool_call, String.t()}
-          | {:run_completed | :run_limited | :run_failed | :session_gone | :run_refused,
-             String.t()}
+          | {:run_completed
+             | :run_limited
+             | :run_failed
+             | :session_gone
+             | :run_refused
+             | :hub_lost, String.t()}
           | {:usage | :turn_cost, number()}
 
   @callback key() :: String.t()

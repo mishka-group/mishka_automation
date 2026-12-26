@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
 
   import Phoenix.Component, only: [assign: 2, update: 3]
 
+  alias MishkaAutomationWeb.Undo
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -92,7 +93,9 @@ defmodule MishkaAutomationWeb.StepType.Actions do
   def turn_on(%{assigns: %{record: record}} = socket, _params) do
     case MishkaAutomation.turn_step_type_on(record.key, opts(socket)) do
       {:ok, _switch} ->
-        Toast.push(socket, :ok, gettext("\"{$title}\" can be used again.", title: record.label))
+        socket
+        |> Undo.forget(&match?({:turn_on, _keys}, &1))
+        |> Toast.push(:ok, gettext("\"{$title}\" can be used again.", title: record.label))
 
       {:error, error} ->
         refused(socket, error)

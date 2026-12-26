@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Channels.PracticePageTest do
+  @moduledoc """
+  The practice chat as a tester uses it (#48): writes as a person, presses a button, sends the last
+  request again and with a wrong signature, and chooses how the bot's messages end.
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Chat
+
+  alias MishkaAutomation.ChannelEvent
+  alias MishkaAutomation.Channels.{Accounts, Message, Practice}
+  alias MishkaAutomation.Channels.Practice.World
+  alias MishkaAutomationWeb.Routes
+
+  @write "admin:dashboard:automation:channels:write"
+
+  defp writer(site), do: create_user_with_permissions!([@write], site_id: site.id)
+  defp admin(site), do: log_in(build_conn_for_host(), writer(site))
+
+  defp open(conn, query \\ "") do
+    {:ok, view, _html} = live(conn, Routes.practice_path() <> query)
+    view
+  end
+
+  defp write(view, text) do
+    view |> form("[data-testid=practice-page] form", form: %{text: text}) |> render_submit()
+    render(view)
+  end
+
+  defp again(view, sign),
+    do: view |> element("[data-testid=practice-again][data-sign=#{sign}]") |> render_click()
+
+  defp said(chat), do: chat |> events() |> Enum.reject(&(&1.state == :kept))
+
+  # The bot's message, as its platform's plugin sends it.
+  defp send_card(chat) do
+    value = chat |> read() |> Map.fetch!(:account) |> Accounts.value(Practice, "localhost")
+
+    {:ok, message} =
+      Message.builder(%{text: "Publish it?", buttons: [%{label: "Approve", action: "yes"}]})
+
+    [payload] = Practice.render(message, value)
+    Practice.send(payload, room().id, value)
+  end
+
+  defp with_bot(ctx) do
+    chat = connect_chat!(ctx, by: writer(ctx.site))
+    {:ok, bot} = World.bot(chat.token)
+    Map.merge(ctx, %{chat: chat, view: ctx.site |> admin() |> open("?bot=" <> bot.id)})
+  end
+
+  test "a bot is made on the page, and says that it listens nowhere yet", ctx do
+    view = ctx.site |> admin() |> open()
+    assert has_element?(view, "[data-testid=practice-none]")
+
+    view |> element("[data-testid=practice-make]") |> render_click()
+    assert has_element?(view, "[data-testid=practice-bot]", "not connected yet")
+    refute has_element?(view, "[data-testid=practice-again]")
+
+    write(view, "Hello")
+    assert has_element?(view, "[data-testid=practice-status]", "has no address yet")
+  end
+
+  test "what a person writes arrives once, however often the chat sends it", ctx do
+    %{view: view, chat: chat} = with_bot(ctx)
+    write(view, "When do you open?")
+    assert has_element?(view, "[data-testid=practice-line]", "When do you open?")
+    assert has_element?(view, "[data-testid=practice-status]", "This site took it.")
+
+    again(view, "right")
+    assert has_element?(view, "[data-testid=practice-status]", "This site took it.")
+    assert [%{text: "When do you open?", repeats: 1}] = said(chat)
+  end
+
+  test "a request with a wrong signature or none is refused, and nothing of it is kept", ctx do
+    %{view: view, chat: chat} = with_bot(ctx)
+    write(view, "Hi")
+
+    for sign <- ~w(wrong none) do
+      again(view, sign)
+      assert has_element?(view, "[data-testid=practice-status]", "This site refused it")
+    end
+
+    assert [%{text: "Hi", repeats: 0}, %{state: :refused, text: nil}, %{state: :refused}] =
+             said(chat)
+  end
+
+  test "a button under the bot's message is pressed, and how its next ones end is chosen", ctx do
+    %{view: view, chat: chat} = with_bot(ctx)
+    assert {:ok, id} = send_card(chat)
+
+    view |> element("[data-testid=practice-press]", "Approve") |> render_click()
+    assert [%{kind: :press, press_action: "yes", press_message_id: ^id}] = said(chat)
+
+    view |> element("[data-testid=practice-answers][data-with=wait]") |> render_click()
+    assert has_element?(view, "[data-testid=practice-answers][data-with=wait][aria-checked=true]")
+    assert send_card(chat) == {:wait, 30}
+  end
+
+  test "another site sees neither the bot nor what was written to it", ctx do
+    %{chat: chat} = with_bot(ctx)
+    write(open(admin(ctx.site)), "Hi")
+    other = create_site!()
+
+    assert [%{text: "Hi"}] = said(chat)
+    assert World.bots(other.id) == []
+    assert Ash.read!(ChannelEvent, tenant: other.id, authorize?: false) == []
+  end
+end

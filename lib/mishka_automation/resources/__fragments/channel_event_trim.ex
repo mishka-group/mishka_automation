@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Fragments.ChannelEventTrim do
   @moduledoc """
   What a chat told (`MishkaAutomation.ChannelEvent`) is kept for as many days as its account says
-  (`keep_days`, 90 unless it is changed), then deleted, its text with it. Every night at 03:41
+  (`keep_days`, 90 unless it is changed), then deleted, its text with it. What the site sent there
+  (`MishkaAutomation.ChannelDelivery`) goes the same night. Every night at 03:41
   AshOban runs `:trim` once for each active site, in the `automation` queue at the lowest priority.
   Only AshOban's private context passes its policy.
   """
@@ -29,7 +30,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelEventTrim do
 
   actions do
     action :trim, :integer do
-      description "Deletes what the site's chats told longer ago than their accounts keep it; answers how many went."
+      description "Deletes what the site's chats told, and what it sent them, longer ago than their accounts keep it; answers how many went."
       run MishkaAutomation.Resources.Actions.TrimChannelEvents
     end
 

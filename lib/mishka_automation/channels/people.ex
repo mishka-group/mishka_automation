@@ -1,0 +1,228 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Channels.People do
+  @moduledoc """
+  Who somebody in a chat is for the site (#48, "Linking a person"). A person of the site gets a code
+  (`make_code/4`), sends it to the account in a private chat, and from then on what they write there
+  is theirs (`MishkaAutomation.ChannelIdentity`). Everybody else is a guest.
+
+  A linked person is worth what their account of the site is worth now: their permissions are read
+  for each thing they ask (`person/2`), so a right that was taken away is gone in the chat too.
+
+  ## The code
+
+  It is long, for one person and one use, and ends after a while; only its hash is kept
+  (`MishkaAutomation.ChannelLinkCode`). One that is typed where others read it is burned. Five tries an
+  hour are counted for one chat account, right or wrong, and a wrong code, a used one and one that
+  ended are answered alike.
+
+  A code lets whoever holds it act as its person, so it is made for oneself, or by somebody who
+  holds every permission of that person (`may_link?/2`). The person is told once it was used
+  (`"automation:channel:linked"`).
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_channel, :code]` for each code sent to an account, with `:count`, and
+      `:site_id`, `:account_id` and `:outcome`: `:linked`, `:wrong`, `:burned` or `:too_many`.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{ChannelIdentity, ChannelLinkCode, Plugins}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.User
+  alias MishkaCmsCore.Notify
+  alias MishkaCmsCore.Runtime.States.RateLimitState
+
+  @code [:mishka_cms, :automation_channel, :code]
+  @engine %{private: %{ash_oban?: true}}
+  @bytes 24
+  @tries 5
+  @an_hour 3_600_000
+
+  @doc "The telemetry event of a code that was sent, see the moduledoc."
+  @spec code_event() :: [atom()]
+  def code_event, do: @code
+
+  @doc "Whether `text` looks like a code."
+  @spec code?(String.t()) :: boolean()
+  def code?(text), do: text =~ ~r/\A[A-Za-z0-9_-]{32}\z/
+
+  @doc """
+  The code that `heard` holds among other words, when it is one that works: somebody forgot the
+  command. One query for each of its first three words like a code, else none.
+  """
+  @spec code_in(MishkaAutomation.Channels.Heard.t()) :: String.t() | nil
+  def code_in(%{text: text} = heard) do
+    text
+    |> String.split()
+    |> Enum.filter(&code?/1)
+    |> Enum.take(3)
+    |> Enum.find(&(&1 |> live(heard) |> Ash.exists?()))
+  end
+
+  @doc "A new code and its hash, the only part that is kept."
+  @spec new_code() :: {String.t(), String.t()}
+  def new_code do
+    code = @bytes |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+    {code, hash(code)}
+  end
+
+  @doc "The hash a code is found by."
+  @spec hash(String.t()) :: String.t()
+  def hash(code), do: :sha256 |> :crypto.hash(code) |> Base.encode16(case: :lower)
+
+  @doc "The id of the site's person behind the chat's person `external_id`, or nil for a guest. One query."
+  @spec user_id(String.t(), String.t(), String.t() | nil) :: String.t() | nil
+  def user_id(_site_id, _account_id, nil), do: nil
+
+  def user_id(site_id, account_id, external_id) do
+    ChannelIdentity
+    |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
+    |> Ash.Query.filter(account_id == ^account_id and external_id == ^external_id)
+    |> Ash.Query.filter(is_nil(user.site_id) or user.site_id == ^site_id)
+    |> Ash.Query.select([:user_id])
+    |> Ash.read_one!()
+    |> then(&(&1 && &1.user_id))
+  end
+
+  @doc "The site's person `user_id` as an actor, with the permissions they hold now, or nil."
+  @spec person(String.t() | nil, String.t()) :: User.t() | nil
+  def person(nil, _site_id), do: nil
+
+  def person(user_id, site_id) do
+    User
+    |> Ash.Query.filter(id == ^user_id and (is_nil(site_id) or site_id == ^site_id))
+    |> Ash.read_one!(authorize?: false, tenant: nil)
+    |> AccessPermissions.with_permissions()
+  end
+
+  @doc """
+  Whether `actor` may make a code for `person`: for themselves, or for somebody of the site none of
+  whose permissions they lack. A master may for everybody but another master.
+  """
+  @spec may_link?(map(), map()) :: boolean()
+  def may_link?(%{id: id}, %{id: id}), do: true
+  def may_link?(_actor, %{site_id: nil}), do: false
+
+  def may_link?(actor, person) do
+    held = AccessPermissions.with_permissions(person)
+    names = Enum.map(held.permissions, &to_string(&1.name))
+    AccessPermissions.beyond(AccessPermissions.with_permissions(actor), names) == []
+  end
+
+  ## A code that was sent
+
+  @doc """
+  Uses the `code` that `heard` brought, and answers the sentence the chat is told. In a room others
+  read the code is burned, and links nobody.
+  """
+  @spec use_code(MishkaAutomation.Channels.Heard.t(), String.t()) :: {atom(), String.t()}
+  def use_code(heard, code) do
+    key = Enum.join(["channel_code", heard.account_id, heard.from.external_id], ":")
+
+    {outcome, sentence} =
+      case RateLimitState.hit(key, @an_hour, @tries) do
+        # What others read is burned however often its writer tried.
+        {:deny, _wait} when heard.room.kind == :direct ->
+          {:too_many, gettext("Too many codes. Try again in an hour.")}
+
+        _tries ->
+          code |> taken(heard) |> used(heard)
+      end
+
+    told = %{site_id: heard.site_id, account_id: heard.account_id, outcome: outcome}
+    :telemetry.execute(@code, %{count: 1}, told)
+    {outcome, sentence}
+  end
+
+  # The code is spent in one statement, so of two people who send it one is linked.
+  defp taken(code, %{site_id: site_id} = heard) do
+    code
+    |> live(heard)
+    |> Ash.bulk_update!(
+      :use,
+      %{},
+      Keyword.merge(call(site_id), strategy: :atomic, return_records?: true, return_errors?: true)
+    )
+    |> Map.fetch!(:records)
+  end
+
+  defp live(code, %{account_id: account_id, site_id: site_id}) do
+    now = DateTime.utc_now()
+    hash = hash(code)
+
+    ChannelLinkCode
+    |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
+    |> Ash.Query.filter(
+      account_id == ^account_id and code_hash == ^hash and is_nil(used_at) and until > ^now
+    )
+  end
+
+  defp used([], _heard), do: {:wrong, gettext("This code does not work.")}
+
+  defp used([_code], %{room: %{kind: kind}}) when kind != :direct,
+    do:
+      {:burned,
+       gettext(
+         "This code was read by everybody here, so it does not work any more. Ask for a new one, and send it to me in a private chat."
+       )}
+
+  defp used([code], heard) do
+    ChannelIdentity
+    |> Ash.Changeset.for_create(
+      :link,
+      %{
+        account_id: heard.account_id,
+        external_id: heard.from.external_id,
+        name: heard.from.name,
+        user_id: code.user_id
+      },
+      call(heard.site_id)
+    )
+    |> Ash.create!()
+
+    tell(code, heard)
+
+    {:linked,
+     gettext("Your account is linked. What you ask here is asked as you, with your own rights.")}
+  end
+
+  # Whoever is linked hears of it: a code that somebody else used is seen at once.
+  defp tell(code, heard) do
+    name = heard.from.name || gettext("Somebody")
+
+    Notify.deliver(
+      %{
+        type: "automation:channel:linked",
+        title: gettext_noop("A chat account was linked to yours"),
+        body:
+          MishkaCmsCore.Localized.unmark(
+            gettext("{$name} on {$platform}. Was it not you? Ask an admin to unlink it.",
+              name: name,
+              platform: label(heard.platform)
+            )
+          ),
+        icon: "hero-link",
+        severity: :info,
+        link: MishkaAutomationWeb.Routes.channel_path(heard.platform),
+        source: "mishka_automation"
+      },
+      user: code.user_id,
+      site_id: heard.site_id
+    )
+  end
+
+  defp label(platform) do
+    case Plugins.fetch(:platforms, platform) do
+      {:ok, module} -> module.info().label
+      :error -> platform
+    end
+  end
+
+  defp call(site_id), do: [tenant: site_id, context: @engine]
+end

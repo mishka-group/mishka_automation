@@ -18,11 +18,16 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
       tool the site has (`MishkaAutomation.Hub.Catalog.site_known/1`), so every line on the card
       is a block the door holds. A rule kept for a person with no sentence takes its one tool's
       summary.
+    * What loosens a rule of one key gives its agent more, so it follows the rule of making the key:
+      its own person, whoever could have made it for them, or a master
+      (`MishkaAutomation.Resources.Validations.HubActsAs.may_give?/2`). Adding, tightening and
+      restoring one stay open to the manage area.
     * Taking a rule away loosens, so it needs a reason, and names a rule this very list keeps: a
       site's person cannot take away All sites' rule (it is not in the site's list). Changing a
       rule (`:rule_changed`, its cap and its line; its tool stays) names one the same way and
-      needs a reason when it loosens (from Never to anything, or to Asks first from Read only
-      or Only a person). Restoring one archived (`:rule_restored`) tightens, so it needs none,
+      needs a reason when it loosens for any tool (`MishkaAutomation.Hub.Rule.looser?/2`: from Never to anything, from Only a
+      person to Asks first, and between Read only and another both ways, since Read only leaves the
+      tools that read alone and takes the others). Restoring one archived (`:rule_restored`) tightens, so it needs none,
       and deleting an archived one permanently (`:rule_deleted`) changes no verdict, so it needs
       none either: the rule must be archived first.
 
@@ -55,6 +60,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubClient, HubMcp, HubRule, WaitReason}
+  alias MishkaAutomation.Resources.Validations.HubActsAs
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @changed [:mishka_cms, :automation_hub, :rule, :changed]
@@ -69,19 +75,19 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     site_id = changeset.to_tenant
     owner = owner(changeset)
 
-    case {own_site?(context.actor, site_id), here?(owner, site_id)} do
-      {true, true} ->
+    case {own_site?(context.actor, site_id), row(owner, site_id)} do
+      {true, {:ok, row}} ->
         changeset
         |> Changeset.get_attribute(:kind)
-        |> changed(changeset, place(site_id, owner), context.actor)
+        |> changed(changeset, place(site_id, owner, row), context.actor)
 
-      {false, _here} ->
+      {false, _row} ->
         Changeset.add_error(changeset,
           field: :rule,
           message: gettext("You may change the rules only on your own site.")
         )
 
-      {true, false} ->
+      {true, :error} ->
         Changeset.add_error(changeset,
           field: :rule,
           message: gettext("This MCP or key is not one this site may change.")
@@ -90,8 +96,14 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   end
 
   # Where the rules changed are kept: the site's or All sites' list, or one row's on the site.
-  defp place(site_id, owner),
-    do: %{site_id: site_id, owner: owner, scope: owner || site_id, source: source(owner, site_id)}
+  defp place(site_id, owner, row),
+    do: %{
+      site_id: site_id,
+      owner: owner,
+      row: row,
+      scope: owner || site_id,
+      source: source(owner, site_id)
+    }
 
   defp owner(changeset) do
     case {Changeset.get_attribute(changeset, :mcp_id),
@@ -104,18 +116,38 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
 
   # A row's list is of a live MCP or a live key of the line's site, read by the system: the
   # person's right to the row was held by the caller's own read of it.
-  defp here?(nil, _site_id), do: true
-  defp here?(_owner, nil), do: false
+  defp row(nil, _site_id), do: {:ok, nil}
+  defp row(_owner, nil), do: :error
 
-  defp here?({:mcp, id}, site_id),
-    do: match?({:ok, %HubMcp{}}, Ash.get(HubMcp, id, authorize?: false, tenant: site_id))
-
-  defp here?({:key, id}, site_id) do
-    case Ash.get(HubClient, id, authorize?: false, tenant: site_id) do
-      {:ok, %HubClient{revoked_at: nil}} -> true
-      _revoked_or_gone -> false
+  defp row({:mcp, id}, site_id) do
+    case Ash.get(HubMcp, id, authorize?: false, tenant: site_id) do
+      {:ok, %HubMcp{} = mcp} -> {:ok, mcp}
+      _gone -> :error
     end
   end
+
+  defp row({:key, id}, site_id) do
+    case Ash.get(HubClient, id, authorize?: false, tenant: site_id) do
+      {:ok, %HubClient{revoked_at: nil} = client} -> {:ok, client}
+      _revoked_or_gone -> :error
+    end
+  end
+
+  # Whether `actor` may loosen a rule kept here, see the moduledoc; a system's change has none.
+  defp may_loosen(%{row: %HubClient{} = client}, %{} = actor) do
+    case HubActsAs.may_give?(actor, client) do
+      true ->
+        :ok
+
+      false ->
+        {:error,
+         gettext(
+           "This key acts as someone who may do more than you, so only they or a master may take its rule away or loosen it."
+         )}
+    end
+  end
+
+  defp may_loosen(_place, _actor), do: :ok
 
   defp own_site?(%{site_id: site_id}, tenant) when is_binary(site_id), do: site_id == tenant
   defp own_site?(_master_or_system, _tenant), do: true
@@ -151,21 +183,17 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     reason = changeset |> Changeset.get_attribute(:reason) |> blank()
     id = Changeset.get_argument(changeset, :rule_id)
 
-    case {reason, is_binary(id) && Kept.find(place.scope, id, place.source)} do
-      {nil, _found} ->
-        Changeset.add_error(changeset,
-          field: :reason,
-          message: gettext("Say why: taking a rule away gives agents more freedom.")
-        )
-
-      {_reason, {:ok, rule}} ->
-        changeset
-        |> Changeset.force_change_attributes(%{tool: rule.tool, from: Atom.to_string(rule.cap)})
-        |> Changeset.before_action(&write(&1, fn -> take_away(place, id) end))
-        |> Changeset.after_transaction(&committed(&1, &2, place, actor, rule))
-
-      {_reason, _none} ->
-        no_rule(changeset)
+    with true <- is_binary(reason) || {:error, {:reason, why_taken_away()}},
+         {:ok, rule} <- (is_binary(id) && Kept.find(place.scope, id, place.source)) || :error,
+         :ok <- may_loosen(place, actor) do
+      changeset
+      |> Changeset.force_change_attributes(%{tool: rule.tool, from: Atom.to_string(rule.cap)})
+      |> Changeset.before_action(&write(&1, fn -> take_away(place, id) end))
+      |> Changeset.after_transaction(&committed(&1, &2, place, actor, rule))
+    else
+      :error -> no_rule(changeset)
+      {:error, {field, message}} -> Changeset.add_error(changeset, field: field, message: message)
+      {:error, message} -> Changeset.add_error(changeset, field: :rule, message: message)
     end
   end
 
@@ -175,7 +203,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
 
     with {:ok, rule} <- (is_binary(id) && Kept.find(place.scope, id, place.source)) || :error,
          {:ok, new} <- rewritten(rule, changeset, place.site_id),
-         :ok <- why_needed(rule.cap, new.cap, reason) do
+         :ok <- loosened(Rule.looser?(rule.cap, new.cap), reason, place, actor) do
       changeset
       |> Changeset.force_change_attributes(%{
         tool: rule.tool,
@@ -252,15 +280,14 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   @strictness %{never: 3, person: 2, read_only: 1, ask: 0}
 
   # A change that loosens a rule gives agents more freedom, so it says why, as taking one away does.
-  defp why_needed(from, to, reason) do
-    case {Map.fetch!(@strictness, to) < Map.fetch!(@strictness, from), reason} do
-      {true, nil} ->
-        {:error, {:reason, gettext("Say why: this change gives agents more freedom.")}}
+  defp loosened(false, _reason, _place, _actor), do: :ok
 
-      _tightens_or_said ->
-        :ok
-    end
-  end
+  defp loosened(true, nil, _place, _actor),
+    do: {:error, {:reason, gettext("Say why: this change gives agents more freedom.")}}
+
+  defp loosened(true, _reason, place, actor), do: may_loosen(place, actor)
+
+  defp why_taken_away, do: gettext("Say why: taking a rule away gives agents more freedom.")
 
   # The rule handed whole (`MishkaAutomation.Hub.Rules.add/3`), or the form's: the tools picked
   # (or every tool), what they do and the line, one rule a tool.

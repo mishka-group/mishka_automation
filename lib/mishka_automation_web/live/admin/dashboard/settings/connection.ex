@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.{Channels, Providers, SecretForm}
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
@@ -140,6 +140,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       )
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
+      |> Leave.attach()
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
 
@@ -576,6 +577,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       {:ok, changed} ->
         socket
         |> put(changed)
+        |> Undo.forget(&(&1 == :resume))
         |> Toast.push(:ok, gettext("\"{$name}\" is on again.", name: name))
 
       {:error, _refused} ->
@@ -1022,6 +1024,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </:footer>
       </Windows.drawer>
 
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

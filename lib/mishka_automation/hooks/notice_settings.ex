@@ -33,11 +33,15 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       (`MishkaAutomation.Resources.Changes.HubRemind`);
     * `automation:hub:open_made`, what every master hears when a site opens an MCP to anyone
       (`MishkaAutomation.Resources.Changes.HubMcpOpened`);
+    * `automation:tool:changed`, what whoever may change a tool hears when an outside server changed
+      one the site let run alone and a live workflow uses it (`MishkaAutomation.Hub.Servers.Alone`);
     * `automation:knowledge:share_answered`, what the person who asked to share a note wider
       hears when it is approved or kept narrow (`MishkaAutomation.Resources.Changes.ShareAnswered`);
     * `automation:bot:answered`, what whoever wrote to a bot hears when it answered or could not,
       and `automation:bot:capped`, what a bot's owner hears once a day when it used its wakes
-      (`MishkaAutomation.Bots.Wakes`).
+      (`MishkaAutomation.Bots.Wakes`);
+    * `automation:channel:linked`, what a person hears when somebody of a chat linked their account
+      with a code (`MishkaAutomation.Channels.People`).
 
   Each is a boolean, on by default, under the **Automation** tab in a **Notifications** group,
   keyed `MishkaCmsCore.Notify.setting_key/1`, with `scope: :both`: a value for every site that a
@@ -59,6 +63,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
   @cards ["admin:dashboard:automation:decision", "admin:dashboard:automation:settings"]
   @hub ["admin:dashboard:automation:hub:manage", "admin:dashboard:automation:settings"]
   @bots ["admin:dashboard:automation:bots:write", "admin:dashboard:automation:settings"]
+  @channels ["admin:dashboard:automation:channels:write", "admin:dashboard:automation:settings"]
   @share ["admin:dashboard:automation:knowledge:share", "admin:dashboard:automation:settings"]
 
   @notices [
@@ -238,6 +243,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       own: gettext_noop("MCPs a site opened to anyone")
     },
     %{
+      type: "automation:tool:changed",
+      permission: @runs,
+      label: gettext_noop("Tell people when a tool that ran alone changed"),
+      description:
+        gettext_noop(
+          "Those who may change what a tool does, once for each change of its server, when a live workflow uses it. The tool asks first until somebody chooses again."
+        ),
+      own: gettext_noop("Outside tools that changed since they were let run alone")
+    },
+    %{
       type: "automation:knowledge:share_answered",
       permission: @share,
       label: gettext_noop("Tell the person who asked to share a note how it was answered"),
@@ -278,6 +293,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       label: gettext_noop("Tell the person who wrote to a team on hold that it takes longer"),
       description: gettext_noop("Only for a team whose settings say so."),
       own: gettext_noop("Teams on hold that I write to")
+    },
+    %{
+      type: "automation:channel:linked",
+      permission: @channels,
+      label: gettext_noop("Tell a person when a chat account was linked to theirs"),
+      description:
+        gettext_noop(
+          "Whoever is linked acts as them in the chat, so a wrong one is seen at once."
+        ),
+      own: gettext_noop("Chat accounts linked to mine")
     }
   ]
 

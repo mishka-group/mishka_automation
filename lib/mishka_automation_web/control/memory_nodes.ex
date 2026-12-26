@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
 
   alias MishkaAutomation.Memory.Nodes
   alias MishkaAutomation.Settings.SitesForm
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Undo}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @table "control-memory-nodes"
@@ -85,7 +85,10 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
              actor: master
            ) do
       send_update(MishkaGervaz.Table.Web.Live, id: @table, touch: [name])
-      MishkaGervaz.Toast.push(socket, :ok, done(kind, name, action.count), undo_toast(kind, name))
+
+      socket
+      |> forget(kind, name)
+      |> MishkaGervaz.Toast.push(:ok, done(kind, name, action.count), undo_toast(kind, name))
     else
       _refused ->
         MishkaGervaz.Toast.push(
@@ -95,6 +98,9 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
         )
     end
   end
+
+  defp forget(socket, :cancelled, _name), do: socket
+  defp forget(socket, _kind, name), do: Undo.forget(socket, &(&1 == {:memory_node, name}))
 
   defp undo_toast(:closed, name), do: [undo: {:memory_node, name}]
   defp undo_toast(_kind, _name), do: []

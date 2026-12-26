@@ -30,9 +30,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
 
   alias MishkaAutomation.{Plugins, Spend}
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.{Gate, Subject, Told}
-
-  @tasks MishkaCmsCore.Runtime.TaskSupervisor
+  alias MishkaAutomation.Spend.{Cut, Gate, Subject, Told}
 
   @impl true
   def call(%{refuse: refuse} = data) when is_binary(refuse) and refuse != "", do: {:reply, data}
@@ -92,7 +90,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
   defp tell([]), do: :ok
 
   defp tell(budgets) do
-    {:ok, _task} = Task.Supervisor.start_child(@tasks, fn -> Told.held(budgets) end)
+    {:ok, _task} = Task.Supervisor.start_child(Cut.tasks(), fn -> Told.held(budgets) end)
     :ok
   end
 

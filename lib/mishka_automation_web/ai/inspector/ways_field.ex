@@ -30,8 +30,9 @@ defmodule MishkaAutomationWeb.AI.Inspector.WaysField do
         :for={{key, label} <- @ways}
         class={[
           "relative flex h-7 min-w-0 flex-1 items-center justify-center rounded-[7px] px-1 text-center text-[11px] font-bold has-focus-visible:outline-2",
-          key == @picked && "bg-(--pb-float) text-(--pb-ink) shadow-sm",
-          (key in @open && "cursor-pointer") || "cursor-not-allowed text-(--pb-text-muted)"
+          key == @picked && "bg-(--pb-float) shadow-sm",
+          (key in @open && "cursor-pointer") || "cursor-not-allowed",
+          colour(key == @picked, key in @open)
         ]}
         data-testid={@testid <> "-" <> key}
       >
@@ -48,6 +49,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.WaysField do
     </div>
     """
   end
+
+  # Each says its own colour: what the page around it gives is not the inspector's in the dark theme.
+  defp colour(true, _open?), do: "text-(--pb-ink)"
+  defp colour(false, true), do: "text-(--pb-text)"
+  defp colour(false, false), do: "text-(--pb-text-muted)"
 
   @doc "What `kind` of machine lacks to start agents, from what the site offers; nil when one is ready."
   @spec lacks(map(), :runner | :server) :: String.t() | nil

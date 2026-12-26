@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       level: Helpers.pick(params["level"], Enum.map(Log.levels(), &to_string/1), "info"),
       source: Log.source_list(params["source"]),
       q: String.slice(params["q"] || "", 0, 120),
-      by: Helpers.pick(params["by"], ["engine", "person"], ""),
+      by: Helpers.pick(params["by"], Log.writers(), ""),
       site: site_param(params["site"], socket.assigns.sites),
       box: box_param(params["box"]),
       trace: trace,

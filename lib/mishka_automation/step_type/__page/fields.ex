@@ -62,6 +62,20 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   end
 
   @doc """
+  The range of each number of `settings` that its guarded_struct bounds, by the field's name, as a
+  refusal says it: `%{day_limit: "From 1 to 500"}`. A form says it beside the field, before a
+  person types one it would refuse.
+  """
+  @spec ranges(module() | nil) :: %{optional(atom()) => String.t()}
+  def ranges(settings) do
+    for {name, %{ops: ops}} <- ops(settings),
+        measure(ops) == :number,
+        range = range(ops, :number),
+        into: %{},
+        do: {name, range}
+  end
+
+  @doc """
   What `settings`'s guarded_struct refused (`errors`, as its `builder/1` hands them back), one
   `%{field:, message:}` per field, so a form draws each under its own input. A message is a phrase
   ("must be from 10 to 60,000") for the form to join to the field's label, or the step type's own

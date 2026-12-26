@@ -34,6 +34,8 @@ twelve examples are not taken for a proof.
    switch it. Anybody else opens one card in Decisions for the owner, whose yes does it as them.
 10. **"Use it where it passes" takes the proven ones only.** A first look of one case in five, a share the
     cases cannot prove and a workflow that changed since keep their model, each with its reason.
+11. **A suite that asks the model already is not tried on it.** It has that model's result, so the try, its
+    price and its counts leave it out, and the page says that it uses the model.
 
 ## Not chosen
 

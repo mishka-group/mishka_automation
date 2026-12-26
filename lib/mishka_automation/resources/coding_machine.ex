@@ -19,6 +19,7 @@ defmodule MishkaAutomation.CodingMachine do
   | `:not_paired` | the code ended unused; one that never called is removed a day later |
   | `:connected`, `:idle` | it called within the last #{5} minutes, or not |
   | `:paused` | it takes no new task; one it holds goes on |
+  | `:key_ended` | an `:mcp` machine whose key was revoked on the hub, or ended there: its agent cannot call |
   | `:unpaired` | its key stopped at once; `:undo_unpair` brings it back until `closed_at` |
 
   A code works once and ends in ten minutes (`MishkaAutomation.Coding.Machines.Code`). What it is
@@ -619,13 +620,23 @@ defmodule MishkaAutomation.CodingMachine do
                   is_nil(paired_at) and code_ends_at > now() -> :waiting
                   is_nil(paired_at) -> :not_paired
                   not is_nil(paused_at) -> :paused
+                  kind == :mcp and not is_nil(hub_client.revoked_at) -> :key_ended
+                  kind == :mcp and hub_client.ends_at <= now() -> :key_ended
                   seen_at > ago(^@connected_minutes, :minute) -> :connected
                   true -> :idle
                 end
               ),
               public?: true,
               constraints: [
-                one_of: [:unpaired, :waiting, :not_paired, :paused, :connected, :idle]
+                one_of: [
+                  :unpaired,
+                  :waiting,
+                  :not_paired,
+                  :paused,
+                  :key_ended,
+                  :connected,
+                  :idle
+                ]
               ]
 
     calculate :key_name, :string, expr(hub_client.name),

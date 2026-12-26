@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
 
   @working [:claimed, :planning, :writing]
   @calls_a_row 10
-  @kinds [:calls, :in, :out, :cache_read, :cache_write]
+  @kinds [:calls, :in, :out, :cache_read, :cache_write, :cache_write_hour]
 
   @doc "Keeps what `machine` says in `report`, and answers its orders: to stop, when it has the task no more."
   @spec report(CodingMachine.t(), Report.t()) :: [map()]
@@ -129,7 +129,8 @@ defmodule MishkaAutomation.Coding.Dispatch.Told do
       tokens_in: one.in,
       tokens_out: one.out,
       cache_read: one.cache_read,
-      cache_write: one.cache_write
+      cache_write: one.cache_write,
+      cache_write_hour: one.cache_write_hour
     }
 
     if one.model == model["name"],

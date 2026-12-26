@@ -97,20 +97,18 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert count.(view) == "2"
   end
 
-  test "the kinds are the installed trigger types in order, with no chat no plugin adds", ctx do
+  test "the kinds are the installed trigger types in order, a chat message among them", ctx do
     view = open(ctx)
 
     html = render(view)
 
     places =
-      for key <- ~w(manual schedule webhook event signal) do
+      for key <- ~w(manual schedule webhook event chat signal) do
         {place, _length} = :binary.match(html, ~s(data-testid="settings-trigger-kind-#{key}"))
         place
       end
 
     assert places == Enum.sort(places)
-    refute has_element?(view, "[data-testid=settings-trigger-kind-chat]")
-    refute html =~ "A chat message"
   end
 
   test "a signal arrives live; Hold keeps it back and Follow again shows it", ctx do

@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
       title: gettext("Remove \"{$name}\"?", name: to_string(channel.name)),
       body:
         gettext(
-          "Its connection stays. A workflow that sends through it must be changed first, so nothing stops by surprise."
+          "Its connection stays. A workflow that sends through it must be changed first, so nothing stops by surprise. This cannot be taken back."
         ),
       tone: :danger,
       confirm_label: gettext("Remove it"),

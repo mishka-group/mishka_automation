@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Test.Spend do
 
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{Spend, Topics, Usage}
+  alias MishkaAutomation.Spend.Cut
 
   @doc """
   Keeps one call of `site` through `MishkaAutomation.Spend.record/1`: a model call with a key of
@@ -80,7 +81,7 @@ defmodule MishkaAutomation.Test.Spend do
   @doc "Waits until every task that tells of a budget is over: a refused start tells its people in one."
   @spec quiet_tasks() :: :ok
   def quiet_tasks do
-    for pid <- Task.Supervisor.children(MishkaCmsCore.Runtime.TaskSupervisor) do
+    for pid <- Task.Supervisor.children(Cut.tasks()) do
       ref = Process.monitor(pid)
       assert_receive {:DOWN, ^ref, :process, _pid, _why}
     end

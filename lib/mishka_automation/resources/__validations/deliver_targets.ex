@@ -5,10 +5,11 @@
 defmodule MishkaAutomation.Resources.Validations.DeliverTargets do
   @moduledoc """
   A new alert (`MishkaAutomation.Alert`) names only targets delivered now
-  (`MishkaAutomation.Alert.Deliver.targets/0`): the bell, a decision card, or a target an
-  installed plugin adds. Any other, a forged one or one whose plugin was removed while the form
-  was open, is refused with a sentence that names it, so the alert is never saved with a way that
-  tells nobody. No query: the targets are read from the installer's registry.
+  (`MishkaAutomation.Alert.Deliver.targets/2`): the bell, a decision card, or a target an
+  installed plugin adds for the alert's site and its person. Any other, a forged one or one whose
+  plugin was removed while the form was open, is refused with a sentence that names it, so the alert
+  is never saved with a way that tells nobody, or into a room its person may not see. No query for the
+  bell and a card alone.
   """
 
   use Ash.Resource.Validation
@@ -21,12 +22,14 @@ defmodule MishkaAutomation.Resources.Validations.DeliverTargets do
   def init(opts), do: {:ok, opts}
 
   @impl true
-  def validate(changeset, _opts, _context) do
+  def validate(changeset, _opts, %{actor: actor}) do
+    site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.tenant
+
     missing =
       changeset
       |> Ash.Changeset.get_attribute(:deliver)
       |> List.wrap()
-      |> Deliver.needs_plugin()
+      |> Deliver.needs_plugin(site_id, actor)
 
     case missing do
       [] ->

@@ -128,6 +128,18 @@ defmodule MishkaAutomation.Spend.RecordTest do
       assert_spent(ctx.site, :site, :day, usage.cost)
     end
 
+    test "what is written to the cache for an hour has its own price, and the row holds all of it",
+         ctx do
+      {:ok, %{cost: prices}} = LLMDB.model("anthropic:claude-haiku-5-5")
+      million = 1_000_000
+      written = [provider: "anthropic", model: "claude-haiku-5-5", cache_write: 2 * million]
+
+      usage = usage!(ctx.site, [{:cache_write_hour, million} | written])
+      want = Decimal.from_float(prices.cache_write + 2.0 * prices.input)
+      assert usage.cost_from == :price_list and usage.cache_write == 2 * million
+      assert Decimal.equal?(Decimal.round(usage.cost, 6), Decimal.round(want, 6))
+    end
+
     test "a cost that is not a number is refused, like a negative one, and nothing is kept",
          ctx do
       for cost <- ["abc", "1.5x", "-1"] do
