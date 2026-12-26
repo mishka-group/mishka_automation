@@ -57,8 +57,23 @@ defmodule MishkaAutomation.Hooks.CardSettings do
             label: gettext_noop("Remind the people after"),
             description:
               gettext_noop(
-                "When a card waits this long, the people who may answer it are reminded, and again each time."
+                "When a card waits this long, the people who may answer it are reminded. Each reminder comes later than the one before, and one person gets one reminder in this time, however many cards wait."
               )
+          ]
+      ),
+      Settings.define(
+        keys.remind_most,
+        :select,
+        common ++
+          [
+            default: defaults.remind_most,
+            options: [
+              {gettext_noop("Once"), 1},
+              {gettext_noop("3 times"), 3},
+              {gettext_noop("5 times"), 5}
+            ],
+            label: gettext_noop("Remind at most"),
+            description: gettext_noop("After the last reminder a card is quiet until it ends.")
           ]
       ),
       Settings.define(

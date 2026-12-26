@@ -158,12 +158,19 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
         prefix: "tracker",
         health: :unreachable,
         failures: 3,
+        retry_at: ~U[2026-12-26 14:32:10.000000Z],
         tools: [%{"name" => "list"}]
       })
 
     for conn <- [ctx.site_admin_conn, ctx.master_conn] do
       {:ok, view, _html} = open_hub(conn, :server, down)
       assert has_element?(view, "[data-testid=hub-server-waiting][data-steps='1']")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-server-next-check]",
+               words("The hub asks it again at 14:32 UTC")
+             )
 
       {:ok, hub, _html} = open_hub(conn, :hub)
       render_async(hub)
