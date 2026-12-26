@@ -179,7 +179,8 @@ defmodule MishkaAutomationWeb.Library.Page do
   defp risk(%{kind: :check}), do: :read
   defp risk(_info), do: :flow
 
-  # The step type keys of each workflow, archived ones left out: one read.
+  # The step type keys of each workflow its people see, archived ones left out, as a step type's own
+  # page counts them (`MishkaAutomation.Workflow`'s `:holding_step_type`): one read.
   defp workflows(site_id) do
     site_id
     |> held()
@@ -192,7 +193,7 @@ defmodule MishkaAutomationWeb.Library.Page do
     Workflow
     |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
     |> on_site(site_id)
-    |> Ash.Query.filter(state != :archived)
+    |> Ash.Query.filter(state != :archived and listed)
   end
 
   defp on_site(query, nil), do: query

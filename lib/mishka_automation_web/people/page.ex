@@ -591,7 +591,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   One page of the cards that wait for `person`, as the deck of Decisions lists them for them
-  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person), the oldest first, each with
+  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person), in its order, each with
   what its row shows, who asked a level card named as `reader` may read them:
   `%{cards: [...], more?: boolean()}`.
   """

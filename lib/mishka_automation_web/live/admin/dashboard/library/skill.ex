@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
   alias MishkaAutomation.Skills.{Page, Trial}
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.SkillCheck
   alias MishkaAutomationWeb.Library.SkillParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -436,7 +436,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
   defp change("turn_on", _params, socket) do
     act(socket, :turn_on, %{}, fn read ->
-      Toast.push(read, :ok, gettext("\"{$title}\" loads again.", title: read.assigns.skill.title))
+      read
+      |> Undo.forget(&(&1 == :turn_on))
+      |> Toast.push(:ok, gettext("\"{$title}\" loads again.", title: read.assigns.skill.title))
     end)
   end
 
