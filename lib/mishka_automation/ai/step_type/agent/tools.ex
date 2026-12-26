@@ -18,6 +18,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   takes the step's answer in that shape. With `skills` whose `SKILL.md` names another file, one
   more, `read_skill_file` (`MishkaAutomation.AI.Skills.tools/1`).
 
+  In a run that a chat message started, that person is whoever wrote it, and a guest, or anybody in a room
+  others read, is offered what a signed-out visitor may read (`MishkaAutomation.Channels.Asker`).
+
   A tool of the step that is not offered now keeps its name (`missing`): a call of it (the model
   guesses it, or a turn before a card knew it) goes to the hub's door too, which refuses it and
   says why. The step's log says each one left out with its reason, once a step run (`left_out`,
@@ -84,6 +87,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.AssistantMessage
   alias MishkaAutomation.Bots.Guests
+  alias MishkaAutomation.Bots.Tools, as: BotTools
+  alias MishkaAutomation.Channels.Asker
   alias MishkaAutomation.Engine.{Hooks, Lines}
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
@@ -91,6 +96,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Builder.WorkflowKind
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.User
 
   @call {__MODULE__, :call}
   @states {__MODULE__, :states}
@@ -141,7 +148,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case caller(context) do
       {:ok, caller} ->
         calls = Enum.flat_map(turns, & &1.calls)
-        {tools, missing, left_out} = offered(caller, settings.tools)
+        {tools, missing, left_out} = offered(caller, context.actor, settings.tools)
 
         {:ok,
          %{
@@ -227,13 +234,15 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   # Always a call of a run: a run without its origin has no caller, so none goes to the door as an
   # agent from outside would.
-  defp caller(%{actor: %{id: _id} = user, site_id: site_id, origin: %{} = origin}) do
+  defp caller(%{actor: %{id: _id} = user, site_id: site_id, origin: %{} = origin} = context) do
+    asker = asker(context[:started_by_kind], origin[:run_id], site_id)
+
     case Caller.builder(%{
-           user: user,
+           user: if(is_struct(asker, User), do: asker, else: user),
            site_id: site_id,
            group: "all",
            read_only: false,
-           visitor: Guests.run?(origin[:run_id], site_id),
+           visitor: asker == :guest,
            origin: origin
          }) do
       {:ok, caller} -> {:ok, caller}
@@ -243,17 +252,22 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp caller(_context), do: :error
 
+  # A run that a chat message started reads for whoever wrote it, a bot's wake for a guest for a visitor.
+  defp asker(:chat, run_id, site_id) when is_binary(run_id), do: Asker.of_run(run_id, site_id)
+  defp asker(:chat, _no_run, _site_id), do: :guest
+  defp asker(_kind, run_id, site_id), do: if(Guests.run?(run_id, site_id), do: :guest)
+
   # The step's tools the person may use now, and the names of the ones they may not, each by the
   # name a provider takes, given in the step's own order, and why each of those is left out.
-  defp offered(_caller, []), do: {%{}, %{}, []}
+  defp offered(_caller, _owner, []), do: {%{}, %{}, []}
 
-  defp offered(caller, names) do
+  defp offered(caller, owner, names) do
     names = Enum.uniq(names)
     answers = Catalog.verdicts(caller, "all", names)
 
     found =
       for {name, {:ok, tool, _verdict}} <- answers,
-          may?(caller, tool),
+          may?(caller, owner, tool),
           into: %{},
           do: {name, tool}
 
@@ -269,9 +283,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
      end), missing, Catalog.kept_from(answers, names, caller.site_id)}
   end
 
-  # A bot's wake for a guest is offered only what a visitor of the site may read.
-  defp may?(%{visitor: true}, tool), do: Guests.may?(tool)
-  defp may?(_caller, _tool), do: true
+  # A guest is offered only what a visitor of the site may read, and a linked person who asked for the run
+  # only what its owner may use too.
+  defp may?(%{visitor: true}, _owner, tool), do: Guests.may?(tool)
+  defp may?(%{user: %{id: id}}, %{id: id}, _tool), do: true
+
+  defp may?(_asked_for_them, owner, tool),
+    do: BotTools.may_use?(tool, AccessPermissions.with_permissions(owner))
 
   @doc """
   The name a provider takes for the hub tool `name`: letters, digits, `_` and `-` only, at most 64

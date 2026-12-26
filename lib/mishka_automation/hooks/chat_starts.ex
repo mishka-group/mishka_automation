@@ -146,6 +146,8 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
         "command" => heard.command,
         "rest" => heard.text,
         "from" => heard.from.name,
+        "from_id" => heard.from.external_id,
+        "person" => person(heard),
         "room" => Rooms.key(heard.room.id),
         "room_name" => heard.room.name,
         "message_id" => heard.message_id,
@@ -158,6 +160,10 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
     |> Ash.update!()
     |> then(& &1.__metadata__.signal.outcome)
   end
+
+  # Whom the run may read for: a room others read hears a guest (`MishkaAutomation.Channels.Asker`).
+  defp person(%{room: %{kind: :direct}, from: %{user_id: id}}), do: id
+  defp person(_others_read_it), do: nil
 
   # An event's id is the platform's, of any length up to 200; the start keeps one of its own.
   defp hash(event_id),

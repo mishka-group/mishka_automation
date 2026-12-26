@@ -265,7 +265,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   @impl Jido.Action
   def run(%{settings: settings, input: data}, %{site_id: site_id, run_id: run_id} = context)
       when is_binary(site_id) and is_binary(run_id) do
-    with {:ok, made} <- RunReaders.for_step(context),
+    with {:ok, made} <- RunReaders.to_keep(context),
          {:ok, note} <- settings |> filled(data) |> written(),
          {:ok, note, effect} <- asked(note, settings.memory_id, made, context) do
       {:ok,

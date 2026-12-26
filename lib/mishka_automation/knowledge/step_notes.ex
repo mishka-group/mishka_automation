@@ -127,8 +127,11 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
   def reads_lessons?(_step), do: false
 
   # The person is lent as to the step itself, so what is read here and in the step shares one reader.
-  defp made(%{context: %{run_id: run_id, actor: actor} = context}),
-    do: Actor.lend(run_id, actor, fn -> RunReaders.for_step(context) end)
+  defp made(
+         %{context: %{run_id: run_id, actor: actor} = context},
+         reader \\ &RunReaders.for_step/1
+       ),
+       do: Actor.lend(run_id, actor, fn -> reader.(context) end)
 
   # A lesson it has already takes no place of a note.
   defp found(notes, %{step: step, input: input}, made, lessons) do
@@ -318,7 +321,7 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
     do: {:said, line(gettext("In a real run its answer is kept as a note."))}
 
   defp kept(text, keep, %{step: step, context: context} = data) do
-    with {:ok, made} <- made(data),
+    with {:ok, made} <- made(data, &RunReaders.to_keep/1),
          {:ok, _note, effect} <-
            %{"title" => title(step, text), "text" => text, "scope" => scope(keep["scope"])}
            |> Map.merge(%{"kind" => "article", "tags" => [], "source" => nil})

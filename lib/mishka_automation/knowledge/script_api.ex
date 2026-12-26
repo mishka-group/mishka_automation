@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   defp saved(note, lua) do
     given = Script.given(lua)
 
-    with {:ok, reader, origin} <- reader(given),
+    with {:ok, reader, origin} <- reader(given, &RunReaders.to_keep/2),
          :ok <- allowed("knowledge.save", reader),
          input = note |> Map.take(@note) |> filled(reader),
          {:ok, input} <- memory(input, reader) do
@@ -183,10 +183,13 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
   # The run's step reads as the run, through the reader its job keeps
   # (`MishkaAutomation.Knowledge.RunReaders`).
-  defp reader(%{actor: nil}), do: {:error, gettext("The run has no person to act as.")}
+  defp reader(given, reader \\ &RunReaders.for_step/2)
 
-  defp reader(given) do
-    with {:ok, made} <- RunReaders.for_step(given, :lua), do: {:ok, made.reader, made.origin}
+  defp reader(%{actor: nil}, _reader),
+    do: {:error, gettext("The run has no person to act as.")}
+
+  defp reader(given, reader) do
+    with {:ok, made} <- reader.(given, :lua), do: {:ok, made.reader, made.origin}
   end
 
   # A script is no way around what the site never allows a workflow (`MishkaAutomation.BlockRule`):

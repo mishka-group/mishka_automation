@@ -41,6 +41,10 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   reader's `call`, so what a search embeds is kept as that try's
   (`MishkaAutomation.Knowledge.Reader.who/1`).
 
+  A run that a chat message started reads for whoever wrote it (`MishkaAutomation.Channels.Asker`): as a
+  signed-out visitor for a guest or in a room others read, as the linked person in a private chat. What a
+  step keeps, it keeps as the run's person (`to_keep/2`).
+
   Making one reads the run with its workflow and version (a sandbox run's draft), the memories the
   person may read, and those of them the run's project reaches: a few queries for each job.
 
@@ -55,9 +59,11 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
 
   require Ash.Query
 
+  alias MishkaAutomation.Channels.Asker
   alias MishkaAutomation.Engine.{Actor, Origin}
   alias MishkaAutomation.Knowledge.Reader
   alias MishkaAutomation.{KnowledgeMemory, Run, Workflow}
+  alias MishkaCmsCore.Accounts.User
 
   @table __MODULE__
   @call [:step_run_id, :scope, :visit, :attempt, :started_by_kind, :group_budgets]
@@ -106,6 +112,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
              step_id: context[:step_id],
              caller: caller,
              personal: false,
+             visitor: context[:started_by_kind] == :chat,
              call: in_memory(context)
            ) do
       told(site_id, nil, false)
@@ -122,11 +129,34 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
     end
   end
 
-  def for_step(%{run_id: run_id, actor: %{id: actor_id} = actor} = context, caller)
-      when is_binary(run_id) do
-    owner = Actor.lender(run_id, actor_id)
+  def for_step(%{run_id: run_id} = context, caller) when is_binary(run_id),
+    do: in_run(context, caller, :asker)
 
-    with {:ok, made} <- kept_or_made(owner, run_id, actor, context[:site_id]) do
+  def for_step(%{actor: actor, site_id: site_id}, caller) when is_binary(site_id) do
+    with {:ok, reader} <- Reader.new(actor, site_id: site_id, caller: caller),
+         do: {:ok, %{reader: reader, knowledge: chosen(nil), origin: nil}}
+  end
+
+  def for_step(_context, _caller), do: {:error, gettext("Knowledge is read only inside a run.")}
+
+  @doc """
+  As `for_step/2`, for a step that keeps something: always the run's person, also in a run that a chat
+  message started, which reads for whoever wrote it.
+  """
+  @spec to_keep(map(), atom()) :: {:ok, made()} | {:error, String.t()}
+  def to_keep(context, caller \\ :step)
+
+  def to_keep(%{memory: true} = context, caller), do: for_step(context, caller)
+
+  def to_keep(%{run_id: run_id, actor: %{}} = context, caller) when is_binary(run_id),
+    do: in_run(context, caller, :owner)
+
+  def to_keep(context, caller), do: for_step(context, caller)
+
+  defp in_run(%{run_id: run_id, actor: %{id: actor_id} = actor} = context, caller, as) do
+    job = Actor.lender(run_id, actor_id)
+
+    with {:ok, made} <- kept_or_made(job, {run_id, as}, actor, context[:site_id]) do
       reader = %{
         made.reader
         | step_id: context[:step_id],
@@ -137,13 +167,6 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
       {:ok, %{made | reader: reader}}
     end
   end
-
-  def for_step(%{actor: actor, site_id: site_id}, caller) when is_binary(site_id) do
-    with {:ok, reader} <- Reader.new(actor, site_id: site_id, caller: caller),
-         do: {:ok, %{reader: reader, knowledge: chosen(nil), origin: nil}}
-  end
-
-  def for_step(_context, _caller), do: {:error, gettext("Knowledge is read only inside a run.")}
 
   # A trial of an eval suite reads what its workflow reads, and no budget of the workflow pays for it.
   defp call(%{trial: id} = context) when is_binary(id),
@@ -162,10 +185,10 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
 
   defp in_memory(context), do: Map.take(context, @call)
 
-  defp kept_or_made(nil, run_id, actor, site_id), do: made(run_id, actor, site_id)
+  defp kept_or_made(nil, run, actor, site_id), do: made(run, actor, site_id)
 
-  defp kept_or_made(owner, run_id, actor, site_id) do
-    key = {run_id, actor.id, owner, :erlang.phash2(Map.get(actor, :permissions))}
+  defp kept_or_made(owner, {run_id, _as} = run, actor, site_id) do
+    key = {run, actor.id, owner, :erlang.phash2(Map.get(actor, :permissions))}
 
     case :ets.lookup(@table, key) do
       [{^key, made}] ->
@@ -173,7 +196,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
         {:ok, made}
 
       [] ->
-        with {:ok, made} <- made(run_id, actor, site_id) do
+        with {:ok, made} <- made(run, actor, site_id) do
           :ets.insert(@table, {key, made})
           GenServer.cast(__MODULE__, {:watch, owner, key})
           {:ok, made}
@@ -181,15 +204,17 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
     end
   end
 
-  defp made(run_id, actor, site_id) do
+  defp made({run_id, as}, actor, site_id) do
     with {:ok, run} <-
            Ash.get(Run, run_id,
              tenant: site_id,
              authorize?: false,
              load: [:version, workflow: [:project_id]]
            ),
+         asker = as == :asker && Asker.of(run),
          {:ok, reader} <-
-           Reader.new(actor,
+           Reader.new(if(is_struct(asker, User), do: asker, else: actor),
+             visitor: asker == :guest,
              site_id: run.site_id,
              project_id: run.workflow.project_id,
              workflow_id: run.trial_of_id || run.workflow_id,
