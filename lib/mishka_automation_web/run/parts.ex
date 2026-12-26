@@ -245,7 +245,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] font-medium"
             data-testid="run-outside-one"
           >
-            <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <span class="min-w-0 shrink grow basis-[240px] [overflow-wrap:anywhere]">
               <b class="text-[#17161a]">{wait.step}</b> {wait.text}
               {gettext("With no answer it goes on in")}
               <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown

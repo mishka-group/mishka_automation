@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
 
       groups do
         group :machine do
-          fields [:site_id, :name, :owner_id, :kind, :agent, :project_ids]
+          fields [:site_id, :name, :owner_id, :project_ids, :kind, :agent]
 
           ui do
             columns 2
