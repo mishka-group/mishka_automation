@@ -320,8 +320,9 @@ defmodule MishkaAutomationWeb.Bots.Uses do
             </.link>
           </p>
           <h2 class={["mt-4 mb-0", @label]}>{gettext("Where it may talk")}</h2>
-          <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]">
-            {gettext("In no chat. It gets work from the admin, a schedule or a signal.")}
+          <Parts.reached rooms={@context.rooms} />
+          <p class="mt-1.5 mb-0 text-xs font-medium text-[#6f6d68]" data-testid="bot-talks">
+            {talks(@record, @context.rooms)}
           </p>
         </Components.card>
         <Rules.card record={@record} user={@context.actor} />
@@ -329,6 +330,21 @@ defmodule MishkaAutomationWeb.Bots.Uses do
     </div>
     """
   end
+
+  defp talks(_bot, []),
+    do: gettext("In no chat. It gets work from the admin, a schedule or a workflow.")
+
+  defp talks(%{team_id: nil}, _rooms),
+    do:
+      gettext(
+        "It speaks only in its rooms. What people there may ask is set on the page of the channel."
+      )
+
+  defp talks(_member, _rooms),
+    do:
+      gettext(
+        "Only in the rooms of its team, where the lead answers. What people there may ask is set on the page of the team."
+      )
 
   attr(:gives, :any, required: true)
   attr(:bot, :map, required: true)

@@ -35,6 +35,8 @@ mailbox, one budget and a lead. How both are built and why:
 | `Bots.Templates`, `Hooks.BotTemplates` | what a new bot or team starts from |
 | `Hooks.BotSignIn`, `Hooks.BotPassword`, `Hooks.BotMail` | nobody signs in as a bot, it keeps no password, no email goes to it |
 | `Hooks.BotGuest` | what the wake of an item may use for whoever wrote it |
+| `Hooks.BotHears`, `Bots.Chat` | a message in a room where a bot lives, and what is said back there |
+| `Bots.Rooms` | the rooms a team or a bot lives in, and a rule for all of them on one platform |
 | `Hooks.BotPage`, `Hooks.BotTeamPage` | the tabs and buttons of one bot's and one team's page, on `"dashboard:page_parts"` (`automation.bot`, `automation.bot_team`) |
 
 ## From a message to an answer
@@ -55,7 +57,8 @@ archived one ends what waits, and its account holds nothing.
 
 A person writes with `say_to_bot`. A bot's own schedule (`schedule`, a cron line in the site's time zone) puts its one
 job in its mailbox each time it is due, and once while the last one still waits. A workflow gives a team one item with
-the step "Give to a team". A chat or a signal writes with `Bots.Mail.hear/2`:
+the step "Give to a team". A chat writes by itself ([below](#in-a-chat)). Your own code writes for a guest with
+`Bots.Mail.hear/2`:
 
 ```elixir
 {:ok, item} =
@@ -79,6 +82,32 @@ An item of a chat that meets a cap ends at once with one fixed sentence and no m
 one guest and 200 in one room (both are settings of the bot), the bot's wakes of the day, and its runs at once. The
 same writer hears the sentence once a day.
 
+## In a chat
+
+A room of a chat has one team or one bot that lives there, picked on the page of the channel. What is written there
+wakes that bot, or the lead of that team:
+
+1. `Hooks.BotHears` answers `"automation:channel:heard"` after the workflows and the decision cards, and only when
+   none of them took the message. It listens to direct messages, mentions, replies and commands, and to every message
+   of a room that is not set to mentions only. Another bot's message wakes nobody.
+2. One message is one item, by its `event_key`, also when the platform sends it twice.
+3. A linked person who writes in a private chat is that person, with their own rights. Everybody else, and a linked
+   person in a group, is a guest. "Who may give work" of the room says whether it is work or a question.
+4. The answer goes out as the room and its account allow (`MishkaAutomation.Channels.Reply`):
+
+| The room says | The answer |
+|---|---|
+| By itself | goes out under the message, in its thread |
+| Asks first, or the answer has a link out of the site or tells more than the writer may read | waits as "Reply ready" with why, until a person sends it |
+| Never | stays in the mailbox. While the room never answers, a message wakes nobody |
+
+What a person writes in the bot's place goes to the chat too, once they press it. If the chat is gone, the page says
+so and keeps the item open. A held team keeps its mail; with "Tell them" on, the chat hears once that it takes longer.
+A person and a room have a limit for each day, after which the chat hears one fixed sentence.
+
+"Rooms" on a team's page shows, for one platform, who may do what there. A rule set there is set for each of the
+team's rooms on it, and is never looser than the account's own. "Pause the team here" rests those rooms alone.
+
 ## What it may use
 
 A person gives a tool with `MishkaAutomation.give_bot_tool(%{bot_id: id, name: "…", why: "…"}, …)`, and only one they may use
@@ -97,7 +126,7 @@ Whoever wrote decides the rest, asked again at each call:
 - **A guest** gets no tool that changes something. They read what an extension opened to anyone, and with
   `knowledge.search` the records the site published, never a note.
 
-A guest's answer goes out at once, and so does any other, unless its item says `asks_first: true`: then it waits as
+An answer goes out at once, unless its item says `asks_first: true` or its room asks first: then it waits as
 "Reply ready" until a person sends it, changes it or drops it.
 
 ## A rule to keep
@@ -206,4 +235,4 @@ Notifications.
 
 ## Not built yet
 
-Chats and signals that wake a bot, notes a site marks for its visitors, and picked memories. Each is pale on the pages with what it waits for, and in [TODO.md](../TODO.md) under "Bots".
+Signals that wake a bot, earlier messages of a talk in a wake, notes a site marks for its visitors, and picked memories. Each is pale on the pages with what it waits for, and in [TODO.md](../TODO.md) under "Bots".

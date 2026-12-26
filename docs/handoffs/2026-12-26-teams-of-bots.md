@@ -31,12 +31,12 @@ new columns on `_bots` and `_bot_items` (a bot's schedule, an item's place among
 
 ## Pale on the pages, with its reason
 
-The rooms of a team; picked memories. Each has its line in `TODO.md` under "Bots".
+Picked memories, with their line in `TODO.md` under "Bots".
 
 ## Next
 
-1. A chat wakes a bot: a hook on `"automation:channel:heard"` that calls `Bots.Mail.hear/2` and answers with
-   `Bots.Mail.reply/1` (ADR 0056).
+A chat wakes a bot since then (`Bots.Chat`, [In a chat](../bots.md#in-a-chat)). In a chat a guest cannot yet ask for a
+person, is not told first that a bot answers, and cannot have what they wrote forgotten.
 
 ## Good to know
 

@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
 
   `team-overview`, `team-flow`, `team-member` (with `data-bot`), `team-add`, `team-mail`, `team-folder-<key>`, `team-kind`,
   `team-mail-search`, `team-item` (with `data-item`), `team-item-none`, `team-budget`, `team-budget-raise`, `team-days`,
-  `team-changes`, `team-change`, `team-rooms`, `team-activity`, `team-result`, `team-settings`, `team-settings-save`,
+  `team-changes`, `team-change`, `team-activity`, `team-result`, `team-settings`, `team-settings-save`,
   `team-settings-discard`, `team-archive`; the items' own in `MishkaAutomationWeb.Templates.BotItems` and
   `MishkaAutomationWeb.Bots.ItemActs`.
   """
@@ -71,6 +71,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
               <p class="mt-1 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
                 {gettext("The lead gets what is written to the team.")}
               </p>
+              <Parts.reached rooms={@context.rooms} />
             </Components.soft>
             <Components.soft class="p-3.5">
               <div class={@label}>{gettext("The lead")}</div>
@@ -623,30 +624,6 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
         note: hold.lift_note
       }
     ]
-
-  ## Rooms
-
-  attr(:id, :string, required: true)
-  attr(:record, :map, required: true)
-  attr(:context, :map, required: true)
-
-  def rooms(assigns) do
-    ~H"""
-    <div data-testid="team-rooms">
-      <Components.later
-        icon="chat"
-        title={gettext("The rooms of a chat where people reach it")}
-        text={
-          gettext(
-            "Who may talk to it there, what it may do for each of them, and who linked their account."
-          )
-        }
-        why={gettext("Not built yet. For now people write to it in the admin.")}
-        testid="team-later-rooms"
-      />
-    </div>
-    """
-  end
 
   ## Activity
 
