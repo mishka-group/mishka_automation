@@ -142,7 +142,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   place: the outcomes (`on`) that lead there now (`to`, a name), or nowhere any more (`to` nil).
   `steps_changed` has its `looser` when there are any: the steps held less strictly than before,
   since they say less of themselves (`MishkaAutomation.Workflow.OwnWords.looser/2`) and their type
-  does not say it. So two that differ in anything a run or a reader of the canvas
+  does not say it; and its `stricter`, the steps that say more. So two that differ in anything a run or a reader of the canvas
   meets have a kind here, and `mark/1` is one number for "nothing differs". The Publish window and
   Compare read it.
 
@@ -155,6 +155,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
             required(:kind) => atom(),
             required(:names) => [String.t()],
             optional(:looser) => [String.t()],
+            optional(:stricter) => [String.t()],
             optional(:ways) => [%{step: String.t(), on: [String.t()], to: String.t() | nil}]
           }
         ]
@@ -172,10 +173,9 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp more(:ways_changed, items), do: %{ways: Enum.flat_map(items, &ways/1)}
 
   defp more(:steps_changed, items) do
-    case for {was, now} = item <- items, milder?(was, now), do: named_as(item) do
-      [] -> %{}
-      names -> %{looser: names}
-    end
+    looser = for {was, now} = item <- items, milder?(was, now), do: named_as(item)
+    stricter = for {was, now} = item <- items, milder?(now, was), do: named_as(item)
+    Map.reject(%{looser: looser, stricter: stricter}, fn {_which, names} -> names == [] end)
   end
 
   defp more(_kind, _items), do: %{}

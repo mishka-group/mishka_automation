@@ -1429,19 +1429,34 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             class="m-0 mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5"
           >
             <dt class="text-[11.5px] text-[#6f6d68]">{gettext("Live")}</dt>
-            <dd class="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {field.before || gettext("nothing")}
-            </dd>
+            <dd class="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]" phx-no-format><span :for={{changed?, text} <- pieces(field.before, field.now)} class={changed? && "rounded bg-[#fbeef1]"} data-changed={changed?}>{text}</span></dd>
             <dt class="text-[11.5px] text-[#6f6d68]">{@now}</dt>
-            <dd class="m-0 whitespace-pre-wrap font-bold [overflow-wrap:anywhere]">
-              {field.now || gettext("nothing")}
-            </dd>
+            <dd class="m-0 whitespace-pre-wrap font-bold [overflow-wrap:anywhere]" phx-no-format><span :for={{changed?, text} <- pieces(field.now, field.before)} class={changed? && "rounded bg-[#e9f6ef]"} data-changed={changed?}>{text}</span></dd>
           </dl>
         </div>
       </li>
     </ul>
     """
   end
+
+  # `text` in pieces, each with whether `other` has no such words there. Two that share no word are
+  # another text, with no piece of it to point at.
+  defp pieces(nil, _other), do: [{false, gettext("nothing")}]
+  defp pieces(text, nil), do: [{false, text}]
+
+  defp pieces(text, other) do
+    pieces =
+      for {how, words} <- List.myers_difference(words(other), words(text)),
+          how != :del,
+          do: {how == :ins, Enum.join(words)}
+
+    case Enum.any?(pieces, fn {changed?, piece} -> not changed? and String.trim(piece) != "" end) do
+      true -> pieces
+      false -> [{false, text}]
+    end
+  end
+
+  defp words(text), do: String.split(text, ~r/\s+/u, include_captures: true)
 
   defp version_word(%{version: %{number: number}}), do: "v#{number}"
   defp version_word(_draft), do: gettext("Draft")
