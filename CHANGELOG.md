@@ -447,3 +447,5 @@
   such as a call through the MCP hub, so it is told from "Runs waiting for a person" on Runs, whose tile has that name.
 - Settings, Chat channels says "No chat platform is installed." and that the channels of one's own work without one: the
   menu counts these too.
+- A person's own switch for a notice of Automation stands on their Preferences only when they can get that notice: an
+  admin who holds another part of the CMS sees the ones about cards and new versions, which may ask anybody.
