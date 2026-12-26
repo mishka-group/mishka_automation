@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Resources.Calculations.BotTeamNumbers do
     |> counted(:mail, :items, expr(state in ^BotItem.open_states()))
     |> counted(:working, :items, expr(state in [:taken, :parts]))
     |> counted(:person, :items, expr(state in [:person, :draft]))
-    |> counted(:woke_today, [:bots, :wakes], expr(inserted_at >= ^today))
+    |> counted(:woke_today, :wakes, expr(inserted_at >= ^today))
     |> counted(:done_today, :items, expr(ended_at >= ^today and state == :answered))
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.map(&{&1.id, Map.put(&1.aggregates, :budgets, Map.get(budgets, &1.id, []))})

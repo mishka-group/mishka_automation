@@ -441,6 +441,11 @@ defmodule MishkaAutomation.BotTeam do
       description "Its mailbox."
     end
 
+    has_many :wakes, MishkaAutomation.Run do
+      through [:bots, :workflow, :runs]
+      description "The wakes of its bots, each a run."
+    end
+
     has_many :holds, MishkaAutomation.BotHold do
       destination_attribute :team_id
       read_action :read_any

@@ -71,5 +71,5 @@ defmodule MishkaAutomation.Bots.Allowance do
     do: Usage |> Ash.Query.filter(run_id in ^run_ids) |> sum(site_id)
 
   defp sum(query, site_id),
-    do: Ash.sum!(query, :cost, tenant: site_id, authorize?: false) || Decimal.new(0)
+    do: Ash.sum!(query, :cost, tenant: site_id, authorize?: false, default: Decimal.new(0))
 end
