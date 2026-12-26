@@ -893,9 +893,17 @@ _Avoid_: generated tool, auto tool
 A rule that holds only for a call whose input has one of the named values
 (`{:ask, when: [status: ["published"]]}`): left out of a tool's verdict, added by the door,
 and by a workflow's tool step, when the call matches, an input the call leaves out read as the
-value the action gives it (ADR 0030 point 3): a new page is active unless the call says otherwise. An extension's `rule_when` also holds for the record a call
-changes, when that has the value now: a published post's words ask, a draft's run alone.
+value the action gives it (ADR 0030 point 3): a new page is active unless the call says otherwise. An extension's rule also holds for the record a call
+changes, when that has one of its `on` values now (`rule_on`, else its `rule_when`): a published
+post's words ask, a draft's run alone.
 _Avoid_: conditional policy, rule filter
+
+**Changes live alone** (`HubClient.live_alone`, `:trust_live`, ADR 0098):
+A key or sign-in that staff of its site let change what is live there without asking first: off on a
+new key, turned on with why, a badge beside its name and an amber line in Activity. It lifts only the
+ask the record brings; what a call makes live, a person's tools, a site's own rules and permissions
+stay.
+_Avoid_: trusted key, admin key
 
 **The hub's defaults** (`MishkaAutomation.Hooks.HubDefaultRules`):
 The hub's own `"hub:rules"` plugin: what an agent is kept from on a fresh site that set no rule

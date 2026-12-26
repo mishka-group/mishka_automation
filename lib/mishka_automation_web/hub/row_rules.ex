@@ -20,11 +20,17 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   change keeps a line of the activity log with why. A built-in MCP is read only: its rules come
   with the site (`MishkaAutomation.Hub.Group`). After a change, the page reads the table again.
 
+  A key that may change things has one switch above its rules, **May change what is live without
+  asking** (ADR 0098): off on a new key, turned on with why by who may give the key more than it has,
+  and off again with one press. It lifts only the ask that a change of something live brings in
+  (`MishkaAutomation.Hub.Rules.called/6`).
+
   A page hands each press to `act/4` (the table's row actions) or to `remove/4` and
   `permanent_destroy/3` (the answers of their questions), with the row's `target/1`.
 
   ## Test ids
 
+  `hub-live-alone` (`data-on`), `hub-live-alone-switch`, `hub-live-alone-badge` (the page's head),
   `hub-row-rules` (`data-row`), `hub-row-rule-add`, `hub-row-rules-table` (the table's cells are
   `MishkaAutomationWeb.Hub.RuleCells`'), `hub-row-rules-gets` (`data-count`).
   """
@@ -60,14 +66,140 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   def key(assigns) do
     client = assigns.record
 
-    assigns
-    |> assign(
-      row: "key",
-      scope: "key:" <> client.id,
-      editable?: is_nil(client.revoked_at) and McpWindow.manage?(assigns.context[:actor]),
-      gets: nil
-    )
-    |> tab()
+    assigns =
+      assign(assigns,
+        row: "key",
+        scope: "key:" <> client.id,
+        editable?: is_nil(client.revoked_at) and McpWindow.manage?(assigns.context[:actor]),
+        live?: is_nil(client.revoked_at) and not client.read_only,
+        gives?: assigns.context[:gives?] == true,
+        gets: nil
+      )
+
+    ~H"""
+    <div class="flex flex-col gap-4">
+      <.live_alone :if={@live?} client={@record} editable?={@editable?} gives?={@gives?} />
+      {tab(assigns)}
+    </div>
+    """
+  end
+
+  attr(:client, :map, required: true)
+  attr(:editable?, :boolean, required: true)
+  attr(:gives?, :boolean, required: true)
+
+  # Who may not give the key more than it has may still turn it off.
+  defp live_alone(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :press?,
+        assigns.editable? and (assigns.gives? or assigns.client.live_alone)
+      )
+
+    ~H"""
+    <section
+      class={[card(), "flex items-start justify-between gap-4 p-5"]}
+      data-testid="hub-live-alone"
+      data-on={to_string(@client.live_alone)}
+    >
+      <div class="min-w-0">
+        <h2
+          id="hub-live-alone-title"
+          class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+        >
+          {gettext("May change what is live without asking")}
+        </h2>
+        <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "For an agent you trust. It then edits what visitors see now, such as a published post, with no card first. To publish or delete something still asks, and so does every rule of this site."
+          )}
+        </p>
+        <p :if={@editable? and not @press?} class="m-0 mt-1.5 text-xs font-semibold text-[#9a6a12]">
+          {gettext("Its person may do more here than you, so only they or a master may turn this on.")}
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={to_string(@client.live_alone)}
+        aria-labelledby="hub-live-alone-title"
+        disabled={!@press?}
+        phx-click={(@client.live_alone && "hub_live_asks") || "hub_live_ask"}
+        class="flex h-11 flex-none cursor-pointer items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-50"
+        data-testid="hub-live-alone-switch"
+      >
+        <span class={[
+          "relative h-[22px] w-[38px] flex-none rounded-[11px] transition-colors",
+          (@client.live_alone && "bg-[#d99a2b]") || "bg-[#d6d4cd]"
+        ]}>
+          <span class={[
+            "absolute top-[3px] h-4 w-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-[left]",
+            (@client.live_alone && "left-[19px]") || "left-[3px]"
+          ]}></span>
+        </span>
+      </button>
+    </section>
+    """
+  end
+
+  @doc "Asks why before `client` may change what is live without asking; the answer comes back as `hub_live_alone`."
+  @spec ask_live(Phoenix.LiveView.Socket.t(), HubClient.t()) :: Phoenix.LiveView.Socket.t()
+  def ask_live(socket, client) do
+    confirm = [
+      title: gettext("Let \"{$name}\" change what is live without asking?", name: client.name),
+      body:
+        gettext(
+          "From its next call it edits what visitors see now with no card first. Nobody looks at the change before visitors do. The activity log keeps who turned this on and why."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Let it"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("It has kept our prices right for months"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, nil, "hub_live_alone")
+  end
+
+  @doc """
+  Lets `client` change what is live without asking (`alone?`), with `why`, or has it ask again, and
+  says how it went. A why over 300 characters asks again with the typed text.
+  """
+  @spec live(Phoenix.LiveView.Socket.t(), HubClient.t(), boolean(), String.t() | nil) ::
+          {:ok | :error, Phoenix.LiveView.Socket.t()}
+  def live(socket, client, alone?, why) do
+    saved =
+      client
+      |> Ash.Changeset.for_update(:trust_live, %{live_alone: alone?, why: why},
+        actor: socket.assigns.current_user,
+        tenant: client.site_id
+      )
+      |> Ash.update()
+
+    case saved do
+      {:ok, _client} -> {:ok, Toast.push(socket, :ok, live_said(alone?))}
+      {:error, error} -> {:error, live_refused(socket, client, why, error)}
+    end
+  end
+
+  defp live_said(true),
+    do: gettext("From its next call it changes what is live without asking.")
+
+  defp live_said(false), do: gettext("It asks again before it changes what is live.")
+
+  defp live_refused(socket, client, why, error) do
+    case why_refused(error, :why) do
+      nil ->
+        Toast.push(socket, :error, Errors.extract_error_message(error))
+
+      message ->
+        socket
+        |> ask_live(client)
+        |> update(:question, &%{&1 | typed: why, error: message})
+    end
   end
 
   @doc "The id of the Rules tab's table, the one the page reads again after a change."
@@ -303,8 +435,10 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
 
   # A why the line refuses (too long), in the words the Add window uses under its field; nil for
   # any other refusal.
-  defp why_refused(%Ash.Error.Invalid{errors: errors}) do
-    case Enum.find(errors, &(Map.get(&1, :field) == :reason)) do
+  defp why_refused(error, field \\ :reason)
+
+  defp why_refused(%Ash.Error.Invalid{errors: errors}, field) do
+    case Enum.find(errors, &(Map.get(&1, :field) == field)) do
       nil ->
         nil
 
@@ -321,7 +455,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
     end
   end
 
-  defp why_refused(_error), do: nil
+  defp why_refused(_error, _field), do: nil
 
   @doc "Asks before the archived rule `id` is deleted for good; the answer comes back as `hub_row_rule_permanent_destroy`."
   @spec ask_permanent_destroy(Phoenix.LiveView.Socket.t(), String.t()) ::

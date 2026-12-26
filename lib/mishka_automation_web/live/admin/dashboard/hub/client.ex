@@ -19,6 +19,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       read only (a master's choice) and calls a minute, with a reason; the next call uses it.
     * Rotate the key asks first, then gives it a new key shown once in a drawer; the old key stops
       at once. Closing the drawer drops the key from the page.
+    * May change what is live without asking, a switch on the Rules tab (ADR 0098,
+      `MishkaAutomationWeb.Hub.RowRules`): turning it on asks why, and a badge beside the name says so
+      while it is on.
     * Revoke (a key) asks why (a reason is needed), then ends the client for good: its next call
       is refused, its calls stay in the log.
     * End the sign-in (an agent) asks first, then ends it the same way: its OAuth tokens are
@@ -336,6 +339,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   def handle_event("hub_row_rule_permanent_destroy", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, RowRules.permanent_destroy(socket, row_target(socket), id)}
 
+  def handle_event("hub_live_ask", _params, %{assigns: %{client: %HubClient{}}} = socket),
+    do: {:noreply, RowRules.ask_live(socket, socket.assigns.client)}
+
+  def handle_event("hub_live_alone", params, %{assigns: %{client: %HubClient{}}} = socket),
+    do: {:noreply, live_set(socket, true, params["reason"])}
+
+  def handle_event("hub_live_asks", _params, %{assigns: %{client: %HubClient{}}} = socket),
+    do: {:noreply, live_set(socket, false, nil)}
+
   # Escape reaches every window of the page, the hidden ones too: a drawer with no key closes nothing.
   def handle_event("hub_key_done", _params, %{assigns: %{new_key: nil}} = socket),
     do: {:noreply, socket}
@@ -360,6 +372,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
        do: MishkaGervaz.Errors.extract_error_message(error)
 
   defp rotate_refusal(_error), do: gettext("The key could not be rotated.")
+
+  defp live_set(socket, alone?, why) do
+    case RowRules.live(socket, socket.assigns.client, alone?, why) do
+      {:ok, new_socket} -> load(new_socket)
+      {:error, new_socket} -> new_socket
+    end
+  end
 
   defp row_target(%{assigns: %{client: %HubClient{} = client}}), do: RowRules.target(client)
   defp row_target(_socket), do: nil
@@ -515,6 +534,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           </Components.chip>
           <Components.chip :if={Cells.only_reads?(@client) and @client.group != "read"}>
             {gettext("read only")}
+          </Components.chip>
+          <Components.chip
+            :if={@client.live_alone and not Cells.only_reads?(@client)}
+            class="border-[#f1dfba]! bg-[#fdf4e3]! text-[#9a6a12]!"
+            testid="hub-live-alone-badge"
+          >
+            {gettext("changes live alone")}
           </Components.chip>
           <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
         </:pill>

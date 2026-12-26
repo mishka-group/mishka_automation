@@ -114,6 +114,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Engine.{Origin, Walk}
   alias MishkaAutomation.Evals.Publish
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Actions.Fire
@@ -1666,7 +1667,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         gettext(
           "A rule on {$tool} looks at the record the step changes too, and asks first, at every level: {$values}.",
           tool: tool,
-          values: values_said(rule)
+          values: values_said(Rule.about(rule))
         ),
       suggestion: who_answers()
     }
@@ -1679,7 +1680,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         gettext(
           "A rule on {$tool} looks at the record the step changes too, and the run fails at this step when it stops it: {$values}.",
           tool: tool,
-          values: values_said(rule)
+          values: values_said(Rule.about(rule))
         ),
       suggestion: gettext("Hand the tool another record, or take the step out.")
     }
@@ -1717,7 +1718,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         "Say in the step's Setup who answers its card. With nobody there, the person the run acts as does."
       )
 
-  defp values_said(%{when: wanted}),
+  defp values_said(%{when: wanted}), do: values_said(wanted)
+
+  defp values_said(wanted),
     do:
       Enum.map_join(wanted, "; ", fn {name, values} ->
         gettext("{$input} is {$values}", input: name, values: Enum.join(values, ", "))

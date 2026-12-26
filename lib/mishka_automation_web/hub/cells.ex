@@ -134,8 +134,13 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def kind_text(%{kind: :runner}), do: gettext("agents of a machine, each for its one task")
   def kind_text(client), do: gettext("access key") <> " · " <> may_text(client)
 
-  defp may_text(client),
-    do: (only_reads?(client) && gettext("read only")) || gettext("may change things")
+  defp may_text(client) do
+    case {only_reads?(client), client} do
+      {true, _client} -> gettext("read only")
+      {false, %{live_alone: true}} -> gettext("may change what is live without asking")
+      {false, _client} -> gettext("may change things")
+    end
+  end
 
   @doc """
   Whether `client` only reads: its own Read only, or a built-in MCP that holds nothing else

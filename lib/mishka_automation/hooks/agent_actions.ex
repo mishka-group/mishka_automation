@@ -992,7 +992,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           for(form <- @own_forms, do: {form, [:read], @no_rows})
 
   @person [
-    {HubClient, [:issue, :rotate, :revoke, :change_scope]},
+    {HubClient, [:issue, :rotate, :revoke, :change_scope, :trust_live]},
     {CodingMachine, [:edit, :resume, :restart, :unpair, :undo_unpair]},
     {CodingTask,
      [:add, :give, :free, :stop, :take_over, :undo_stop, :again, :check_again, :push_again]},
