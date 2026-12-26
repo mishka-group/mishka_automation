@@ -76,7 +76,6 @@ defmodule MishkaAutomation.Builder.ScheduleSetup do
           visible &(ScheduleSetup.often(&1) == "cron")
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Cron line") end
             placeholder "0 9 * * 1"
           end
