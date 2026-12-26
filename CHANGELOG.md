@@ -443,3 +443,5 @@
 - An update of Automation changes no workflow: one that was published before it is "Published" still, where its page
   said "Publish v2" and "v2 draft · v1 live" though nobody had changed it. The versions, Compare and the builder name
   only what a person changed, and a workflow's own level is no change of its draft.
+- "Cards waiting for you" on the Overview says from how many runs its cards come and how many were asked outside a run,
+  such as a call through the MCP hub, so it is told from "Runs waiting for a person" on Runs, whose tile has that name.

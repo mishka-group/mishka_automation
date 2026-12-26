@@ -484,22 +484,30 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @doc """
   The first three cards of the reader's deck on Decisions, in its order, how many wait in all
   and the soonest end of the ones that have one, of every card waiting and not only the three
-  shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it):
-  `%{count:, soonest_until:, cards: [%{id:, title:, from:, until:}]}`. Two queries.
+  shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it), and
+  where they come from (`:runs` and `:outside` of that read):
+  `%{count:, soonest_until:, runs:, outside:, cards: [%{id:, title:, from:, until:}]}`. Two queries.
   """
   @spec waiting(map()) ::
-          {:ok, %{count: non_neg_integer(), soonest_until: DateTime.t() | nil, cards: [map()]}}
+          {:ok,
+           %{
+             count: non_neg_integer(),
+             soonest_until: DateTime.t() | nil,
+             runs: non_neg_integer(),
+             outside: non_neg_integer(),
+             cards: [map()]
+           }}
           | {:error, term()}
   def waiting(user) do
     opts = Reads.reader(user)
-    %{waiting: count, soonest_until: soonest_until} = RunList.cards(user, :deck_waiting)
+    {count, deck} = user |> RunList.cards(:deck_waiting) |> Map.pop!(:waiting)
 
     Wait
     |> Ash.Query.for_read(:deck_waiting, %{}, opts)
     |> Ash.read(opts ++ [page: [limit: @waiting]])
     |> case do
       {:ok, %{results: cards}} ->
-        {:ok, %{count: count, soonest_until: soonest_until, cards: Enum.map(cards, &card/1)}}
+        {:ok, Map.merge(deck, %{count: count, cards: Enum.map(cards, &card/1)})}
 
       {:error, error} ->
         {:error, error}
