@@ -31,6 +31,8 @@ defmodule MishkaAutomation.Channels.Sockets do
   | `:tasks` | a `Task.Supervisor` for what should not hold it up |
   | `:secrets` | a function: the secrets of the account, opened now. Open them for one use, and keep them nowhere |
   | `:hear` | a function: what the platform told, as the body of a request, goes through the door. Call it in a task |
+  | `:session` | what `:keep` was last handed, as JSON gives it back, or nil: where another process of this account, maybe on another node, stopped |
+  | `:keep` | a function: where the connection would go on, any JSON, kept sealed. It writes before it answers, `:ok`, or `:gone` when it could not or a newer connection took over |
   | `:told` | a function: how the connection stands now, a map of `:state`, `:why`, `:code` and `:wait_ms` until its next try (`MishkaAutomation.ChannelSocket`). Answers at once |
   | `:leads?` | a function: whether this node still keeps the connections. Ask before each try, and end when it does not |
 
@@ -44,13 +46,15 @@ defmodule MishkaAutomation.Channels.Sockets do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.{ChannelAccount, ChannelSocket}
-  alias MishkaAutomation.Channels.{Accounts, Door}
+  alias MishkaAutomation.Channels.{Accounts, Door, Secrets}
   alias MishkaAutomation.Channels.Platform.Request
   alias MishkaAutomation.Channels.Sockets.Keeper
 
   @engine %{private: %{ash_oban?: true}}
+  @last_words_ms 6_000
 
   @doc false
   def start_link(opts \\ []) do
@@ -89,6 +93,28 @@ defmodule MishkaAutomation.Channels.Sockets do
   end
 
   @doc """
+  Ends every connection of this node for another one to go on with, and starts none any more: the server
+  stops. Answers once each has said its last word, six seconds at most.
+  """
+  @spec leave(atom()) :: :ok
+  def leave(base \\ __MODULE__) do
+    refs = for pid <- Keeper.leave(base), do: Process.monitor(pid)
+    timer = Process.send_after(self(), :long_enough, @last_words_ms)
+    gone(refs)
+    Process.cancel_timer(timer)
+    :ok
+  end
+
+  defp gone([]), do: :ok
+
+  defp gone(refs) do
+    receive do
+      {:DOWN, ref, :process, _pid, _why} -> refs |> List.delete(ref) |> gone()
+      :long_enough -> :ok
+    end
+  end
+
+  @doc """
   Starts the connection of the account `id` of the site `site_id` under `base`, unless it is there, or the
   account may listen no more.
   """
@@ -99,7 +125,7 @@ defmodule MishkaAutomation.Channels.Sockets do
       spec =
         account
         |> Accounts.value(platform, nil)
-        |> platform.listen(link(account, base))
+        |> platform.listen(link(account, base) ++ [session: kept(account)])
         |> Supervisor.child_spec(id: id, restart: :temporary)
 
       started(DynamicSupervisor.start_child(links(base), spec))
@@ -121,6 +147,7 @@ defmodule MishkaAutomation.Channels.Sockets do
       tasks: tasks(base),
       secrets: fn -> secrets(site_id, id) end,
       hear: &hear(site_id, id, &1),
+      keep: &keep(account, link_id, &1),
       told: &told(account, link_id, &1, base),
       leads?: fn -> Keeper.leads?(base) end
     ]
@@ -140,6 +167,52 @@ defmodule MishkaAutomation.Channels.Sockets do
     else
       _not_here -> %{}
     end
+  end
+
+  defp kept(account) do
+    with %ChannelSocket{sealed_session: sealed} when is_binary(sealed) <- row(account),
+         session when is_binary(session) <- Secrets.open_handle(sealed) do
+      JSON.decode!(session)
+    else
+      _none -> nil
+    end
+  end
+
+  defp row(%{site_id: site_id, id: id}) do
+    ChannelSocket
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, context: @engine)
+    |> Ash.Query.filter(account_id == ^id)
+    |> Ash.read_one!()
+  end
+
+  # Only the connection that wrote the row last keeps its place there.
+  defp keep(%{site_id: site_id, id: id}, link_id, session) do
+    sealed = session && session |> JSON.encode!() |> Secrets.seal_handle()
+
+    ChannelSocket
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, context: @engine)
+    |> Ash.Query.filter(account_id == ^id and link_id == ^link_id)
+    |> Ash.bulk_update(:keep, %{sealed_session: sealed},
+      tenant: site_id,
+      context: @engine,
+      strategy: :atomic,
+      return_records?: true,
+      return_errors?: true
+    )
+    |> case do
+      %{status: :success, records: [_row]} -> :ok
+      %{status: :success} -> :gone
+      %{errors: errors} -> unwritten(id, errors)
+    end
+  end
+
+  # It is said once, and the connection goes on: the row is written again with the next change.
+  defp unwritten(id, why) do
+    Logger.warning(
+      "How the kept connection of the account #{id} stands could not be written: #{inspect(why, limit: 5)}"
+    )
+
+    :gone
   end
 
   defp hear(site_id, id, body) do
@@ -190,7 +263,11 @@ defmodule MishkaAutomation.Channels.Sockets do
   defp write(%{site_id: site_id} = account, row) do
     ChannelSocket
     |> Ash.Changeset.for_create(:tell, row, tenant: site_id, context: @engine)
-    |> Ash.create!()
+    |> Ash.create()
+    |> case do
+      {:ok, _row} -> :ok
+      {:error, why} -> unwritten(account.id, why)
+    end
 
     if row.state == :stopped and row.why == "token", do: failing(account)
     :ok

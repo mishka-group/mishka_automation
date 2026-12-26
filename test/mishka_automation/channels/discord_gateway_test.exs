@@ -283,17 +283,27 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
     defp held(ctx) do
       test = self()
 
-      ready(ctx,
-        hear: fn body ->
-          over = Process.monitor(test)
-          send(test, {:has, self(), JSON.decode!(body)["message"]["id"]})
+      hear = fn body ->
+        over = Process.monitor(test)
+        send(test, {:has, self(), JSON.decode!(body)["message"]["id"]})
 
-          receive do
-            :go -> :ok
-            {:DOWN, ^over, :process, _test, _why} -> :ok
-          end
+        receive do
+          :go -> :ok
+          {:DOWN, ^over, :process, _test, _why} -> :ok
         end
-      )
+      end
+
+      ready(ctx, [hear: hear] ++ Map.get(ctx, :more, []))
+    end
+
+    # Keeps a place by telling the test of it.
+    defp keeps do
+      test = self()
+
+      fn place ->
+        send(test, {:kept, place})
+        :ok
+      end
     end
 
     defp tell(ctx, ids),
@@ -318,17 +328,62 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
       has([21])
     end
 
+    test "is not passed by the place it goes on from, until it is done", ctx do
+      ctx = Map.put(ctx, :more, keep: keeps(), pauses: %{keep: 1})
+      pid = held(ctx)
+      assert_receive {:kept, %{seq: 1, id: id, me: me}}
+      assert me == ctx.me
+      tell(ctx, ["one", "two"])
+      [one, two] = has(["one", "two"])
+      # Past what is not for the bot, but not past the first that waits.
+      Discord.tell(ctx.token, "TYPING_START", %{})
+      send(two, :go)
+      send(one, :go)
+      assert_receive {:kept, %{seq: 4, id: ^id}}
+      refute_received {:kept, %{seq: 2}}
+
+      tell(ctx, ["three"])
+      [three] = has(["three"])
+      down = Process.monitor(pid)
+      send(pid, {:channel_socket, :leave})
+      assert_receive {:discord, {:hung_up, 4_000}}
+      send(three, :go)
+      assert_receive {:DOWN, ^down, :process, ^pid, _why}
+      assert_received {:kept, %{seq: 5, id: ^id}}
+    end
+
+    test "goes on where another node stopped, with no new sign-in", ctx do
+      pid = ready(ctx, keep: keeps())
+      down = Process.monitor(pid)
+      send(pid, {:channel_socket, :leave})
+      assert_receive {:DOWN, ^down, :process, ^pid, _why}
+      assert_received {:kept, place}
+      Discord.tell(ctx.token, "MESSAGE_CREATE", message("meanwhile"))
+
+      connect(ctx, session: place |> JSON.encode!() |> JSON.decode!())
+      assert_receive {:discord, {:resumed, 1}}
+      assert_receive {:heard, "meanwhile"}
+      refute_received {:discord, {:signed_in, _intents}}
+    end
+
     test "of a flood stops at 200 waiting, says how many it dropped, and keeps its heartbeat",
          ctx do
       ref = :telemetry_test.attach_event_handlers(self(), [Gateway.dropped_event()])
       on_exit(fn -> :telemetry.detach(ref) end)
       held(ctx)
-      tell(ctx, 1..5_000)
       event = Gateway.dropped_event()
       account = ctx.account
 
-      for _dropped <- 1..4_780,
-          do: assert_receive({^event, ^ref, %{count: 1}, %{account_id: ^account}})
+      log =
+        capture_log(fn ->
+          tell(ctx, 1..5_000)
+
+          for _dropped <- 1..4_780,
+              do: assert_receive({^event, ^ref, %{count: 1}, %{account_id: ^account}})
+        end)
+
+      # Once, not for each.
+      assert [_before, _after] = String.split(log, "hears more from Discord")
 
       refute_received {^event, ^ref, _count, _about}
       Discord.act(ctx.token, :beat)

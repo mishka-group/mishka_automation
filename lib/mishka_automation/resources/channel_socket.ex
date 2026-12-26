@@ -20,6 +20,9 @@ defmodule MishkaAutomation.ChannelSocket do
   connected again until a person changes something: each step that could mend it takes the row away
   (`:reset`, `MishkaAutomation.Resources.Changes.ChannelAccountStep`).
 
+  `:keep` writes where the connection would go on (`sealed_session`), which the next one of the account starts from, on
+  whichever node.
+
   On `MishkaAutomation.Topics.bots/1` `:tell` publishes `"socket"`, and a connection that was turned off
   `"socket_gone"`.
   """
@@ -40,7 +43,7 @@ defmodule MishkaAutomation.ChannelSocket do
     "admin:dashboard:automation:channels:write",
     "admin:api:automation:channels:write"
   ]
-  @engine [:engine_read, :tell, :reset]
+  @engine [:engine_read, :tell, :keep, :reset]
   @told [:state, :why, :code, :since, :next_at, :link_id]
 
   postgres do
@@ -77,6 +80,11 @@ defmodule MishkaAutomation.ChannelSocket do
 
       return_skipped_upsert? true
       change SiteFromTenant
+    end
+
+    update :keep do
+      description "Where the connection would go on."
+      accept [:sealed_session]
     end
 
     destroy :reset do
@@ -143,6 +151,12 @@ defmodule MishkaAutomation.ChannelSocket do
     end
 
     attribute :next_at, :utc_datetime_usec, public?: true
+
+    attribute :sealed_session, :string do
+      sensitive? true
+
+      description "Where a connection goes on after a stop, sealed like a secret: with it and the token somebody reads along."
+    end
 
     attribute :link_id, :uuid do
       allow_nil? false

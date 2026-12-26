@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-26
-- Links: ADR 0056 (one door for every chat), 0057 (a bot is an account and a workflow), issue #51
+- Links: ADR 0056 (one door for every chat), 0057 (a bot is an account and a workflow), 0086 (last writes), issue #51
 
 ## Why
 
@@ -46,6 +46,11 @@ Discord takes 1,000 sign-ins a day from an application: one that passes them los
 12. **Each connection writes how it stands into one row** (`MishkaAutomation.ChannelSocket`), so a page of any node reads the
     same. One that stopped is not started again until a person changes the account, which takes the row away. A token
     Discord does not know makes the account fail, as a refused message does.
+
+13. **The session is kept, sealed, in that row**: after a sign-in, every 30 seconds while something came, and last on the way
+    out. The kept place never passes a message that is still being handed on, so a node that dies has Discord tell it again,
+    and the unique row makes a second telling harmless. A server that stops ends its connections while the
+    repo is still up (ADR 0086), and the next leader resumes: a deploy costs no sign-in and loses no message.
 
 ## What was not chosen
 

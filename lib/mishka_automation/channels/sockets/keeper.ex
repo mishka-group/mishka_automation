@@ -43,6 +43,10 @@ defmodule MishkaAutomation.Channels.Sockets.Keeper do
   @spec leads?(atom()) :: boolean()
   def leads?(base), do: :persistent_term.get({__MODULE__, base}, false)
 
+  @doc "Leads no more, whatever Oban says from now on, and answers the connections that end for it."
+  @spec leave(atom()) :: [pid()]
+  def leave(base), do: GenServer.call(Sockets.keeper(base), :leave)
+
   @impl true
   def init(opts) do
     base = Keyword.fetch!(opts, :base)
@@ -58,7 +62,7 @@ defmodule MishkaAutomation.Channels.Sockets.Keeper do
       })
 
     :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, @topic)
-    state = %{base: base, oban: oban, timer: nil, reading: nil, again?: false}
+    state = %{base: base, oban: oban, timer: nil, reading: nil, again?: false, leaves?: false}
     {:ok, state, {:continue, :ask}}
   end
 
@@ -83,6 +87,14 @@ defmodule MishkaAutomation.Channels.Sockets.Keeper do
   end
 
   @impl true
+  def handle_call(:leave, _from, %{base: base} = state) do
+    pids = for {_id, pid} <- running(base), do: pid
+    {:reply, pids, leads(%{state | leaves?: true}, false)}
+  end
+
+  @impl true
+  def handle_info({:leads, _leads?}, %{leaves?: true} = state), do: {:noreply, state}
+
   def handle_info({:leads, leads?}, %{base: base} = state) do
     case leads? == leads?(base) do
       true -> {:noreply, state}

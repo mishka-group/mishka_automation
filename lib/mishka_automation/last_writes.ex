@@ -14,6 +14,8 @@ defmodule MishkaAutomation.LastWrites do
 
     * the memory runs of a server that stops end first, within what is left of Oban's grace
       (`MishkaAutomation.Memory.drain/1`), on the queue `automation`, whose jobs are short;
+    * at the same time the connections to the chat platforms end, for the next node to go on with
+      (`MishkaAutomation.Channels.Sockets.leave/1`);
     * each queue then writes what is held: the calls turned away
       (`MishkaAutomation.Triggers.TurnedAway`), the chains stopped for their depth
       (`MishkaAutomation.Triggers.DeepStops`), the agent receipts
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.LastWrites do
 
   require Logger
 
+  alias MishkaAutomation.Channels.Sockets
   alias MishkaAutomation.Engine.Restart
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Receipts.Writer
@@ -72,8 +75,11 @@ defmodule MishkaAutomation.LastWrites do
   end
 
   def handle([:oban, :queue, :shutdown], _measurements, %{conf: conf, queue: queue}, _config) do
-    if queue == "automation" and server_stops?(),
-      do: Memory.drain(Restart.left_ms(conf, queue, Memory.drain_ms()))
+    if queue == "automation" and server_stops?() do
+      # `write/0` waits for it.
+      Task.Supervisor.start_child(@tasks, &Sockets.leave/0)
+      Memory.drain(Restart.left_ms(conf, queue, Memory.drain_ms()))
+    end
 
     write()
   end

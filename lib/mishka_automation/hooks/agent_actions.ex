@@ -701,7 +701,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            [:engine_read, :put, :send, :claim, :part, :ended, :go_on, :lost, :trimmed], @engine},
           {ChannelRoom, [:engine_read, :see, :left, :forget, :trimmed], @engine},
           {ChannelCard, [:engine_read, :put], @engine},
-          {ChannelSocket, [:engine_read, :tell, :reset], @engine},
+          {ChannelSocket, [:engine_read, :tell, :keep, :reset], @engine},
           {ChannelIdentity, [:engine_read, :link, :trimmed], @engine},
           {ChannelLinkCode, [:engine_read, :use, :trimmed], @engine},
           {ChannelEvent,

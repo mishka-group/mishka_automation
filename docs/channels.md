@@ -96,7 +96,11 @@ door as a request, `Door.take/3`, so the row, the rules of the room and the once
 | another node leads | is left to that node |
 | no other try can help | stops with its reason, until a person changes the account or presses "Try again" on its page |
 
-How it stands is one row (`MishkaAutomation.ChannelSocket`), and the page of the platform says it in a sentence.
+How it stands is one row (`MishkaAutomation.ChannelSocket`), and the page of the platform says it in a sentence. The row also
+keeps, sealed, where the connection would go on. A node that stops (`MishkaAutomation.LastWrites`) or leads no more
+closes its connections, waits for what they are handing on and writes that place; the next leader goes on from it, and the
+platform tells what came in between. What it tells twice is kept once.
+
 Telemetry: `[:mishka_cms, :automation_channel, :socket]` at each change of one connection, `[…, :sockets]` when a node compared
 what should be there with what is, and `[…, :socket_dropped]` for a message that a flood left no room for.
 
@@ -298,6 +302,9 @@ recorded.**
 - **The invite link asks for three rights:** to see channels, to send messages and to send them in threads.
 - **`/ask` with what looks like a link code is not repeated to the room.**
 - **An application that was connected before a command was added learns it when it is connected again.**
+- **Its kept connection** (`MishkaAutomation.Channels.Discord.Gateway`) asks for no privileged intent, so Discord gives it only the
+  text of what names the bot or is written to it alone. A mention of everybody or of a role is not one of the bot. It
+  goes on with its session after a break, which costs no sign-in, and rests when few of the day's 1,000 sign-ins are left.
 - Its step is "Send a Discord message" (`discord.send_message`), and its plugin `mishka_automation_discord`.
 - **With no account:** the practice chat plays Discord. "Make an application of Discord's" gives the three
   values, tests the address as Discord does, and has "Give to the team" under each message

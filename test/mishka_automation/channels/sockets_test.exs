@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Channels.SocketsTest do
   import MishkaAutomation.Test.Chat
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.{ChannelAccount, ChannelSocket}
+  alias MishkaAutomation.{ChannelAccount, ChannelEvent, ChannelSocket}
   alias MishkaAutomation.Channels.Discord.Gateway
   alias MishkaAutomation.Channels.Practice.Discord.Gateway, as: Discord
   alias MishkaAutomation.Channels.Sockets
@@ -35,9 +35,9 @@ defmodule MishkaAutomation.Channels.SocketsTest do
   end
 
   # A node of its own, which leads from now on.
-  defp node!(name \\ __MODULE__.One) do
+  defp node!(name \\ __MODULE__.One, leads? \\ true) do
     start_supervised!({Sockets, name: name, oban: name}, id: name)
-    leads(name, true)
+    if leads?, do: leads(name, true)
     name
   end
 
@@ -221,6 +221,85 @@ defmodule MishkaAutomation.Channels.SocketsTest do
              |> Ash.create()
 
     assert {:ok, []} = Ash.read(ChannelSocket, tenant: account.site_id, actor: ctx.admin)
+  end
+
+  describe "from node to node" do
+    # The texts the account heard, once each.
+    defp heard(%{chat: %{account: account}}) do
+      ChannelEvent
+      |> Ash.Query.filter_input(%{account_id: %{eq: account.id}, kind: %{eq: :direct}})
+      |> Ash.read!(tenant: account.site_id, authorize?: false)
+      |> Enum.map(& &1.text)
+      |> Enum.sort()
+    end
+
+    defp gone(ctx, name) do
+      pid = Sockets.whereis(ctx.chat.account.id, name)
+      down = Process.monitor(pid)
+      fn -> assert_receive {:DOWN, ^down, :process, ^pid, _why} end
+    end
+
+    test "the next leader goes on where the last one stopped, and nothing is lost", ctx do
+      one = node!(__MODULE__.One)
+      two = node!(__MODULE__.Two, false)
+      listen(ctx)
+      change(ctx, :ready)
+      assert say(ctx.chat, "Before") == :told
+      ended = gone(ctx, one)
+      leads(one, false)
+      ended.()
+      assert say(ctx.chat, "Between") == :told
+
+      leads(two, true)
+      assert_receive {:discord, {:resumed, 2}}
+      change(ctx, :ready)
+      assert say(ctx.chat, "After") == :told
+      :ok = Sockets.leave(two)
+      assert heard(ctx) == ["After", "Before", "Between"]
+      # The first and only sign-in was the first node's.
+      assert_received {:discord, {:signed_in, _intents}}
+      refute_received {:discord, {:signed_in, _intents}}
+    end
+
+    test "while two lead for a moment, a message is kept once", ctx do
+      one = node!(__MODULE__.One)
+      two = node!(__MODULE__.Two)
+      listen(ctx)
+      change(ctx, :ready)
+      change(ctx, :ready)
+      assert say(ctx.chat, "Hi") == :told
+      :ok = Sockets.leave(one)
+      :ok = Sockets.leave(two)
+      assert heard(ctx) == ["Hi"]
+    end
+
+    test "one that was killed goes on from the place that was kept", ctx do
+      name = node!()
+      listen(ctx)
+      change(ctx, :ready)
+      ended = gone(ctx, name)
+      ctx.chat.account.id |> Sockets.whereis(name) |> Process.exit(:kill)
+      ended.()
+      send(Sockets.keeper(name), :pass)
+      change(ctx, :ready)
+      assert say(ctx.chat, "Hi") == :told
+      :ok = Sockets.leave(name)
+      assert heard(ctx) == ["Hi"]
+    end
+
+    test "a server that stops starts none any more, whatever the election says", ctx do
+      name = node!()
+      listen(ctx)
+      change(ctx, :ready)
+      :ok = Sockets.leave(name)
+      refute Sockets.whereis(ctx.chat.account.id, name)
+      leads(name, true)
+      :sys.get_state(Sockets.keeper(name))
+      refute Keeper.leads?(name)
+      # Sealed, so neither the session nor the bot's own id can be read in the row.
+      assert %{state: :ready, sealed_session: sealed} = socket(ctx)
+      refute sealed =~ "seq"
+    end
   end
 
   test "an account of another site is untouched by all of it", ctx do

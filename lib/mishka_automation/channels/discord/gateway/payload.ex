@@ -75,6 +75,14 @@ defmodule MishkaAutomation.Channels.Discord.Gateway.Payload do
 
   def session(_another, _seq), do: :error
 
+  @doc "The session that was kept as JSON, or nil for none, or for one this version cannot read."
+  @spec kept(term()) :: session() | nil
+  def kept(%{"id" => id, "seq" => seq, "url" => url, "me" => me})
+      when is_binary(id) and is_binary(me),
+      do: %{id: id, seq: seq, url: url, me: me}
+
+  def kept(_none), do: nil
+
   @doc """
   Whether `message` is for the bot with the id `me`: a person wrote it to the bot alone, or named it. A
   name of everybody or of a role is not the bot's. A private chat of several people is no message to the
