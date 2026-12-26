@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   # share the sandbox; two tests register plugins on global events.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Knowledge, only: [note!: 2]
   import MishkaAutomation.Test.Spend, only: [budget!: 2]
   import MishkaCmsCore.Test.Admin
 
@@ -2910,6 +2911,118 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         render_async(view)
         assert has_element?(view, "[data-testid=chosen-card]")
         refute has_element?(view, "[data-testid=chosen-editor]")
+      end
+    end
+  end
+
+  describe "a card that shows a note" do
+    setup ctx do
+      {:ok, memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+      %{memory: memory}
+    end
+
+    # A note of the project that asks to be shared with the site, and the card it asks on.
+    defp asks_to_share!(ctx) do
+      note =
+        note!(ctx.memory,
+          title: "Refunds",
+          text: "Refunds take ten days.",
+          scope: :project,
+          project_id: ctx.project.id,
+          actor: ctx.admin
+        )
+
+      request =
+        MishkaAutomation.KnowledgeShareRequest
+        |> Ash.Changeset.for_create(
+          :ask,
+          %{note_id: note.id, to_scope: :site, why: "More runs need it."},
+          ctx.opts
+        )
+        |> Ash.create!()
+
+      {note, request.card_id}
+    end
+
+    # Who may share it: the site's admin, a master on every site, and one who picked the site.
+    defp sharers(ctx) do
+      picked = create_user_with_permissions!(["*"])
+      :ok = AdminSite.keep(picked, ctx.site.id)
+
+      [ctx.conn] ++
+        for master <- [create_user_with_permissions!(["*"]), picked],
+            do: log_in(build_conn_for_host(), master)
+    end
+
+    defp press(view) do
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      render_async(view)
+    end
+
+    test "a yes to sharing it goes through, for the site's admin and a master", ctx do
+      for conn <- sharers(ctx) do
+        {note, card} = asks_to_share!(ctx)
+        view = open(conn, @path <> "?card=" <> card)
+        assert has_element?(view, "[data-testid=chosen-card]", "Refunds take ten days.")
+
+        refute press(view) =~ "This card changed while you read it"
+        assert card!(ctx, card).answer_kind == :approved
+        assert Ash.reload!(note, authorize?: false, tenant: ctx.site.id).scope == :site
+      end
+    end
+
+    test "a yes to a note edited since it was read answers nothing and shows the text of now",
+         ctx do
+      for conn <- sharers(ctx) do
+        {note, card} = asks_to_share!(ctx)
+        view = open(conn, @path <> "?card=" <> card)
+
+        note
+        |> Ash.Changeset.for_update(:edit, %{text: "Refunds take twelve days."}, ctx.opts)
+        |> Ash.update!()
+
+        assert press(view) =~ "This card changed while you read it. Read it again, then answer."
+        assert card!(ctx, card).state == :open
+        assert has_element?(view, "[data-testid=chosen-card]", "Refunds take twelve days.")
+
+        press(view)
+        assert card!(ctx, card).answer_kind == :approved
+      end
+    end
+
+    test "a yes before a Keep a note step goes through, for the site's admin and a master", ctx do
+      keep = %{
+        "id" => "keep",
+        "group" => "keep",
+        "type" => "knowledge.save",
+        "name" => "Keep",
+        "settings" => %{"title" => "Order", "text" => "The order came."}
+      }
+
+      draft = %{
+        "meta" => %{"name" => "Keeps"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "keep", "name" => "Keep"}],
+        "steps" => [keep],
+        "pipes" => []
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> published_workflow!(ctx.opts)
+        |> at_level!(1)
+
+      for conn <- sharers(ctx) do
+        run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+        drain()
+
+        card =
+          ctx.opts |> MishkaAutomation.list_waits!() |> Enum.find(&(&1.run_id == run.id))
+
+        view = open(conn, @path <> "?card=" <> card.id)
+        assert has_element?(view, "[data-testid=chosen-card]", "The order came.")
+        press(view)
+        assert card!(ctx, card.id).answer_kind == :approved
       end
     end
   end
