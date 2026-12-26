@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.Knowledge.ShareCard
-  alias MishkaAutomation.Resources.Preparations.MayAnswer
+  alias MishkaAutomation.Resources.Preparations.{DeckOrder, MayAnswer}
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.Resources.Validations.MayTakeBack
   alias MishkaAutomation.{Scope, Topics}
@@ -363,8 +363,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     Ash.Query.for_read(Wait, action, opts[:args] || %{}, Keyword.take(opts, [:actor, :tenant]))
   end
 
-  # What the page draws of a card, and its group, by which its place in the deck is counted.
-  defp loads(opts), do: Parts.run_loads() ++ [deck_group: %{person_id: opts[:actor].id}]
+  # What the page draws of a card, and its group and its end, by which its place in the deck is counted.
+  defp loads(opts) do
+    person = %{person_id: opts[:actor].id}
+    Parts.run_loads() ++ [deck_group: person, deck_end: person]
+  end
 
   defp same_tab?(%{key: key}, %{key: key}), do: true
   defp same_tab?(_was, _now), do: false
@@ -521,34 +524,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp beyond(_chosen, _cards, _counts, _opts), do: nil
 
-  # In the deck's own order (`MishkaAutomation.Resources.Preparations.DeckOrder`): the group, then
-  # as they came.
-  defp before(%{inserted_at: at, id: id, deck_group: group}, opts) do
-    person_id = opts[:actor].id
-
+  # In the deck's own order (`MishkaAutomation.Resources.Preparations.DeckOrder`).
+  defp before(card, opts) do
     :deck_waiting
     |> query(opts)
-    |> Ash.Query.filter(
-      deck_group(person_id: ^person_id) < ^group or
-        (deck_group(person_id: ^person_id) == ^group and
-           (inserted_at < ^at or (inserted_at == ^at and id < ^id)))
-    )
+    |> DeckOrder.before(card, opts[:actor].id)
     |> Ash.count!(Keyword.take(opts, [:actor, :tenant]))
   end
 
-  defp after_id(%{inserted_at: at, id: id, deck_group: group}, opts) do
-    person_id = opts[:actor].id
+  defp after_id(%{id: id} = card, opts) do
     waiting = query(:deck_waiting, opts)
 
-    later =
-      Ash.Query.filter(
-        waiting,
-        deck_group(person_id: ^person_id) > ^group or
-          (deck_group(person_id: ^person_id) == ^group and
-             (inserted_at > ^at or (inserted_at == ^at and id > ^id)))
-      )
-
-    first_id(later, opts) || waiting |> Ash.Query.filter(id != ^id) |> first_id(opts)
+    waiting |> DeckOrder.later(card, opts[:actor].id) |> first_id(opts) ||
+      waiting |> Ash.Query.filter(id != ^id) |> first_id(opts)
   end
 
   defp first_id(query, opts) do

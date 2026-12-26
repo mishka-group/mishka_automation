@@ -11,6 +11,8 @@
 - The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
   that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
   bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
+- Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
+  order, and a line above the list says it.
 - The waiting cards of an agent end by themselves when the person it acts for can no longer use the hub, with one line in
   Activity, and the agent reads why. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column and index.
 - An archived workflow's page rests every button that would start or change something, with the reason on hover, and the
