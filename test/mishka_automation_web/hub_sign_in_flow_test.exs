@@ -25,7 +25,6 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
 
   @staff ["admin:dashboard:automation:project", "admin:dashboard:automation:hub:keys"]
   @redirect "http://127.0.0.1:33418/callback"
-  @group "dev"
 
   setup :serve_localhost!
 
@@ -60,17 +59,51 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
   end
 
   test "an agent signs in from a refused call to a token that calls its group", ctx do
-    refused = build_conn_for_host() |> call_hub(nil, @group, "tools/list")
+    signs_in!(ctx, "dev", fn resource, _challenge ->
+      Enum.join(resource["scopes_supported"], " ")
+    end)
+  end
+
+  test "so it does on an MCP the site made, whose scope only its own address names", ctx do
+    :ok =
+      plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
+
+    admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+
+    hub_mcp!(
+      key: "shop",
+      tools: ["hub_test:project:read", "hub_test:project:create"],
+      reads_only: false,
+      actor: admin,
+      tenant: ctx.site.id
+    )
+
+    # As Claude Code finds it: the scope the refused call asks for.
+    server =
+      signs_in!(ctx, "shop", fn resource, challenge ->
+        [_all, scope] = Regex.run(~r/scope="([^"]+)"/, challenge)
+        assert scope in resource["scopes_supported"]
+        scope
+      end)
+
+    refute Enum.any?(server["scopes_supported"], &(&1 =~ "shop"))
+    assert "mcp:dev" in server["scopes_supported"]
+  end
+
+  # Walks the whole sign-in to `group`, asking for the scope `asks` picks from its address's
+  # document and the refused call's challenge, and answers the server's own document.
+  defp signs_in!(ctx, group, asks) do
+    refused = build_conn_for_host() |> call_hub(nil, group, "tools/list")
     assert refused.status == 401
 
     assert [challenge] = get_resp_header(refused, "www-authenticate")
     assert [_all, metadata_url] = Regex.run(~r/resource_metadata="([^"]+)"/, challenge)
-    assert path_of(metadata_url) == "/.well-known/oauth-protected-resource/mcp/#{@group}"
+    assert path_of(metadata_url) == "/.well-known/oauth-protected-resource/mcp/#{group}"
 
     resource =
       build_conn_for_host() |> get(path_of(metadata_url)) |> json_response(200)
 
-    assert resource["scopes_supported"] == ["mcp:#{@group}", "mcp:#{@group}:write"]
+    assert resource["scopes_supported"] == ["mcp:#{group}", "mcp:#{group}:write"]
 
     server =
       build_conn_for_host()
@@ -94,7 +127,7 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
       "redirect_uri" => @redirect,
       "code_challenge" => PKCE.challenge(verifier),
       "code_challenge_method" => "S256",
-      "scope" => Enum.join(resource["scopes_supported"], " "),
+      "scope" => asks.(resource, challenge),
       "state" => "st-#{System.unique_integer([:positive])}",
       "resource" => resource["resource"]
     }
@@ -146,6 +179,8 @@ defmodule MishkaAutomationWeb.HubSignInFlowTest do
              |> json_response(200)
 
     assert {200, %{"tools" => [_ | _]}} =
-             build_conn_for_host() |> call_hub(access, @group, "tools/list") |> hub_answer()
+             build_conn_for_host() |> call_hub(access, group, "tools/list") |> hub_answer()
+
+    server
   end
 end
