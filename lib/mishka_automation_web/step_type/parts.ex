@@ -116,6 +116,32 @@ defmodule MishkaAutomationWeb.StepType.Parts do
     """
   end
 
+  def banner(%{record: %Record{plugin_off: %{}}} = assigns) do
+    ~H"""
+    <Components.banner tone={:mute} icon="stop" testid="step-type-plugin-off">
+      <b>
+        {gettext("Turned off on this site with its plugin, {$plugin}",
+          plugin: @record.plugin_off.title
+        )}
+      </b>
+      <span class="block font-medium">
+        {gettext(
+          "It is hidden in the builder, and a new version with it cannot be published. It is on again as soon as the plugin is."
+        )}
+      </span>
+      <:actions>
+        <Components.action_button
+          icon="plug"
+          navigate={Routes.plugin_path(@record.plugin_off.id)}
+          data-testid="step-type-off-plugin"
+        >
+          {gettext("Open its plugin")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
   def banner(%{record: %Record{off?: true}} = assigns) do
     ~H"""
     <Components.banner tone={:mute} icon="stop" testid="step-type-off">

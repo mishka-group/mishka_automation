@@ -71,7 +71,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
     assert {:error, error} = MishkaAutomation.publish_workflow(fresh, opts(ctx))
 
     assert unmarked(Exception.message(error)) =~
-             ~s(Step Wait a bit: "delay" is turned off on this site.)
+             ~s(Step Wait a bit: "Wait" is turned off on this site. Take the step out, or turn its type)
 
     assert MishkaAutomation.get_workflow!(fresh.id, opts(ctx)).live_version_id == nil
     assert MishkaAutomation.get_workflow!(live.id, opts(ctx)).live_version_id

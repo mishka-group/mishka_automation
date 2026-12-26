@@ -9,7 +9,8 @@
 - **A draft that does not build** has no defaults to compare. `Builder.Unbuilt.settled/4` builds the live version's
   draft with its parts put in, and writes each part, or value, that makes no other version as the live one has it.
 - **The words** are `Builder.WhatChanged`: labels from the step type's `labels/0`, a long text around the first letter
-  that differs, a secret named and never shown.
+  that differs, a secret named and never shown. A choice is said in the words of its form (`choices/1`, by the end of
+  the field's path): a new select of the builder needs a line there.
 - **The mark** "Changes not published" is the column `Workflow.unpublished`, kept by `Changes.PutUnpublished` on every
   update that writes what a version is built of. The list reads and filters it with its rows. An action that writes
   the draft past Ash has to say it too. `:mark_unpublished` (`@reboot`) says it of workflows that were live before.
@@ -23,6 +24,9 @@
   looser; a new draft written whole may leave it out, and then `steps_changed` has the step under `looser`. A field
   added to `Workflow.Step` needs a place in `Builder.Document` or in the list of what a build makes, else
   `nothing_changed_property_test.exs` is red.
+- **What a start hands** is `Workflow.Handed`: a schedule says every name it hands, so a step that reads another one
+  holds the publish (`Changes.Publish`) and the Audit (`not_handed`). A webhook is one warning, and none when a rule of
+  its line reads its input. It never runs over a live version.
 
 ## Open
 

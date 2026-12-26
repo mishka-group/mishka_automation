@@ -7,7 +7,8 @@ defmodule MishkaAutomation.StepType.Page.Record do
   One step type as the One step type page (#63) shows it on one site, built from its key: what the
   registry says of it (`MishkaAutomation.Plugins`), its risk class, its shelf in the builder (the
   step family that claims it, `MishkaAutomation.StepFamily.claim/2`, or Other steps), the OTP application it comes from, its settings form and its
-  output, and whether the site turned it off (`MishkaAutomation.StepTypeSwitch`).
+  output, and whether the site turned it off: itself (`switch`, `MishkaAutomation.StepTypeSwitch`), or
+  with the plugin that brings it (`plugin_off`, `MishkaAutomation.StepType.plugin_off/2`).
 
   A key no plugin registers is still a record, `missing?: true`: the page shows it as a missing
   step type, never an error, so a link to it never breaks. Its key is kept as given.
@@ -20,7 +21,7 @@ defmodule MishkaAutomation.StepType.Page.Record do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, StepFamily, StepTypeSwitch}
+  alias MishkaAutomation.{Plugins, StepFamily, StepType, StepTypeSwitch}
   alias MishkaAutomation.StepType.Output
   alias MishkaAutomation.StepType.Page.Fields
 
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.StepType.Page.Record do
     :plugin,
     :output,
     :switch,
+    :plugin_off,
     :site_id,
     :used_by,
     missing?: false,
@@ -54,12 +56,14 @@ defmodule MishkaAutomation.StepType.Page.Record do
   @spec of(String.t(), String.t() | nil, map() | nil) :: t()
   def of(key, site_id, actor \\ nil) when is_binary(key) do
     switch = switch(key, site_id)
+    plugin = StepType.plugin_off(key, site_id)
 
     base = %__MODULE__{
       key: key,
       site_id: site_id,
       switch: switch,
-      off?: match?(%StepTypeSwitch{off: true}, switch)
+      plugin_off: plugin,
+      off?: plugin != nil or match?(%StepTypeSwitch{off: true}, switch)
     }
 
     case Plugins.fetch(:step_types, key) do

@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Page.Fields
-  alias MishkaAutomation.Workflow.{Draft, Edge, Parts, Step, Trigger}
+  alias MishkaAutomation.Workflow.{Draft, Edge, Handed, Parts, Step, Trigger}
   alias MishkaCmsCore.Localized
 
   @max_steps 500
@@ -351,7 +351,9 @@ defmodule MishkaAutomation.Workflow.Definition do
     walk(from, next, MapSet.new(from))
   end
 
-  defp pairs(edges) do
+  @doc false
+  @spec pairs([Edge.t()]) :: [{String.t(), String.t()}]
+  def pairs(edges) do
     exhausted = for %{exhausted_to: to} = edge when is_binary(to) <- edges, do: {edge.from, to}
     Enum.map(edges, &{&1.from, &1.to}) ++ exhausted
   end
@@ -1272,7 +1274,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
     for {start, n} <- Enum.with_index(triggers, 1),
         needed != [],
-        [_one | _more] = given <- [hands(start)],
+        [_one | _more] = given <- [Handed.names(start)],
         [_missing | _rest] = short <- [Enum.reject(needed, &(&1.name in given))] do
       message =
         gettext(
@@ -1285,24 +1287,6 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp short_starts(_no_shape), do: []
-
-  # The names a start hands its run, `[]` when nobody knows them before it comes.
-  defp hands(%{type: "event", settings: %{event: event}} = start) when is_binary(event) do
-    if Gather.gathers?(start),
-      do: [],
-      else: event |> Events.field_paths() |> Enum.map(&(&1 |> String.split(".") |> hd()))
-  end
-
-  defp hands(%{type: type}) do
-    with {:ok, module} <- Plugins.fetch(:trigger_types, type),
-         true <- function_exported?(module, :gives, 0),
-         names = Enum.map(module.gives(), & &1.name),
-         false <- Enum.any?(names, &String.contains?(&1, "<")) do
-      names
-    else
-      _unknown -> []
-    end
-  end
 
   # A start that gathers many more events than one run of the workflow can go through; a few less
   # is no news.

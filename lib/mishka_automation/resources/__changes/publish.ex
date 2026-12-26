@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Triggers.Answering
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow
-  alias MishkaAutomation.Workflow.{Called, Definition, PublishNotice}
+  alias MishkaAutomation.Workflow.{Called, Definition, Handed, PublishNotice}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @impl true
@@ -152,6 +152,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
          :ok <- addresses(stored, changeset),
          :ok <- tools(stored, changeset, context),
          :ok <- called(stored, changeset),
+         :ok <- handed(definition, changeset),
          :ok <- machines(stored, changeset),
          :ok <- mails(stored, changeset),
          :ok <- memory(definition, stored, changeset),
@@ -256,6 +257,14 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     site_id = changeset.tenant || changeset.data.site_id
 
     case stored |> Called.steps(site_id, changeset.data.id) |> Enum.filter(& &1.holds?) do
+      [] -> :ok
+      found -> {:error, refused(changeset, Enum.map(found, &with_way_out/1))}
+    end
+  end
+
+  # A step that reads what its start never hands would fail in each of its runs.
+  defp handed(definition, changeset) do
+    case definition |> Handed.findings() |> Enum.filter(& &1.holds?) do
       [] -> :ok
       found -> {:error, refused(changeset, Enum.map(found, &with_way_out/1))}
     end

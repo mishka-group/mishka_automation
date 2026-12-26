@@ -155,6 +155,37 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [_, _, _ | _] = found
   end
 
+  test "a header that carries a secret offers no default, which would only take the headers away",
+       ctx do
+    call = %{
+      "url" => "https://example.com",
+      "headers" => %{"Authorization" => "Bearer x"}
+    }
+
+    found = fn settings ->
+      [
+        %{
+          "id" => "it",
+          "group" => "collect",
+          "type" => "http",
+          "name" => "It",
+          "settings" => settings
+        }
+      ]
+      |> with_steps(@draft["groups"])
+      |> document()
+      |> Audit.findings(ctx(ctx))
+      |> ruled("step_setting")
+    end
+
+    assert [%{node: "it", message: message} = secret] = found.(call)
+    assert unmarked(message) =~ ~s(The header "Authorization" carries a secret)
+    assert secret[:fixes] in [nil, []]
+
+    assert [%{fixes: [%{fix: "default"}]}] =
+             found.(%{"url" => "https://example.com", "method" => "SEND"})
+  end
+
   test "an empty group a run skips is a warning; one where pipes split is an error", ctx do
     groups =
       @draft["groups"] ++

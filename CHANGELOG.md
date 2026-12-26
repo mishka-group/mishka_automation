@@ -521,4 +521,22 @@
   ways a live version does not have yet (ADR 0092).
 - A step keeps its own effect, publishes and risk when the builder saves it, and in the Code view, where a text only
   makes a step stricter. "Compare with live" and the Publish window say when a step is held less strictly than before.
+- A step that reads a value its start never hands, such as a schedule's `input.post`, holds the publish and is named in
+  the Audit, with what the start does hand. A webhook or a signal whose values the workflow's inputs do not name is a
+  warning. The try says which of its values no run of the start has. What is live runs on.
+- A step type that is off since its plugin is off says so in the Audit, in a refused publish and on its own page, with
+  the plugin's name and a button to it.
+- "Compare with live" says a choice in the words of its own form ("Whole number", "Together", "In memory"), marks the
+  words that differ inside a text, and follows a publish while it is open. "Tell the owner" says that it holds at once.
+- The workflow list keeps "Changes not published" on a line of its own, so how a workflow starts and who owns it can be
+  read, and its Published filter shows its words whole.
+- The builder asks a schedule how often it starts, with the day and the time, or a cron line of your own with two
+  examples, picks the time zone by search, and says the next three starts.
+- The "Which model" list of an AI step says when a job's model, or its second one, did not pass Safety, and why a model
+  the step names takes no work. Safety's page says how the model in use did once it was tried by hand.
+- The sample of a try shows a record of the site field by field, its JSON behind a press.
+- An outside server's Calls list says why a call failed.
+- The Audit offers "Fill the default" only where a field has a default.
 - A condition pipe out of a group that ends with a Classify step is asked of each label, and the assistant is told so.
+- An Otherwise pipe beside the pipe of a label says "Otherwise" on the canvas. The Publish window says when a step is held
+  more strictly than before, and a step's Guard shows what the step says of itself.

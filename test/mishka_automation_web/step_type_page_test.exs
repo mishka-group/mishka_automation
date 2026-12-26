@@ -42,6 +42,8 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Coding
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Page.{Fields, TryRun}
   alias MishkaAutomationWeb.Routes
@@ -683,6 +685,31 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     send(view.pid, {:toast_undo, {:turn_on, ["http"]}})
     assert has_element?(view, "[data-testid=step-type-state]", words("Outside action"))
     refute "http" in StepType.off_keys(ctx.site.id)
+  end
+
+  test "off with its plugin, it names the plugin and leads to it, and offers no switch of its own",
+       ctx do
+    MishkaCmsCore.Settings.put(Installed.off_key(), %{Coding.plugin() => true},
+      site_id: ctx.site.id
+    )
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/agent.session")
+
+    assert has_element?(view, "[data-testid=step-type-state]", words("Turned off"))
+
+    assert has_element?(
+             view,
+             "[data-testid=step-type-plugin-off]",
+             words("with its plugin, Coding agents")
+           )
+
+    assert has_element?(
+             view,
+             ~s([data-testid=step-type-off-plugin][href="#{Routes.plugin_path(Coding.plugin())}"])
+           )
+
+    refute has_element?(view, "[data-testid=step-type-header-turn_on]")
+    refute has_element?(view, "[data-testid=step-type-header-turn_off]")
   end
 
   test "turned off in another tab, the open page says so without a reload", ctx do
