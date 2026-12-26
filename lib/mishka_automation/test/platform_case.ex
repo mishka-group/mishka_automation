@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Test.PlatformCase do
       end
 
   `module:` writes the test that the module meets its contract: every secret is a field of its
-  settings, `edits?` comes with `edit/4`, and its guide builds, has a way to listen, and asks for
+  settings, `edits?` comes with `edit/4`, a way that keeps a connection comes with `listen/2`, and its guide builds, has a way to listen, and asks for
   fields its settings have. The assertions:
 
     * `assert_proven/4`: the platform's own request is believed; without its headers, with an
@@ -104,6 +104,8 @@ defmodule MishkaAutomation.Test.PlatformCase do
     {:ok, guide} =
       values.key |> account(address: "https://example.com/hook") |> module.guide()
 
+    if :socket in values.listens, do: assert_listens(module, values, guide)
+
     asked = for %{fields: fields} <- guide.steps, %{key: key} <- fields, do: key
 
     assert guide.ways != [], "the guide of #{inspect(module)} has no way to listen"
@@ -113,6 +115,20 @@ defmodule MishkaAutomation.Test.PlatformCase do
            "the guide of #{inspect(module)} asks for a value its settings do not have"
 
     :ok
+  end
+
+  # Nothing is opened: the child spec is made and looked at.
+  defp assert_listens(module, values, guide) do
+    assert function_exported?(module, :listen, 2),
+           "#{inspect(module)} listens over a connection and has no listen/2"
+
+    assert Enum.any?(guide.ways, &(&1.listens == :socket)),
+           "the guide of #{inspect(module)} has no way that listens over a connection"
+
+    link = [name: {:global, module}, secrets: fn -> %{} end, session: nil]
+    spec = values.key |> account() |> module.listen(link) |> Supervisor.child_spec([])
+
+    assert %{start: {_module, _function, _arguments}} = spec
   end
 
   defp keys(nil), do: []

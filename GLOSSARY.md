@@ -468,6 +468,12 @@ lists them. A **chat platform** is a plugin's (Telegram, Slack, Discord), with i
 both are listed under Settings, Chat channels.
 _Avoid_: integration, webhook (an incoming address is a trigger), bot
 
+**Kept connection** (of a chat account):
+A connection this site opens to a chat platform and holds, for what the platform tells no other way: a mention or a
+direct message on Discord (`MishkaAutomation.Channels.Sockets`). The leading node holds it, and its state is on the
+platform's page.
+_Avoid_: connection alone (that is a saved access to an outside service), socket or gateway on a page
+
 **Uses and gives**:
 A step's two chips on its Setup: "Uses from earlier steps", the paths it reads (each `{{path}}`
 in its settings, a rule's path, a for-each list), and "Gives to later steps", the paths of what
