@@ -1555,6 +1555,96 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert unmarked(render(view)) =~ "There is nothing to discard."
     end
 
+    defp beside(ctx, permissions \\ ["admin:dashboard:automation:*"]) do
+      other = create_user_with_permissions!(permissions, site_id: ctx.site.id)
+      {other, log_in(build_conn_for_host(), other)}
+    end
+
+    defp type_settings(view, values),
+      do: view |> form("[id^=workflow-settings] form", %{"form" => values}) |> render_change()
+
+    defp field_text(view, field),
+      do:
+        view |> element("[id^=workflow-settings][id$=-field-#{field}]") |> render() |> unmarked()
+
+    test "a save elsewhere is told at once to who has unsaved words, and both keep what is theirs",
+         ctx do
+      workflow = live!(ctx)
+      {other, conn} = beside(ctx)
+      [view, tab, hers] = for conn <- [ctx.conn, ctx.conn, conn], do: settings(conn, workflow)
+
+      type_settings(view, %{"name" => "Monthly digest"})
+      refute has_element?(view, "[data-testid=settings-saved-by]")
+
+      save_settings(hers, %{"description" => "Sums the month up", "keep_days" => "365"})
+
+      said = view |> element("[data-testid=settings-saved-by]") |> render() |> unmarked()
+      assert said =~ MishkaAutomation.People.display(other) <> " saved these settings"
+      assert said =~ "What you typed is kept."
+      # Who typed nothing follows it, with nothing to be told; and so does who saved it.
+      for quiet <- [tab, hers], do: refute(has_element?(quiet, "[data-testid=settings-saved-by]"))
+
+      save_settings(view, %{"name" => "Monthly digest"})
+      assert unmarked(render(view)) =~ "The settings of &quot;Monthly digest&quot; are saved."
+      refute has_element?(view, "[data-testid=settings-saved-by]")
+
+      saved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
+      assert {unmarked(saved.name), saved.keep_days} == {"Monthly digest", 365}
+      assert saved.draft["meta"]["description"] == "Sums the month up"
+    end
+
+    test "what both changed is asked: the other's words stand under it, and a second save keeps mine",
+         ctx do
+      workflow = live!(ctx)
+      {_other, conn} = beside(ctx)
+      [view, hers] = for conn <- [ctx.conn, conn], do: settings(conn, workflow)
+
+      sentence = fn ->
+        MishkaAutomation.get_workflow!(workflow.id, ctx.opts).draft["meta"]["description"]
+      end
+
+      type_settings(view, %{"description" => "Mine"})
+      save_settings(hers, %{"description" => "Hers", "keep_days" => "365"})
+      save_settings(view, %{"description" => "Mine"})
+
+      assert sentence.() == "Hers"
+      assert field_text(view, "description") =~ "Somebody changed this to “Hers” meanwhile."
+      assert unmarked(render(view)) =~ "What you typed is kept and nothing is saved yet."
+      assert has_element?(view, "[id^=workflow-settings] [name='form[description]'][value=Mine]")
+      # What only she changed is taken in.
+      assert has_element?(view, "[id^=workflow-settings] option[value='365'][selected]")
+
+      save_settings(view, %{"description" => "Mine"})
+      assert sentence.() == "Mine"
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).keep_days == 365
+    end
+
+    test "another tab of my own is told as mine", ctx do
+      workflow = live!(ctx)
+      [view, tab] = for _tab <- 1..2, do: settings(ctx.conn, workflow)
+      type_settings(view, %{"name" => "Monthly digest"})
+      save_settings(tab, %{"keep_days" => "365"})
+      said = view |> element("[data-testid=settings-saved-by]") |> render()
+      assert unmarked(said) =~ "You saved these settings in another tab"
+
+      view |> element("[data-testid=settings-discard]") |> render_click()
+      refute has_element?(view, "[data-testid=settings-saved-by]")
+    end
+
+    test "its name and its sentence hold at once, so nothing waits for a publish", ctx do
+      workflow = live!(ctx)
+      view = settings(ctx.conn, workflow)
+      save_settings(view, %{"name" => "Monthly digest", "description" => "Sums the month up"})
+
+      refute unmarked(render(view)) =~ "Changes not published"
+      refute unmarked(render(view)) =~ "Publish v2"
+      refute MishkaAutomation.get_workflow!(workflow.id, ctx.opts).unpublished
+
+      # The way it runs holds from the next publish, so its tries do ask for one.
+      save_settings(view, %{"step_retries" => "5"})
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).unpublished
+    end
+
     test "a rename's toast names the workflow by its new name", ctx do
       workflow = live!(ctx)
       view = settings(ctx.conn, workflow)

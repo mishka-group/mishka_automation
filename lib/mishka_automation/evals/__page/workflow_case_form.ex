@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   alias MishkaAutomation.Evals.{Judged, Trial}
   alias MishkaAutomation.Evals.Page.{RuleRows, VerifierRows, WorkflowCaseForm}
   alias MishkaAutomation.Helpers.RunStart
-  alias MishkaAutomation.{Schema, Workflow}
+  alias MishkaAutomation.{Meanwhile, Schema, Workflow}
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.FieldTypes.RunInput
@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       groups do
         group :case do
           fields [
+            :opened,
             :name,
             :typed,
             :start_key,
@@ -73,6 +74,8 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :name, :text do
           required true
           max_length 120
@@ -252,6 +255,8 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       end
 
       hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+
         before_save fn %{"form" => values} = params, state ->
           Map.put(params, "form", RunStart.unchanged(values, state.defaults))
         end
@@ -268,6 +273,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
 
     create :save do
       accept [
+        :opened,
         :suite_id,
         :site_id,
         :case_id,
@@ -291,6 +297,13 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :suite_id, :uuid, allow_nil?: false, public?: true
     attribute :site_id, :uuid, public?: true
     attribute :case_id, :uuid, public?: true
@@ -349,7 +362,19 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   end
 
   defp written(nil), do: %{case_id: nil, name: nil, held: "false"}
-  defp written(kase), do: %{case_id: kase.id, name: kase.name, held: to_string(kase.held)}
+
+  defp written(kase) do
+    %{
+      case_id: kase.id,
+      opened: kase |> kept() |> Meanwhile.opened(),
+      name: kase.name,
+      held: to_string(kase.held)
+    }
+  end
+
+  @doc "What `kase` has of what the form saves, as one value (`MishkaAutomation.Meanwhile`)."
+  @spec kept(MishkaAutomation.EvalCase.t()) :: map()
+  def kept(kase), do: %{example: Map.take(kase, [:name, :input, :expect, :held])}
 
   defp started(draft, input) do
     start = input["start"] || %{}
@@ -658,12 +683,12 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.{EvalCase, EvalSuite}
+  alias MishkaAutomation.{EvalCase, EvalSuite, Meanwhile}
   alias MishkaAutomation.Evals.Judged
   alias MishkaAutomation.Evals.Page.{RuleRows, VerifierRows, WorkflowCaseForm}
   alias MishkaAutomation.Helpers.RunStart
 
-  @fields ~w(suite_id site_id case_id name typed start_key input file_id data grader verified judged judged_must rules held)a
+  @fields ~w(opened suite_id site_id case_id name typed start_key input file_id data grader verified judged judged_must rules held)a
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -674,10 +699,20 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm.Save do
          {:ok, kase} <- kase(values.case_id, actor, site_id),
          {:ok, input} <- input(values, suite, kase, actor),
          {:ok, expect} <- expect(values, suite, kase),
-         fields = %{name: values.name, input: input, expect: expect, held: values.held || false},
+         typed = %{name: values.name, input: input, expect: expect, held: values.held || false},
+         {:ok, fields} <- mine(kase, values.opened, typed),
          {:ok, kept} <- save(kase, fields, suite, actor) do
       {:ok, struct(changeset.resource, Map.merge(values, %{id: Ash.UUID.generate(), kept: kept}))}
     end
+  end
+
+  # An example is one thing: what is sent and what must come out of it go together.
+  defp mine(nil, _opened, typed), do: {:ok, typed}
+
+  defp mine(kase, opened, typed) do
+    with {:ok, %{example: fields}} <-
+           Meanwhile.mine(opened, %{example: typed}, WorkflowCaseForm.kept(kase)),
+         do: {:ok, fields}
   end
 
   defp kase(nil, _actor, _site_id), do: {:ok, nil}

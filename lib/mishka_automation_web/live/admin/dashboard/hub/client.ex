@@ -62,6 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, Topics}
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Resources.Validations.HubActsAs
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -609,6 +610,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(:resource, ScopeForm)
       |> assign(:defaults, %{
         client_id: client.id,
+        opened: client |> ScopeForm.Save.kept() |> Meanwhile.opened(),
         site_id: client.site_id,
         group: client.group,
         read_only: client.read_only,
