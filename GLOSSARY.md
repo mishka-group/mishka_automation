@@ -989,9 +989,10 @@ only with **Include master-only tools** (`master_tools`), which only a master se
 _Avoid_: scope, module, bundle
 
 **How tools are sent**:
-Search (the six-tool search kit, the real tools found by words) or Full list (every tool at once),
+Search (the eight-tool search kit, the real tools found by words) or Full list (every tool at once),
 what an agent on an MCP gets now and what its card says. A key may pick Always search or Always
-the full list for itself (`HubClient`'s `list_mode`; empty, as its MCP says). Each MCP picks Auto,
+the full list for itself (`HubClient`'s `list_mode`; empty, as its MCP says). A built-in MCP is one or
+the other by its kind (`Group`'s `mode`), a full one only while its list fits; one this site made picks Auto,
 Always search or Always the full list (`list_mode`); Auto sends the full list when the tools fit the site's **tool
 list budget** (`automation.hub.full_budget`, Settings, Limits; 0 is no limit), else the host's
 `:hub_full_budget` (`Hub.Protocol.Full.as_listed/3`).
