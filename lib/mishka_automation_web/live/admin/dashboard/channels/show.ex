@@ -452,6 +452,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         gettext("{$name} is disconnected.", name: name(account))
       )
 
+  # The way it listens is chosen once more, which lets its stopped connection be tried again.
+  defp pressed("connect_again", account, _params, socket) do
+    said = gettext("The connection of {$name} is tried again.", name: name(account))
+    act(socket, account, :listen, %{way: account.way}, said)
+  end
+
   defp pressed("again", account, _params, socket) do
     case Scope.update(account, :start_over, %{}, socket.assigns.current_user) do
       {:ok, _begun} ->

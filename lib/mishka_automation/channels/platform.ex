@@ -173,6 +173,13 @@ defmodule MishkaAutomation.Channels.Platform do
              doc:
                "The status, content type and body a proven request is answered with once what it told was kept, for a platform that shows it to the person at once; `:ok` for an empty one. Asks nobody anything."
 
+    callback :listen,
+             [account :: Account.t(), link :: keyword()],
+             {module(), keyword()} | Supervisor.child_spec(),
+             optional: true,
+             doc:
+               "The child spec of the connection the site keeps for `account`, for a platform with a way that has `listens: :socket`. `link` says whose it is and holds what it needs (`MishkaAutomation.Channels.Sockets`). Opens nothing itself."
+
     callback :named,
              [what :: {:room | :person, String.t()}, account :: Account.t()],
              {:ok, String.t()} | :unknown,

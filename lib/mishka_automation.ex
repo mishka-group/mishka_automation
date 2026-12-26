@@ -493,6 +493,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.SkillUse
 
     resource MishkaAutomation.ChannelAccount
+    resource MishkaAutomation.ChannelSocket
     resource MishkaAutomation.ChannelRoom
     resource MishkaAutomation.ChannelEvent
     resource MishkaAutomation.ChannelDelivery

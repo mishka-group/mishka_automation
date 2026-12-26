@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Bots.ChatTest do
 
   alias MishkaAutomation.{BotHold, BotItem, Run, Scope, Wait}
   alias MishkaAutomation.Bots.{Body, Chat, Mail}
-  alias MishkaAutomation.Channels.{Heard, Taking}
+  alias MishkaAutomation.Channels.Discord.Gateway
+  alias MishkaAutomation.Channels.{Door, Heard, Sockets, Taking}
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomation.Hooks.BotHears
   alias MishkaAutomation.Test.AI
@@ -149,6 +150,81 @@ defmodule MishkaAutomation.Bots.ChatTest do
                chat |> deliveries() |> List.last()
 
       assert text =~ "What you wrote to me is deleted"
+    end
+
+    test "on Discord by a mention, once, also after its server started anew, and by /ask without it",
+         ctx do
+      ref = :telemetry_test.attach_event_handlers(self(), [Door.arrived_event(), Gateway.event()])
+      on_exit(fn -> :telemetry.detach(ref) end)
+      chat = connect_chat!(ctx, plays: "discord")
+      say(chat, "/ask Hello", in: group())
+      drain()
+      [room] = rooms(chat)
+      team = team!(ctx)
+      lives!(room, %{team_id: team.id}, ctx.admin)
+      chat = step(chat, :listen, ctx.admin, %{way: "mentions"})
+
+      first = sockets!(__MODULE__.First)
+      connected(chat)
+      answers(ctx, "Fourteen days.")
+      mentioned(chat, "@Shop helper how long does a refund take?")
+      assert [%{state: :answered, kind: :question, team_id: team_id}] = items(ctx.site.id)
+      assert team_id == team.id
+      assert {_bot, answer} = chat |> lines(in: group()) |> List.last()
+      assert answer =~ "Fourteen days."
+      # Plain words are heard over the connection, so no command is named.
+      assert answer =~ "Talk to a person"
+
+      :ok = Sockets.leave(first)
+      second = sockets!(__MODULE__.Second)
+      connected(chat)
+      answers(ctx, "On Sunday too.")
+      mentioned(chat, "@Shop helper and on Sunday?")
+      assert [_first, %{state: :answered}] = items(ctx.site.id)
+
+      down = chat.account.id |> Sockets.whereis(second) |> Process.monitor()
+      chat = step(chat, :listen, ctx.admin, %{way: "commands"})
+      assert_receive {:DOWN, ^down, :process, _pid, _why}
+      assert say(chat, "@Shop helper hello?", in: group()) == :kept
+      answers(ctx, "Yes.")
+      assert say(chat, "/ask Are you there?", in: group()) == 200
+      drain()
+      assert [_first, _second, %{state: :answered}] = items(ctx.site.id)
+    end
+
+    # A server of the site, which leads.
+    defp sockets!(name) do
+      start_supervised!({Sockets, name: name, oban: name}, id: name)
+
+      :telemetry.execute([:oban, :peer, :election, :stop], %{duration: 1}, %{
+        conf: %{name: name},
+        leader: true
+      })
+
+      name
+    end
+
+    defp connected(%{account: %{id: id}}) do
+      event = Gateway.event()
+      assert_receive {^event, _ref, _wait, %{account_id: ^id, state: :ready}}
+    end
+
+    defp mentioned(%{account: %{id: id}} = chat, text) do
+      flush_arrived()
+      assert say(chat, text, in: group()) == :told
+      event = Door.arrived_event()
+      assert_receive {^event, _ref, %{events: 1}, %{account_id: ^id, result: :kept}}
+      drain()
+    end
+
+    defp flush_arrived do
+      event = Door.arrived_event()
+
+      receive do
+        {^event, _ref, _events, _about} -> flush_arrived()
+      after
+        0 -> :ok
+      end
     end
 
     test "nobody: a room of nobody, an archived bot, and a command of a workflow", ctx do

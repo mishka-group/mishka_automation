@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Test.Chat do
   Somebody writes `text`: in the private chat as `person/0`, or `in:` a room and `as:` a person.
   Answers how the site answered, 200 when it was kept.
   """
-  @spec say(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :kept
+  @spec say(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :told | :kept
   def say(chat, text, opts \\ []) do
     {_event, status} =
       World.say(chat.token, opts[:in] || @private, opts[:as] || @lena, text, opts)
@@ -203,7 +203,7 @@ defmodule MishkaAutomation.Test.Chat do
   Presses the button `label` of the newest message that has one in `in:` a room, `as:` a person.
   Answers how the site answered.
   """
-  @spec press_button(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :kept
+  @spec press_button(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :told | :kept
   def press_button(chat, label, opts \\ []) do
     room = opts[:in] || @private
     {:ok, bot} = World.bot(chat.token)
@@ -252,7 +252,7 @@ defmodule MishkaAutomation.Test.Chat do
   Gives the newest message of `in:` a room to the bot, `as:` a person, with the command in the menu of a
   message, where the platform has one (Discord). Answers how the site answered.
   """
-  @spec give(t(), keyword()) :: pos_integer() | :nowhere | :kept
+  @spec give(t(), keyword()) :: pos_integer() | :nowhere | :told | :kept
   def give(chat, opts \\ []) do
     room = opts[:in] || @private
     {:ok, bot} = World.bot(chat.token)

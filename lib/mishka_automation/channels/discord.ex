@@ -13,8 +13,10 @@ defmodule MishkaAutomation.Channels.Discord do
       with the key of the application over the time and the raw body, and one that is more than five
       minutes old is refused.
     * It hears `/ask`, `/link`, `/person`, `/forget`, "Give to the team" on a message, and a button
-      (`MishkaAutomation.Channels.Discord.Commands`). Discord sends nothing else over HTTP, so what a
-      channel says never comes here. A mention and a direct message need a kept connection (#51).
+      (`MishkaAutomation.Channels.Discord.Commands`). Discord sends nothing else over HTTP. A mention of the
+      bot, an answer to it and a direct message come over a kept connection
+      (`MishkaAutomation.Channels.Discord.Gateway`, `MishkaAutomation.Channels.Discord.Written`).
+      What else a channel says never comes here.
     * Discord shows a person at once that their command arrived
       (`MishkaAutomation.Channels.Discord.Interaction`). The answer is a message of the bot, whenever it
       comes, and one to a given message stands under it.
@@ -35,8 +37,8 @@ defmodule MishkaAutomation.Channels.Discord do
     plugin: "mishka_automation_discord",
     settings: MishkaAutomation.Channels.Discord.Settings,
     secrets: [:token],
-    listens: [:webhook],
-    hears: [:mention, :command, :press],
+    listens: [:webhook, :socket],
+    hears: [:direct, :mention, :reply, :command, :press],
     text_limit: 2_000,
     button_limit: 25,
     forms?: true,
@@ -48,9 +50,11 @@ defmodule MishkaAutomation.Channels.Discord do
 
   import Bitwise
 
-  alias MishkaAutomation.Channels.Discord.{Api, Commands, Interaction, Words}
+  alias MishkaAutomation.Channels.Discord.{Api, Commands, Gateway, Interaction, Words, Written}
+  alias MishkaAutomation.Channels.Discord.Gateway.Wire
   alias MishkaAutomation.Channels.{Marks, Proof}
   alias MishkaAutomation.Channels.Platform.Guide
+  alias MishkaAutomation.Channels.Practice.Discord, as: StandIn
 
   @plugin "mishka_automation_discord"
   @json "application/json"
@@ -95,7 +99,7 @@ defmodule MishkaAutomation.Channels.Discord do
         gettext("Discord is answered within 3 seconds, and the rest follows"),
         gettext("a message to one person alone only as an answer to what they did")
       ],
-      ways: [commands()],
+      ways: [commands(), mentions()],
       steps: steps(account)
     })
   end
@@ -113,6 +117,28 @@ defmodule MishkaAutomation.Channels.Discord do
         %{text: gettext("\"Give to the team\" on a message"), answer: :yes},
         %{text: gettext("Button presses on its cards"), answer: :yes},
         %{text: gettext("A mention or a direct message"), answer: :no},
+        %{text: gettext("Every message of a channel"), answer: :never}
+      ]
+    }
+  end
+
+  defp mentions do
+    %{
+      key: "mentions",
+      listens: :socket,
+      title: gettext("Also mentions and direct messages"),
+      text:
+        gettext("People also write the bot's name in a channel, answer it, or write to it alone."),
+      open: gettext("one connection kept open"),
+      footer:
+        gettext(
+          "This site keeps one connection to Discord open. Commands and buttons go on beside it."
+        ),
+      hears: [
+        %{text: gettext("Every command and button"), answer: :yes},
+        %{text: gettext("A mention in a channel it can see"), answer: :yes},
+        %{text: gettext("An answer to one of its messages"), answer: :yes},
+        %{text: gettext("Direct messages"), answer: :yes},
         %{text: gettext("Every message of a channel"), answer: :never}
       ]
     }
@@ -313,6 +339,13 @@ defmodule MishkaAutomation.Channels.Discord do
 
   ## Hearing
 
+  # Mentions and direct messages; an application of the practice chat is told them by it.
+  @impl true
+  def listen(%{secrets: secrets}, link) do
+    wire = if StandIn.stand_in(secrets[:token] || ""), do: StandIn.Gateway, else: Wire.Mint
+    {Gateway, Keyword.put(link, :wire, wire)}
+  end
+
   @impl true
   def verify(request, %{settings: settings, secrets: %{token: token}}) when is_binary(token) do
     time = request.headers["x-signature-timestamp"]
@@ -336,7 +369,15 @@ defmodule MishkaAutomation.Channels.Discord do
     end
   end
 
+  # Discord proves every request in its headers. What came over the kept connection has none.
   @impl true
+  def heard(%{headers: none} = request, account) when none == %{} do
+    case Written.heard(request.body, account, request.at) do
+      {:ok, heard} -> {:ok, heard}
+      {:error, _why} -> {:error, "Discord told a message that could not be read or placed."}
+    end
+  end
+
   def heard(request, account) do
     with {:ok, interaction} <- Interaction.read(request.body),
          {:ok, heard} <- Interaction.heard(interaction, account, request.at) do

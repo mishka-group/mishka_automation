@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias MishkaAutomation.Bots.Mail
-  alias MishkaAutomation.{ChannelRoom, Channels, Scope, Wait}
+  alias MishkaAutomation.{ChannelRoom, Channels, ChannelSocket, Scope, Wait}
   alias MishkaAutomation.Channels.{Passed, Rooms, Rules}
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomation.Test.BotDesk
@@ -32,9 +32,9 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     %{writer: writer, chat: chat, room: room}
   end
 
-  defp open(ctx, user \\ nil) do
+  defp open(ctx, user \\ nil, path \\ @channel) do
     {:ok, view, _html} =
-      build_conn_for_host() |> log_in(user || ctx.writer) |> live(@channel)
+      build_conn_for_host() |> log_in(user || ctx.writer) |> live(path)
 
     settled(view)
     view
@@ -629,5 +629,93 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     assert Ash.read!(ChannelRoom, tenant: ctx.site.id, actor: stranger, page: false) == []
     assert Rooms.options(ctx.site.id, stranger) == []
     assert {:error, _refused} = Scope.update(ctx.room, :arrange, %{paused: true}, stranger)
+  end
+
+  describe "a kept connection" do
+    setup ctx do
+      discord = connect_chat!(ctx, by: ctx.writer, plays: "discord")
+      %{discord: step(discord, :listen, ctx.writer, %{way: "mentions"})}
+    end
+
+    # What the connection of the account writes of itself.
+    defp tell(%{discord: %{account: account}}, stands) do
+      row =
+        Map.merge(
+          %{account_id: account.id, link_id: account.id, since: DateTime.utc_now()},
+          stands
+        )
+
+      ChannelSocket
+      |> Ash.Changeset.for_create(:tell, row,
+        tenant: account.site_id,
+        context: %{private: %{ash_oban?: true}}
+      )
+      |> Ash.create!()
+    end
+
+    defp said(view) do
+      settled(view)
+      view |> element("[data-testid=channel-socket]") |> render() |> unmarked()
+    end
+
+    test "is told in a sentence, as it changes", ctx do
+      view = open(ctx, nil, Routes.channel_path("discord"))
+      assert said(view) =~ "Connecting to Discord"
+      assert has_element?(view, "[data-testid=channel-arrives]", "keeps a connection")
+
+      tell(ctx, %{state: :ready})
+      assert said(view) =~ "One connection is kept open since"
+
+      in_seconds = &DateTime.add(DateTime.utc_now(), &1)
+      tell(ctx, %{state: :reconnecting, next_at: in_seconds.(5)})
+      assert said(view) =~ "Discord tells what was missed"
+      tell(ctx, %{state: :reconnecting, next_at: in_seconds.(300)})
+      assert said(view) =~ "Discord cannot be reached. It is tried again at"
+      tell(ctx, %{state: :resting, next_at: in_seconds.(3_600)})
+      assert said(view) =~ "allows no new connection until"
+      refute has_element?(view, "[data-testid=channel-socket-again]")
+    end
+
+    test "that stopped says why, and is tried again by a press", ctx do
+      tell(ctx, %{state: :stopped, why: "intents", code: 4_014})
+      view = open(ctx, nil, Routes.channel_path("discord"))
+      assert said(view) =~ "does not allow this account what the connection asks for"
+      press(view, "channel-socket-again")
+      assert said(view) =~ "Connecting to Discord"
+
+      tell(ctx, %{state: :stopped, why: "servers", code: 4_011})
+      assert said(view) =~ "too many servers"
+      tell(ctx, %{state: :stopped, why: "ours", code: 4_013})
+      assert said(view) =~ "with its number 4013"
+    end
+
+    test "is not spoken of while only commands are heard", ctx do
+      step(ctx.discord, :listen, ctx.writer, %{way: "commands"})
+      view = open(ctx, nil, Routes.channel_path("discord"))
+      refute has_element?(view, "[data-testid=channel-socket]")
+      refute has_element?(view, "[data-testid=channel-arrives]", "keeps a connection")
+    end
+
+    test "stands on the connect page too, where the way is chosen", ctx do
+      {:ok, view, _html} =
+        build_conn_for_host()
+        |> log_in(ctx.writer)
+        |> live(Routes.channel_connect_path("discord") <> "?account=" <> ctx.discord.account.id)
+
+      assert said(view) =~ "Connecting to Discord"
+      assert render(view) =~ "one connection kept open"
+      tell(ctx, %{state: :ready})
+      assert said(view) =~ "One connection is kept open since"
+      view |> element("[data-testid=connect-way][data-way=commands]") |> render_click()
+      refute has_element?(view, "[data-testid=channel-socket]")
+    end
+
+    test "has no button for who may only look", ctx do
+      tell(ctx, %{state: :stopped, why: "intents", code: 4_014})
+      reader = create_user_with_permissions!([@read], site_id: ctx.site.id)
+      view = open(ctx, reader, Routes.channel_path("discord"))
+      assert said(view) =~ "does not allow this account"
+      refute has_element?(view, "[data-testid=channel-socket-again]")
+    end
   end
 end

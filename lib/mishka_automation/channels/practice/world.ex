@@ -91,6 +91,10 @@ defmodule MishkaAutomation.Channels.Practice.World do
   def point(token, address, secret),
     do: GenServer.call(__MODULE__, {:change, token, %{address: address, secret: secret}})
 
+  @doc "Whether the practice chat is started on this node."
+  @spec here?() :: boolean()
+  def here?, do: is_pid(Process.whereis(__MODULE__))
+
   @doc "`plays` when `token` is a bot here that plays it, else nil: also where this world is not started."
   @spec played_by(String.t(), module()) :: module() | nil
   def played_by(token, plays) do
@@ -132,7 +136,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
   (`reply_to:`). Answers the event, and how the site answered.
   """
   @spec say(String.t(), room(), person(), String.t(), keyword()) ::
-          {map(), pos_integer() | :nowhere | :kept}
+          {map(), pos_integer() | :nowhere | :told | :kept}
   def say(token, room, person, text, opts \\ []) do
     {:ok, bot} = bot(token)
     id = id()
@@ -175,7 +179,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   @doc "`person` presses the button `action` under the bot's message `message_id`."
   @spec press(String.t(), room(), person(), String.t(), String.t()) ::
-          {map(), pos_integer() | :nowhere | :kept}
+          {map(), pos_integer() | :nowhere | :told | :kept}
   def press(token, room, person, message_id, action) do
     event =
       room
@@ -218,7 +222,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   @doc "`person` gives the message `message_id` of `room` to the bot, with the command in its menu."
   @spec give(String.t(), room(), person(), String.t()) ::
-          {map(), pos_integer() | :nowhere | :kept}
+          {map(), pos_integer() | :nowhere | :told | :kept}
   def give(token, room, person, message_id) do
     {:ok, bot} = bot(token)
 
@@ -238,7 +242,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   @doc "The bot is added to `room` by `person`, or taken out of it (`kind`)."
   @spec move(String.t(), :added | :removed, room(), person()) ::
-          {map(), pos_integer() | :nowhere | :kept}
+          {map(), pos_integer() | :nowhere | :told | :kept}
   def move(token, kind, room, person) do
     :ok = GenServer.call(__MODULE__, {kind, token, room})
     event = room |> event(person, id()) |> Map.put("kind", to_string(kind))
@@ -258,13 +262,14 @@ defmodule MishkaAutomation.Channels.Practice.World do
     do: Integer.to_string(System.unique_integer([:positive, :monotonic]) + System.os_time())
 
   @doc """
-  Posts `event` to the bot's address and answers the status, `:nowhere` when it has none, or `:kept`
-  for an event its platform does not send it.
+  Posts `event` to the bot's address and answers the status, `:nowhere` when it has none, `:told` for one
+  that went over a connection the site keeps, or `:kept` for an event its platform does not send it.
   `sign: :wrong` signs it with another secret and `sign: :none` not at all.
   """
-  @spec deliver(String.t(), map(), keyword()) :: pos_integer() | :nowhere | :kept
+  @spec deliver(String.t(), map(), keyword()) :: pos_integer() | :nowhere | :told | :kept
   def deliver(token, event, opts \\ []) do
     with {:ok, %{address: address, plays: plays} = bot} when is_binary(address) <- bot(token),
+         :kept <- over_connection(plays, token, event, bot),
          body when is_binary(body) <- plays.body(event, bot) do
       :ok = GenServer.call(__MODULE__, {:change, token, %{last: event}})
       answer = request(address, body, plays.headers(body, bot.secret, opts[:sign]))
@@ -272,15 +277,22 @@ defmodule MishkaAutomation.Channels.Practice.World do
       answer.status
     else
       nil -> :kept
+      :told -> GenServer.call(__MODULE__, {:change, token, %{last: event}}) && :told
       _no_address -> :nowhere
     end
+  end
+
+  defp over_connection(plays, token, event, bot) do
+    if function_exported?(plays, :over_connection, 3),
+      do: plays.over_connection(token, event, bot),
+      else: :kept
   end
 
   @doc """
   Posts the last event of the bot once more, as a chat platform does when it is not sure that the
   first one arrived; `sign:` as in `deliver/3`. `:nowhere` when it has told none.
   """
-  @spec again(String.t(), keyword()) :: pos_integer() | :nowhere | :kept
+  @spec again(String.t(), keyword()) :: pos_integer() | :nowhere | :told | :kept
   def again(token, opts \\ []) do
     case bot(token) do
       {:ok, %{last: %{} = event}} -> deliver(token, event, opts)

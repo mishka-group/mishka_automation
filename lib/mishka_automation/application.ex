@@ -354,6 +354,8 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Triggers.DeepStops,
         MishkaAutomation.Triggers.TurnedAway,
         MishkaAutomation.Channels.Practice.World,
+        MishkaAutomation.Channels.Practice.Discord.Gateway,
+        MishkaAutomation.Channels.Sockets,
         {AshAuthentication.Oauth2Server.Supervisor,
          otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}
       ] ++

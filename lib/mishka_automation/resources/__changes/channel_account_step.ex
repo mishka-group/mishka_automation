@@ -28,12 +28,15 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Expr
+  require Ash.Query
 
   alias Ash.Changeset
   alias Ash.Error.Changes.{InvalidArgument, InvalidAttribute}
-  alias MishkaAutomation.{ChannelEvent, Plugins}
+  alias MishkaAutomation.{ChannelEvent, ChannelSocket, Plugins}
   alias MishkaAutomation.Channels.{Accounts, Outbox, Secrets}
   alias MishkaCmsCore.Localized
+
+  @engine %{private: %{ash_oban?: true}}
 
   @impl true
   def change(changeset, [step: :connect], _context) do
@@ -55,6 +58,7 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
         changeset
         |> Changeset.filter(Ash.Expr.expr(state == ^account.state and step == ^account.step))
         |> Changeset.before_transaction(&act(&1, step, context.actor))
+        |> unstopped(step)
         |> after_it(step)
 
       {:error, sentence} ->
@@ -72,6 +76,25 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
 
   defp turn(_step, _account),
     do: {:error, gettext("This account is not at that step any more. Look at the page again.")}
+
+  # A connection that had stopped may be tried again.
+  defp unstopped(changeset, step)
+       when step in [:next, :listen, :start_over, :resume, :disconnect] do
+    Changeset.after_action(changeset, fn _changeset, account ->
+      ChannelSocket
+      |> Ash.Query.for_read(:engine_read, %{}, tenant: account.site_id, context: @engine)
+      |> Ash.Query.filter(account_id == ^account.id and state == :stopped)
+      |> Ash.bulk_destroy!(:reset, %{},
+        tenant: account.site_id,
+        context: @engine,
+        strategy: :atomic
+      )
+
+      {:ok, account}
+    end)
+  end
+
+  defp unstopped(changeset, _step), do: changeset
 
   # What waited goes on at once: an account turned on, or connected again after it had ended.
   defp after_it(changeset, step) when step in [:resume, :next] do

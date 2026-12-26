@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
 
   alias MishkaAutomation.Channels.Discord.{Commands, Interaction}
   alias MishkaAutomation.Channels.Practice.{Cast, World}
+  alias MishkaAutomation.Channels.Practice.Discord.Gateway
 
   @json "application/json"
   @guild "9000000000000000001"
@@ -37,6 +38,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
   ]
   @have %{"41" => ["9000000000000000072"], "42" => ["9000000000000000071"]}
   @epoch_ms 1_420_070_400_000
+  @ids "12000000000"
   @tones %{3 => "yes", 4 => "no"}
   @only_theirs 64
 
@@ -53,7 +55,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
     do: bytes |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
 
   # Discord's ids have about 19 digits.
-  defp application(number), do: "12000000000" <> number
+  defp application(number), do: @ids <> number
 
   @doc "The name of a bot, as it was given."
   @spec username(String.t(), String.t()) :: String.t()
@@ -163,7 +165,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
         "custom_id" => press["action"],
         "components" => [%{"type" => 18, "component" => field}]
       },
-      "message" => %{"id" => press["message_id"]}
+      "message" => %{"id" => outside(press["message_id"])}
     }
   end
 
@@ -171,12 +173,14 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
     do: %{
       "type" => 3,
       "data" => %{"component_type" => 2, "custom_id" => press["action"]},
-      "message" => %{"id" => press["message_id"]}
+      "message" => %{"id" => outside(press["message_id"])}
     }
 
   defp told(%{"kind" => "give", "given" => %{} = given}, commands) do
+    id = outside(given["id"])
+
     message = %{
-      "id" => given["id"],
+      "id" => id,
       "content" => given["text"],
       "author" => %{"username" => given["from"]}
     }
@@ -184,8 +188,8 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
     data = %{
       "type" => Commands.on_a_message(),
       "name" => Commands.give(),
-      "target_id" => given["id"],
-      "resolved" => %{"messages" => %{given["id"] => message}}
+      "target_id" => id,
+      "resolved" => %{"messages" => %{id => message}}
     }
 
     if Commands.give() in commands, do: %{"type" => 2, "data" => data}
@@ -212,20 +216,20 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
   defp told(_not_sent, _commands), do: nil
 
   defp around(%{"from" => from, "room" => room} = event, bot) do
-    user = %{"id" => from["id"], "username" => from["name"], "global_name" => from["name"]}
+    member = person(from, bot)
     channel = %{"id" => channel(room["id"]), "type" => 0, "name" => slug(room["name"])}
 
     %{
-      "id" => interaction(event),
+      "id" => outside(event["id"]),
       "application_id" => application(bot.id),
       "token" => handle(bot, event),
       "version" => 1
     }
     |> Map.merge(
       if room["kind"] == "direct",
-        do: %{"user" => user, "channel" => %{"id" => channel["id"], "type" => 1}},
+        do: %{"user" => member["user"], "channel" => %{"id" => channel["id"], "type" => 1}},
         else: %{
-          "member" => %{"user" => user, "roles" => bot |> roles(from["id"]) |> Enum.map(& &1.id)},
+          "member" => member,
           "guild_id" => @guild,
           "channel" => channel,
           "app_permissions" => to_string(Interaction.permissions())
@@ -233,10 +237,87 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
     )
   end
 
-  # An id of Discord's holds when it was made.
-  defp interaction(%{"id" => id, "at" => at}) do
-    number = id |> String.to_integer() |> rem(bsl(1, 22))
-    to_string(bsl(at - @epoch_ms, 22) + number)
+  @doc """
+  Tells `event` over the connection the site keeps (`MishkaAutomation.Channels.Practice.Discord.Gateway`), as
+  Discord tells every message of a channel the bot is in: `:told`, or `:kept` for what Discord tells
+  otherwise, and while no connection is there.
+  """
+  @spec over_connection(String.t(), map(), map()) :: :told | :kept
+  def over_connection(token, %{"kind" => kind} = event, bot)
+      when kind in ~w(direct mention reply room) do
+    case Gateway.tell(token, "MESSAGE_CREATE", message(event, bot)) do
+      0 -> :kept
+      _sessions -> :told
+    end
+  end
+
+  def over_connection(_token, _event, _bot), do: :kept
+
+  # Discord writes the text of a message for the bots it is for, and leaves it empty for the others.
+  defp message(event, bot) do
+    %{"user" => user} = who = person(event["from"], bot)
+    me = Gateway.me(bot.id)
+    named = "@" <> bot.name
+
+    to_it? =
+      event["kind"] == "direct" or String.contains?(event["said"], named) or answers?(event, bot)
+
+    %{
+      "id" => outside(event["message_id"]),
+      "type" => 0,
+      "author" => user,
+      "channel_id" => channel(event["room"]["id"]),
+      "content" => if(to_it?, do: String.replace(event["said"], named, "<@#{me}>"), else: ""),
+      "mentions" =>
+        if(to_it?, do: [%{"id" => me, "username" => bot.name, "bot" => true}], else: [])
+    }
+    |> Map.merge(
+      if event["room"]["kind"] == "direct",
+        do: %{"channel_type" => 1, "mentions" => []},
+        else: %{
+          "channel_type" => 0,
+          "guild_id" => @guild,
+          "member" => Map.delete(who, "user")
+        }
+    )
+    |> answering(event["reply_to"], bot)
+  end
+
+  # Whoever answers a message calls its writer, unless they say not to.
+  defp answers?(event, bot), do: match?(%{from: %{bot?: true}}, line(event["reply_to"], bot))
+
+  defp line(id, bot),
+    do: bot.rooms |> Map.values() |> Enum.flat_map(& &1.lines) |> Enum.find(&(&1.id == id))
+
+  defp answering(message, nil, _bot), do: message
+
+  defp answering(message, id, bot) do
+    writer = if match?(%{from: %{bot?: true}}, line(id, bot)), do: Gateway.me(bot.id), else: "0"
+
+    Map.merge(message, %{
+      "message_reference" => %{"message_id" => outside(id)},
+      "referenced_message" => %{"id" => outside(id), "author" => %{"id" => writer}}
+    })
+  end
+
+  defp person(from, bot) do
+    %{
+      "user" => %{"id" => from["id"], "username" => from["name"], "global_name" => from["name"]},
+      "roles" => bot |> roles(from["id"]) |> Enum.map(& &1.id)
+    }
+  end
+
+  # An id of Discord's holds the millisecond it was made in, and one of the practice chat the nanosecond.
+  defp outside(id) do
+    ns = String.to_integer(id)
+    to_string(bsl(div(ns, 1_000_000) - @epoch_ms, 22) + rem(ns, 1_000_000))
+  end
+
+  defp inside(nil), do: nil
+
+  defp inside(id) do
+    number = String.to_integer(id)
+    to_string((bsr(number, 22) + @epoch_ms) * 1_000_000 + band(number, bsl(1, 22) - 1))
   end
 
   # Whoever holds the token of an interaction may answer it, so it names its bot, its room and its person.
@@ -283,10 +364,22 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
 
   @doc """
   This module, an adapter of `Req` that answers in Discord's place, when `token` is an application of the
-  practice chat that plays Discord; nil for any other.
+  practice chat that plays Discord; nil for any other. One that was made before this node started is answered as a
+  token Discord does not know, so a kept account of the practice chat never reaches the real one.
   """
   @spec stand_in(String.t()) :: module() | nil
-  def stand_in(token), do: World.played_by(token, __MODULE__)
+  def stand_in(token),
+    do:
+      World.played_by(token, __MODULE__) ||
+        if(World.here?() and made_here?(token), do: __MODULE__)
+
+  # The ids of the practice chat lie within a quarter of one second of Discord's own time.
+  defp made_here?(token) do
+    case token |> String.split(".") |> hd() |> Base.url_decode64(padding: false) do
+      {:ok, @ids <> number} -> number =~ ~r/\A\d{8}\z/
+      _another -> false
+    end
+  end
 
   @doc "Answers `request` of an application, whose token is in its header, or of one interaction."
   @spec run(Req.Request.t()) :: {Req.Request.t(), Req.Response.t() | Exception.t()}
@@ -315,8 +408,13 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
   end
 
   defp asked(verb, path, params, token) do
-    {:ok, bot} = World.bot(token)
-    if bot.answers == :denied, do: refused(401, 0), else: asked(verb, path, params, token, bot)
+    case World.bot(token) do
+      {:ok, %{answers: how} = bot} when how != :denied ->
+        asked(verb, path, params, token, bot)
+
+      _not_known ->
+        refused(401, 0)
+    end
   end
 
   defp asked(:get, ["applications", "@me"], _params, _token, bot),
@@ -328,6 +426,8 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
          "verify_key" => bot.public_key,
          "flags" => 0
        }}
+
+  defp asked(:get, ["gateway", "bot"], _params, token, _bot), do: {200, Gateway.told(token)}
 
   defp asked(:put, ["applications", _id, "commands"], commands, token, _bot) do
     :ok = World.given(token, %{commands: commands})
@@ -360,7 +460,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
     do: token |> World.send(room(id), payload(params, nil)) |> sent()
 
   defp asked(:patch, ["channels", id, "messages", message], params, token, _bot),
-    do: token |> World.edit(room(id), message, payload(params, nil)) |> sent()
+    do: token |> World.edit(room(id), inside(message), payload(params, nil)) |> sent()
 
   defp asked(_verb, _path, _params, _token, _bot), do: refused(404, 0)
 
@@ -380,7 +480,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
 
   defp refused(status, code), do: {status, %{"code" => code, "message" => "Refused"}}
 
-  defp sent({:ok, id}), do: {200, %{"id" => id}}
+  defp sent({:ok, id}), do: {200, %{"id" => outside(id)}}
   defp sent({:uncertain, _why}), do: :silent
   defp sent({:down, _why}), do: {503, %{}}
   defp sent({:denied, _why}), do: refused(401, 0)
@@ -402,7 +502,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
             "tone" => Map.get(@tones, button["style"], "plain")
           }
         ),
-      "reply_to" => get_in(params, ["message_reference", "message_id"]),
+      "reply_to" => inside(get_in(params, ["message_reference", "message_id"])),
       "only_for" => person && alone(params, person)
     }
   end

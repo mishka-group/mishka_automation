@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Channels.Passed do
     ChannelAccount
     |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
     |> Ash.Query.sort(inserted_at: :asc, id: :asc)
-    |> Ash.Query.load([:connected_by_name | @numbers])
+    |> Ash.Query.load([:connected_by_name, :socket | @numbers])
     |> Ash.read!(page: false)
     |> Enum.sort_by(&(&1.state == :disconnected))
   end

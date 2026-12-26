@@ -375,8 +375,17 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.channel()
     |> Generator.generate()
 
-    # A chat account with a room it was seen in and something it heard there.
+    # A chat account with a room it was seen in, something it heard there, and how its connection stands.
     chat = opts |> Generator.channel_account() |> Generator.generate()
+
+    {:ok, _socket} =
+      Ash.create(
+        MishkaAutomation.ChannelSocket,
+        %{account_id: chat.id, state: :ready, since: DateTime.utc_now(), link_id: chat.id},
+        action: :tell,
+        tenant: site.id,
+        context: @engine
+      )
 
     {:ok, room} =
       Ash.create(
@@ -1411,6 +1420,12 @@ defmodule MishkaAutomation.CrossSiteTest do
          [room | _rest] = rows(MishkaAutomation.ChannelRoom, home.site.id)
          Scope.update(room, :arrange, %{bot_id: there.bot.id}, actor)
        end},
+      {BotItem, [:send_on, :master_send_on], "sends an item on to a team of another site",
+       fn actor, home, there ->
+         told = %{bot_id: home.bot.id, text: "Not our job."}
+         {:ok, item} = Scope.create(BotItem, :say, told, actor, home.site.id)
+         Scope.update(item, :send_on, %{team_id: there.bot_team.id}, actor)
+       end},
       {BotItem, [:give, :master_give], "gives an item to a bot of another site",
        fn actor, home, there ->
          bot = fresh(home, Bot, home.bot.id)
@@ -2443,6 +2458,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.ChannelLinkCode, :through},
     {MishkaAutomation.ChannelCard, :put},
     {MishkaAutomation.ChannelEvent, :keep},
+    {MishkaAutomation.ChannelSocket, :tell},
     {MishkaAutomation.ChannelDelivery, :put},
     {MishkaAutomation.ChannelEvent, :refuse},
     {MishkaAutomation.ChannelEvent, :told},

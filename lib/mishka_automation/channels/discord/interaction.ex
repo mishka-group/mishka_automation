@@ -192,31 +192,37 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
       name in [Commands.link(), Commands.forget(), Commands.cards()] or
         text |> String.split() |> Enum.any?(&People.code?/1)
 
-  defp room(%{"channel" => %{"type" => type, "parent_id" => parent, "id" => id}})
-       when type in @threads and is_binary(parent),
-       do: %{external_id: parent, kind: :group, thread: id}
+  @doc "The room of what happened, from the channel Discord names with it, or its id alone."
+  @spec room(map()) :: map()
+  def room(%{"channel" => %{"type" => type, "parent_id" => parent, "id" => id}})
+      when type in @threads and is_binary(parent),
+      do: %{external_id: parent, kind: :group, thread: id}
 
-  defp room(%{"channel" => %{"type" => type, "id" => id}}) when type in @direct_kinds,
+  def room(%{"channel" => %{"type" => type, "id" => id}}) when type in @direct_kinds,
     do: %{external_id: id, kind: :direct}
 
-  defp room(%{"channel" => %{"id" => id} = channel}),
+  def room(%{"channel" => %{"id" => id} = channel}),
     do: %{
       external_id: id,
       name: name(channel["name"]),
       kind: if(channel["type"] == @announcements, do: :channel, else: :group)
     }
 
-  defp room(%{"channel_id" => id} = interaction),
+  def room(%{"channel_id" => id} = interaction),
     do: %{external_id: id, kind: if(interaction["guild_id"], do: :group, else: :direct)}
 
   defp name(name) when is_binary(name) and name != "", do: String.slice("#" <> name, 0, 200)
   defp name(_unnamed), do: nil
 
-  # In a server a person has a name of that server; everywhere one they show, and one they sign in with.
-  defp from(%{"member" => %{"user" => user} = member}),
+  @doc """
+  Who did it. In a server a person has a name of that server; everywhere one they show, and one they sign
+  in with.
+  """
+  @spec from(map()) :: map()
+  def from(%{"member" => %{"user" => user} = member}),
     do: user |> person(member["nick"]) |> Map.put(:roles, roles(member["roles"]))
 
-  defp from(%{"user" => user}), do: person(user, nil)
+  def from(%{"user" => user}), do: person(user, nil)
 
   defp person(%{"id" => id} = user, nick) do
     name = Enum.find([nick, user["global_name"], user["username"]], &(is_binary(&1) and &1 != ""))

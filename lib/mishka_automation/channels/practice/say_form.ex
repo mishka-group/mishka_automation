@@ -109,14 +109,14 @@ defmodule MishkaAutomation.Channels.Practice.SayForm.Save do
          {token, _bot} <- Cast.bot(site_id, said.bot),
          {:ok, room, person} <- Cast.scene(said.room, said.person) do
       status = say(changeset, token, room, person, said.text)
-      answered = if is_integer(status), do: status
+      answered = if status == :told, do: 200, else: is_integer(status) && status
 
       {:ok,
        struct(
          changeset.resource,
          Map.merge(said, %{
            id: Changeset.get_attribute(changeset, :id),
-           answered: answered,
+           answered: answered || nil,
            kept?: status == :kept
          })
        )}
