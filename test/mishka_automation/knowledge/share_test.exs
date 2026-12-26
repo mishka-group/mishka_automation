@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
   require Ecto.Query
 
   alias MishkaAutomation.{Knowledge, KnowledgeNote, KnowledgeShareRequest, Wait}
-  alias MishkaAutomation.Knowledge.{Share, ShareForms}
+  alias MishkaAutomation.Knowledge.{Share, ShareCard, ShareForms}
 
   doctest Share
 
@@ -70,6 +70,57 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
       tenant: ctx.site.id
     )
     |> Ash.create!()
+  end
+
+  describe "the note on its card" do
+    setup ctx do
+      note =
+        note!(ctx.project_memory,
+          title: "Refunds",
+          text: "Refunds take ten days. password=lantern-9931-open",
+          scope: :project,
+          project_id: ctx.project.id,
+          actor: ctx.admin
+        )
+
+      request = request!(ctx, note, :site)
+      %{note: note, card: Ash.get!(Wait, request.card_id, tenant: ctx.site.id, authorize?: false)}
+    end
+
+    defp on_card(card, person),
+      do: ShareCard.with_note(card, person).decision["look"]
+
+    test "is its text of now, its memory and who will find it, a secret hidden, in one read's work",
+         ctx do
+      assert %{"on_card" => true, "rows" => rows} = on_card(ctx.card, ctx.admin)
+      values = Map.new(rows, &{&1["name"], &1["value"]})
+      assert values["Text"] =~ "Refunds take ten days."
+      refute values["Text"] =~ "lantern-9931"
+      assert values["Memory"] == ctx.project_memory.name
+      assert values["Who will find it"] == "the whole site"
+
+      ctx.note
+      |> Ash.Changeset.for_update(:edit, %{text: "Refunds take twelve days."},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      assert %{"rows" => [%{"value" => "Refunds take twelve days."} | _rest]} =
+               on_card(ctx.card, ctx.admin)
+    end
+
+    test "is not shown to who may not read it, nor kept on the card", ctx do
+      refute inspect(ctx.card.decision) =~ "Refunds take"
+
+      for person <- [ctx.someone, reader(create_site!())] do
+        assert %{"rows" => [], "title" => title} = on_card(ctx.card, person)
+        assert title =~ "You may not read this note"
+      end
+
+      answered = %{ctx.card | state: :answered}
+      assert ShareCard.with_note(answered, ctx.admin) == answered
+    end
   end
 
   defp reload(note), do: Ash.get!(KnowledgeNote, note.id, tenant: note.site_id, authorize?: false)

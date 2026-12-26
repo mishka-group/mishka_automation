@@ -142,6 +142,18 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
              |> Enum.find(&(&1.note_id == boxes.id))
   end
 
+  test "a hit of meaning that answers under half as well as a full one is a weak match", ctx do
+    stub_embedder(ctx.site, [["refund"], ["glaze"]])
+    note!(ctx.memory, title: "Refunds", text: @refunds, actor: ctx.admin)
+    index!(ctx.site)
+    embed!(ctx.site)
+
+    assert [%{weak: false, score: right}] = search(ctx.admin, "refund").hits
+    assert right >= 0.5
+
+    for hit <- search(ctx.admin, "glaze refund").hits, do: assert(hit.weak == hit.score < 0.5)
+  end
+
   test "a note named what was asked comes before a narrower one that only says those words",
        ctx do
     said =

@@ -416,6 +416,21 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
     assert [%{id: ^id, title: "Lua refund"}] = notes(ctx)
   end
 
+  test "at level 1 the card before the step shows the note it keeps, filled from the run", ctx do
+    run =
+      ctx |> workflow!([save_step(%{"text" => "Order {{input.order}} came."})]) |> at_level!(1)
+
+    run = run!(ctx, run, %{"order" => 7})
+    assert run.state == :waiting and notes(ctx) == []
+
+    [card] = MishkaAutomation.list_waits!(opts(ctx)) |> Enum.filter(&(&1.run_id == run.id))
+    assert %{"level_gate" => true, "look" => %{"on_card" => true, "rows" => rows}} = card.decision
+    values = Map.new(rows, &{&1["name"], &1["value"]})
+
+    assert %{"Text" => "Order 7 came.", "Who will find it" => reach, "Memory" => memory} = values
+    assert {memory, reach} == {ctx.memory.name, "its workflow"}
+  end
+
   test "a note waits for a person while its memory says so", ctx do
     {:ok, _waits} =
       ctx.memory

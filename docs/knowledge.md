@@ -497,7 +497,7 @@ moment of no space (`embedding_test.exs`). Before a swap the suite runs on the n
 
 **For a page.** `Embedding.status/1` (mode, pieces, and the live and building spaces with their
 share embedded and waiting), `Embedding.estimate/4` (pieces, tokens and cost from the price before
-a person confirms; whether the size has an index) and `Embedding.piece_states/2` (`:embedded`,
+a person confirms, about and at most, the titles and headings a piece is sent with counted; whether the size has an index) and `Embedding.piece_states/2` (`:embedded`,
 `:waiting` or `:words` a piece).
 
 **Settings, Knowledge** (`MishkaAutomationWeb.Settings.Knowledge`, the part the built-in drawer's
@@ -615,8 +615,9 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
      A hit only the words arm found shows how many of the question's words it holds instead ("2 of
      3 words", `found` in the hit): with no meaning asked, every note that holds them all would show
      1.00.
-   - **Weak match**: a hit only the words arm found whose best piece holds under a third of the
-     question's words is `weak: true` and labelled "weak match" on Find a note. It keeps its
+   - **Weak match**: a hit with a score under 0.5 (a note on another topic, by the numbers above), or
+     one only the words arm found whose best piece holds under a third of the question's words, is
+     `weak: true` and labelled "weak match" on Find a note. It keeps its
      place and is never dropped; a question that names something exactly has no weak hit, since
      its one matching code is the answer. The live 30-case suite ranked the same before and
      after.

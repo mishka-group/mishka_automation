@@ -33,8 +33,8 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   nothing to embed still counts, which is how an index job that only removed pieces brings the
   counts back (it wakes the spaces too). A call to a model provider adds the budget gate's
   queries and its usage row's (`MishkaAutomation.AI.OnProvider`), once a batch. When an embedder counted no tokens,
-  the batch's tokens are its pieces' own count, the one a start's estimate sums (`estimate/4`),
-  and its cost those tokens at the model's price. A batch that found pieces queues the next job once it commits (`AshOban.run_trigger/3`),
+  the batch's tokens are estimated from the texts it sent, titles and headings too, and its cost is
+  those tokens at the model's price. A batch that found pieces queues the next job once it commits (`AshOban.run_trigger/3`),
   so sites take turns on the queue and one large import never starves the others; an hourly sweep
   (`scheduler_cron`) repairs a missed wake.
 
@@ -102,13 +102,14 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   alias MishkaAutomation.{Events, KnowledgePiece, KnowledgeSpace, KnowledgeVector, Spend}
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomation.Knowledge.{Embedder, Eval, Spaces}
+  alias MishkaAutomation.Knowledge.{Embedder, Eval, Spaces, Tokens}
   alias MishkaInstaller.Event.Hook
 
   @swapped [:mishka_cms, :automation_knowledge, :space, :swapped]
   @held [:mishka_cms, :automation_knowledge, :space, :held]
   @window_ms 5 * 60 * 1000
   @look_again 60
+  @most 1.2
 
   @doc "Where a plugin registers to keep a whole space from going live (see the moduledoc)."
   @spec before_swap_event() :: String.t()
@@ -350,9 +351,9 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     }
   end
 
-  # An embedder that counted no tokens: the pieces' own count, at the model's price.
+  # An embedder that counted no tokens: an estimate of the texts it was sent, at the model's price.
   defp counted(%{tokens: 0} = answer, pieces, model) do
-    tokens = Enum.sum_by(pieces, &(&1.tokens || 0))
+    tokens = Enum.sum_by(pieces, &(&1 |> text(model.max_tokens) |> Tokens.estimate()))
 
     case model[:price] do
       price when is_number(price) -> %{answer | tokens: tokens, cost: tokens * price / 1_000_000}
@@ -622,35 +623,45 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   @doc """
   What starting `site_id` on `embedder_key`'s model `model_id` would embed and cost, before a
-  person confirms: the site's `pieces` and their estimated `tokens`, the `cost` in dollars from the
-  model's price (nil when its price is not known), the model's `dimensions` and whether that size
-  is searched through an index (`indexed?`). Two queries.
+  person confirms: the site's `pieces`, about how many `tokens` they are with the title and the
+  headings each is sent with, and the most they should be (`tokens_most`), the `cost` and the
+  `cost_most` in dollars from the model's price (nil when its price is not known), the model's
+  `dimensions` and whether that size is searched through an index (`indexed?`). One query.
+
+  Every model counts tokens in its own way, so this is a token for each four bytes, which holds for
+  scripts whose letters are more than a byte too, and a fifth more at most: 8,507 pieces of an
+  English site were estimated at 582,000 and at most 699,000, and billed as 633,648.
   """
   @spec estimate(String.t(), String.t(), String.t(), map()) :: {:ok, map()} | {:error, String.t()}
   def estimate(site_id, embedder_key, model_id, settings \\ %{}) do
     with {:ok, embedder} <- installed(%{embedder: embedder_key}),
          {:ok, model} <- model(embedder, %{site_id: site_id, settings: settings, model: model_id}) do
-      pieces = Ash.count!(KnowledgePiece, tenant: site_id, authorize?: false)
-
-      %{sum: summed} =
-        Ash.aggregate!(KnowledgePiece, {:sum, :sum, field: :tokens},
+      %{pieces: pieces, bytes: bytes} =
+        Ash.aggregate!(
+          KnowledgePiece,
+          [{:pieces, :count}, {:bytes, :sum, field: :sent_bytes}],
           tenant: site_id,
           authorize?: false
         )
 
-      tokens = summed || 0
-      price = model[:price]
+      tokens = ceil((bytes || 0) / 4)
+      most = ceil(tokens * @most)
 
       {:ok,
        %{
          pieces: pieces,
          tokens: tokens,
-         cost: if(is_number(price), do: tokens * price / 1_000_000),
+         tokens_most: most,
+         cost: priced(tokens, model[:price]),
+         cost_most: priced(most, model[:price]),
          dimensions: model.dimensions,
          indexed?: is_nil(model.dimensions) or KnowledgeVector.indexed?(model.dimensions)
        }}
     end
   end
+
+  defp priced(tokens, price) when is_number(price), do: tokens * price / 1_000_000
+  defp priced(_tokens, _unknown), do: nil
 end
 
 defmodule MishkaAutomation.Knowledge.Embedding.Failed do

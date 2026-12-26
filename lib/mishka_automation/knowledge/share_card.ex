@@ -16,15 +16,21 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
   by itself: shared memory waits for a person.
 
   Its `decision` carries the request (`request_id`), the note (`note_id`), the place asked
-  (`to`) and the note's page (`link`), which the Decisions page opens.
+  (`to`) and the note's page (`link`), which the Decisions page opens. The note's text is not in it:
+  the page reads it as the person who looks (`with_note/2`), so the card shows the note as it is now,
+  and nobody reads there what they may not read in Knowledge.
   """
 
   import MishkaCmsCore.Localized, only: [plain: 3]
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Decisions.Settings, as: Cards
-  alias MishkaAutomation.Knowledge.Share
+  alias MishkaAutomation.Knowledge.{NoteScope, Share}
+  alias MishkaAutomation.KnowledgeNote
   alias MishkaAutomation.Resources.Changes.Helpers
+  alias MishkaAutomation.Tools.Handed
 
   @share "permission:admin:dashboard:automation:knowledge:share"
 
@@ -84,6 +90,54 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
     )
     |> Ash.create()
   end
+
+  @doc """
+  The open share `card` with the note it asks about on it, as `actor` may read it: its memory, who will
+  find it and its text, a secret hidden (`MishkaAutomation.Tools.Handed`), or a line that says they may
+  not read it. Any other card as it is. One query, with the memory and the text of now.
+  """
+  @spec with_note(map() | nil, map()) :: map() | nil
+  def with_note(
+        %{purpose: :share, state: :open, decision: %{"note_id" => id} = decision} = card,
+        actor
+      ) do
+    look = id |> note(actor: actor, tenant: card.site_id) |> look(decision["to"])
+    %{card | decision: Map.put(decision, "look", Map.put(look, "on_card", true))}
+  end
+
+  def with_note(card, _actor), do: card
+
+  defp note(id, opts) do
+    KnowledgeNote
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id, :title])
+    |> Ash.Query.load(memory: [:name], current_version: [:text])
+    |> Ash.read_one(opts)
+  end
+
+  defp look({:ok, %{current_version: %{text: text}} = note}, to) do
+    [
+      {gettext("Text"), text},
+      {gettext("Memory"), memory(note.memory)},
+      {gettext("Who will find it"), to |> reach() |> place()}
+    ]
+    |> Enum.reject(fn {_name, value} -> value in [nil, ""] end)
+    |> Handed.listed(gettext("Show all"))
+    |> Map.put("title", gettext("The note as it is now"))
+  end
+
+  defp look(_not_theirs, _to),
+    do: %{
+      "label" => gettext("Show all"),
+      "rows" => [],
+      "title" =>
+        gettext("You may not read this note, or it is gone, so its text is not shown here.")
+    }
+
+  defp memory(%{name: name}), do: name
+  defp memory(_not_theirs), do: nil
+
+  defp reach(to), do: Enum.find(NoteScope.scopes(), &(Atom.to_string(&1) == to))
 
   @doc "Closes the card `card_id` of `site_id` that waits, with nothing answered: its request left."
   @spec close(String.t() | nil, String.t()) :: :ok
