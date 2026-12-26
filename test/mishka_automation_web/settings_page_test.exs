@@ -1345,6 +1345,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view |> element("[data-testid=settings-limits-defaults]") |> render_click()
       assert render(view) =~ "Put every limit back to its default?"
+      asked = unmarked(render(view))
+      assert asked =~ "What changes: "
+      assert asked =~ "Longest run: 3 hours to 24 hours"
+      assert asked =~ ~r/[A-Z][^:;]+: on to off/
       render_submit(view, "question_confirm", %{})
 
       assert settled(view) =~ "The limits are back to their defaults."
@@ -1439,7 +1443,9 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.site_conn, @limits)
 
       view |> element("[data-testid=settings-limits-defaults]") |> render_click()
-      assert render(view) =~ "go back to every site&#39;s limits"
+      asked = unmarked(render(view))
+      assert asked =~ "goes back to every site"
+      assert asked =~ "No value changes now"
     end
 
     test "a master on All sites sets each site's runs at once, for every site without its own",
@@ -1461,7 +1467,9 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert SiteLimits.journal_days(ctx.site.id) == 45
 
       view |> element("[data-testid=settings-limits-defaults]") |> render_click()
-      assert render(view) =~ "the values Automation ships with"
+      asked = unmarked(render(view))
+      assert asked =~ "the value Automation ships with"
+      assert asked =~ "45 days to 90 days"
       render_submit(view, "question_confirm", %{})
 
       assert settled(view) =~ "The limits are back to their defaults."
