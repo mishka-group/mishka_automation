@@ -365,15 +365,36 @@ defmodule MishkaAutomation.Evals.OnModel do
     Enum.sort_by(rows, &{not &1.in_use?, is_nil(&1.run), -tried_at(&1.run), &1.name})
   end
 
-  @doc "The newest whole trial of `suite` on a model, nil for none. One read."
-  @spec newest_trial(EvalSuite.t(), map()) :: EvalRun.t() | nil
-  def newest_trial(suite, actor) do
-    [suite.id]
-    |> trials(actor, suite.site_id)
-    |> Map.delete({suite.id, :now})
-    |> Map.values()
-    |> Enum.max_by(&tried_at/1, fn -> nil end)
+  @doc """
+  What the trials of `suite`, which never ran by itself, say of the models in use; nil without a trial:
+
+    * `{:in_use, run}`: each model in use was tried, `run` the trial that did worst.
+    * `{:some, run}`: one of them was tried, another was not; `run` as above.
+    * `{:other, run}`: none of them was; `run` the newest trial, of another model.
+
+  One read, and one of the jobs its models are of.
+  """
+  @spec tried(EvalSuite.t(), map()) :: {:in_use | :some | :other, EvalRun.t()} | nil
+  def tried(suite, actor) do
+    trials =
+      [suite.id] |> trials(actor, suite.site_id) |> Map.delete({suite.id, :now}) |> Map.values()
+
+    if trials != [], do: of_use(trials, in_use(suite))
   end
+
+  defp of_use(trials, in_use) do
+    case Enum.filter(trials, &(&1.model in in_use)) do
+      [] ->
+        {:other, Enum.max_by(trials, &tried_at/1)}
+
+      tried ->
+        every? = Enum.all?(in_use, fn model -> Enum.any?(tried, &(&1.model == model)) end)
+        {if(every?, do: :in_use, else: :some), Enum.min_by(tried, &share/1)}
+    end
+  end
+
+  defp share(%{passing: passing, cases: cases, no_result: none}),
+    do: passing / max(cases - none, 1)
 
   defp tried_at(nil), do: 0
   defp tried_at(run), do: DateTime.to_unix(run.finished_at || run.started_at, :second)

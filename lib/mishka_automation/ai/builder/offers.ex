@@ -27,6 +27,7 @@ defmodule MishkaAutomation.AI.Builder.Offers do
   @type t :: %{
           required(:jobs) => [map()],
           required(:models) => [{String.t(), String.t()}],
+          optional(:labels) => %{optional(String.t()) => String.t()},
           required(:shapes) => [{String.t(), String.t()}],
           required(:unpriced) => [String.t()],
           required(:agents) => %{
@@ -44,6 +45,7 @@ defmodule MishkaAutomation.AI.Builder.Offers do
     %{
       jobs: site_id |> Providers.jobs(providers) |> Enum.map(&cheaper/1),
       models: Providers.job_models(providers),
+      labels: Providers.labels(providers),
       shapes: Enum.map(Extract.shapes(), &{inspect(&1), inspect(&1)}),
       unpriced: unpriced(providers),
       agents: Ready.kinds(site_id)
@@ -66,8 +68,9 @@ defmodule MishkaAutomation.AI.Builder.Offers do
   end
 
   @doc """
-  The choices of `offers` as `{label, value}`, the jobs first, each with its model. One of `named`
-  the site no longer has is kept at the end and says so.
+  The choices of `offers` as `{label, value}`, the jobs first, each with its model, which says when it
+  did not pass Safety, as does a job whose second model did not. One of `named` that takes no work now is
+  kept at the end and says why.
   """
   @spec choices(t() | nil, [String.t()]) :: [{String.t(), String.t()}]
   def choices(offers, named) do
@@ -76,14 +79,37 @@ defmodule MishkaAutomation.AI.Builder.Offers do
     offered = jobs ++ models
     known = MapSet.new(offered, &elem(&1, 1))
 
-    offered ++ for(value <- named, not MapSet.member?(known, value), do: {gone(value), value})
+    offered ++
+      for(value <- named, not MapSet.member?(known, value), do: {gone(value, offers), value})
   end
 
-  defp job_label(%{name: name, model_name: model}) when is_binary(model), do: "#{name} · #{model}"
+  defp job_label(%{name: name, model_name: model} = job) when is_binary(model) do
+    shown = job[:labels][job[:model]] || model
+
+    case second_unsafe?(job) do
+      true ->
+        gettext("{$job} · {$model} (its second model did not pass Safety)",
+          job: name,
+          model: shown
+        )
+
+      false ->
+        "#{name} · #{shown}"
+    end
+  end
+
   defp job_label(%{name: name}), do: gettext("{$job} · no model yet", job: name)
 
-  defp gone("job:" <> job), do: gettext("{$job} (this site has no such job)", job: job)
-  defp gone(_model), do: gettext("A model that is off or not tested, or is gone")
+  defp second_unsafe?(%{model: model, fallback: second, unsafe: unsafe}),
+    do: is_map_key(unsafe, second) and not is_map_key(unsafe, model)
+
+  defp second_unsafe?(_job), do: false
+
+  defp gone("job:" <> job, _offers),
+    do: gettext("{$job} (this site has no such job)", job: job)
+
+  defp gone("model:" <> id, %{labels: labels}) when is_map_key(labels, id), do: labels[id]
+  defp gone(_model, _offers), do: gettext("A model that is off or not tested, or is gone")
 
   @doc "Whether no price is known for the model the choice `named` (`of/1`) asks."
   @spec unpriced?(t() | nil, map() | nil) :: boolean()
