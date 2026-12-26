@@ -1401,6 +1401,12 @@ defmodule MishkaAutomation.CrossSiteTest do
          [room | _rest] = rows(MishkaAutomation.ChannelRoom, home.site.id)
          Scope.update(room, :arrange, %{bot_id: there.bot.id}, actor)
        end},
+      {BotItem, [:send_on, :master_send_on], "sends an item on to a team of another site",
+       fn actor, home, there ->
+         told = %{bot_id: home.bot.id, text: "Not our job."}
+         {:ok, item} = Scope.create(BotItem, :say, told, actor, home.site.id)
+         Scope.update(item, :send_on, %{team_id: there.bot_team.id}, actor)
+       end},
       {BotItem, [:give, :master_give], "gives an item to a bot of another site",
        fn actor, home, there ->
          bot = fresh(home, Bot, home.bot.id)
