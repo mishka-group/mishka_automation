@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
+  its Model field. A change of a bot's level reaches the workflow it runs as.
 - "Which event" puts "A blog post is published (any way)" first among a post's events, and the event of its Publish
   button says that it hears the button alone.
 - A card that was given to somebody tells each reader their own side of it: the giver whom they gave it to, the receiver
