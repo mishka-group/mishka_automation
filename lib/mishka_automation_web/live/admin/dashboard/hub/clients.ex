@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients do
 
   The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): `state` is one of the chips
   (`connected`, `active`, `revoked`; none is All) and `q` the words of the search box, which find a
-  client by its name or the person it acts as. The chips draw the table's own counts of its State
+  client by its name or the person it acts as. A value that is no text (`?q[a]=b`) is read as not
+  given. The chips draw the table's own counts of its State
   filter, counted under the search, so each says how many rows pressing it shows.
 
   A site admin sees their site's clients, and a person who holds only the keys area their own; a
@@ -61,7 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients do
 
   @impl true
   def handle_params(params, uri, socket) do
-    own = Map.take(params, @params)
+    own = params |> Map.take(@params) |> Map.filter(fn {_name, value} -> is_binary(value) end)
     url_state = UrlNames.decode(own, uri, HubClient, @names)
 
     {:noreply, assign(socket, params: own, url_state: url_state)}

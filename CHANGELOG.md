@@ -531,3 +531,4 @@
 - "Let it connect again" shows on a revoked key only. An agent's ended sign-in says to sign in again from the agent.
 - The hub's public sign-in documents name the MCPs in code. An MCP a site made is named at its own address alone.
 - The connect lines name the MCP after its site (`mishka-green-shop-all`), so an agent that uses two sites keeps both.
+- The clients of the hub and an MCP's page open with an address value that is no text, which is read as not given.
