@@ -1467,10 +1467,14 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert "admin:dashboard:automation:*" in permissions(holder)
     end
 
-    test "a full admin of the site in the CMS links to its Users page; a master has no Edit",
+    test "a full admin of the site in the CMS links to its Users page for who may open it; a master has no Edit",
          ctx do
       cms_admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
       view = open(as(granter!(ctx)), @path <> "/" <> cms_admin.id)
+      refute has_element?(view, "[data-testid=person-full-users]")
+      assert has_element?(view, "[data-testid=person-full-cms]", "somebody who manages its users")
+
+      view = open(as(cms_admin), @path <> "/" <> cms_admin.id)
       assert has_element?(view, "[data-testid=person-full-users]")
       refute has_element?(view, "[data-testid=person-full-edit]")
 
@@ -1483,7 +1487,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     test "the full admin row says it in business words, the permission as a chip, and its button never wraps",
          ctx do
       cms_admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
-      view = open(as(granter!(ctx)), @path <> "/" <> cms_admin.id)
+      view = open(as(cms_admin), @path <> "/" <> cms_admin.id)
 
       assert has_element?(
                view,

@@ -34,6 +34,8 @@ defmodule MishkaAutomationWeb.Pickers do
       `project_label/2` tells two of one name apart, and names the site for a master;
     * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`) and
       its owner now; `people/2` for a master;
+    * `holders/2`: the site's people who may be given a CMS permission, or lose it ("Who has ..." of
+      Settings);
     * `newcomers/2`: the site's people who hold no role in that project yet;
     * `held_permissions/2`: the CMS permissions the person holds, for what a workflow asks of whoever
       starts it;
@@ -146,6 +148,23 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
+  A picker of who has a CMS permission (`MishkaAutomation.People.HoldersForm`): the people of the form's
+  site but the ones who keep it (`defaults`, `locked`); only those who have it now (`user_ids`) when the
+  person on the page may not give it (`gives`).
+  """
+  @spec holders(Ash.Query.t(), map()) :: Ash.Query.t()
+  def holders(query, state) do
+    given = Map.get(state, :defaults) || %{}
+    locked = List.wrap(value(given, :locked))
+    people = query |> site_people(state) |> Ash.Query.filter(id not in ^locked)
+
+    case value(given, :gives) do
+      true -> people
+      _no -> Ash.Query.filter(people, id in ^List.wrap(value(given, :user_ids)))
+    end
+  end
+
+  @doc """
   A picker of the person a new MCP hub key acts as: `people/2`, narrowed for an MCP the site made
   to those who may use the MCP the form holds now (`MishkaAutomation.Hub.Auth.who_may_use/4`):
   its staff for `staff`, the people on its list for `people`, the site's people for `everyone`
@@ -200,14 +219,20 @@ defmodule MishkaAutomationWeb.Pickers do
   alert's "Tell"): `Name - email - site name`, and `Name - email - master` for a master, so two
   accounts of one name can be told apart. The site's name is read from the sites the node keeps
   in memory (`MishkaCmsCore.Runtime.States.SiteState`), no query; the name from the account
-  (`MishkaAutomation.People.display/1`). A master a site's form already names is "A master" to
+  (`MishkaAutomation.People.display/1`), the address by `MishkaAutomation.People.address/1`: a key that
+  acts as a bot names the bot without one. A master a site's form already names is "A master" to
   the site's own people: a picker reads whom it holds whatever its options are.
   """
   @spec person_label(map(), map()) :: String.t()
-  def person_label(%{email: email} = person, state) do
+  def person_label(%{email: _read} = person, state) do
     case named?(person, Map.get(state, :current_user)) do
-      true -> Enum.join([People.display(person), to_string(email), where(person)], " - ")
-      false -> People.a_master()
+      true ->
+        [People.display(person), People.address(person), where(person)]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.join(" - ")
+
+      false ->
+        People.a_master()
     end
   end
 

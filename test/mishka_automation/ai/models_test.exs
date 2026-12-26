@@ -485,7 +485,8 @@ defmodule MishkaAutomation.AI.ModelsTest do
 
       same = %{"judge" => %{"model" => ctx.opus.id}, "writing" => %{"model" => ctx.opus.id}}
 
-      assert {:error, %{job: "writing", sentence: sentence}} =
+      # Writing is typed as it is saved, its effort kept, so the judge is the one that changed.
+      assert {:error, %{job: "judge", sentence: sentence}} =
                MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, same)
 
       assert unmarked(sentence) =~ "another model than"

@@ -653,6 +653,11 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:may_manage?, :boolean, required: true)
   attr(:may_add?, :boolean, default: true, doc: "whether Add a role is offered")
 
+  attr(:cms_users?, :boolean,
+    default: false,
+    doc: "whether the reader may open the CMS's Users page"
+  )
+
   attr(:full_edit, :any,
     default: :ok,
     doc: "`:ok`, or `{:error, sentence}` when the reader may not change the person's permissions"
@@ -763,13 +768,20 @@ defmodule MishkaAutomationWeb.People.Parts do
               {gettext("Edit")}
             </button>
             <.link
-              :if={role[:full] == :cms}
+              :if={role[:full] == :cms and @cms_users?}
               navigate={Routes.cms_users_path()}
               class={b2("h-7 shrink-0 whitespace-nowrap px-2.5 text-[11.5px]")}
               data-testid="person-full-users"
             >
               {gettext("CMS users")}
             </.link>
+          </span>
+          <span
+            :if={role[:full] == :cms and !@cms_users?}
+            class="col-span-full text-[11px] font-medium text-[#6f6d68]"
+            data-testid="person-full-cms"
+          >
+            {gettext("It is changed on the CMS's Users page, by somebody who manages its users.")}
           </span>
           <span
             :if={role[:full] == :automation and @full_edit != :ok}
