@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Changes.ChannelLinkCodeMake do
   now, and the code is in the metadata `code` of the row, which only this one answer has.
 
   The person is somebody of the account's site, or whoever makes it, and nobody who may do more than
-  they (`MishkaAutomation.Channels.People.may_link?/2`): two reads, the account and the person.
+  they (`MishkaAutomation.Channels.People.may_link?/2`): two reads, the account and the person. A run
+  that acts for a person makes none, since whoever holds the code acts as them.
   """
 
   use Ash.Resource.Change
@@ -19,6 +20,7 @@ defmodule MishkaAutomation.Resources.Changes.ChannelLinkCodeMake do
   alias Ash.Changeset
   alias MishkaAutomation.ChannelAccount
   alias MishkaAutomation.Channels.People
+  alias MishkaAutomation.Engine.Origin
   alias MishkaCmsCore.Accounts.User
 
   @impl true
@@ -40,6 +42,9 @@ defmodule MishkaAutomation.Resources.Changes.ChannelLinkCodeMake do
     person = person(Changeset.get_attribute(changeset, :user_id), site_id, actor)
 
     cond do
+      Origin.in_run?(actor, changeset) ->
+        refused(changeset, :user_id, gettext("A person makes a link code, never a run."))
+
       is_nil(account) ->
         refused(changeset, :account_id, gettext("This chat account is not connected."))
 

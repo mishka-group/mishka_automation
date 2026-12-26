@@ -23,6 +23,7 @@ defmodule MishkaAutomation.ChannelIdentity do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.ChannelIdentityAdmin]
 
+  alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -105,12 +106,12 @@ defmodule MishkaAutomation.ChannelIdentity do
 
     policy action_type(:read) do
       authorize_if {AccessPermissions, permissions: @readers}
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
     end
 
     policy action_type(:destroy) do
       authorize_if {AccessPermissions, permissions: @writers}
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
     end
 
     policy always() do

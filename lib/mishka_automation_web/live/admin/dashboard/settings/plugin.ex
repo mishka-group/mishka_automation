@@ -113,6 +113,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @knowledge_search_after Events.knowledge_search_after()
   @knowledge_eval_cases Events.knowledge_eval_cases()
   @decision_answered Events.decision_answered()
+  @decision_changed Events.decision_changed()
   @knowledge_share_asked Events.knowledge_share_asked()
   @knowledge_share_decided Events.knowledge_share_decided()
   @spend_recorded Events.spend_recorded()
@@ -1414,6 +1415,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@decision_answered),
     do: gettext("hears how a person answered a decision card")
+
+  defp other_event_text(@decision_changed),
+    do: gettext("hears that a decision card waits or ended, to show it elsewhere")
 
   defp other_event_text(@knowledge_share_asked),
     do: gettext("hears that a note asks to be shared wider")

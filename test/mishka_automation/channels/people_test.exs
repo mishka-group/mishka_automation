@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Channels.PeopleTest do
 
   alias MishkaAutomation.{ChannelIdentity, ChannelLinkCode, Run, Scope}
   alias MishkaAutomation.Channels.{People, Rooms, Rules}
+  alias MishkaAutomation.Engine.Origin
 
   @write "admin:dashboard:automation:channels:write"
   @wrong String.duplicate("a", 32)
@@ -134,6 +135,11 @@ defmodule MishkaAutomation.Channels.PeopleTest do
 
       assert ctx.chat |> make_code(ctx.admin, writer) |> refusal() =~ "They may do more"
       assert {:error, %Ash.Error.Forbidden{}} = make_code(ctx.chat, writer, ctx.person)
+    end
+
+    test "never a run that acts for a person", ctx do
+      acting = Origin.acting(ctx.admin, %{run_id: Ash.UUID.generate()})
+      assert ctx.chat |> make_code(ctx.admin, acting) |> refusal() =~ "never a run"
     end
 
     test "never for a person of another site, nor on an account of one", ctx do
