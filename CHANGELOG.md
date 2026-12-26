@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- The Audit says when another live workflow answers the same CMS event, with its name for a person who may see it,
+  before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
+- The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
+  a name inside them is wrapped in invisible direction marks.
 - An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
   site gives tasks to runner 0.3.0 and later.
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository

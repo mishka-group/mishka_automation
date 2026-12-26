@@ -76,7 +76,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a Done when or a loop in a script language a master has not turned on for the site (`MishkaAutomation.ScriptLanguages.on?/2`), which the save refuses too | error | Groups and pipes | — |
   | `memory_off`: the workflow runs in memory (its `run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
   | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
-  | `answer_durable`, `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused | error | Answer the caller | — |
+  | `answer_durable`, `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused. Of a draft that does not build only the two about the start itself are told, since the others follow the built line | error | Answer the caller | — |
+  | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
@@ -174,7 +175,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         script_loops(document, ctx) ++
         paths(document) ++
         memory(draft, ctx, run_mode(workflow)) ++
-        answering(draft, Document.site_of(ctx), run_mode(workflow)) ++
+        answering(draft, ctx, workflow) ++
         starter_permission(workflow) ++
         sandbox(workflow, draft)
 
@@ -1127,14 +1128,36 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       )
 
   # A start that answers a CMS event (#146): what on its line cannot be there while an action waits.
-  defp answering(draft, site_id, mode) do
-    case Draft.definition(draft, site_id, run_mode: mode) do
-      {:ok, definition} ->
-        definition |> Answering.findings(site_id) |> Enum.map(&answering_row/1)
+  defp answering(draft, ctx, workflow) do
+    site_id = Document.site_of(ctx)
+    mode = run_mode(workflow)
 
-      {:error, _errors} ->
-        []
-    end
+    {starts, found} =
+      case Draft.definition(draft, site_id, run_mode: mode) do
+        {:ok, definition} ->
+          {Answering.starts(definition.triggers), Answering.findings(definition, site_id)}
+
+        {:error, _errors} ->
+          starts = draft["triggers"] |> List.wrap() |> Answering.starts()
+          {starts, Answering.start_findings(starts, to_string(mode), site_id)}
+      end
+
+    Enum.map(found ++ answered_already(starts, site_id, workflow, ctx), &answering_row/1)
+  end
+
+  defp answered_already([], _site_id, _workflow, _ctx), do: []
+  defp answered_already(_starts, nil, _workflow, _ctx), do: []
+
+  defp answered_already(_starts, _site_id, %{state: state}, _ctx)
+       when state in [:paused, :archived],
+       do: []
+
+  defp answered_already(starts, site_id, _workflow, ctx) do
+    triggers = Answering.triggers(site_id, ctx[:id])
+
+    for {key, event, _timeout_ms} <- starts,
+        found <- Answering.twice([event], triggers, ctx[:id], ctx[:actor]),
+        do: Map.put(found, :trigger, key)
   end
 
   defp answering_row(found) do
@@ -1144,15 +1167,25 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       group: gettext("Answer the caller"),
       message: answering_words(found.rule),
       detail: found.message,
-      suggestion:
-        gettext(
-          "The action waits for this workflow, so everything up to its answer only reads, and is quick."
-        ),
+      suggestion: answering_advice(found.rule),
       fixes: []
     }
     |> memory_target(found)
   end
 
+  defp answering_advice("answer_twice"),
+    do:
+      gettext(
+        "An action waits for one workflow, so this one cannot be published while the other answers."
+      )
+
+  defp answering_advice(_line),
+    do:
+      gettext(
+        "The action waits for this workflow, so everything up to its answer only reads, and is quick."
+      )
+
+  defp answering_words("answer_twice"), do: gettext("Another workflow answers this event")
   defp answering_words("answer_durable"), do: gettext("A durable workflow cannot answer")
   defp answering_words("answer_time"), do: gettext("The action would wait too long")
   defp answering_words("answer_waits"), do: gettext("Waits while an action waits for it")
