@@ -7,7 +7,6 @@
   and the kind of failure.
 - A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
   error of a job stays in its own row.
-||||||| 3f917e66a
 - On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a
   step wrote, and decides whether the case passed.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
