@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
+  its Model field. A change of a bot's level reaches the workflow it runs as.
 - A page with a Save bar asks "Discard your changes?" before a link leaves it, not only before another tab of it.
 - A workflow whose web step calls an address inside this network has an error in the Audit, since every run of it would
   fail; it was a warning.
