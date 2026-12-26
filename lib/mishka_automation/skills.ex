@@ -70,9 +70,10 @@ defmodule MishkaAutomation.Skills do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Events, Skill, SkillFile, SkillUse}
+  alias MishkaAutomation.{Bot, Events, Skill, SkillFile, SkillUse}
   alias MishkaAutomation.Resources.Preparations.SkillLibrary
   alias MishkaAutomation.Skills.Folder
   alias MishkaAutomation.Spend.Gate
@@ -784,7 +785,7 @@ defmodule MishkaAutomation.Skills do
   A card is `%{id:, site_id:, site:, title:, cat:, files:, tokens:, call_tokens:, when:, pct:,
   where:, steps:, bots:, tone:, off?:, draft?:, source:}`. `tokens` is the size of all its files,
   `call_tokens` what every call of a step that names it holds of them (`call_tokens/1`), `steps`
-  how many steps used it, `pct` the share of their runs that loaded it
+  how many steps used it, `bots` how many bots of the site (of every site for a master on none) have it, `pct` the share of their runs that loaded it
   (nil before the first).
   """
   @spec library(String.t() | nil, keyword()) :: %{
@@ -805,13 +806,33 @@ defmodule MishkaAutomation.Skills do
     rows = rows(site_id, q, category, {skip, take})
     shown = shipped |> Enum.drop(max(skip - counted.found, 0)) |> from_shelf(take, length(rows))
 
+    cards = Enum.map(rows, &card/1) ++ Enum.map(shown, &plugin_card(&1, site_id))
+
     %{
-      cards: Enum.map(rows, &card/1) ++ Enum.map(shown, &plugin_card(&1, site_id)),
+      cards: with_bots(cards, site_id),
       found: counted.found + length(shipped),
       hits: counted.hits + length(named),
       all: counted.all,
       categories: counted.categories
     }
+  end
+
+  # One query for the bots of all the cards. A skill of a site is had by bots of that site.
+  defp with_bots([], _site_id), do: []
+
+  defp with_bots(cards, site_id) do
+    slugs = Enum.map(cards, & &1.id)
+
+    bots =
+      Bot
+      |> Ash.Query.for_read(:engine_read)
+      |> Ash.Query.filter(is_nil(archived_at) and fragment("? && ?::text[]", skills, ^slugs))
+      |> Ash.Query.select([:id, :site_id, :skills])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    Enum.map(cards, fn %{id: slug, site_id: of} = card ->
+      %{card | bots: Enum.count(bots, &(slug in &1.skills and of in [nil, &1.site_id]))}
+    end)
   end
 
   defp window(_page, nil), do: {0, nil}

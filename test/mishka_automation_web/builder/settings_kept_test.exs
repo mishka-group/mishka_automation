@@ -319,7 +319,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "flow.subflow" => {"settings", {"input", "{\"id\": 1}"}},
     "cms.tool_call" => {"settings", {"limit", "7"}},
     "agent.session" => {"task", "Another task"},
-    "team.give" => {"text", "Another text"},
+    "team.give" => {"settings", {"text", "Another text"}},
     "github.pull_request" => {"title", "Another title"},
     "github.open_work" => {"settings", {"title", "Another title"}},
     "github.issue" => {"settings", {"issue", "14"}},

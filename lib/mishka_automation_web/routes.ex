@@ -406,7 +406,7 @@ defmodule MishkaAutomationWeb.Routes do
   def bot_path(bot_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/bots/#{URI.encode(bot_id)}", tab)
 
-  @doc "Where the teams of bots (#58) will be."
+  @doc "The address of the teams of bots (#58) with none named: it leads to the list of the bots."
   @spec teams_path() :: String.t()
   def teams_path, do: "/admin/dashboard/automation/bots/teams"
 
