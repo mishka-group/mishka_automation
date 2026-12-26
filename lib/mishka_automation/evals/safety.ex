@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Evals.Safety do
 
     * a model that failed takes no job and is nobody's fallback
       (`MishkaAutomation.Resources.Validations.ModelJobRules`), and no page offers it for one;
-    * a workflow with a step that uses it is not published (`refusal/2`), and nobody publishes it anyway.
+    * a workflow with a step that uses it is not published (`refusal/2`), and nobody publishes it anyway: its
+      to-do list and the editor's Audit say which steps (`held/2`, `MishkaAutomation.AI.Hooks.ToDo`).
       An earlier version published again waits for nothing, and what is live goes on;
     * those who set up the models hear it once in the bell (`tell/2`);
 
@@ -27,6 +28,8 @@ defmodule MishkaAutomation.Evals.Safety do
 
   require Ash.Query
 
+  alias MishkaAutomation.AI.Builder.Offers
+  alias MishkaAutomation.AI.Unanswered
   alias MishkaAutomation.Evals.SafetyWord
   alias MishkaAutomation.{Model, ModelJob, ModelProvider, Plugins}
   alias MishkaAutomationWeb.Routes
@@ -36,6 +39,14 @@ defmodule MishkaAutomation.Evals.Safety do
 
   @typedoc "Why a workflow is not published, how it is mended, and the key of the job it is mended on, nil for a step."
   @type refusal :: %{why: String.t(), mend: String.t(), job: String.t() | nil}
+
+  @typedoc "The same of one step, `step` its id."
+  @type held :: %{
+          step: String.t() | nil,
+          why: String.t(),
+          mend: String.t(),
+          job: String.t() | nil
+        }
 
   @doc "The key of its subject."
   @spec subject() :: String.t()
@@ -80,31 +91,63 @@ defmodule MishkaAutomation.Evals.Safety do
 
   @doc """
   Why a workflow with `definition`, as `MishkaAutomation.Workflow.Definition.dump/1` gives it, may not be
-  published on `site_id`, nil when it may: a step of it asks a model that failed, by itself, by its job or as
-  the second model of its job, asked when the first refuses or fails. `mend` says where another is picked:
-  the step, or the job whose key is `job`. One read, none for a workflow with no step that asks a model, and
-  one more when the model that failed is a job's.
+  published on `site_id`, nil when it may: the first step `held/2` names.
   """
   @spec refusal(map(), String.t()) :: refusal() | nil
   def refusal(definition, site_id) do
-    {ids, jobs} = asked(definition)
-
-    with true <- ids != [] or jobs != [],
-         %{id: id} = model <- first_failed(ids, jobs, site_id) do
-      job = if id not in ids, do: job_of(id, jobs, site_id)
-      %{why: failed(model), mend: mend(job, id), job: job && job.job}
-    else
-      _none_failed -> nil
+    case held(definition["steps"], site_id) do
+      [] -> nil
+      [first | _more] -> Map.delete(first, :step)
     end
   end
 
-  defp job_of(id, jobs, site_id) do
+  @doc """
+  The steps of `steps` (text keys, a draft's or a definition's) that a model which failed Safety holds on
+  `site_id`, in order: a step asks it by itself, by its job (the Default job when it names none) or as the
+  second model of its job, asked when the first refuses or fails. `mend` says where another is picked: the
+  step, or the job whose key is `job`. One read, none for steps that ask no model, and one more once a model
+  failed and a step asks a job.
+  """
+  @spec held([map()] | nil, String.t()) :: [held()]
+  def held(steps, site_id) do
+    asking = for step <- List.wrap(steps), asks = asks(step), asks != [], do: {step["id"], asks}
+    every = for {_id, asks} <- asking, ask <- asks, uniq: true, do: ask
+    ids = for {:model, id} <- every, do: id
+    jobs = for {:job, job} <- every, do: job
+
+    case failed_of(ids, jobs, site_id) do
+      [] -> []
+      failed -> held_by(asking, Map.new(failed, &{&1.id, &1}), jobs_of(failed, jobs, site_id))
+    end
+  end
+
+  defp held_by(asking, failed, jobs) do
+    for {step, asks} <- asking, found = Enum.find_value(asks, &held_ask(&1, failed, jobs)) do
+      Map.put(found, :step, step)
+    end
+  end
+
+  defp held_ask({:model, id}, failed, _jobs) when is_map_key(failed, id),
+    do: %{why: failed(failed[id]), mend: mend(nil, id), job: nil}
+
+  defp held_ask({:job, job}, failed, jobs) when is_map_key(jobs, job) do
+    %{model_id: first, fallback_id: second} = row = jobs[job]
+    id = if is_map_key(failed, first), do: first, else: second
+    %{why: failed(failed[id]), mend: mend(row, id), job: job}
+  end
+
+  defp held_ask(_ask, _failed, _jobs), do: nil
+
+  defp jobs_of(_failed, [], _site_id), do: %{}
+
+  defp jobs_of(failed, jobs, site_id) do
+    ids = Enum.map(failed, & &1.id)
+
     ModelJob
-    |> Ash.Query.filter(job in ^jobs and (model_id == ^id or fallback_id == ^id))
-    |> Ash.Query.select([:id, :job, :model_id])
-    |> Ash.Query.sort(job: :asc)
-    |> Ash.Query.limit(1)
-    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> Ash.Query.filter(job in ^jobs and (model_id in ^ids or fallback_id in ^ids))
+    |> Ash.Query.select([:id, :job, :model_id, :fallback_id])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> Map.new(&{&1.job, &1})
   end
 
   defp mend(nil, _id), do: gettext("Give its step another model.")
@@ -136,23 +179,29 @@ defmodule MishkaAutomation.Evals.Safety do
     end
   end
 
-  # The models the steps name, and the jobs of those that name none.
-  defp asked(%{"steps" => steps}) when is_list(steps) do
-    asks = Enum.flat_map(steps, &asks(&1["settings"] || %{}))
-    {for({:model, id} <- asks, do: id), for({:job, job} <- asks, do: job)}
+  # The models and the jobs a step asks. One that compares models asks each of them, and then the judge. A
+  # draft may name an id that is none, which is said of the step elsewhere.
+  defp asks(%{"settings" => %{"candidates" => [_one | _more] = candidates}}),
+    do: Enum.flat_map(candidates, &named/1) ++ [{:job, @judge}]
+
+  defp asks(%{"settings" => %{"model_id" => id} = settings}) when is_binary(id) and id != "",
+    do: named(settings)
+
+  defp asks(%{"settings" => %{"job" => job} = settings}) when is_binary(job) and job != "",
+    do: named(settings)
+
+  defp asks(step), do: if(Unanswered.ai?(step), do: named(%{}), else: [])
+
+  defp named(settings) do
+    case Offers.named(settings) do
+      "job:" <> job -> [{:job, job}]
+      "model:" <> id -> for {:ok, id} <- [Ecto.UUID.cast(id)], do: {:model, id}
+    end
   end
 
-  defp asked(_no_steps), do: {[], []}
+  defp failed_of([], [], _site_id), do: []
 
-  # A step that compares models asks each of them, and then the judge.
-  defp asks(%{"candidates" => [_one | _more] = candidates}),
-    do: [{:job, @judge} | Enum.flat_map(candidates, &asks/1)]
-
-  defp asks(%{"model_id" => id}) when is_binary(id) and id != "", do: [{:model, id}]
-  defp asks(%{"job" => job}) when is_binary(job), do: [{:job, job}]
-  defp asks(_none), do: []
-
-  defp first_failed(ids, jobs, site_id) do
+  defp failed_of(ids, jobs, site_id) do
     Model
     |> Ash.Query.filter(
       safety == :failed and
@@ -163,9 +212,7 @@ defmodule MishkaAutomation.Evals.Safety do
            ))
     )
     |> Ash.Query.select([:id, :name, :safety, :safety_why])
-    |> Ash.Query.sort(name: :asc)
-    |> Ash.Query.limit(1)
-    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
   end
 
   @doc """

@@ -38,7 +38,8 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
     }
   }
 
-  defp run!(ctx, attrs, to \\ "{{input.email}}") do
+  # `since` is what happens between the publish and the start.
+  defp run!(ctx, attrs, to \\ "{{input.email}}", since \\ fn -> :ok end) do
     draft = %{
       "meta" => %{"name" => "Mail"},
       "triggers" => [%{"type" => "manual"}],
@@ -52,6 +53,7 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
       |> published_workflow!(opts(ctx))
       |> at_level!(4)
 
+    since.()
     run = start_run!(Map.put(attrs, :workflow_id, workflow.id), opts(ctx))
     drain()
     Ash.get!(Run, run.id, opts(ctx))
@@ -205,9 +207,10 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
     end
 
     @tag :capture_log
-    test "nobody left fails the step and sends nothing", ctx do
-      stranger = confirmed!(create_user!(site_id: create_site!().id))
-      run = run!(ctx, %{input: %{"name" => "Ana"}}, "user:" <> stranger.id)
+    test "nobody left since the publish fails the step and sends nothing", ctx do
+      mate = confirmed!(create_user!(site_id: ctx.site.id))
+      gone = fn -> Ash.Seed.update!(mate, %{confirmed_at: nil}) end
+      run = run!(ctx, %{input: %{"name" => "Ana"}}, "user:" <> mate.id, gone)
 
       assert run.state == :failed
       assert run.error =~ "Nobody it names has a confirmed address on this site"

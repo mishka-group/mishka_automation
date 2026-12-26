@@ -15,15 +15,20 @@ defmodule MishkaAutomation.AI.Hooks.ToDo do
   newly names holds the publish the same way, as "Its skills may be used here" (`ai_skill_kept`),
   which is listed only then. One its live version names already is only said in the Audit.
 
-  A draft with no AI step has no such item and reads nothing; one with AI steps takes at most four
-  queries, one more when a step names a skill, and the workflow with its live version when that one
-  is kept for some workflows.
+  So does a model that failed Safety (`MishkaAutomation.Evals.Safety.held/2`), as "Its models passed
+  Safety" (`model_unsafe`), listed only while a step asks one: with why, on each such step, and where
+  another is picked, the step or the job.
+
+  A draft with no AI step has no such item and reads nothing; one with AI steps takes at most five
+  queries, one more when a step names a skill, one more when a model of a job failed Safety, and the
+  workflow with its live version when a skill is kept for some workflows.
   A list asked with no site (a workflow not saved yet) is left as it is.
   """
   use MishkaInstaller.Event.Hook, event: "automation:workflow:to_do", initial: %{priority: 20}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.AI.Unanswered
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Resources.Changes.Draft
   alias MishkaAutomation.Skills.Access
   alias MishkaAutomationWeb.Routes
@@ -33,14 +38,12 @@ defmodule MishkaAutomation.AI.Hooks.ToDo do
       when is_binary(site_id) and is_list(items) do
     steps = (draft || %{}) |> Draft.get(["steps"]) |> List.wrap()
 
-    case Enum.any?(steps, &Unanswered.ai?/1) do
-      true ->
-        added = [item(Unanswered.steps(steps, site_id)) | skills(steps, workflow)]
-        {:reply, %{data | items: items ++ added}}
+    asked =
+      if Enum.any?(steps, &Unanswered.ai?/1),
+        do: [item(Unanswered.steps(steps, site_id)) | skills(steps, workflow)],
+        else: []
 
-      false ->
-        {:reply, data}
-    end
+    {:reply, %{data | items: items ++ asked ++ unsafe(Safety.held(steps, site_id))}}
   end
 
   def call(data), do: {:reply, data}
@@ -60,6 +63,44 @@ defmodule MishkaAutomation.AI.Hooks.ToDo do
       group: gettext_noop("Steps"),
       level: "warning",
       places: Enum.map(stopping, &place/1)
+    }
+  end
+
+  defp unsafe([]), do: []
+
+  defp unsafe(held) do
+    %{
+      key: "safety",
+      label: gettext_noop("Its models passed Safety"),
+      done: false,
+      detail: held |> Enum.map(&"#{&1.why} #{&1.mend}") |> Enum.uniq() |> Enum.join(" "),
+      rule: "model_unsafe",
+      group: gettext_noop("Steps"),
+      level: "warning",
+      places: Enum.map(held, &unsafe_place/1)
+    }
+    |> Map.merge(unsafe_way(held))
+    |> List.wrap()
+  end
+
+  # A model a step names itself is changed on the step.
+  defp unsafe_way(held) do
+    case Enum.any?(held, & &1.job) do
+      true ->
+        %{action: "go", href: Routes.settings_path("models"), verb: gettext_noop("Open Settings")}
+
+      false ->
+        %{action: "builder"}
+    end
+  end
+
+  defp unsafe_place(held) do
+    %{
+      node: held.step,
+      field: "model",
+      message: gettext("A model of it did not pass Safety"),
+      detail: held.why,
+      suggestion: held.mend
     }
   end
 

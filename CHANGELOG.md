@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
+  Safety, one whose type is turned off, and examples that stop the draft or did not check it yet. A model that failed
+  Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
+  whose reader is known only when it runs is, and what is live goes on.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
