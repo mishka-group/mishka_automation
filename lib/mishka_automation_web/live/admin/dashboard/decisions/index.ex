@@ -320,10 +320,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end
   end
 
-  # A share's card shows the note it asks about.
-  defp as_now(%{purpose: :share} = card, opts), do: ShareCard.with_note(card, opts[:actor])
+  defp as_now(card, opts), do: as_read(card, opts[:actor])
 
-  defp as_now(card, _opts), do: card
+  # The card as `user` reads it: what is read for them with it, such as the note a share's card asks
+  # about, stands on its decision. The deck draws it, and a press is compared with it (`Press`).
+  defp as_read(card, user), do: ShareCard.with_note(card, CardForm.everywhere(user))
 
   # A card opened by its address is read where the person may answer it: a master's on every site,
   # whatever site they picked. The card names its site.
@@ -657,7 +658,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             [title: confirm.title, body: body, confirm_label: confirm.ok, tone: :info],
             card,
             "do_approve",
-            pressed(card)
+            pressed(card, params)
           )
       end
     end)
@@ -684,7 +685,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         ]
       ]
 
-      Ask.ask(socket, confirm, card, "do_approve_anyway", pressed(card))
+      Ask.ask(socket, confirm, card, "do_approve_anyway", pressed(card, params))
     end)
   end
 
@@ -723,7 +724,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("look", %{"id" => id}, socket) do
     with_card(socket, id, fn card ->
       user = socket.assigns.current_user
-      card = ShareCard.with_note(card, user)
+      card = as_read(card, user)
       records = NamedRecords.of(card, user)
       named = %{card | decision: NamedRecords.put(card.decision, records)}
 
@@ -1342,19 +1343,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # The card an answering button was pressed on, only while it is still what the person read
   # (`Press`): a press on a card that is guarded does nothing, and one that changed is shown again.
+  # It is compared as the person reads it (`as_read/2`), and answered as it is kept.
   defp with_read_card(socket, params, fun) do
-    guarded = socket.assigns.guarded
+    %{guarded: guarded, current_user: user} = socket.assigns
 
     with_card(socket, params["id"] || params["card"], fn card ->
       cond do
         Press.guarded?(guarded, card) -> socket
-        card.state != :open or Press.read?(card, params["version"]) -> fun.(card)
+        card.state != :open -> fun.(card)
+        card |> as_read(user) |> Press.read?(params["version"]) -> fun.(card)
         true -> changed(socket)
       end
     end)
   end
 
-  defp pressed(card), do: %{"id" => card.id, "version" => Press.version(card)}
+  # What a confirming window sends once it is pressed: the card, and what was read of it.
+  defp pressed(card, params), do: %{"id" => card.id, "version" => params["version"]}
 
   defp changed(socket) do
     socket
