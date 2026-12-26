@@ -951,9 +951,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(%{shown_state: :healthy, latest_run: run} = workflow, _viewer) do
+    missing? = is_binary(workflow.needs_text)
+
     %{
-      kind: healthy_kind(run),
-      title: healthy_title(run),
+      kind: healthy_kind(run, missing?),
+      title: healthy_title(run, missing?),
       text: Enum.join(stopped_why(run) ++ [counted(workflow)], " ")
     }
   end
@@ -1153,33 +1155,39 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       )
 
   # A run a person stopped, by saying no to its card or by pressing Stop, is neither well nor failed.
-  defp healthy_kind(%{shown_state: state}) when state in [:warned, :stopped], do: state
-  defp healthy_kind(_run), do: :healthy
+  # While something is missing, the banner over this one says what waits, so this one only tells of
+  # the last run and never says "Healthy" under it.
+  defp healthy_kind(%{shown_state: state}, _missing?) when state in [:warned, :stopped], do: state
+  defp healthy_kind(_run, true), do: :last_run
+  defp healthy_kind(_run, false), do: :healthy
+
+  defp healthy_title(run, true), do: last_run_title(run)
+  defp healthy_title(run, false), do: gettext("Healthy.") <> " " <> last_run_title(run)
 
   defp stopped_why(%{shown_state: :stopped, error: why}) when is_binary(why),
     do: [gettext("Why: {$reason}", reason: sentence(why))]
 
   defp stopped_why(_run), do: []
 
-  defp healthy_title(%{shown_state: :stopped} = run),
+  defp last_run_title(%{shown_state: :stopped} = run),
     do:
-      gettext("Healthy. Run {$number} was stopped {$when}.",
+      gettext("Run {$number} was stopped {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
 
-  defp healthy_title(nil), do: gettext("Healthy. Published, it waits for its first run.")
+  defp last_run_title(nil), do: gettext("Published, it waits for its first run.")
 
-  defp healthy_title(%{shown_state: :warned} = run),
+  defp last_run_title(%{shown_state: :warned} = run),
     do:
-      gettext("Healthy. Run {$number} finished with a warning {$when}.",
+      gettext("Run {$number} finished with a warning {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
 
-  defp healthy_title(run),
+  defp last_run_title(run),
     do:
-      gettext("Healthy. Run {$number} finished {$when}.",
+      gettext("Run {$number} finished {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
