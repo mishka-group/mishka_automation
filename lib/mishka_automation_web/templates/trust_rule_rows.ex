@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
   @moduledoc """
   The rows of Autonomy levels' Never allowed (#168), the template of `MishkaAutomation.BlockRule`'s
   `:trust_rules` table, drawn on the dark box the page puts it in: one row a rule, the oldest
-  first, with its pattern, why, its site for a master on All sites, how many steps it refused this
+  first, with what it holds for and the pattern small beside, why, its site for a master on All sites, how many steps it refused this
   month and when it was added. Pressing a row sends `rule_open`, which opens its drawer with
   **Lift this rule**.
 
@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
   ## Test ids
 
   `trust-rule-row`, `trust-rule-skeleton`, `trust-rule-empty`, and in each row
-  `trust-rule-pattern`, `trust-rule-site`, `trust-rule-refused`, `trust-rule-added`.
+  `trust-rule-words`, `trust-rule-pattern`, `trust-rule-site`, `trust-rule-refused`, `trust-rule-added`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
     features [:paginate]
   end
 
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.{Cells, When}
@@ -131,17 +132,22 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
         data-role="gervaz-row-button"
         class="absolute inset-0 z-0 cursor-pointer rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#b9b6f5]"
       >
-        <span class="sr-only">{gettext("Open the rule {$rule}", rule: @record.pattern)}</span>
+        <span class="sr-only">{gettext("Open the rule {$rule}",
+          rule: PlainWords.rule(@record.pattern)
+        )}</span>
       </button>
       <span class="pointer-events-none relative flex min-w-0 flex-[1_1_220px] flex-col">
-        <span
-          class={[Components.mono_font(), "truncate text-[12.5px] font-bold text-white"]}
-          data-testid="trust-rule-pattern"
-        >
-          {@record.pattern}
+        <span class="truncate text-[12.5px] font-bold text-white" data-testid="trust-rule-words">
+          {PlainWords.rule(@record.pattern)}
         </span>
         <span :if={@record.why not in [nil, ""]} class="truncate text-[11.5px] text-[#b3b0a8]">
           {@record.why}
+        </span>
+        <span
+          class={[Components.mono_font(), "truncate text-[10px] text-[#8f8c84]"]}
+          data-testid="trust-rule-pattern"
+        >
+          {@record.pattern}
         </span>
       </span>
       <span

@@ -79,7 +79,7 @@ defmodule MishkaAutomation.StepTypeField do
         column :rule do
           static true
           requires [:rule]
-          label fn -> dgettext("mishka_gervaz", "Rule or help") end
+          label fn -> dgettext("mishka_gervaz", "What it takes") end
           render &Parts.rule_cell/1
         end
       end
@@ -105,7 +105,7 @@ defmodule MishkaAutomation.StepTypeField do
           column :rule do
             static true
             requires [:rule]
-            label fn -> dgettext("mishka_gervaz", "Rule or help") end
+            label fn -> dgettext("mishka_gervaz", "What it takes") end
             render &Parts.rule_cell/1
           end
         end

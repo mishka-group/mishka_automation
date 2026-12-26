@@ -166,16 +166,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallTable do
       </span>
       <span class={["min-w-0", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Tool")}</Components.card_label>
-        <span
-          class={[
-            Components.mono_font(),
-            "block max-w-full truncate text-xs font-bold text-[#17161a]"
-          ]}
-          title={@record.tool}
-          data-testid="hub-call-line"
-        >
-          {@record.tool || "—"}
-        </span>
+        <Cells.tool_name name={@record.tool} data-testid="hub-call-line" />
         <span
           :if={why = Cells.why_text(@record)}
           class="block max-w-full truncate text-[11.5px] font-medium text-[#6f6d68]"

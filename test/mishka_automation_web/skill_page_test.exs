@@ -436,7 +436,7 @@ defmodule MishkaAutomationWeb.SkillPageTest do
     test "a plugin's skill is read only and names the package that brings it", ctx do
       view = page(ctx.conn, "files", "writing-a-blog-post")
 
-      assert words(view, "skill-plugin") =~ "The package mishka_automation brings this skill"
+      assert words(view, "skill-plugin") =~ "The plugin Automation brings this skill"
       refute has_element?(view, "[data-testid=skill-write]")
       plugin = open(ctx.conn, Routes.plugin_path("mishka_automation"))
       refute has_element?(plugin, "[data-testid=not-here]")

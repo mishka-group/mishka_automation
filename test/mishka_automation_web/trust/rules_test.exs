@@ -187,7 +187,10 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
     {types, tools} =
       Enum.split_with(options, fn {label, _value} -> unmarked(label) =~ "Step type: " end)
 
-    assert {"Step type: http", "http"} in Enum.map(types, fn {l, v} -> {unmarked(l), v} end)
+    assert {"Step type: Call a web address · http", "http"} in Enum.map(types, fn {l, v} ->
+             {unmarked(l), v}
+           end)
+
     assert tools != []
 
     assert Enum.all?(tools, fn {label, _value} ->

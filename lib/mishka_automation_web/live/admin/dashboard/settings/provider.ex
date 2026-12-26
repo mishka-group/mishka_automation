@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   the head says "Testing…" and the band shows its three steps (checking the key, listing its
   models, running the conformance test) and each check as it ends, a stream heard on
   `MishkaAutomation.Topics.provider_tests/1`; at the end the band says whether every model passed,
-  and the Overview's "Conformance test" reads the row's mark.
+  and the Overview's "Provider test" reads the row's mark.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -703,7 +703,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       tools: gettext("Tool calls"),
       typed_output: gettext("Typed output"),
       long_input: gettext("Long inputs"),
-      thinking: gettext("Thinking set by effort"),
+      thinking: gettext("Thinks as long as the effort says"),
       prompt_cache: gettext("Prompt cache"),
       tool_search: gettext("Tool search")
     ]
@@ -1542,7 +1542,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {gettext("Address"), @provider.address || gettext("not set")},
               {gettext("Its key"), @provider.connection || gettext("none yet")},
               {gettext("Runs that start by themselves"), unattended_text(@provider, @connected?)},
-              {gettext("Conformance test"), conformance_text(@provider, @test)},
+              {gettext("Provider test"), conformance_text(@provider, @test)},
               {gettext("Comes from the plugin"), Providers.plugin_name(@provider.kind)}
             ]}
           />
@@ -2231,7 +2231,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                price_row(@model.price_cache_read, @own_hardware?)},
               {gettext("Price for 1M tokens written to the cache"),
                price_row(@model.price_cache_write, @own_hardware?)},
-              {gettext("Conformance test"), model_test_text(@model)}
+              {gettext("Provider test"), model_test_text(@model)}
             ]} />
           </Components.drawer_section>
           <Components.drawer_section

@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, Shapes, Workflow}
+  alias MishkaAutomation.{PlainWords, Plugins, Shapes, Workflow}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.{Pickers, Routes}
@@ -35,10 +35,11 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
           tone: atom()
         }
 
-  @typedoc "The step: its name, its type's key, the builder open on it (nil when none) and its parts."
+  @typedoc "The step: its name, its type's key and that in words, the builder open on it (nil when none) and its parts."
   @type t :: %{
           title: String.t(),
-          key: String.t(),
+          key: String.t() | nil,
+          kind: String.t(),
           builder: String.t() | nil,
           parts: [part()]
         }
@@ -98,6 +99,7 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
     %{
       title: step["name"] || step["id"],
       key: step["type"],
+      kind: PlainWords.step_type(step["type"]),
       builder: Routes.builder_path(id, step: step["id"]),
       parts:
         parts(%{
@@ -113,7 +115,8 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
   defp any do
     %{
       title: gettext("An AI step"),
-      key: gettext("no AI step on this site yet"),
+      key: nil,
+      kind: gettext("no AI step on this site yet"),
       builder: nil,
       parts:
         parts(%{

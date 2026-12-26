@@ -419,7 +419,8 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     end
   end
 
-  test "a step not reached says why: its condition was false, or the run went another way", ctx do
+  test "a step not reached says why: its condition was not met, or the run went another way",
+       ctx do
     line = fn id, group ->
       settings = %{"level" => "info", "message" => id}
       %{"id" => id, "group" => group, "type" => "flow.log", "name" => id, "settings" => settings}
@@ -443,7 +444,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     drain()
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
 
-    assert text(view, "[data-testid=run-lane-step-send]") =~ "condition was false"
+    assert text(view, "[data-testid=run-lane-step-send]") =~ "its condition was not met"
 
     assert unmarked(text(view, "[data-testid=run-lane-step-tell]")) =~
              "not on this run&#39;s path"
@@ -486,7 +487,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     drain()
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=other")
-    assert words_of(view, "[data-testid=run-lane-step-other]") =~ "condition was true"
+    assert words_of(view, "[data-testid=run-lane-step-other]") =~ "the run went to \"send\""
 
     assert words_of(view, "[data-testid=run-log-none]") =~
              "The condition input.topic is not empty was true, so the run went another way."

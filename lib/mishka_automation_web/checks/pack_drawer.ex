@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   import MishkaCmsCore.Localized, only: [unmark: 1]
 
   alias MishkaAutomation.Evals.{Grader, Packs, Profile}
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{PlainWords, Plugins}
   alias MishkaAutomationWeb.Checks.Words
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
   @doc "Where a pack comes from: a package, or this site."
   @spec source(Packs.t()) :: String.t()
   def source(%{made?: true}), do: gettext("made on this site")
-  def source(%{source: %{app: app}}) when not is_nil(app), do: to_string(app)
+  def source(%{source: %{app: app}}) when not is_nil(app), do: PlainWords.plugin(app)
   def source(_unknown), do: gettext("a plugin")
 
   @doc "Asks before a pack is switched off, with why."

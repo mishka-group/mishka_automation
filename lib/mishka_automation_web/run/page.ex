@@ -317,7 +317,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         empty_words(why.empty[id])
 
       turn = turn(id, why) ->
-        if turn.outcome == "true", do: gettext("condition was true")
+        went(turn)
 
       true ->
         gettext("not on this run's path")
@@ -328,7 +328,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc """
   Why nothing ran each step a finished run left out, by its id, in the short words of its lane ("the list
-  was empty", "condition was false"): what the workflow's own lane says of its newest run. `%{}` for a run
+  was empty", "the run went to “Send”"): what the workflow's own lane says of its newest run. `%{}` for a run
   that has not finished well.
   """
   @spec left_out(map()) :: %{String.t() => String.t()}
@@ -389,6 +389,14 @@ defmodule MishkaAutomationWeb.Run.Page do
     )
   end
 
+  defp turned(%{to: step, rule: rule}) when is_binary(step) do
+    gettext(
+      "Skipped. The condition {$rule} was false, so the run went to \"{$step}\". The step did not run and cost nothing.",
+      rule: rule,
+      step: step
+    )
+  end
+
   defp turned(%{rule: rule}) do
     gettext(
       "Skipped. The condition {$rule} was false. The step did not run and cost nothing.",
@@ -414,15 +422,24 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp step_name(run, id),
     do: Enum.find_value(steps(run), id, &(&1["id"] == id && &1["name"]))
 
+  # The way the run took in place of the step, as its condition sent it.
+  defp went(%{to: nil, outcome: "true"}), do: StepWords.short(:skipped)
+  defp went(%{to: nil}), do: gettext("its condition was not met")
+  defp went(%{to: step}), do: gettext("the run went to \"{$step}\"", step: step)
+
   # What lies after the step the run ended on (`ended_on`), and after each condition that ran.
   defp unreached(%{state: :succeeded} = run) do
     next = Enum.group_by(edges(run), & &1["from"], & &1["to"])
     rules = for %{"type" => "condition"} = step <- steps(run), into: %{}, do: {step["id"], step}
 
+    ran = run |> own_step_runs() |> Enum.map(& &1.step_id)
+
     turns =
       for %{step_id: id, outcome: outcome} <- run |> step_runs() |> Enum.reverse(),
-          step = rules[id],
-          do: %{outcome: outcome, rule: rule(step), after: after_steps([id], next)}
+          step = rules[id] do
+        later = after_steps([id], next)
+        %{outcome: outcome, rule: rule(step), after: later, to: went_to(run, ran, later)}
+      end
 
     %{
       outcome: run.ended_on,
@@ -433,6 +450,13 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   defp unreached(_run), do: nil
+
+  # The name of the first step a person made that ran among `later`, nil when none did.
+  defp went_to(run, ran, later) do
+    with id when is_binary(id) <-
+           Enum.find(ran, &(&1 in later and not Draft.made?(%{"id" => &1}))),
+         do: step_name(run, id)
+  end
 
   # The steps of each group that went through no item, by id: nil for an empty list, else the path the
   # run held nothing at.

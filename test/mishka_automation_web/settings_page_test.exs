@@ -216,7 +216,11 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     refute has_element?(view, "[data-testid=settings-model-fact-sample]")
     assert has_element?(view, "[data-testid=settings-job-default-calls]", "0")
 
-    for title <- ["Conformance test", "Prompt cache hits: none yet", "No refusal this week"] do
+    for title <- [
+          "No provider was tested yet",
+          "Prompt cache hits: none yet",
+          "No refusal this week"
+        ] do
       assert has_element?(view, "[data-testid=settings-model-fact]", title)
     end
   end
@@ -239,7 +243,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     for who <- [:site_admin, :master] do
       view = open(conn_of(ctx, who), @path <> "?section=models")
       note = "[data-testid=settings-model-fact][phx-value-index='0']"
-      assert has_element?(view, note, words("Conformance test: Google did not pass"))
+      assert has_element?(view, note, words("The provider test: Google did not pass"))
 
       view |> element(note) |> render_click()
       settled(view)
@@ -1367,8 +1371,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(
                view,
-               "[data-testid=settings-permission-api] [data-role=permission]",
-               "admin:api:automation"
+               "[data-testid=settings-permission-api] [title='admin:api:automation']"
              )
 
       assert has_element?(view, "[data-testid=settings-permission-api]", "through its API")
@@ -1691,8 +1694,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(
                view,
-               "[data-testid=settings-role-owner]",
-               "admin:dashboard:automation:*"
+               "[data-testid=settings-role-owner] [title*='admin:dashboard:automation:*']"
              )
 
       assert has_element?(view, "[data-testid=settings-role-owner]", "3")
@@ -1707,8 +1709,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(
                view,
-               "[data-testid=settings-role-window-elsewhere]",
-               "admin:dashboard:automation:settings"
+               "[data-testid=settings-role-window-elsewhere] [title='admin:dashboard:automation:settings']",
+               words("Automation settings")
              )
     end
 
