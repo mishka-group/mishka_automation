@@ -140,7 +140,17 @@ defmodule MishkaAutomation.Resources.Fragments.BotTeamAdmin do
 
       groups do
         group :who do
-          fields [:site_id, :name, :job, :owner_id, :project_id, :held_mail]
+          fields [
+            :site_id,
+            :name,
+            :job,
+            :owner_id,
+            :project_id,
+            :depth,
+            :stuck,
+            :held_mail,
+            :quiet
+          ]
 
           ui do
             columns 2
@@ -229,6 +239,45 @@ defmodule MishkaAutomation.Resources.Fragments.BotTeamAdmin do
                 "mishka_gervaz",
                 "What its bots spend counts in that project's budget too."
               )
+            end
+          end
+        end
+
+        field :depth, :select do
+          default "2"
+          options &Page.depth_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A handoff may go") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Never in a circle. Deeper costs more and is harder to follow."
+              )
+            end
+          end
+        end
+
+        field :stuck, :select do
+          default "ask"
+          options &Page.stuck_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Three wakes on one item with no answer") end
+            description fn -> dgettext("mishka_gervaz", "What the bot does then.") end
+          end
+        end
+
+        field :quiet, :select do
+          default "none"
+          options &Page.quiet_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Quiet hours") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Schedules do not wake it then. A person still can.")
             end
           end
         end

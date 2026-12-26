@@ -19,20 +19,21 @@ defmodule MishkaAutomation.Bots.Teams do
 
   alias Ash.Changeset
   alias MishkaAutomation.{Bot, BotItem, BotTeam, Budget, Scope}
-  alias MishkaAutomation.Bots.{Body, Mail, Tools, Wakes}
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaAutomation.Bots.{Body, Mail, Templates, Wakes}
 
   require Ash.Query
 
   @open BotItem.open_states()
 
-  @doc "The team `id` of `site_id` that is not archived, or nil. One query, none for no id."
-  @spec get(String.t() | nil, String.t()) :: BotTeam.t() | nil
-  def get(nil, _site_id), do: nil
+  @doc "The team `id` of `site_id` that is not archived, with `load`, or nil. One query, none for no id."
+  @spec get(String.t() | nil, String.t(), [atom()]) :: BotTeam.t() | nil
+  def get(id, site_id, load \\ [])
+  def get(nil, _site_id, _load), do: nil
 
-  def get(id, site_id) do
+  def get(id, site_id, load) do
     BotTeam
     |> Ash.Query.filter(id == ^id and is_nil(archived_at))
+    |> Ash.Query.load(load)
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
@@ -81,25 +82,31 @@ defmodule MishkaAutomation.Bots.Teams do
   end
 
   def lead(team, %{lead_name: name} = given, person) when is_binary(name) do
-    told = %{
-      name: name,
-      job: team.job,
-      tools: notes(person, team.site_id),
-      model_id: given[:lead_model_id],
-      owner_id: team.owner_id,
-      level: team.level,
-      team_id: team.id
-    }
+    told =
+      given[:from]
+      |> as_told(team, person)
+      |> Map.merge(%{
+        name: name,
+        model_id: given[:lead_model_id],
+        owner_id: team.owner_id,
+        level: team.level,
+        team_id: team.id
+      })
 
     Scope.create(Bot, :create, told, person, team.site_id, quiet())
   end
 
   def lead(_team, _given, _person), do: {:ok, nil}
 
-  # A new lead may search the site's notes, when its maker may.
-  defp notes(person, site_id) do
-    person = person && AccessPermissions.with_permissions(person)
-    ["knowledge.search"] -- Tools.beyond(["knowledge.search"], person, site_id)
+  # The lead of the template the team starts from; else a new lead may search the site's notes, when its maker may.
+  defp as_told(from, %{site_id: site_id} = team, person) do
+    with %{lead: lead} <- Templates.named(:team, from, site_id),
+         %{} = template <- Templates.named(:bot, lead, site_id) do
+      Templates.facts(template, person, site_id)
+    else
+      _no_template ->
+        %{job: team.job, tools: Templates.may_have(["knowledge.search"], person, site_id)}
+    end
   end
 
   # It is made with its team, in one transaction.

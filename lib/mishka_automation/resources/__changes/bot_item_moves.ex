@@ -64,7 +64,8 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
       put_off_by: :person,
       wake: not is_nil(Changeset.get_attribute(changeset, :not_before)),
       wake_key: nil,
-      run_id: nil
+      run_id: nil,
+      wakes: 0
     }
 
   defp ended(attrs),
@@ -78,6 +79,7 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
           wake: true,
           wake_key: nil,
           run_id: nil,
+          wakes: 0,
           ended_at: nil,
           answer: nil,
           answered_by_id: nil,

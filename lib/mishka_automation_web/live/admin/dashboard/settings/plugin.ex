@@ -79,6 +79,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @limits Events.limits()
   @settings_limits Events.settings_limits()
   @plugin_settings Events.plugin_settings()
+  @bot_templates Events.bot_templates()
   @trigger_events Events.trigger_events()
   @workflow_to_do Events.workflow_to_do()
   @export_columns Events.export_columns()
@@ -1335,6 +1336,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@limits), do: gettext("changes the engine's limits")
   defp other_event_text(@settings_limits), do: gettext("adds rows to the limits")
   defp other_event_text(@plugin_settings), do: gettext("declares its own settings")
+  defp other_event_text(@bot_templates), do: gettext("adds what a new bot or team starts from")
   defp other_event_text(@trigger_events), do: gettext("labels the CMS events a trigger starts on")
 
   defp other_event_text(@workflow_to_do),

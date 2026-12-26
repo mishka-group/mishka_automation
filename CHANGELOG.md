@@ -5,6 +5,12 @@
 - Initial version
 - A master who looks at one site makes a bot or a team there with nobody picked under "Who answers for it", and answers
   for it themselves; the site reads "A master". Somebody of the site still gives none to a master.
+- A bot of a team hands parts of an item to others of it and answers once they are back. The team says how deep a part
+  goes, and what happens after three wakes with no answer; the mailbox shows each part under the item it is of.
+- A bot has its own schedule, and a team quiet hours in which no schedule wakes it.
+- The step "Give to a team" puts work in the mailbox of a team of bots and waits for its answer.
+- A new bot and a new team start from a template: one that sorts, watches or sums up, a newsroom, a support desk. An
+  extension adds its own on `"automation:bots:templates"`.
 - A bot has a policy for each of its tools: it runs alone, asks a person first, or is never used. A tool is given by a
   person who may use it, with why, and taken away with Undo. A bot may now be given tools that write.
 - A guest of a chat gets no tool that changes something, and reads only what a visitor of the site may. What a chat

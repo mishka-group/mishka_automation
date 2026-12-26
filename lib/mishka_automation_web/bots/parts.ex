@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
 
   `bots-tiles`, `bots-tile-<teams|bots|mail|asked>`, `bots-search`, `bots-state`, `bot-window`,
   `bot-save`, `bot-talk-window`, `bot-talk-send`, `bots-teams`, `bots-held`, `team-hold` (with `data-hold`),
-  `team-hold-lift`, `team-window`, `team-save`.
+  `team-hold-lift`, `team-window`, `team-save`, `start-from`, `start-from-card` (with `data-key`).
   """
 
   use Phoenix.Component
@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
 
   alias MishkaAutomation.{Bot, BotItem, BotTeam}
   alias MishkaAutomation.Bots.Page.TeamForm
-  alias MishkaAutomation.Bots.Tools
+  alias MishkaAutomation.Bots.{Templates, Tools}
   alias MishkaAutomationWeb.Bots.Words
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCore.Localized
@@ -373,10 +373,16 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   attr(:user, :map, required: true)
   attr(:round, :integer, required: true)
   attr(:team, :any, default: nil)
+  attr(:start, :string, default: nil, doc: "the key of the template it starts from")
 
   @doc "The window that makes a team, or changes `team`."
   def team_window(assigns) do
-    assigns = assign(assigns, :resource, if(assigns.team, do: BotTeam, else: TeamForm))
+    template = Templates.named(:team, assigns.start, assigns.user.site_id)
+
+    assigns =
+      assigns
+      |> assign(:resource, if(assigns.team, do: BotTeam, else: TeamForm))
+      |> assign(:filled, filled(template, assigns.user))
 
     ~H"""
     <.form_window
@@ -391,12 +397,80 @@ defmodule MishkaAutomationWeb.Bots.Parts do
       round={@round}
       user={@user}
       record_id={@team && @team.id}
-      defaults={%{site_id: (@team && @team.site_id) || @user.site_id}}
+      defaults={Map.put(@filled, :site_id, (@team && @team.site_id) || @user.site_id)}
       save={(@team && gettext("Save the team")) || gettext("Create the team")}
       note={if(is_nil(@team), do: gettext("All of it is made, or nothing."))}
       class="sm:w-[min(780px,calc(100vw-48px))]"
       testid="team-save"
-    />
+    >
+      <:lead>
+        <.start_from
+          :if={is_nil(@team)}
+          kind={:team}
+          start={@start}
+          site_id={@user.site_id}
+          none={{gettext("An empty team"), gettext("You add the lead and the members yourself.")}}
+        />
+      </:lead>
+    </.form_window>
+    """
+  end
+
+  # What a form starts with from a template: a team's says its lead and its members by their templates.
+  defp filled(nil, _user), do: %{}
+
+  defp filled(%{kind: :team} = template, user) do
+    lead = Templates.named(:bot, template.lead, user.site_id)
+
+    template
+    |> Map.take([:name, :job, :members])
+    |> Map.merge(%{from: template.key, lead_name: lead && lead.name})
+  end
+
+  defp filled(template, user), do: Templates.facts(template, user, user.site_id)
+
+  attr(:kind, :atom, required: true)
+  attr(:start, :string, required: true)
+  attr(:site_id, :string, required: true)
+  attr(:none, :any, required: true, doc: "the words of an empty one: its label and its summary")
+
+  # One press fills the form again (`start_from` of the page), so the cards stand over it.
+  defp start_from(assigns) do
+    {label, summary} = assigns.none
+
+    assigns =
+      assign(assigns, :cards, [
+        %{key: "", label: label, summary: summary} | Templates.all(assigns.kind, assigns.site_id)
+      ])
+
+    ~H"""
+    <div class="mb-4" data-testid="start-from">
+      <div class="mb-2 text-xs font-semibold text-[#5c5a54]" id={"start-from-#{@kind}"}>
+        {gettext("Start from")}
+      </div>
+      <div
+        class="grid max-h-[212px] grid-cols-3 gap-2 overflow-y-auto max-[640px]:grid-cols-1"
+        role="group"
+        aria-labelledby={"start-from-#{@kind}"}
+      >
+        <button
+          :for={card <- @cards}
+          type="button"
+          phx-click="start_from"
+          phx-value-key={card.key}
+          aria-pressed={to_string(card.key == (@start || ""))}
+          class={[
+            "flex min-w-0 cursor-pointer flex-col gap-1 rounded-xl border bg-white px-3 py-2.5 text-start",
+            (card.key == (@start || "") && "border-[#6d69e6] bg-[#faf9ff]") || "border-[#ecebe6]"
+          ]}
+          data-testid="start-from-card"
+          data-key={card.key}
+        >
+          <span class="text-[12.5px] font-bold text-[#17161a]">{card.label}</span>
+          <span class="text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">{card.summary}</span>
+        </button>
+      </div>
+    </div>
     """
   end
 
@@ -405,10 +479,14 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   attr(:round, :integer, required: true)
   attr(:bot, :any, default: nil)
   attr(:defaults, :map, default: %{})
+  attr(:start, :string, default: nil, doc: "the key of the template it starts from")
 
   def bot_window(assigns) do
+    template = Templates.named(:bot, assigns.start, assigns.user.site_id)
+
     assigns =
       assigns
+      |> update(:defaults, &Map.merge(&1, filled(template, assigns.user)))
       |> assign(:form_id, "bot-form-#{assigns.round}")
       |> assign(:resource, Bot)
 
@@ -424,6 +502,13 @@ defmodule MishkaAutomationWeb.Bots.Parts do
       request_close={Windows.ask_close("bot-window")}
       class="sm:w-[min(780px,calc(100vw-48px))]"
     >
+      <.start_from
+        :if={is_nil(@bot)}
+        kind={:bot}
+        start={@start}
+        site_id={@user.site_id}
+        none={{gettext("An empty bot"), gettext("You say what it does yourself.")}}
+      />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Validations.BotItemMove do
   @moduledoc """
   Whether a person may do this with an item of a mailbox now (#58): it stands where `to:` can take it from
   (`MishkaAutomation.Bots.Mail.may/1`), its bot is not archived when it goes back to a bot, a bot it is given to is another
-  of the same team, and a time it comes back at is ahead.
+  of the same team that it did not come through, a part is not opened again without its item, and a time it comes
+  back at is ahead.
   """
 
   use Ash.Resource.Validation
@@ -39,6 +40,9 @@ defmodule MishkaAutomation.Resources.Validations.BotItemMove do
       to == item.bot_id ->
         refused(:bot_id, gettext("Pick another bot."))
 
+      to in item.through ->
+        refused(:bot_id, gettext("It came through this bot, so it does not go back to it."))
+
       here?(to, item, team_id: item.team_id) ->
         :ok
 
@@ -46,6 +50,9 @@ defmodule MishkaAutomation.Resources.Validations.BotItemMove do
         refused(:bot_id, gettext("Pick a bot of this team."))
     end
   end
+
+  defp fits(:reopen, %{data: %{parent_id: id}}) when is_binary(id),
+    do: refused(:base, gettext("This is a part of another item. Open that one again."))
 
   defp fits(:reopen, %{data: item}) do
     case here?(item.bot_id, item, []) do

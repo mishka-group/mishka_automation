@@ -88,10 +88,9 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Bots
 
-- [ ] **A lead of a team hands nothing on by itself:** a person gives an item to another bot. How deep it may, three wakes with no progress and quiet hours are pale in the team's settings. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
 - [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
 - [ ] **The rooms of a team are pale** until a chat wakes a bot. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
-- [ ] **Only a person wakes a bot:** a chat, a schedule or a signal does not reach one, so single rooms are pale on What it may use. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
+- [ ] **No chat and no signal wakes a bot** yet, so single rooms are pale on What it may use. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 - [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
 ## Chats

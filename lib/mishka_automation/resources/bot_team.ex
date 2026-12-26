@@ -59,7 +59,9 @@ defmodule MishkaAutomation.BotTeam do
 
   @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
   @readers ["admin:dashboard:automation:bots", "admin:api:automation:bots"] ++ @writers
-  @told [:name, :job, :project_id, :owner_id, :held_mail]
+  # The first members of a new team, by the keys of their templates.
+  @members [max_length: 12, items: [max_length: 40]]
+  @told [:name, :job, :project_id, :owner_id, :held_mail, :depth, :stuck, :quiet]
   @archived dgettext_noop("errors", "This team is archived.")
 
   postgres do
@@ -127,6 +129,9 @@ defmodule MishkaAutomation.BotTeam do
         default: :ask,
         constraints: [one_of: [:ask, :cheaper]]
 
+      argument :from, :string, constraints: [max_length: 40]
+      argument :members, {:array, :string}, default: [], constraints: @members
+
       validate {TenantContext, require_master: false}
       change BotTeamMade
     end
@@ -144,6 +149,9 @@ defmodule MishkaAutomation.BotTeam do
         allow_nil?: false,
         default: :ask,
         constraints: [one_of: [:ask, :cheaper]]
+
+      argument :from, :string, constraints: [max_length: 40]
+      argument :members, {:array, :string}, default: [], constraints: @members
 
       validate present(:site_id)
       validate {TenantContext, require_master: true}
@@ -341,6 +349,33 @@ defmodule MishkaAutomation.BotTeam do
       constraints min: 1, max: 4
 
       description "How much its bots may do alone; one of them can be lower, never higher."
+    end
+
+    attribute :depth, :integer do
+      allow_nil? false
+      public? true
+      default 2
+      constraints min: 1, max: 3
+
+      description "How deep a part may go from bot to bot (`MishkaAutomation.Bots.Handoffs`), never in a circle."
+    end
+
+    attribute :stuck, :atom do
+      allow_nil? false
+      public? true
+      default :ask
+      constraints one_of: [:ask, :lead]
+
+      description "What becomes of an item that woke its bot three times with no answer: a person is asked, or its lead gets it."
+    end
+
+    attribute :quiet, :atom do
+      allow_nil? false
+      public? true
+      default :none
+      constraints one_of: [:none, :night, :weekend]
+
+      description "When what nobody wrote waits: never, 22:00 to 07:00, or on Saturday and Sunday. A person still wakes it."
     end
 
     attribute :held_mail, :atom do

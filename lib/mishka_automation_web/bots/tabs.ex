@@ -83,9 +83,17 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
               <Components.glyph name="chat" size={14} class="text-[#4f4bcc]" />
               {gettext("a person talks to it here")}
             </li>
+            <li :if={@record.team_id} class="flex items-center gap-2">
+              <Components.glyph name="users" size={14} class="text-[#4f4bcc]" />
+              {gettext("another bot of its team hands it a part, or a workflow gives its team work")}
+            </li>
+            <li :if={@record.schedule} class="flex items-center gap-2" data-testid="bot-schedule">
+              <Components.glyph name="clock" size={14} class="text-[#4f4bcc]" />
+              {Page.schedule_text(@record.schedule)}
+            </li>
             <li class="flex items-center gap-2 text-[#8a877f]" data-role="later">
-              <Components.glyph name="clock" size={14} />
-              {gettext("a schedule, a signal or a chat reaches it: not built yet")}
+              <Components.glyph name="chat" size={14} />
+              {gettext("a chat reaches it: not built yet")}
             </li>
           </ul>
           <div class="mt-[9px] flex flex-wrap gap-1.5">

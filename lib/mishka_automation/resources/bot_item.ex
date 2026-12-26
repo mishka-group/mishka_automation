@@ -15,6 +15,8 @@ defmodule MishkaAutomation.BotItem do
       while `put_off_by` says why: its wakes of the day are used (until `not_before`), a budget is
       spent (`MishkaAutomation.Bots.Wakes.room/0` lets it go), or a person had it come back later;
     * `taken`: the bot woke for it: `run_id` is that wake, `taken_at` when;
+    * `parts`: its bot handed parts of it on, and wakes for it again when all of them came back
+      (`MishkaAutomation.Bots.Handoffs`);
     * `person`: it waits for a person, who took over the talk it belongs to
       (`MishkaAutomation.BotTalk`);
     * `answered`: with its `answer`, the `sources` it answered from
@@ -31,6 +33,11 @@ defmodule MishkaAutomation.BotItem do
   An item may carry a `wake_key`, the reason it woke for (a signal's name, a schedule's hour). While one with that
   key waits for the bot, a second is the same wake: its text takes the place of the first and
   `times` counts it.
+
+  ## A part of another
+
+  A bot in a team may hand parts of an item to other bots of it. Each is an item of the kind `:handoff` with this one as
+  its `parent`, and `through` names the bots it came through (`MishkaAutomation.Bots.Handoffs`).
 
   ## A rule to keep
 
@@ -71,12 +78,14 @@ defmodule MishkaAutomation.BotItem do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Actions.{BeginWake, EndWake}
+  alias MishkaAutomation.Resources.Actions.{BeginWake, BotHandoff, EndWake}
 
   alias MishkaAutomation.Resources.Changes.{
     BotItemArrives,
     BotItemMoves,
+    BotItemParts,
     BotItemRule,
+    BotItemTells,
     BotItemWakes
   }
 
@@ -106,7 +115,7 @@ defmodule MishkaAutomation.BotItem do
       |> Ash.Query.for_read(:of_run, %{run_id: run_id}, tenant: site_id, authorize?: false)
       |> Ash.read_one!()
 
-  @open [:waiting, :taken, :person, :draft]
+  @open [:waiting, :taken, :parts, :person, :draft]
 
   @doc "The states of an item nobody finished yet."
   @spec open_states() :: [atom()]
@@ -124,7 +133,8 @@ defmodule MishkaAutomation.BotItem do
     do:
       Ash.Query.filter(
         query,
-        state == :taken and not exists(run.waits, kind == :decision and state == :open)
+        state == :parts or
+          (state == :taken and not exists(run.waits, kind == :decision and state == :open))
       )
 
   def in_folder(query, "person", _site_id),
@@ -160,6 +170,8 @@ defmodule MishkaAutomation.BotItem do
       reference :answered_by, on_delete: :nilify
       reference :from, on_delete: :delete
       reference :run, on_delete: :nilify
+      reference :parent, on_delete: :delete
+      reference :for_run, on_delete: :nilify
     end
 
     custom_indexes do
@@ -173,6 +185,8 @@ defmodule MishkaAutomation.BotItem do
       index [:from_id], where: "from_id IS NOT NULL", all_tenants?: true
       index [:answered_by_id], where: "answered_by_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
+      index [:parent_id], where: "parent_id IS NOT NULL", all_tenants?: true
+      index [:for_run_id], where: "for_run_id IS NOT NULL", all_tenants?: true
 
       index [:id],
         name: "mishka_automation_bot_items_waiting_index",
@@ -218,6 +232,60 @@ defmodule MishkaAutomation.BotItem do
 
         worker_module_name(MishkaAutomation.Bots.Workers.Begin)
         scheduler_module_name(MishkaAutomation.Bots.Schedulers.Begin)
+      end
+
+      trigger :gather do
+        action :gather
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(state == :parts and not exists(parts, is_nil(ended_at)))
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+
+        # Each part that ends asks for itself: of two at once, the last finds both ended.
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :scheduled, :executing, :retryable],
+            keys: [:primary_key, :part]
+          ]
+        )
+
+        worker_module_name(MishkaAutomation.Bots.Workers.Gather)
+        scheduler_module_name(MishkaAutomation.Bots.Schedulers.Gather)
+      end
+
+      trigger :left_over do
+        action :left_over
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(is_nil(ended_at) and not is_nil(parent_id) and parent.state != :parts)
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Bots.Workers.LeftOver)
+        scheduler_module_name(MishkaAutomation.Bots.Schedulers.LeftOver)
+      end
+
+      trigger :tell_step do
+        action :tell_step
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                not is_nil(step_key) and not is_nil(ended_at) and is_nil(read_at) and
+                  ended_at > ago(1, :day)
+              )
+
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Bots.Workers.TellStep)
+        scheduler_module_name(MishkaAutomation.Bots.Schedulers.TellStep)
       end
 
       trigger :sweep do
@@ -302,6 +370,101 @@ defmodule MishkaAutomation.BotItem do
       change BotItemWakes
     end
 
+    create :hand_on do
+      description "Automation's own: a bot hands a part of an item to another bot of its team (`MishkaAutomation.Bots.Handoffs`)."
+
+      accept [
+        :bot_id,
+        :team_id,
+        :text,
+        :parent_id,
+        :through,
+        :needs,
+        :from_id,
+        :guest,
+        :guest_name,
+        :room,
+        :outside,
+        :chain,
+        :for_run_id,
+        :max_cost
+      ]
+
+      change set_attribute(:kind, :handoff)
+      change set_attribute(:wake, true)
+      validate MayAskBot
+      change BotItemWakes
+    end
+
+    create :for_step do
+      description "Automation's own: what a step of a workflow gives a team (`MishkaAutomation.Bots.Errand`)."
+
+      accept [
+        :bot_id,
+        :team_id,
+        :text,
+        :from_id,
+        :outside,
+        :chain,
+        :for_run_id,
+        :step_key,
+        :max_cost
+      ]
+
+      change set_attribute(:kind, :work)
+      change set_attribute(:wake, true)
+      validate MayAskBot
+      change BotItemWakes
+    end
+
+    update :tell_step do
+      description "The engine: an item a workflow gave ended, so the step that waits for it hears of it."
+      require_atomic? false
+      accept []
+      change BotItemTells
+    end
+
+    update :step_read do
+      description "Automation's own: the step that gave it knows how it ended, or needs to know no more."
+      accept []
+      change set_attribute(:read_at, &DateTime.utc_now/0)
+    end
+
+    update :handed do
+      description "Automation's own: its wake ended with parts handed on, so it waits for what comes back."
+      require_atomic? false
+      accept [:cost, :trail]
+      change filter(expr(state == :taken))
+      change set_attribute(:state, :parts)
+    end
+
+    update :came_back do
+      description "Automation's own: everything it handed on came back, so its bot wakes for it once more."
+      require_atomic? false
+      accept []
+      change filter(expr(state == :parts))
+      change set_attribute(:state, :waiting)
+      change set_attribute(:run_id, nil)
+      change set_attribute(:wake, true)
+      change BotItemWakes
+    end
+
+    update :gather do
+      description "The engine: the parts of an item came back (`MishkaAutomation.Bots.Handoffs.gather/1`)."
+      require_atomic? false
+      transaction? false
+      accept []
+      manual {BotHandoff, do: :gather}
+    end
+
+    update :left_over do
+      description "The engine: the item a part belongs to ended, so the part ends too (`MishkaAutomation.Bots.Handoffs.left_over/1`)."
+      require_atomic? false
+      transaction? false
+      accept []
+      manual {BotHandoff, do: :left_over}
+    end
+
     update :answer do
       description "A person answers in the bot's place: what it was doing for this stops, and the talk is theirs until it is given back."
       require_atomic? false
@@ -312,6 +475,7 @@ defmodule MishkaAutomation.BotItem do
       validate string_length(:answer, max: 800)
       validate {BotItemMove, to: :answer}
       change {BotItemMoves, to: :answer}
+      change BotItemParts
       change BotItemRule
     end
 
@@ -327,6 +491,7 @@ defmodule MishkaAutomation.BotItem do
       validate string_length(:answer, max: 800)
       validate {BotItemMove, to: :answer}
       change {BotItemMoves, to: :answer}
+      change BotItemParts
       change BotItemRule
     end
 
@@ -338,6 +503,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :give}
       change {BotItemMoves, to: :give}
+      change BotItemParts
       change BotItemWakes
     end
 
@@ -351,6 +517,7 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :give}
       change {BotItemMoves, to: :give}
+      change BotItemParts
       change BotItemWakes
     end
 
@@ -361,6 +528,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :later}
       change {BotItemMoves, to: :later}
+      change BotItemParts
     end
 
     update :master_later do
@@ -372,6 +540,7 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :later}
       change {BotItemMoves, to: :later}
+      change BotItemParts
     end
 
     update :close do
@@ -383,6 +552,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :close}
       change {BotItemMoves, to: :close}
+      change BotItemParts
     end
 
     update :master_close do
@@ -396,6 +566,7 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :close}
       change {BotItemMoves, to: :close}
+      change BotItemParts
     end
 
     update :reopen do
@@ -405,6 +576,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :reopen}
       change {BotItemMoves, to: :reopen}
+      change BotItemParts
       change BotItemWakes
     end
 
@@ -417,6 +589,7 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :reopen}
       change {BotItemMoves, to: :reopen}
+      change BotItemParts
       change BotItemWakes
     end
 
@@ -427,6 +600,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :send}
       change {BotItemMoves, to: :send}
+      change BotItemParts
     end
 
     update :master_send do
@@ -438,6 +612,7 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :send}
       change {BotItemMoves, to: :send}
+      change BotItemParts
     end
 
     update :reword do
@@ -472,6 +647,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :drop}
       change {BotItemMoves, to: :drop}
+      change BotItemParts
     end
 
     update :master_drop do
@@ -484,13 +660,15 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :drop}
       change {BotItemMoves, to: :drop}
+      change BotItemParts
     end
 
     update :to_person do
-      description "Automation's own: an item waits for a person, who has its talk."
+      description "Automation's own: an item waits for a person: they have its talk, or its bot is stuck."
       require_atomic? false
-      accept [:cost]
-      change filter(expr(state in [:waiting, :taken]))
+      accept [:cost, :trail]
+      change BotItemParts
+      change filter(expr(state in [:waiting, :taken, :parts]))
       change set_attribute(:state, :person)
       change set_attribute(:put_off_by, nil)
       change set_attribute(:not_before, nil)
@@ -500,13 +678,15 @@ defmodule MishkaAutomation.BotItem do
     update :pass do
       description "Automation's own: an item goes to another bot, with its bot's move or its team's end."
       require_atomic? false
-      accept [:bot_id, :team_id, :cost]
+      accept [:bot_id, :team_id, :cost, :trail]
+      change BotItemParts
       change filter(expr(state in ^@open))
       change set_attribute(:state, :waiting)
       change set_attribute(:answer, nil)
       change set_attribute(:sources, [])
       change set_attribute(:wake_key, nil)
       change set_attribute(:run_id, nil)
+      change set_attribute(:wakes, 0)
       change BotItemWakes
     end
 
@@ -546,6 +726,8 @@ defmodule MishkaAutomation.BotItem do
                :note,
                gettext_noop("The bot could not be woken for it. Write to it again.")
              )
+
+      change BotItemParts
     end
 
     update :taken do
@@ -554,6 +736,7 @@ defmodule MishkaAutomation.BotItem do
       change filter(expr(state == :waiting))
       change set_attribute(:state, :taken)
       change set_attribute(:taken_at, &DateTime.utc_now/0)
+      change atomic_update(:wakes, expr(wakes + 1))
       change set_attribute(:not_before, nil)
       change set_attribute(:put_off_by, nil)
     end
@@ -567,8 +750,9 @@ defmodule MishkaAutomation.BotItem do
     update :finish do
       description "Its wake ended, or never began: how, the answer with its sources, and what it cost."
       require_atomic? false
-      accept [:state, :answer, :sources, :note, :cost, :limit]
-      validate one_of(:state, [:answered, :failed])
+      accept [:state, :answer, :sources, :note, :cost, :limit, :trail]
+      validate one_of(:state, [:answered, :failed, :closed])
+      change BotItemParts
       change filter(expr(state in ^@open))
       change set_attribute(:ended_at, &DateTime.utc_now/0)
     end
@@ -598,7 +782,7 @@ defmodule MishkaAutomation.BotItem do
     end
 
     bypass [
-      action([:engine_read, :begin, :lost, :sweep]),
+      action([:engine_read, :begin, :lost, :gather, :left_over, :tell_step, :sweep]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -606,6 +790,14 @@ defmodule MishkaAutomation.BotItem do
 
     policy action([
              :hear,
+             :hand_on,
+             :handed,
+             :came_back,
+             :gather,
+             :left_over,
+             :for_step,
+             :tell_step,
+             :step_read,
              :to_person,
              :pass,
              :to_team,
@@ -672,15 +864,71 @@ defmodule MishkaAutomation.BotItem do
       allow_nil? false
       public? true
       default :work
-      constraints one_of: [:work, :question, :rule]
-      description "Work to do, a question, or a rule to keep (`MishkaAutomation.BotRule`)."
+      constraints one_of: [:work, :question, :rule, :handoff]
+
+      description "Work to do, a question, a rule to keep (`MishkaAutomation.BotRule`), or a part another bot handed on."
     end
 
     attribute :state, :atom do
       allow_nil? false
       public? true
       default :waiting
-      constraints one_of: [:waiting, :taken, :person, :draft, :answered, :failed, :closed]
+
+      constraints one_of: [
+                    :waiting,
+                    :taken,
+                    :parts,
+                    :person,
+                    :draft,
+                    :answered,
+                    :failed,
+                    :closed
+                  ]
+    end
+
+    attribute :through, {:array, :uuid} do
+      allow_nil? false
+      public? true
+      default []
+      constraints nil_items?: false, max_length: 3
+
+      description "The bots a part came through, the first one first. How many there are is how deep it is."
+    end
+
+    attribute :wakes, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      constraints min: 0
+      description "How many times its bot woke for it since a person last moved it."
+    end
+
+    attribute :outside, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether a stranger's words started what gave it: a tool that changes something then asks first."
+    end
+
+    attribute :chain, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      constraints min: 0
+
+      description "How deep its wakes are in a chain of workflows that start each other (`MishkaAutomation.Engine.Origin`)."
+    end
+
+    attribute :step_key, :string do
+      public? true
+      constraints max_length: 300
+      description "The step of a run that gave it and waits for it."
+    end
+
+    attribute :read_at, :utc_datetime_usec do
+      public? true
+      description "When the step that gave it read how it ended."
     end
 
     attribute :wake, :boolean do
@@ -697,9 +945,9 @@ defmodule MishkaAutomation.BotItem do
 
     attribute :put_off_by, :atom do
       public? true
-      constraints one_of: [:wakes, :budget, :person]
+      constraints one_of: [:wakes, :budget, :person, :quiet]
 
-      description "Why it was put off: the bot used its wakes of the day, a budget is spent, or a person had it come back later."
+      description "Why it was put off: the bot used its wakes of the day, a budget is spent, a person had it come back later, or its team has its quiet hours."
     end
 
     attribute :talk, :string do
@@ -791,6 +1039,13 @@ defmodule MishkaAutomation.BotItem do
       description "What its wake cost, in US dollars."
     end
 
+    attribute :max_cost, :decimal do
+      public? true
+      constraints min: 0
+
+      description "What all the work a team does for its run may cost, in US dollars, by the limits of that run; nil: no limit but the team's."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -831,6 +1086,24 @@ defmodule MishkaAutomation.BotItem do
       description "The person who answered it in the bot's place."
     end
 
+    belongs_to :parent, MishkaAutomation.BotItem do
+      public? true
+      description "The item this is a part of, when a bot handed it on."
+    end
+
+    belongs_to :for_run, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      description "The run whose step gave it, or gave what it is a part of."
+    end
+
+    has_many :parts, MishkaAutomation.BotItem do
+      destination_attribute :parent_id
+      public? true
+      sort id: :asc
+      description "What was handed on of it."
+    end
+
     belongs_to :run, MishkaAutomation.Run do
       public? true
       read_action :read_any
@@ -846,5 +1119,6 @@ defmodule MishkaAutomation.BotItem do
 
   identities do
     identity :one_wake, [:bot_id, :wake_key], where: expr(state == :waiting)
+    identity :one_step, [:step_key]
   end
 end

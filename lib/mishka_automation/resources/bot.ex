@@ -21,6 +21,11 @@ defmodule MishkaAutomation.Bot do
   account holds, and the hub's keys that act as it are revoked in the same transaction
   (`MishkaAutomation.Resources.Changes.BotEnds`).
 
+  ## Its own schedule
+
+  With a `schedule`, a cron line in the time zone of its site, it wakes by itself: at `next_wake_at` its job is put in
+  its mailbox (`:on_schedule`, `MishkaAutomation.Resources.Changes.BotSchedule`).
+
   ## Who may do what
 
   Reading takes the bots area of Automation, changing one its write area
@@ -53,7 +58,8 @@ defmodule MishkaAutomation.Bot do
     BotIs,
     BotJoins,
     BotMade,
-    BotMoves
+    BotMoves,
+    BotSchedule
   }
 
   alias MishkaAutomation.Resources.Notifiers.CountBots
@@ -78,7 +84,8 @@ defmodule MishkaAutomation.Bot do
     :run_minutes,
     :skills,
     :guest_a_day,
-    :room_a_day
+    :room_a_day,
+    :schedule
   ]
 
   @tools [max_length: 40, items: [max_length: 200]]
@@ -109,10 +116,40 @@ defmodule MishkaAutomation.Bot do
       index [:team_id], where: "team_id IS NOT NULL", all_tenants?: true
       index [:paused_by_id], where: "paused_by_id IS NOT NULL", all_tenants?: true
       index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
+      index [:next_wake_at], where: "next_wake_at IS NOT NULL", all_tenants?: true
     end
   end
 
   oban do
+    triggers do
+      trigger :on_schedule do
+        action :on_schedule
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                not is_nil(schedule) and next_wake_at <= now() and is_nil(paused_at) and
+                  is_nil(archived_at)
+              )
+
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :scheduled, :executing, :retryable],
+            keys: [:primary_key]
+          ]
+        )
+
+        worker_module_name(MishkaAutomation.Bots.Workers.OnSchedule)
+        scheduler_module_name(MishkaAutomation.Bots.Schedulers.OnSchedule)
+      end
+    end
+
     scheduled_actions do
       schedule :count_bots, "@reboot" do
         action :count_bots
@@ -164,6 +201,12 @@ defmodule MishkaAutomation.Bot do
       multitenancy :bypass
     end
 
+    read :engine_read do
+      description "The jobs' read: every site's bots when no tenant is given (their schedulers), one site's when it is."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
     read :master_get do
       description "Reads one bot of any site by id: a master."
       get? true
@@ -178,6 +221,7 @@ defmodule MishkaAutomation.Bot do
       argument :tools, {:array, :string}, default: [], constraints: @tools
       validate {TenantContext, require_master: false}
       change BotMade
+      change BotSchedule
     end
 
     create :master_create do
@@ -188,6 +232,7 @@ defmodule MishkaAutomation.Bot do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change BotMade
+      change BotSchedule
     end
 
     update :edit do
@@ -198,6 +243,7 @@ defmodule MishkaAutomation.Bot do
       validate {TenantContext, require_master: false}
       validate attribute_equals(:archived_at, nil), message: @archived
       change BotIs
+      change BotSchedule
     end
 
     update :master_edit do
@@ -209,6 +255,7 @@ defmodule MishkaAutomation.Bot do
       change TenantFromSite
       validate attribute_equals(:archived_at, nil), message: @archived
       change BotIs
+      change BotSchedule
     end
 
     update :move do
@@ -231,6 +278,13 @@ defmodule MishkaAutomation.Bot do
       validate attribute_equals(:archived_at, nil), message: @archived
       validate BotNotLead
       change BotJoins
+    end
+
+    update :on_schedule do
+      description "The engine: a time of its schedule came, so its job is in its mailbox."
+      require_atomic? false
+      accept []
+      change {BotSchedule, due: true}
     end
 
     update :pause do
@@ -269,6 +323,7 @@ defmodule MishkaAutomation.Bot do
       change set_attribute(:paused_by_id, nil)
       change set_attribute(:pause_note, nil)
       change {BotMoves, to: :resume}
+      change BotSchedule
     end
 
     update :master_resume do
@@ -283,6 +338,7 @@ defmodule MishkaAutomation.Bot do
       change set_attribute(:paused_by_id, nil)
       change set_attribute(:pause_note, nil)
       change {BotMoves, to: :resume}
+      change BotSchedule
     end
 
     update :archive do
@@ -328,6 +384,7 @@ defmodule MishkaAutomation.Bot do
       change set_attribute(:paused_by_id, nil)
       change set_attribute(:pause_note, nil)
       change {BotMoves, to: :restore}
+      change BotSchedule
       change BotBack
     end
 
@@ -346,6 +403,7 @@ defmodule MishkaAutomation.Bot do
       change set_attribute(:paused_by_id, nil)
       change set_attribute(:pause_note, nil)
       change {BotMoves, to: :restore}
+      change BotSchedule
       change BotBack
     end
 
@@ -388,7 +446,11 @@ defmodule MishkaAutomation.Bot do
       authorize_if always()
     end
 
-    policy action([:by_account, :leveled, :follow_level]) do
+    bypass [action([:engine_read, :on_schedule]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action([:by_account, :leveled, :follow_level, :engine_read, :on_schedule]) do
       forbid_if always()
     end
 
@@ -543,6 +605,18 @@ defmodule MishkaAutomation.Bot do
       description "Answers a day, at most, in one room of a chat."
     end
 
+    attribute :schedule, :string do
+      public? true
+      constraints max_length: 100
+
+      description "When it wakes by itself, a cron line in the time zone of its site; nil when only something that reaches it does."
+    end
+
+    attribute :next_wake_at, :utc_datetime_usec do
+      public? true
+      description "When its schedule wakes it next."
+    end
+
     attribute :paused_at, :utc_datetime_usec, public?: true
     attribute :pause_note, :string, public?: true, constraints: [max_length: 200]
     attribute :archived_at, :utc_datetime_usec, public?: true
@@ -558,8 +632,19 @@ defmodule MishkaAutomation.Bot do
       description "Its mailbox."
     end
 
+    has_one :workflow, MishkaAutomation.Workflow do
+      public? true
+      read_action :read_any
+      description "What it runs as (`MishkaAutomation.Bots.Body`)."
+    end
+
+    has_many :wakes, MishkaAutomation.Run do
+      through [:workflow, :runs]
+      description "Its wakes, each a run."
+    end
+
     has_many :asks, MishkaAutomation.Wait do
-      through [:items, :run, :waits]
+      through [:workflow, :runs, :waits]
       description "What the runs it woke for asked of people."
     end
 

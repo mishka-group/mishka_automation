@@ -2329,6 +2329,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     {BotItem, :hear},
     {BotItem, :pass},
     {BotItem, :to_team},
+    # A bot hands a part on (`MishkaAutomation.Bots.Handoffs`), a step of a workflow gives a team one (`Errand`).
+    {BotItem, :hand_on},
+    {BotItem, :for_step},
     {BotTeam, :led},
     # The level of a bot follows the workflow it runs as (`MishkaAutomation.Bots.Levels`).
     {Bot, :leveled},

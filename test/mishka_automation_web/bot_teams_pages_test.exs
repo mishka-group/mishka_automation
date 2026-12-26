@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
   import MishkaAutomation.Test.BotDesk, only: [now: 1, say!: 2, say!: 3, team!: 2]
 
   alias MishkaAutomation.{Bot, BotItem, BotTalk, BotTeam, Provision, Scope}
-  alias MishkaAutomation.Bots.{Rules, Wakes}
+  alias MishkaAutomation.Bots.{Mail, Rules, Wakes}
   alias MishkaAutomationWeb.Bots.Duty
   alias MishkaAutomationWeb.Routes
 
@@ -77,6 +77,27 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
 
   defp lead(team), do: Ash.get!(Bot, team.lead_id, tenant: team.site_id, authorize?: false)
 
+  # What the lead's wake leaves when it hands a part to `bot`.
+  defp part!(item, bot) do
+    engine = [tenant: item.site_id, authorize?: false]
+    handed = Mail.line(:hand_on, nil, bot.name) |> Map.put("who", "Lead")
+    Ash.Seed.update!(item, %{state: :parts, trail: [handed]})
+
+    BotItem
+    |> Ash.Changeset.for_create(
+      :hand_on,
+      %{
+        parent_id: item.id,
+        bot_id: bot.id,
+        team_id: bot.team_id,
+        text: "Check the refund days.",
+        through: [item.bot_id]
+      },
+      engine
+    )
+    |> Ash.create!()
+  end
+
   defp item_path(team, item, folder \\ "inbox"),
     do: Routes.team_path(team.id, "mail") <> "&folder=#{folder}&item=#{item.id}"
 
@@ -101,6 +122,30 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
       assert card =~ "led by Lead"
       assert card =~ "$20"
       assert text(view, "bots-tile-teams") =~ "1"
+    end
+
+    test "makes a team like a support desk, with its lead, its members and its rules", ctx do
+      view = open(ctx.conn, Routes.bots_path())
+      press(view, "bots-new-team")
+      view |> element("[data-testid=start-from-card][data-key=support]") |> render_click()
+      settled(view)
+      save(view, "team-window", %{"depth" => "1", "quiet" => "night"})
+
+      assert [%BotTeam{name: "Support desk"} = team] = Ash.read!(BotTeam, opts(ctx))
+      assert %{depth: 1, quiet: :night, stuck: :ask} = team
+      assert %{name: "Triage bot", words: "I read a message" <> _rest} = lead(team)
+
+      bots = Ash.read!(Bot, opts(ctx))
+
+      assert ["Answer bot", "Refund helper", "Triage bot"] ==
+               bots |> Enum.map(& &1.name) |> Enum.sort()
+
+      assert Enum.all?(bots, &(&1.team_id == team.id and &1.owner_id == ctx.admin.id))
+      assert length(Rules.all(team)) == 2
+
+      page = open(ctx.conn, Routes.team_path(team.id))
+      kept = texts(page, "[data-testid=team-rule-kept]")
+      assert Enum.any?(kept, &(&1 =~ "at most 1 deep"))
     end
 
     test "a held team stands above the others, and its hold is lifted there", ctx do
@@ -184,11 +229,13 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
       settings = open(ctx.conn, Routes.team_path(team.id, "settings"))
 
       settings
-      |> form("[data-testid=team-settings] form", %{"form" => %{"name" => "Help"}})
+      |> form("[data-testid=team-settings] form", %{
+        "form" => %{"name" => "Help", "stuck" => "lead", "quiet" => "weekend", "depth" => "3"}
+      })
       |> render_submit()
 
       settled(settings)
-      assert %{name: "Help"} = now(team)
+      assert %{name: "Help", stuck: :lead, quiet: :weekend, depth: 3} = now(team)
 
       press(settings, "team-archive")
       save(settings, "team-end-window", %{"archive_note" => "One desk now"})
@@ -252,6 +299,33 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
 
       view = open(ctx.conn, item_path(team, one))
       assert text(view, "team-thread") =~ "Where is order 12?"
+    end
+
+    test "shows a part beside the item it is of, each a press away", ctx do
+      team = team!(ctx, name: "Desk")
+
+      checker =
+        MishkaAutomation.make_bot!(
+          %{name: "Checker", job: "Checks a text.", team_id: team.id},
+          opts(ctx)
+        )
+
+      item = team |> lead() |> say!(ctx.admin, %{wake: false})
+      part = part!(item, checker)
+
+      view = open(ctx.conn, item_path(team, item))
+      assert text(view, "team-item-part") =~ "Checker"
+      assert text(view, "team-item") =~ "Waits for its parts"
+      refute has_element?(view, "[data-testid=team-item-depth]")
+
+      view |> element("[data-testid=team-item-part]") |> render_click()
+      settled(view)
+      assert text(view, "team-item-depth") =~ "depth 1 of 2"
+      assert text(view, "team-item-whole") =~ "How long does a refund take?"
+
+      view = open(ctx.conn, Routes.team_path(team.id, "mail") <> "&kind=handoff")
+      assert [row] = texts(view, "[data-testid=team-mail-row]")
+      assert row =~ part.text
     end
 
     test "a person answers in the bot's place, and gives the talk back", ctx do

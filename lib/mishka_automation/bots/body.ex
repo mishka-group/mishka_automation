@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Bots.Body do
   | `owner` | its owner, who hears of a run that failed |
 
   A wake hands it `rules` (what people gave it to keep, `MishkaAutomation.Bots.Rules`), `from` (who wrote), `what` (work
-  or a question) and `text`. It ends with a `reply`
+  or a question) and `text`, and in a team `parts` (what came back of what it handed on) and `team` (whom it may hand a
+  part to, `MishkaAutomation.Bots.Handoffs`). It ends with a `reply`, what it hands on instead (`hand_on`),
   and the notes it answered from, which `MishkaAutomation.Bots.Sources` checks against what its searches
   really found.
   """
@@ -44,6 +45,9 @@ defmodule MishkaAutomation.Bots.Body do
   {{input.from}} writes to you. It is {{input.what}}.
 
   {{input.text}}
+
+  {{input.parts}}
+  {{input.team}}
   """
 
   @rules """
@@ -277,6 +281,13 @@ defmodule MishkaAutomation.Bots.Body do
               kind: "list",
               needed: false,
               help: "The note address of each note you answered from. Empty for none."
+            },
+            %{
+              name: "hand_on",
+              kind: "list",
+              needed: false,
+              help:
+                "Parts for other bots of your team, when you were told of any: the name, a colon, and what to do. Empty for none."
             }
           ]
         })

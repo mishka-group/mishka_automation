@@ -141,7 +141,9 @@ defmodule MishkaAutomation.Coding.Step.Job do
     with {:ok, %{sha: sha}} <- host.commit(whole, repository, branch), do: {:ok, sha}
   end
 
-  defp from_outside?(context),
+  @doc "Whether the words of the run with `context` come from outside whoever works on the site: a stranger, a webhook or a chat started it."
+  @spec from_outside?(map()) :: boolean()
+  def from_outside?(context),
     do: not inside?(context[:started_by_kind], context.run_id, context.site_id)
 
   # A run another workflow started is as its parent was.

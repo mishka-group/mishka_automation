@@ -222,6 +222,11 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "issue" => "12",
       "draft" => false
     },
+    "team.give" => %{
+      "team_id" => "0199b1f0-0000-7000-8000-000000000002",
+      "text" => "Answer {{input.title}}",
+      "hours" => 5
+    },
     "agent.session" => %{
       "task" => "Read {{input.title}}",
       "input" => [%{"name" => "rows", "value" => "{{input.lines}}"}],
@@ -307,6 +312,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "flow.subflow" => {"settings", {"input", "{\"id\": 1}"}},
     "cms.tool_call" => {"settings", {"limit", "7"}},
     "agent.session" => {"task", "Another task"},
+    "team.give" => {"text", "Another text"},
     "github.pull_request" => {"title", "Another title"},
     "github.open_work" => {"settings", {"title", "Another title"}},
     "github.issue" => {"settings", {"issue", "14"}},

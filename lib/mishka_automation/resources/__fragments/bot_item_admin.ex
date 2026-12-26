@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
   alias MishkaAutomation.Bots.Page
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @row [:asks, :card_id, :from_name, :bot_name, :answered_by_name, :person_has_it]
+  @row [:asks, :card_id, :from_name, :bot_name, :hander_name, :answered_by_name, :person_has_it]
 
   calculations do
     calculate :from_name,
@@ -55,6 +55,10 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
     calculate :bot_name, :string, expr(bot.name) do
       public? true
       description "The bot that holds it."
+    end
+
+    calculate :hander_name, :string, expr(parent.bot.name) do
+      description "The bot that handed it on, for a part of another item."
     end
 
     calculate :asks, :boolean, expr(exists(run.waits, kind == :decision and state == :open)) do
@@ -169,6 +173,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
             query, "question", _assigns -> Ash.Query.filter(query, kind == :question)
             query, "work", _assigns -> Ash.Query.filter(query, kind == :work)
             query, "rule", _assigns -> Ash.Query.filter(query, kind == :rule)
+            query, "handoff", _assigns -> Ash.Query.filter(query, kind == :handoff)
             query, _every, _assigns -> query
           end
         end

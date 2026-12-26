@@ -29,9 +29,10 @@ defmodule MishkaAutomation.Bots.Page do
     Wait
   }
 
-  alias MishkaAutomation.Bots.{Body, Levels}
+  alias MishkaAutomation.Bots.{Body, Levels, Templates}
   alias MishkaAutomation.Knowledge.Sources, as: Clock
   alias MishkaAutomation.Run.List, as: Runs
+  alias MishkaAutomation.TriggerType.Schedule
   alias MishkaAutomationWeb.Design
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -176,6 +177,30 @@ defmodule MishkaAutomation.Bots.Page do
     |> Map.new(fn {folder, count} -> {Atom.to_string(folder), count} end)
   end
 
+  @doc """
+  What stands around `item` in its team, as `person` may read it: the item it is a part of (`:whole`), and what was
+  handed on of it (`:part`), oldest first. One query, none for an item that is no part and has none.
+  """
+  @spec family(BotItem.t(), map()) :: [{:whole | :part, BotItem.t()}]
+  def family(%{parent_id: parent_id, trail: trail} = item, person) do
+    case parent_id || Enum.find(trail, &(&1["did"] == "hand_on")) do
+      nil -> []
+      _stands_among_others -> around(item, person)
+    end
+  end
+
+  defp around(%{id: id, parent_id: parent_id}, person) do
+    whole = List.wrap(parent_id)
+
+    BotItem
+    |> Ash.Query.for_read(Scope.action(person, :list), %{}, Scope.opts(person, person.site_id))
+    |> Ash.Query.filter(parent_id == ^id or id in ^whole)
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.read!()
+    |> Enum.map(&{if(&1.id == parent_id, do: :whole, else: :part), &1})
+    |> Enum.sort_by(fn {role, _item} -> role == :part end)
+  end
+
   @doc "The item `id` as `person` may read it, or nil when it is not here."
   @spec item(map(), String.t() | nil) :: BotItem.t() | nil
   def item(_person, nil), do: nil
@@ -302,10 +327,10 @@ defmodule MishkaAutomation.Bots.Page do
   def by_wakes(query, site_id) do
     today = Clock.day_start(DateTime.utc_now(), Runs.zone(site_id))
 
-    # An item is counted under its own bot, so every site's bots are counted without a tenant.
+    # A wake is counted under its own bot, so every site's bots are counted without a tenant.
     wakes =
       Ash.Sort.expr_sort(
-        count(items, query: [filter: taken_at >= ^today], multitenancy: :bypass),
+        count(wakes, query: [filter: inserted_at >= ^today], multitenancy: :bypass),
         :integer
       )
 
@@ -533,6 +558,70 @@ defmodule MishkaAutomation.Bots.Page do
       {gettext("Say nothing"), "keep"},
       {gettext("Say that it takes longer"), "tell"}
     ]
+
+  @doc "How deep a part of an item may go in a team."
+  @spec depth_options(map()) :: [{String.t(), String.t()}]
+  def depth_options(_state),
+    do: [
+      {gettext("1 deep: the lead to a member"), "1"},
+      {gettext("2 deep: a member may ask one more"), "2"},
+      {gettext("3 deep"), "3"}
+    ]
+
+  @doc "What a bot does that woke three times for one item with no answer."
+  @spec stuck_options(map()) :: [{String.t(), String.t()}]
+  def stuck_options(_state),
+    do: [
+      {gettext("It stops and asks the person who answers"), "ask"},
+      {gettext("It gives the item back to the lead"), "lead"}
+    ]
+
+  @doc "The quiet hours a team may have (`MishkaAutomation.Bots.Quiet`)."
+  @spec quiet_options(map()) :: [{String.t(), String.t()}]
+  def quiet_options(_state),
+    do: [
+      {gettext("None"), "none"},
+      {gettext("22:00 to 07:00"), "night"},
+      {gettext("Weekends"), "weekend"}
+    ]
+
+  @schedules ["40 9 * * 1-5", "30 7 * * *", "0 8 * * *", "30 1 * * *"]
+
+  @doc "The schedules a form of a bot offers, and the one it has when that is another."
+  @spec schedule_options(map()) :: [{String.t(), String.t()}]
+  def schedule_options(state) do
+    has =
+      case state do
+        %{form: %{data: %Bot{schedule: cron}}} when is_binary(cron) -> [cron]
+        _none -> []
+      end
+
+    [
+      {gettext("No schedule: it wakes only when something reaches it"), ""}
+      | for(cron <- Enum.uniq(@schedules ++ has), do: {schedule_text(cron), cron})
+    ]
+  end
+
+  @doc "When a bot's own schedule wakes it, in words: `40 9 * * 1-5` is on working days at 09:40."
+  @spec schedule_text(String.t()) :: String.t()
+  def schedule_text(cron) do
+    case String.split(cron, " ", trim: true) do
+      [minute, hour, "*", "*", "1-5"] ->
+        gettext("On working days: {$when}",
+          when: Schedule.title(%{"cron" => Enum.join([minute, hour, "* * *"], " ")})
+        )
+
+      _another ->
+        Schedule.title(%{"cron" => cron})
+    end
+  end
+
+  @doc "The bots a new team may be made with, by the templates of the form's site."
+  @spec member_options(map()) :: [{String.t(), String.t()}]
+  def member_options(state) do
+    site_id = MishkaAutomationWeb.Pickers.site_id(state)
+    for template <- Templates.all(:bot, site_id), do: {template.name, template.key}
+  end
 
   @doc "When a new team's budget warns."
   @spec warn_options(map()) :: [{String.t(), String.t()}]

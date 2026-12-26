@@ -51,10 +51,10 @@ defmodule MishkaAutomation.Bots.Mail do
   require Ash.Query
 
   @may %{
-    answer: [:waiting, :taken, :person, :draft, :failed],
-    give: [:waiting, :taken, :person, :draft, :failed],
-    later: [:waiting, :taken, :person],
-    close: [:waiting, :taken, :person],
+    answer: [:waiting, :taken, :parts, :person, :draft, :failed],
+    give: [:waiting, :taken, :parts, :person, :draft, :failed],
+    later: [:waiting, :taken, :parts, :person],
+    close: [:waiting, :taken, :parts, :person],
     send: [:draft],
     reword: [:draft],
     drop: [:draft],
@@ -187,6 +187,20 @@ defmodule MishkaAutomation.Bots.Mail do
     :ok
   end
 
+  @doc "Tells who answers for `team`, else for the bot of `item`, that the bot has no answer after three wakes."
+  @spec stuck(BotItem.t(), BotTeam.t() | nil) :: :ok
+  def stuck(item, team) do
+    tell_person(item, team && team.owner_id, {
+      gettext_noop("A bot is stuck"),
+      gettext_noop(
+        "\"{$bot}\" woke three times for an item and has no answer. It waits for you."
+      ),
+      :warn
+    })
+
+    :ok
+  end
+
   defp tell_person(item, person_id), do: tell_person(item, person_id, silent())
 
   defp tell_person(item, nil, words) do
@@ -281,7 +295,7 @@ defmodule MishkaAutomation.Bots.Mail do
 
     BotItem
     |> Ash.Query.filter(bot_id == ^item.bot_id and talk == ^item.talk)
-    |> Ash.Query.filter(id != ^item.id and state in [:waiting, :taken])
+    |> Ash.Query.filter(id != ^item.id and state in [:waiting, :taken, :parts])
     |> Ash.read!(engine(item))
     |> Enum.each(&write!(&1, :to_person, %{cost: stopped(&1, person)}))
   end
@@ -296,7 +310,7 @@ defmodule MishkaAutomation.Bots.Mail do
 
         item = Ash.reload!(item, engine(item))
 
-        if item.state in [:waiting, :taken],
+        if item.state in [:waiting, :taken, :parts],
           do: write!(item, :to_person, %{cost: stopped(item, nil)})
 
         :ok
