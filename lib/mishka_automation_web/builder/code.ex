@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   as a step's `effect`. The code of one part is refused instead, on the key's line, as another
   `id` is.
 
-  Every finding is a sentence with the line it is on (the line of its step's `"id"`, its group's
+  Every finding is a sentence with the line it is on (the line of its step's key, else of the step's `"id"`, its group's
   `"key"` or its pipe's `"from"` after `"pipes"`, found in the text) and the part of the canvas
   it names. A part is named by its id or key, or by its place from 1. Each line of the text is
   read with one fixed pattern, so no pattern is ever made from the text. The
@@ -272,7 +272,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
     id = item["id"] || to_string(step)
     name = item["name"] || id
     message = gettext("Step \"{$name}\": {$message}", name: name, message: problem["message"])
-    finding(message, line_of(text, "id", id), {:node, id})
+    finding(message, key_line(text, line_of(text, "id", id), problem["field"]), {:node, id})
   end
 
   defp located(%{"pipe" => n, "group" => key} = problem, _data, text) when is_integer(n),
@@ -938,6 +938,28 @@ defmodule MishkaAutomationWeb.Builder.Code do
     |> Enum.find_index(&pair?(&1, key, wanted))
     |> then(&(&1 && &1 + 1))
   end
+
+  # The line of the key `field` ("steps.sandbox.mode") names in the step whose `"id"` is on
+  # `id_line`: the lines about it that stand as deep are the step's own keys.
+  defp key_line(_text, nil, _field), do: nil
+
+  defp key_line(text, id_line, field) do
+    keys = field |> to_string() |> String.split(".")
+    {above, [own | below]} = text |> String.split("\n") |> Enum.split(id_line - 1)
+    deep = depth(own)
+    inside? = &(depth(&1) >= deep)
+
+    before =
+      above |> Enum.reverse() |> Enum.take_while(inside?) |> Enum.with_index(&{&1, -&2 - 1})
+
+    later = below |> Enum.take_while(inside?) |> Enum.with_index(&{&1, &2 + 1})
+
+    Enum.find_value(later ++ before, id_line, fn {line, away} ->
+      depth(line) == deep and Enum.any?(keys, &pair?(line, &1, nil)) and id_line + away
+    end)
+  end
+
+  defp depth(line), do: byte_size(line) - byte_size(String.trim_leading(line))
 
   defp pair?(line, key, wanted) do
     case Regex.run(~r/"([^"]+)"\s*:\s*(?:"((?:[^"\\]|\\.)*)")?/, line) do

@@ -157,6 +157,25 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert unmarked(message) =~ ~s(Step "Fetch the page")
   end
 
+  test "a wrong key of a step is named on its own line, a step's other mistakes on its id's" do
+    document = document(@draft)
+    text = Code.code(document, %{})
+
+    bad =
+      text
+      |> Jason.decode!()
+      |> update_in(["steps", Access.at(0)], fn step ->
+        step |> Map.put("sandbox", %{"mode" => "nope"}) |> put_in(["settings", "sandbox"], "own")
+      end)
+      |> Jason.encode!(pretty: true)
+
+    assert {:error, [%{line: line, target: {:node, "fetch"}}]} =
+             Code.from_code(bad, document, %{})
+
+    lines = String.split(bad, "\n")
+    assert Enum.at(lines, line - 1) =~ ~s("sandbox": {)
+  end
+
   test "a shape error names its part and its line" do
     document = document(@draft)
     text = document |> Code.code(%{}) |> edit(~s("key": "decide"), ~s("key": "Decide Now"))
