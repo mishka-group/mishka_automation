@@ -345,7 +345,7 @@ defmodule MishkaAutomation.Workflow.Trigger do
     @moduledoc """
     Starts on a CMS event, such as `blog:post:published` (`MishkaAutomation.Triggers.Events`),
     when `only_when` holds for the event's data (`MishkaAutomation.Triggers.OnlyWhen`, such as
-    `language is "en"`); empty means always.
+    `language is "en"` or `title contains "sale"`); empty means always.
 
     In the builder's Inspector (`setup_keys/1`) the event is a search picker of the events a
     trigger may start on in the workflow's site, as the Triggers page offers them, 20 at a time,
@@ -393,7 +393,7 @@ defmodule MishkaAutomation.Workflow.Trigger do
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])",
         validator: {__MODULE__, :only_when},
         doc:
-          ~s(What must hold of what the event hands, written language is "en" or status is not "draft"; several joined with and; empty: always.)
+          ~s(What must hold of what the event hands, written language is "en", status is not "draft" or title contains "sale"; several joined with and; empty: always.)
 
       field :own_changes, String.t(),
         derives: "sanitize(trim, downcase) validate(optional=[enum=String[skip::start]])"
@@ -503,7 +503,10 @@ defmodule MishkaAutomation.Workflow.Trigger do
           {:ok, name, value}
 
         :error ->
-          {:error, name, gettext(~s(Write a condition like language is "en", or leave it empty.))}
+          {:error, name,
+           gettext(
+             ~s(Write a condition like language is "en", or leave it empty. It knows is, is not and contains, joined with and, each value in quotes.)
+           )}
       end
     end
 

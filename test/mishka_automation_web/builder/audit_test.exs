@@ -574,6 +574,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     right = found.(~s(type is not "videos"), "editor")
     assert ruled(right, "trigger_value") ++ ruled(right, "no_role") == []
     assert ruled(found.(~s(name is "image"), "editor"), "trigger_value") == []
+    assert ruled(found.(~s(type contains "image"), "editor"), "trigger_value") == []
   end
 
   test "a schedule that hands no value for an input every run needs is told", ctx do
@@ -2270,6 +2271,23 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{rule: "answer_durable", node: start}, %{rule: "answer_waits", node: "nap"}] = rows
       assert Enum.any?(waits.nodes, &(&1.id == start))
       assert Enum.all?(rows, &(&1.level == :error))
+    end
+
+    test "offers a durable one to run in memory where a master turned memory runs on", ctx do
+      yes = AnswerDesk.step("yes", "flow.answer", %{"values" => %{"allow" => "yes"}})
+      document = document(AnswerDesk.draft("cms_core:page:before_create", %{}, [yes], []))
+      viewer = %{actor: ctx.admin, site_id: ctx.site.id}
+      durable = fn -> document |> Audit.findings(viewer) |> ruled("answer_durable") end
+      press = &Audit.fix("answer_durable", "memory", [{:node, &1}], document, viewer)
+
+      assert [%{node: start, fixes: [], suggestion: off}] = durable.()
+      assert off =~ "a master turns them on first"
+      assert {:error, _not_offered} = press.(start)
+
+      AnswerDesk.memory!(ctx.site.id)
+      assert [%{fixes: [%{fix: "memory", label: "Run it in memory"}]}] = durable.()
+
+      assert {:window, MishkaAutomationWeb.Builder.FormWindow.RunInMemory} = press.(start)
     end
 
     test "names the live workflow that answers the event already, as a publish would refuse it" do

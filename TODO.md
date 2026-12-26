@@ -102,12 +102,10 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Coding agents
 
 - [ ] **Coding agents have no suite on Evals:** it comes with the mode in which a site starts a coding agent by itself (push mode), and the page says so. Issue: [#335](https://github.com/mishka-group/mishka_automation/issues/335). `lib/mishka_automation_web/evals/parts.ex`
-- [ ] **A machine whose model has no known price gets no work from the site,** such as a local model, since its limit in dollars could not be kept. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
-- [ ] **"New task" without a workflow takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. A task of the workflow "Issue to pull request" has both. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`
+- [ ] **A machine whose model has no known price gets no work from the site,** such as a local model. Every task has a limit in dollars, its own or the site's, and without a price it could not be kept; the page of the machine says so. A person can start that agent by hand. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/dispatch/prices.ex`
+- [ ] **"New task" without a workflow reads neither the issue nor the link it is given:** its agent does. A task of the workflow "Issue to pull request" has both read. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
 - [ ] **Claude Code and Codex have only met a stand-in model in the runner:** OpenCode did real tasks with a real model, up to a pull request on a stand-in for GitHub. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/test/mishka_runner/real_agents_test.exs`
-- [ ] **A cached token kept for an hour is counted at the one price for writing it,** which is too low for a maker that takes more for the longer time. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/door/wires/anthropic.ex`
-- [ ] **A box limits memory, processors, processes and the size of one file,** not the size of the whole folder it works in. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/boxes/container.ex`
 
 ## Library
 
