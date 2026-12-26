@@ -72,6 +72,20 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   defp rename!(from, to),
     do: Ecto.Adapters.SQL.query!(MishkaAutomation.Repo, "ALTER TABLE #{from} RENAME TO #{to}")
 
+  test "two projects of one name are told apart in every list, and so are their memories", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    twin = twin_project!(ctx.project, opts)
+
+    assert ctx.admin_conn |> open() |> names() |> Enum.sort() == ["Content", "Content (2)"]
+
+    create_workflow!(%{project_id: twin.id, name: "Tidy", draft: %{}}, opts)
+    {:ok, workflows, _html} = live(ctx.admin_conn, "/admin/dashboard/automation/workflows")
+    assert render_async(workflows) =~ "Content (2)"
+
+    {:ok, knowledge, _html} = live(ctx.admin_conn, "/admin/dashboard/automation/knowledge")
+    assert render_async(knowledge) =~ "Content (2)"
+  end
+
   test "a project's drawer that could not be read says so with Try again, which reads it again",
        ctx do
     view = open(ctx.admin_conn)

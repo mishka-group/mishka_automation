@@ -858,7 +858,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       projects:
         Enum.map(
           projects,
-          &%{id: &1.id, label: project_label(&1, user), name: &1.name, site_id: &1.site_id}
+          &%{
+            id: &1.id,
+            label: Pickers.seen_project(&1, %{current_user: user}),
+            name: &1.name,
+            site_id: &1.site_id
+          }
         ),
       loaded?: true,
       counts: Map.new(projects, &{&1.id, &1.active_workflow_count})
@@ -911,11 +916,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp rows({:ok, rows}), do: rows
   defp rows({:error, _error}), do: []
-
-  defp project_label(project, %{site_id: nil}),
-    do: "#{project.name} · #{project.site && project.site.name}"
-
-  defp project_label(project, _user), do: project.name
 
   defp bulk_title(%{kind: "lower_level", workflows: workflows}),
     do:

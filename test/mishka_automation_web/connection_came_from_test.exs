@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
   end
 
   defp workflow!(opts, connections) do
-    project = create_project!(%{name: "Shop"}, opts)
+    project = create_project!(opts)
 
     steps =
       for {name, at} <- Enum.with_index(connections) do

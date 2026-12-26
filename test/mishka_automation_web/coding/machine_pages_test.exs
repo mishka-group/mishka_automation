@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Dev.Generator, only: [generate: 1, coding_machine: 1]
-  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2, twin_project!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
 
@@ -421,9 +421,10 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     other = create_site!()
     stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
 
-    for {who, site} <- [{ctx.admin, ctx.site}, {stranger, other}],
-        _twice <- 1..2,
-        do: create_project!([name: "General"], actor: who, tenant: site.id)
+    for {who, site} <- [{ctx.admin, ctx.site}, {stranger, other}] do
+      opts = [actor: who, tenant: site.id]
+      [name: "General"] |> create_project!(opts) |> twin_project!(opts)
+    end
 
     machine = paired!(ctx)
     AdminSite.keep(ctx.master, "all")
