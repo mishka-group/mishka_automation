@@ -10,6 +10,7 @@ defmodule MishkaAutomation.Hub.ReachTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Hub.Reach
+  alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.Redirect
 
   setup do
@@ -35,6 +36,19 @@ defmodule MishkaAutomation.Hub.ReachTest do
     blog = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: site.id)
 
     refute Reach.refused?(Reach.plan(Redirect, :read), blog)
+  end
+
+  test "an action another way in lets the sign-in library or a job run is refused who may not", %{
+    site: site
+  } do
+    blog = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: site.id)
+    accounts = create_user_with_permissions!(["admin:dashboard:user"], site_id: site.id)
+    master = create_user_with_permissions!(["*"], [])
+
+    plan = Reach.plan(User, :users)
+    assert Reach.refused?(plan, blog)
+    refute Reach.refused?(plan, accounts)
+    refute Reach.refused?(plan, master)
   end
 
   test "an action it cannot tell about, or none, is never refused" do

@@ -153,13 +153,21 @@ defmodule MishkaAutomationWeb.HubClientEndTest do
       end
     end
 
-    test "a revoked agent is told to sign in again from the agent", ctx do
+    test "an ended sign-in has no such button: its page says to sign in again from the agent",
+         ctx do
       agent = revoke!(ctx.agent)
-      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, agent)
 
-      view |> element("[data-testid=hub-client-head-connect_again]") |> render_click()
-      assert render(view) =~ words("signs in again from the agent")
-      refute has_element?(view, "#hub-key-window")
+      for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+        {:ok, view, _html} = open_hub(conn, :client, agent)
+
+        refute has_element?(view, "[data-testid=hub-client-head-connect_again]")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-client-revoked]",
+                 "sign in again from the agent"
+               )
+      end
     end
 
     test "a live client has no Let it connect again", ctx do

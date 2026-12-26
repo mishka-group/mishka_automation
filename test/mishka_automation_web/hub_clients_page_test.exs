@@ -407,4 +407,30 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       assert length(names(view)) == 26
     end
   end
+
+  test "an address value of the wrong shape is read as not given, on each page of a client",
+       ctx do
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      for wrong <- ["q[a]=b", "state[]=revoked", "q[a]=b&state[a][b]=c"] do
+        {:ok, view, _html} = live(conn, Routes.hub_clients_path() <> "?" <> wrong)
+        render_async(view)
+        assert names(view) == [ctx.key.name]
+      end
+
+      {:ok, view, _html} = live(conn, Routes.hub_clients_path() <> "?q[a]=b&state=revoked")
+      render_async(view)
+      assert names(view) == []
+
+      for page <- [
+            Routes.hub_client_path(ctx.key.id),
+            Routes.hub_mcp_path("read"),
+            Routes.hub_path()
+          ] do
+        {:ok, view, _html} =
+          live(conn, page <> "?tab[a]=b&site[a]=b&clients[a]=b&servers[]=in&try[a]=b&add[a]=b")
+
+        assert render_async(view) =~ "automation-hub"
+      end
+    end
+  end
 end

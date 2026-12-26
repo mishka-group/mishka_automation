@@ -85,7 +85,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
     new_socket =
       socket
-      |> assign(page_title: gettext("MCP"), key: key, site: params["site"], params: %{})
+      |> assign(page_title: gettext("MCP"), key: key, site: texts(params)["site"], params: %{})
       |> assign(reader: user, origin: nil, tab: nil)
       |> assign(mcp_form: nil, making_key?: false, adding_people?: false, form_round: 0)
       |> assign(rule_target: nil, rule_edit: nil)
@@ -147,11 +147,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   def handle_params(params, _uri, socket) do
     new_socket =
       socket
-      |> assign(params: Map.take(params, ["tab", "site"]))
+      |> assign(params: texts(params))
       |> pick_tab()
 
     {:noreply, new_socket}
   end
+
+  # The address's own values: one that is no text (`?site[a]=b`) is read as not given.
+  defp texts(params),
+    do:
+      params |> Map.take(["tab", "site"]) |> Map.filter(fn {_name, value} -> is_binary(value) end)
 
   ## Presses
 

@@ -35,10 +35,14 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   What the agent asked for is not what it gets: Claude Code asks for `mcp:<group>` alone, others
   for both words. A person who may let an agent change something there (staff, and a tool of the
   group that they may run changes something) picks "Only read", picked already, or "Also change
-  things"; for everyone else it only reads, and the page has no choice. The answer's `may` is
-  only read as `"change"` or not. The scope it stands for (`MishkaAutomation.Hub.OAuth.granted/2`)
+  things"; for everyone else it only reads, and the page has no choice. The answer's `may` counts
+  as `"change"` only while its person still has that choice, by the same function the page asks;
+  anything else only reads. The scope it stands for (`MishkaAutomation.Hub.OAuth.granted/2`)
   takes the place of the agent's in the sealed request before the library checks that request
   and before the person is asked for again, so an answer never gives more than its person may.
+
+  A person whose agent would get no tool at all reads why (their own rights, a rule of the site, or
+  an MCP with no tool), and has no Allow button.
 
   Approving keeps it
   (`MishkaAutomation.HubOAuthConsent`), renews the session and sends the agent back with a
@@ -110,8 +114,9 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     with {:ok, site_id} <- site(conn),
          :ok <- asks_left(conn, site_id),
          {:ok, params} <- unsealed(conn, sealed),
-         {:ok, validated} <- validated(conn, chosen(params, conn.params["may"], site_id), site_id),
-         {:ok, user} <- signed_in(conn) do
+         {:ok, user} <- signed_in(conn),
+         chosen = chosen(params, conn.params["may"], user, site_id),
+         {:ok, validated} <- validated(conn, chosen, site_id) do
       request = request(user, site_id, validated, "POST", action)
 
       case {action, allowed(user, site_id, validated)} do
@@ -152,15 +157,26 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
   # The request with the scope its person picked in place of the one the agent asked for. A scope
   # that is not one group of the site stays as it is, and `allowed/3` refuses it.
-  defp chosen(params, may, site_id) do
+  defp chosen(params, may, user, site_id) do
     case OAuth.groups_of(params["scope"], site_id) do
-      {:ok, [{group, _asked}]} -> Map.put(params, "scope", OAuth.granted(group, picked(may)))
-      _not_one -> params
+      {:ok, [{group, _asked}]} ->
+        Map.put(params, "scope", OAuth.granted(group, given(may, caller(user, site_id, group))))
+
+      _not_one ->
+        params
     end
   end
 
-  defp picked("change"), do: :write
-  defp picked(_read), do: :read
+  # "Also change things" counts only while this person has the choice: the page's own question
+  # (`tools_of/1`), asked again.
+  defp given("change", caller) do
+    case tools_of(caller) do
+      {_reads, []} -> :read
+      {_reads, _changes} -> :write
+    end
+  end
+
+  defp given(_read, _caller), do: :read
 
   # The consent page's calls a minute from one address (`MishkaAutomation.Hub.OAuth.Request.left/3`).
   defp asks_left(conn, site_id) do
@@ -285,7 +301,8 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     do: if(Caller.staff_of?(user, site_id), do: :ok, else: :write)
 
   defp ask(conn, validated, user, %Group{} = group) do
-    {reads, changes} = tools_of(user, site_id_of(conn), group)
+    caller = caller(user, site_id_of(conn), group)
+    {reads, changes} = tools_of(caller)
 
     sealed =
       Plug.Crypto.sign(OAuth.signing_secret(), @salt, Map.take(params_of(validated), @sealed))
@@ -303,6 +320,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
       group: group,
       reads: reads,
       changes: changes,
+      none: if(reads == [] and changes == [], do: none_why(caller)),
       user: user,
       sealed: sealed,
       action: conn.request_path
@@ -347,18 +365,39 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   # The names of the tools the agent may get, as the door will answer it: the group's tools this
   # person may use after every rule (`MishkaAutomation.Hub.Catalog.for/2`), those that read and,
   # only for who may let an agent change things, those that change something.
-  defp tools_of(user, site_id, %Group{} = group) do
-    caller =
-      struct!(Caller,
-        user: AccessPermissions.with_permissions(user),
-        site_id: site_id,
-        group: group.key,
-        tool_group: group,
-        read_only: not Caller.staff_of?(user, site_id)
-      )
+  defp tools_of(caller) do
+    {reads, changes} =
+      caller |> Catalog.for(caller.group) |> Enum.split_with(&(&1.risk == :read))
 
-    {reads, changes} = caller |> Catalog.for(group.key) |> Enum.split_with(&(&1.risk == :read))
     {names(reads), names(changes)}
+  end
+
+  # Why the agent would get no tool: `:empty` (the group has none on this site), `:rights` (this
+  # person may use none of them) or `:rules` (a rule, or the Library, keeps the rest from an agent).
+  defp none_why(caller) do
+    names = caller.site_id |> Catalog.site_known() |> Catalog.held(caller.tool_group) |> names()
+
+    kept =
+      caller
+      |> Catalog.verdicts(caller.group, names)
+      |> Catalog.kept_from(names, caller.site_id)
+
+    cond do
+      names == [] -> :empty
+      Enum.all?(kept, &match?({_name, :no_right}, &1)) -> :rights
+      true -> :rules
+    end
+  end
+
+  # Who the agent would be at the door: this person in this group, read only unless they are staff.
+  defp caller(user, site_id, %Group{} = group) do
+    struct!(Caller,
+      user: AccessPermissions.with_permissions(user),
+      site_id: site_id,
+      group: group.key,
+      tool_group: group,
+      read_only: not Caller.staff_of?(user, site_id)
+    )
   end
 
   defp names(tools), do: tools |> Enum.map(& &1.name) |> Enum.sort()

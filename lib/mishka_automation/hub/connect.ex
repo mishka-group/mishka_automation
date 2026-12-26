@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Hub.Connect do
   An agent's `lines` is a function of one `t:setup/0`:
 
     * `address`: the full address of one MCP (`https://<site>/mcp/shop`);
-    * `name`: the name an agent keeps it under (`mishka-shop`);
+    * `name`: the name an agent keeps it under (`mishka-green-shop-orders`, `client_name/2`);
     * `way`: `:browser` (the person signs in through the browser, OAuth), `:key` (an access key
       made on the dashboard) or `:open` (an MCP open to anyone, #188 stage 7: no key, no sign-in,
       so no header and no login line);
@@ -47,9 +47,13 @@ defmodule MishkaAutomation.Hub.Connect do
   require Logger
 
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaInstaller.Event.Hook
 
   @variable "MISHKA_MCP_KEY"
+
+  # The most letters of the site in a suggested name: an agent writes the name before each tool's.
+  @site_letters 20
 
   @typedoc "What one agent's lines are written from, see the moduledoc."
   @type setup :: %{
@@ -137,10 +141,35 @@ defmodule MishkaAutomation.Hub.Connect do
   defp keyed(blocks, _setup), do: blocks
 
   @doc """
-  The name an agent keeps the MCP at `path` under: `mishka-<path>` (`mishka-all`, `mishka-shop`).
+  The name an agent keeps the MCP at `path` of `site_id` under: `mishka-<site>-<path>`, so an agent
+  that uses two sites keeps both (`mishka-green-shop-all` for the MCP `all` of "Green shop"). The
+  site's part is its name in small letters and digits, whole words while they fit in
+  #{@site_letters}. With no site it is the master site's, as the address is
+  (`MishkaAutomation.Hub.Page.Facts.origin/1`), and a site that is not known has no part. From the
+  sites in memory, no query.
   """
-  @spec client_name(String.t()) :: String.t()
-  def client_name(path), do: "mishka-" <> path
+  @spec client_name(String.t() | nil, String.t()) :: String.t()
+  def client_name(site_id, path) do
+    ["mishka", site_word(site_of(site_id)), path] |> Enum.reject(&is_nil/1) |> Enum.join("-")
+  end
+
+  defp site_of(nil), do: SiteState.get_by_master()
+  defp site_of(site_id), do: SiteState.get(site_id)
+
+  # A site's name always holds Latin letters or digits (`MishkaCmsCore.Runtime.Site`).
+  defp site_word({:ok, %{name: name}}) when is_binary(name) do
+    case MishkaSlug.slugify(name,
+           locales: ["en"],
+           keep: [],
+           digits: :ascii,
+           max_length: @site_letters
+         ) do
+      {:ok, slug} -> slug
+      {:error, _no_latin} -> nil
+    end
+  end
+
+  defp site_word(_unknown), do: nil
 
   @doc "The header value a line sends, the key as the agent reads it from its environment (`variable`)."
   @spec bearer(String.t()) :: String.t()

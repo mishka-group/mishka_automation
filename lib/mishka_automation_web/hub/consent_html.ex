@@ -89,8 +89,8 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
                 )
               }
             />
-            <p :if={@reads == []} class="m-0 mt-1 text-xs text-[#6f6d68]">
-              {gettext("None on this site now: the site's rules leave this agent nothing to call.")}
+            <p :if={@none} class="m-0 mt-1 text-xs text-[#6f6d68]" data-consent="none">
+              {none_text(@none)}
             </p>
           </div>
           <div
@@ -126,6 +126,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
               {gettext("Deny")}
             </button>
             <button
+              :if={is_nil(@none)}
               type="submit"
               name="action"
               value="approve"
@@ -160,6 +161,20 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
     </ul>
     """
   end
+
+  defp none_text(:rights),
+    do:
+      gettext(
+        "None: the agent gets what you yourself may use, and your account may use no tool here. An admin of this site can give you a permission. Then sign in again from the agent."
+      )
+
+  defp none_text(:rules),
+    do:
+      gettext(
+        "None: the rules and settings of this site leave your agent no tool here. An admin of this site can change them. Then sign in again from the agent."
+      )
+
+  defp none_text(:empty), do: gettext("None: this MCP has no tool on this site now.")
 
   defp may_options,
     do: [
