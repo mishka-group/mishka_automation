@@ -383,7 +383,8 @@ defmodule MishkaAutomation.Channels.Telegram do
     token |> Api.call(method, to(method, params, room)) |> Api.ended()
   end
 
-  def send(_payload, _room, _no_token), do: Api.ended({:refused, %{code: 401}})
+  def send(_payload, _room, _no_token),
+    do: Api.ended({:refused, %{code: 401, said: "", more: %{}}})
 
   defp to("answerCallbackQuery", params, _room), do: params
   defp to(_message, params, room), do: Map.put(params, "chat_id", number(room))
