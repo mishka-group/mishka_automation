@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
+  site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
   its Model field. A change of a bot's level reaches the workflow it runs as.
 - "Which event" puts "A blog post is published (any way)" first among a post's events, and the event of its Publish
