@@ -243,7 +243,9 @@ token; the runner puts them on outside. Only a model of the task is asked, at th
 (`MishkaRunner.Door.Wire`; the config `:mishka_runner, :wires` takes more). For chat completions, which many
 gateways speak with words of their own, only the known words of a question go on. The door counts the tokens and
 the dollars of each question in a file of the task and stops at the limit, for every agent alike. A cached token
-without a price counts at the dearest there is. No agent starts without a limit in dollars, a price for its model
+without a price counts at the dearest there is. A question that is cut off before its answer says what it used, by a
+stop, a lost line or a restart of the runner, counts at the most it could have cost: the maker may have taken the money, so
+a task can show more than the bill does. No agent starts without a limit in dollars, a price for its model
 and a token to hand in with.
 
 **The agents** (`MishkaRunner.Agents.ClaudeCode`, `Codex`, `OpenCode`) take nothing from the repository:

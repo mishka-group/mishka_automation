@@ -405,8 +405,26 @@ defmodule MishkaAutomation.MemoryTest do
     assert Enum.all?(runs, &(&1.mode == :memory))
     assert Enum.frequencies_by(runs, & &1.state) == %{succeeded: 2, failed: 1}
 
-    assert [%{started: 5, ok: 4, failed: 1}] =
-             Ash.read!(MishkaAutomation.MemoryStat, tenant: workflow.site_id, authorize?: false)
+    assert [%{started: 5, ok: 4, failed: 1}] = minutes(workflow)
+  end
+
+  test "counts written twice in a minute add up, as when a server stops", ctx do
+    workflow = memory_workflow!(ctx)
+    # One node's minute, as two writes of it.
+    minute = DateTime.utc_now(:second)
+
+    for {started, ok} <- [{2, 1}, {3, 3}] do
+      MishkaAutomation.MemoryStat
+      |> Ash.Changeset.for_create(
+        :write,
+        %{workflow_id: workflow.id, node: "one", minute: minute, started: started, ok: ok},
+        tenant: workflow.site_id,
+        context: %{private: %{ash_oban?: true}}
+      )
+      |> Ash.create!()
+    end
+
+    assert [%{started: 5, ok: 4, failed: 0}] = minutes(workflow)
   end
 
   describe "the last minute" do
@@ -448,6 +466,9 @@ defmodule MishkaAutomation.MemoryTest do
       refute Map.has_key?(Stats.by_site(), site.id)
     end
   end
+
+  defp minutes(workflow),
+    do: Ash.read!(MishkaAutomation.MemoryStat, tenant: workflow.site_id, authorize?: false)
 
   defp memory_workflow!(ctx) do
     site = automation_site(%{})

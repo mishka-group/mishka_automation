@@ -473,239 +473,241 @@ defmodule MishkaAutomationWeb.Template.Setup do
       )
 
     ~H"""
-    <section
-      class="sticky top-4 rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
-      data-testid="template-setup"
-      data-step={@step}
-    >
-      <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-        {gettext("Set up · step {$n} of 4", n: @step)}
-      </div>
-      <h2 class={[
-        "m-0 mt-1.5 text-lg font-semibold tracking-[-0.01em] text-[#17161a]",
-        Components.space_font()
-      ]}>
-        {@entry.name}
-      </h2>
-      <Parts.site_line :if={@step > 1} context={@context} class="mt-1" />
+    <div class="contents">
+      <section
+        class="sticky top-4 rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        data-testid="template-setup"
+        data-step={@step}
+      >
+        <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+          {gettext("Set up · step {$n} of 4", n: @step)}
+        </div>
+        <h2 class={[
+          "m-0 mt-1.5 text-lg font-semibold tracking-[-0.01em] text-[#17161a]",
+          Components.space_font()
+        ]}>
+          {@entry.name}
+        </h2>
+        <Parts.site_line :if={@step > 1} context={@context} class="mt-1" />
 
-      <Parts.marks step={@step} done={@done} created={@created} target={@myself} />
+        <Parts.marks step={@step} done={@done} created={@created} target={@myself} />
 
-      <div :if={@step == 1} class="mk-in" data-testid="template-step-pick">
-        <p
-          class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
-          data-testid="template-describe"
-        >
-          {Template.describe(@entry, @answers)}
-        </p>
-        <div class="mt-3.5 text-[10.5px] font-bold text-[#6f6d68]">{gettext("Its steps")}</div>
-        <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
-          <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
+        <div :if={@step == 1} class="mk-in" data-testid="template-step-pick">
+          <p
+            class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+            data-testid="template-describe"
+          >
+            {Template.describe(@entry, @answers)}
+          </p>
+          <div class="mt-3.5 text-[10.5px] font-bold text-[#6f6d68]">{gettext("Its steps")}</div>
+          <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
+            <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
+          </div>
+          <Parts.lacking sentences={@lacking} class="mt-3.5" />
+          <Parts.begins cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
+          <div
+            :if={@projects == [] and @context.site_id != nil}
+            class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
+            data-testid="template-no-project"
+          >
+            <%= if Own.may_make?(@context.actor, @context.site_id) do %>
+              {gettext("A workflow belongs to a project, and you have none here yet.")}
+              <.link navigate={Routes.projects_path()} class="font-extrabold text-[#4f4bcc]">
+                {gettext("Make a project first")}
+              </.link>
+            <% else %>
+              {Own.no_role()}
+            <% end %>
+          </div>
+          <div :if={@master} class="mt-3.5" data-testid="template-site-picker">
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id="template-site-form"
+              resource={SiteForm}
+              current_user={@context.actor}
+              submit={:external}
+              defaults={%{site_id: @context.site_id}}
+            />
+          </div>
         </div>
-        <Parts.lacking sentences={@lacking} class="mt-3.5" />
-        <Parts.begins cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
-        <div
-          :if={@projects == [] and @context.site_id != nil}
-          class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
-          data-testid="template-no-project"
-        >
-          <%= if Own.may_make?(@context.actor, @context.site_id) do %>
-            {gettext("A workflow belongs to a project, and you have none here yet.")}
-            <.link navigate={Routes.projects_path()} class="font-extrabold text-[#4f4bcc]">
-              {gettext("Make a project first")}
-            </.link>
-          <% else %>
-            {Own.no_role()}
-          <% end %>
-        </div>
-        <div :if={@master} class="mt-3.5" data-testid="template-site-picker">
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id="template-site-form"
-            resource={SiteForm}
-            current_user={@context.actor}
-            submit={:external}
-            defaults={%{site_id: @context.site_id}}
-          />
-        </div>
-      </div>
 
-      <div :if={@step == 2} class="mk-in" data-testid="template-step-connect">
-        <div class="mt-[18px] text-[10.5px] font-bold text-[#6f6d68]">
-          {gettext("It needs these connections")}
+        <div :if={@step == 2} class="mk-in" data-testid="template-step-connect">
+          <div class="mt-[18px] text-[10.5px] font-bold text-[#6f6d68]">
+            {gettext("It needs these connections")}
+          </div>
+          <div class="mt-2 flex flex-col gap-2">
+            <Parts.need_row
+              :for={need <- @needs}
+              need={need}
+              picked={@meta[:instead]}
+              may_connect={may_connect?(assigns) and @context.site_id != nil}
+              target={@myself}
+            />
+            <Components.soft :if={@needs == []} class="px-3 py-2.5 text-xs font-medium text-[#3a382f]">
+              {gettext("It needs nothing. Go on to the questions.")}
+            </Components.soft>
+          </div>
+          <div
+            :if={@missing > 0}
+            class="mt-2.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
+            data-testid="template-needs-warning"
+          >
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{One connection is missing. Connect it now, or go on: the workflow is created as a draft and asks again before its first run.}}\n* {{{$count} connections are missing. Connect them now, or go on: the workflow is created as a draft and asks again before its first run.}}",
+              count: @missing
+            )}
+          </div>
         </div>
-        <div class="mt-2 flex flex-col gap-2">
-          <Parts.need_row
-            :for={need <- @needs}
-            need={need}
-            picked={@meta[:instead]}
-            may_connect={may_connect?(assigns) and @context.site_id != nil}
-            target={@myself}
-          />
-          <Components.soft :if={@needs == []} class="px-3 py-2.5 text-xs font-medium text-[#3a382f]">
-            {gettext("It needs nothing. Go on to the questions.")}
+
+        <div :if={@step == 3} class="mk-in" data-testid="template-step-fill">
+          <div
+            :if={!@asks}
+            class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"
+          >
+            {gettext("A few questions")}
+          </div>
+          <div :if={@asks} class="mt-4" data-testid="template-questions">
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={answers_form_id(assigns)}
+              resource={AnswersForm}
+              current_user={@context.actor}
+              submit={:external}
+              defaults={
+                %{
+                  template: @entry.key,
+                  site_id: @context[:site_id],
+                  actor: @context.actor,
+                  answers: @answers,
+                  more: @answers,
+                  name: @meta[:name],
+                  project_id: @meta[:project_id],
+                  instead: @meta[:instead],
+                  instead_keys: Need.keys(@needs),
+                  projects: @projects
+                }
+              }
+            />
+          </div>
+          <Components.soft
+            :if={!@asks}
+            class="mt-2 px-3 py-2.5 text-xs font-medium text-[#3a382f]"
+            testid="template-no-questions"
+          >
+            {gettext("This template has no question. It is plain automation with fixed steps.")}
+          </Components.soft>
+          <Components.soft class="mt-2.5 px-3 py-2.5 text-xs font-medium text-[#3a382f]">
+            {gettext(
+              "It starts at level 1: every step asks you. It earns more freedom from its own record."
+            )}
           </Components.soft>
         </div>
-        <div
-          :if={@missing > 0}
-          class="mt-2.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
-          data-testid="template-needs-warning"
-        >
-          {gettext(
-            ".input {$count :number}\n.match $count\none {{One connection is missing. Connect it now, or go on: the workflow is created as a draft and asks again before its first run.}}\n* {{{$count} connections are missing. Connect them now, or go on: the workflow is created as a draft and asks again before its first run.}}",
-            count: @missing
-          )}
-        </div>
-      </div>
 
-      <div :if={@step == 3} class="mk-in" data-testid="template-step-fill">
-        <div
-          :if={!@asks}
-          class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"
-        >
-          {gettext("A few questions")}
-        </div>
-        <div :if={@asks} class="mt-4" data-testid="template-questions">
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id={answers_form_id(assigns)}
-            resource={AnswersForm}
-            current_user={@context.actor}
-            submit={:external}
-            defaults={
-              %{
-                template: @entry.key,
-                site_id: @context[:site_id],
-                actor: @context.actor,
-                answers: @answers,
-                more: @answers,
-                name: @meta[:name],
-                project_id: @meta[:project_id],
-                instead: @meta[:instead],
-                instead_keys: Need.keys(@needs),
-                projects: @projects
-              }
+        <div :if={@step == 4} class="mk-in" data-testid="template-step-try">
+          <p class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">
+            {try_text(@outcome, @for_real)}
+          </p>
+          <div class="mt-3 flex flex-col gap-1.5" data-testid="template-try-steps">
+            <Parts.try_row :for={step <- @try_steps} step={step} target={@myself} />
+          </div>
+          <Parts.next_start :if={@workflow} next={Try.next_start(@workflow)} />
+          <.link
+            :if={@run}
+            href={Routes.run_path(@run.id)}
+            target="_blank"
+            rel="noopener"
+            class="mt-2 inline-block text-[11.5px] font-extrabold text-[#4f4bcc] no-underline"
+            data-testid="template-try-run"
+          >
+            {gettext("Open the whole run in a new tab")}
+          </.link>
+          <div
+            :if={@outcome in [:ok, :failed] and not @created and not_well?(@run)}
+            class="mk-in mt-2.5 rounded-xl border border-[#f2dfb8] bg-[#fdf7ea] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#8a5a12]"
+            data-testid="template-try-not-well-done"
+          >
+            {gettext(
+              "This try took the not-well path: the step marked \"stand-in\" answered as if it went wrong, and the rest ran as it would."
+            )}
+          </div>
+          <button
+            :if={
+              @outcome in [:ok, :failed] and not @created and not not_well?(@run) and
+                Try.not_well(@workflow) != %{}
             }
+            type="button"
+            phx-click="try_not_well"
+            phx-target={@myself}
+            data-testid="template-try-not-well"
+            class="mt-2.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+          >
+            {gettext("Try the not-well path")}
+          </button>
+          <div
+            :if={@outcome in [:ok, :warned] and not @created and not not_well?(@run)}
+            class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
+            data-testid="template-try-worked"
+          >
+            {worked_text(@for_real)}
+          </div>
+          <div
+            :if={@outcome == :failed and not @created and not not_well?(@run)}
+            class="mk-in mt-2.5 rounded-xl border border-[#f0c9d2] bg-[#fbeef1] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#a23a52]"
+            data-testid="template-try-failed"
+          >
+            {gettext(
+              "It failed its first try. You can still create the draft and fix it in the builder."
+            )}
+          </div>
+          <p
+            :if={@try_error}
+            class="mt-2.5 mb-0 text-[11.5px] font-bold text-[#a23a52]"
+            role="alert"
+            data-testid="template-try-refused"
+          >
+            {@try_error}
+          </p>
+          <div
+            :if={@created}
+            class="mk-in mt-2.5 rounded-xl border border-[#dcdaf7] bg-[#faf9ff] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#3b37a8]"
+            data-testid="template-created"
+          >
+            {gettext(
+              "The workflow was created as a draft at level 1. Publish it from its page when you are ready."
+            )}
+          </div>
+        </div>
+
+        <PageParts.part
+          :for={part <- @parts}
+          part={part}
+          id={"template-setup-part-" <> part.key}
+          record={@entry}
+          context={@context}
+        />
+
+        <div class="mt-4 flex gap-2.5">
+          <Components.action_button
+            :if={@step > 1 and not @created}
+            phx-click="back"
+            phx-target={@myself}
+            class="h-10 flex-1"
+            data-testid="template-back"
+          >
+            {gettext("Back")}
+          </Components.action_button>
+          <.main
+            step={@step}
+            entry={@entry}
+            asks={@asks}
+            outcome={@outcome}
+            created={@created}
+            workflow={@workflow}
+            form={answers_form_id(assigns)}
+            target={@myself}
           />
         </div>
-        <Components.soft
-          :if={!@asks}
-          class="mt-2 px-3 py-2.5 text-xs font-medium text-[#3a382f]"
-          testid="template-no-questions"
-        >
-          {gettext("This template has no question. It is plain automation with fixed steps.")}
-        </Components.soft>
-        <Components.soft class="mt-2.5 px-3 py-2.5 text-xs font-medium text-[#3a382f]">
-          {gettext(
-            "It starts at level 1: every step asks you. It earns more freedom from its own record."
-          )}
-        </Components.soft>
-      </div>
-
-      <div :if={@step == 4} class="mk-in" data-testid="template-step-try">
-        <p class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">
-          {try_text(@outcome, @for_real)}
-        </p>
-        <div class="mt-3 flex flex-col gap-1.5" data-testid="template-try-steps">
-          <Parts.try_row :for={step <- @try_steps} step={step} target={@myself} />
-        </div>
-        <Parts.next_start :if={@workflow} next={Try.next_start(@workflow)} />
-        <.link
-          :if={@run}
-          href={Routes.run_path(@run.id)}
-          target="_blank"
-          rel="noopener"
-          class="mt-2 inline-block text-[11.5px] font-extrabold text-[#4f4bcc] no-underline"
-          data-testid="template-try-run"
-        >
-          {gettext("Open the whole run in a new tab")}
-        </.link>
-        <div
-          :if={@outcome in [:ok, :failed] and not @created and not_well?(@run)}
-          class="mk-in mt-2.5 rounded-xl border border-[#f2dfb8] bg-[#fdf7ea] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#8a5a12]"
-          data-testid="template-try-not-well-done"
-        >
-          {gettext(
-            "This try took the not-well path: the step marked \"stand-in\" answered as if it went wrong, and the rest ran as it would."
-          )}
-        </div>
-        <button
-          :if={
-            @outcome in [:ok, :failed] and not @created and not not_well?(@run) and
-              Try.not_well(@workflow) != %{}
-          }
-          type="button"
-          phx-click="try_not_well"
-          phx-target={@myself}
-          data-testid="template-try-not-well"
-          class="mt-2.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
-        >
-          {gettext("Try the not-well path")}
-        </button>
-        <div
-          :if={@outcome in [:ok, :warned] and not @created and not not_well?(@run)}
-          class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
-          data-testid="template-try-worked"
-        >
-          {worked_text(@for_real)}
-        </div>
-        <div
-          :if={@outcome == :failed and not @created and not not_well?(@run)}
-          class="mk-in mt-2.5 rounded-xl border border-[#f0c9d2] bg-[#fbeef1] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#a23a52]"
-          data-testid="template-try-failed"
-        >
-          {gettext(
-            "It failed its first try. You can still create the draft and fix it in the builder."
-          )}
-        </div>
-        <p
-          :if={@try_error}
-          class="mt-2.5 mb-0 text-[11.5px] font-bold text-[#a23a52]"
-          role="alert"
-          data-testid="template-try-refused"
-        >
-          {@try_error}
-        </p>
-        <div
-          :if={@created}
-          class="mk-in mt-2.5 rounded-xl border border-[#dcdaf7] bg-[#faf9ff] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#3b37a8]"
-          data-testid="template-created"
-        >
-          {gettext(
-            "The workflow was created as a draft at level 1. Publish it from its page when you are ready."
-          )}
-        </div>
-      </div>
-
-      <PageParts.part
-        :for={part <- @parts}
-        part={part}
-        id={"template-setup-part-" <> part.key}
-        record={@entry}
-        context={@context}
-      />
-
-      <div class="mt-4 flex gap-2.5">
-        <Components.action_button
-          :if={@step > 1 and not @created}
-          phx-click="back"
-          phx-target={@myself}
-          class="h-10 flex-1"
-          data-testid="template-back"
-        >
-          {gettext("Back")}
-        </Components.action_button>
-        <.main
-          step={@step}
-          entry={@entry}
-          asks={@asks}
-          outcome={@outcome}
-          created={@created}
-          workflow={@workflow}
-          form={answers_form_id(assigns)}
-          target={@myself}
-        />
-      </div>
+      </section>
 
       <.connect_window
         :if={@connecting}
@@ -714,7 +716,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         round={@round}
         actor={@context.actor}
       />
-    </section>
+    </div>
     """
   end
 
