@@ -23,7 +23,14 @@
 - Settings, Knowledge says of a model for embeddings without a model provider that it embeds nothing now, since when, and
   where to pick one, not that none is picked "yet" beside its name. "Pick another model" comes first when the model in
   use does not work.
-- The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
+- The Settings tab of a workflow, the settings of a connection and the window of a budget say at once who saved them while
+  you had words in them that are not saved; with nothing typed they follow what was saved.
+- A new budget for something that has one already says what that one is and saves nothing until it is saved again, so nobody
+  loses the budget somebody else set meanwhile.
+- When two people changed the same field of a connection, the second is told the other's value, and of a secret only that
+  another one was saved. The message after a save names a project or connection as it is called now.
+- People finds a person by the words of their name in any order, also when the name is read from the address.
+- A version says one number of steps: the condition of a pipe is no longer counted as a step added.
 - A new name or description of a published workflow holds at once and no longer asks for a publish.
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.

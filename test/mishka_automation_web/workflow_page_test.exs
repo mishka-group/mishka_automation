@@ -1391,6 +1391,31 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=version-draft]", "2 steps added")
     end
 
+    test "a pipe's condition is no step: what was added is what the version has", ctx do
+      condition = %{"value" => "input.go", "is" => "eq", "compared_with" => "yes"}
+
+      draft =
+        @draft
+        |> Map.put("groups", [
+          %{"key" => "main", "name" => "Main"},
+          %{"key" => "later", "name" => "Later"}
+        ])
+        |> put_in(["steps", Access.at(1), "group"], "later")
+        |> Map.put("pipes", [%{"from" => "main", "to" => "later", "condition" => condition}])
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> create_workflow!(ctx.opts)
+        |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+      view = open(ctx.conn, workflow, "?tab=versions")
+      render_async(view)
+
+      chips = view |> element("[data-testid=version-1] [data-testid=version-changes]") |> render()
+      assert unmarked(chips) =~ "2 steps added"
+      assert unmarked(chips) =~ ~r/2 steps\s*</
+    end
+
     test "cards newest first with what changed; six, then six more", ctx do
       workflow = live!(ctx)
       changed = put_in(@draft, ["steps", Access.at(0), "name"], "Fetch it")
@@ -1582,8 +1607,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       save_settings(hers, %{"description" => "Sums the month up", "keep_days" => "365"})
 
       said = view |> element("[data-testid=settings-saved-by]") |> render() |> unmarked()
-      assert said =~ MishkaAutomation.People.display(other) <> " saved these settings"
-      assert said =~ "What you typed is kept."
+
+      assert said =~
+               MishkaAutomation.People.display(other) <> " saved this while you had it open."
+
+      assert said =~ "What you typed is kept, and what you did not touch takes their values"
       # Who typed nothing follows it, with nothing to be told; and so does who saved it.
       for quiet <- [tab, hers], do: refute(has_element?(quiet, "[data-testid=settings-saved-by]"))
 
@@ -1628,7 +1656,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       type_settings(view, %{"name" => "Monthly digest"})
       save_settings(tab, %{"keep_days" => "365"})
       said = view |> element("[data-testid=settings-saved-by]") |> render()
-      assert unmarked(said) =~ "You saved these settings in another tab"
+      assert unmarked(said) =~ "You saved this in another tab"
 
       view |> element("[data-testid=settings-discard]") |> render_click()
       refute has_element?(view, "[data-testid=settings-saved-by]")

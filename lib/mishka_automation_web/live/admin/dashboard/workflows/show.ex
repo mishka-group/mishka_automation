@@ -76,6 +76,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Leave
+  alias MishkaAutomationWeb.Meanwhile
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
@@ -85,6 +86,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias Phoenix.LiveView.JS
 
   @page MishkaAutomation.Events.workflow_page()
+  @settings_saved [:update_settings, :master_update_settings]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -716,15 +718,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   # An open Settings tab with unsaved words says at once who else saved the settings. A save of this
   # page's own form is no one else's.
-  defp tell_settings(
-         %{assigns: %{tab: %{key: "settings"}, workflow: %{id: id}}} = socket,
-         %Ash.Notifier.Notification{action: %{name: name}, data: %{id: id}, from: from} = saved
-       )
-       when name in [:update_settings, :master_update_settings] and from != self() do
-    send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
-      id: "workflow-tab-settings",
-      saved_by: saved.actor
-    )
+  defp tell_settings(%{assigns: %{tab: %{key: "settings"}, workflow: %{id: id}}} = socket, saved) do
+    with {:ok, person} <- Meanwhile.saved_by(saved, id, @settings_saved) do
+      send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
+        id: "workflow-tab-settings",
+        saved_by: person
+      )
+    end
 
     socket
   end

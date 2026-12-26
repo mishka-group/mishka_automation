@@ -107,6 +107,96 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert kept.sealed_secret == ctx.connection.sealed_secret
     end
 
+    defp settings(conn, connection) do
+      {:ok, view, _html} = live(conn, path(connection, tab: "settings"))
+      view
+    end
+
+    defp settings_form(view, values),
+      do: form(view, "[data-testid=connection-settings] form", %{"form" => values})
+
+    defp saved_by(view),
+      do: view |> element("[data-testid=connection-saved-by]") |> render() |> unmarked()
+
+    defp named?(view, name),
+      do:
+        has_element?(
+          view,
+          "[data-testid=connection-settings] [name='form[name]'][value='#{name}']"
+        )
+
+    test "a save elsewhere is followed by an untouched form and told over unsaved words", ctx do
+      other =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      hers = settings(log_in(build_conn_for_host(), other), ctx.connection)
+      [typing, idle] = for _tab <- 1..2, do: settings(ctx.site_conn, ctx.connection)
+
+      typing |> settings_form(%{"description" => "Mine"}) |> render_change()
+      hers |> settings_form(%{"name" => "Front desk"}) |> render_submit()
+      for view <- [typing, idle, hers], do: settled(view)
+
+      said = saved_by(typing)
+
+      assert said =~
+               MishkaAutomation.People.display(other) <> " saved this while you had it open."
+
+      assert said =~ "What you typed is kept"
+      assert named?(typing, "Help desk")
+
+      for view <- [idle, hers] do
+        assert named?(view, "Front desk")
+        refute has_element?(view, "[data-testid=connection-saved-by]")
+      end
+
+      typing |> settings_form(%{"description" => "Mine"}) |> render_submit()
+      assert unmarked(settled(typing)) =~ ~s(The settings of &quot;Front desk&quot; are saved.)
+      refute has_element?(typing, "[data-testid=connection-saved-by]")
+      assert named?(typing, "Front desk")
+
+      # Undoing what was typed leaves nothing to be told, and the form follows.
+      idle |> settings_form(%{"description" => "Another"}) |> render_change()
+      hers |> settings_form(%{"name" => "Desk"}) |> render_submit()
+      settled(hers)
+      settled(idle)
+      assert saved_by(idle) =~ "saved this while you had it open."
+      idle |> settings_form(%{"description" => "Mine"}) |> render_change()
+      settled(idle)
+      refute has_element?(idle, "[data-testid=connection-saved-by]")
+      assert named?(idle, "Desk")
+    end
+
+    test "what two people both changed is said by its value, a secret never", ctx do
+      [first, second] = for _tab <- 1..2, do: settings(ctx.site_conn, ctx.connection)
+      second |> settings_form(%{"name" => "Back desk"}) |> render_change()
+
+      first
+      |> settings_form(%{
+        "name" => "Front desk",
+        "unattended" => "false",
+        "secret" => "wh-first-new-secret"
+      })
+      |> render_submit()
+
+      settled(first)
+      settled(second)
+      assert saved_by(second) =~ "You saved this in another tab"
+
+      mine = %{"name" => "Back desk", "secret" => "wh-second-new-secret"}
+      html = second |> settings_form(mine) |> render_submit() |> unmarked()
+
+      assert html =~ "Somebody changed this to “Front desk” meanwhile. Save again to keep yours."
+      assert html =~ "Somebody saved another key meanwhile. Save again to keep yours."
+      refute html =~ "wh-first-new-secret"
+      kept = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      assert to_string(kept.name) == "Front desk"
+
+      second |> settings_form(mine) |> render_submit()
+      saved = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      assert {to_string(saved.name), saved.unattended} == {"Back desk", false}
+      refute saved.sealed_secret == kept.sealed_secret
+    end
+
     test "Replace the secret needs a secret and why, seals only it and keeps why in What changed",
          ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
