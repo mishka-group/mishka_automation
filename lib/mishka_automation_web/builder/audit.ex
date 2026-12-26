@@ -78,7 +78,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `memory_off`: the workflow runs in memory (its `run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
   | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
   | `answer_start`: a start answers a CMS event at once, and a step on its line waits (a person, a time, a coding agent, another workflow), or changes something while nothing there answers. It is the cause of the line's other findings and stands before every other error; where an event tells the same once it is done (`MishkaAutomation.Triggers.Events.told_after/1`) those are not told apart | error | Answer the caller | "Start once … instead", which starts on that event and reads its fields where it hands them; none when there is no such event |
-  | `answer_durable`: a start answers a CMS event, and the workflow is durable, whose runs begin only after the action is done; a publish is refused. Told of a draft that does not build too | error | Answer the caller | "Run it in memory", on a site whose memory runs a master turned on, while no step of the draft waits: a window that sets how the workflow runs (`MishkaAutomationWeb.Builder.FormWindow.RunInMemory`) |
+  | `answer_durable`: a start answers a CMS event, and the workflow is durable, whose runs begin only after the action is done; a publish is refused. Told of a draft that does not build too | error | Answer the caller | "Run it in memory", on a site whose memory runs a master turned on, while no step of the draft waits, and `answer_start`'s own while nothing answers yet: a window that sets how the workflow runs (`MishkaAutomationWeb.Builder.FormWindow.RunInMemory`) |
   | `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused. Of a draft that does not build only `answer_time` is told, since the others follow the built line | error | Answer the caller | — |
   | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
@@ -1199,12 +1199,26 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp caused({key, event, _timeout_ms}, found, steps) do
     case culprit(found, steps) do
       nil ->
-        {[], found}
+        {[], if(Enum.any?(steps, &answer?/1), do: found, else: either(found, event))}
 
       {why, id} ->
         told = Events.told_after(event)
         step = Enum.find(steps, &(&1["id"] == id))
         {[start_row(key, why, step["name"] || id, told)], beside(found, told)}
+    end
+  end
+
+  # Before a step says what the person wants, both ways are offered: to check it, or to start later.
+  defp either(found, event) do
+    case Events.told_after(event) do
+      nil ->
+        found
+
+      told ->
+        Enum.map(found, fn
+          %{rule: "answer_durable"} = durable -> Map.put(durable, :once, told.once)
+          other -> other
+        end)
     end
   end
 
@@ -1242,7 +1256,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             ),
           else: else_do
         ),
-      fixes: if(told, do: [%{fix: "after", label: told.once}], else: [])
+      fixes: after_fix(told[:once])
     }
   end
 
@@ -1291,10 +1305,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       message: answering_words(found.rule),
       detail: found.message,
       suggestion: answering_advice(found.rule, memory),
-      fixes: answering_fixes(found.rule, memory)
+      fixes: after_fix(found[:once]) ++ answering_fixes(found.rule, memory)
     }
     |> memory_target(found)
   end
+
+  defp after_fix(nil), do: []
+  defp after_fix(once), do: [%{fix: "after", label: once}]
 
   # How it runs is the workflow's own, never its draft's, so the fix is a window, which asks first.
   # `memory` is whether the site has memory runs, and whether a step of the draft waits, which a run
@@ -2652,7 +2669,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> connected()
   end
 
-  defp fixed("answer_start", "after", found, document, _ctx) do
+  defp fixed(rule, "after", found, document, _ctx)
+       when rule in ["answer_start", "answer_durable"] do
     alone? = match?([_only], TriggerPart.ordered(document.nodes))
 
     ops =

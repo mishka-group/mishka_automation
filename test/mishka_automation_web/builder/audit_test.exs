@@ -2416,6 +2416,22 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       end
     end
 
+    test "a start with no step yet offers both: to check in memory, or to start once it is done",
+         ctx do
+      AnswerDesk.memory!(ctx.site.id)
+      empty = document(%{AnswerDesk.draft(@page, %{}, [], []) | "groups" => []})
+
+      assert [%{rule: "answer_durable", node: start, fixes: fixes}] = answer_rows(empty, ctx)
+      assert ["after", "memory"] = Enum.map(fixes, & &1.fix)
+
+      viewer = %{actor: ctx.admin, site_id: ctx.site.id}
+
+      assert {:ops, ops, _label} =
+               Audit.fix("answer_durable", "after", [{:node, start}], empty, viewer)
+
+      assert answer_rows(applied(empty, ops), ctx) == []
+    end
+
     test "one press starts it once the thing is done, and every row of that cause goes", ctx do
       settings = %{
         "timeout_ms" => 900,

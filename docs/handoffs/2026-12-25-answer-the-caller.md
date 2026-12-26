@@ -31,6 +31,7 @@ A person who wants "when a post is published, ask me first" picks "Before a blog
 - The Audit's `answer_start` is one row, first, for a line with a step that waits, or one that changes something while
   nothing answers. Its button starts on that event, and moves what reads the event's fields (`input.title` to
   `input.post.title`) while the workflow has one start. A Lua script's `input().title` is not moved.
+  A start with nothing that answers yet offers both: this button and "Run it in memory".
 
 ## Good to know
 
