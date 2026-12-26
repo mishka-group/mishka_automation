@@ -120,12 +120,15 @@ defmodule MishkaRunner.Door.RouteTest do
         {"Cookie", "of=box"},
         {"Host", "elsewhere.test"},
         {"X-Forwarded-Host", "elsewhere.test"},
+        {"User-Agent", "agent/2.6.7"},
+        {"X-OpenCode-Session", "ses_1"},
         {"Anthropic-Version", "2023-06-01"}
       ])
 
     assert_receive {:asked, "POST /v1/messages?beta=true HTTP/1.1", headers, body}
     assert %{"x-api-key" => @key, "anthropic-version" => "2023-06-01"} = headers
     assert headers["accept-encoding"] == "identity"
+    assert %{"user-agent" => "agent/2.6.7", "x-opencode-session" => "ses_1"} = headers
 
     refute inspect(headers) =~ "of-the-box" or inspect(headers) =~ "elsewhere" or
              is_map_key(headers, "cookie")
@@ -164,6 +167,180 @@ defmodule MishkaRunner.Door.RouteTest do
     assert ask(context, "GET /hub/other", "") =~ "403"
     refute_received {:asked, _line, _headers, _body}
     assert tokens(door) == []
+  end
+
+  describe "the commits of a task" do
+    @patch <<"From ", 0, 255, "\n">>
+    @bytes [{"content-type", "application/octet-stream"}]
+
+    # The site gives the address `token` to the agent of the door, as `tasks.submit` answers it.
+    defp hand_in_at(context, token, how \\ &%{"structuredContent" => %{"result" => &1}}) do
+      result =
+        how.(%{"result" => "send", "command" => "curl '#{Door.address()}/submits/#{token}'"})
+
+      send(context.site, {:next, whole(200, %{"id" => 1, "result" => result})})
+      params = %{"name" => "tasks-submit", "arguments" => %{}}
+      call = %{"id" => 1, "method" => "tools/call", "params" => params}
+      assert ask(context, "POST /hub", call) =~ "HTTP/1.1 200"
+      assert_receive {:asked, "POST /tools/here HTTP/1.1", _headers, _body}
+    end
+
+    defp commits(context, token, said, headers \\ @bytes),
+      do: context |> send_to(raw("POST /submits/#{token}", said, headers)) |> rest()
+
+    defp raw(line, body, headers) do
+      headers = [{"content-length", byte_size(body)} | headers]
+      ["#{line} HTTP/1.1\r\n", for({n, v} <- headers, do: "#{n}: #{v}\r\n"), "\r\n", body]
+    end
+
+    # A site that says what it was told to say next.
+    setup do
+      site =
+        start_supervised!(
+          {Task,
+           fn ->
+             Stream.repeatedly(fn ->
+               receive do
+                 {:next, answer} -> receive(do: ({:ask, from} -> send(from, {:say, answer})))
+               end
+             end)
+             |> Stream.run()
+           end}
+        )
+
+      port =
+        Upstream.start(fn send ->
+          send(site, {:ask, self()})
+          receive(do: ({:say, answer} -> send.(answer)))
+        end)
+
+      %{site: site, port: port, token: String.duplicate("aB-_", 11)}
+    end
+
+    test "go to the site of its tools as they are, with nothing that is ours or the box's",
+         %{token: token} = context do
+      door(context, context.port)
+
+      for how <- [
+            &%{"structuredContent" => %{"result" => &1}},
+            &%{"structuredContent" => %{"result" => %{"result" => &1}}},
+            &%{"content" => [%{"type" => "text", "text" => JSON.encode!(%{"result" => &1})}]}
+          ] do
+        hand_in_at(context, token, how)
+        send(context.site, {:next, whole(200, %{"files" => 2})})
+
+        said =
+          commits(context, token, @patch, [
+            {"Authorization", "Bearer of-the-box"},
+            {"X-Forwarded-For", "10.0.0.1"},
+            {"Host", "elsewhere.test"} | @bytes
+          ])
+
+        assert {~s({"files":2}), true} = chunks(said)
+        line = "POST /automation/coding/submits/#{token} HTTP/1.1"
+        assert_receive {:asked, ^line, headers, @patch}
+
+        assert Map.keys(headers) --
+                 ~w(accept-encoding content-type content-length host user-agent) ==
+                 []
+
+        assert headers["host"] == "127.0.0.1:#{context.port}"
+        for ours <- [@key, @token, "of-the-box"], do: refute(inspect(headers) =~ ours)
+      end
+    end
+
+    test "are sent to the address the site names, which is the door", context do
+      submits = Path.expand("../../../../test/fixtures/coding/door.json", __DIR__)
+
+      assert submits |> File.read!() |> JSON.decode!() == %{
+               "submits" => Door.address() <> "/submits/"
+             }
+
+      assert context.token != ""
+    end
+
+    test "go nowhere before the site gave this box an address, nor to another or an older one",
+         %{token: token} = context do
+      door(context, context.port)
+      assert commits(context, token, @patch) =~ "404"
+
+      hand_in_at(context, token)
+      newer = String.duplicate("cD01", 11)
+      assert commits(context, newer, @patch) =~ "404"
+
+      hand_in_at(context, newer)
+      assert commits(context, token, @patch) =~ "404"
+
+      # The door of the next attempt knows none of them.
+      :ok = stop_supervised(Door)
+      door(context, context.port)
+      assert commits(context, newer, @patch) =~ "404"
+      refute_received {:asked, "POST /automation" <> _line, _headers, _body}
+    end
+
+    test "go by one method, as one type, no more than the site takes, and add nothing to the address",
+         %{token: token} = context do
+      door(context, context.port)
+      hand_in_at(context, token)
+
+      for line <- [
+            "POST /submits/",
+            "POST /submits/#{token}/../../../runner/poll",
+            "POST /submits/#{token}/",
+            "POST /submits/#{token}?a=b",
+            "POST /submits/#{token}%2f..",
+            "POST /submits/@elsewhere.test/#{token}",
+            "POST /automation/coding/submits/#{token}"
+          ],
+          do: assert(rest(send_to(context, raw(line, "x", @bytes))) =~ "HTTP/1.1 40")
+
+      for method <- ~w(GET PUT DELETE),
+          do:
+            assert(
+              rest(send_to(context, raw("#{method} /submits/#{token}", "", @bytes))) =~ "405"
+            )
+
+      assert commits(context, token, @patch, []) =~ "415"
+      assert commits(context, token, @patch, [{"content-type", "text/html"}]) =~ "415"
+      assert commits(context, token, String.duplicate("x", 2_000_001)) =~ "413"
+      refute_received {:asked, "POST /automation" <> _line, _headers, _body}
+    end
+
+    test "do not follow the site to another address, and what it refuses is told without the token",
+         %{token: token} = context do
+      door(context, context.port)
+      hand_in_at(context, token)
+
+      away = "location: http://127.0.0.1:#{context.port}/elsewhere\r\n"
+      send(context.site, {:next, whole(302, "", away)})
+      said = commits(context, token, @patch)
+      assert said =~ "HTTP/1.1 302"
+      refute said =~ "location"
+
+      send(context.site, {:next, whole(422, %{"error" => "Not #{token}."})})
+      assert commits(context, token, @patch) =~ "Not [hidden]."
+
+      assert_received {:asked, "POST /automation" <> _first, _headers, _body}
+      assert_received {:asked, "POST /automation" <> _second, _headers, _body}
+      refute_received {:asked, _line, _headers, _body}
+    end
+
+    test "leave no address in the log", %{token: token} = context do
+      Logger.put_module_level(Door.Route, :info)
+      on_exit(fn -> Logger.delete_module_level(Door.Route) end)
+      door(context, context.port)
+
+      log =
+        capture_log([level: :info], fn ->
+          hand_in_at(context, token)
+          send(context.site, {:next, whole(200, %{"files" => 2})})
+          commits(context, token, @patch)
+          commits(context, "another", @patch)
+        end)
+
+      assert log =~ "The box asked the site for the commits: 200"
+      refute log =~ token
+    end
   end
 
   test "a task is handed in when the site took the call, by whichever name the tool was called",
@@ -207,6 +384,13 @@ defmodule MishkaRunner.Door.RouteTest do
     door = door(context, port)
     refute Door.handed_in?(door)
     assert call.(door, "call_tool", %{"name" => "tasks.submit"}, %{})
+    :ok = stop_supervised(Door)
+
+    # As the hub's own form of it sends it.
+    door = door(context, port)
+    refute call.(door, "call_tool", %{"input" => %{"name" => "tasks.get"}}, %{})
+    refute call.(door, "call_tool", %{"input" => %{"input" => %{}}}, %{})
+    assert call.(door, "call_tool", %{"input" => %{"name" => "tasks.submit"}}, %{})
     :ok = stop_supervised(Door)
 
     # Several calls in one question, of which each has its own answer, also as events.

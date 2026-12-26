@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Workflow.Page.MemoryLimitsForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Workflow.Definition.Limits.Memory, as: MemoryLimits
+  alias MishkaAutomation.Workflow.Readable
 
   @limits [:on_full, :keep_failures, :keep_failure_input, :sample_every]
 
@@ -206,10 +207,10 @@ defmodule MishkaAutomation.Workflow.Page.MemoryLimitsForm do
         {:ok,
          struct(
            changeset.resource,
-           Map.merge(MemoryLimitsForm.defaults(saved.draft), %{
+           Map.merge(MemoryLimitsForm.defaults(Readable.of(saved)), %{
              id: Ash.UUID.generate(),
              workflow_id: id,
-             before: MemoryLimitsForm.defaults(workflow.draft)
+             before: MemoryLimitsForm.defaults(Readable.of(workflow))
            })
          )}
       end

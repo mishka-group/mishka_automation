@@ -1,0 +1,50 @@
+# 83. An API's description is read into tools; calls go where a person said
+
+2026-12-25. #366.
+
+## Why
+
+Many services have no MCP server and publish an OpenAPI description. Its operations are what an agent
+and a workflow need: a name, what it does and what it takes. The description is a text from outside.
+It says where to send a call and which sign-in to use, and the hub holds the site's sealed key.
+
+## The decision
+
+1. **It is one more server kind.** `openapi` on `"hub:server_kinds"` lists operations in the shape an MCP
+   server lists tools. The row, the checks of a definition, the door, the cards, the claim to read
+   (ADR 0046), the breaker, the call log and the pages are the ones every outside server has.
+2. **A person gives two addresses.** `url` is the service's own and `spec` is where the description is.
+   Scheme, host and port of a call come from `url` and nothing else. An address the description names
+   is shown on the server's page and never called.
+3. **A request is built from fields, never from text put together.** The path and the query are set on
+   the parsed `url`, each value encoded. A value that would climb out of its place in the path, or
+   leaves it empty, is not sent, and the caller reads why.
+4. **The key goes to `url` only.** The description is read without it, unless it is at the same scheme,
+   host and port. A call follows no redirect. Headers the hub sets itself are no input of a tool, and
+   the sign-in's are put last.
+5. **A tool carries the recipe of its request** in `_meta["mishka/request"]`: the method, the path and
+   where each input goes. A call reads the row and nothing more. The recipe is a part of what a person
+   confirms, so an operation that moves asks again.
+6. **The description is read as maps with text keys**, by our own small reader. Nothing in it becomes an
+   atom, a struct or a module. References are followed inside the document only, and a schema's become
+   `$defs`. The size of the text, the operations, the inputs and the parts of a schema are capped.
+7. **What cannot be a tool is left out with a reason** a person reads on the server's page: a file, a
+   cookie, another address, a sign-in the hub has none for, an operation the service gave up.
+8. **At most 50 operations become tools by themselves.** More of them would fill an agent's list with
+   what nobody asked for, so a person picks, at most 200. The picks are names. One the description no
+   longer lists stays picked and is no tool, so a file that is broken for an hour loses nobody's picks.
+   No agent may pick: which operations of an outside service exist on the site is a person's choice.
+
+## What was looked at
+
+- `open_api_spex` reads a description into structs and makes atoms of the names in it.
+- `ash_json_api` and Ash AI write descriptions and read none.
+- `ash_json_api_wrapper` and `oapi_generator` write modules when a project is built. A person gives this
+  address at run time.
+
+## What it costs
+
+- A GET is a claim, as an MCP server's hint is: a person confirms each reading operation once.
+- Swagger 2.0, files, cookies and each person's own sign-in are not there.
+- Arguments are not checked against the schema before they are sent. The service checks them, and its
+  refusal is an answer the caller reads.

@@ -556,8 +556,9 @@ defmodule MishkaAutomation.Hub.Servers do
 
   @doc """
   Reads `server`'s tools, signed in as `user` when its sign-in is each person's own (nil for the
-  job): `{:ok, %{tools:, protocol_version:, ms:}}` or `{:error, reason}`. A person with no sign-in
-  there is told to sign in only once the address answers (one more request then).
+  job): `{:ok, %{tools:, protocol_version:, ms:}}` or `{:error, reason}`, with `spec_facts` and
+  `offered` when its kind gave them. A person with no sign-in there is told to sign in only once the
+  address answers (one more request then).
   """
   @spec read(struct(), struct() | nil) :: {:ok, map()} | {:error, term()}
   def read(server, user) do
@@ -566,8 +567,16 @@ defmodule MishkaAutomation.Hub.Servers do
 
       with {:ok, kind} <- kind_of(server),
            {:ok, tools, facts} <- kind.module.tools(server, signed(server, user)) do
-        kept = kept_tools(server, tools)
-        {:ok, %{tools: kept, protocol_version: facts[:protocol_version], ms: ms(started)}}
+        read =
+          facts
+          |> Map.take([:spec_facts, :offered])
+          |> Map.merge(%{
+            tools: kept_tools(server, tools),
+            protocol_version: facts[:protocol_version],
+            ms: ms(started)
+          })
+
+        {:ok, read}
       else
         {:error, {:authorization_required, _info} = reason} ->
           {:error, unsigned_at(server, reason)}
@@ -741,6 +750,7 @@ defmodule MishkaAutomation.Hub.Servers do
   defp failure?({:authorization_required, _info}), do: false
   defp failure?({:insufficient_scope, _info}), do: false
   defp failure?(:no_sign_in), do: false
+  defp failure?({:not_sent, _sentence}), do: false
   defp failure?({:http_error, status, _body}) when status in [400, 401, 403, 404, 422], do: false
   defp failure?(_reason), do: true
 
@@ -748,6 +758,7 @@ defmodule MishkaAutomation.Hub.Servers do
   defp outcome({:error, reason}) when reason in [:removed, :paused, :no_sign_in], do: :refused
   defp outcome({:error, {:off, _at}}), do: :refused
   defp outcome({:error, {:slow_down, _ms}}), do: :refused
+  defp outcome({:error, {:not_sent, _sentence}}), do: :refused
   defp outcome({:error, _reason}), do: :error
 
   @doc """
@@ -956,6 +967,8 @@ defmodule MishkaAutomation.Hub.Servers do
   def sentence(:unknown_kind, _server),
     do: gettext("No installed plugin knows this kind of server.")
 
+  def sentence({:not_sent, sentence}, server), do: sentence(sentence, server)
+  def sentence(sentence, _server) when is_binary(sentence), do: String.slice(sentence, 0, 300)
   def sentence(_reason, _server), do: gettext("The server could not be reached.")
 
   defp host_of(%{url: url}) when is_binary(url), do: URI.parse(url).host || url

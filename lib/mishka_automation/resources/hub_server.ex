@@ -35,6 +35,10 @@ defmodule MishkaAutomation.HubServer do
       resource's `guardedstruct`. One server's Overview lists them, with no read of its own.
     * `tools`: the tool definitions as the server listed them when they were last read
       (`:refresh`), at most 200, each `%{"name", "description", "inputSchema", "annotations"}`.
+    * A server of the kind `openapi` (`MishkaAutomation.Hub.Servers.OpenApi`) has more: `spec`, the
+      address of its OpenAPI description; `spec_facts`, what the last read found in it; `offered`,
+      a line for each operation it lists, which no read loads unless it asks; and `picked`, the
+      names of those that are tools, nil while nobody picked.
 
   ## Who may do what
 
@@ -64,10 +68,13 @@ defmodule MishkaAutomation.HubServer do
     # The MCP hub page's server form and table, and the reads One server opens one with (#66).
     fragments: [MishkaAutomation.Resources.Fragments.HubServerAdmin]
 
+  alias MishkaAutomation.Hub.Servers.OpenApi.Description
+
   alias MishkaAutomation.Resources.Changes.{
     HubServerAddress,
     HubServerHealth,
     HubServerKey,
+    HubServerPick,
     HubServerRemove,
     ServerToolsChanged
   }
@@ -86,7 +93,7 @@ defmodule MishkaAutomation.HubServer do
         ] ++ @manage
   @system [:live, :engine_read, :note_failure, :note_answer, :put_client]
   @healths [:reading, :healthy, :slow, :unreachable, :paused]
-  @setup [:name, :kind, :url, :auth, :key_header, :prefix, :group, :first_rule]
+  @setup [:name, :kind, :url, :spec, :auth, :key_header, :prefix, :group, :first_rule]
   @limits [:calls_a_minute, :give_up_after, :stop_after, :try_again_after, :shorten_after]
   @kept_checks 5
   @check_minutes 1
@@ -153,7 +160,8 @@ defmodule MishkaAutomation.HubServer do
     end
   end
 
-  # The shape of one health check; `HubServerHealth` builds the list through `__guarded_change__/1`.
+  # The shapes of the row's lists and maps; `HubServerHealth` builds them through
+  # `__guarded_change__/1`.
   guardedstruct do
     sub_field :checks, list(struct()), structs: true do
       field :at, String.t(), enforce: true, derives: "validate(datetime)"
@@ -165,6 +173,26 @@ defmodule MishkaAutomation.HubServer do
       field :ms, integer(), derives: "validate(optional=[integer])"
       field :error, String.t(), derives: "validate(optional=[string, max_len=300])"
     end
+
+    sub_field :spec_facts, struct() do
+      field :setup, String.t(), enforce: true, derives: "validate(string, max_len=64)"
+      field :hash, String.t(), enforce: true, derives: "validate(string, max_len=64)"
+      field :etag, String.t(), derives: "validate(optional=[string, max_len=200])"
+      field :title, String.t(), derives: "validate(optional=[string, max_len=200])"
+      field :version, String.t(), derives: "validate(optional=[string, max_len=60])"
+      field :openapi, String.t(), enforce: true, derives: "validate(string, max_len=20)"
+      field :listed, integer(), enforce: true, derives: "validate(integer)"
+      field :left, integer(), enforce: true, derives: "validate(integer)"
+      field :names, list(String.t()), derives: "validate(list, max_len=5)"
+      field :asks, String.t(), derives: "validate(optional=[string, max_len=80])"
+
+      sub_field :reasons, list(struct()), structs: true do
+        field :name, String.t(), enforce: true, derives: "validate(string, max_len=128)"
+        field :why, String.t(), enforce: true, derives: "validate(string, max_len=20)"
+      end
+    end
+
+    field :offered, list(struct()), structs: Description
   end
 
   actions do
@@ -263,6 +291,35 @@ defmodule MishkaAutomation.HubServer do
       accept @limits
       validate {TenantContext, require_master: false}
       validate attribute_equals(:removed_at, nil), message: "A removed server cannot be changed."
+    end
+
+    update :pick do
+      description "Picks which operations of an API's description are tools, at most 200: `add` and `drop` by name. The hub reads its tools again."
+      require_atomic? false
+      accept []
+
+      argument :add, {:array, :string},
+        default: [],
+        constraints: [max_length: 2000, items: [max_length: 128]],
+        description: "The names that become tools, from the operations its description lists."
+
+      argument :drop, {:array, :string},
+        default: [],
+        constraints: [max_length: 2000, items: [max_length: 128]],
+        description: "The names that are no tool any more."
+
+      validate {TenantContext, require_master: false}
+
+      validate attribute_equals(:kind, "openapi"),
+        message: "Only the operations of an API are picked."
+
+      validate attribute_equals(:removed_at, nil), message: "A removed server cannot be changed."
+
+      validate attribute_does_not_equal(:health, :paused),
+        message: "It is paused. Turn it on first."
+
+      change HubServerPick
+      change HubServerHealth
     end
 
     update :rotate_key do
@@ -390,6 +447,7 @@ defmodule MishkaAutomation.HubServer do
              :edit,
              :master_edit,
              :limits,
+             :pick,
              :rotate_key,
              :pause,
              :resume,
@@ -419,7 +477,7 @@ defmodule MishkaAutomation.HubServer do
   end
 
   changes do
-    change ServerToolsChanged, on: [:create, :update], where: [changing(:tools)]
+    change ServerToolsChanged, on: [:create, :update]
   end
 
   multitenancy do
@@ -576,6 +634,34 @@ defmodule MishkaAutomation.HubServer do
     attribute :tools, {:array, :map}, allow_nil?: false, public?: true, default: []
     attribute :tools_read_at, :utc_datetime_usec, public?: true
     attribute :protocol_version, :string, public?: true, constraints: [max_length: 20]
+
+    attribute :spec, :string do
+      public? true
+      constraints max_length: 2000
+
+      description "The address of the service's OpenAPI description, for a server of the kind `openapi`."
+    end
+
+    attribute :spec_facts, :map do
+      public? true
+      description "What the last read found in the description; see the moduledoc."
+    end
+
+    attribute :picked, {:array, :string} do
+      public? true
+      constraints max_length: 200, items: [max_length: 128]
+      description "The operations that are tools, by name; none said, all of a short description."
+    end
+
+    attribute :offered, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+      select_by_default? false
+
+      description "A line for each operation the description lists: its name, title, method, path, tag and why it is no tool."
+    end
+
     attribute :paused_why, :string, public?: true, constraints: [max_length: 300]
     attribute :removed_at, :utc_datetime_usec, public?: true
     attribute :removed_why, :string, public?: true, constraints: [max_length: 300]
@@ -613,14 +699,21 @@ defmodule MishkaAutomation.HubServer do
     identity :unique_name, [:name], where: expr(is_nil(removed_at))
   end
 
-  @doc "The PubSub message of a server: its notification with the sealed fields taken out."
+  @doc """
+  The PubSub message of a server: its notification with the sealed fields taken out, and with no
+  `offered`, which may be 2,000 lines nobody who follows the servers draws.
+  """
   @spec message(Ash.Notifier.Notification.t()) :: Ash.Notifier.Notification.t()
   def message(%{data: %__MODULE__{} = server} = notification),
-    do: %{notification | data: sealed_out(server), changeset: nil}
+    do: %{notification | data: %{sealed_out(server) | offered: nil}, changeset: nil}
 
   @doc "`server` with its sealed key and OAuth client taken out."
   @spec sealed_out(t) :: t when t: struct()
   def sealed_out(%__MODULE__{} = server), do: %{server | sealed_key: nil, oauth_client: nil}
+
+  @doc "Who reads a server also reads its operations (`MishkaAutomation.HubOperationRow`): one list for both."
+  @spec readers() :: [String.t()]
+  def readers, do: @area
 
   @doc "How many health checks a server keeps."
   @spec kept_checks() :: pos_integer()

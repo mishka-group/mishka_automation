@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
-  alias MishkaAutomationWeb.Pickers
+  alias MishkaAutomation.Workflow.Readable
+  alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
   alias MishkaCmsCore.Localized
 
@@ -540,15 +541,9 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
   # The form's value of `field` as typed, else what it opened with; empty is nil.
   defp picked(state, field) do
-    typed =
-      case state do
-        %{form: %Phoenix.HTML.Form{} = form} -> Phoenix.HTML.Form.input_value(form, field)
-        _no_form -> nil
-      end
-
-    case typed do
-      nil -> number((state.defaults || %{})[field])
-      typed -> number(typed)
+    case state do
+      %{form: %Phoenix.HTML.Form{}} -> state |> FormState.value(field, nil) |> number()
+      _no_form -> number((state.defaults || %{})[field])
     end
   end
 
@@ -700,7 +695,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
     current = %{
       name: workflow.name,
-      description: get_in(workflow.draft, ["meta", "description"]),
+      description: get_in(Readable.of(workflow), ["meta", "description"]),
       owner_id: workflow.owner_id
     }
 

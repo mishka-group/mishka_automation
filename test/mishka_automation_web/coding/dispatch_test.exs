@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
   import MishkaAutomation.Test.Hub
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Coding.Dispatch.Tried
+  alias MishkaAutomation.Coding.Dispatch
+  alias MishkaAutomation.Coding.Dispatch.{Ready, Tried}
   alias MishkaAutomation.{CodingLine, CodingMachine, CodingTask, HubClient, Usage}
   alias MishkaAutomation.Test.{CodeShelf, HandedIn}
   alias MishkaCmsCore.Install.Extensions
@@ -65,7 +66,7 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
   defp hello(more \\ %{}) do
     Map.merge(
       %{
-        "version" => "0.1.0",
+        "version" => "0.3.0",
         "agents" => ["claude_code"],
         "boxes" => ["container"],
         "reach" => [%{"box" => "container", "to" => "listed"}],
@@ -228,16 +229,20 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
       task = task!(ctx)
       [program] = hello()["programs"]
 
-      for more <- [
-            %{"version" => "0.0.1"},
-            %{"reach" => [%{"box" => "container", "to" => "nothing"}]},
-            %{"programs" => []},
-            %{"programs" => [%{program | "version" => "2.0.0"}]},
-            %{"programs" => [%{program | "key" => false}]},
-            %{"programs" => [Map.delete(program, "model")]},
-            %{"programs" => [%{program | "model" => "made-up-model-1"}]}
+      # Each lack has its own sentence on the machine's page.
+      for {more, words} <- [
+            {%{"version" => "0.0.1"}, "Its runner is older"},
+            {%{"boxes" => [], "reach" => []}, "It has no sandbox to start"},
+            {%{"reach" => [%{"box" => "container", "to" => "nothing"}]}, "has no way out"},
+            {%{"programs" => []}, "Claude Code"},
+            {%{"programs" => [%{program | "version" => "2.0.0"}]}, "Its Claude Code is 2.0.0"},
+            {%{"programs" => [%{program | "key" => false}]}, "It has no key"},
+            {%{"programs" => [Map.delete(program, "model")]}, "It names no model"},
+            {%{"programs" => [%{program | "model" => "made-up-model-1"}]}, "No price is known"}
           ] do
         assert {more, {[], []}} == {more, poll(ctx, ctx.runner, more)}
+        assert {:error, why} = ctx |> machine(ctx.runner) |> Ready.of()
+        assert why =~ words
       end
 
       assert %{state: :ready, attempt: 0} = read(task)
@@ -270,6 +275,14 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
       assert %{"base" => ^base, "repository" => "https://" <> _place} = work
       assert work["branch"] == read(task).branch
       refute JSON.encode!(work) =~ CodeShelf.token()
+
+      # The commits leave the box through its door, wherever the site is.
+      assert {200, %{"structuredContent" => %{"result" => sent}}} =
+               tool(work, "tasks.submit", %{"summary" => "Drafts are out."})
+
+      assert %{"result" => "send", "command" => command} = sent
+      assert command =~ "curl" and command =~ "'" <> Dispatch.submits()
+      refute command =~ "/automation/"
     end
   end
 

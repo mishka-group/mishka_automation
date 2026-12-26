@@ -30,11 +30,18 @@ defmodule MishkaAutomation.Coding.Clean do
 
       iex> MishkaAutomation.Coding.Clean.text("password: hunter2-hunter2")
       "password: [hidden]"
+
+  The address an agent hands its commits in at is for that agent alone, so its last part is hidden too.
+
+      iex> MishkaAutomation.Coding.Clean.text("curl https://a.test/submits/3kF9vQ2mXw8LzT5nYb7RcD1sHj6PgA0e")
+      "curl https://a.test/submits/[hidden]"
   """
   @spec text(String.t()) :: String.t()
   def text(text) do
-    Regex.replace(~r/[^\s"'`,;()<>\[\]]{12,}/u, Lines.received_text(text), fn word ->
+    ~r/[^\s"'`,;()<>\[\]]{12,}/u
+    |> Regex.replace(Lines.received_text(text), fn word ->
       if SecretShapes.secret_shaped?(word), do: "[hidden]", else: word
     end)
+    |> String.replace(~r"(?<=/submits/)[A-Za-z0-9_-]{12,}", "[hidden]")
   end
 end

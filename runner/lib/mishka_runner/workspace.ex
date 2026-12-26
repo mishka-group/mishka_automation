@@ -39,7 +39,10 @@ defmodule MishkaRunner.Workspace do
     half = work <> ".half"
     remove(half)
 
-    copy = ["clone", "--quiet", "--no-checkout", "--template=", "--", from.repository, half]
+    # After the word `clone` the name is kept in the copy's own settings.
+    copy =
+      ["clone", "--quiet", "--no-checkout", "--template="] ++
+        Git.named() ++ ["--", from.repository, half]
 
     with :ok <- git(copy, []),
          :ok <- git(["-C", half, "checkout", "--quiet", "-B", from.branch, from.base], Git.bare()) do

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Test.RealQueues do
 
   Each test gets `site`, `opts` (its admin and tenant) and `project`, with the queues running.
   `kill_server!/0` ends what a server runs as a lost server does, and `start_server!/0`
-  brings it back.
+  brings it back; `restart_server!/1` stops it as a deploy does and starts it again.
   """
   use ExUnit.CaseTemplate
 
@@ -40,7 +40,11 @@ defmodule MishkaAutomation.Test.RealQueues do
 
     on_exit(fn ->
       {:ok, _oban} = Supervisor.restart_child(MishkaCmsCore.TestSupervisor, Oban)
-      Repo.query!("DELETE FROM oban_jobs WHERE queue LIKE 'automation%'")
+
+      Repo.query!(
+        "DELETE FROM oban_jobs WHERE queue LIKE 'automation%' OR queue = 'knowledge_eval'"
+      )
+
       # the permission the factory made is global; the sandboxed tests make their own
       Repo.query!("DELETE FROM user_permissions")
       Repo.query!("DELETE FROM permissions")
@@ -78,6 +82,13 @@ defmodule MishkaAutomation.Test.RealQueues do
     opts = [actor: admin, tenant: site.id]
     :ok = Engine.ensure_started()
     %{site: site, opts: opts, project: create_project!(%{name: "Real"}, opts)}
+  end
+
+  @doc "Stops the queues as a deploy does, with their grace, and starts them again, `more` in Oban's config."
+  @spec restart_server!(keyword()) :: pid()
+  def restart_server!(more \\ []) do
+    if pid = Oban.whereis(Oban), do: Supervisor.stop(pid, :shutdown)
+    start_oban!(more)
   end
 
   # A leader, so a job put back into its queue is found at once.

@@ -72,6 +72,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
+  alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Leave
@@ -192,7 +193,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     do: socket
 
   defp origin(socket, workflow, context) do
-    metadata = workflow.draft && workflow.draft["metadata"]
+    metadata = Readable.of(workflow)["metadata"]
     assign(socket, :origin, Origin.read(workflow.template_key, metadata, context))
   end
 

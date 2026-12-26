@@ -1257,6 +1257,36 @@ outside = OutsideServer.start!(oauth: true, tools: [OutsideServer.tool("list_ord
 {:ok, _server} = url |> OutsideServer.approve!() |> OAuthSignIn.finish(person)
 ```
 
+### An API with an OpenAPI file
+
+`MishkaAutomation.Test.OutsideApi` stands in for a service of the kind `openapi`. It answers behind the
+`Req.Test` stub of `MishkaAutomation.StepType.Net`, so no request leaves the machine while the address check,
+the redirects and the sign-in run as they do for real:
+
+```elixir
+test "a read lands where its operation says", ctx do
+  api = OutsideApi.start!(answer: fn %{path: "/v2/orders/7"} -> {200, %{"id" => 7}} end)
+
+  HubServer
+  |> Ash.Changeset.for_create(:add, OutsideApi.attrs(api), actor: ctx.admin, tenant: ctx.site.id)
+  |> Ash.create!()
+
+  :ok = MishkaAutomation.Test.Engine.drain()
+  assert_received {:outside_api, %{host: "docs.shop.example"}}
+
+  caller = HubLua.caller(ctx.admin, ctx.site.id, read_only: false)
+  assert {:ok, _answer} = Call.run(caller, "outside:shop:readorder", %{"id" => "7"}, asked: true)
+  assert_received {:outside_api, %{method: "GET", path: "/v2/orders/7"}}
+end
+```
+
+`description:` gives it another description (`OutsideApi.description/2` with your own `paths`,
+`OutsideApi.many/1` for a long one), `described:` answers for the description itself (a redirect, a 404),
+and `set!/3` changes any of them while the test runs. Each request arrives as it was sent, its path still
+encoded, so a test asserts what was not sent too: the key at another host, a second request after a
+redirect. A page or a run in another process reaches it after `Req.Test.set_req_test_to_shared(ctx)`, in a
+module with `async: false`.
+
 ## Rules the kit keeps
 
 - No sleeps, retries or longer timeouts: a test waits on a message, a telemetry event

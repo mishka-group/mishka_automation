@@ -135,7 +135,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "The site's server runner runs them on what the agent hands in. None ticked, and no pack among its Checks: the usual ones for Elixir."
+                "The site's server runner runs them on what the agent hands in. None ticked, and no pack among its Checks: Format, Compile and Tests. Tick a tool such as Credo only when the repository has it."
               )
             end
           end
@@ -410,10 +410,8 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @doc ~s|What stands under "Where it runs": what the picker offers, and the machine an empty one takes from its group.|
   @spec where_words(map()) :: String.t()
   def where_words(state) do
-    server = RunsOn.server()
-
-    case {Choices.machine?(state), state.defaults[:group_runs_on]} do
-      {false, {who, group}} when who != server ->
+    case {Choices.machine?(state), RunsOn.machine_of(state.defaults[:group_runs_on])} do
+      {false, "" <> group} ->
         dgettext(
           "mishka_gervaz",
           "Left empty, with no agent picked, it runs on the one machine its group \"{$group}\" names under Runs on.",

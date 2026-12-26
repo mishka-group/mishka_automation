@@ -34,6 +34,8 @@ defmodule MishkaAutomation.StepType.Net do
       An address refused before it is asked (not http(s), not a valid name, inside this network,
       a redirect to one included) is `{:refused, sentence}`: another try is refused too. Any
       other failure is `{:error, sentence}` and may pass next time.
+    * The sentence is always ours. What a library says of its failure can hold a piece of the
+      answer, so no person, log or telemetry gets it, only its kind.
 
   `config :mishka_automation, :req_options` is merged into every request; the suite sets a
   `Req.Test` plug there. `config :mishka_automation, :resolver` is a function of a host name (a
@@ -46,10 +48,14 @@ defmodule MishkaAutomation.StepType.Net do
   `[:mishka_cms, :automation_request, :start | :stop | :exception]` around each request and its
   redirects, with `:method` and the first `:host` (never the path, query, headers or body).
   `:stop` adds `:outcome` (`:answered` with its `:status`, or `:failed` with its `:reason`, a
-  refused address included).
+  refused address included). With no answer it adds the failure's `:kind`, such as
+  `"Req.TransportError tls_alert bad_certificate"`; one that has no sentence of its own is
+  logged with it too.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
@@ -66,7 +72,8 @@ defmodule MishkaAutomation.StepType.Net do
   @typedoc """
   What `request/1` asks. `site_id` is whose ceiling on an answer's size holds; `follow: false`
   answers a redirect as it is; `most` is the most bytes an answer may have, in place of the
-  site's ceiling (a list Automation itself reads).
+  site's ceiling (a list Automation itself reads); `raw: true` answers the body as it came, with no
+  JSON read out of it.
   """
   @type request :: %{
           required(:method) => String.t(),
@@ -77,6 +84,7 @@ defmodule MishkaAutomation.StepType.Net do
           optional(:attach) => (Req.Request.t() -> Req.Request.t()),
           optional(:site_id) => String.t() | nil,
           optional(:most) => pos_integer(),
+          optional(:raw) => boolean(),
           optional(:follow) => boolean()
         }
 
@@ -128,8 +136,14 @@ defmodule MishkaAutomation.StepType.Net do
     metadata = %{method: method, host: host(address)}
 
     :telemetry.span([:mishka_cms, :automation_request], metadata, fn ->
-      result = checked_request(request, address)
-      {result, Map.merge(metadata, outcome(result))}
+      case checked_request(request, address) do
+        {:error, sentence, kind} ->
+          failed = Map.put(outcome({:error, sentence}), :kind, kind)
+          {{:error, sentence}, Map.merge(metadata, failed)}
+
+        result ->
+          {result, Map.merge(metadata, outcome(result))}
+      end
     end)
   end
 
@@ -234,7 +248,7 @@ defmodule MishkaAutomation.StepType.Net do
       connect_options: [timeout: left],
       retry: false,
       redirect: false,
-      decode_body: true,
+      decode_body: request[:raw] != true,
       adapter: Pinned,
       into: &read(&1, &2, request.most)
     ]
@@ -271,32 +285,46 @@ defmodule MishkaAutomation.StepType.Net do
     end
   end
 
-  defp message({:error, exception}, %{url: url}),
-    do: {:error, exception |> unanswered() |> plain_of(URI.parse(url).host)}
+  defp message({:error, exception}, %{url: url}) do
+    host = URI.parse(url).host
+    kind = Enum.join([inspect(exception.__struct__) | kinds(exception)], " ")
+    {:error, plain("default", unanswered(exception, host, kind), host: host), kind}
+  end
+
+  # Only the names of a failure: the text beside them may come from the answer.
+  defp kinds(%{reason: {:tls_alert, {name, _text}}}) when is_atom(name), do: [:tls_alert, name]
+  defp kinds(%{reason: reason}) when is_atom(reason), do: [reason]
+  defp kinds(_exception), do: []
 
   # Why no answer came, with the server's name: a bare "socket closed" says nothing to a person.
-  defp unanswered(%{reason: :closed}),
+  defp unanswered(%{reason: :closed}, _host, _kind),
     do: gettext_noop("The server {$host} closed the connection without an answer.")
 
-  defp unanswered(%{reason: :econnrefused}),
+  defp unanswered(%{reason: :econnrefused}, _host, _kind),
     do: gettext_noop("The server {$host} takes no connection at this address.")
 
-  defp unanswered(%{reason: :timeout}),
+  defp unanswered(%{reason: :timeout}, _host, _kind),
     do: gettext_noop("The server {$host} did not answer in time.")
 
-  defp unanswered(%{reason: reason}) when reason in [:ehostunreach, :enetunreach, :nxdomain],
-    do: gettext_noop("The server {$host} could not be reached.")
+  defp unanswered(%{reason: reason}, _host, _kind)
+       when reason in [:ehostunreach, :enetunreach, :nxdomain],
+       do: gettext_noop("The server {$host} could not be reached.")
 
-  defp unanswered(exception), do: {:other, Exception.message(exception)}
+  defp unanswered(exception, host, kind) do
+    Logger.warning("[MishkaAutomation.StepType.Net] the request to #{host} failed: #{kind}")
+    other(exception)
+  end
 
-  defp plain_of({:other, reason}, host) do
-    plain("default", gettext_noop("The server {$host} could not answer: {$reason}"),
-      host: host,
-      reason: reason
+  defp other(%{reason: {:tls_alert, _alert}}) do
+    gettext_noop(
+      "No secure connection to the server {$host} could be made. Its certificate may be too old or for another name."
     )
   end
 
-  defp plain_of(sentence, host), do: plain("default", sentence, host: host)
+  defp other(%Req.TransportError{}),
+    do: gettext_noop("The connection to the server {$host} failed.")
+
+  defp other(_exception), do: gettext_noop("The answer of the server {$host} could not be read.")
 
   defp outcome({:ok, %Req.Response{status: status}}), do: %{outcome: :answered, status: status}
   defp outcome({_refused_or_error, reason}), do: %{outcome: :failed, reason: reason}

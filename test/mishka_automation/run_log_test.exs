@@ -22,7 +22,8 @@ defmodule MishkaAutomation.RunLogTest do
             step_failed step_late step_retried step_kept step_waiting wait_opened card_passed card_answered gate_opened
             chunk_step log check_info check_warn model_call mishka_blog.post_published
             tool_called tool_slow tool_refused tool_failed agent_session agent_failed agent_stopped
-            connection_refused connection_failed connection_slow level_dropped budget_held budget_near)
+            connection_refused connection_failed connection_slow level_dropped budget_held budget_near
+            server_stopped)
 
   setup ctx do
     draft = %{

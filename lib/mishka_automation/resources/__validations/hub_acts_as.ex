@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
 
   A new key of a client (`MishkaAutomation.HubClient :rotate`) comes back in clear to whoever asks
   for it, so the same holds for them: their own client's, one they could have made for that person,
-  or any for a master.
+  or any for a master. So it does for whoever gives a client another group or lets it change things
+  (`:change_scope`).
   """
 
   use Ash.Resource.Validation

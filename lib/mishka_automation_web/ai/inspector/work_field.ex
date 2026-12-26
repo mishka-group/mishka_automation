@@ -82,6 +82,13 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
         group: group
       )
 
+  defp hint("group", {"api", group}),
+    do:
+      gettext(
+        "A model of the site does this step, as its group \"{$group}\" says under Runs on. Another choice here is this step's own.",
+        group: group
+      )
+
   defp hint("group", {_machine, group}),
     do:
       gettext(
@@ -116,7 +123,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.WorkField do
   defp later(_open, lacks), do: gettext("Server agent: {$why}", why: lacks)
 
   @impl true
-  def parse_params(work, _config) when work in ["mine", "server"], do: work
+  def parse_params(work, _config) when work in ["group", "mine", "server"], do: work
   def parse_params(_value, _config), do: "api"
 
   @impl true

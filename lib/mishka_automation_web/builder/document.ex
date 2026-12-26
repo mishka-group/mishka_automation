@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.{Draft, RunsOn}
+  alias MishkaAutomation.Workflow.{Draft, Readable, RunsOn}
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
@@ -236,8 +236,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp opened(workflow, graph) do
+    read = Readable.of(workflow)
+
     %{
-      document: placed(graph, Value.string_keys(workflow.draft)),
+      document: placed(graph, read),
       title: workflow.name,
       crumbs: [{gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
@@ -250,7 +252,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         template_key: workflow.template_key,
         state: workflow.state,
         live_number: workflow.live_version && workflow.live_version.number,
-        renamed_groups: renamed_groups(workflow.draft)
+        renamed_groups: renamed_groups(read)
       }
     }
   end
@@ -268,14 +270,24 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The graph attrs (`MishkaCmsBuilder.Graph.builder/1`) of a stored draft. A step in no group, or in
-  a group that is not there, goes into a group "Start".
+  a group that is not there, goes into a group "Start"; an end of a pipe that is no group there
+  opens as an empty group of that name, so the pipe can be mended on the canvas.
   """
   @spec to_graph(map()) :: map()
   def to_graph(draft) when is_map(draft) do
+    {read, unread} = Readable.split(draft)
+    draft = read |> Readable.mark(unread) |> id_given("groups", "key") |> id_given("steps", "id")
     stored_steps = Enum.map(list(draft, "steps"), &Value.string_keys/1)
     trigger_keys = for start <- Draft.starts(Value.string_keys(draft)), start.key, do: start.key
     rekeyed = rekeyed(list(draft, "groups"), stored_steps, trigger_keys)
-    groups = Enum.map(list(draft, "groups"), &rekey(&1, rekeyed, ["key", "parent"]))
+    pipes = Enum.map(list(draft, "pipes"), &rekey(&1, rekeyed, ["from", "to"]))
+
+    groups =
+      draft
+      |> list("groups")
+      |> Enum.map(&rekey(&1, rekeyed, ["key", "parent"]))
+      |> ends_given(pipes)
+
     keys = MapSet.new(groups, &text(&1, "key"))
     steps = Enum.map(stored_steps, &(&1 |> rekey(rekeyed, ["group"]) |> homed(keys)))
 
@@ -294,8 +306,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
         Enum.map(triggers, & &1.id) ++ Enum.map(groups ++ steps, &(&1["key"] || &1["id"]))
       )
 
-    pipes = Enum.map(list(draft, "pipes"), &rekey(&1, rekeyed, ["from", "to"]))
-
     places =
       Map.new(groups, fn group ->
         key = text(group, "key")
@@ -310,10 +320,38 @@ defmodule MishkaAutomationWeb.Builder.Document do
       meta: %{
         "draft" =>
           plain_draft
-          |> Map.take(~w(meta inputs knowledge limits metadata))
+          |> Map.take(~w(meta inputs knowledge limits metadata unread))
           |> without_run_mode()
       }
     }
+  end
+
+  # A pipe that joins no group would keep the whole draft from opening too.
+  defp ends_given(groups, pipes) do
+    there = Enum.map(groups, &text(&1, "key"))
+    ends = pipes |> Enum.flat_map(&[text(&1, "from"), text(&1, "to")]) |> Enum.uniq()
+
+    groups ++ for key <- ends -- there, is_binary(key), do: %{"key" => key, "name" => key}
+  end
+
+  # A part with no name of its own would keep the whole draft from opening: it gets a free one.
+  defp id_given(draft, list, key) do
+    items = list(draft, list)
+    base = String.trim_trailing(list, "s")
+
+    {items, _taken} =
+      Enum.map_reduce(items, MapSet.new(items, & &1[key]), fn item, taken ->
+        case item[key] do
+          empty when empty in [nil, ""] ->
+            free = free_name(base <> "_1", taken)
+            {Map.put(item, key, free), MapSet.put(taken, free)}
+
+          _named ->
+            {item, taken}
+        end
+      end)
+
+    Map.put(draft, list, items)
   end
 
   # How it runs is the workflow's own, never its draft's: a version's definition carries it, and so
@@ -501,12 +539,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec with_run_limit(map()) :: map()
   def with_run_limit(%{draft: draft, max_run_seconds: seconds}) do
-    limits =
-      (draft |> Value.string_keys() |> Map.get("limits") || %{})
-      |> Value.string_keys()
-      |> Map.put("max_run_seconds", seconds)
+    draft = Value.string_keys(draft)
 
-    Map.put(Value.string_keys(draft), "limits", limits)
+    case draft["limits"] || %{} do
+      %{} = limits ->
+        limits = limits |> Value.string_keys() |> Map.put("max_run_seconds", seconds)
+        Map.put(draft, "limits", limits)
+
+      _wrong_kind ->
+        draft
+    end
   end
 
   defp homed(step, keys) do
@@ -542,6 +584,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
             "note" => group["note"],
             "level" => group["level"],
             "budget" => group["budget"],
+            "unread" => group["unread"],
             "runs_on" => group["runs_on"]
           },
           fn {_key, value} -> is_nil(value) end
@@ -558,18 +601,24 @@ defmodule MishkaAutomationWeb.Builder.Document do
       line: Library.line(step),
       icon: Library.icon(step["type"]),
       tone: Library.tone(step["type"]),
-      data: %{
-        "settings" => step["settings"] || %{},
-        "timeout_seconds" => step["timeout_seconds"],
-        "retry" => step["retry"] || %{},
-        "note" => step["note"],
-        "sandbox" => step["sandbox"],
-        "fallback" => step["fallback"],
-        "review" => step["review"],
-        "checks" => step["checks"]
-      }
+      data:
+        unread(step, %{
+          "settings" => step["settings"] || %{},
+          "timeout_seconds" => step["timeout_seconds"],
+          "retry" => step["retry"] || %{},
+          "note" => step["note"],
+          "sandbox" => step["sandbox"],
+          "fallback" => step["fallback"],
+          "review" => step["review"],
+          "checks" => step["checks"]
+        })
     }
   end
+
+  # The values of the wrong kind a stored part held (`MishkaAutomation.Workflow.Readable`) go with
+  # it on the canvas, apart from its data, until `saved_draft/1` puts them back.
+  defp unread(%{"unread" => kept}, data), do: Map.put(data, "unread", kept)
+  defp unread(_part, data), do: data
 
   # A pipe opens with its kind (read from what it holds when it names none), drawn in the colour a
   # person picked for it or else its kind's tone, its words its name or else its kind's badge.
@@ -588,17 +637,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
       label: pipe_words(pipe, place |> labelled() |> Map.put(:target, target)),
       tone: drawn_tone(kind, pipe["tone"]),
       max_visits: pipe["max_visits"],
-      data: %{
-        "kind" => kind,
-        "target" => entered(kind, target),
-        "name" => pipe["label"],
-        "condition" => pipe["condition"],
-        "script" => pipe["script"],
-        "language" => pipe["language"],
-        "at_cap" => pipe["at_cap"],
-        "keep_rounds" => pipe["keep_rounds"],
-        "route" => pipe["route"]
-      }
+      data:
+        unread(pipe, %{
+          "kind" => kind,
+          "target" => entered(kind, target),
+          "name" => pipe["label"],
+          "condition" => pipe["condition"],
+          "script" => pipe["script"],
+          "language" => pipe["language"],
+          "at_cap" => pipe["at_cap"],
+          "keep_rounds" => pipe["keep_rounds"],
+          "route" => pipe["route"]
+        })
     }
   end
 
@@ -1392,19 +1442,21 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # does not edit it, and a rename writes it at once without moving the stamp.
   defp write(document, id, actor, stamp) do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
-         draft = held_meta(to_draft(document), workflow),
+         draft = held_meta(saved_draft(document), workflow),
          params = descended(%{draft: draft}, stamp),
          {:ok, saved} <- MishkaAutomation.Scope.update(workflow, :save_draft, params, actor) do
       {:ok,
        %{
          saved_at: saved.updated_at,
-         stamp: stamp(saved.draft_revision, draft, draft["limits"]["max_run_seconds"]),
+         stamp: stamp(saved.draft_revision, draft, run_limit_of(document)),
          problems: Audit.pinned(saved.draft_problems, document)
        }}
     else
       {:error, error} -> {:error, refusal(error)}
     end
   end
+
+  defp run_limit_of(document), do: get_in(to_draft(document), ["limits", "max_run_seconds"])
 
   defp held_meta(draft, %{draft: %{"meta" => %{} = meta}}), do: Map.put(draft, "meta", meta)
   defp held_meta(draft, _workflow), do: draft
@@ -1441,12 +1493,28 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @doc """
-  The draft a graph stands for: what `save/2` writes. Groups in the graph's order, steps in their
+  The draft a graph stands for, as its readers take it. Groups in the graph's order, steps in their
   groups' order, pipes in the edges' order, and in its `metadata` `"placed" => true` and the
   edges' ids (`"pipe_ids"`), so the next load keeps the groups where they are and every pipe its id.
+  A stored value of the wrong kind is not in it (`MishkaAutomation.Workflow.Readable`);
+  `saved_draft/1` has it.
   """
   @spec to_draft(map()) :: map()
-  def to_draft(document) do
+  def to_draft(document), do: document |> marked_draft() |> Readable.unmark() |> elem(0)
+
+  @doc """
+  `to_draft/1` with the stored values of the wrong kind in their places, for what must lose nothing
+  a person wrote before they mend it: a save, the check and the Code view.
+  """
+  @spec saved_draft(map()) :: map()
+  def saved_draft(document) do
+    {draft, unread} = document |> marked_draft() |> Readable.unmark()
+    Readable.whole(draft, unread)
+  end
+
+  @doc "`to_draft/1` with each part's values of the wrong kind in the part, under `\"unread\"`."
+  @spec marked_draft(map()) :: map()
+  def marked_draft(document) do
     kept = get_in(plain(document.meta), ["draft"]) || %{}
 
     metadata =
@@ -1530,6 +1598,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "rules" => data["rules"] || %{},
       "level" => data["level"],
       "budget" => data["budget"],
+      "unread" => data["unread"],
       "runs_on" => data["runs_on"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -1550,7 +1619,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "sandbox" => data["sandbox"],
       "fallback" => data["fallback"],
       "review" => data["review"],
-      "checks" => if(data["checks"] != [], do: data["checks"])
+      "checks" => if(data["checks"] != [], do: data["checks"]),
+      "unread" => data["unread"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
@@ -1571,7 +1641,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "condition" => data["condition"],
       "script" => data["script"],
       "language" => data["language"],
-      "route" => route(data["route"])
+      "route" => route(data["route"]),
+      "unread" => data["unread"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
@@ -1731,10 +1802,58 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @impl true
   def check(op, document, ctx) do
-    with :ok <- written_rule(op, document, ctx),
+    with :ok <- kind_rule(op, document, ctx),
+         :ok <- written_rule(op, document, ctx),
          :ok <- agent_rule(op, document, ctx),
          do: op_rule(op, document, ctx)
   end
+
+  # NO CHANGE LEAVES A VALUE OF THE WRONG KIND ON THE CANVAS, whoever makes it: the pages that read
+  # the canvas read its blocks as what they are. What a stored draft held already is set aside
+  # (`to_graph/1`), so a draft put in place by a catch-up passes.
+  defp kind_rule(_op, _document, %{catch_up: true}), do: :ok
+
+  defp kind_rule(op, document, _ctx) do
+    {now, _unread} = op |> written(document) |> Readable.unmark()
+
+    case Readable.refusals(now) do
+      [] -> :ok
+      [sentence | _more] -> {:error, sentence}
+    end
+  end
+
+  # What `op` writes, as a draft of it alone; a graph that is none is refused where it is applied.
+  defp written(%{kind: :replace, graph: graph}, _document) do
+    case Graph.builder(graph) do
+      {:ok, graph} -> marked_draft(graph)
+      {:error, _errors} -> %{}
+    end
+  end
+
+  defp written(op, document) do
+    {_before, now} = parts(op, document)
+    Map.merge(now, triggers_after(op, document))
+  end
+
+  defp triggers_after(%{kind: :add_node, item: item}, _document) do
+    case TriggerPart.trigger?(plain(item)) do
+      true -> %{"triggers" => [stored(Helpers.field(item, :data))["trigger"]]}
+      false -> %{}
+    end
+  end
+
+  defp triggers_after(%{kind: :set_data, id: id, path: [_ | _] = path, value: value}, document) do
+    case trigger_node(document, id) do
+      nil ->
+        %{}
+
+      node ->
+        data = node |> Helpers.field(:data) |> stored() |> data_at(path, Shapes.to_data(value))
+        %{"triggers" => [data["trigger"]]}
+    end
+  end
+
+  defp triggers_after(_op, _document), do: %{}
 
   @budget ~w(max_run_seconds max_steps max_cost max_parallel max_items max_depth max_branches step_seconds)
 

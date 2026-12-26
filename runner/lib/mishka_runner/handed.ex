@@ -15,7 +15,7 @@ defmodule MishkaRunner.Handed do
   Nothing of the repository runs meanwhile, and git reaches nothing from the box.
   """
 
-  alias MishkaRunner.{Box, Program, Site, Step, Workspace}
+  alias MishkaRunner.{Box, Git, Program, Site, Step, Workspace}
 
   @git "git -c safe.directory='*' -c core.hooksPath=/dev/null"
   @most_minutes_of_git 2
@@ -77,7 +77,7 @@ defmodule MishkaRunner.Handed do
 
   defp made(%{work: work} = job, patch) do
     line = """
-    #{@git} -c user.name=check -c user.email=check@localhost am --quiet --committer-date-is-author-date &&
+    #{@git} #{Enum.join(Git.named(), " ")} am --quiet --committer-date-is-author-date &&
     #{@git} rev-parse 'HEAD^{tree}' HEAD &&
     #{@git} rev-list --count #{work.base}..HEAD &&
     #{@git} rev-list --reverse #{work.base}..HEAD | head -n 1

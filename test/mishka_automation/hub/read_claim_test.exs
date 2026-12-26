@@ -399,4 +399,16 @@ defmodule MishkaAutomation.Hub.ReadClaimTest do
     assert ReadClaim.mark(server, one) == ReadClaim.mark(server, two)
     refute ReadClaim.mark(server, one) == ReadClaim.mark(server, %{one | "name" => "b"})
   end
+
+  test "the place of a call is the server's address and the request made there" do
+    server = %{id: "s", kind: "api", url: "https://a.example"}
+    asks = &%{"name" => "a", "_meta" => %{"mishka/request" => %{"path" => &1}}}
+    place = &ReadClaim.of(&1, &2, nil).place
+
+    assert place.(server, asks.("/one")) == place.(server, asks.("/one"))
+    refute place.(server, asks.("/one")) == place.(server, asks.("/two"))
+
+    refute place.(server, asks.("/one")) ==
+             place.(%{server | url: "https://b.example"}, asks.("/one"))
+  end
 end

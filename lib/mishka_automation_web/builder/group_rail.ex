@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.GroupRules
+  alias MishkaAutomation.Workflow.{GroupRules, RunsOn}
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, PipeRail, Snapshot}
   alias MishkaCmsBuilder.Graph
 
@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
        ) do
     placed? =
       kept.parent == group.parent and kept.parents == parents(session.document, group) and
-        kept.looked == Snapshot.looked(session)
+        kept.looked == Snapshot.looked(session) and kept.around == around(session, group)
 
     case {placed?, Typed.edited(session, kept.mark, group.data)} do
       {true, :same} ->
@@ -147,14 +147,20 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   end
 
   # What "Runs on" opens with, and what the picker of machines and the empty choice read.
+  # With no group around that says something, "The server" is the empty choice.
   defp runs_on(session, group, runs_on) do
+    around = around(session, group)
+    unsaid? = is_nil(around) and runs_on == RunsOn.model()
+
     %{
       site_id: (session.meta || %{})[:site_id] || session.site_id,
-      runs_on: GroupSetup.who(runs_on),
+      runs_on: GroupSetup.who(if(not unsaid?, do: runs_on)),
       machine: GroupSetup.machine(runs_on),
-      around: Document.runs_on(session.document, group.parent)
+      around: around
     }
   end
+
+  defp around(session, group), do: Document.runs_on(session.document, group.parent)
 
   defp held_words(%{steps: steps, groups: 0}),
     do:

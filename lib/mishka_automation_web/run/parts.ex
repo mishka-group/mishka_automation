@@ -897,7 +897,14 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def dot(kind) when kind in ["step_failed", "run_failed"], do: "bg-[#c8546d]"
 
   def dot(kind)
-      when kind in ["step_retried", "step_late", "run_resumed", "run_cancelled", "run_warned"],
+      when kind in [
+             "step_retried",
+             "step_late",
+             "run_resumed",
+             "run_cancelled",
+             "run_warned",
+             "server_stopped"
+           ],
       do: "bg-[#e0a23a]"
 
   def dot(kind) when kind in ["wait_opened", "card_answered", "step_waiting"],
@@ -1645,6 +1652,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               "step_retried",
               "run_resumed",
               "run_warned",
+              "server_stopped",
               "log_warn",
               "log_error",
               "check_warn"

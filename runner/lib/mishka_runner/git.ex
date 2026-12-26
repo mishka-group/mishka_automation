@@ -44,6 +44,13 @@ defmodule MishkaRunner.Git do
     |> Program.last_line()
   end
 
+  @doc """
+  The name the commits of a task are made with, as arguments of `git`: never the one of the machine's user,
+  and without one a first commit fails.
+  """
+  @spec named() :: [String.t()]
+  def named, do: ["-c", "user.name=Mishka", "-c", "user.email=mishka@localhost"]
+
   @doc "The environment in which only the settings of the copy itself count, none of the machine or its user."
   @spec bare() :: [{String.t(), String.t() | nil}]
   def bare,

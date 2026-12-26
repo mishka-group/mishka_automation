@@ -55,11 +55,11 @@ defmodule MishkaAutomation.Run.Log do
 
   @errors ~w(run_failed step_failed log_error tool_failed agent_failed connection_refused)
   @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn check_warn starts_turned_away starts_waiting
-            tool_slow tool_refused agent_stopped connection_failed connection_slow level_dropped budget_held budget_near)
+            tool_slow tool_refused agent_stopped connection_failed connection_slow level_dropped budget_held budget_near server_stopped)
   @debugs ~w(step_started step_done step_kept chunk_step gate_opened log_debug)
   @decision_kinds ~w(wait_opened card_passed card_answered)
   @step_kinds ~w(step_started step_done step_retried step_failed step_late step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)
-  @system_kinds ~w(connection_refused connection_failed connection_slow level_dropped budget_held budget_near)
+  @system_kinds ~w(connection_refused connection_failed connection_slow level_dropped budget_held budget_near server_stopped)
   @person_kinds ~w(run_resumed run_restarted)
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
 

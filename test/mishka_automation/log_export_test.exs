@@ -131,7 +131,11 @@ defmodule MishkaAutomation.LogExportTest do
                LogFile.file(export)
 
       [header | rows] = String.split(body, "\r\n", trim: true)
-      assert header == "when,level,source,kind,workflow,run,step,by,took,trace"
+
+      assert header ==
+               "when,level,source,kind,workflow,run,step,by,took,trace," <>
+                 "model,tokens_in,tokens_out,cost,tool,server,connection,machine,agent"
+
       assert length(rows) == count
       assert Enum.all?(rows, &(&1 =~ ",error,"))
       refute body =~ "Weekly digest"

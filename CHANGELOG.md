@@ -13,6 +13,31 @@
 - The Audit tells a workflow's owner to sign in to a server of the MCP hub where each person signs in by themselves.
 - "Back to the defaults" of the limits names each value that changes, the old one and the new one. Turning a tool off
   asks why, as turning a skill off does. A question about something that has no Undo says that it cannot be taken back.
+- The Audit says when another live workflow answers the same CMS event, with its name for a person who may see it,
+  before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
+- The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
+  a name inside them is wrapped in invisible direction marks.
+- An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
+  site gives tasks to runner 0.3.0 and later.
+- A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
+  that has them, and a round without a result names the check that said nothing and why.
+- A machine without Docker or without its image says that it has no sandbox to start.
+- A value of the wrong kind in a workflow (`"sandbox": "run"`), or one that is not allowed (`"max_cost": -1`), is
+  refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
+  template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,
+  the check says what to mend, and it is never published.
+- A tool call an agent's step refuses, as a sandbox try does where nobody is asked, has its line in the log, the trace
+  and the run's page. The exported log names the model, tool and server of a line, its tokens and cost, with the
+  prompt text left out too. The publish window says which job a model that failed Safety is picked for, and links to
+  the jobs.
+- "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
+  operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
+  key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
+  tick them and make them tools, up to 200.
+- A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
+  about 31 minutes. Now it is cut in time, the next server takes the run on, and its log says that the server
+  stopped. `docs/when-a-step-runs-twice.md` says how long a host should wait before it kills the server.
 - A run that waits for another workflow's run goes on also when the server went down at the moment that run ended,
   and a run left waiting that way before goes on within a minute. A run that ended always has its last line in the
   journal. An answer given in the instant a run starts to wait brings it on at once, not up to five minutes later.
@@ -312,4 +337,5 @@
 - "Steps here" on a machine's page lists the steps set to run on it. "Use the API model" and "Run it here again" change
   one with a press, with Undo; where the workflow's draft holds other changes, it waits there and says so.
 - "Runs on" of a group says who does the work of its steps that do not choose themselves: the server, the server agent,
-  or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins.
+  or one machine. A step in such a group shows "As its group" beside its own choices, and its own choice wins. A group
+  inside such a group can be put back on "The server".

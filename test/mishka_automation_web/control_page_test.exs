@@ -1221,7 +1221,10 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       conn = build_conn_for_host() |> log_in(ctx.admin) |> get(src)
       [header | rows] = conn |> response(200) |> csv()
 
-      assert unmarked(header) == "when,level,source,kind,workflow,run,step,by,took,trace"
+      assert unmarked(header) ==
+               "when,level,source,kind,workflow,run,step,by,took,trace," <>
+                 "model,tokens_in,tokens_out,cost,tool,server,connection,machine,agent"
+
       assert length(rows) == count
       assert Enum.all?(rows, &(unmarked(&1) =~ ",error,"))
       assert Enum.any?(rows, &(unmarked(&1) =~ "Restock shelves"))

@@ -278,7 +278,12 @@ defmodule MishkaAutomationWeb.Coding.ChecksTab do
 
   defp note(%{state: state}) when state in [:failed, :fixing], do: gettext("This check failed.")
 
-  defp note(%{state: :no_result, why: why}) when is_binary(why), do: why
+  defp note(%{state: :no_result, why: why}) when is_binary(why),
+    do:
+      gettext(
+        "{$why} No result never counts as passed. Where the repository has no use for this check, take its tick out in the step or in the next task.",
+        why: why
+      )
 
   defp note(%{state: :no_result}),
     do: gettext("It could not say anything, and no result never counts as passed.")

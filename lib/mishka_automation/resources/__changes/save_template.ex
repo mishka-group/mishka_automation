@@ -90,26 +90,30 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   """
   @spec clean(map()) :: map()
   def clean(draft) do
-    steps =
-      draft
-      |> Map.get("steps", [])
-      |> Enum.map(fn
-        %{"settings" => %{} = settings} = step ->
-          step |> Map.put("settings", clean_map(settings)) |> Named.without()
-
-        step ->
-          step
-      end)
-
     draft
-    |> Map.put("steps", steps)
-    |> Map.replace_lazy("groups", fn groups -> groups |> List.wrap() |> Enum.map(&anywhere/1) end)
+    |> Map.update("steps", [], &clean_steps/1)
+    |> Map.replace_lazy("groups", &clean_groups/1)
     |> Map.update("triggers", nil, &clean_triggers/1)
   end
 
+  defp clean_steps(steps) when is_list(steps) do
+    Enum.map(steps, fn
+      %{"settings" => %{} = settings} = step ->
+        step |> Map.put("settings", clean_map(settings)) |> Named.without()
+
+      step ->
+        step
+    end)
+  end
+
+  defp clean_steps(steps), do: steps
+
+  defp clean_groups(groups) when is_list(groups), do: Enum.map(groups, &anywhere/1)
+  defp clean_groups(groups), do: groups
+
   # A group's one machine is of this project; the server runner is of the whole site.
   defp anywhere(%{"runs_on" => runs_on} = group) do
-    if runs_on == RunsOn.server(), do: group, else: Map.delete(group, "runs_on")
+    if runs_on in [RunsOn.server(), RunsOn.model()], do: group, else: Map.delete(group, "runs_on")
   end
 
   defp anywhere(group), do: group

@@ -15,12 +15,14 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
   alias MishkaAutomation.Hub.AnswerSize
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Protocol.{AshAi, Full}
-  alias MishkaAutomation.{HubCall, HubClient, HubServer}
+  alias MishkaAutomation.{HubCall, HubClient, HubServer, People}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Factory
 
   @called "#hub-client-called [data-testid=hub-server-tool]"
+  @reader ["admin:dashboard:automation:hub:keys"]
+  @manage "admin:dashboard:automation:hub:manage"
 
   defp server!(ctx) do
     Ash.Seed.seed!(HubServer, %{
@@ -208,7 +210,40 @@ defmodule MishkaAutomationWeb.HubClientTabsTest do
       assert view |> render_hook("hub_do_rotate", %{}) |> unmarked() =~
                "A key may act only as you"
 
-      refute has_element?(view, "[data-testid=hub-new-key]")
+      refute has_element?(view, "[data-testid=hub-key-token]")
+    end
+
+    test "a key another person rotated still acts as its person, who reads why it stopped", ctx do
+      person = create_user_with_permissions!(@reader, site_id: ctx.site.id)
+      rotator = create_user_with_permissions!(@reader ++ [@manage], site_id: ctx.site.id)
+
+      rotated =
+        ctx
+        |> hub_key!(name: "theirs", actor: person)
+        |> Ash.Changeset.for_update(:rotate, %{}, actor: rotator, tenant: ctx.site.id)
+        |> Ash.update!()
+
+      assert rotated.user_id == person.id
+      conn = log_in(build_conn_for_host(), person)
+
+      {:ok, view, _html} = open_hub(conn, :client, rotated)
+      assert has_element?(view, "[data-testid=hub-client-head-person]", People.display(person))
+      refute has_element?(view, "[data-testid=hub-client-maker-lost]")
+
+      rotator
+      |> Ash.Changeset.for_update(
+        :assign_permissions,
+        %{permission_ids: Enum.map(@reader, &Factory.named_permission!(&1).id)},
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      {:ok, view, _html} = open_hub(conn, :client, rotated)
+      assert has_element?(view, "[data-testid=hub-client-head-person]", People.display(person))
+
+      assert view |> element("[data-testid=hub-client-maker-lost-why]") |> render() |> unmarked() =~
+               "Its key was given out by #{People.display(rotator)}, who may no longer make one for #{People.display(person)}"
     end
 
     test "a revoked key has neither button, and the band says when and why", ctx do

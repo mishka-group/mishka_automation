@@ -124,7 +124,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
   end
 
   defp raise_to(changeset, level, until) do
-    draft = put_in(changeset.data.draft, [Access.key("limits", %{}), "level"], level)
+    draft = Draft.in_block(changeset.data.draft, "limits", "level", level)
 
     changeset
     |> Draft.put(draft)

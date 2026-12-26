@@ -32,6 +32,8 @@ defmodule MishkaAutomation.Engine.Advance do
   import MishkaAutomation.Engine.Helpers, only: [moved: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Query
+
   alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Limits, Lines, StepChecks, Walk}
   alias MishkaAutomation.Workflow.Definition
 
@@ -62,6 +64,37 @@ defmodule MishkaAutomation.Engine.Advance do
       {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
       {:error, message} -> %{state: :failed, error: message, finished_at: DateTime.utc_now()}
     end
+  end
+
+  @doc """
+  Says in the journal of the run `run_id` that its server stopped while the cursor of the run, or of its branch
+  `branch_id`, was at work (`MishkaAutomation.Engine.Restart.run/3`), once for each `key`. Three reads, on this rare path.
+  """
+  @spec server_stopped(String.t(), String.t() | nil, String.t(), keyword()) :: :ok
+  def server_stopped(run_id, branch_id, key, opts) do
+    run = MishkaAutomation.get_run!(run_id, opts)
+
+    step_run =
+      MishkaAutomation.StepRun
+      |> Ash.Query.for_read(:of_run, %{run_id: run_id}, opts)
+      |> Ash.Query.filter(state == :running)
+      |> cursor(branch_id)
+      |> Ash.Query.sort(inserted_at: :desc)
+      |> Ash.read_first!()
+
+    Lines.server_stopped(run, at_work(run, step_run, opts), step_run, key)
+  end
+
+  defp cursor(query, nil), do: Ash.Query.filter(query, is_nil(branch_id))
+  defp cursor(query, branch_id), do: Ash.Query.filter(query, branch_id == ^branch_id)
+
+  defp at_work(_run, nil, _opts), do: nil
+
+  defp at_work(run, %{step_id: id}, opts) do
+    with {:ok, definition} <- definition(run, opts),
+         {:ok, step} <- step_of(definition, id),
+         do: step,
+         else: ({:error, _gone} -> nil)
   end
 
   defp first_job(%{state: :queued} = run), do: Lines.run_started(run)
@@ -152,6 +185,7 @@ defmodule MishkaAutomation.Engine.Advance do
       data: run.data,
       trigger: Data.trigger(definition, run.start_key),
       current: run.current_step_id || Definition.start(definition, run.start_key).id,
+      queue: :automation_runs,
       started_ms: System.monotonic_time(:millisecond),
       steps_done: run.steps_done,
       asked: run.asked

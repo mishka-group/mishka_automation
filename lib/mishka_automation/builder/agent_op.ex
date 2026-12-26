@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
   | `move_step` | `step`, `group` | `after` | `MishkaAutomation.Builder.MoveStep` |
   | `remove_step` | `step` | | the canvas's delete |
   | `add_group` | | `id`, `name` (either names it), `setup` | the toolbar's + Group, then `set_up_group` |
-  | `set_up_group` | `group`, `setup` | | `MishkaAutomation.Builder.GroupSetup` (`mode`, `items`, `times`, `join`, `count`, `max_parallel`, `level`, `runs_on` (`server`, or `machine` with the id of one in `machine`), `note`, `parent`…); with a `parent`, `after_in_parent` says where in it |
+  | `set_up_group` | `group`, `setup` | | `MishkaAutomation.Builder.GroupSetup` (`mode`, `items`, `times`, `join`, `count`, `max_parallel`, `level`, `runs_on` (`server`, `machine` with the id of one in `machine`, or `api` for a model of the site inside a group that says something else), `note`, `parent`…); with a `parent`, `after_in_parent` says where in it |
   | `rename_group` | `group`, `name` | | `MishkaAutomation.Builder.Rename` |
   | `remove_group` | `group` | | the canvas's delete (a group holding steps stays) |
   | `add_pipe` | `from`, `to` | `kind`, `name`, `setup` | `MishkaAutomation.Builder.AddPipe` (`value`, `path`, `is`, `compared_with`; a loop's `rounds`, `while`, `script`); with a `kind` the pipe of that kind, as `set_up_pipe` makes it (`always` follows with no condition, `success` and `failure` an outcome, `on`) |
