@@ -691,6 +691,20 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end
     end
 
+    test "a model the step names itself says that it did not pass Safety", ctx do
+      large = ctx.models["stand-in-large"]
+      workflow = workflow!(ctx, "ai.generate", %{"prompt" => "x", "model_id" => large.id})
+      model = &text(open(&1, workflow), "[data-testid=ai-job-model]")
+
+      assert model.(ctx.conns.admin) == "stand-in-large"
+
+      :ok =
+        MishkaAutomation.Evals.Safety.keep([large.id], ctx.site.id, {:failed, "A tool is held"})
+
+      for conn <- [ctx.conns.admin, ctx.conns.master],
+          do: assert(model.(conn) == "stand-in-large (did not pass Safety)")
+    end
+
     test "a job with no model on the site says the step fails", ctx do
       view =
         open(

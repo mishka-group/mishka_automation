@@ -1432,7 +1432,11 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             {gettext("Nothing is live yet.")}
           </p>
           <div :if={is_list(@open.against_live)} class="mt-1.5">
-            <.told changes={@open.against_live} now={version_word(@open)} />
+            <.told
+              changes={@open.against_live}
+              before={gettext("Live")}
+              now={version_word(@open)}
+            />
             <p :if={@open.against_live == []} class="m-0 text-[13px] font-medium text-[#3a382f]">
               {gettext("The same as the live version.")}
             </p>
@@ -1460,26 +1464,32 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   attr(:changes, :list, required: true, doc: "`MishkaAutomation.Builder.WhatChanged.told/1`")
-  attr(:now, :string, required: true, doc: "what the later one is called")
+  attr(:before, :string, required: true, doc: "What the earlier one is called.")
+  attr(:now, :string, required: true, doc: "What the later one is called.")
 
-  defp told(assigns) do
+  @doc """
+  What differs between two versions, part by part, each changed field with its value on both and the
+  words that differ marked. In the version's drawer, and in the builder's Compare two versions, whose
+  colours it takes there.
+  """
+  def told(assigns) do
     ~H"""
     <ul class="m-0 flex list-none flex-col gap-2 p-0">
       <li
         :for={change <- @changes}
-        class="rounded-xl border border-[#ecebe6] bg-white px-3 py-2.5"
+        class="rounded-xl border border-[var(--pb-border,#ecebe6)] bg-[var(--pb-float,#fff)] px-3 py-2.5"
         data-testid="version-change"
         data-kind={change.kind}
       >
-        <p class="m-0 text-[13px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+        <p class="m-0 text-[13px] font-bold text-[var(--pb-ink,#17161a)] [overflow-wrap:anywhere]">
           {change_title(change)}
         </p>
         <div
           :for={field <- change.fields}
-          class="mt-2 text-[12.5px] font-medium text-[#3a382f]"
+          class="mt-2 text-[12.5px] font-medium text-[var(--pb-text-2,#3a382f)]"
           data-testid="version-change-field"
         >
-          <span class="block text-[11.5px] font-bold text-[#6f6d68]">{field.label}</span>
+          <span class="block text-[11.5px] font-bold text-[var(--pb-text-hint,#6f6d68)]">{field.label}</span>
           <span :if={field.hidden?} class="block">
             {gettext("It changed. A secret is never shown.")}
           </span>
@@ -1487,10 +1497,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             :if={not field.hidden?}
             class="m-0 mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5"
           >
-            <dt class="text-[11.5px] text-[#6f6d68]">{gettext("Live")}</dt>
-            <dd class="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]" phx-no-format><span :for={{changed?, text} <- pieces(field.before, field.now)} class={changed? && "rounded bg-[#fbeef1]"} data-changed={changed?}>{text}</span></dd>
-            <dt class="text-[11.5px] text-[#6f6d68]">{@now}</dt>
-            <dd class="m-0 whitespace-pre-wrap font-bold [overflow-wrap:anywhere]" phx-no-format><span :for={{changed?, text} <- pieces(field.now, field.before)} class={changed? && "rounded bg-[#e9f6ef]"} data-changed={changed?}>{text}</span></dd>
+            <dt class="text-[11.5px] text-[var(--pb-text-hint,#6f6d68)]">{@before}</dt>
+            <dd class="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]" phx-no-format><span :for={{changed?, text} <- pieces(field.before, field.now)} class={changed? && "rounded bg-[var(--pb-danger-soft,#fbeef1)]"} data-changed={changed?}>{text}</span></dd>
+            <dt class="text-[11.5px] text-[var(--pb-text-hint,#6f6d68)]">{@now}</dt>
+            <dd class="m-0 whitespace-pre-wrap font-bold [overflow-wrap:anywhere]" phx-no-format><span :for={{changed?, text} <- pieces(field.now, field.before)} class={changed? && "rounded bg-[var(--pb-success-soft,#e9f6ef)]"} data-changed={changed?}>{text}</span></dd>
           </dl>
         </div>
       </li>
