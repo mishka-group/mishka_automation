@@ -152,7 +152,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
          :ok <- called(stored, changeset),
          :ok <- machines(stored, changeset),
          :ok <- memory(definition, stored, changeset),
-         :ok <- answering(definition, changeset),
+         :ok <- answering(definition, changeset, context),
          do: {:ok, definition, note}
   end
 
@@ -298,7 +298,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   # A version whose start answers a CMS event is held to what the action that waits for it can bear
   # (`MishkaAutomation.Triggers.Answering`), for the triggers added beside the builder's too.
-  defp answering(definition, changeset) do
+  defp answering(definition, changeset, context) do
     %{id: id, state: state} = changeset.data
     site_id = changeset.tenant || changeset.data.site_id
     triggers = Answering.triggers(site_id, id)
@@ -307,7 +307,11 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       for %{workflow_id: ^id, from_draft: false, settings: settings} <- triggers, do: settings
 
     events = Answering.events(definition) ++ Enum.map(extra, & &1["event"])
-    twice = if(running(state) == :active, do: Answering.twice(events, triggers, id), else: [])
+
+    twice =
+      if running(state) == :active,
+        do: Answering.twice(events, triggers, id, context.actor),
+        else: []
 
     case Answering.refusals(Answering.findings(definition, site_id, extra)) ++ twice do
       [] -> :ok
