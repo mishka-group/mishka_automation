@@ -524,13 +524,28 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
     end
 
-    defp note(view, testid) do
+    defp note(view, testid), do: said(view, testid, "note")
+    defp from(view), do: unmarked(said(view, "overview-band-waiting", "from"))
+
+    defp said(view, testid, role) do
       view
-      |> element("[data-testid=#{testid}] [data-role=note]")
+      |> element("[data-testid=#{testid}] [data-role=#{role}]")
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.text()
       |> String.trim()
+    end
+
+    # A card no run asked: a request to raise a workflow.
+    defp outside!(ctx, workflow, title) do
+      MishkaAutomation.Wait
+      |> Ash.Changeset.for_create(
+        :open_level,
+        %{workflow_id: workflow.id, decision: %{"kind" => "approval"}, title: title},
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
     end
 
     test "says the soonest end of every card waiting, the one the Runs tile says", ctx do
@@ -563,7 +578,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert has_element?(
                runs,
                "[data-testid=runs-tile-waiting]",
-               words("Waiting for a person")
+               words("Runs waiting for a person")
              )
 
       assert has_element?(
@@ -571,6 +586,30 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
                "[data-testid=overview-band-waiting]",
                words("Cards waiting")
              )
+    end
+
+    test "says from how many runs the cards come and how many no run asked", ctx do
+      workflow = asking!(ctx, "Publish a post")
+      assert from(open(ctx.admin)) == "From 1 run"
+
+      for title <- ["Raise it", "Raise it again"], do: outside!(ctx, workflow, title)
+
+      read = Page.read(ctx.admin).waiting
+      assert %{count: 3, runs: 1, outside: 2} = read
+      assert from(open(ctx.admin)) == "From 1 run, 2 asked outside a run"
+
+      asking!(ctx, "Publish a page")
+      assert from(open(ctx.admin)) == "From 2 runs, 2 asked outside a run"
+      runs = open(ctx.admin, "/admin/dashboard/automation/runs")
+      render_async(runs)
+      assert has_element?(runs, "[data-testid=runs-tile-waiting-value]", "2")
+    end
+
+    test "says when no card waiting is of a run, and nothing when none waits", ctx do
+      refute has_element?(open(ctx.admin), "[data-testid=overview-band-waiting] [data-role=from]")
+
+      outside!(ctx, workflow!(ctx, "Restock shelves"), "Raise it")
+      assert from(open(ctx.admin)) == "None of them from a run"
     end
 
     test "says no end time only when no card waiting has one", ctx do

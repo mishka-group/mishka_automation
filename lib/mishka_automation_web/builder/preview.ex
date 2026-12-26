@@ -34,10 +34,8 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   require Ash.Query
 
-  alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.Helpers.RunStart
-  alias MishkaAutomation.{Run, Schema, Template, Topics}
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Builder.{Publishing, TryInput}
+  alias MishkaAutomation.{Run, Topics}
   alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
 
@@ -122,10 +120,10 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   defp param(params, key), do: Map.get(params, key) || Map.get(params, Atom.to_string(key))
 
   @doc """
-  What the Preview's form opens with for the workflow the builder has open: its id, the names
-  of its draft's input (its input shape's fields, else the names its steps read under `input`,
-  else `input`) with each box's placeholder (`MishkaAutomation.Schema.input_rows/3`), filled with
-  the sample input of the template it was made from, if any (`input`, `input_given`), its starts
+  What the Preview's form opens with for the workflow the builder has open, tried by `actor`: its
+  id, the names of its draft's input (its input shape's fields, else the names its steps read under
+  `input`, else `input`) with each box's placeholder (`MishkaAutomation.Schema.input_rows/3`), filled
+  with a real example (`MishkaAutomation.Builder.TryInput`), its starts
   as the form's
   choices (`{name, key}`, the main one first), which it asks only when there are more than one,
   and whether its draft has a step that asks a person (`asks_people?`), when it asks how such
@@ -133,38 +131,36 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   The start chosen first is the one of the trigger or start group selected on the canvas
   (`session.selection`), else the main one.
   """
-  @spec defaults(map()) :: map()
-  def defaults(%{resource_id: id, document: document} = session) do
+  @spec defaults(map(), map() | nil) :: map()
+  def defaults(%{resource_id: id, document: document} = session, actor \\ nil) do
     draft = Document.to_draft(document)
-    read = Definition.input_names(draft)
-    groups = Definition.input_groups(draft)
-    rows = Schema.input_rows(get_in(document.meta, ["draft", "inputs"]), read, groups)
-    sample = sample(draft, rows)
     asks_people? = Enum.any?(document.nodes, &(Library.kind(&1.type) == :human))
 
     starts =
       for {key, name} <- Document.start_names(document), do: {name, key}
 
     keys = Enum.map(starts, &elem(&1, 1))
+    start_key = chosen_start(Map.get(session, :selection), document, keys) || List.first(keys)
 
-    %{
+    draft
+    |> TryInput.fill(get_in(document.meta, ["draft", "inputs"]), %{
+      site_id: site_id(session),
       workflow_id: id,
-      input_rows: rows,
-      input: Map.new(sample, fn {name, value} -> {name, RunStart.boxed(value)} end),
-      input_given: sample,
+      actor: actor,
+      start_key: start_key
+    })
+    |> Map.merge(%{
+      workflow_id: id,
       asks_people?: asks_people?,
       starts: starts,
-      start_key: chosen_start(Map.get(session, :selection), document, keys) || List.first(keys)
-    }
+      start_key: start_key
+    })
   end
 
-  # The sample input of the template the draft was made from, under the names the form asks for.
-  defp sample(draft, rows) do
-    case Template.fetch(get_in(draft, ["metadata", "template"]), %{}) do
-      {:ok, entry} -> Map.take(entry.sample_input, Enum.map(rows, & &1.name))
-      :error -> %{}
-    end
-  end
+  @doc "The site of the workflow the builder `session` has open."
+  @spec site_id(map()) :: String.t() | nil
+  def site_id(session),
+    do: (Map.get(session, :meta) || %{})[:site_id] || Map.get(session, :site_id)
 
   # The start of the part chosen on the canvas: a trigger is its own start's key, a group the
   # start of the trigger in it (a start group). Anything else, or no choice, is the main start.
@@ -212,7 +208,15 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     {:ok, socket}
   end
 
-  def update(assigns, socket), do: {:ok, assign(socket, assigns)}
+  # The boxes are filled once, as the window opens: a value read again would be a query a draw.
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign_new(:filled, fn -> Preview.defaults(assigns.session, assigns[:current_user]) end)
+
+    {:ok, new_socket}
+  end
 
   @impl true
   def render(assigns) do
@@ -221,10 +225,9 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     assigns =
       assign(assigns,
         form_id: "#{assigns.id}-try",
-        ready: Ready.lines(draft, site_id: site_id(assigns.session)),
+        ready: Ready.lines(draft, site_id: Preview.site_id(assigns.session)),
         promise: draft |> Ready.for_real() |> Parts.sandbox_promise(),
-        defaults:
-          assigns.session |> Preview.defaults() |> Map.put(:notify, {__MODULE__, assigns.id})
+        defaults: Map.put(assigns.filled, :notify, {__MODULE__, assigns.id})
       )
 
     ~H"""
@@ -257,6 +260,4 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     </div>
     """
   end
-
-  defp site_id(session), do: (session.meta || %{})[:site_id] || session.site_id
 end

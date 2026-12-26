@@ -24,7 +24,8 @@ defmodule MishkaAutomation.AI.Said do
   snoozes.
 
   `passing?/1` says whether a failure may pass on its own, so the model call asks again
-  (`MishkaAutomation.AI.Call`).
+  (`MishkaAutomation.AI.Call`), and `unheard?/1` whether the question was sent and may be billed all
+  the same.
 
   The key is cut out of every sentence wherever the provider repeated it, as it is and
   URL-encoded (`without/2`, `cut/2`), and a sentence is at most 400 characters.
@@ -105,6 +106,31 @@ defmodule MishkaAutomation.AI.Said do
   def passing?(%API.Timeout{}), do: true
   def passing?(%{__struct__: module}) when module in @broken, do: true
   def passing?(error), do: error in [:timeout, {:error, :timeout}]
+
+  @doc """
+  Whether `error` says a question was sent and its answer never came, so the provider may have
+  worked on it: its time ended, or the connection broke. One that ended while it was still connecting was
+  never sent.
+
+      iex> MishkaAutomation.AI.Said.unheard?(%Finch.TransportError{reason: :timeout})
+      true
+      iex> MishkaAutomation.AI.Said.unheard?(%Finch.TransportError{reason: :timeout, phase: :connect})
+      false
+      iex> MishkaAutomation.AI.Said.unheard?(%ReqLLM.Error.API.Request{status: 502})
+      false
+  """
+  @spec unheard?(term()) :: boolean()
+  def unheard?(%API.Stream{cause: cause}) when not is_nil(cause), do: unheard?(cause)
+  def unheard?(%API.Request{status: status}) when is_integer(status), do: false
+  def unheard?(%API.Request{cause: cause}) when not is_nil(cause), do: unheard?(cause)
+  def unheard?(%{phase: :connect}), do: false
+
+  def unheard?(%{reason: reason}) when reason in [:econnrefused, :nxdomain, :ehostunreach],
+    do: false
+
+  def unheard?(%API.Timeout{}), do: true
+  def unheard?(%{__struct__: module}) when module in @broken, do: true
+  def unheard?(error), do: error in [:timeout, {:error, :timeout}]
 
   @doc """
   Whether `sentence` (`heard/2`) says the provider turned the request itself down (400, 404, 413 or

@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
   answered with what its "Answer the caller" step hands out when the trigger says
   `respond: "output"`, never with another step's output or why it failed, or at once; a full
   limit answers 429 with Retry-After and its event id may come again, memory runs turned off
-  answer 503, a repeated event id starts nothing, and a paused workflow is seen at once though the trigger is kept in memory.
+  answer 503, a repeated event id starts nothing, a body its input shape does not take is refused in the
+  durable mode's words, and a paused workflow is seen at once though the trigger is kept in memory.
   """
 
   # serve_localhost!/1 caches the master site for the whole node; the sites list is global.
@@ -68,17 +69,19 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
       "limits" => %{"run_mode" => "memory"}
     }
 
-    workflow =
+    made = %{site: site, admin: admin, project: project, draft: draft}
+    Map.put(made, :workflow, published!(made, draft))
+  end
+
+  defp published!(ctx, draft),
+    do:
       published_workflow!(
         name: "Route a payment",
-        project_id: project.id,
+        project_id: ctx.project.id,
         draft: draft,
-        actor: admin,
-        tenant: site.id
+        actor: ctx.admin,
+        tenant: ctx.site.id
       )
-
-    %{site: site, admin: admin, workflow: workflow}
-  end
 
   defp webhook!(ctx, respond) do
     {:ok, trigger} =
@@ -159,6 +162,42 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     assert %{spilled: 1, refused: 1} = Memory.Stats.counts(ctx.workflow.id)
     Oban.drain_queue(queue: :automation)
     assert [%{mode: :durable}] = rows(ctx, MishkaAutomation.Run)
+  end
+
+  test "a body the workflow's input shape does not take starts nothing and says why, in both modes",
+       ctx do
+    shape = %{
+      "fields" => [
+        %{"name" => "id", "type" => "integer", "label" => "Number", "required" => true},
+        %{"name" => "currency", "type" => "string", "label" => "Currency", "default" => "EUR"}
+      ]
+    }
+
+    said =
+      for mode <- ["memory", "durable"] do
+        draft = ctx.draft |> Map.put("inputs", shape) |> Map.put("limits", %{"run_mode" => mode})
+        ctx = %{ctx | workflow: published!(ctx, draft)}
+        address = webhook!(ctx, "output")
+
+        assert %{"result" => "failed", "note" => note} =
+                 json_response(call(address, ~s({"id": "seven"}), "evt-shape"), 200)
+
+        if mode == "memory", do: takes_the_shape(ctx, address)
+        note
+      end
+
+    assert [note, note] = said
+    assert note =~ "whole number"
+  end
+
+  # The default of the shape is the run's input, and the event id of what was refused may come again.
+  defp takes_the_shape(ctx, address) do
+    assert rows(ctx, Run) == []
+    assert rows(ctx, Signal) == []
+    assert %{ok: 0, started: 0} = Memory.Stats.counts(ctx.workflow.id)
+
+    assert %{"result" => "answered", "answer" => %{"message" => "order 7"}} =
+             json_response(call(address, ~s({"id": 7}), "evt-shape"), 200)
   end
 
   test "a paused workflow starts nothing at once, though its trigger is kept in memory", ctx do

@@ -208,6 +208,28 @@ defmodule MishkaAutomation.AI.CallTriesTest do
     end
   end
 
+  describe "a trial's question whose answer never came" do
+    test "keeps a row for each time it was sent, its cost not known; a live one keeps none",
+         ctx do
+      provider!(ctx, [:closed, :closed], limits: %{tries: 1}, fallback: false)
+      assert {:error, _sentence} = ctx |> ask(%{trial?: true}) |> Call.text()
+
+      assert [%{kind: :eval} = one, %{kind: :eval} = other] = usages(ctx)
+      assert MishkaAutomation.Evals.Trial.spent([one, other]).open
+      assert one.key != other.key
+
+      provider!(ctx, [:closed], limits: %{tries: 0}, fallback: false)
+      assert {:error, _sentence} = ctx |> ask() |> Call.text()
+      assert length(usages(ctx)) == 2
+    end
+
+    test "keeps none when the provider answered that it cannot, or was never reached", ctx do
+      provider!(ctx, [{:status, 502}], limits: %{tries: 0}, fallback: false)
+      assert {:error, _sentence} = ctx |> ask(%{trial?: true}) |> Call.text()
+      assert usages(ctx) == []
+    end
+  end
+
   describe "not tried in place" do
     test "a slow down snoozes at once, and what the provider does not take fails at once", ctx do
       for {turn, expected} <- [

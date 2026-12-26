@@ -904,9 +904,7 @@ defmodule MishkaAutomation.AI.Call do
   # A stream that broke keeps a row of what the provider said it used, and is not asked again once
   # its text reached the page.
   defp answered({:broke, error, chunks}, sent, secret) do
-    broken_usage(chunks, sent)
-
-    broken = Map.put(sent, :started?, chunks != [])
+    broken = Map.merge(sent, %{started?: chunks != [], counted?: broken_usage(chunks, sent)})
 
     case {answered({:error, error}, broken, secret), on_page?(chunks, sent)} do
       {{:failed, sentence}, true} -> {:error, sentence}
@@ -934,12 +932,23 @@ defmodule MishkaAutomation.AI.Call do
       started?: Map.get(sent, :started?, false)
     ]
 
+    unheard(error, sent)
+
     case {Said.heard(error, opts), error} do
       {{:snooze, seconds}, %ReqLLM.Error.API.Request{status: 429}} -> {:over_limit, seconds}
       {{:error, sentence}, error} -> ended(sentence, Said.passing?(error))
       {heard, _error} -> heard
     end
   end
+
+  # The provider may bill a question whose answer never came, and nobody says how much: a trial keeps
+  # the row of a cut call for it, so its cost is never said to be nothing (ADR 0073).
+  defp unheard(error, %{request: %{trial?: true}} = sent) do
+    if Said.unheard?(error) and sent[:counted?] != true, do: cut(sent).(nil)
+    :ok
+  end
+
+  defp unheard(_error, _live), do: :ok
 
   defp ended(sentence, true), do: {:failed, sentence}
   defp ended(sentence, false), do: {:error, sentence}
@@ -949,10 +958,15 @@ defmodule MishkaAutomation.AI.Call do
 
   defp on_page?(_chunks, _sent), do: false
 
+  # Whether it kept one.
   defp broken_usage(chunks, sent) do
     case Enum.find_value(chunks, &(&1.metadata || %{})[:usage]) do
-      nil -> :ok
-      used -> used |> read_usage() |> recorded(sent, false, ":try:#{sent.failed + 1}")
+      nil ->
+        false
+
+      used ->
+        used |> read_usage() |> recorded(sent, false, ":try:#{sent.failed + 1}")
+        true
     end
   end
 

@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Builder.TryDraft do
   What the workflow builder's Preview asks before it tries the draft (#33, "Try it in the
   sandbox"): the start it begins at when the draft has more than one (`start_key`, the main one
   first), the sample input, one row per name of the trigger's input shape (the draft's `inputs`,
-  or `input` when it has none; a draft made from a template opens with the template's own sample),
-  and why. The run is always in the sandbox: every outside
+  or `input` when it has none), and why. Every box it needs opens filled in
+  (`MishkaAutomation.Builder.TryInput`), so one press starts the try; for an event of a record of
+  the site, such as a blog post, `record` picks another one by its title. The run is always in the sandbox: every outside
   action is only written down.
 
   When the draft has a step that asks a person (`defaults`, `asks_people?`), it also asks how
@@ -27,7 +28,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Edits
+  alias MishkaAutomation.Builder.{Edits, TryInput}
   alias MishkaAutomation.Helpers.RunStart
   alias MishkaAutomationWeb.FieldTypes.RunInput
 
@@ -62,18 +63,25 @@ defmodule MishkaAutomation.Builder.TryDraft do
           end
         end
 
+        field :record, :select do
+          mode :search
+          page_size 15
+          options & &1.defaults[:records]
+          visible &match?([_one | _more], &1.defaults[:records])
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Take the values from") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the newest ones by title") end
+            empty_text fn -> dgettext("mishka_gervaz", "None of the newest ones matches") end
+          end
+        end
+
         field :input, RunInput do
           options &RunInput.rows/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Sample input") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "The names come from the trigger. A missing value stops the run at its first step."
-              )
-            end
+            description &TryInput.said/1
           end
         end
 
@@ -125,6 +133,8 @@ defmodule MishkaAutomation.Builder.TryDraft do
       end
 
       hooks do
+        on_validate &TryInput.picked/2
+
         before_save fn %{"form" => values} = params, state ->
           Map.put(params, "form", RunStart.unchanged(values, state.defaults))
         end
@@ -151,7 +161,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
     defaults [:read]
 
     create :ask do
-      accept [:workflow_id, :start_key, :input, :file_id, :reason, :people]
+      accept [:workflow_id, :start_key, :record, :input, :file_id, :reason, :people]
       manual MishkaAutomation.Builder.TryDraft.Check
 
       validate string_length(:reason, max: 120),
@@ -163,6 +173,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
     uuid_primary_key :id
     attribute :workflow_id, :uuid, public?: true
     attribute :start_key, :string, public?: true, constraints: [max_length: 40]
+    attribute :record, :string, public?: true
     attribute :input, :map, public?: true, default: %{}
     attribute :file_id, :uuid, public?: true
     attribute :reason, :string, public?: true

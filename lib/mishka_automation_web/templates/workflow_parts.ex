@@ -105,6 +105,21 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   ## A row
 
+  @doc "Whether the draft of a live `workflow` has changes that are not published (`unpublished`)."
+  @spec unpublished?(map()) :: boolean()
+  def unpublished?(%{live_version_id: live, unpublished: true, state: state}),
+    do: live != nil and state != :archived
+
+  def unpublished?(_workflow), do: false
+
+  @doc "The words of `unpublished?/1`, on the list, the board and the workflow's page."
+  @spec unpublished_words() :: String.t()
+  def unpublished_words, do: gettext("Changes not published")
+
+  @doc "The look of `unpublished_words/0`."
+  @spec unpublished_class() :: String.t()
+  def unpublished_class, do: "border-[#f2dfb3] bg-[#fdf3dc] text-[#8a5a00]"
+
   @doc "The design's entry of the shown state of `workflow` (`MishkaAutomationWeb.Design`)."
   @spec state(map()) :: Design.entry()
   def state(%{shown_state: state}) when state in [:archived, nil],

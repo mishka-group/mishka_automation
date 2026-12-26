@@ -78,8 +78,8 @@ defmodule MishkaAutomation.Workflow.MenuCountTest do
     site_id = ctx.site.id
     workflow!(ctx, "Weekly digest")
 
-    assert [%{name: :count_workflows, cron: "@reboot"}] =
-             AshOban.Info.oban_scheduled_actions(MishkaAutomation.Workflow)
+    assert %{cron: "@reboot"} =
+             AshOban.Info.oban_scheduled_action(MishkaAutomation.Workflow, :count_workflows)
 
     Counts.put(CountWorkflows.key(), 0, :plain, site_id)
     ref = watch_telemetry([@counted])

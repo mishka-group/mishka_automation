@@ -141,6 +141,45 @@ defmodule MishkaAutomation.Evals.RunnerTest do
       assert Decimal.equal?(run.cost, "0.03008235")
     end
 
+    test "a try with no result costs what it asked all the same", ctx do
+      why = "The step stopped after its second call."
+      ProbeEvals.play(fn _example -> {:no_result, why, %{cost: Decimal.new("0.02")}} end)
+      suite = suite!(ctx.site, "probe.priced", tries: 1)
+      example!(suite, "stopped", input: %{"worst" => "0.05"}, expect: @says)
+
+      run = run!(suite)
+      assert_example(run, "stopped", state: :no_result)
+      assert Decimal.equal?(run.cost, "0.02")
+      refute run.unpriced
+
+      ProbeEvals.play(fn _example -> {:no_result, why, %{unpriced: true}} end)
+      assert %{cost: nil, unpriced: true} = run!(suite)
+    end
+
+    @tag :capture_log
+    test "a call nobody answered counts as the most its try may cost", ctx do
+      suite = suite!(ctx.site, "probe.priced", tries: 1)
+      example!(suite, "open", input: %{"worst" => "0.05"}, expect: @says)
+
+      for answer <- [
+            fn _example -> {:no_result, "In no time.", %{open: true}} end,
+            fn _example ->
+              {:no_result, "In no time.", %{open: true, cost: Decimal.new("0.01")}}
+            end,
+            fn _example -> exit(:killed) end
+          ] do
+        ProbeEvals.play(answer)
+        assert Decimal.equal?(run!(suite).cost, "0.05")
+      end
+
+      # What is known already is more than the plan said, so it stands.
+      ProbeEvals.play(fn _example ->
+        {:ok, %{data: %{}, cost: Decimal.new("0.07"), open: true}}
+      end)
+
+      assert Decimal.equal?(run!(suite).cost, "0.08")
+    end
+
     test "a check that went away since is no result, and says which", ctx do
       suite = suite!(ctx.site, "probe.search")
       [example] = examples!(suite, 1)

@@ -79,6 +79,9 @@ defmodule MishkaAutomation.AI.Evals.Written do
 
       {:error, why} ->
         Verdict.no_result(why, evidence: %{rule: rule}, counts: counts?)
+
+      {:error, why, cost} ->
+        Verdict.no_result(why, evidence: %{rule: rule}, cost: cost, counts: counts?)
     end
   end
 

@@ -144,6 +144,23 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
     assert {:ok, _live} = publish(ctx, later)
   end
 
+  test "a step type that goes off is nothing to fix on a live workflow until it is changed",
+       ctx do
+    workflow = workflow!(ctx, draft([{"delay", %{"seconds" => 1}}]))
+    {:ok, _live} = publish(ctx, workflow)
+    {:ok, _off} = MishkaAutomation.turn_step_type_off("delay", "Not here", opts(ctx))
+    assert holding(ctx, reload(ctx, workflow)) == []
+
+    later =
+      MishkaAutomation.save_draft!(
+        reload(ctx, workflow),
+        draft([{"delay", %{"seconds" => 2}}]),
+        opts(ctx)
+      )
+
+    assert Enum.any?(holding(ctx, later), &(&1.rule == "type_off"))
+  end
+
   test "what the examples hold ends with what the person decides, and with the draft put back",
        ctx do
     workflow = made!(:examples, ctx)

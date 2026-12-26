@@ -148,6 +148,10 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
     |> Draft.put(kept)
   end
 
+  @doc "`draft` as a workflow keeps it: without what lives on the workflow alone (see the moduledoc)."
+  @spec kept(map()) :: map()
+  def kept(draft), do: draft |> lift() |> elem(1)
+
   defp lift(%{} = draft) do
     case Enum.find(draft, &(elem(&1, 0) in ["limits", :limits])) do
       {key, %{} = limits} ->

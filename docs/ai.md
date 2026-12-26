@@ -954,6 +954,8 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   reported by then as the least it cost (`:partial`), or, when it had said nothing, a cost that is not
   known (`:none`). The Cost tab says "cut" and "not known", and budgets count the known part
   and say that a call is not counted in full.
+  A **trial** keeps such a row for each time a question was sent and never answered too, so what it cost is said as
+  "at least" (ADR 0073); a live run keeps none for a try that timed out.
 - **What a cap cannot count.** An agent's "Most cost" and every budget add up known costs only, so
   neither stops a model with no known price. The step's setup and the Audit (`ai_no_price`) say it,
   with the caps that still stop an agent (rounds, tool calls), and Trust and budgets says how many
