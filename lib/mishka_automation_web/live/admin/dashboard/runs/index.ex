@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.UIAdapter
@@ -97,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @impl true
   def handle_params(params, uri, socket) do
     keys = ["range" | @filters] ++ Enum.map(socket.assigns.parts.filter, & &1.key)
-    own = Map.take(params, keys)
+    own = Helpers.address(params, keys, ~w(project workflow))
     names = Keyword.put(Table.names(), :defaults, %{"range" => "today"})
 
     url_state =

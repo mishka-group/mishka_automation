@@ -329,7 +329,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("try", _params, socket), do: {:noreply, open_run(socket, true)}
+  def handle_event("try", _params, socket),
+    do: {:noreply, socket |> Windows.close(Parts.publish_drawer_id()) |> open_run(true)}
 
   def handle_event("pause", _params, socket),
     do: {:noreply, Actions.ask_pause(socket, socket.assigns.workflow)}
@@ -871,8 +872,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         user={@current_user}
       />
       <Parts.publish_drawer
-        :if={@may.publish and @workflow.shown_state == :draft}
+        :if={@may.publish and Parts.publishable?(@workflow)}
         workflow={@workflow}
+        may={@may}
         user={@current_user}
         ready?={@publish.ready?}
         tell?={@tell?}

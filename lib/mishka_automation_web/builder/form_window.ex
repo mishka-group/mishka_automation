@@ -590,6 +590,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   attr(:button, :string, required: true, doc: "`nil` draws none: there is nothing to send")
   attr(:note, :string, default: nil, doc: "a line in the foot, before the buttons")
 
+  attr(:held, :string,
+    default: nil,
+    doc: "why its button cannot be pressed now, said in the foot"
+  )
+
   attr(:press, JS,
     default: nil,
     doc: "what the button does itself, in a window with nothing to fill in and so no form"
@@ -620,8 +625,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
         {render_slot(@inner_block)}
       </div>
       <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
-        <p :if={@note} class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-(--pb-text-hint)">
-          {@note}
+        <p
+          :if={@held || @note}
+          class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-(--pb-text-hint)"
+        >
+          {@held || @note}
         </p>
         <span class="flex-auto"></span>
         <button
@@ -639,9 +647,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
           type={if @press, do: "button", else: "submit"}
           form={if !@press, do: @form_id <> "-form"}
           phx-click={@press}
+          disabled={@held != nil}
+          title={@held}
           data-testid="builder-window-save"
           class={[
-            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,var(--pb-focus-from-2),var(--pb-focus))] px-[18px] text-[13px] font-bold text-(--pb-on-signal) shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,var(--pb-focus-from-2),var(--pb-focus))] px-[18px] text-[13px] font-bold text-(--pb-on-signal) shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50!",
             !@press && until_ready(),
             Tailwind.working_class()
           ]}
@@ -673,7 +683,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   new before the first publish), the Audit's warnings of the open draft (an error stops the
   builder before the window opens), what it still waits for (the first try in the sandbox, with
   "Try it now", and why the last press was refused, which each press brings into view and into
-  focus), the note of what changed
+  focus; its button waits with it, and for what its examples and Safety hold), the note of what changed
   (`MishkaAutomation.Builder.PublishNote`), and at its foot whether a run is in flight, which
   finishes on the live version (a sandbox run tries the draft, so it is not counted). When the form saves, the note goes to the builder
   (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
@@ -831,6 +841,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         count: running
       )
 
+  defp held, do: gettext("Not yet: something above comes first.")
+
   @impl true
   def render(assigns) do
     assigns = assign(assigns, :form_id, "#{assigns.id}-note")
@@ -845,6 +857,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         form_id={@form_id}
         button={if @stage.changed?, do: gettext("Publish v{$n}", n: @stage.next)}
         note={if @stage.changed?, do: flight(@running, @stage)}
+        held={if @waits != [] or @choice[:ready?] == false, do: held()}
         data-flight={@running}
       >
         <section

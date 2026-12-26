@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   alias MishkaAutomation.Test.Engine
   alias MishkaAutomation.Tools.Stopped
-  alias MishkaAutomation.Workflow.States
+  alias MishkaAutomation.Workflow.{States, Trust}
   alias MishkaCmsCore.Dev.Seeds
   alias MishkaCmsCore.Install.Extensions
 
@@ -594,10 +594,16 @@ defmodule MishkaAutomation.Dev.Samples do
     age_level(id, nil, hours)
   end
 
+  # The runs its next raise is earned by: they lie over a day more than the site's rule asks for, up to
+  # now, and all that happened before them moves back by as long.
   defp trust({:runs, count}, id, who, _hours) do
     workflow = workflow(id, who)
-    for _run <- 1..count//1, do: start(workflow, %{input: %{"item" => "0"}}, who)
-    :ok
+    repo = DataLayerInfo.repo(Run, :mutate)
+    seconds = (Trust.rule(who.site_id).spread_days + 1) * @day
+
+    earlier(repo, workflow, seconds)
+    ids = for _run <- 1..count//1, do: start(workflow, %{input: %{"item" => "0"}}, who).id
+    spread(repo, ids, seconds)
   end
 
   defp ask(id, asker, lines, who) do
@@ -1263,16 +1269,46 @@ defmodule MishkaAutomation.Dev.Samples do
   @spec backdate(Workflow.t(), [String.t()], String.t()) :: :ok
   def backdate(workflow, run_ids, site_id) do
     repo = DataLayerInfo.repo(Run, :mutate)
+    spread(repo, run_ids, @span)
+    versions(repo, workflow, site_id)
+  end
+
+  # Moves the runs `run_ids` (oldest first) back over the last `span` seconds.
+  defp spread(repo, run_ids, span) do
     count = length(run_ids)
 
     run_ids
     |> Enum.with_index()
     |> Enum.each(fn {id, index} ->
-      seconds = div((count - index) * @span, max(count, 1)) - rem(index * 7919, 3600)
+      seconds = div((count - index) * span, max(count, 1)) - rem(index * 7919, 3600)
       move(repo, id, max(seconds, 3600))
     end)
+  end
 
-    versions(repo, workflow, site_id)
+  # The rows of a workflow itself, each with the times it holds; a run's own cards move with their run.
+  @behind [
+    {"mishka_automation_versions", ~w(published_at), ""},
+    {"mishka_automation_level_changes", ~w(inserted_at), ""},
+    {"mishka_automation_waits", ~w(inserted_at answered_at), " AND run_id IS NULL"}
+  ]
+
+  # What `workflow` has behind it, moved `seconds` further back: its runs, its versions, its level
+  # history and the requests of it.
+  defp earlier(repo, workflow, seconds) do
+    Run
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.Query.select([:id])
+    |> Ash.read!(tenant: workflow.site_id, authorize?: false, page: false)
+    |> Enum.each(&move(repo, &1.id, seconds))
+
+    for {table, columns, only} <- @behind do
+      set = Enum.map_join(columns, ", ", &"#{&1} = #{&1} - make_interval(secs => $2)")
+
+      repo.query!("UPDATE #{table} SET #{set} WHERE workflow_id = $1#{only}", [
+        Ecto.UUID.dump!(workflow.id),
+        seconds / 1
+      ])
+    end
   end
 
   @moves [

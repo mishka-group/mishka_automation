@@ -286,6 +286,10 @@ defmodule MishkaAutomation.Application do
 
   @impl true
   def start(_type, _args) do
+    # The engine under the steps writes a failed one to the server's log whole, its error with it; the
+    # run's own log holds the sentence for a person.
+    :ok = Logger.put_module_level(Runic.Workflow, :error)
+
     children =
       [
         {DynamicSupervisor, name: MishkaAutomation.Engine.Instances, strategy: :one_for_one},

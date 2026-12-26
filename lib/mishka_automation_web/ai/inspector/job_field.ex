@@ -9,8 +9,9 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
   has called a model, "If it fails" with the fallback, then the model, the effort and whether the
   cheaper model may answer near a budget. The fallback and the
   budget's word are the job's, set in Settings for every step, so they are read here with a link
-  there; a step that names a model has no fallback. A model no price is known for says what cannot
-  count it.
+  there; a step that names a model has no fallback. A second model that did not pass Safety answers
+  nothing (`MishkaAutomation.Evals.Safety`), so it is no fallback here: the step stops, with why and the way
+  to Safety. A model no price is known for says what cannot count it.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -66,12 +67,26 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
         <div class="flex min-h-[42px] items-center justify-between gap-2 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12.5px] font-semibold text-(--pb-text-2)">
           <span class="min-w-0 break-words" data-testid="ai-job-fallback">{@fails}</span>
           <span
-            :if={@job && @job.fallback != "stop"}
+            :if={@job && falls_back?(@job)}
             class="flex-none text-[11.5px] font-medium text-(--pb-text-hint)"
           >
             {gettext("fallback")}
           </span>
         </div>
+        <p
+          :if={@job && left_out(@job)}
+          class="m-0 mt-1.5 text-[11.5px] font-semibold text-[#8a5a00] [overflow-wrap:anywhere]"
+          data-testid="ai-job-left-out"
+        >
+          {gettext("Its second model is left out.")} {left_out(@job)}
+          <.link
+            navigate={Routes.eval_suite_path("safety", "models")}
+            class="font-extrabold text-(--pb-focus) no-underline"
+            data-testid="ai-job-safety"
+          >
+            {gettext("Open Safety")}
+          </.link>
+        </p>
       </div>
       <dl
         :if={@rows != []}
@@ -153,13 +168,21 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
     ]
   end
 
-  defp fallback(%{fallback: "stop"}), do: gettext("the step stops")
-  defp fallback(%{fallback: id, labels: labels}), do: Map.get(labels, id, id)
+  defp fallback(%{fallback: id, labels: labels} = job),
+    do: if(falls_back?(job), do: Map.get(labels, id, id), else: gettext("the step stops"))
 
-  defp cheaper(%{cheaper?: true, fallback: fallback}) when fallback != "stop",
-    do: gettext("may use the cheaper model")
+  # Near a budget the job's second model answers, when it has one that may.
+  defp cheaper(job) do
+    case job.cheaper? and falls_back?(job) do
+      true -> gettext("may use the cheaper model")
+      false -> gettext("the same model answers")
+    end
+  end
 
-  defp cheaper(_job), do: gettext("the same model answers")
+  defp falls_back?(job), do: job.fallback != "stop" and is_nil(left_out(job))
+
+  # Why the job's second model answers nothing, nil when it may.
+  defp left_out(%{fallback: id, unsafe: unsafe}), do: unsafe[id]
 
   @impl true
   def parse_params(_value, _config), do: nil

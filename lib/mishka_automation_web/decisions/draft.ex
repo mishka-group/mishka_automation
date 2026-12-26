@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.Draft.Scrubber
+  alias MishkaCmsCore.PlainText
 
   attr(:text, :string, required: true)
 
@@ -76,6 +77,8 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
 
       iex> MishkaAutomationWeb.Decisions.Draft.opening("<h2>Teapot</h2><p>Holds <b>one</b> litre.</p>")
       "Teapot Holds one litre."
+      iex> MishkaAutomationWeb.Decisions.Draft.opening("<a>Shop</a><p>Holds <b>t</b>ea.</p>")
+      "Shop Holds tea."
       iex> MishkaAutomationWeb.Decisions.Draft.opening("1 < 2 and so on")
       "1 < 2 and so on"
   """
@@ -90,7 +93,9 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
   end
 
   defp words(nil, text), do: text
-  defp words(html, _text), do: MishkaCmsCore.PlainText.from_html(html)
+
+  defp words(html, _text),
+    do: html |> HtmlSanitizeEx.Scrubber.scrub(__MODULE__.Apart) |> PlainText.from_html()
 
   @doc """
   `text`'s HTML, cleaned (`MishkaAutomationWeb.Decisions.Draft.Scrubber`); nil for a text with no tag in
@@ -104,7 +109,7 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
   """
   @spec html(String.t()) :: String.t() | nil
   def html(text) do
-    case MishkaCmsCore.PlainText.text(text) do
+    case PlainText.text(text) do
       ^text -> nil
       _tags_taken_out -> text |> Scrubber.sanitize() |> present()
     end
@@ -135,7 +140,7 @@ defmodule MishkaAutomationWeb.Decisions.Draft.Scrubber do
   def scrub({tag, _attributes, _children}) when tag in @removed, do: ""
 
   def scrub({"img", attributes, _children}),
-    do: {"em", [], [gettext("Picture: {$what}", what: picture(Map.new(attributes)))]}
+    do: [" ", {"em", [], [gettext("Picture: {$what}", what: picture(Map.new(attributes)))]}, " "]
 
   def scrub({"a", attributes, children}) do
     case Map.new(attributes) do
@@ -158,4 +163,31 @@ defmodule MishkaAutomationWeb.Decisions.Draft.Scrubber do
         {"span", [], children}
     end
   end
+end
+
+defmodule MishkaAutomationWeb.Decisions.Draft.Apart do
+  @moduledoc """
+  Puts a space before each block of a cleaned draft, such as a paragraph, so the words in front of it stay
+  apart once its tags are gone: `MishkaCmsCore.PlainText.from_html/1` only ends a block with one.
+  """
+  @behaviour HtmlSanitizeEx.Scrubber
+
+  alias MishkaCmsCore.PlainText.Blocks
+
+  @impl true
+  def before_scrub(html), do: html
+
+  @impl true
+  def scrub(node) do
+    case Blocks.scrub(node) do
+      [_children, " "] -> [" ", node]
+      _words_or_inline -> node
+    end
+  end
+
+  @impl true
+  def scrub_attributes(_tag, attributes), do: attributes
+
+  @impl true
+  def scrub_attribute(_tag, attribute), do: attribute
 end

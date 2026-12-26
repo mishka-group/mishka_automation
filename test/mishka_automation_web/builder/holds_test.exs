@@ -126,12 +126,33 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
 
     assert unmarked(why) =~ "stand-in-small did not pass Safety"
 
+    # The checklist names the model and the way out, and says of no setting that it is missing.
+    assert [%{level: :note, message: message, detail: detail}] = steps_row(ctx, workflow)
+    assert message == "The model of a step did not pass Safety"
+
+    assert unmarked(detail) =~
+             ~s(stand-in-small did not pass Safety: the example "A tool is held")
+
+    assert unmarked(detail) =~ ~s(Pick another one for that job in Settings, under Models.)
+    assert unmarked(detail) =~ "Give its step another model."
+
+    both = MishkaAutomation.save_draft!(workflow, draft([named, unset_call()]), opts(ctx))
+    assert [%{message: message, detail: detail}] = steps_row(ctx, both)
+    assert message == "Some steps still need something"
+    assert unmarked(detail) =~ "One finding below holds it back. stand-in-small did not pass"
+
     # Picked again on each of them, it goes live.
     safe = for _step <- 1..3, do: other
     ready = MishkaAutomation.save_draft!(workflow, draft(safe), opts(ctx))
     assert holding(ctx, ready) == []
+    assert [%{level: :ok}] = steps_row(ctx, ready)
     assert {:ok, _live} = publish(ctx, ready)
   end
+
+  defp steps_row(ctx, workflow),
+    do: ctx |> audit(workflow) |> Enum.filter(&(&1.rule == "ready_steps"))
+
+  defp unset_call, do: {"http", %{"url" => ""}}
 
   test "a job's second model that failed Safety is left out: a warning, a publish, and no run asks it, in what was live too",
        ctx do

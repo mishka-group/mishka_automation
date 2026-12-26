@@ -191,11 +191,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @impl true
   def handle_params(params, _uri, socket) do
     tab = RecordPage.tab(socket.assigns.tabs, params)
-    card_id = params["card"]
+    card_id = Helpers.id(params["card"])
+
+    own =
+      params
+      |> Helpers.address(["tab"])
+      |> Map.merge(if(card_id, do: %{"card" => card_id}, else: %{}))
 
     new_socket =
       socket
-      |> assign(params: Map.take(params, ["tab", "card"]), tab: tab, card_id: card_id)
+      |> assign(params: own, tab: tab, card_id: card_id)
       |> assign(:picks, picks(socket.assigns, params))
       |> assign(from_card: if(is_nil(card_id), do: socket.assigns.card_id))
       |> assign(choice: if(card_id == socket.assigns.card_id, do: socket.assigns.choice))
@@ -893,11 +898,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
         answered ->
           acc
+          |> tell_answered(answered, open_id, user.id)
           |> hold_open(card.id, open_id)
           |> start_settling(card, at, answered_by_other(answered, user.id))
       end
     end)
   end
+
+  # The card open on the page gives its place to the next one: who answered it, and what.
+  defp tell_answered(socket, %{id: id} = answered, id, me) do
+    who = if answered.answered_by_id != me, do: Parts.person(answered.answered_by)
+    Toast.push(socket, :info, answered_words(who, answered.answer_kind, answered.title))
+  end
+
+  defp tell_answered(socket, _another, _open_id, _me), do: socket
+
+  # `who` is nil for the person who reads it; "answered" says no more than that it was.
+  defp answered_words(nil, :answered, title),
+    do: gettext("You answered \"{$title}\" somewhere else.", title: title)
+
+  defp answered_words(nil, kind, title),
+    do:
+      gettext("You answered \"{$title}\" somewhere else: {$answer}.",
+        title: title,
+        answer: Parts.answer_entry(kind).label
+      )
+
+  defp answered_words(who, :answered, title),
+    do: gettext("{$name} answered \"{$title}\".", name: who, title: title)
+
+  defp answered_words(who, kind, title),
+    do:
+      gettext("{$name} answered \"{$title}\": {$answer}.",
+        name: who,
+        title: title,
+        answer: Parts.answer_entry(kind).label
+      )
 
   defp answered_by_other(%{answered_by_id: me} = answered, me),
     do: %{kind: answered.answer_kind, words: nil}
@@ -1579,17 +1615,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp drawer_chips(_drawer), do: []
 
-  defp drawer_sub({:look, card}, _me), do: card.title
+  defp drawer_sub({:look, card} = drawer, _me),
+    do: if(drawer_title(drawer) == card.title, do: made_by(card), else: card.title)
 
   defp drawer_sub({:card, %{state: :answered, answered_by_id: me} = card}, me),
     do: gettext("Answered by you {$ago}", ago: Parts.ago(card.answered_at))
 
-  defp drawer_sub({:card, card}, _me) do
+  defp drawer_sub({:card, card}, _me), do: made_by(card)
+  defp drawer_sub(_none, _me), do: ""
+
+  defp made_by(card) do
     d = card.decision || %{}
     [d["workflow_name"], d["project_name"]] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
   end
-
-  defp drawer_sub(_none, _me), do: ""
 
   attr(:card, :map, required: true)
   attr(:class, :any, default: nil)

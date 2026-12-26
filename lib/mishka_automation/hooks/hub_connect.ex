@@ -23,8 +23,9 @@ defmodule MishkaAutomation.Hooks.HubConnect do
     * Cursor: `.cursor/mcp.json` with `${env:MISHKA_MCP_KEY}`, or the address alone; Cursor
       registers itself, so with "Agents may register themselves" off on the site its browser
       card says to turn it on or use a key.
-    * Any client: Streamable HTTP, `POST` only, shown as a `curl` of `tools/list`; without a key
-      the `401` names the sign-in.
+    * Any client: Streamable HTTP, `POST` only, shown as a `curl` of `tools/list` with a key and on
+      an open MCP; to sign in, the address alone, since the client opens the browser and a `curl`
+      never does.
 
   No line holds a real key: each names `MISHKA_MCP_KEY`, which `MishkaAutomation.Hub.Connect.lines/2` sets
   first.
@@ -330,20 +331,32 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   def any_client(setup) do
     [
       %{
-        title: gettext("Any MCP client"),
-        sub: gettext("Streamable HTTP, POST only: GET answers 405"),
-        text: curl(setup.address, [])
+        title: gettext("Any MCP client: give it the address"),
+        sub:
+          gettext(
+            "Add it as a remote MCP server (Streamable HTTP); your client opens the browser"
+          ),
+        text: setup.address
       },
       %{
         title: gettext("Good to know"),
         note: true,
-        text:
-          gettext(
-            "Without a key the answer is 401 with a WWW-Authenticate header that names this site's sign-in. An agent that speaks MCP's OAuth follows it and opens a browser."
-          )
+        text: any_client_note(setup.registration?)
       }
     ]
   end
+
+  defp any_client_note(true),
+    do:
+      gettext(
+        "Leave its field for a key or a header empty. The client asks this site, opens its sign-in in your browser, and you allow it there. A client or a script that opens no browser needs a key: pick \"With a key\"."
+      )
+
+  defp any_client_note(_off),
+    do:
+      gettext(
+        ~s(Most clients register themselves with the site before they sign in, and this site does not let agents register themselves. Turn on "Agents may register themselves" in the hub's settings, or pick "With a key".)
+      )
 
   defp curl(address, headers) do
     lines =

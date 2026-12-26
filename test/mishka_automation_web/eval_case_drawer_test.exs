@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
 
   alias MishkaAutomation.{EvalCase, EvalResult, EvalSuite}
   alias MishkaAutomationWeb.Evals.CaseDrawer
+  alias MishkaCmsCore.Test.Text
 
   defp verdict(try, status, reason, must \\ true),
     do: %{
@@ -21,8 +22,9 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
       "try" => try
     }
 
-  defp drawer(result) do
+  defp drawer(result, said \\ %{}) do
     kase = %EvalCase{
+      __metadata__: said,
       name: "A date nobody wrote is left empty",
       input: %{"start" => %{"text" => String.duplicate("Two lamps, please. ", 40) <> "The end."}},
       expect: [],
@@ -69,6 +71,12 @@ defmodule MishkaAutomationWeb.EvalCaseDrawerTest do
     assert [whole] = texts(html, "eval-case-input-whole")
     assert whole =~ "The end."
     assert texts(html, "eval-case-expected") == []
+  end
+
+  test "where it is asked is said only of an example that has a place" do
+    asked_in = &(&1 |> texts("eval-case-input") |> hd() |> Text.unmarked() =~ "Asked in")
+    refute asked_in.(drawer(%{state: :pass}))
+    assert asked_in.(drawer(%{state: :pass}, %{place: "Site memory"}))
   end
 
   test "an answer that is no workflow's is shown as it is" do

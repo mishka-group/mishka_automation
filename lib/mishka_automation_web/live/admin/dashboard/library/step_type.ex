@@ -89,6 +89,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
 
   @page MishkaAutomation.Events.step_type_page()
   @hook_drawer "step-type-hook-drawer"
+  @longest_key 120
   @key ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
 
   @impl true
@@ -143,7 +144,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   end
 
   defp load(socket, key) do
-    case Regex.match?(@key, key) do
+    case String.length(key) <= @longest_key and Regex.match?(@key, key) do
       true -> put_record(socket, read(key, socket.assigns.current_user))
       false -> assign(socket, record: nil, tabs: [], tab: nil)
     end

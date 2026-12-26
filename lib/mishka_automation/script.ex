@@ -659,7 +659,7 @@ defmodule MishkaAutomation.Script do
     }
 
   defp crashed(reason) do
-    Logger.warning("a Lua script stopped unexpectedly: #{inspect(reason)}")
+    Logger.warning("a Lua script stopped unexpectedly: #{stopped_by(reason)}")
 
     %{
       reason: :crashed,
@@ -667,6 +667,20 @@ defmodule MishkaAutomation.Script do
       message: gettext("The script stopped unexpectedly.")
     }
   end
+
+  # What kind of exit it was, never its values: a script's words may be a person's.
+  defp stopped_by({%module{}, _stack}), do: inspect(module)
+  defp stopped_by(%module{}), do: inspect(module)
+  defp stopped_by(reason) when is_atom(reason), do: inspect(reason)
+  defp stopped_by(_reason), do: "an unexpected error"
+
+  # The kind of a script's error and the line it is on; its sentence is the run's alone.
+  defp logged(%{"errors" => [%{} = error | _more]}), do: logged(error)
+
+  defp logged(%{"vars" => %{"line" => line}}) when is_integer(line),
+    do: "lua_error on line #{line}"
+
+  defp logged(_error), do: "lua_error"
 
   # The VM's own words for its limits (`Lua.new/1`): the instruction budget is the time limit's,
   # an oversized string the memory limit's.
@@ -699,7 +713,7 @@ defmodule MishkaAutomation.Script do
   defp script_failure(error, _limits), do: failed_script(nil, error)
 
   defp failed_script(message, error) do
-    Logger.warning("a Lua script failed: #{inspect(error)}")
+    Logger.warning("a Lua script failed: #{logged(error)}")
 
     %{
       reason: :script,
@@ -711,7 +725,7 @@ defmodule MishkaAutomation.Script do
   # A value and a second one beside it (`return collectgarbage("count")` answers two): the VM reads
   # the second as the script's error, so the script is told to return one.
   defp second_value(error) do
-    Logger.warning("a Lua script returned a second value: #{inspect(error)}")
+    Logger.warning("a Lua script returned a second value")
 
     %{
       reason: :script,

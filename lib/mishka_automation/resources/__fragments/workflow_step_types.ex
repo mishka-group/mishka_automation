@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
 
       argument :name, :string do
         allow_nil? false
-        constraints max_length: 160
+        constraints max_length: 200
       end
 
       filter expr(

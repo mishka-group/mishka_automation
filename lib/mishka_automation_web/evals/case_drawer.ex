@@ -70,13 +70,11 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
            |> Ash.Query.filter(id == ^id and suite_id == ^suite.id)
            |> Ash.Query.load([:last_result])
            |> Ash.read_one(opts) do
-      place =
-        Evals.place(suite.subject, kase.input, %{actor: actor, site_id: suite.site_id})
-
+      place = Evals.place(suite.subject, kase.input, %{actor: actor, site_id: suite.site_id})
       names = Evals.named([kase], actor)
 
       kase
-      |> Map.put(:subject, place)
+      |> Ash.Resource.put_metadata(:place, place)
       |> Ash.Resource.put_metadata(:names, names[kase.id] || [])
       |> Ash.Resource.put_metadata(:history, history(kase, opts))
       |> Ash.Resource.put_metadata(:tried, tried(suite, kase, opts))
@@ -132,6 +130,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       |> assign(:verdict, verdict)
       |> assign(:tries, if(searched?(verdict, tries), do: [], else: tries))
       |> assign(:checks, checks(assigns.suite, kase))
+      |> assign(:place, kase.__metadata__[:place])
       |> assign(:names, kase.__metadata__[:names] || [])
       |> assign(:history, kase.__metadata__[:history] || %{})
       |> assign(:kept, kept(kase))
@@ -161,8 +160,8 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           </summary>
           <div class="mt-1.5"><Components.drawer_code code={pretty(shown(@kase.input))} /></div>
         </details>
-        <p :if={@kase.subject} class="m-0 mt-1 text-[#6f6d68]">
-          {gettext("Asked in {$place}", place: @kase.subject)}
+        <p :if={@place} class="m-0 mt-1 text-[#6f6d68]">
+          {gettext("Asked in {$place}", place: @place)}
         </p>
       </Components.drawer_section>
 

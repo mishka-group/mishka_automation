@@ -456,7 +456,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     do:
       workflow_tile(data[:floor], counts, total) ++
         going_tile(data[:runs]) ++
-        waiting_tile(data[:waiting]) ++ run_tiles(data[:runs]) ++ spend_tile(data[:spend])
+        waiting_tile(data[:waiting]) ++
+        run_tiles(data[:runs], counts.failing) ++ spend_tile(data[:spend])
 
   defp workflow_tile(nil, _counts, _total), do: []
 
@@ -511,9 +512,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     ]
   end
 
-  defp run_tiles(nil), do: []
+  defp run_tiles(nil, _failing), do: []
 
-  defp run_tiles(runs) do
+  defp run_tiles(runs, failing) do
     [
       %{
         key: "today",
@@ -528,14 +529,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       %{
         key: "failed",
         label: gettext("Failed today"),
-        phone_label: gettext("Failing"),
         value: Parts.number(runs.failed),
-        note:
-          gettext(
-            ".input {$count :number}\n.match $count\none {{In 1 workflow}}\n* {{In {$count} workflows}}",
-            count: Parts.number(runs.failed_workflows),
-            count: runs.failed_workflows
-          ),
+        note: failed_note(runs.failed_workflows, failing),
         fg: "text-[#f08aa0]",
         dot: "bg-[#f08aa0]",
         navigate: Routes.runs_path(state: "failed", range: "today")
@@ -579,6 +574,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         count: runs,
         outside: Parts.number(outside)
       )
+
+  # The tile counts the runs that failed today; the lanes beside it stay red until a later run goes well,
+  # so it says how many of those there are.
+  defp failed_note(0, 0), do: gettext("None failed")
+
+  defp failed_note(0, failing),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow still failing}}\n* {{{$count} workflows still failing}}",
+        count: failing
+      )
+
+  defp failed_note(workflows, failing) do
+    today =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{In 1 workflow}}\n* {{In {$count} workflows}}",
+        count: workflows
+      )
+
+    case failing do
+      0 -> today
+      _some -> gettext("{$today}, {$count} still failing", today: today, count: failing)
+    end
+  end
 
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 

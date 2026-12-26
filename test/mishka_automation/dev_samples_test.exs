@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
   alias MishkaAutomation.Dev.SamplesTest.BlogPostFields
-  alias MishkaAutomation.{Project, Run, Version, Wait, Workflow}
+  alias MishkaAutomation.{LevelChange, Project, Run, StepType, Version, Wait, Workflow}
+  alias MishkaAutomation.Workflow.Trust
 
   @small [many: 2, history: 3]
 
@@ -42,18 +43,25 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   # only "a second seed adds nothing" seeds it again, and that seed adds no row. The clear test's
   # site is seeded, cleared and seeded again here, with `@light`, and the test reads what each step
   # left, so no test writes rows another reads.
+  #
+  # The suite asks for runs of one day before a workflow goes up a level. The seed runs under the days a
+  # site asks for as shipped, or a sample a site refuses would pass here.
   setup_all do
     context = module_sandbox()
+    rule = Application.fetch_env!(:mishka_automation, Trust)
+    Application.put_env(:mishka_automation, Trust, Keyword.delete(rule, :spread_days))
+    on_exit(fn -> Application.put_env(:mishka_automation, Trust, rule) end)
+
+    # The services of the samples have no address, as on a site; a step runs in a process of its own.
+    Req.Test.set_req_test_to_shared()
+    on_exit(fn -> Req.Test.set_req_test_to_private() end)
+    Req.Test.stub(StepType.Net, &Req.Test.transport_error(&1, :nxdomain))
     master = create_user_with_permissions!(["admin:dashboard:*"])
+    site = create_site!()
+    {made, log} = with_log(fn -> Samples.seed(site.id, master, @small) end)
+    {cleared, _log} = with_log(fn -> clear_and_seed_again(master) end)
 
-    {seeded, _log} =
-      with_log(fn ->
-        site = create_site!()
-        made = Samples.seed(site.id, master, @small)
-        %{site: site, made: made, cleared: clear_and_seed_again(master)}
-      end)
-
-    context |> Map.merge(seeded) |> Map.put(:master, master)
+    Map.merge(context, %{site: site, made: made, log: log, cleared: cleared, master: master})
   end
 
   # A site with the light samples and a workflow of its own, cleared and seeded again: what it
@@ -109,6 +117,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   defp steps(ctx, run), do: step_runs(run, tenant: ctx.site.id, authorize?: false)
 
+  test "an empty site gets its samples with no warning", ctx do
+    assert %{workflows: [_first | _rest]} = ctx.made
+    assert ctx.log == ""
+  end
+
   test "a waiting level card has every line its gate needs on record, so Approve can be tried",
        ctx do
     cards =
@@ -124,10 +137,10 @@ defmodule MishkaAutomation.Dev.SamplesTest do
             |> Ash.Query.load(:evidence)
             |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
           ],
-          MishkaAutomation.Workflow.Trust.missing(
+          Trust.missing(
             evidence,
             d["evidence"],
-            MishkaAutomation.Workflow.Trust.rule(ctx.site.id),
+            Trust.rule(ctx.site.id),
             d["to"] || 2
           ) == [],
           do: card
@@ -437,7 +450,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
            }
 
     kinds =
-      MishkaAutomation.LevelChange
+      LevelChange
       |> Ash.Query.load(:workflow)
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
       |> Enum.reject(&(&1.kind == :created))
@@ -448,6 +461,9 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert {"Draft new products", :dropped, false} in kinds
     assert Enum.count(kinds, &match?({"Index failed payments", :raised, false}, &1)) == 2
 
+    assert days_between_raises(ctx, "Index failed payments") >=
+             Trust.rule(ctx.site.id).spread_days
+
     asking =
       MishkaAutomation.Wait
       |> Ash.Query.filter(purpose == :level and state == :open)
@@ -457,6 +473,24 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       |> Enum.sort()
 
     assert asking == ["Publish product pages", "Tag new comments", "Weekly link check"]
+  end
+
+  # The days with a run between the first raise of the workflow `name` and its second.
+  defp days_between_raises(ctx, name) do
+    assert [first, second] =
+             LevelChange
+             |> Ash.Query.filter(workflow.name == ^name and kind == :raised)
+             |> Ash.Query.sort(:inserted_at)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.map(& &1.inserted_at)
+
+    ctx
+    |> runs(name)
+    |> Enum.filter(
+      &(DateTime.after?(&1.inserted_at, first) and DateTime.before?(&1.inserted_at, second))
+    )
+    |> Enum.uniq_by(&DateTime.to_date(&1.inserted_at))
+    |> length()
   end
 
   @tag :capture_log

@@ -210,6 +210,18 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     assert curl.text =~ ~s("method":"tools/list")
   end
 
+  test "Any client that signs in with the browser gets the address, since a curl opens none" do
+    for registration <- [true, false] do
+      blocks = lines("any", :browser, %{registration?: registration})
+      assert texts(blocks) == [@address]
+      refute all_text(blocks) =~ "curl"
+      assert Enum.find(blocks, & &1[:note]).text =~ "With a key"
+    end
+
+    off = lines("any", :browser, %{registration?: false}) |> Enum.find(& &1[:note])
+    assert off.text =~ "Agents may register themselves"
+  end
+
   test "an agent whose lines fail shows none" do
     agent = %Connect{key: "broken", label: "Broken", order: 1, lines: & &1.name}
     setup = %{address: @address, name: "mishka-shop", way: :key}

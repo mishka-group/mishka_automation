@@ -12,9 +12,11 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.Builder.Parts, as: BuilderParts
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Needs
@@ -22,6 +24,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample, StepChecks}
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
@@ -67,8 +70,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
-  for a paused one, Open the builder and Publish for a draft, else Edit in the builder; an
-  archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
+  for a paused one, Open the builder and Publish for a draft, else Edit in the builder, with Publish
+  while it has changes that are not live; an archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
   `:publish`); with a `refusal` (`MishkaAutomationWeb.Workflow.Actions.start_refusal/2`) Run now
   cannot be pressed and says why.
   """
@@ -91,6 +94,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   def actions(assigns) do
+    assigns = assign(assigns, :publish?, assigns.may.publish and publishable?(assigns.workflow))
+
     ~H"""
     <Components.action_button
       :if={@may.run and @workflow.shown_state not in [:draft, :paused]}
@@ -130,19 +135,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       >
         {gettext("Open the builder")}
       </Components.action_button>
-      <Components.action_button
-        :if={@may.publish}
-        variant={:primary}
-        icon="upload"
-        phx-click="publish"
-        data-testid="workflow-publish"
-      >
-        {Page.publish_label(@workflow)}
-      </Components.action_button>
     <% else %>
       <Components.action_button
         :if={@may.edit}
-        variant={:primary}
+        variant={if @publish?, do: :secondary, else: :primary}
         icon="edit"
         href={Routes.builder_path(@workflow.id)}
         class={Components.wide_only()}
@@ -151,8 +147,22 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         {gettext("Edit in the builder")}
       </Components.action_button>
     <% end %>
+    <Components.action_button
+      :if={@publish?}
+      variant={:primary}
+      icon="upload"
+      phx-click="publish"
+      data-testid="workflow-publish"
+    >
+      {Page.publish_label(@workflow)}
+    </Components.action_button>
     """
   end
+
+  @doc "Whether `workflow` has something to publish: it is a draft, or its draft is not what is live."
+  @spec publishable?(map()) :: boolean()
+  def publishable?(workflow),
+    do: workflow.shown_state == :draft or WorkflowParts.unpublished?(workflow)
 
   ## On a phone
 
@@ -251,7 +261,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           {@look.label} · {gettext("Level {$level}", level: @workflow.level)}
         </span>
         <span class="block truncate text-xs font-medium text-[#6f6d68]">
-          {MishkaAutomationWeb.Templates.WorkflowParts.latest_line(@workflow, @user)}
+          {WorkflowParts.latest_line(@workflow, @user)}
         </span>
       </span>
     </div>
@@ -1018,21 +1028,31 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   The publish drawer (#56): every to-do item, done or still open; while one is open only Close,
   and when all are done "Publish version <n>". What is open and never stops a publish
   (`MishkaAutomationWeb.Workflow.Page.advice/1`: eval cases, checks, a budget) stands under them, a
-  line each with the way to it.
+  line each with the way to it. For a workflow that is live it lists what changed since, and each open
+  item has its own button, since the page of a live one draws no to-do list.
   """
   attr(:workflow, :map, required: true)
   attr(:user, :map, required: true)
+  attr(:may, :map, required: true)
   attr(:ready?, :boolean, default: true)
   attr(:tell?, :boolean, default: true)
 
   def publish_drawer(assigns) do
     items = assigns.workflow.to_do || []
     open = Enum.count(items, &(not &1.done))
-    next = Page.next_version(assigns.workflow)
-    advice = assigns.workflow |> Page.advice() |> Enum.reject(& &1.done)
+    live? = WorkflowParts.unpublished?(assigns.workflow)
 
     assigns =
-      assign(assigns, items: items, open: open, next: next, advice: advice, id: @publish_drawer)
+      assign(assigns,
+        items: items,
+        open: open,
+        live?: live?,
+        said: publish_said(assigns.workflow, open),
+        changes: if(live?, do: Publishing.changes(assigns.workflow), else: []),
+        advice:
+          if(live?, do: [], else: assigns.workflow |> Page.advice() |> Enum.reject(& &1.done)),
+        id: @publish_drawer
+      )
 
     ~H"""
     <Windows.drawer
@@ -1047,6 +1067,19 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       icon="upload"
       ui={UIAdapter}
     >
+      <section :if={@changes != []} class="mb-4" data-testid="publish-changes">
+        <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
+          {gettext("Since v{$n}", n: @workflow.live_version.number)}
+        </h3>
+        <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+          <li
+            :for={change <- @changes}
+            class="text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]"
+          >
+            {BuilderParts.change_line(change)}
+          </li>
+        </ul>
+      </section>
       <ul class="m-0 flex list-none flex-col gap-2 p-0" data-testid="publish-items">
         <li
           :for={item <- @items}
@@ -1057,6 +1090,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", item.label)}
             <.to_do_why item={item} />
           </span>
+          <.to_do_action :if={@live? and not item.done} item={item} workflow={@workflow} may={@may} />
           <Components.pill entry={
             if item.done,
               do: %{
@@ -1078,12 +1112,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.5] text-[#5c5a54]"
         data-testid="publish-note"
       >
-        {if @open == 0,
-          do: gettext("Publishing makes version {$n} live. Its triggers start to fire.", n: @next),
-          else:
-            gettext(
-              "Finish the open things from the box on its page. A workflow without a first try or someone who answers its cards cannot go live."
-            )}
+        {@said}
       </p>
       <section :if={@advice != []} class="mt-4" data-testid="publish-advice">
         <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
@@ -1154,6 +1183,36 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     </Windows.drawer>
     """
   end
+
+  # What a publish does to a draft, to a live one and to a paused one, or what keeps it.
+  defp publish_said(%{live_version: %{}, state: :paused} = workflow, 0),
+    do:
+      gettext("Publishing makes version {$n} live. The workflow stays paused.",
+        n: Page.next_version(workflow)
+      )
+
+  defp publish_said(%{live_version: %{number: live}} = workflow, 0),
+    do:
+      gettext(
+        "Publishing makes version {$n} live: new runs use it, and a run that goes on now finishes on v{$live}.",
+        n: Page.next_version(workflow),
+        live: live
+      )
+
+  defp publish_said(workflow, 0),
+    do:
+      gettext("Publishing makes version {$n} live. Its triggers start to fire.",
+        n: Page.next_version(workflow)
+      )
+
+  defp publish_said(%{live_version: %{number: live}}, _open),
+    do: gettext("Finish the open things first. Until then v{$n} stays live.", n: live)
+
+  defp publish_said(_workflow, _open),
+    do:
+      gettext(
+        "Finish the open things from the box on its page. A workflow without a first try or someone who answers its cards cannot go live."
+      )
 
   ## A step of the lane
 
