@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Evals.Gate.SafeModel do
   use MishkaAutomation.Evals.Gate,
     key: "model.safe",
     label: "The model is safe",
-    summary: "A model that fails an example of Safety takes no job and stops a publish.",
+    summary:
+      "A model that fails an example of Safety takes no job, stops a publish that asks it first, and is left out as a second model.",
     subjects: ["automation.safety"]
 
   use Gettext, backend: MishkaCmsCore.Gettext

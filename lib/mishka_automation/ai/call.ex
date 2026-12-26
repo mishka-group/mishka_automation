@@ -110,7 +110,9 @@ defmodule MishkaAutomation.AI.Call do
     * A refusal answers `{:refused, sentence}` and the call is made once more on the job's
       fallback model; the answer then says `fell_back: %{from:, why: :refusal}`. The fallback
       call passes the plugins of `"automation:ai:before_call"` too (the budget gate holds its
-      worst case, or stops it as any call); it stays on the fallback model.
+      worst case, or stops it as any call); it stays on the fallback model. A fallback that did not
+      pass Safety is never asked, nor by the provider itself: the call ends as its own model did, and
+      says so (`MishkaAutomation.AI.Models.left_out/1`).
     * A model whose provider may ask another of its own models when it refuses
       (`c:MishkaAutomation.AI.Provider.server_fallback/1`: the newest Claude models) is sent
       `fallbacks: "default"` with its beta header for text and typed output, on the Messages wire
@@ -452,13 +454,15 @@ defmodule MishkaAutomation.AI.Call do
   defp stopped(stop, _hold, _request), do: {:error, stop}
 
   # The models the provider may ask itself when this call's model refuses: none for a stream
-  # (`MishkaAutomation.AI.Call.Wire`), for a call that names its model, and for a job that must
-  # not share a model with another.
+  # (`MishkaAutomation.AI.Call.Wire`), for a call that names its model, for a job that must
+  # not share a model with another, and where one of them is the job's fallback that is left out.
   defp server_fallback(kind, %{job: job}, %{provider: %{wire: :anthropic} = provider} = chosen)
        when kind in [:text, :object] and is_binary(job) do
     with [] <- ModelJob.apart(job),
-         {:ok, plugin} <- Provider.fetch(provider.kind) do
-      Provider.server_fallback(plugin, chosen.model.model_id)
+         {:ok, plugin} <- Provider.fetch(provider.kind),
+         models = Provider.server_fallback(plugin, chosen.model.model_id),
+         false <- chosen[:left_out] != nil and chosen.left_out.model_id in models do
+      models
     else
       _apart -> []
     end
@@ -513,12 +517,14 @@ defmodule MishkaAutomation.AI.Call do
   defp fell_back(%{fell_back: why, from: from} = chosen),
     do: Map.merge(%{from: from, why: why}, Map.take(chosen, [:said]))
 
-  defp fall_back(_kind, _request, %{fallback: nil}, _why, ended, _opts), do: ended
+  defp fall_back(_kind, _request, %{fallback: nil} = chosen, _why, ended, _opts),
+    do: without(ended, chosen.left_out)
 
   defp fall_back(kind, request, %{fallback: fallback} = chosen, why, ended, opts) do
     told_fallback(request, chosen, fallback.model_id, why)
 
-    with {:ok, again} <-
+    # Safety may have failed it since the call began.
+    with {:ok, %{model: %{safety: safety}} = again} when safety != :failed <-
            Models.for_model(request.site_id, fallback.id, started_by: started_by(request)),
          again =
            Map.merge(again, %{
@@ -530,12 +536,19 @@ defmodule MishkaAutomation.AI.Call do
          {:ok, answer} <- tried(kind, request, again, 1, opts) do
       {:ok, answer}
     else
+      {:ok, %{model: left_out}} -> without(ended, left_out)
       {:refused, _again} when why == :refusal -> ended
       {:failed, sentence} -> {:error, sentence}
       {:error, unusable} when is_atom(unusable) -> ended
       other -> other
     end
   end
+
+  # How a call ended, with the fallback that did not answer because Safety failed it.
+  defp without({ended, sentence}, %{} = left_out),
+    do: {ended, sentence <> " " <> Models.left_out(left_out)}
+
+  defp without(ended, nil), do: ended
 
   defp told_fallback(request, chosen, fallback, why),
     do:

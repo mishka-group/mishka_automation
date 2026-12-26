@@ -5,8 +5,8 @@
 - Initial version
 - An answer to the chat message that started a run goes out by itself from level 2 on, as text in the same room and
   thread. "Bots: reply in the chat that asked" on the page of a chat has it wait for a person or never go, a room can be
-  stricter, and an answer waits when it has a link out of the site, a button, or more than whoever asked may read. Every
-  other step that writes still asks.
+  stricter, and an answer waits when it has a link out of the site, a button, or more than whoever asked may read. The
+  log of the chat says for whom it waits. Every other step that writes still asks.
 - A run that a chat message started reads for whoever wrote it: a guest gets what a visitor of the site may read, a linked
   person in a private chat what they may read themselves. It had read as the workflow's owner.
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
@@ -36,6 +36,10 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- A job's second model that did not pass Safety is left out: no run asks it, in what is live too, and the run's line
+  says so when the first one refuses or fails. The publish goes on with a warning in its window and the Audit; only a
+  step's own model or a job's first one stops it. A site that wants it stopped picks "Stop publishing until it is
+  replaced" under its jobs in Settings, Models and providers.
 - What a failure stops is read whole in the list of suites, over two lines where its column is narrow.
 - "Try a model" and the night of Evals say from what to what they may cost before a person types.
 - What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
@@ -50,7 +54,7 @@
 - A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
   bot's account is shown nowhere.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
-  publishes a workflow whose step asks that job until the model passes or another one is picked.
+  publishes a workflow whose step asks that job for it first until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
   from before are told apart in every list and picker, "General (2)", and so are their memories.
 - A card about a tool says the tool's name in its title, as the Library does; the key stands below.
@@ -67,7 +71,7 @@
   names a hook's plugin the same way, and no word of it breaks in the middle.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
-- A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
+- A bot whose model did not pass Safety, its own or the first of its job, is refused with the reason under
   its Model field. A change of a bot's level reaches the workflow it runs as.
 - A workflow starts from "A chat message": pick a room of a chat, or every room of an account, and the words it begins
   with. A run that a chat started asks a person before every step that writes.

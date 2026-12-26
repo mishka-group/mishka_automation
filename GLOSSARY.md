@@ -1868,7 +1868,8 @@ _Avoid_: reasoning level, thinking budget, temperature
 
 **Fallback** (of a job):
 The model a job uses when its own cannot answer (off, its provider off or with no key, no key
-for a run nobody started), or "stop". Not a workflow group's fallback.
+for a run nobody started), or "stop". People read "second model". One that did not pass Safety is **left out**: it
+answers nothing, as if the job said "stop" (ADR 0091). Not a workflow group's fallback.
 _Avoid_: backup, spare model, secondary
 
 **Conformance test**:

@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           held?: is_binary(model),
           errors: Map.get(key_errors, job.id, []),
           cleared?: is_nil(model) and is_binary(job.model),
-          unsafe: job |> Map.get(:unsafe, %{}) |> Map.take([model, fallback]) |> Map.values(),
+          unsafe: unsafe(job, first: model, second: fallback),
           models: with_own(models, job, job.model),
           fallbacks: with_own(models, job, job.fallback)
         }
@@ -84,7 +84,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
         grid: @grid,
         form_id: assigns.static.id,
         calls: assigns.state.defaults[:calls],
-        test_it: assigns.state.defaults[:test_it]
+        test_it: assigns.state.defaults[:test_it],
+        strict?: assigns.state.defaults[:second] == "stop"
       )
 
     ~H"""
@@ -215,18 +216,25 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             </.link>
           </p>
           <div
-            :for={why <- row.unsafe}
-            class="col-span-full text-[11.5px] font-semibold text-[#a5294a] [overflow-wrap:anywhere]"
+            :for={{place, why} <- row.unsafe}
+            class={[
+              "col-span-full text-[11.5px] font-semibold [overflow-wrap:anywhere]",
+              (place == :second && "text-[#8a5a00]") || "text-[#a5294a]"
+            ]}
             data-testid={"settings-job-" <> row.job.id <> "-unsafe"}
+            data-place={place}
           >
-            {why} {Safety.stops()}
+            <span :if={place == :second} class="font-bold">
+              {gettext("Left out: did not pass Safety.")}
+            </span>
+            {why} {what_follows(place, @strict?)}
             <.link
               href={Routes.eval_suite_path("safety", "models")}
               target="_blank"
               class="font-bold text-[#4f4bcc] no-underline"
               data-testid={"settings-job-" <> row.job.id <> "-safety"}
             >
-              {gettext("Open Safety")}
+              {(place == :second && gettext("Try Safety again")) || gettext("Open Safety")}
             </.link>
           </div>
           <p
@@ -320,6 +328,22 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     </select>
     """
   end
+
+  # Which of the job's two models did not pass Safety, and why.
+  defp unsafe(job, places) do
+    for {place, id} <- places, why = Map.get(job[:unsafe] || %{}, id), do: {place, why}
+  end
+
+  defp what_follows(:first, _strict?), do: Safety.stops()
+
+  defp what_follows(:second, true),
+    do:
+      gettext(
+        "No workflow whose step asks this job is published until you pick another one here."
+      )
+
+  defp what_follows(:second, false),
+    do: gettext("The job has no second model until it passes, or you pick another one here.")
 
   defp model_first,
     do: gettext("Pick a model first. Its effort and what it falls back to are kept with it.")
