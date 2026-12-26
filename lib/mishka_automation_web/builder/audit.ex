@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused. Of a draft that does not build only `answer_time` is told, since the others follow the built line | error | Answer the caller | — |
   | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
-  | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
+  | `sandbox`: never tried in the sandbox, while there is something to publish | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
 
   "Before you publish" also holds four rows that sum the rest up, `:ok` when they pass and a
@@ -115,6 +115,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Resources.Changes.SaveDraft
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Net.Inside
@@ -178,7 +179,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         memory(draft, ctx, run_mode(workflow)) ++
         answering(draft, ctx, workflow) ++
         starter_permission(workflow) ++
-        sandbox(workflow, draft)
+        before_publish(document, draft, workflow)
 
     checklist(own) ++ own
   end
@@ -2126,7 +2127,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp workflow(%{id: id, actor: actor}) when is_binary(id) do
-    case Publishing.workflow(id, actor, [:tried_in_sandbox]) do
+    case Publishing.workflow(id, actor, [:tried_in_sandbox, :live_version]) do
       {:ok, workflow} -> workflow
       _unread -> nil
     end
@@ -2161,6 +2162,22 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp starter_permission(_asks_for_none), do: []
+
+  # What only a publish waits for is nobody's to do while the draft is the live version: it comes with the
+  # first change.
+  defp before_publish(document, draft, workflow) do
+    case same_as_live?(workflow, document) do
+      true -> []
+      false -> sandbox(workflow, draft)
+    end
+  end
+
+  defp same_as_live?(%{live_version: %{definition: %{}}} = workflow, document) do
+    draft = document |> Document.saved_draft() |> SaveDraft.kept()
+    not Publishing.changed?(%{workflow | draft: draft})
+  end
+
+  defp same_as_live?(_never_published, _document), do: false
 
   defp sandbox(%{tried_in_sandbox: false}, draft) do
     case MishkaAutomation.Workflow.ToDo.sandbox_first?(draft) do
