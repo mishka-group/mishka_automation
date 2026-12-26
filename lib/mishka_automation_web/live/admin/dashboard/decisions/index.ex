@@ -101,6 +101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Decisions.{Card, CardForm, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
+  alias MishkaAutomation.Resources.Validations.MayTakeBack
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Wait
@@ -304,6 +305,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     Ash.Query.for_read(Wait, action, opts[:args] || %{}, Keyword.take(opts, [:actor, :tenant]))
   end
 
+  # What the page draws of a card, and its group, by which its place in the deck is counted.
+  defp loads(opts), do: Parts.run_loads() ++ [deck_group: %{person_id: opts[:actor].id}]
+
   defp same_tab?(%{key: key}, %{key: key}), do: true
   defp same_tab?(_was, _now), do: false
 
@@ -406,7 +410,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp read!(action, opts, limit) do
     action
     |> query(opts)
-    |> Ash.Query.load(Parts.run_loads())
+    |> Ash.Query.load(loads(opts))
     |> Ash.Query.limit(limit)
     |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
   end
@@ -418,16 +422,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # The card in the address, else the first waiting one on the Waiting tab; one answered or ended
-  # is still found by its id, so a link from the bell or a toast opens it.
+  # is still found by its id, so a link from the bell or a toast opens it. One the page opened by
+  # itself (`{:open, id}`) stays open while it waits, whatever comes in before it.
   defp chosen("waiting", cards, nil, _opts), do: Enum.find(cards, &(&1.state == :open))
-  defp chosen(_tab, _cards, nil, _opts), do: nil
 
-  defp chosen(_tab, cards, card_id, opts) do
+  defp chosen("waiting", cards, {:open, id}, opts),
+    do: card_of(cards, id, [:deck_waiting], opts) || chosen("waiting", cards, nil, opts)
+
+  defp chosen(_tab, cards, card_id, opts) when is_binary(card_id),
+    do: card_of(cards, card_id, [:deck_waiting, :deck_answered, :deck_expired], opts)
+
+  defp chosen(_tab, _cards, _none, _opts), do: nil
+
+  defp card_of(cards, card_id, actions, opts) do
     Enum.find(cards, &(&1.id == card_id)) ||
-      Enum.find_value([:deck_waiting, :deck_answered, :deck_expired], fn action ->
+      Enum.find_value(actions, fn action ->
         action
         |> query(opts)
-        |> Ash.Query.load(Parts.run_loads())
+        |> Ash.Query.load(loads(opts))
         |> Ash.Query.filter(id == ^card_id)
         |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
         |> with_people(opts[:actor])
@@ -451,18 +463,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp beyond(_chosen, _cards, _counts, _opts), do: nil
 
-  defp before(%{inserted_at: at, id: id}, opts) do
+  # In the deck's own order (`MishkaAutomation.Resources.Preparations.DeckOrder`): the group, then
+  # as they came.
+  defp before(%{inserted_at: at, id: id, deck_group: group}, opts) do
+    person_id = opts[:actor].id
+
     :deck_waiting
     |> query(opts)
-    |> Ash.Query.filter(inserted_at < ^at or (inserted_at == ^at and id < ^id))
+    |> Ash.Query.filter(
+      deck_group(person_id: ^person_id) < ^group or
+        (deck_group(person_id: ^person_id) == ^group and
+           (inserted_at < ^at or (inserted_at == ^at and id < ^id)))
+    )
     |> Ash.count!(Keyword.take(opts, [:actor, :tenant]))
   end
 
-  defp after_id(%{inserted_at: at, id: id}, opts) do
+  defp after_id(%{inserted_at: at, id: id, deck_group: group}, opts) do
+    person_id = opts[:actor].id
     waiting = query(:deck_waiting, opts)
 
     later =
-      Ash.Query.filter(waiting, inserted_at > ^at or (inserted_at == ^at and id > ^id))
+      Ash.Query.filter(
+        waiting,
+        deck_group(person_id: ^person_id) > ^group or
+          (deck_group(person_id: ^person_id) == ^group and
+             (inserted_at > ^at or (inserted_at == ^at and id > ^id)))
+      )
 
     first_id(later, opts) || waiting |> Ash.Query.filter(id != ^id) |> first_id(opts)
   end
@@ -516,12 +542,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp named(cards, actor) do
     people =
       cards
-      |> Enum.flat_map(&[&1.given_to_id, &1.answered_by_id | People.named_ids(&1)])
+      |> Enum.flat_map(
+        &[&1.given_to_id, &1.given_by_id, &1.answered_by_id | People.named_ids(&1)]
+      )
       |> MishkaAutomation.People.by_id(actor)
 
     fn card ->
       People.put_named(
-        %{card | given_to: people[card.given_to_id], answered_by: people[card.answered_by_id]},
+        %{
+          card
+          | given_to: people[card.given_to_id],
+            given_by: people[card.given_by_id],
+            answered_by: people[card.answered_by_id]
+        },
         people
       )
     end
@@ -729,9 +762,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # is washed once and told in a toast.
   defp refresh(socket) do
     %{current_user: user, tab: tab, older: older, picks: picks} = socket.assigns
-    deck = deck(user, user.site_id, tab && tab.key, focus(socket.assigns), older, picks)
-    before = shown_cards(socket)
     open_id = chosen_id(socket)
+    open = focus(socket.assigns) || (open_id && {:open, open_id})
+    deck = deck(user, user.site_id, tab && tab.key, open, older, picks)
+    before = shown_cards(socket)
     shown = Enum.map(before, & &1.id)
     new = Enum.reject(deck.cards, &(&1.state != :open or &1.id in shown))
 
@@ -1131,7 +1165,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
            ) do
         {:ok, _back} ->
           socket
-          |> Toast.push(:info, gettext("The card is only yours again."))
+          |> Toast.push(:info, back_words(card, socket.assigns.current_user))
           |> refresh()
 
         {:error, error} ->
@@ -1139,6 +1173,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       end
     end)
   end
+
+  defp back_words(%{given_by_id: id}, %{id: id}), do: gettext("The card is only yours again.")
+  defp back_words(_card, _user), do: gettext("The card is no longer given to anyone.")
 
   defp answer(socket, _card, nil),
     do: Toast.push(socket, :warn, gettext("Pick one of the three answers first."))
@@ -2406,13 +2443,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 class={Parts.avatar_class(Parts.person(@card.given_to))}
               />
               <span class="flex-[1_1_240px] text-[12.5px] font-semibold text-[#3a382f]">
-                {gettext(
-                  "You gave this card to {$name} {$ago}. They were told in the admin. You can still answer it until they do.",
-                  name: Parts.person(@card.given_to),
-                  ago: Parts.ago(@card.given_at)
-                )}
+                {Parts.given_words(@card, @me)}
+                <span
+                  :if={@card.given_note not in [nil, ""]}
+                  class="mt-0.5 block font-medium text-[#5c5a54]"
+                  data-testid="chosen-given-note"
+                >
+                  {@card.given_note}
+                </span>
               </span>
               <Components.action_button
+                :if={MayTakeBack.may?(@card, @context.actor)}
                 class="h-[30px]!"
                 phx-click="take_back"
                 phx-value-id={@card.id}

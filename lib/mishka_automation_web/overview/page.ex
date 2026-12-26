@@ -482,7 +482,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   ## The cards waiting
 
   @doc """
-  The first three cards of the reader's deck on Decisions, the oldest first, how many wait in all
+  The first three cards of the reader's deck on Decisions, in its order, how many wait in all
   and the soonest end of the ones that have one, of every card waiting and not only the three
   shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it):
   `%{count:, soonest_until:, cards: [%{id:, title:, from:, until:}]}`. Two queries.
