@@ -1631,7 +1631,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <- starts,
         is_binary(event),
         {:ok, rules} <- [OnlyWhen.parse(only_when)],
-        %{path: field, value: value} <- rules,
+        %{path: field, op: op, value: value} when op != "contains" <- rules,
         [_one | _more] = values <- [Events.field_values(event, field)],
         value not in values do
       message =

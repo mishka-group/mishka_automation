@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- "Run it in memory" in the Audit of a workflow that is to answer a CMS event, but is durable: a window says what a
+  run in memory gives up, sets how the workflow runs, and takes it back with "Undo". The help of "How it runs" on the
+  Settings tab names this case too.
+- "Only when" of a CMS event takes `title contains "sale"`, beside `is` and `is not`, and a condition it cannot read
+  is answered with the words it knows.
+- The record of a step on a run's page calls its kind what the table of steps calls it.
 - The Audit says when another live workflow answers the same CMS event, with its name for a person who may see it,
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
