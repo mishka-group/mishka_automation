@@ -130,6 +130,15 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
            )
   end
 
+  test "its page counts the calls of anyone, never of its keys: it has none", ctx do
+    open_mcp!(ctx)
+    calls = "[data-testid=hub-mcp-number-calls]"
+
+    {:ok, page, _html} = open_hub(ctx.site_admin_conn, :mcp, "board")
+    assert has_element?(page, calls, "by anyone, no key needed")
+    refute has_element?(page, calls, "across its keys")
+  end
+
   test "its row says Open to anyone", ctx do
     open_mcp!(ctx)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)

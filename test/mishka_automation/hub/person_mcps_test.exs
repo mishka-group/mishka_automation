@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Hub.PersonMcpsTest do
 
   alias MishkaAutomation.Hooks.HubMadeGroups
   alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group}
+  alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.HubMcp
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Accounts.User
@@ -242,6 +243,40 @@ defmodule MishkaAutomation.Hub.PersonMcpsTest do
                )
 
       assert Enum.all?(rows, &(&1.person_on.how != :listed or &1.person_on.listed_id))
+    end
+
+    test "say when the person last used one with a key that is revoked by now, no longer counted",
+         ctx do
+      user_id = ctx.people.staff.id
+      made = [user_id: user_id, group: "people", actor: ctx.people.admin, tenant: ctx.site.id]
+
+      %{last_used_at: %DateTime{} = used_at} =
+        key =
+        made
+        |> hub_key!()
+        |> Ash.Changeset.for_update(:touch, %{}, authorize?: false, tenant: ctx.site.id)
+        |> Ash.update!()
+
+      {:ok, _revoked} =
+        MishkaAutomation.Scope.update(key, :revoke, %{why: "Lost"}, ctx.people.admin)
+
+      on = &Enum.find(for_person(ctx, :staff), fn row -> row.key == "people" end).person_on[&1]
+
+      assert %{keys: 0, last_used_at: ^used_at} = %{
+               keys: on.(:keys),
+               last_used_at: on.(:last_used_at)
+             }
+
+      view = %{key: "people", site_id: ctx.site.id}
+      assert McpPage.users(view) == []
+
+      hub_key!(made)
+      assert [%{keys: 1, last_used_at: ^used_at}] = McpPage.users(view)
+
+      assert %{keys: 1, last_used_at: ^used_at} = %{
+               keys: on.(:keys),
+               last_used_at: on.(:last_used_at)
+             }
     end
 
     test "list a site user's MCPs only while the site lets them in, and what waits for them",

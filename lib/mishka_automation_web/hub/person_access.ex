@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       (`MishkaAutomationWeb.Hub.Actions.person_off/3`). A master is never listed: their page
       has no buttons. **New key** (`keys?/2`: the same reader, or the person themselves with the
       keys area) opens the "New access key" window for them
-      (`MishkaAutomationWeb.Hub.KeyWindow.for_person/2`): it acts as them, read only, on an MCP
+      (`MishkaAutomationWeb.Hub.KeyWindow.for_person/3`): it acts as them, read only, on an MCP
       they may use; a row's own New key fixes its MCP too. The key shows once, in the drawer.
       **New MCP for them** (`lists?/2`) opens the New MCP window
       (`MishkaAutomationWeb.Hub.McpWindow.for_person/1`) with "Only the people I list", read only,
@@ -127,7 +127,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   defp new_key(%{assigns: %{context: %{actor: reader}, record: person}} = socket, id) do
     case Actions.read_mcp(reader, id) do
       {:ok, %HubMcp{site_id: site_id} = mcp} when site_id == person.site_id ->
-        socket |> assign(:key_defaults, KeyWindow.for_person(person, mcp)) |> open(:key)
+        socket |> assign(:key_defaults, KeyWindow.for_person(person, mcp, reader)) |> open(:key)
 
       _not_here ->
         Toast.send_toast(:error, gettext("This MCP could not be read."))
