@@ -181,7 +181,7 @@ defmodule MishkaAutomation.MixProject do
       # TODO: drop override after ash_jido allows jido 1173f0cc
       {:jido,
        github: "agentjido/jido", ref: "1173f0cc256ca8b6e49e5640d021c92f23f8c620", override: true},
-      {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
+      {:ash_jido, github: "agentjido/ash_jido", ref: "26078580a101b299ce640c96f6e252112fd161ef"},
       {:ash_ai, "~> 1.5.6"},
       {:ash_authentication, "~> 5.0.0-rc.22"},
       {:ash_authentication_oauth2_server, "~> 0.5.0"},

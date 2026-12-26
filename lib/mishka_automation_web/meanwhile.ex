@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.Meanwhile do
           do:
             {field, [gettext("Somebody saved another key meanwhile. Save again to keep yours.")]}
 
-    State.update(state, errors: Map.merge(state.errors || %{}, both))
+    State.update(state, errors: Map.merge(state.errors, both))
   end
 
   defp moved?(%{id: id} = seen, %{id: id} = now, kept),

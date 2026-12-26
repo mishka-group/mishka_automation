@@ -61,7 +61,9 @@ defmodule MishkaAutomationWeb.Pickers do
   alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomation.{CodingMachine, People, ProjectMember}
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Resources.Changes.KeepWish
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -606,10 +608,36 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
-  A form's `on_validate` hook for the "New workflow" form: `site_picked/2` and `template_picked/2`.
+  A form's `on_validate` hook for the "New workflow" form: `site_picked/2`, `template_picked/2` and
+  `wish_told/2`.
   """
   @spec picked(map(), map()) :: map()
-  def picked(params, state), do: params |> site_picked(state) |> template_picked(state)
+  def picked(params, state),
+    do: params |> site_picked(state) |> template_picked(state) |> wish_told(state)
+
+  @doc """
+  The sentence typed under "What should it do?" also fills "What it does, in one sentence"
+  (`MishkaAutomation.Resources.Changes.KeepWish.sentence/1`) while that is empty or holds what this
+  put there; a sentence of the person's own stays.
+  """
+  @spec wish_told(map(), map()) :: map()
+  def wish_told(%{"_target" => ["form", "wish"], "form" => %{} = form} = params, state) do
+    told = state |> FormState.value(:wish, "") |> KeepWish.sentence()
+
+    case form["description"] in [nil, "", told] do
+      true ->
+        Map.put(
+          params,
+          "form",
+          Map.put(form, "description", KeepWish.sentence(form["wish"]) || "")
+        )
+
+      false ->
+        params
+    end
+  end
+
+  def wish_told(params, _state), do: params
 
   @doc """
   The template picked in the "New workflow" form's "From a template", in its search or on one of

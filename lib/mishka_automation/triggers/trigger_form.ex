@@ -581,13 +581,13 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         :changeset ->
           dgettext(
             "mishka_gervaz",
-            "The action waits for this workflow. Its step Answer the caller says allow: yes or no, and for a no the reason the person reads on the form."
+            "This start checks something while it is being done. The action waits for this workflow, so it answers at once and cannot ask a person. Its step Answer the caller says allow: yes or no, and for a no the reason the person reads on the form."
           )
 
         _value ->
           dgettext(
             "mishka_gervaz",
-            "The action waits for this workflow and goes on with the value its step Answer the caller hands out."
+            "The action waits for this workflow, so it answers at once and cannot ask a person. It goes on with the value its step Answer the caller hands out."
           )
       end
 
@@ -608,7 +608,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     do:
       dgettext(
         "mishka_gervaz",
-        "This workflow is durable, so it cannot: its runs begin only after the action is done. Switch it to memory on its Settings tab, publish it, then add this trigger."
+        "This workflow is durable (it writes every step down and can wait for days), so it cannot: its runs begin only after the action is done. Switch it to memory (it runs at once and writes nothing down) on its Settings tab, publish it, then add this trigger."
       )
 
   @doc "Every installed trigger type but the manual one, as cards."

@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Evals, EvalSuite, Plugins}
+  alias MishkaAutomation.{EvalRun, Evals, EvalSuite, Plugins}
   import MishkaAutomation.Evals.Why
 
   alias MishkaAutomation.Evals.{Numbers, Runner, Sentences, Verdict}
@@ -39,6 +39,22 @@ defmodule MishkaAutomationWeb.Evals.Words do
     word = String.downcase(word)
     Enum.filter(EvalSuite.parts(), &(&1 |> part() |> String.downcase() |> String.contains?(word)))
   end
+
+  @doc """
+  Why "Run it now" of `suite` can't be pressed, on its own page and on its workflow's Checks tab; nil
+  when it can. A suite read with `:rests?` alone says that its workflow is archived.
+  """
+  @spec cannot(map()) :: String.t() | nil
+  def cannot(%{current_run: %EvalRun{}}), do: gettext("It is running")
+  def cannot(%{unready: %{gone?: true}}), do: gettext("It is not installed")
+  def cannot(%{unready: %{why: why}}), do: gettext("It cannot be checked: {$why}", why: why)
+
+  def cannot(%{rests?: true}),
+    do: gettext("It cannot be checked: {$why}", why: gettext("its workflow is archived"))
+
+  def cannot(%{cases_count: 0}), do: gettext("It has no case to run")
+  def cannot(%{asked_at: %DateTime{}}), do: gettext("It waits its turn")
+  def cannot(_ready), do: nil
 
   @doc """
   What the Passing column of a suite's row says (#329): the share of its last finished run, or a

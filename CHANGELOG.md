@@ -82,7 +82,13 @@
 - A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
   the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
-  decides may read it.
+  decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
+  asks again.
+- An archived workflow's page rests every button that would start or change something, with the reason on hover, and the
+  actions behind them refuse too: its triggers, settings, level and kept memory stay as they are until it is restored.
+- A decision card that waits since before titles said names is titled with its tool's name on the Decisions page.
+- Settings, Connections keeps the health in sight on a laptop: a narrower table leaves out other values
+  instead of cutting it.
 - What it costs to embed a site counts the titles and headings that are sent too, and says about how much and at most.
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.
@@ -748,3 +754,10 @@
 - "Pair a machine" names the hub's MCP as the hub does (`mishka-green-shop-dev`), in its command and its sentences.
 - A machine whose agent a person starts says "Connected" for a minute after a call, then when the last call was. An
   agent that had left stood there as connected for five minutes.
+- The list of CMS events names what has happened first. An event that waits for an answer stands after it and says that it
+  answers at once, so it cannot ask a person.
+- A workflow that starts while something is still being saved or published, and has a step that waits for a person, is one
+  line of the Audit, the first, with a button that starts it once that is done ("Start once a blog post is published
+  instead"). "Run it in memory" is offered only while no step waits, and the Audit says what "durable" and "in memory" mean.
+- "Describe it" fills "What it does, in one sentence" with your sentence while you typed none there. The assistant says when
+  the start and your wish do not fit, and changes the start.

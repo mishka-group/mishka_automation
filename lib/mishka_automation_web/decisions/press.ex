@@ -84,7 +84,8 @@ defmodule MishkaAutomationWeb.Decisions.Press do
 
   @doc """
   What a person reads of `card` before they answer, as one number: the card's state and its
-  decision. A reminder or a card given to someone else does not change it.
+  decision. A reminder or a card given to someone else does not change it. A page that draws
+  something read for the person on the decision compares the press with a card that has it too.
   """
   @spec version(map()) :: non_neg_integer()
   def version(%{state: state, decision: decision}), do: :erlang.phash2({state, decision})
