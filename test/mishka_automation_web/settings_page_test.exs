@@ -663,6 +663,46 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
         do: assert(has_element?(view, writing <> " span", words(label)))
   end
 
+  test "a job somebody else set meanwhile stays, and one both set asks first", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus, "claude-sonnet-5-5" => sonnet}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
+
+    set = &%{"model" => &1.id, "effort" => &2, "fallback" => "stop"}
+    providers = MishkaAutomation.Settings.Providers
+
+    {:ok, 2} =
+      providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => set.(sonnet, "2"),
+        "writing" => set.(opus, "2")
+      })
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+    typed = %{"form" => %{"jobs" => %{"default" => %{"effort" => "3"}}}}
+    view |> form("#site-jobs-0-form", typed) |> render_change()
+
+    {:ok, 2} =
+      providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => set.(sonnet, "4"),
+        "writing" => set.(opus, "1")
+      })
+
+    settled(view)
+    view |> form("#site-jobs-0-form", typed) |> render_submit()
+    said = unmarked(settled(view))
+    assert said =~ "Somebody changed this meanwhile. Save again to keep yours."
+    refute said =~ "The jobs were not saved."
+    assert has_element?(view, "[data-testid=settings-job-default][data-refused]")
+
+    efforts = fn -> Map.new(providers.jobs(ctx.site.id, []), &{&1.id, &1.effort}) end
+    assert %{"default" => 4, "writing" => 1} = efforts.()
+
+    view |> form("#site-jobs-0-form", %{}) |> render_submit()
+    assert unmarked(settled(view)) =~ "The jobs are saved."
+    assert %{"default" => 3, "writing" => 1} = efforts.()
+  end
+
   test "a refused save says the job and the model in a toast, and moves to that row", ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
 
@@ -1973,6 +2013,30 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view |> element("[data-testid=settings-limits-discard]") |> render_click()
       assert settled(view) =~ "Your changes were discarded."
       refute has_element?(view, "[data-testid=settings-limits-theirs]")
+    end
+
+    test "a save keeps the limit somebody else changed, and asks about one both changed", ctx do
+      view = open(ctx.site_conn, @limits)
+      typed = %{"form" => %{"limits" => %{"journal_days" => "40"}}}
+      view |> limits_form(typed) |> render_change()
+
+      rows = SiteLimits.rows(ctx.site.id)
+      hers = %{"journal_days" => 50, "agent_rounds" => 7}
+      {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, hers)
+
+      view |> limits_form(typed) |> render_submit()
+      said = unmarked(settled(view))
+      assert said =~ "Somebody changed this to “50” meanwhile. Save again to keep yours."
+      assert said =~ "Somebody else saved this while you had it open."
+      assert SiteLimits.journal_days(ctx.site.id) == 50
+
+      agent = "[data-testid=settings-limit-agent_rounds] input[value='7']"
+      assert has_element?(view, agent)
+
+      view |> limits_form(%{}) |> render_submit()
+      assert settled(view) =~ "The limits are saved."
+      kept = SiteLimits.values(rows, ctx.site.id)
+      assert {kept["journal_days"], kept["agent_rounds"]} == {40, 7}
     end
 
     test "a site admin cannot write another site's limits", ctx do

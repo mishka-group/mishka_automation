@@ -77,6 +77,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Messages
   alias MishkaGervaz.Toast
+  alias Phoenix.LiveView.JS
 
   @impl true
   def mount(socket),
@@ -160,10 +161,12 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   defp heard(socket, _message), do: socket
 
-  # The site's spaces with their progress, its reranker and its voice model: three counts and the node's settings;
+  # The site's spaces with their progress, its reranker and its voice model: three counts and the node's settings,
+  # and the last day it answered of a model that cannot be called (one query, only then);
   # the model each of them names, found as a call finds it; what the site's model providers offer the
   # three forms (two queries each); and the parsers this server can run, with no query.
-  defp read(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id) do
+  defp read(%{assigns: %{context: %{site_id: site_id, actor: actor}}} = socket)
+       when is_binary(site_id) do
     status = Embedding.status(site_id)
     reranker = Reranker.site(site_id)
     voice = VoiceModel.site(site_id)
@@ -175,8 +178,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       voice: voice,
       voice_parser: VoiceModel.parser(),
       models: %{
-        live: status.live && space_model(status.live.space),
-        building: status.building && space_model(status.building.space),
+        live: status.live && space_model(status.live.space, actor),
+        building: status.building && space_model(status.building.space, actor),
         reranker:
           reranker &&
             Reranker.model(reranker.module, Map.put(reranker, :site_id, site_id), reranker.model),
@@ -256,10 +259,41 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp spaces(%{live: live, building: building}),
     do: {live && live.space.id, building && building.space.id}
 
-  defp space_model(space) do
-    case Embedder.fetch(space.embedder) do
-      {:ok, embedder} -> Embedder.model(embedder, space, space.model)
-      :error -> {:error, gettext("Its embedder is not installed now.")}
+  defp space_model(space, actor) do
+    found =
+      case Embedder.fetch(space.embedder) do
+        {:ok, embedder} -> called(embedder, space)
+        :error -> {:error, gettext("Its embedder is not installed now.")}
+      end
+
+    case unusable(found) do
+      nil -> found
+      why -> {:error, since(why, Budgets.knowledge_last(space.site_id, actor, space.model))}
+    end
+  end
+
+  # Since when a model is silent: the last day it answered, where it ever did.
+  defp since(why, nil), do: why
+
+  defp since(why, day),
+    do:
+      gettext("{$why} It last answered on {$day}.",
+        why: why,
+        day: Calendar.strftime(day, "%-d %b %Y")
+      )
+
+  # A model kept without a provider is picked all the same, so it is said of this model, not that
+  # nothing is picked.
+  defp called(embedder, space) do
+    case Picks.provides?(embedder) and (space.settings || %{})["provider"] in [nil, ""] do
+      true ->
+        {:error,
+         gettext(
+           "No model provider is picked for this model, so it embeds nothing now and search goes by words. Pick one under \"Change the model\", or turn it off."
+         )}
+
+      false ->
+        Embedder.model(embedder, space, space.model)
     end
   end
 
@@ -533,6 +567,15 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               {@status.live.space.model}
             </span>
             <Components.action_button
+              :if={unusable(@models.live)}
+              phx-click={JS.focus_first(to: "#settings-knowledge-change")}
+              variant={:primary}
+              class="h-8! text-[12.5px]!"
+              data-testid="settings-knowledge-pick-another"
+            >
+              {gettext("Pick another model")}
+            </Components.action_button>
+            <Components.action_button
               phx-click="knowledge_turn_off"
               phx-value-id={@status.live.space.id}
               phx-target={@myself}
@@ -599,7 +642,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
           </Frame.note>
         </section>
 
-        <section class="mt-3" data-testid="settings-knowledge-estimate-form">
+        <section
+          id="settings-knowledge-change"
+          class="mt-3"
+          data-testid="settings-knowledge-estimate-form"
+        >
           <h3 class="m-0 text-[13px] font-bold text-[#17161a]">
             {(@status && @status.live && gettext("Change the model")) ||
               gettext("Start embedding")}
