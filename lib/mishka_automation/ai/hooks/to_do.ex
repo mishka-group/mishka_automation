@@ -17,10 +17,11 @@ defmodule MishkaAutomation.AI.Hooks.ToDo do
 
   So does a model that failed Safety (`MishkaAutomation.Evals.Safety.held/2`), as "Its models passed
   Safety" (`model_unsafe`), listed only while a step asks one: with why, on each such step, and where
-  another is picked, the step or the job.
+  another is picked, the step or the job. The second model of a job that is left out holds nothing, so it is
+  no item: the Audit says it (`MishkaAutomationWeb.AI.StepAudit`).
 
   A draft with no AI step has no such item and reads nothing; one with AI steps takes at most five
-  queries, one more when a step names a skill, one more when a model of a job failed Safety, and the
+  queries, one more when a step names a skill, two more when a model of a job failed Safety, and the
   workflow with its live version when a skill is kept for some workflows.
   A list asked with no site (a workflow not saved yet) is left as it is.
   """
@@ -98,7 +99,7 @@ defmodule MishkaAutomation.AI.Hooks.ToDo do
     %{
       node: held.step,
       field: "model",
-      message: gettext("A model of it did not pass Safety"),
+      message: held.title,
       detail: held.why,
       suggestion: held.mend
     }
