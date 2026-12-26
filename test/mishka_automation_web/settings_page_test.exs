@@ -1308,6 +1308,27 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert Defaults.get(ctx.site.id).groups.max_items == 1000
     end
 
+    test "leaving them asks first while they hold changes: another section, or a link off the page",
+         ctx do
+      view = open(ctx.site_conn, @limits)
+      armed = "#automation-leave-guard[data-armed=true]"
+      typed = %{"form" => %{"limits" => %{"loop_items" => "20"}}}
+
+      view |> form("#site-limits-0-form", typed) |> render_change()
+      assert has_element?(view, armed)
+
+      for to <- ["/admin", @path <> "?section=models"] do
+        view |> element("#automation-leave-guard") |> render_hook("leaving", %{"to" => to})
+        assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+        render_click(view, "question_cancel", %{})
+        assert has_element?(view, "[data-testid=settings-limits-dirty]")
+      end
+
+      view |> element("[data-testid=settings-limits-discard]") |> render_click()
+      _heard = settled(view)
+      refute has_element?(view, armed)
+    end
+
     test "saved together, read by the engine; Nothing changed; back to the defaults", ctx do
       view = open(ctx.site_conn, @limits)
 

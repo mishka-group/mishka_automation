@@ -1386,6 +1386,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view
     end
 
+    # What the browser's guard sends for a pressed link.
+    defp leave(view, to),
+      do: view |> element("#automation-leave-guard") |> render_hook("leaving", %{"to" => to})
+
     defp save_settings(view, values),
       do: view |> form("[id^=workflow-settings] form", %{"form" => values}) |> render_submit()
 
@@ -1675,6 +1679,51 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       render_submit(view, "question_confirm", %{})
       assert_patch(view, path <> "?tab=overview")
       refute has_element?(view, "[data-testid=workflow-settings]")
+    end
+
+    test "a link off the page asks first while the settings hold changes, and goes at once after",
+         ctx do
+      workflow = live!(ctx)
+      runs = MishkaAutomationWeb.Routes.runs_path()
+      view = settings(ctx.conn, workflow)
+      armed = "#automation-leave-guard[data-armed=true]"
+      refute has_element?(view, armed)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
+
+      assert has_element?(view, "[data-testid=settings-dirty]")
+      assert has_element?(view, armed)
+      leave(view, runs)
+      assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+      refute has_element?(view, armed)
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, armed)
+
+      for outside <- ["https://evil.test/", "//evil.test", "/\\evil.test"] do
+        leave(view, outside)
+        refute has_element?(view, "[data-role=gervaz-question]")
+      end
+
+      save_settings(view, %{"keep_days" => "365"})
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).keep_days == 365
+      _heard = render(view)
+      refute has_element?(view, armed)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "30"}})
+      |> render_change()
+
+      assert has_element?(view, armed)
+      leave(view, runs)
+      render_submit(view, "question_confirm", %{})
+      assert_redirect(view, runs)
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).keep_days == 365
+
+      view = settings(ctx.conn, workflow)
+      leave(view, runs)
+      assert_redirect(view, runs)
     end
 
     test "a new project asks first, then moves it and saves", ctx do

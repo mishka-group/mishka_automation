@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
 
   alias MishkaAutomation.Settings.LimitsForm
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Leave}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaGervaz.Toast
 
@@ -63,11 +63,16 @@ defmodule MishkaAutomationWeb.Settings.Limits do
     end
   end
 
-  defp heard(socket, :back_to_defaults), do: again(socket)
+  defp heard(socket, :back_to_defaults) do
+    Leave.forget(form_id(socket.assigns))
+    again(socket)
+  end
+
   defp heard(socket, _message), do: socket
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty?: true}} = socket) do
+    Leave.forget(form_id(socket.assigns))
     Toast.send_toast(:info, gettext("Your changes were discarded."))
     {:noreply, again(socket)}
   end

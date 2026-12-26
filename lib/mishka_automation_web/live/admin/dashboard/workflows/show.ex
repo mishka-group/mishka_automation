@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
+  alias MishkaAutomationWeb.Leave
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Decide
@@ -111,6 +112,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         ask: nil
       )
       |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
+      |> Leave.attach()
       |> Toast.attach()
       |> Decide.attach(after: &__MODULE__.refresh/1)
       |> MishkaAutomationWeb.Live.tables(
@@ -872,6 +874,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         round={@trust_round}
         user={@current_user}
       />
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={MishkaAutomationWeb.UIAdapter} />
     </div>

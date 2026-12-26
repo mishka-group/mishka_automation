@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.{Features, SiteLimits}
-  alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, Leave, Routes, SidebarMenu, UIAdapter}
 
   alias MishkaAutomationWeb.Evals.{
     BesideLive,
@@ -162,6 +162,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(settings_round: 0, safe_models: [])
     |> Ask.attach()
     |> Windows.attach(start_over: :form_round, inline: ["eval-settings-form"])
+    |> Leave.attach()
     |> Toast.attach()
     |> load()
     |> priced()
@@ -1431,6 +1432,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         proposals={@proposals}
       />
 
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

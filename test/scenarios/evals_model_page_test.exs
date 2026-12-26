@@ -208,8 +208,10 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
 
     view |> form(settings, form: %{proves: "Titles are short."}) |> render_change()
     assert text(view, id("eval-settings-dirty")) == "Changes not saved"
+    assert has_element?(view, "#automation-leave-guard[data-armed=true]")
     press(view, id("eval-settings-discard"))
     refute has_element?(view, id("eval-settings-dirty"))
+    refute has_element?(view, "#automation-leave-guard[data-armed=true]")
     refute has_element?(view, settings <> " [value='Titles are short.']")
     assert render(view) =~ "Your changes were discarded."
 

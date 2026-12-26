@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{EditForm, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
-  alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -68,6 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> Pairing.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
+      |> Leave.attach()
       |> Toast.attach()
       |> load()
       |> with_steps()
@@ -294,7 +295,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   defp press("machine_discard", _params, _machine, %{assigns: %{dirty?: true}} = socket) do
     socket
-    |> assign(:dirty?, false)
+    |> assign(dirty?: false, dirty_inline: MapSet.new())
     |> update(:form_round, &(&1 + 1))
     |> Toast.push(:info, gettext("Your changes were discarded."))
   end
@@ -383,7 +384,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     new_socket =
       socket
       |> Windows.close(@window)
-      |> assign(part: nil, dirty?: false)
+      |> assign(part: nil, dirty?: false, dirty_inline: MapSet.new())
       |> update(:form_round, &(&1 + 1))
       |> load()
       |> Toast.push(:ok, saved(form))
@@ -541,6 +542,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
           gettext("The hub refused this call. The tool policy of the site decides, not the machine.")
         }
       />
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

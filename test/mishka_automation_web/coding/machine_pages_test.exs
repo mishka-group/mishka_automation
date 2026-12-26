@@ -386,8 +386,10 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
 
     view |> form(form, %{"form" => %{"at_once" => "4"}}) |> render_change()
     assert has_element?(view, "[data-testid=machine-settings-dirty]")
+    assert has_element?(view, "#automation-leave-guard[data-armed=true]")
     press(view, "machine-settings-discard")
     refute has_element?(view, "[data-testid=machine-settings-dirty]")
+    refute has_element?(view, "#automation-leave-guard[data-armed=true]")
 
     view |> form(form, %{"form" => %{"at_once" => "4", "hours" => "night"}}) |> render_submit()
     _heard = render(view)
