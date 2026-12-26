@@ -218,6 +218,9 @@ authorization is sent.
 
 ### The budget gate (#258)
 
+What a site spent, and its limit, is read by everybody who holds the workflow or the run area, a role in a project or
+none (`MishkaAutomation.Usage.readers/0`): it is the site's one budget, and it says why a run stops.
+
 `MishkaAutomation.AI.Hooks.BudgetGate` is a plugin on `"automation:ai:before_call"`, so every
 model call, Knowledge's embeds, reranks and recordings among them, is checked before it is sent and no other step pays for it. For one call:
 

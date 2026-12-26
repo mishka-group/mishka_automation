@@ -908,6 +908,22 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert sheet =~ ~s(href="#{@path}")
   end
 
+  test "the thumb bar counts no card for a person who reads only their own", ctx do
+    MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 70, :attention, ctx.site.id)
+
+    on_exit(fn ->
+      MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)
+    end)
+
+    view =
+      ["admin:dashboard:automation:workflow"]
+      |> create_user_with_permissions!(site_id: ctx.site.id)
+      |> open()
+
+    assert has_element?(view, "[data-testid=thumb-decisions]")
+    refute has_element?(view, "[data-testid=thumb-decisions-count]")
+  end
+
   test "the thumb bar's Decisions count moves while the page is open", ctx do
     on_exit(fn ->
       MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)

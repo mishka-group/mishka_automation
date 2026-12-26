@@ -456,3 +456,6 @@
   menu counts these too.
 - A person's own switch for a notice of Automation stands on their Preferences only when they can get that notice: an
   admin who holds another part of the CMS sees the ones about cards and new versions, which may ask anybody.
+- The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
+  with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
+  menu with the next release of the core.
