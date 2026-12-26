@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   require Ash.Query
 
   alias MishkaAutomation.{Bot, HubClient}
-  alias MishkaAutomation.People.{CmsAccess, Holders, HoldersForm}
+  alias MishkaAutomation.People.{CmsAccess, Holders, HoldersForm, HoldersSearch}
   alias MishkaAutomation.Settings.{Roles, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.People.Parts
@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   @window "settings-role-window"
   @roles ~w(viewer runner editor publisher owner)
-  # How many names a window that only shows them lists before it says how many more.
+  # How many people a group of the window shows, before "N more" and on each page after it.
   @named 20
   @every %{Bot => :by_account, HubClient => :engine_read}
   @moved_by MapSet.new([:members, :people, :keys, :bots])
@@ -55,7 +55,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   @api {:under, "admin:api:automation"}
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, people: nil, cards: [], editing: nil, round: 0)}
+  def mount(socket),
+    do: {:ok, assign(socket, people: nil, cards: [], editing: nil, rest: nil, round: 0)}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -75,7 +76,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   defp heard(socket, {:form_saved, _mode, %HoldersForm{permission: which, done: done}}) do
     Toast.send_toast(
       :ok,
-      holders_text(which, socket.assigns.context[:site_id]),
+      saved_and_lost(which, done, socket.assigns.context[:site_id]),
       undo_of(which, done)
     )
 
@@ -94,6 +95,9 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     end
   end
 
+  defp heard(%{assigns: %{rest: %{} = rest}} = socket, {:holders_q, words}),
+    do: assign(socket, :rest, %{rest | q: words, page: 1})
+
   defp heard(socket, {:form_cancelled, form}) when form in [StandInForm, HoldersForm],
     do: closed(socket)
 
@@ -111,7 +115,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   defp closed(socket) do
     send(self(), {:settings_window, :close, @window})
-    assign(socket, editing: nil, round: socket.assigns.round + 1)
+    assign(socket, editing: nil, rest: nil, round: socket.assigns.round + 1)
   end
 
   @doc """
@@ -159,11 +163,24 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     {:noreply, new_socket}
   end
 
+  def handle_event("holders_rest", %{"group" => group}, socket),
+    do: {:noreply, assign(socket, :rest, %{group: group, q: "", page: 1})}
+
+  def handle_event("holders_page", %{"page" => page}, %{assigns: %{rest: %{} = rest}} = socket) do
+    new_socket =
+      case Integer.parse(to_string(page)) do
+        {number, ""} when number > 0 -> assign(socket, :rest, %{rest | page: number})
+        _not_a_page -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp open(socket, editing) do
     send(self(), {:settings_window, :open, @window})
-    assign(socket, editing: editing, round: socket.assigns.round + 1)
+    assign(socket, editing: editing, rest: nil, round: socket.assigns.round + 1)
   end
 
   @impl true
@@ -177,7 +194,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         abilities: abilities(),
         roles: Enum.map(@roles, &role_row(&1, site_id, assigns.people)),
         users: CmsAccess.opens_users?(assigns.context[:actor]) && Routes.cms_users_path(),
-        changes?: site_id != nil and CmsAccess.may_change(assigns.context[:actor]) == :ok
+        changes: Holders.changes(site_id, assigns.context[:actor])
       )
 
     ~H"""
@@ -293,7 +310,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
                   class="h-[30px]! px-2.5! text-[11.5px]!"
                   data-testid={"settings-permission-" <> permission.id <> "-change"}
                 >
-                  {(@changes? && gettext("Change who has it")) || gettext("See who has it")}
+                  {(permission.id in @changes && gettext("Change who has it")) ||
+                    gettext("See who has it")}
                 </Components.action_button>
                 <Components.action_button
                   :if={permission.id == "bots"}
@@ -320,6 +338,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         <.holders
           :if={match?({:holders, _of}, @editing)}
           of={elem(@editing, 1)}
+          rest={@rest}
+          myself={@myself}
           context={@context}
           form_id={@form_id}
         />
@@ -388,19 +408,21 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   end
 
   attr(:of, :map, required: true, doc: "`MishkaAutomation.People.Holders.of/3`")
+
+  attr(:rest, :map,
+    default: nil,
+    doc: "the group whose rest is open, as `holders_group/1` takes it"
+  )
+
+  attr(:myself, :any, required: true)
   attr(:context, :map, required: true)
   attr(:form_id, :string, required: true)
 
-  # Who has one permission of the CMS: the form for whoever may change it, else the names alone; the
-  # ones who keep it stand below with why.
+  # Who has one permission of the CMS: the form for whoever may change it, else the people alone; the
+  # ones who keep it stand below with why. A group of more than `@named` opens its rest: a search and a
+  # page of them at a time.
   defp holders(assigns) do
-    assigns =
-      assign(assigns,
-        shown: Enum.take(assigns.of.free, @named),
-        more: length(assigns.of.free) - @named,
-        kept: kept(assigns.of.locked),
-        named: @named
-      )
+    assigns = assign(assigns, :kept, kept(assigns.of.locked))
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid="settings-holders">
@@ -415,12 +437,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
           defaults={holders_defaults(@of, @context[:site_id])}
         />
         <p class="m-0 mt-2 text-[11.5px] leading-[1.5] font-medium text-[#6f6d68]">
-          <span :if={@of.gives?}>
-            {gettext("Whoever you add gets")}<Parts.permission_chip key={Holders.gives(@of.which)} />
-          </span>
-          <span :if={!@of.gives?} data-testid="settings-holders-takes-only">
-            {Holders.not_held_text()}
-          </span>
+          {gettext("Whoever you add gets")}<Parts.permission_chip key={Holders.gives(@of.which)} />
           <span class="block">
             {gettext("Whoever you take off loses everything they hold under")}<Parts.permission_chip key={
               Holders.key(@of.which)
@@ -430,36 +447,123 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       </div>
 
       <div :if={!@of.changes?}>
-        <.holders_label>{gettext("People who have it")}</.holders_label>
-        <div class="flex flex-wrap gap-1.5" data-testid="settings-holders-shown">
-          <Components.chip :for={person <- @shown}>{person.name}</Components.chip>
-          <Components.chip :if={@more > 0}>{gettext("{$count} more", count: @more)}</Components.chip>
-          <span :if={@shown == []} class="text-xs font-medium text-[#6f6d68]">
-            {gettext("Nobody but the ones below.")}
-          </span>
-        </div>
         <p
-          class="m-0 mt-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-xs font-medium text-[#5c5a54]"
+          class="m-0 mb-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-xs font-medium text-[#5c5a54]"
           data-testid="settings-holders-why"
         >
           {@of.why}
         </p>
+        <.holders_label>{gettext("People who have it")}</.holders_label>
+        <.holders_group
+          group="free"
+          people={@of.free}
+          rest={@rest}
+          actor={@context.actor}
+          myself={@myself}
+          empty={gettext("Nobody but the ones below.")}
+        />
       </div>
 
-      <div :for={{why, names} <- @kept} data-testid={"settings-holders-kept-#{why}"}>
+      <div :for={{why, people} <- @kept} data-testid={"settings-holders-kept-#{why}"}>
         <.holders_label>{kept_label(why)}</.holders_label>
-        <div class="flex flex-wrap gap-1.5">
-          <Components.chip :for={name <- Enum.take(names, @named)} class="bg-[#f2f1ec]">
-            <Components.glyph name="lock" size={11} />{name}
-          </Components.chip>
-          <Components.chip :if={length(names) > @named}>
-            {gettext("{$count} more", count: length(names) - @named)}
-          </Components.chip>
-        </div>
+        <.holders_group
+          group={to_string(why)}
+          people={people}
+          rest={@rest}
+          actor={@context.actor}
+          myself={@myself}
+          locked
+        />
         <p class="m-0 mt-1.5 text-[11.5px] font-medium text-[#6f6d68]">{Holders.kept_text(why)}</p>
       </div>
     </div>
     """
+  end
+
+  attr(:group, :string, required: true)
+  attr(:people, :list, required: true)
+  attr(:rest, :map, default: nil, doc: "the group opened, its words (`q`) and its `page`")
+  attr(:actor, :map, required: true)
+  attr(:myself, :any, required: true)
+  attr(:locked, :boolean, default: false)
+  attr(:empty, :string, default: nil)
+
+  defp holders_group(assigns) do
+    open? = match?(%{group: group} when group == assigns.group, assigns.rest)
+    found = if open?, do: found(assigns.people, assigns.rest.q), else: assigns.people
+    pages = max(ceil(length(found) / @named), 1)
+    page = if open?, do: min(assigns.rest.page, pages), else: 1
+
+    assigns =
+      assign(assigns,
+        open?: open?,
+        shown: Enum.slice(found, (page - 1) * @named, @named),
+        more: length(found) - @named,
+        page: page,
+        pages: pages
+      )
+
+    ~H"""
+    <div data-testid={"settings-holders-#{(@group == "free" && "shown") || "list-" <> @group}"}>
+      <div
+        :if={@open?}
+        class="mb-2 [&_.grid]:block [&_label]:sr-only"
+        data-testid="settings-holders-search"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"settings-holders-search-" <> @group}
+          resource={HoldersSearch}
+          current_user={@actor}
+          submit={:external}
+        />
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <Components.chip
+          :for={person <- @shown}
+          class={["max-w-full", @locked && "bg-[#f2f1ec]"]}
+          title={person.site && "#{person.name} · #{person.site}"}
+          testid="settings-holder"
+        >
+          <Components.glyph :if={@locked} name="lock" size={11} />
+          <span class="truncate">{person.name}</span>
+          <span :if={person.site} class="truncate font-medium text-[#6f6d68]">{person.site}</span>
+        </Components.chip>
+        <button
+          :if={!@open? and @more > 0}
+          type="button"
+          phx-click="holders_rest"
+          phx-value-group={@group}
+          phx-target={@myself}
+          class="cursor-pointer rounded-[7px] border border-[#dcdafa] bg-white px-2 py-[3px] text-[11px] font-bold text-[#4f4bcc] max-[640px]:min-h-11 max-[640px]:px-3"
+          data-testid="settings-holders-more"
+        >
+          {gettext("{$count} more", count: @more)}
+        </button>
+        <span :if={@shown == []} class="text-xs font-medium text-[#6f6d68]">
+          {(@open? && gettext("Nobody of them matches.")) || @empty}
+        </span>
+      </div>
+      <div :if={@open? and @pages > 1} class="mt-2.5">
+        <Components.pager
+          page={@page}
+          pages={@pages}
+          event="holders_page"
+          target={@myself}
+          testid="settings-holders-pager"
+        />
+      </div>
+    </div>
+    """
+  end
+
+  defp found(people, q) do
+    words = q |> String.downcase(:default) |> String.split()
+
+    Enum.filter(people, fn person ->
+      text = String.downcase("#{person.name} #{person.site}", :default)
+      Enum.all?(words, &String.contains?(text, &1))
+    end)
   end
 
   slot(:inner_block, required: true)
@@ -472,8 +576,11 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   # The ones who keep it by why, in one order; to a site's people two masters are one "A master".
   defp kept(locked) do
-    by = Enum.group_by(locked, & &1.why, & &1.name)
-    for why <- [:owner, :you, :master], names = by[why], do: {why, Enum.uniq(names)}
+    by = Enum.group_by(locked, & &1.why)
+
+    for why <- [:owner, :you, :master],
+        people = by[why],
+        do: {why, if(why == :master, do: Enum.uniq_by(people, & &1.name), else: people)}
   end
 
   defp kept_label(:owner), do: gettext("Owners")
@@ -488,8 +595,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       user_ids: ids,
       before: Enum.join(ids, ","),
       site_id: site_id,
-      locked: Enum.map(of.locked, & &1.id),
-      gives: of.gives?
+      locked: Enum.map(of.locked, & &1.id)
     }
   end
 
@@ -573,6 +679,24 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   defp permission_name("open"), do: gettext("Open Automation")
   defp permission_name("api"), do: gettext("Use the API and the hub")
+
+  # Who holds nothing of Automation after a save is told of: taking it back is the message's Undo.
+  defp saved_and_lost(which, %{lost: lost}, site_id) do
+    case lost do
+      [] -> holders_text(which, site_id)
+      lost -> holders_text(which, site_id) <> " " <> lost_text(lost)
+    end
+  end
+
+  defp lost_text([name]),
+    do: gettext("{$name} has no permission of Automation now.", name: name)
+
+  defp lost_text(names),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\n* {{{$count} people have no permission of Automation now.}}",
+        count: length(names)
+      )
 
   # The people of the site a card counts too.
   defp holders_text(which, site_id) do

@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         change by themselves: an agent changes the open draft through `workflows.apply`
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`, `Learning.PromptPick`,
-        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `Bots.Search`, `People.Search`, `People.ProjectPick`,
+        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `Bots.Search`, `People.Search`, `People.HoldersSearch`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
         `Workflow.Page.MoveForm`);
       * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`,
@@ -379,6 +379,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Evals.Page.Search,
     MishkaAutomation.Bots.Search,
     MishkaAutomation.People.Search,
+    MishkaAutomation.People.HoldersSearch,
     MishkaAutomation.People.ProjectPick,
     MishkaAutomation.Template.Page.SiteForm,
     MishkaAutomation.Hub.Page.ToolSiteForm,

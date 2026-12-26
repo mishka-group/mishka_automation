@@ -16,12 +16,12 @@ defmodule MishkaAutomation.People.Holders do
   only what they hold themselves, to people of their own site. `of/3` says the same before they try:
 
     * `changes?`, or `why` not: no site is picked (a person belongs to one site), or the reader
-      does not hold the permission area;
-    * `gives?`: whether they hold what they would give. Without it they only take it away;
+      does not hold the permission area, or not what they would give. `why` says who can;
     * `locked`: who keeps it whatever the window says, with why: a master, who belongs to no site (read
       as `MishkaAutomation.People.shown/2` says, "A master" to a site's people), an owner, who holds it with all of
       Automation or a wildcard above it, and the reader themselves;
-    * `free`: everybody else.
+    * `free`: everybody else. With no site picked each says their `site`, since two sites may each
+      have a Ben Okafor.
 
   Whoever is added gets `gives/1`. Whoever is taken off loses everything they hold under the permission.
   A save is all of it or nothing, and `undo/2` puts back exactly what it changed.
@@ -36,6 +36,7 @@ defmodule MishkaAutomation.People.Holders do
   alias MishkaAutomation.Settings.Roles
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.{Permission, User}
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @keys %{
     "open" => {{:under, "admin:dashboard:automation"}, "admin:dashboard:automation:workflow"},
@@ -43,26 +44,32 @@ defmodule MishkaAutomation.People.Holders do
   }
 
   @typedoc "Who keeps it, each with why."
-  @type locked :: %{id: String.t(), name: String.t(), why: :master | :owner | :you}
+  @type locked :: %{
+          id: String.t(),
+          name: String.t(),
+          site: String.t() | nil,
+          why: :master | :owner | :you
+        }
 
   @typedoc "What `of/3` answers."
   @type t :: %{
           which: String.t(),
-          free: [%{id: String.t(), name: String.t()}],
+          free: [%{id: String.t(), name: String.t(), site: String.t() | nil}],
           locked: [locked()],
           changes?: boolean(),
-          gives?: boolean(),
           why: String.t() | nil
         }
 
   @typedoc """
   What a save did, for `undo/2`: the permission ids by person, and whether there is an Undo (`undo?`): not
-  when nothing changed, nor when the reader took what they may not give back.
+  when nothing changed, nor when the reader took what they may not give back. `lost` names who holds
+  nothing of Automation any more.
   """
   @type done :: %{
           given: %{String.t() => [String.t()]},
           taken: %{String.t() => [String.t()]},
-          undo?: boolean()
+          undo?: boolean(),
+          lost: [String.t()]
         }
 
   @doc "The permission `which` is about: it, or anything under it."
@@ -97,19 +104,40 @@ defmodule MishkaAutomation.People.Holders do
 
     {locked, free} =
       people
-      |> Enum.map(&%{id: &1.id, name: People.shown(&1, reader), why: kept(&1, which, reader)})
+      |> Enum.map(
+        &%{
+          id: &1.id,
+          name: People.shown(&1, reader),
+          site: if(is_nil(site_id), do: site_name(&1)),
+          why: kept(&1, which, reader)
+        }
+      )
       |> Enum.split_with(& &1.why)
 
-    why = why_not(site_id, reader)
+    why = why_not(which, site_id, reader)
 
     %{
       which: which,
       free: Enum.map(free, &Map.delete(&1, :why)),
       locked: locked,
       changes?: is_nil(why),
-      gives?: gives?(which, reader),
       why: why
     }
+  end
+
+  @doc "The permissions `reader` may give and take on `site_id`; none with no site picked."
+  @spec changes(String.t() | nil, map() | nil) :: [String.t()]
+  def changes(site_id, reader),
+    do: for(which <- Map.keys(@keys), is_nil(why_not(which, site_id, reader)), do: which)
+
+  # From the sites the node keeps in memory, no query.
+  defp site_name(%{site_id: nil}), do: nil
+
+  defp site_name(%{site_id: site_id}) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} when is_binary(name) -> name
+      _gone -> gettext("another site")
+    end
   end
 
   defp on_site(query, nil), do: query
@@ -132,11 +160,11 @@ defmodule MishkaAutomation.People.Holders do
     Enum.any?(person.permissions, &AccessPermissions.covers?(&1.name, all))
   end
 
-  defp why_not(nil, _reader),
+  defp why_not(_which, nil, _reader),
     do: gettext("A person belongs to one site. Pick a site to change who has it there.")
 
-  defp why_not(_site_id, reader) do
-    case CmsAccess.may_change(reader) do
+  defp why_not(which, _site_id, reader) do
+    case may(which, reader) do
       :ok -> nil
       {:error, why} -> why
     end
@@ -152,7 +180,7 @@ defmodule MishkaAutomation.People.Holders do
   @spec change(String.t(), [String.t()], [String.t()], map()) ::
           {:ok, done()} | {:error, String.t() | term()}
   def change(which, add, take, reader) do
-    with :ok <- may(which, add, reader),
+    with :ok <- may(which, reader),
          {:ok, people} <- people(add ++ take, reader),
          :ok <- none_kept(take, people, which, reader),
          {:ok, id} <- given_id(which, add) do
@@ -166,7 +194,8 @@ defmodule MishkaAutomation.People.Holders do
       done = %{
         given: by_id(given),
         taken: by_id(taken),
-        undo?: given ++ taken != [] and gives_back?(taken, reader)
+        undo?: given ++ taken != [] and gives_back?(taken, reader),
+        lost: for({person, ids} <- taken, lost?(person, ids), do: People.shown(person, reader))
       }
 
       with :ok <- written(given, taken, reader), do: {:ok, done}
@@ -183,21 +212,18 @@ defmodule MishkaAutomation.People.Holders do
 
   defp again(people, ids), do: for(person <- people, back = ids[person.id], do: {person, back})
 
-  defp may(which, add, reader) do
-    case CmsAccess.may_change(reader) do
-      :ok when add == [] -> :ok
-      :ok -> if gives?(which, reader), do: :ok, else: {:error, not_held_text()}
-      refused -> refused
+  defp may(which, reader) do
+    with :ok <- CmsAccess.may_change(reader),
+         true <- gives?(which, reader) do
+      :ok
+    else
+      _not_theirs ->
+        {:error,
+         gettext(
+           "A master gives and takes it, and so does whoever holds both it and the permission area of the CMS (admin:dashboard:permission) on this site."
+         )}
     end
   end
-
-  @doc "Why a reader who does not hold what `which` gives only takes it away."
-  @spec not_held_text() :: String.t()
-  def not_held_text,
-    do:
-      gettext(
-        "You give only what you hold yourself, so here you can take it away but not give it."
-      )
 
   # A site's reader finds nobody of another site, and the core refuses them again.
   defp people([], _reader), do: {:ok, []}
@@ -240,15 +266,23 @@ defmodule MishkaAutomation.People.Holders do
     key = key(which)
 
     for %{id: id, name: name} <- person.permissions,
-        name == key or String.starts_with?(name, key <> ":"),
+        under?(name, key),
         do: id
   end
+
+  defp under?(name, key), do: name == key or String.starts_with?(name, key <> ":")
 
   defp gives_back?(taken, reader) do
     names =
       for {person, ids} <- taken, %{id: id, name: name} <- person.permissions, id in ids, do: name
 
     AccessPermissions.beyond(reader, Enum.uniq(names)) == []
+  end
+
+  defp lost?(person, taken) do
+    Enum.all?(person.permissions, fn %{id: id, name: name} ->
+      id in taken or not Enum.any?(Map.keys(@keys), &under?(name, key(&1)))
+    end)
   end
 
   defp by_id(changes), do: Map.new(changes, fn {person, ids} -> {person.id, ids} end)
