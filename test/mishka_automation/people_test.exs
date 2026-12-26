@@ -66,6 +66,16 @@ defmodule MishkaAutomation.PeopleTest do
     |> Enum.map(& &1.user_text)
   end
 
+  test "the address a bot is made with is shown nowhere: it goes by its name, else \"A bot\"" do
+    address = Ash.UUID.generate() |> MishkaAutomation.Bots.Account.address() |> Ash.CiString.new()
+
+    assert People.display(%{email: address, name: "Desk bot"}) == "Desk bot"
+    assert People.display(%{email: address, name: nil}) == "A bot"
+    assert People.display(to_string(address)) == "A bot"
+    assert People.address(%{email: address}) == nil
+    assert People.address(%{email: "jonas@site.test"}) == "jonas@site.test"
+  end
+
   test "a site's admin reads \"a master\" for the master's workflow, run and membership", ctx do
     email = to_string(ctx.master.email)
 

@@ -512,7 +512,7 @@ defmodule MishkaAutomation.Settings.Providers do
   Saves the jobs `typed` (`%{job => %{"model", "effort", "fallback"}}`, a model's row id, 1 to 4,
   a model's row id or `"stop"`) for `site_id` as `actor`, every job in one transaction: the rows'
   rules hold against the jobs as typed, so swapping the writer's and the judge's models is one
-  save. A job typed with an empty model (`""`) loses its row, before the others are set; one with
+  save. One typed with a model and no effort keeps the effort `jobs/2` shows for it. A job typed with an empty model (`""`) loses its row, before the others are set; one with
   none typed, or typed as it is saved, is left as it is, so saving one job never refuses on
   another's untouched values (a fallback turned off since). Answers `{:ok, count}` (the jobs
   written), or an error with nothing saved: `{:error, refusal}` for the
@@ -525,6 +525,8 @@ defmodule MishkaAutomation.Settings.Providers do
     do: {:error, gettext("The jobs are one site's. Pick a site first.")}
 
   def save_jobs(actor, site_id, typed) do
+    saved = rows(site_id)
+
     planned =
       for {job, %{"model" => model} = given} <- typed,
           is_binary(model) and model != "",
@@ -533,7 +535,7 @@ defmodule MishkaAutomation.Settings.Providers do
          %{
            job: job,
            model_id: model,
-           effort: effort_of(given["effort"]) || :medium,
+           effort: effort_of(given["effort"]) || shown_effort(job, saved[job]),
            fallback_id: fallback(given["fallback"])
          }}
       end
@@ -541,7 +543,6 @@ defmodule MishkaAutomation.Settings.Providers do
     models =
       Map.new(planned, fn {job, params} -> {job, {params.model_id, params.fallback_id}} end)
 
-    saved = rows(site_id)
     order = :model_jobs |> Plugins.all() |> Enum.map(&Plugins.key/1)
 
     changed =
@@ -567,6 +568,15 @@ defmodule MishkaAutomation.Settings.Providers do
 
       {:error, _refusal} = refused ->
         refused
+    end
+  end
+
+  defp shown_effort(_job, %ModelJob{effort: effort}), do: effort
+
+  defp shown_effort(job, nil) do
+    case Enum.find(Plugins.all(:model_jobs), &(Plugins.key(&1) == job)) do
+      nil -> :medium
+      module -> Plugins.values(module).effort
     end
   end
 

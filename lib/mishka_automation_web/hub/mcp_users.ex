@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.Hub.McpUsers do
             {People.display(row.user)}
           </span>
           <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
-            {to_string(row.user.email)}
+            {People.address(row.user)}
           </span>
         </span>
         <span class="text-[13px] font-semibold text-[#17161a]">{row.keys}</span>

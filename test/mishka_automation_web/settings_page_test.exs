@@ -41,6 +41,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   import ExUnit.CaptureLog
 
   alias MishkaAutomation.Evals.Safety
+  alias MishkaAutomation.People
+  alias MishkaAutomation.People.Holders
   alias MishkaAutomation.Settings.{Defaults, SecondModel}
 
   alias MishkaAutomation.Settings.SiteLimits
@@ -463,6 +465,61 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert unmarked(settled(view)) =~ "The jobs are saved."
     assert has_element?(view, default <> " option[value=''][selected]", "Pick a model")
     assert MishkaAutomation.list_model_jobs!(opts) == []
+  end
+
+  for person <- [:site_admin, :master] do
+    test "as a #{person}: the effort and the fallback of a job wait for its model, and the row says so",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+      %{models: %{"claude-opus-5-5" => opus}} =
+        model_provider!("anthropic", ~w(claude-opus-5-5), opts)
+
+      view = ctx |> conn_of(unquote(person)) |> open(@path <> "?section=models")
+      first = "[data-testid=settings-job-writing-model-first]"
+      effort = "[data-testid=settings-job-writing-effort-4]"
+      fallback = "[data-testid=settings-job-writing-fallback]"
+
+      assert has_element?(view, first, "Pick a model first.")
+      assert has_element?(view, effort <> "[disabled]")
+      assert has_element?(view, fallback <> "[disabled]")
+
+      picked = %{"form" => %{"jobs" => %{"writing" => %{"model" => opus.id}}}}
+      view |> form("#site-jobs-0-form", picked) |> render_change()
+      refute has_element?(view, first)
+      refute has_element?(view, effort <> "[disabled]")
+      refute has_element?(view, fallback <> "[disabled]")
+
+      view
+      |> form("#site-jobs-0-form", %{"form" => %{"jobs" => %{"writing" => %{"effort" => "4"}}}})
+      |> render_submit()
+
+      assert unmarked(settled(view)) =~ "The jobs are saved."
+      assert [%{job: "writing", effort: :max}] = MishkaAutomation.list_model_jobs!(opts)
+    end
+  end
+
+  test "a job given a model alone keeps the effort its row showed", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5), opts)
+
+    efforts = fn ->
+      ctx.site.id
+      |> MishkaAutomation.Settings.Providers.jobs([])
+      |> Map.new(&{&1.id, &1.effort})
+    end
+
+    shown = efforts.()
+    # The judge needs a model of its own.
+    typed =
+      for {job, _effort} <- shown, job != "judge", into: %{}, do: {job, %{"model" => opus.id}}
+
+    assert {:ok, _count} =
+             MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, typed)
+
+    assert efforts.() == shown
   end
 
   for person <- [:site_admin, :master] do
@@ -1185,6 +1242,66 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
   end
 
+  @workflow "admin:dashboard:automation:workflow"
+
+  defp as(user), do: log_in(build_conn_for_host(), user)
+
+  defp person!(ctx, names), do: create_user_with_permissions!(names, site_id: ctx.site.id)
+
+  defp granter!(ctx),
+    do: person!(ctx, ["admin:dashboard:automation:*", "admin:dashboard:permission"])
+
+  defp permissions(user) do
+    MishkaCmsCore.Accounts.User
+    |> Ash.get!(user.id, load: [:permissions], authorize?: false)
+    |> Map.fetch!(:permissions)
+    |> Enum.map(& &1.name)
+    |> Enum.sort()
+  end
+
+  # What a person holds of "Open Automation".
+  defp held(user),
+    do: Enum.filter(permissions(user), &String.starts_with?(&1, Holders.key("open")))
+
+  defp open_holders(view, which),
+    do: view |> element("[data-testid=settings-permission-#{which}-change]") |> render_click()
+
+  @holders_picker "[id^=multi-select-][id$=-user_ids]"
+
+  # The people whose chips the field shows.
+  defp picked(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#stand-in-1-form [data-role=gervaz-multi-selected] button")
+    |> Enum.flat_map(&LazyHTML.attribute(&1, "phx-value-id"))
+  end
+
+  # The ids the open list offers for the words of `user`'s address.
+  defp offered(view, user) do
+    view
+    |> element(@holders_picker)
+    |> render_hook("relation_search", %{"filter" => "user_ids", "value" => to_string(user.email)})
+
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(@holders_picker <> " [role=option]")
+    |> Enum.flat_map(&LazyHTML.attribute(&1, "phx-value-id"))
+  end
+
+  defp toggle(view, user) do
+    offered(view, user)
+
+    view
+    |> element(@holders_picker)
+    |> render_hook("relation_toggle", %{
+      "filter" => "user_ids",
+      "id" => user.id,
+      "label" => to_string(user.email)
+    })
+  end
+
   describe "who may use it" do
     test "the three permission cards are under the roles, each with its way on", ctx do
       view = open(ctx.site_conn, @path <> "?section=who")
@@ -1219,11 +1336,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(view, "[data-testid=settings-permission-api]", "through its API")
       refute has_element?(view, "[data-testid=settings-role-owner]", "automation:* in the CMS")
-
-      assert has_element?(
-               view,
-               ~s([data-testid=settings-permission-api-change][href="/admin/dashboard/account/users"])
-             )
+      assert has_element?(view, "button[data-testid=settings-permission-api-change]")
     end
 
     test "a role given in a project elsewhere moves the role's count without a reload", ctx do
@@ -1312,11 +1425,153 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(view, card, words("2 more"))
     end
 
+    test "Who has it: owners and masters keep it, with why, and only the site's other people are offered",
+         ctx do
+      cara = person!(ctx, [@workflow])
+      dan = person!(ctx, [])
+      bea = person!(ctx, ["admin:dashboard:automation:*"])
+      elsewhere = create_user_with_permissions!([@workflow], site_id: create_site!().id)
+      master = create_user_with_permissions!(["*"])
+      granter = granter!(ctx)
+      view = granter |> as() |> open(@path <> "?section=who")
+
+      open_holders(view, "open")
+      assert has_element?(view, "#settings-role-window", words("Open Automation"))
+
+      owners = "[data-testid=settings-holders-kept-owner]"
+      assert has_element?(view, owners, words(People.display(bea)))
+      assert has_element?(view, owners, words(People.display(granter)))
+      assert has_element?(view, owners, "Owners cannot lose this permission.")
+      assert has_element?(view, "[data-testid=settings-holders-kept-master]", "A master")
+
+      html = render(view)
+      for other <- [master, elsewhere], do: refute(html =~ to_string(other.email))
+
+      assert picked(view) == [cara.id]
+      assert has_element?(view, "[data-role=gervaz-multi-selected]", to_string(cara.email))
+      for kept <- [bea, elsewhere, master], do: assert(offered(view, kept) == [])
+      assert offered(view, dan) == [dan.id]
+    end
+
+    test "Who has it: a site admin who may change permissions gives it, takes it, and undoes",
+         ctx do
+      cara = person!(ctx, [@workflow, "admin:dashboard:automation:connections"])
+      dan = person!(ctx, [])
+      view = ctx |> granter!() |> as() |> open(@path <> "?section=who")
+      open_holders(view, "open")
+
+      toggle(view, dan)
+      toggle(view, cara)
+      view |> form("#stand-in-1-form") |> render_submit()
+
+      assert unmarked(settled(view)) =~ "Saved. 3 people have &quot;Open Automation&quot;."
+      assert held(dan) == [@workflow]
+      assert held(cara) == []
+      refute has_element?(view, "[data-testid=settings-holders]")
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      settled(view)
+      assert held(dan) == []
+      assert held(cara) == Enum.sort([@workflow, "admin:dashboard:automation:connections"])
+    end
+
+    test "Who has it: a site admin without the permission area sees who has it, and why not more",
+         ctx do
+      cara = person!(ctx, [@workflow])
+      view = open(ctx.site_conn, @path <> "?section=who")
+      assert has_element?(view, "[data-testid=settings-permission-open-change]", "See who has it")
+
+      open_holders(view, "open")
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-holders-shown]",
+               words(People.display(cara))
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-holders-why]",
+               "needs the permission area of the CMS"
+             )
+
+      refute has_element?(view, "#stand-in-1-form")
+      refute has_element?(view, "[data-testid=settings-role-window-save]")
+
+      # No link of this part leads to the CMS's Users page, which would refuse them.
+      refute render(view) =~ "/admin/dashboard/account/users"
+      assert held(cara) == [@workflow]
+    end
+
+    test "Who has it: a reader who does not hold it takes it away but gives it to nobody", ctx do
+      cara = person!(ctx, ["admin:api:automation:workflow"])
+      dan = person!(ctx, [])
+      view = ctx |> granter!() |> as() |> open(@path <> "?section=who")
+
+      open_holders(view, "api")
+      assert has_element?(view, "#settings-role-window", words("Use the API and the hub"))
+      assert has_element?(view, "[data-testid=settings-holders-takes-only]", "hold yourself")
+      assert offered(view, dan) == []
+      assert offered(view, cara) == [cara.id]
+
+      toggle(view, cara)
+      view |> form("#stand-in-1-form") |> render_submit()
+      settled(view)
+      assert permissions(cara) == []
+      # They could not give it back, so no Undo is offered.
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+    end
+
+    test "Who has it: a master on a site changes it and reads masters by name; on All sites it is read",
+         ctx do
+      cara = person!(ctx, [@workflow])
+      dan = person!(ctx, [])
+      view = ctx |> conn_of(:master) |> open(@path <> "?section=who")
+      open_holders(view, "open")
+      assert has_element?(view, "[data-testid=settings-holders-kept-master]", "Master265")
+
+      toggle(view, dan)
+      view |> form("#stand-in-1-form") |> render_submit()
+      settled(view)
+      assert held(dan) == [@workflow]
+
+      every = open(ctx.conn, @path <> "?section=who")
+      open_holders(every, "open")
+      assert has_element?(every, "[data-testid=settings-holders-why]", "Pick a site")
+
+      assert has_element?(
+               every,
+               "[data-testid=settings-holders-shown]",
+               words(People.display(cara))
+             )
+
+      refute has_element?(every, "#stand-in-1-form")
+    end
+
+    test "Who has it: a card and its window on a phone keep their buttons in reach", ctx do
+      view = open(ctx.site_conn, @path <> "?section=who")
+      open_holders(view, "open")
+      # The window is the shared one, a sheet as wide as a phone, and its chips wrap.
+      sheet = "[class*='max-sm:w-full']"
+      assert has_element?(view, "#settings-role-window#{sheet}, #settings-role-window #{sheet}")
+      assert has_element?(view, "[data-testid=settings-holders-kept-owner] .flex-wrap")
+    end
+
+    test "the full admin's row says that it cannot be changed to who may not open the CMS's users",
+         ctx do
+      view = open(ctx.site_conn, @path <> "?section=who")
+      refute has_element?(view, "[data-testid=settings-role-owner-users]")
+      view |> element("[data-testid=settings-role-owner-edit]") |> render_click()
+      assert unmarked(settled(view)) =~ "A full admin may do everything."
+      refute has_element?(view, "#stand-in-1-form")
+    end
+
     test "the full admins' row counts them and links to where the permission is changed", ctx do
       _other =
         create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
-      view = open(ctx.site_conn, @path <> "?section=who")
+      staff = person!(ctx, ["admin:dashboard:automation:*", "admin:dashboard:user"])
+      view = staff |> as() |> open(@path <> "?section=who")
       refute has_element?(view, "[data-testid=settings-role-owner-edit]")
 
       assert has_element?(
@@ -1325,7 +1580,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
                "admin:dashboard:automation:*"
              )
 
-      assert has_element?(view, "[data-testid=settings-role-owner]", "2")
+      assert has_element?(view, "[data-testid=settings-role-owner]", "3")
 
       assert has_element?(
                view,

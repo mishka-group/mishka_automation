@@ -1098,7 +1098,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp caller_name(%{via: :hub}), do: gettext("Agent")
   defp caller_name(_call), do: "—"
 
-  defp acts_as(email) when is_binary(email), do: email
+  defp acts_as({:person, name}), do: name
   defp acts_as(nil), do: gettext("nobody: no person started its run")
   defp acts_as(kind), do: gettext("nobody: started by a {$kind}", kind: kind)
 

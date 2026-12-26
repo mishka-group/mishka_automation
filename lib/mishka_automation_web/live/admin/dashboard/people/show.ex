@@ -1085,6 +1085,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         },
         manage?: manage?(assigns.current_user, assigns.found),
         full_edit: CmsAccess.may_change(assigns.current_user, person.user),
+        cms_users?: CmsAccess.opens_users?(assigns.current_user),
         tiles: tiles(person, assigns.found, assigns.answer_time, assigns.current_user),
         usage: Page.usage(person, assigns.usage_days, assigns.current_user),
         bots: assigns.found.bots,
@@ -1216,6 +1217,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             may_manage?={@manage? and !@person.removed?}
             may_add?={may_add?(@person)}
             full_edit={@full_edit}
+            cms_users?={@cms_users?}
           />
           <Parts.has_to_answer
             cards={@streams.cards}

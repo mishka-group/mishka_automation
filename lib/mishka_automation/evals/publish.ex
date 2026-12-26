@@ -109,8 +109,12 @@ defmodule MishkaAutomation.Evals.Publish do
 
   defp asking_steps(nil, _types), do: []
 
-  defp asking_steps(definition, types),
-    do: for(step <- definition["steps"] || [], step["type"] in types, do: {step["id"], step})
+  # A stored draft may hold anything there, which its problems say.
+  defp asking_steps(definition, types) do
+    for %{"type" => type} = step <- List.wrap(definition["steps"]),
+        type in types,
+        do: {step["id"], step}
+  end
 
   defp same?({_id, %{} = now}, %{} = before),
     do: {now["type"], now["settings"]} == {before["type"], before["settings"]}

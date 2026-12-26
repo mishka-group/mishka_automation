@@ -23,7 +23,9 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   pass Safety says under its row why, that no workflow with a step on this job is published, and the way
   there: Safety, to try it again, or another pick. The effort
   bars are radios, so a press is a change of the form like any other; a row that differs from
-  what is saved has the amber edge. A refused job (`key_errors?/0`) has the rose edge and
+  what is saved has the amber edge. A job with no model holds neither an effort nor a fallback
+  (`MishkaAutomation.ModelJob` is one row with its model, and a step of a job without one stops), so both
+  are off until a model is picked, and the row says so. A refused job (`key_errors?/0`) has the rose edge and
   `data-refused`, and its sentence is said above the table with the job's name. The stock label
   above the field is not drawn (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
 
@@ -66,6 +68,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           fallback: fallback,
           effort: effort,
           changed?: {model, fallback, effort} != {job.model, job.fallback, job.effort},
+          held?: is_binary(model),
           errors: Map.get(key_errors, job.id, []),
           cleared?: is_nil(model) and is_binary(job.model),
           unsafe: unsafe(job, first: model, second: fallback),
@@ -141,12 +144,21 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           </div>
           <span class="flex flex-wrap items-center gap-1.5">
             <.label>{gettext("Effort")}</.label>
-            <span class="flex gap-0.5" role="radiogroup" aria-label={gettext("Effort")}>
+            <span
+              class={["flex gap-0.5", !row.held? && "opacity-50"]}
+              role="radiogroup"
+              aria-label={gettext("Effort")}
+              aria-disabled={to_string(!row.held?)}
+            >
               <label
                 :for={level <- 1..4}
-                title={gettext("Effort {$word}", word: Providers.effort(level))}
+                title={
+                  (row.held? && gettext("Effort {$word}", word: Providers.effort(level))) ||
+                    model_first()
+                }
                 class={[
-                  "relative block h-4 w-[9px] cursor-pointer rounded-[2px]",
+                  "relative block h-4 w-[9px] rounded-[2px]",
+                  (row.held? && "cursor-pointer") || "cursor-not-allowed",
                   (level <= row.effort && "bg-[#5b57d6]") || "bg-[#e4e2dc]"
                 ]}
               >
@@ -155,9 +167,9 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
                   name={"#{@name}[#{row.job.id}][effort]"}
                   value={level}
                   checked={level == row.effort}
-                  disabled={@disabled}
+                  disabled={@disabled or !row.held?}
                   aria-label={gettext("Effort {$word}", word: Providers.effort(level))}
-                  class="absolute inset-0 m-0 cursor-pointer appearance-none opacity-0"
+                  class="absolute inset-0 m-0 cursor-[inherit] appearance-none opacity-0"
                   data-testid={"settings-job-" <> row.job.id <> "-effort-#{level}"}
                 />
               </label>
@@ -174,8 +186,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
               fixed={[{gettext(~s(stop as "unknown")), "stop"}]}
               fixed_last?
               models={row.fallbacks}
-              disabled={@disabled}
-              class="text-[#3a382f]"
+              disabled={@disabled or !row.held?}
+              class="text-[#3a382f] disabled:cursor-not-allowed disabled:opacity-50"
               testid={"settings-job-#{row.job.id}-fallback"}
             />
           </div>
@@ -231,6 +243,13 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             data-testid={"settings-job-" <> row.job.id <> "-cleared"}
           >
             {gettext("Once saved, steps with this job stop until it has a model again.")}
+          </p>
+          <p
+            :if={!row.held? and !row.cleared? and @models != []}
+            class="col-span-full m-0 text-[11.5px] font-medium text-[#6f6d68]"
+            data-testid={"settings-job-" <> row.job.id <> "-model-first"}
+          >
+            {model_first()}
           </p>
         </div>
       </div>
@@ -325,6 +344,9 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
 
   defp what_follows(:second, false),
     do: gettext("The job has no second model until it passes, or you pick another one here.")
+
+  defp model_first,
+    do: gettext("Pick a model first. Its effort and what it falls back to are kept with it.")
 
   defp none(%{model: nil}), do: gettext("Pick a model")
   defp none(_job), do: gettext("No model")
