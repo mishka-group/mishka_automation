@@ -170,7 +170,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
           ui do
             span 2
-            label fn -> dgettext("mishka_gervaz", "Which factory workflow runs it") end
+            label fn -> dgettext("mishka_gervaz", "Which workflow does the work") end
             placeholder fn -> dgettext("mishka_gervaz", "None, only the task") end
 
             empty_text fn ->

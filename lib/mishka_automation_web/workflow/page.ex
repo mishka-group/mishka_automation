@@ -801,8 +801,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def lane_word(:paused), do: gettext("Paused")
   def lane_word(_todo), do: gettext("Not reached")
 
-  @doc ~s(The version chip: "v14 live", or "never published".)
+  @doc ~s(The version chip: "v14 live", "v14" of an archived workflow, which starts nothing, or "never published".)
   @spec version_chip(Workflow.t()) :: String.t()
+  def version_chip(%{state: :archived, live_version: %{number: number}}),
+    do: gettext("v{$n}", n: number)
+
   def version_chip(%{live_version: %{number: number}}), do: gettext("v{$n} live", n: number)
   def version_chip(_workflow), do: gettext("never published")
 

@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
       ended!(ctx, ctx.openai, "passed", "2026-12-21T09:00:00.000000Z")
       passed = note(ctx)
       assert passed.ok?
-      assert unmarked(passed.title) =~ "Conformance test passed 22 Dec"
+      assert unmarked(passed.title) =~ "The provider test passed 22 Dec"
       refute Map.has_key?(said(passed), ctx.google.name)
     end
   end

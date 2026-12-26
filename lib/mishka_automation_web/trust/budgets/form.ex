@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Trust.BudgetForm
@@ -95,6 +96,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   def change_defaults(budget) do
     %{
       budget_id: budget.id,
+      opened: budget |> BudgetForm.Save.kept() |> Meanwhile.opened(),
       site_id: budget.site_id,
       scope: Atom.to_string(budget.scope),
       period: Atom.to_string(budget.period),

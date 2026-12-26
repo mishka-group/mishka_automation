@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
   alias MishkaAutomation.Workflow.Readable
@@ -67,6 +68,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       groups do
         group :settings do
           fields [
+            :opened,
             :name,
             :description,
             :project_id,
@@ -93,6 +95,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :workflow_id, :hidden
 
         field :name, :text do
@@ -418,6 +422,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       end
 
       hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
         before_save &__MODULE__.before_save/2
       end
 
@@ -432,13 +437,20 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     defaults [:read]
 
     create :save do
-      accept [:workflow_id, :project_id | @fields]
+      accept [:workflow_id, :project_id, :opened | @fields]
       manual __MODULE__.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :workflow_id, :uuid, public?: true
     attribute :name, :string, public?: true, constraints: [max_length: 120]
     attribute :description, :string, public?: true, constraints: [max_length: 200]
@@ -692,37 +704,36 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   @doc """
   Saves `values` (the form's, string keys) on `workflow` through `:update_settings` as `opts`'
   actor, `:master_update_settings` for a master (`MishkaAutomation.Scope`), and answers whether
-  anything changed.
+  anything changed. What somebody else changed since the form opened stays, and a field both changed
+  is refused (`MishkaAutomation.Meanwhile`).
   """
   @spec save(MishkaAutomation.Workflow.t(), map(), keyword()) ::
           {:ok, boolean()} | {:error, term()}
   def save(workflow, values, opts) do
-    params =
-      Map.new(@fields, fn field ->
-        {field, Value.blank(Map.get(values, to_string(field), Map.get(values, field)))}
-      end)
+    values = Map.new(values, fn {key, value} -> {to_string(key), value} end)
+    typed = Map.new(@fields, &{&1, Value.blank(values[to_string(&1)])})
+    now = kept(workflow)
 
-    current = %{
-      name: workflow.name,
-      description: get_in(Readable.of(workflow), ["meta", "description"]),
-      owner_id: workflow.owner_id
-    }
-
-    changed? =
-      Enum.any?(@fields, fn field ->
-        to_string(Map.get(params, field)) !=
-          to_string(Map.get(current, field, Map.get(workflow, field)))
-      end)
-
-    case changed? do
-      false ->
-        {:ok, false}
-
-      true ->
-        with {:ok, _saved} <-
-               MishkaAutomation.Scope.update(workflow, :update_settings, params, opts[:actor]),
-             do: {:ok, true}
+    with {:ok, params} <- Meanwhile.mine(values["opened"], typed, now) do
+      case Enum.any?(@fields, &(to_string(params[&1]) != to_string(now[&1]))) do
+        true -> written(workflow, params, opts[:actor])
+        false -> {:ok, false}
+      end
     end
+  end
+
+  defp written(workflow, params, actor) do
+    with {:ok, _saved} <-
+           MishkaAutomation.Scope.update(workflow, :update_settings, params, actor),
+         do: {:ok, true}
+  end
+
+  @doc "What `workflow` has for each field the form saves."
+  @spec kept(MishkaAutomation.Workflow.t()) :: map()
+  def kept(workflow) do
+    workflow
+    |> Map.take(@fields)
+    |> Map.put(:description, get_in(Readable.of(workflow), ["meta", "description"]))
   end
 
   defmodule Save do
@@ -733,7 +744,12 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
     @impl true
     def create(changeset, _opts, context) do
-      values = Map.new(SettingsForm.fields(), &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+      values =
+        Map.new(
+          [:opened | SettingsForm.fields()],
+          &{&1, Ash.Changeset.get_attribute(changeset, &1)}
+        )
+
       id = Ash.Changeset.get_attribute(changeset, :workflow_id)
 
       with {:ok, workflow} <-

@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Knowledge.Search do
      of the question's words it holds, stop words left out), the meaning arm's closeness against
      an average piece, below the site's floor no hit at all
      (`MishkaAutomation.Knowledge.Retriever.Meaning`). Meaning weighs 1 and words the site's
-     "Weight of exact words beside meaning" (0.5 unless set), three times as much for a question
+     "How much exact words count" (0.5 unless set), three times as much for a question
      that names something exactly (a quote, a code, a number: `MishkaAutomation.Knowledge.Question`,
      `exact?`); with one kind of arm only, the weights are left aside. `share` is each kind's
      part of the fused score (a hit only meaning found is 100/0); `score` is how well the hit

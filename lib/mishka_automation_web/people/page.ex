@@ -421,7 +421,7 @@ defmodule MishkaAutomationWeb.People.Page do
   @doc """
   What gives a person all of Automation, in business words (`MishkaAutomation.People.Roster.full/1`):
   "Full access to Automation", "Full admin of the site", "A master of every site". The permission
-  that gives it is `full_key/1`, shown beside as a small chip.
+  that gives it is `full_key/1`, in the hint of the words.
   """
   @spec full_words(term()) :: String.t()
   def full_words(:master), do: gettext("A master of every site")

@@ -16,13 +16,14 @@ defmodule MishkaAutomationWeb.StepType.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomation.StepType.Page.Record
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
 
   @doc """
   The name of a step's type as a link to its One step type page. With no `inner_block` it shows
-  the key; a missing key still opens the page, as a missing step type.
+  its name in words, the key in the hint; a missing key still opens the page, as a missing step type.
   """
   attr(:key, :string, required: true)
   attr(:class, :any, default: nil)
@@ -33,10 +34,11 @@ defmodule MishkaAutomationWeb.StepType.Parts do
     ~H"""
     <.link
       navigate={Routes.step_type_path(@key)}
+      title={@key}
       class={["font-bold text-[#4f4bcc] no-underline hover:underline", @class]}
       data-testid={@testid}
     >
-      {if @inner_block != [], do: render_slot(@inner_block), else: @key}
+      {if @inner_block != [], do: render_slot(@inner_block), else: PlainWords.step_type(@key)}
     </.link>
     """
   end

@@ -95,7 +95,13 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
     embed!(ctx.site)
 
     view = open_drawer(ctx.site_admin_conn)
-    assert unmarked(render(view)) =~ "all embedded, stopped"
+    assert unmarked(render(view)) =~ "all embedded; the embedding model can&#39;t be asked now"
+
+    assert has_element?(
+             view,
+             "a[data-testid=knowledge-number-pieces-fix][href$='section=knowledge']"
+           )
+
     refute unmarked(render(view)) =~ "100% embedded"
     assert [why] = text(view, "[data-testid=knowledge-system-stopped]")
     assert why =~ "Nothing new is embedded now: Its embedder does not offer this model now."
@@ -103,6 +109,8 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
     note!(ctx, title: "Parcels", text: "Parcels leave the warehouse on Monday.")
     index!(ctx.site)
     view = open_drawer(ctx.site_admin_conn)
-    assert unmarked(render(view)) =~ "1 waits, stopped"
+
+    assert unmarked(render(view)) =~
+             "1 waits for the embedding model, which can&#39;t be asked now"
   end
 end

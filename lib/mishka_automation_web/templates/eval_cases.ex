@@ -53,8 +53,8 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
     <div id={@static.id} data-testid="eval-cases">
       <div class="grid grid-cols-[minmax(0,2.4fr)_90px_minmax(0,1.1fr)_100px_minmax(0,1fr)] gap-3 border-b border-[#ecebe6] px-2 pb-2 text-[10.5px] font-bold text-[#6f6d68] max-[760px]:hidden">
         <span>{gettext("Case")}</span>
-        <span>{gettext("Grader")}</span>
-        <span>{gettext("Comes from")}</span>
+        <span>{gettext("Decided by")}</span>
+        <span>{gettext("Added from")}</span>
         <span>{gettext("Set")}</span>
         <span>{gettext("Last result")}</span>
       </div>
@@ -140,7 +140,7 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
           :if={!@record.held and is_nil(@record.wrong_at)}
           class="text-[12px] font-medium text-[#6f6d68]"
         >
-          {gettext("Training")}
+          {gettext("For learning")}
         </span>
       </span>
       <span class={["inline-flex items-center gap-1.5 text-[12px] font-bold", @tone.fg]}>

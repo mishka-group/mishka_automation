@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Triggers.{Events, HowOften, TriggerForm}
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
       groups do
         group :kind do
-          fields [:workflow_id, :trigger_id, :kind]
+          fields [:opened, :workflow_id, :trigger_id, :kind]
         end
 
         group :settings do
@@ -77,6 +78,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :workflow_id, :hidden
         field :trigger_id, :hidden
 
@@ -400,6 +403,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -411,6 +418,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
     create :save do
       accept [
+        :opened,
         :workflow_id,
         :trigger_id,
         :kind,
@@ -441,6 +449,13 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :workflow_id, :string, public?: true
     attribute :trigger_id, :string, public?: true
     attribute :kind, :string, public?: true
@@ -678,6 +693,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     Map.merge(base, values(trigger))
   end
 
+  @doc "What `trigger` has of what the form saves, as one value (`MishkaAutomation.Meanwhile`)."
+  @spec kept(MishkaAutomation.Trigger.t()) :: map()
+  def kept(trigger), do: %{trigger: Map.take(trigger, [:type, :settings, :dedupe])}
+
   defp values(nil), do: %{}
 
   defp values(%{settings: settings} = trigger) do
@@ -685,6 +704,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
     %{
       trigger_id: trigger.id,
+      opened: trigger |> kept() |> Meanwhile.opened(),
       kind: trigger.type,
       dedupe: trigger.dedupe,
       how_often: asked["how_often"],
@@ -719,8 +739,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Scope
-  alias MishkaAutomation.Triggers.HowOften
+  alias MishkaAutomation.Triggers.{HowOften, TriggerForm}
 
   @fields %{name: :signal, type: :kind, settings: :kind}
 
@@ -732,7 +753,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
     attributes = %{type: kind, settings: settings(kind, typed), dedupe: typed[:dedupe] != false}
 
     with {:ok, workflow} <- workflow(typed[:workflow_id], actor),
-         {:ok, trigger} <- save(typed[:trigger_id], workflow, attributes, actor) do
+         {:ok, trigger} <- save(typed[:trigger_id], workflow, attributes, typed[:opened], actor) do
       {:ok,
        struct(changeset.resource, %{
          id: trigger.id,
@@ -758,7 +779,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
 
   defp workflow(_id, _actor), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp save(nil, workflow, attributes, actor) do
+  defp save(nil, workflow, attributes, _opened, actor) do
     Scope.create(
       MishkaAutomation.Trigger,
       :add,
@@ -768,10 +789,13 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
     )
   end
 
-  defp save(id, workflow, attributes, actor) do
+  # Its kind and its settings mean something only together, so a trigger is one value.
+  defp save(id, workflow, attributes, opened, actor) do
     with {:ok, trigger} <-
-           Ash.get(MishkaAutomation.Trigger, id, actor: actor, tenant: workflow.site_id) do
-      Scope.update(trigger, :edit, attributes, actor)
+           Ash.get(MishkaAutomation.Trigger, id, actor: actor, tenant: workflow.site_id),
+         {:ok, %{trigger: mine}} <-
+           Meanwhile.mine(opened, %{trigger: attributes}, TriggerForm.kept(trigger)) do
+      Scope.update(trigger, :edit, mine, actor)
     end
   end
 

@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Coding.Machines.EditForm do
       groups do
         group :machine do
           fields [
+            :opened,
             :machine_id,
             :part,
             :most,
@@ -54,6 +55,8 @@ defmodule MishkaAutomation.Coding.Machines.EditForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :machine_id, :hidden
         field :part, :hidden
 
@@ -175,6 +178,10 @@ defmodule MishkaAutomation.Coding.Machines.EditForm do
         relation MishkaAutomationWeb.PersonSearch
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -186,6 +193,7 @@ defmodule MishkaAutomation.Coding.Machines.EditForm do
 
     create :save do
       accept [
+        :opened,
         :machine_id,
         :part,
         :name,
@@ -203,6 +211,13 @@ defmodule MishkaAutomation.Coding.Machines.EditForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :machine_id, :uuid, allow_nil?: false, public?: true
 
     attribute :part, :atom,
@@ -229,7 +244,7 @@ defmodule MishkaAutomation.Coding.Machines.EditForm.Save do
 
   use Ash.Resource.ManualCreate
 
-  alias MishkaAutomation.CodingMachine
+  alias MishkaAutomation.{CodingMachine, Meanwhile}
 
   @limits [:at_once, :hours, :wait_hours, :when_off]
   @parts %{
@@ -241,9 +256,10 @@ defmodule MishkaAutomation.Coding.Machines.EditForm.Save do
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     {:ok, form} = Ash.Changeset.apply_attributes(changeset)
-    params = Map.take(form, Map.fetch!(@parts, form.part))
+    typed = Map.take(form, Map.fetch!(@parts, form.part))
 
     with {:ok, machine} <- CodingMachine.of(form.machine_id, actor),
+         {:ok, params} <- Meanwhile.mine(form.opened, typed, Map.take(machine, Map.keys(typed))),
          {:ok, machine} <- CodingMachine.change(machine, :edit, params, actor),
          do: {:ok, %{form | machine: machine}}
   end

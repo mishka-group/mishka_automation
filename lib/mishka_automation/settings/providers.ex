@@ -1110,7 +1110,7 @@ defmodule MishkaAutomation.Settings.Providers do
       conformance_fact(providers),
       cache_fact(numbers),
       %{
-        title: gettext("Thinking: adaptive, set by effort"),
+        title: gettext("How long a model thinks"),
         ok?: false,
         text:
           gettext(
@@ -1119,7 +1119,7 @@ defmodule MishkaAutomation.Settings.Providers do
         rows: [{gettext("Set"), gettext("For each job, in the table above")}]
       },
       %{
-        title: gettext("Typed output through the output format"),
+        title: gettext("Answers in fixed fields"),
         ok?: false,
         text:
           gettext(
@@ -1128,7 +1128,7 @@ defmodule MishkaAutomation.Settings.Providers do
         rows: [{gettext("Used by"), gettext("Every Extract, Classify and Judge step")}]
       },
       %{
-        title: gettext("Tool search above 20 tools"),
+        title: gettext("Many tools are searched, not listed"),
         ok?: false,
         text:
           gettext(
@@ -1162,21 +1162,21 @@ defmodule MishkaAutomation.Settings.Providers do
   defp last(%{row: %ModelProvider{last_test: %{"ended_at" => _at} = last}}), do: last
   defp last(_provider), do: nil
 
-  defp conformance_title([], _missed, _waiting), do: gettext("Conformance test not run yet")
+  defp conformance_title([], _missed, _waiting), do: gettext("No provider was tested yet")
 
   defp conformance_title(_ended, [_one | _rest] = missed, _waiting),
-    do: gettext("Conformance test: {$names} did not pass", names: Localized.list(missed))
+    do: gettext("The provider test: {$names} did not pass", names: Localized.list(missed))
 
   defp conformance_title(_ended, [], [_one | _rest] = waiting),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{Conformance test: {$names} is not tested yet}}\n* {{Conformance test: {$names} are not tested yet}}",
+        ".input {$count :number}\n.match $count\none {{The provider test: {$names} is not tested yet}}\n* {{The provider test: {$names} are not tested yet}}",
         count: length(waiting),
         names: Localized.list(waiting)
       )
 
   defp conformance_title(ended, [], []),
-    do: gettext("Conformance test passed {$date}", date: ended |> Enum.max() |> day())
+    do: gettext("The provider test passed {$date}", date: ended |> Enum.max() |> day())
 
   defp conformance_rows([]),
     do: [{gettext("Last run"), gettext("Never: no provider was tested yet")}]

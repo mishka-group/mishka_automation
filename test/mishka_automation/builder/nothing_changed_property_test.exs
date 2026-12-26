@@ -198,6 +198,19 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
     end
   end
 
+  property "its name and its sentence hold at once, so they wait for no publish", %{site: site} do
+    check all(draft <- drafts(), max_runs: @runs) do
+      for %{} = workflow <- [live(draft, site)] do
+        meta = %{"name" => "Another name", "description" => "Another sentence"}
+        edited = workflow |> saved() |> put_in([Access.key!(:draft), "meta"], meta)
+        assert Publishing.changes(edited) == []
+        assert Publishing.changed_fields(edited) == []
+        assert Publishing.mark(edited) == Publishing.mark(workflow)
+        refute Publishing.changed?(edited)
+      end
+    end
+  end
+
   defp moved(draft),
     do: update_in(draft, ["groups", Access.all()], &Map.merge(&1, %{"x" => 990, "y" => 77}))
 
@@ -237,7 +250,6 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
       trigger_changed: &update_in(&1, ["triggers"], fn list -> list ++ [another_start()] end),
       pipes_changed: &put_in(&1, ["pipes"], []),
       settings_changed: &put_in(&1, ["limits", "max_run_seconds"], 77),
-      about_changed: &put_in(&1, ["meta", "name"], "Another name"),
       steps_changed: &put_in(&1, ["steps", Access.at(0), "type"], ""),
       steps_removed: &put_in(&1, ["steps"], [])
     ]

@@ -172,6 +172,12 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
                words("The hub asks it again at 14:32 UTC")
              )
 
+      assert has_element?(
+               view,
+               "[data-testid=hub-server-next-check]",
+               words("A call of its tools asks it sooner, once every 60 seconds at most.")
+             )
+
       {:ok, hub, _html} = open_hub(conn, :hub)
       render_async(hub)
 

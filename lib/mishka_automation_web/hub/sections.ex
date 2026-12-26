@@ -985,7 +985,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           </div>
           <p class="m-0 mt-[3px] max-w-[760px] text-xs font-medium text-[#6f6d68]">
             {gettext(
-              "Every tool of the hub by what an agent may do with it here: the Library's choice, then the rules of extensions, of All sites, of this site, of an MCP and of a key. Press a tool to open its Library page."
+              "Every tool of the hub by what an agent may do with it here: the Library's choice, then the rules of the plugins, the rules that hold for every site, and the rules of this site, of an MCP and of a key. Press a tool to open its Library page."
             )}
           </p>
         </div>
@@ -1084,12 +1084,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               data-source={tool.source}
             >
               <span class="min-w-0 flex-auto">
-                <span class={[
-                  Components.mono_font(),
-                  "block text-[11.5px] font-semibold text-[#4f4bcc] [overflow-wrap:anywhere]"
-                ]}>
-                  {tool.name}
-                </span>
+                <MishkaAutomationWeb.Hub.Cells.tool_name name={tool.name} class="text-[#4f4bcc]" />
                 <MishkaAutomationWeb.Hub.Cells.wire_name name={tool.name} />
                 <span
                   :if={tool.summary}

@@ -9,6 +9,12 @@
 - What keeps a workflow from being published because its model failed Safety links to Safety.
 - A step says its own stricter words in its Setup too, and its type by name on the canvas, never "http".
 - The Audit names a setting left empty by the words over its field: "Who answers its cards is required."
+- Two people who have the same settings open no longer write over each other: the settings of a workflow, a suite, a
+  machine, a client and an outside server's limits, a budget, a trigger, an example, a connection, a project, an MCP and a
+  source keep what each of them changed. What both changed is saved by nobody until the second has seen the other's value
+  and saves again.
+- The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
+- A new name or description of a published workflow holds at once and no longer asks for a publish.
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
 - Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
@@ -21,7 +27,8 @@
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
-  it is asked next. "Check now" still asks at once.
+  it is asked next. "Check now" still asks at once, and so does a call of one of its tools once the server's own time to
+  try again has passed: a server that is back is used at once.
 - A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
   error of a job stays in its own row.
 - On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a
@@ -32,6 +39,16 @@
   that did not pass Safety with where another is picked, instead of "Some steps still need something".
 - A step whose job has a second model that did not pass Safety says "If it fails: the step stops", with why and the way to
   Safety, not "fallback".
+- Pages say names in words. A step, a tool, a rule of "Never allowed" and a permission of the CMS show what they are
+  ("Destroy: anything in Blog"), and the code stands small beside them or in a hint: in the Library, the autonomy
+  levels, the MCP hub, People, Settings, Templates and Evals.
+- A step the run did not take says where the run went instead, or that its condition was not met.
+- An archived workflow no longer reads "live" beside "Archived", and the toast after a template is set up names the new
+  workflow.
+- When Knowledge's embedding model can't be asked, the page says how many pieces wait for it, with the way to its
+  settings.
+- Settings shows no number beside "Chat channels" while there is none, and says plainly that a platform comes with its
+  plugin.
 - A decision card that somebody answers in another window says who answered it and what, before the next card opens.
 - The short text of a card about a page keeps the words of its pictures and paragraphs apart.
 - "Failed today" on the Overview says beside today's failures how many workflows still fail, on a phone too, where it

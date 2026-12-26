@@ -831,8 +831,15 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubServer, [:read], @primary},
           {HubServer, [:master_get], @one_row},
           {HubServer,
-           [:live, :engine_read, :note_failure, :note_refused, :note_answer, :put_client],
-           @engine},
+           [
+             :live,
+             :engine_read,
+             :take_check,
+             :note_failure,
+             :note_refused,
+             :note_answer,
+             :put_client
+           ], @engine},
           {HubServer, [:pick],
            "a person chooses which operations of an outside service become tools"},
           {HubServer, [:call_tool],
