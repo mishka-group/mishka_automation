@@ -3,6 +3,19 @@
 ## 0.0.1
 
 - Initial version
+- A workflow starts from "A chat message": pick a room of a chat, or every room of an account, and the words it begins
+  with. A run that a chat started asks a person before every step that writes.
+- "Send a message to a channel" and an alert write to a room of a chat. The messages of a room go out in their order.
+  One that the chat did not take is tried again for a day, and one that may have arrived is sent again only by a person.
+- The page of a chat platform shows its numbers, its rooms with a form for each, and the messages as they pass, with
+  why one was refused and "Send them again". A pause takes a reason, a disconnect needs one, and the rooms of a
+  disconnected account are kept for 30 days.
+- The practice chat sends its last request once more, also with a wrong signature, and can answer that it does not
+  know the bot any more.
+- Telegram: connect the bot of the site, hear private messages, commands and, when you choose so, every message of a
+  group, and write there with buttons. "Send a Telegram message" is its own step. A site can switch it off under
+  Settings, Plugins. In a development site the practice chat plays Telegram, so no account is needed to try it.
+- The template "Share a published post on Mastodon": one approval, then one post, through a connection of the site.
 - "Run it in memory" in the Audit of a workflow that is to answer a CMS event, but is durable: a window says what a
   run in memory gives up, sets how the workflow runs, and takes it back with "Undo". The help of "How it runs" on the
   Settings tab names this case too.

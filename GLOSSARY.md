@@ -339,6 +339,11 @@ _Avoid_: connection (that is a step's sign-in), user (that is a person of the si
 **Room**:
 One place an account is in and can write to: a direct talk, a group or a channel of the platform.
 
+**Delivery** (to a room):
+One message of the site in the queue of a room (`MishkaAutomation.ChannelDelivery`), with how it ended:
+sent, not delivered, or may have arrived.
+_Avoid_: message (that is what a chat holds), outbox (that is the module)
+
 **Practice chat**:
 The chat platform of a development site (`MishkaAutomation.Channels.Practice`): it lives in this
 server's memory, meets the same address and checks as any platform, and is not in a production build.
