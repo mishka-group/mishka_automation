@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Tools.Use do
   require Ash.Query
   require Ash.Sort
 
-  alias MishkaAutomation.{Bot, HubCall, HubClient, People, StepRun, Workflow}
+  alias MishkaAutomation.{Bot, Bots, HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Readable
@@ -421,22 +421,27 @@ defmodule MishkaAutomation.Tools.Use do
     query =
       Ash.Query.filter(Bot, is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
 
-    query
-    |> Ash.Query.select([:id, :name])
-    |> Ash.Query.load(:state)
-    |> Ash.Query.sort(name: :asc, id: :asc)
-    |> Ash.read(page: [limit: limit, offset: 0, count: true], tenant: site_id, actor: viewer)
-    |> case do
-      {:ok, %{results: bots, count: count}} ->
-        {:ok, %{bots: Enum.map(bots, &Map.take(&1, [:id, :name, :state])), count: count}}
-
-      {:error, %Ash.Error.Forbidden{}} ->
-        with {:ok, count} <- Ash.count(query, tenant: site_id, authorize?: false),
-             do: {:ok, %{bots: [], count: count}}
-
-      {:error, error} ->
-        {:error, error}
+    case Bots.Page.may_read?(viewer) do
+      true -> named_bots(query, site_id, limit)
+      false -> counted_bots(query, site_id)
     end
+  end
+
+  defp counted_bots(query, site_id) do
+    with {:ok, count} <- Ash.count(query, tenant: site_id, authorize?: false),
+         do: {:ok, %{bots: [], count: count}}
+  end
+
+  defp named_bots(query, site_id, limit) do
+    page = [limit: limit, offset: 0, count: true]
+
+    with {:ok, %{results: bots, count: count}} <-
+           query
+           |> Ash.Query.select([:id, :name])
+           |> Ash.Query.load(:state)
+           |> Ash.Query.sort(name: :asc, id: :asc)
+           |> Ash.read(page: page, tenant: site_id, authorize?: false),
+         do: {:ok, %{bots: Enum.map(bots, &Map.take(&1, [:id, :name, :state])), count: count}}
   end
 
   @doc """
