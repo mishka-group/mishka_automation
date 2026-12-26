@@ -374,6 +374,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
   test "Evals tries a model on the picked suites and puts them side by side", ctx do
     view = open(ctx.conn, Routes.evals_path())
     press(view, id("evals-try-model"))
+    assert text(view, "#evals-trial-window") =~ "From 0.1 to 50 US dollars. It stops when"
 
     form = %{"model" => "stand-in-large", "suites" => [ctx.suite.id], "cap" => "2"}
     save = &(view |> form("#evals-trial-window form") |> render_submit(%{"form" => &1}))

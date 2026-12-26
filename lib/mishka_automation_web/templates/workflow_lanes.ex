@@ -327,6 +327,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
                 testid="workflow-site"
                 class="mr-1.5"
               />
+              <span
+                :if={Parts.unpublished?(@record)}
+                class={[
+                  "mr-1.5 inline-flex items-center rounded-[7px] border px-[7px] py-px text-[10.5px] font-semibold",
+                  Parts.unpublished_class()
+                ]}
+                data-testid="workflow-unpublished"
+              >
+                {Parts.unpublished_words()}
+              </span>
               {Parts.where(@record)} · {Parts.owner_short(@record)}
             </span>
           </span>

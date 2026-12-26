@@ -1,0 +1,233 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.WhatChanged do
+  @moduledoc """
+  What differs between two definitions of a workflow, part by part and field by field, in the words a
+  person reads: "Write the draft", its "Prompt", the text before and the text now.
+
+  `told/1` takes `MishkaAutomation.Resources.Calculations.VersionChanges.apart/2`. A setting has the
+  label its step type gives it (`c:MishkaAutomation.StepType.labels/0`). A value that is no text is said in
+  words, a long text is cut around the place where the two begin to differ, and a value under a name
+  that reads like a secret is never shown (`MishkaAutomation.Engine.Lines.received/1`): the field is
+  named, and `hidden?` is true.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Resources.Calculations.VersionChanges
+
+  @hidden "[hidden]"
+  @most 240
+  @lead 60
+
+  @typedoc "One field: its label, its value before and now, nil where it had none."
+  @type field :: %{
+          label: String.t(),
+          before: String.t() | nil,
+          now: String.t() | nil,
+          hidden?: boolean()
+        }
+
+  @typedoc "One part that differs: of which kind, how, its name when it has one, and its fields when it was changed."
+  @type change :: %{
+          kind: atom(),
+          how: :added | :removed | :changed | :order,
+          name: String.t() | nil,
+          fields: [field()]
+        }
+
+  @doc "The parts that differ, in the order of `VersionChanges.named/2`."
+  @spec told([%{kind: atom(), items: [VersionChanges.item()]}]) :: [change()]
+  def told(apart) do
+    for %{kind: kind, items: items} <- apart, change <- of_kind(kind, items), do: change
+  end
+
+  defp of_kind(kind, []), do: [%{kind: kind, how: :order, name: nil, fields: []}]
+  defp of_kind(kind, items), do: Enum.map(items, &change(kind, &1))
+
+  defp change(kind, {nil, item}),
+    do: %{kind: kind, how: :added, name: name(kind, item), fields: []}
+
+  defp change(kind, {item, nil}),
+    do: %{kind: kind, how: :removed, name: name(kind, item), fields: []}
+
+  defp change(kind, {before, now}) do
+    labels = labels(kind, now)
+
+    %{
+      kind: kind,
+      how: :changed,
+      name: name(kind, now),
+      fields: before |> differing(now) |> Enum.map(&field(&1, before, now, labels))
+    }
+  end
+
+  defp name(:trigger_changed, trigger), do: start(trigger)
+
+  defp name(:pipes_changed, %{"from" => from, "to" => to}),
+    do: gettext("{$from} to {$to}", from: from, to: to)
+
+  defp name(kind, _all) when kind in [:settings_changed, :about_changed], do: nil
+  defp name(_step_or_group, item), do: item["name"] || item["id"] || item["key"]
+
+  defp start(trigger) do
+    with type when is_binary(type) <- trigger["type"],
+         {:ok, module} <- Plugins.fetch(:trigger_types, type) do
+      module.title(trigger["settings"] || %{})
+    else
+      _unknown -> trigger["type"]
+    end
+  end
+
+  ## The fields
+
+  # The paths to the values that differ, a map's by its names and a list of maps by its places.
+  defp differing(before, now), do: before |> paths(now, []) |> Enum.map(&Enum.reverse/1)
+
+  defp paths(same, same, _path), do: []
+
+  defp paths(before, now, path) do
+    case {keyed(before), keyed(now)} do
+      {%{} = was, %{} = is} when was != %{} or is != %{} ->
+        (Map.keys(is) ++ Map.keys(was))
+        |> Enum.uniq()
+        |> Enum.sort()
+        |> Enum.flat_map(&paths(was[&1], is[&1], [&1 | path]))
+
+      _a_value ->
+        [path]
+    end
+  end
+
+  # One side alone is shown whole, but for a map, whose fields each have a name.
+  defp keyed(nil), do: %{}
+  defp keyed(%{} = map) when not is_struct(map), do: map
+
+  defp keyed([%{} | _more] = list),
+    do: list |> Enum.with_index(1) |> Map.new(fn {item, at} -> {at, item} end)
+
+  defp keyed(_value), do: nil
+
+  defp field(path, before, now, labels) do
+    {was, is} = {before |> Lines.received() |> at(path), now |> Lines.received() |> at(path)}
+    {before, now} = {text(was), text(is)}
+    # Two texts that differ and are shown alike differ in a secret in the middle of them.
+    hidden? =
+      @hidden in [was, is] or
+        (before == now and is_binary(now) and String.contains?(now, @hidden))
+
+    {before, now} = if(hidden?, do: {nil, nil}, else: cut(before, now))
+    %{label: label(path, labels), before: before, now: now, hidden?: hidden?}
+  end
+
+  defp at(value, []), do: value
+  defp at(@hidden, _under), do: @hidden
+
+  defp at(value, [key | rest]) do
+    case keyed(value) do
+      %{^key => found} -> at(found, rest)
+      _none -> nil
+    end
+  end
+
+  defp text(nil), do: nil
+  defp text(true), do: gettext("yes")
+  defp text(false), do: gettext("no")
+  defp text(value) when is_binary(value), do: Lines.received_text(value)
+  defp text(value) when is_integer(value) or is_float(value), do: to_string(value)
+
+  defp text(values) when is_list(values) do
+    case Enum.all?(values, &(is_binary(&1) or is_number(&1))) do
+      true -> values |> Enum.join(", ") |> Lines.received_text()
+      false -> JSON.encode!(values)
+    end
+  end
+
+  defp text(value), do: JSON.encode!(value)
+
+  # Both cut at the same place, a little before the first letter that differs.
+  defp cut(before, now) do
+    from = max(first_difference(before || "", now || "") - @lead, 0)
+    {cut_from(before, from), cut_from(now, from)}
+  end
+
+  defp first_difference(before, now) do
+    before
+    |> String.graphemes()
+    |> Enum.zip(String.graphemes(now))
+    |> Enum.find_index(fn {was, is} -> was != is end)
+    |> case do
+      nil -> min(String.length(before), String.length(now))
+      at -> at
+    end
+  end
+
+  defp cut_from(nil, _from), do: nil
+
+  defp cut_from(text, from) do
+    from = if(String.length(text) <= @most, do: 0, else: from)
+    kept = String.slice(text, from, @most)
+
+    if(from > 0, do: "…", else: "") <>
+      kept <> if(from + @most < String.length(text), do: "…", else: "")
+  end
+
+  ## Their labels
+
+  defp labels(kind, %{"type" => type})
+       when kind in [:steps_changed, :trigger_changed] and is_binary(type) do
+    plugins = if(kind == :steps_changed, do: :step_types, else: :trigger_types)
+
+    with {:ok, module} <- Plugins.fetch(plugins, type),
+         true <- function_exported?(module, :labels, 0) do
+      Map.new(module.labels(), fn {name, label} -> {to_string(name), label} end)
+    else
+      _none -> %{}
+    end
+  end
+
+  defp labels(_kind, _item), do: %{}
+
+  defp label(["settings", name | rest], labels) when is_binary(name),
+    do: joined([labels[name] || humanized(name) | Enum.map(rest, &word/1)])
+
+  defp label(path, _labels), do: path |> Enum.map(&word/1) |> joined()
+
+  defp joined(words), do: Enum.join(words, " · ")
+
+  defp word(at) when is_integer(at), do: to_string(at)
+  defp word("name"), do: gettext("Name")
+  defp word("description"), do: gettext("Description")
+  defp word("type"), do: gettext("Type")
+  defp word("note"), do: gettext("Note")
+  defp word("group"), do: gettext("Group")
+  defp word("after"), do: gettext("Runs after")
+  defp word("settings"), do: gettext("Settings")
+  defp word("timeout_seconds"), do: gettext("Time limit (seconds)")
+  defp word("max_run_seconds"), do: gettext("Time limit of a run (seconds)")
+  defp word("run_mode"), do: gettext("How it runs")
+  defp word("retry"), do: gettext("Tries")
+  defp word("max_attempts"), do: gettext("Most tries")
+  defp word("backoff_seconds"), do: gettext("Wait between tries (seconds)")
+  defp word("sandbox"), do: gettext("In the sandbox")
+  defp word("review"), do: gettext("Asks a person")
+  defp word("fallback"), do: gettext("If it fails")
+  defp word("checks"), do: gettext("Checks")
+  defp word("mode"), do: gettext("How its steps run")
+  defp word("level"), do: gettext("Level")
+  defp word("budget"), do: gettext("Budget")
+  defp word("inputs"), do: gettext("What it is started with")
+  defp word("fields"), do: gettext("Fields")
+  defp word("limits"), do: gettext("Limits")
+  defp word("knowledge"), do: gettext("Knowledge")
+  defp word("on"), do: gettext("Taken when")
+  defp word("condition"), do: gettext("Condition")
+  defp word("max_visits"), do: gettext("Most rounds")
+  defp word(name), do: humanized(name)
+
+  defp humanized(name), do: Phoenix.Naming.humanize(name)
+end

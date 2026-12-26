@@ -264,7 +264,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert text(view, "runs-tile-failed-value") == "1"
     assert text(view, "runs-tile-finished-value") == "1"
     assert has_element?(view, "[data-testid=runs-tile-running]", "Running now")
-    assert has_element?(view, "[data-testid=runs-tile-waiting]", "Waiting for a person")
+    assert has_element?(view, "[data-testid=runs-tile-waiting]", "Runs waiting for a person")
     assert has_element?(view, "[data-testid=runs-filters] > [data-testid=runs-time]:last-child")
 
     view |> element("[data-testid=runs-tile-failed]") |> render_click()
@@ -372,6 +372,23 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     view = open(ctx.conn, @path <> "?mode=memory&workflow=#{ctx.digest.id}&range=month")
     assert numbers(view) == ["##{memory.number}"]
     assert has_element?(view, "[data-testid=runs-filter-mode] option[selected][value=memory]")
+  end
+
+  test "no time range is picked while the list is what goes on now, and picking one leaves it",
+       ctx do
+    for state <- ["running", "waiting"] do
+      view = open(ctx.conn, @path <> "?range=week&state=#{state}")
+
+      refute has_element?(view, "[data-testid=runs-range] [aria-pressed=true]")
+      assert has_element?(view, "[data-testid=runs-tile-#{state}][aria-pressed=true]")
+
+      view |> element("[data-testid=runs-range-week]") |> render_click()
+      assert_patch(view, @path <> "?range=week")
+      assert has_element?(view, "[data-testid=runs-range-week][aria-pressed=true]")
+
+      view |> element("[data-testid=runs-tile-failed]") |> render_click()
+      assert has_element?(view, "[data-testid=runs-range-week][aria-pressed=true]")
+    end
   end
 
   test "the filters live in the address and Clear keeps the range", ctx do

@@ -288,6 +288,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         ago: ago(card.given_at)
       )
 
+  @doc """
+  The person whose face stands beside `given_words/2`: the first one the line names, so the giver,
+  but for the giver themselves whom they gave it to.
+  """
+  @spec given_face(map(), String.t() | nil) :: String.t()
+  def given_face(%{given_by_id: nil} = card, _me), do: person(card.given_to)
+  def given_face(%{given_by_id: me} = card, me), do: person(card.given_to)
+  def given_face(card, _me), do: person(card.given_by)
+
   @doc "A duration in words, as the design says how long a run waited: 45 s, 6 min, 2 h, 72 h."
   @spec waited(integer() | nil) :: String.t()
   def waited(nil), do: "—"

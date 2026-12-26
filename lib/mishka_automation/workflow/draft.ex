@@ -1680,6 +1680,10 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
+  @doc "The name in a definition's `metadata` of the steps whose tries came from the workflow's own."
+  @spec tried_mark() :: String.t()
+  def tried_mark, do: @tried
+
   defp untried_metadata(%{} = metadata), do: Map.drop(metadata, [@tried, RunsOn.mark()])
   defp untried_metadata(metadata), do: metadata
 

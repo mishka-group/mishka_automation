@@ -36,7 +36,8 @@ defmodule MishkaAutomation.Evals.Subject do
       versions. Its `state` is handed to every `outcome/2`; `model` and `about` are kept on the run.
     * `outcome/2` is called once a try, each in a process of its own, so many run at once. An
       outcome's `data` is what the checks read. `{:no_result, sentence}` says this one could not be
-      asked and says nothing of the work; `{:stop, sentence}` that none can, and ends the run.
+      asked and says nothing of the work, and a third element what it spent all the same (`cost`,
+      `unpriced` and `open` of an outcome); `{:stop, sentence}` that none can, and ends the run.
 
   `readers` and `managers` name the permissions of the part it belongs to
   (`MishkaAutomation.Resources.Checks.EvalReach`): an example and its result are read only by a
@@ -79,7 +80,9 @@ defmodule MishkaAutomation.Evals.Subject do
 
   @typedoc """
   What one try gave: the data the checks read, and what it cost when it cost something; `unpriced`
-  says that a call of it has no full price, so it cost more than `cost`, or nobody knows. `kept` is
+  says that a call of it has no full price, so it cost more than `cost`, or nobody knows. `open` says that
+  a call was sent and never answered, so nobody says what it cost: the try counts as the most it may
+  cost (`worst/2`). `kept` is
   what the example keeps for the tries after it, in `example.kept`. `once` says that this example
   can only give the same again, so its other tries are not asked (read of the first try of an
   example `first_alone?/2` names).
@@ -88,6 +91,7 @@ defmodule MishkaAutomation.Evals.Subject do
           required(:data) => map(),
           optional(:cost) => Decimal.t() | number() | nil,
           optional(:unpriced) => boolean(),
+          optional(:open) => boolean(),
           optional(:kept) => map(),
           optional(:once) => boolean()
         }
@@ -193,7 +197,10 @@ defmodule MishkaAutomation.Evals.Subject do
 
     callback :outcome,
              [example :: Example.t(), state :: term()],
-             {:ok, outcome()} | {:no_result, String.t()} | {:stop, String.t()},
+             {:ok, outcome()}
+             | {:no_result, String.t()}
+             | {:no_result, String.t(), spent :: map()}
+             | {:stop, String.t()},
              doc: "Runs one example once."
 
     callback :checks, [], [Example.Expected.t()],

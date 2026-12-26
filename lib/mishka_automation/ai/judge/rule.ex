@@ -111,29 +111,32 @@ defmodule MishkaAutomation.AI.Judge.Rule do
 
   @doc """
   Asks the `judge` whether `material` keeps `rule`, on `site_id`. One model call: it counts against the live
-  `run` when one is given, else as a trial of a suite.
+  `run` when one is given, else as a trial of a suite. An answer that cannot be read was paid for all the
+  same: its error says its cost too.
   """
   @spec ask(map(), String.t(), Material.t(), String.t(), run() | nil) ::
-          {:ok, said()} | {:error, String.t()}
+          {:ok, said()} | {:error, String.t()} | {:error, String.t(), Decimal.t() | float() | nil}
   def ask(judge, rule, material, site_id, run \\ nil) do
-    with {:ok, %{object: %{} = object, usage: usage}} <-
-           judge
-           |> request(rule, material, site_id)
-           |> Map.merge(paid_by(run, site_id))
-           |> Call.object(),
-         {:ok, said} <- object |> Said.builder() |> Step.built() do
-      {:ok, read(said, material, usage[:cost])}
-    else
-      {:snooze, _seconds} ->
-        {:error, gettext("The judge's provider asked to wait.")}
-
-      {kind, sentence} when kind in [:error, :refused] and is_binary(sentence) ->
-        {:error, sentence}
-
-      _unreadable ->
-        {:error, gettext("The judge gave no answer that can be read.")}
+    judge
+    |> request(rule, material, site_id)
+    |> Map.merge(paid_by(run, site_id))
+    |> Call.object()
+    |> case do
+      {:ok, %{object: %{} = object, usage: usage}} -> said(object, material, usage[:cost])
+      {:snooze, _seconds} -> {:error, gettext("The judge's provider asked to wait.")}
+      {_error_or_refused, sentence} when is_binary(sentence) -> {:error, sentence}
+      _unreadable -> {:error, unreadable()}
     end
   end
+
+  defp said(object, material, cost) do
+    case object |> Said.builder() |> Step.built() do
+      {:ok, said} -> {:ok, read(said, material, cost)}
+      _unlike -> {:error, unreadable(), cost}
+    end
+  end
+
+  defp unreadable, do: gettext("The judge gave no answer that can be read.")
 
   defp request(judge, rule, material, site_id),
     do: %{

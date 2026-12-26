@@ -938,6 +938,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     end
   end
 
+  # What applies, so the page never shows a number the hub doesn't keep to.
+  defp value(%Row{key: @hub_messages}, site_id), do: hub_messages(site_id)
+
   defp value(%Row{} = row, site_id) do
     case Settings.get(row.key, nil, site_id) do
       set when is_integer(set) -> div(set, row.scale)
@@ -1010,26 +1013,53 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   the rows whose value changed are written; a `clearable` row left empty loses the site's own
   value, as `reset/3` removes it. Answers `{:ok, values}`, `{:error, refused}` with a
   sentence per refused row, or the settings' own error when the actor may not write them.
+
+  Hub messages typed under twice the hub calls are refused, as `hub_messages/1` never keeps to
+  them; left as they were they follow the calls.
   """
   @spec save(map(), String.t() | nil, [Row.t()], map()) ::
           {:ok, map()} | {:error, %{String.t() => String.t()} | term()}
   def save(actor, site_id, rows, typed) do
-    case check(rows, typed) do
-      {:ok, values} ->
-        {cleared, written} =
-          rows
-          |> changed(values, values(rows, site_id))
-          |> Enum.split_with(&match?({_row, nil}, &1))
+    before = values(rows, site_id)
 
-        outcome = with :ok <- clear(actor, site_id, cleared), do: write(actor, site_id, written)
-        announce(site_id, actor, cleared ++ written, outcome(outcome, :saved))
-        with :ok <- outcome, do: {:ok, values}
+    with {:ok, values} <- check(rows, typed),
+         :ok <- twice_the_calls(values, before) do
+      {cleared, written} =
+        rows
+        |> changed(values, before)
+        |> Enum.split_with(&match?({_row, nil}, &1))
 
+      outcome = with :ok <- clear(actor, site_id, cleared), do: write(actor, site_id, written)
+      announce(site_id, actor, cleared ++ written, outcome(outcome, :saved))
+      with :ok <- outcome, do: {:ok, values}
+    else
       {:error, refused} ->
         announce(site_id, actor, [], :refused)
         {:error, refused}
     end
   end
+
+  defp twice_the_calls(%{"hub_messages" => messages} = values, %{"hub_messages" => before} = held)
+       when messages != before do
+    calls = Map.get(values, "hub_calls", held["hub_calls"])
+
+    case messages < 2 * calls do
+      true ->
+        {:error,
+         %{
+           "hub_messages" =>
+             gettext("At least {$least} messages, twice the {$calls} calls above.",
+               least: 2 * calls,
+               calls: calls
+             )
+         }}
+
+      false ->
+        :ok
+    end
+  end
+
+  defp twice_the_calls(_values, _before), do: :ok
 
   defp changed(rows, values, before) do
     for row <- rows,

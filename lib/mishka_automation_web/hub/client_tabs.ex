@@ -475,6 +475,15 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
           </Components.action_button>
         </:actions>
         <Components.facts rows={@rows} mono={[gettext("Starts with")]} />
+        <p
+          :if={@context[:gives?] == false and "revoke" in @heads}
+          class="m-0 px-5 pb-4 text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="hub-client-key-not-yours"
+        >
+          {gettext(
+            "It acts as someone who may do more than you, so only they or a master may rotate it. You can revoke it."
+          )}
+        </p>
       </Components.block>
       <Components.block
         title={gettext("Rules for keys")}

@@ -1312,6 +1312,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         ] do
       render_async(views[who])
       assert has_element?(views[who], given, words(said_to)), "#{who} reads: #{said_to}"
+      face = if who == :giver, do: receiver, else: giver
+      assert has_element?(views[who], ~s(#{given} [title="#{said.(face)}"]))
       assert has_element?(views[who], "[data-testid=chosen-given-note]", "You know this post.")
     end
 

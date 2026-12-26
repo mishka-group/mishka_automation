@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- What a failure stops is read whole in the list of suites, over two lines where its column is narrow.
+- "Try a model" and the night of Evals say from what to what they may cost before a person types.
+- What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
+  Safety, one whose type is turned off, and examples that stop the draft or did not check it yet. A model that failed
+  Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
+  whose reader is known only when it runs is, and what is live goes on.
 - Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
   and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
   it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.
@@ -450,3 +456,25 @@
 - An update of Automation changes no workflow: one that was published before it is "Published" still, where its page
   said "Publish v2" and "v2 draft · v1 live" though nobody had changed it. The versions, Compare and the builder name
   only what a person changed, and a workflow's own level is no change of its draft.
+- "Cards waiting for you" on the Overview says from how many runs its cards come and how many were asked outside a run,
+  such as a call through the MCP hub, so it is told from "Runs waiting for a person" on Runs, whose tile has that name.
+- Settings, Chat channels says "No chat platform is installed." and that the channels of one's own work without one: the
+  menu counts these too.
+- A person's own switch for a notice of Automation stands on their Preferences only when they can get that notice: an
+  admin who holds another part of the CMS sees the ones about cards and new versions, which may ask anybody.
+- A workflow opened in the builder and saved as it was has no change: it said "Publish v2" with nothing listed.
+  "Publish" and the list of changes always agree.
+- "Compare with live" names each step, start and setting that changed, and which field of it, with its value before
+  and now. A long text is shown around the place it differs, and a secret is never shown.
+- A live workflow with changes that are not published says so: "Changes not published" in the list, on its card and
+  on its page, where a press shows them. "Published" in the list's filters finds them. A workflow that was live
+  before this gets its mark when the server starts.
+- The Audit names what only a publish waits for (a try in the sandbox, the examples, a step type that is off) only
+  while there is something to publish, so a live workflow nobody changed has nothing to fix.
+- "Try the draft in the sandbox" opens with values to go on with: the newest post, or an example, in words, with what
+  may stay empty. "Try" works with nothing typed.
+- What a full run of Quality checks cost is said as a trial's is: with a model of no known price, that it isn't known
+  or is at least so much, in place of $0.00.
+- What a trial cost counts a call that timed out or gave no answer, at the most it can have cost (ADR 0073).
+- Runs: a time range that has no effect, while "Running" or "Waiting for a person" is pressed, does not look pressed.
+- A run in memory checks its input against the start's shape, as a durable one does.

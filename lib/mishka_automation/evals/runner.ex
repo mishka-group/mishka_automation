@@ -119,6 +119,8 @@ defmodule MishkaAutomation.Evals.Runner do
   alias MishkaAutomation.Settings.SiteLimits
 
   @tasks MishkaAutomation.Evals.Tasks
+  # A try that ended before its subject said anything: what it asked stays open.
+  @open %{cost: nil, unpriced: false, open: true}
   @batch 20
   @every 2_000
   @failure 500
@@ -852,11 +854,11 @@ defmodule MishkaAutomation.Evals.Runner do
         seconds: job.values.seconds
       )
 
-    unasked(item, try, sentence, :timer.seconds(job.values.seconds), job)
+    unasked(item, try, sentence, :timer.seconds(job.values.seconds), @open, job)
   end
 
   defp answered({:exit, {{item, try}, _reason}}, job),
-    do: unasked(item, try, Grading.broke(job.subject), 0, job)
+    do: unasked(item, try, Grading.broke(job.subject), 0, @open, job)
 
   defp attempt(item, try, job) do
     started = System.monotonic_time(:millisecond)
@@ -864,32 +866,42 @@ defmodule MishkaAutomation.Evals.Runner do
 
     case Chain.attempt(Events.eval_subjects(), job.subject, ask, &outcome?/1) do
       {:ok, {:ok, outcome}} -> judged(item, try, outcome, started, job)
-      {:ok, {:no_result, sentence}} -> unasked(item, try, sentence, since(started), job)
+      {:ok, {:no_result, why, spent}} -> unasked(item, try, why, since(started), spent, job)
       {:ok, {:stop, sentence}} -> {:stop, sentence}
-      :failed -> unasked(item, try, Grading.broke(job.subject), since(started), job)
+      :failed -> unasked(item, try, Grading.broke(job.subject), since(started), @open, job)
     end
   end
 
   defp plained({:ok, %{data: data} = outcome}) when is_map(data),
     do:
       {:ok,
-       %{
+       Map.merge(spent_of(outcome), %{
          data: Kept.plain(data),
-         cost: outcome |> Map.get(:cost) |> Verdict.dollars(),
-         unpriced: Map.get(outcome, :unpriced) == true,
          kept: outcome |> Map.get(:kept, %{}) |> Kept.plain(),
          once: Map.get(outcome, :once) == true
-       }}
+       })}
 
+  defp plained({:no_result, sentence}), do: {:no_result, sentence, spent_of(%{})}
+
+  defp plained({:no_result, sentence, %{} = spent}), do: {:no_result, sentence, spent_of(spent)}
   defp plained(answer), do: answer
 
+  defp spent_of(said),
+    do: %{
+      cost: said |> Map.get(:cost) |> Verdict.dollars(),
+      unpriced: Map.get(said, :unpriced) == true,
+      open: Map.get(said, :open) == true
+    }
+
   defp outcome?({:ok, %{data: _data, cost: cost}}), do: cost?(cost)
-  defp outcome?({kind, sentence}) when kind in [:no_result, :stop], do: is_binary(sentence)
+  defp outcome?({:no_result, sentence, %{cost: cost}}), do: is_binary(sentence) and cost?(cost)
+  defp outcome?({:stop, sentence}), do: is_binary(sentence)
   defp outcome?(_other), do: false
 
   defp cost?(cost), do: is_nil(cost) or is_struct(cost, Decimal)
 
   defp judged(item, try, outcome, started, job) do
+    outcome = Map.merge(outcome, counted(outcome, item, job))
     verdicts = graded(item, try, outcome, job)
     {own, always} = Enum.split(verdicts, length(item.example.expect))
     {kept, cut?} = Kept.data(outcome.data)
@@ -950,8 +962,29 @@ defmodule MishkaAutomation.Evals.Runner do
     Grading.verdict(check, outcome.data, context, try)
   end
 
+  # What a try cost. A call that was sent and never answered may be billed, and nobody says how much:
+  # the try then counts as the most it may cost, as the door of a coding agent counts one (ADR 0073),
+  # never as nothing. A model with no price has no most either.
+  defp counted(%{open: true, cost: cost} = spent, item, %{subject: subject, state: state}) do
+    unpriced = spent.unpriced or unpriced_models(state) != []
+
+    case function_exported?(subject, :worst, 2) do
+      true -> %{cost: item.example |> subject.worst(state) |> most(cost), unpriced: unpriced}
+      false -> %{cost: cost, unpriced: unpriced}
+    end
+  end
+
+  defp counted(spent, _item, _job), do: Map.take(spent, [:cost, :unpriced])
+
+  defp most(worst, nil), do: worst
+  defp most(worst, cost), do: Decimal.max(worst, cost)
+
+  defp unpriced_models(%{unpriced: models}) when is_list(models), do: models
+  defp unpriced_models(_state), do: []
+
   # A try with nothing to read: the subject says why, in a verdict of its own.
-  defp unasked(item, try, sentence, ms, job) do
+  defp unasked(item, try, sentence, ms, spent, job) do
+    %{cost: cost, unpriced: unpriced} = counted(spent, item, job)
     check = %{key: job.suite.subject, version: "none", must: true}
 
     %{
@@ -961,8 +994,8 @@ defmodule MishkaAutomation.Evals.Runner do
       verdicts: [Grading.unanswered(check, sentence, try, ms)],
       outcome: nil,
       cut: false,
-      cost: nil,
-      unpriced: false,
+      cost: cost,
+      unpriced: unpriced,
       ms: ms
     }
   end
@@ -1320,7 +1353,7 @@ defmodule MishkaAutomation.Evals.Runner do
     EvalResult
     |> Ash.Query.filter(run_id == ^run.id)
     |> Ash.Query.deselect([:tries])
-    |> Ash.Query.load(:held)
+    |> Ash.Query.load([:held, :unpriced])
     |> Ash.Query.sort(name: :asc)
     |> Ash.read!(tenant: run.site_id, authorize?: false)
   end

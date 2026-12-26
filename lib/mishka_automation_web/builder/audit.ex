@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `outside_unasked`: a step changes something outside, as its own settings make it (a GET only reads), no step asks a person, and the workflow's level lets it run alone (`MishkaAutomation.Trust.Gate`) | warning | People | — |
   | `waits_each_time`: something other than a person starts it (a schedule, an event), and at its level a person lets some of its steps go in each run, named | note | People | — |
   | `no_mail`: a step sends an email and the site has no mail provider | warning | Steps | — |
-  | `mail_nobody`: a "Send an email" step names only people and roles, and none of them has a confirmed address on the site (`MishkaAutomation.StepType.SendEmail.Recipients`), so every run would fail there; it holds the publish | warning | Steps | — |
+  | `mail_nobody`: a "Send an email" step names only people and roles, and none of them has a confirmed address on the site (`MishkaAutomation.StepType.SendEmail.Recipients.nobody/3`), so every run would fail there: a publish is held and refused | warning | Steps | — |
   | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
@@ -80,8 +80,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused. Of a draft that does not build only `answer_time` is told, since the others follow the built line | error | Answer the caller | — |
   | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
-  | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
-  | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
+  | `type_off`: a step whose type the site turned off (`MishkaAutomation.Resources.Changes.StepTypesOn.off/2`), while there is something to publish: what is live runs on, and a publish is refused | warning | Steps | — |
+  | `examples`: the workflow's examples stop its draft, or did not check it yet, while there is something to publish (`MishkaAutomation.Evals.Publish.by_examples/3`), where a publish waits for what the person decides in its window | warning | Before you publish | — |
+  | `sandbox`: never tried in the sandbox, while there is something to publish | warning | Before you publish | "Try it now" (the Preview window) |
+  | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) and `model_unsafe` (a model a step asks failed Safety, `MishkaAutomation.Evals.Safety.held/2`) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
 
   "Before you publish" also holds four rows that sum the rest up, `:ok` when they pass and a
   `:note` saying how many findings below hold them back: every step has what it needs, every
@@ -108,13 +110,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Connection.Missing
-  alias MishkaAutomation.Decisions.Notices
   alias MishkaAutomation.Engine.{Origin, Walk}
+  alias MishkaAutomation.Evals.Publish
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Resources.Changes.SaveDraft
+  alias MishkaAutomation.Resources.Changes.StepTypesOn
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Net.Inside
@@ -126,6 +130,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
+  alias MishkaAutomationWeb.Evals.PublishCheck
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Mail
@@ -161,7 +166,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
         waits_each_time(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
-        mail_nobody(draft, Document.site_of(ctx), ctx[:id]) ++
+        mail_nobody(draft, Document.site_of(ctx), ctx[:id], workflow) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
@@ -178,7 +183,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         memory(draft, ctx, run_mode(workflow)) ++
         answering(draft, ctx, workflow) ++
         starter_permission(workflow) ++
-        sandbox(workflow, draft)
+        before_publish(document, draft, to_do, ctx, workflow)
 
     checklist(own) ++ own
   end
@@ -1021,38 +1026,26 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  # An email step that names only people and roles, none of whom can be written to. One read of the
-  # people each such step names, and one of the project's members when it names a role.
-  defp mail_nobody(_draft, nil, _workflow_id), do: []
+  # An email step that names only people and roles, none of whom can be written to.
+  defp mail_nobody(_draft, nil, _workflow_id, _workflow), do: []
 
-  defp mail_nobody(draft, site_id, workflow_id) do
-    for %{"type" => "cms.send_email", "id" => id, "settings" => %{"to" => to}}
-        when is_binary(to) <- List.wrap(draft["steps"]),
-        parts = Recipients.parts(to),
-        parts != [] and Enum.all?(parts, &match?({kind, _name} when kind in [:user, :role], &1)),
-        [] == reached(parts, site_id, workflow_id) do
+  defp mail_nobody(draft, site_id, workflow_id, workflow) do
+    for found <- Recipients.nobody(draft, site_id, workflow_id) do
       %{
         rule: "mail_nobody",
         level: :warning,
         holds: true,
         group: steps_group(),
-        node: id,
-        message: gettext("Nobody would get this email"),
+        node: found.id,
+        message: found.message,
         detail:
           gettext(
             "None of the people it names has a confirmed address on this site, so every run would fail at this step."
-          ),
-        suggestion: gettext("Pick somebody else in the step's Setup, or write an address there."),
+          ) <> " " <> held_back(workflow),
+        suggestion: found.suggestion,
         fixes: []
       }
     end
-  end
-
-  defp reached(parts, site_id, workflow_id) do
-    named = for {:user, id} <- parts, do: id
-    roles = for {:role, role} <- parts, do: role
-
-    Recipients.people(named ++ Notices.role_members(roles, site_id, workflow_id), site_id)
   end
 
   # A step tried more than once (its retries; 3 when not set) whose repeat may reach its receiver
@@ -1435,6 +1428,71 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       }
     end
   end
+
+  # A step whose type the site turned off: what is live runs on, and no new version holds it.
+  defp type_off(draft, site_id, workflow) do
+    for %{id: id, type: type} <- StepTypesOn.off(draft, site_id) do
+      %{
+        rule: "type_off",
+        level: :warning,
+        holds: true,
+        group: steps_group(),
+        node: id,
+        message: gettext("\"{$type}\" is turned off on this site", type: type_label(type)),
+        detail:
+          gettext("A new version takes no step of a type that is off.") <>
+            " " <> held_back(workflow),
+        suggestion:
+          gettext(
+            "Take the step out, or turn its type on again in the Library, under Step types."
+          ),
+        fixes: []
+      }
+    end
+  end
+
+  defp type_label(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).label
+      :error -> type
+    end
+  end
+
+  # What its examples hold, as the publish of this very draft would be told: they stop it, or did not
+  # check it yet. What is decided there is decided in the publish window. Nothing is asked once a model
+  # that failed Safety holds it, as the publish itself asks nothing then.
+  defp examples(document, to_do, ctx, %{site_id: site_id} = workflow) do
+    with false <- Enum.any?(to_do, &(&1.rule == "model_unsafe")),
+         saved = Document.saved_draft(document),
+         true <- Publish.asks?(saved),
+         {:ok, definition} <-
+           Draft.definition(saved, site_id, step_retries: workflow.step_retries),
+         look = Publish.by_examples(workflow, definition, live_definition(workflow)),
+         "" <> why <- Publish.refusal(look, %{}, ctx[:actor]) do
+      [
+        %{
+          rule: "examples",
+          level: :warning,
+          holds: true,
+          group: publish_group(),
+          message: PublishCheck.title(look),
+          detail: why,
+          suggestion:
+            gettext(
+              "Press Publish: its window tries them, shows what they said, and lets you decide."
+            ),
+          fixes: []
+        }
+      ]
+    else
+      _nothing_holds -> []
+    end
+  end
+
+  defp examples(_document, _to_do, _ctx, _not_saved_yet), do: []
+
+  defp live_definition(%{live_version: %{definition: definition}}), do: definition
+  defp live_definition(_never_published), do: nil
 
   # A step that runs a workflow that starts nothing: a run waits there, and a start before it.
   defp called_stopped(_draft, nil, _id, _workflow), do: []
@@ -2126,7 +2184,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp workflow(%{id: id, actor: actor}) when is_binary(id) do
-    case Publishing.workflow(id, actor, [:tried_in_sandbox]) do
+    case Publishing.workflow(id, actor, [:tried_in_sandbox, :live_version]) do
       {:ok, workflow} -> workflow
       _unread -> nil
     end
@@ -2161,6 +2219,26 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp starter_permission(_asks_for_none), do: []
+
+  # What only a publish waits for is nobody's to do while the draft is the live version: it comes with the
+  # first change.
+  defp before_publish(document, draft, to_do, ctx, workflow) do
+    case same_as_live?(workflow, document) do
+      true ->
+        []
+
+      false ->
+        type_off(draft, Document.site_of(ctx), workflow) ++
+          examples(document, to_do, ctx, workflow) ++ sandbox(workflow, draft)
+    end
+  end
+
+  defp same_as_live?(%{live_version: %{definition: %{}}} = workflow, document) do
+    draft = document |> Document.saved_draft() |> SaveDraft.kept()
+    not Publishing.changed?(%{workflow | draft: draft})
+  end
+
+  defp same_as_live?(_never_published, _document), do: false
 
   defp sandbox(%{tried_in_sandbox: false}, draft) do
     case MishkaAutomation.Workflow.ToDo.sandbox_first?(draft) do

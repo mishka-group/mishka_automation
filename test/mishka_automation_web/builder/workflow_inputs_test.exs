@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowInputsTest do
     assert has_element?(view, @form)
 
     assert Preview.defaults(session(workflow)).input_rows == [
-             %{name: "input", placeholder: "value"}
+             %{name: "input", placeholder: "value", label: "Input", optional?: true}
            ]
 
     add(view)
@@ -151,7 +151,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowInputsTest do
     assert WorkflowInputs.of(session(workflow).document) == nil
 
     assert Preview.defaults(session(workflow)).input_rows == [
-             %{name: "input", placeholder: "value"}
+             %{name: "input", placeholder: "value", label: "Input", optional?: true}
            ]
   end
 

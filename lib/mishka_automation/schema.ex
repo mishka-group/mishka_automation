@@ -51,7 +51,9 @@ defmodule MishkaAutomation.Schema do
   @type input_row :: %{
           required(:name) => String.t(),
           required(:placeholder) => String.t(),
-          optional(:kind) => :lines | :file
+          optional(:kind) => :lines | :file,
+          optional(:label) => String.t(),
+          optional(:optional?) => true
         }
 
   @typedoc "One error of `cast/2`."
@@ -105,17 +107,23 @@ defmodule MishkaAutomation.Schema do
   list or a group without one is typed as JSON, so its placeholder shows the shape, such as
   `[{"address": "…"}]`; `cast/2` reads that text back. Any other field shows its `help`. A long
   text, a list and a group have `kind: :lines`, a box of more than one line, and a field of the format `file` has
-  `kind: :file`, picked from the media library. With no shape, one row named `input`.
+  `kind: :file`, picked from the media library. `label` is what the shape calls the field, and a field
+  that need not be given has `optional?: true`. With no shape, one row named `input`, which no step
+  reads, so it need not be given.
   """
   @spec input_rows(map() | nil) :: [input_row()]
   def input_rows(%{"fields" => [_ | _] = fields}),
     do:
       for(
         field <- fields,
-        do: Map.merge(%{name: field["name"], placeholder: placeholder(field)}, kind(field))
+        do:
+          %{name: field["name"], placeholder: placeholder(field)}
+          |> Map.merge(kind(field))
+          |> Map.merge(called(field))
+          |> Map.merge(optional(field))
       )
 
-  def input_rows(_shape), do: [%{name: "input", placeholder: "value"}]
+  def input_rows(_shape), do: [%{name: "input", placeholder: "value", optional?: true}]
 
   @doc """
   `input_rows/1`, but a workflow with no input shape asks for `read`, the names its steps read
@@ -184,6 +192,16 @@ defmodule MishkaAutomation.Schema do
   defp placeholder(%{"type" => "group", "fields" => [_ | _] = inner}), do: example(inner)
   defp placeholder(%{"help" => help}) when is_binary(help) and help != "", do: help
   defp placeholder(_field), do: "value"
+
+  defp called(%{"name" => name, "label" => label})
+       when is_binary(label) and label not in ["", name],
+       do: %{label: label}
+
+  defp called(_field), do: %{}
+
+  defp optional(%{"required" => true, "default" => default}) when default in [nil, ""], do: %{}
+  defp optional(%{"required" => true} = field) when not is_map_key(field, "default"), do: %{}
+  defp optional(_field), do: %{optional?: true}
 
   defp kind(%{"type" => type}) when type in ~w(text list group), do: %{kind: :lines}
   defp kind(%{"format" => "file"}), do: %{kind: :file}

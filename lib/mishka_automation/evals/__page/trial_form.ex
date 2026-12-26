@@ -19,6 +19,11 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
   alias MishkaAutomation.Evals.OnModel
   alias MishkaAutomation.Evals.Page.TrialForm
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Spend.Words
+
+  # What a trial may cost.
+  @least_usd Decimal.new("0.1")
+  @most_usd 50
 
   mishka_gervaz do
     form do
@@ -86,12 +91,7 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
             label fn -> dgettext("mishka_gervaz", "It may cost at most") end
             suffix "USD"
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "It stops when it would cost more, and says which cases did not run."
-              )
-            end
+            description &TrialForm.cap_text/0
           end
         end
 
@@ -135,7 +135,7 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
       public?: true,
       allow_nil?: false,
       default: Decimal.new(2),
-      constraints: [min: Decimal.new("0.1"), max: 50]
+      constraints: [min: @least_usd, max: @most_usd]
 
     attribute :job, :string, public?: true, constraints: [max_length: 80]
     attribute :kept, :term, public?: true
@@ -159,6 +159,18 @@ defmodule MishkaAutomation.Evals.Page.TrialForm do
       {dgettext("mishka_gervaz", "Every case"), "all"},
       {dgettext("mishka_gervaz", "One case in five, for a first look"), "fifth"}
     ]
+
+  @doc "What it takes, as the save checks it, and what it does."
+  @spec cap_text() :: String.t()
+  def cap_text do
+    stops =
+      dgettext(
+        "mishka_gervaz",
+        "It stops when it would cost more, and says which cases did not run."
+      )
+
+    Words.range(@least_usd, @most_usd) <> " " <> stops
+  end
 
   @doc "Which steps answer on it."
   @spec model_text(map()) :: String.t()
