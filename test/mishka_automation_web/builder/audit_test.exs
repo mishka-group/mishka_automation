@@ -730,8 +730,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       lost = [
         {"ai.agent", %{"prompt" => "Look"},
          "it is refused, it stops at its cap, a person stops it or it may use none of its tools"},
-        {"ai.classify", %{"prompt" => "Sort", "labels" => labels},
-         ~s(it ends with "billing", it ends with "bug" or it is refused)},
+        {"ai.classify", %{"prompt" => "Sort", "labels" => labels}, "it is refused"},
         {"flow.subflow", %{"workflow_id" => ctx.workflow.id}, "it fails"},
         {"knowledge.search", %{"query" => "Refunds"}, "it finds nothing"}
       ]
@@ -784,7 +783,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{node: "agent"}] = no_path(ctx, [agent, say], [each], [])
     end
 
-    test "is one for each label of a Classify whose way on is a pipe that follows no label",
+    test "names a label of a Classify only when no pipe takes it, as one that names no label does",
          ctx do
       labels = [%{"key" => "order", "means" => "Buys"}, %{"key" => "bad", "means" => "Complains"}]
       sort = typed("sort", "ai.classify", %{"prompt" => "Sort", "labels" => labels})
@@ -794,16 +793,16 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       is_bad = %{"value" => "steps.sort.output.label", "is" => "eq", "compared_with" => "bad"}
       drawn = &no_path(ctx, [sort, say], @draft["groups"], [Map.merge(pipe, &1)])
 
-      for dead <- [
+      for open <- [
             %{"kind" => "always"},
             %{"kind" => "condition", "condition" => is_bad}
           ] do
-        assert [%{node: "sort", level: :warning, message: message}] = drawn.(dead)
-        assert message =~ ~s(it ends with "order", it ends with "bad" or it is refused)
+        assert [%{node: "sort", level: :warning, message: message}] = drawn.(open)
+        assert message =~ "Sort has no path for when it is refused: a run that ends there"
       end
 
       assert [%{message: message}] = drawn.(%{"kind" => "success", "on" => "bad"})
-      refute message =~ ~s("bad")
+      assert message =~ ~s(for when it ends with "order" or it is refused)
     end
 
     test "is said of a person's draft and stops no publish", ctx do
