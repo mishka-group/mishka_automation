@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Channels.Passed do
   @doc """
   The accounts of the site `site_id` that `actor` may read, as
   `MishkaAutomation.Channels.Accounts.list/2` reads them, each with its numbers and who connected
-  it. One query, and one for the people.
+  it, and those that were disconnected last. One query, and one for the people.
   """
   @spec accounts(String.t(), map()) :: [ChannelAccount.t()]
   def accounts(site_id, actor) do
@@ -68,6 +68,7 @@ defmodule MishkaAutomation.Channels.Passed do
     |> Ash.Query.sort(inserted_at: :asc, id: :asc)
     |> Ash.Query.load([:connected_by_name | @numbers])
     |> Ash.read!(page: false)
+    |> Enum.sort_by(&(&1.state == :disconnected))
   end
 
   @doc """

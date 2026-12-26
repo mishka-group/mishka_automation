@@ -246,6 +246,13 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     assert has_element?(view, "[data-testid=channel-room-off]", "not connected")
     assert has_element?(view, "[data-testid=channel-person-off]", "not connected")
     assert has_element?(view, "[data-testid=channel-log-live]", "Not connected")
+
+    # The one that works stands above the one that ended before it.
+    connect_chat!(ctx, by: ctx.writer)
+    view = open(ctx)
+    row = "[data-testid=channel-account]"
+    assert has_element?(view, row <> ":first-child", "Pause")
+    assert has_element?(view, row <> ":last-child", "Connect it again")
   end
 
   test "what was not delivered is said with why, and is sent again from the page", ctx do

@@ -208,7 +208,12 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
           <.locked :if={@at == :done or @ready?} step={@step} account={@account} />
         </div>
 
-        <.code :if={@step.code && @shown?} step={@step} id={"connect-code-#{@index}"} />
+        <.code
+          :if={@step.code && @shown?}
+          step={@step}
+          id={"connect-code-#{@index}"}
+          short?={@at == :done}
+        />
         <.rooms :if={@step.kind == :rooms and @shown?} rooms={@rooms} />
 
         <div
@@ -386,6 +391,11 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
   attr(:step, :any, required: true)
   attr(:id, :string, required: true)
 
+  attr(:short?, :boolean,
+    required: true,
+    doc: "a done step shows its first lines; Copy takes all"
+  )
+
   defp code(assigns) do
     ~H"""
     <div class="mt-2.5 rounded-xl bg-[#17161a] px-[13px] py-[11px]">
@@ -408,6 +418,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
         dir="ltr"
         class={[
           "mt-[7px] text-[11.5px] leading-[1.6] [overflow-wrap:anywhere] whitespace-pre-wrap text-[#e8e6f0]",
+          @short? && "line-clamp-3",
           mono_font()
         ]}
         phx-no-format
