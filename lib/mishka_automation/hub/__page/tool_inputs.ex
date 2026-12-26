@@ -48,7 +48,22 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
     Enum.sort_by(inputs, &{not &1.needed?, &1.name})
   end
 
-  defp own(%Tool{input_schema: %{} = schema}), do: schema |> Shapes.to_data() |> properties()
+  @doc "The names of what the outside server's `tool` takes and whether a call needs each, in the order of `of/1`."
+  @spec names(Tool.t()) :: [%{name: String.t(), needed?: boolean()}]
+  def names(%Tool{input_schema: %{} = schema} = tool) do
+    needed = Tool.needed(tool)
+
+    names =
+      for {name, _schema} <- schema |> Shapes.to_data() |> properties(),
+          postable?(name),
+          do: %{name: name, needed?: name in needed}
+
+    Enum.sort_by(names, &{not &1.needed?, &1.name})
+  end
+
+  defp own(%Tool{input_schema: %{}} = tool),
+    do: tool |> Tool.schema() |> Shapes.to_data() |> properties()
+
   defp own(tool), do: tool |> Tool.schema() |> get_in(["properties", "input"]) |> properties()
 
   # What a call of a CMS tool names at the top level, not under its `"input"`.

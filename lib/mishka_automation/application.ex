@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.PasswordSet,
     MishkaAutomation.Hooks.PasswordReset,
     MishkaAutomation.Hooks.SignedOutEverywhere,
+    MishkaAutomation.Hooks.AccountSignedOut,
     MishkaAutomation.Hooks.HubSecretShapes,
     MishkaAutomation.Hooks.HubLimits,
     MishkaAutomation.Hooks.HubTools,
