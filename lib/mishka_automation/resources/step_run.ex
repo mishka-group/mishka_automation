@@ -748,6 +748,10 @@ defmodule MishkaAutomation.StepRun do
       description "The address of the person of the site its run acts as, nil for a master and for a run nobody started."
     end
 
+    calculate :acts_as_name, :string, expr(run.started_by.name) do
+      description "The name of the account of the site its run acts as, nil when it has none, for a master and for a run nobody started."
+    end
+
     calculate :started_by_kind, :atom, expr(run.started_by_kind) do
       public? true
       description "What started its run: a person, a schedule, an event..."

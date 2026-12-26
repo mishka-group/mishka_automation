@@ -23,7 +23,9 @@ defmodule MishkaAutomation.People do
   A person is shown by name (`display/1`, `display/2`): the name the account carries (the core's
   `MishkaCmsCore.Accounts.User` `name`) when it has one, else the name read from the part of the
   address before the `@`, `lena.fischer@site.test` is "Lena Fischer". A read that shows people
-  loads or selects `email` and `name` together, so naming a person adds no query.
+  loads or selects `email` and `name` together, so naming a person adds no query. The address a bot's
+  account is made with (`MishkaAutomation.Bots.Account.address/1`) is no address anybody writes to, so
+  no page shows it: such an account goes by its name, else by "A bot", and `address/1` has nothing for it.
 
   The core's field policy asks `site_id == nil` of the reader, which a master looking at one site
   (`AdminSite.acting/2`) no longer is; that is why this module asks `AdminSite.master?/1` itself
@@ -35,6 +37,7 @@ defmodule MishkaAutomation.People do
 
   require Ash.Query
 
+  alias MishkaAutomation.Bots.Account
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
@@ -86,7 +89,7 @@ defmodule MishkaAutomation.People do
   `name` when it was read), the name the account carries when it has one, else the name of its
   address. Given an address alone, the name of the address: each word of the part before the `@`
   (split at `.`, `_`, `-` and `+`) with a capital, `lena.fischer@site.test` is "Lena Fischer",
-  `jonas@site.test` "Jonas". Anything that is not an address is given back as it is.
+  `jonas@site.test` "Jonas"; the address a bot is made with is "A bot". Anything that is not an address is given back as it is.
   """
   @spec display(String.t() | Ash.CiString.t() | map()) :: String.t()
   def display(%Ash.CiString{} = email), do: email |> to_string() |> display()
@@ -96,13 +99,28 @@ defmodule MishkaAutomation.People do
   def display(email) when is_binary(email) do
     case String.split(email, "@", parts: 2) do
       [local, _host] when local != "" ->
-        local
-        |> String.split([".", "_", "-", "+"], trim: true)
-        |> Enum.map_join(" ", &String.capitalize/1)
+        if Account.made_up?(email), do: gettext("A bot"), else: words(local)
 
       _not_an_address ->
         email
     end
+  end
+
+  defp words(local) do
+    local
+    |> String.split([".", "_", "-", "+"], trim: true)
+    |> Enum.map_join(" ", &String.capitalize/1)
+  end
+
+  @doc """
+  The address a page may write beside a person's name (`display/1`): the account's own, nil for the
+  one a bot is made with.
+  """
+  @spec address(%{:email => String.t() | Ash.CiString.t(), optional(atom()) => term()}) ::
+          String.t() | nil
+  def address(%{email: email}) do
+    address = to_string(email)
+    if Account.made_up?(address), do: nil, else: address
   end
 
   @doc """

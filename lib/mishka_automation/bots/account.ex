@@ -70,12 +70,19 @@ defmodule MishkaAutomation.Bots.Account do
   def bot_address?(address) do
     address = to_string(address)
 
-    String.ends_with?(String.downcase(address), "@" <> @domain) or
+    made_up?(address) or
       Bot
       |> Ash.Query.for_read(:by_account)
       |> Ash.Query.filter(account.email == ^address)
       |> Ash.exists?(authorize?: false)
   end
+
+  @doc """
+  Whether `address` is one a bot is made with (`address/1`): it reaches nobody, so no page shows it. No
+  query.
+  """
+  @spec made_up?(String.t()) :: boolean()
+  def made_up?(address), do: address |> String.downcase() |> String.ends_with?("@" <> @domain)
 
   @doc "Makes the account of the bot `bot_id` on `site_id`, named `name`, holding `permissions` by name."
   @spec make(String.t(), String.t(), String.t(), [String.t()]) ::

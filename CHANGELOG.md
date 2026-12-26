@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
+  bot's account is shown nowhere.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under

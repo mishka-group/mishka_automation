@@ -198,14 +198,20 @@ defmodule MishkaAutomationWeb.Pickers do
   alert's "Tell"): `Name - email - site name`, and `Name - email - master` for a master, so two
   accounts of one name can be told apart. The site's name is read from the sites the node keeps
   in memory (`MishkaCmsCore.Runtime.States.SiteState`), no query; the name from the account
-  (`MishkaAutomation.People.display/1`). A master a site's form already names is "A master" to
+  (`MishkaAutomation.People.display/1`), the address by `MishkaAutomation.People.address/1`: a key that
+  acts as a bot names the bot without one. A master a site's form already names is "A master" to
   the site's own people: a picker reads whom it holds whatever its options are.
   """
   @spec person_label(map(), map()) :: String.t()
-  def person_label(%{email: email} = person, state) do
+  def person_label(%{email: _read} = person, state) do
     case named?(person, Map.get(state, :current_user)) do
-      true -> Enum.join([People.display(person), to_string(email), where(person)], " - ")
-      false -> People.a_master()
+      true ->
+        [People.display(person), People.address(person), where(person)]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.join(" - ")
+
+      false ->
+        People.a_master()
     end
   end
 
