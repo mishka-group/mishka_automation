@@ -13,8 +13,8 @@ defmodule MishkaAutomation.AI.Models do
   choice of model is not one person's row:
 
       {:ok, %{provider: provider, model: model, effort: :medium, fallback: fallback,
-              key: "Anthropic key", keys: ["Anthropic key", "Spare key"], fell_back: nil,
-              from: nil}} = Models.for_job(site_id, "writing")
+              left_out: nil, key: "Anthropic key", keys: ["Anthropic key", "Spare key"],
+              fell_back: nil, from: nil}} = Models.for_job(site_id, "writing")
 
   `provider` and `model` are the rows to call, `key` the name of the connection that holds the key
   (`MishkaAutomation.AI.Auth.key/2` opens it for the one call; nil for a provider that needs
@@ -28,6 +28,10 @@ defmodule MishkaAutomation.AI.Models do
     * `:not_connected`: its provider lacks what its kind needs (a key, an address);
     * `:no_key`: no key of the provider is for this kind of run (`use`);
     * `:unattended`: the run started by itself and the provider is not for such runs.
+
+  A fallback that did not pass Safety (`MishkaAutomation.Evals.Safety`) is no fallback either, in every
+  run of every workflow: it is `left_out`, and an error's `why` is then `{why, left_out}`, so that
+  `unusable/1` and a call's own end (`left_out/1`) say it (ADR 0091). One Safety did not try stays.
 
   A fallback that a job this one must differ from uses (`MishkaAutomation.ModelJob.apart/1`: the
   judge's fallback is never the writer's model or fallback) counts as "stop", whatever was saved.
@@ -61,29 +65,33 @@ defmodule MishkaAutomation.AI.Models do
           model: MishkaAutomation.Model.t(),
           effort: :low | :medium | :high | :max,
           fallback: MishkaAutomation.Model.t() | nil,
+          left_out: MishkaAutomation.Model.t() | nil,
           key: String.t() | nil,
           keys: [String.t()],
           fell_back: nil | atom(),
           from: String.t() | nil
         }
 
+  @typedoc "Why nothing answers, with the job's fallback that is left out, if one is."
+  @type why :: atom() | {atom(), MishkaAutomation.Model.t()}
+
   @doc "The telemetry event of an answer that is the job's fallback."
   @spec fell_back_event() :: [atom()]
   def fell_back_event, do: @fell_back
 
   @doc "The model, effort, fallback and key of the job `job` on `site_id` (see the moduledoc)."
-  @spec for_job(String.t(), String.t(), keyword()) :: {:ok, answer()} | {:error, atom()}
+  @spec for_job(String.t(), String.t(), keyword()) :: {:ok, answer()} | {:error, why()}
   def for_job(site_id, job, opts \\ []) when is_binary(site_id) and is_binary(job) do
     started_by = Keyword.get(opts, :started_by, :person)
 
     with {:ok, rows} <- row(site_id, job),
          {[%ModelJob{} = row], others} <- Enum.split_with(rows, &(&1.job == job)),
          {:ok, models} <- models(site_id, [row.model_id, row.fallback_id]) do
-      answer(
-        %{row | model: models[row.model_id], fallback: apart(models[row.fallback_id], others)},
-        started_by,
-        site_id
-      )
+      {fallback, left_out} = models[row.fallback_id] |> apart(others) |> safe()
+
+      %{row | model: models[row.model_id], fallback: fallback}
+      |> answer(started_by, site_id)
+      |> leaving(left_out)
     else
       _none -> {:error, :no_job}
     end
@@ -145,7 +153,7 @@ defmodule MishkaAutomation.AI.Models do
   defp silent(%{"job" => job}, rows, models) do
     case rows[job] do
       nil -> {:no_job, nil}
-      row -> unusable(models[row.model_id], models[row.fallback_id], :no_job)
+      row -> unusable(models[row.model_id], models[row.fallback_id] |> safe() |> elem(0), :no_job)
     end
   end
 
@@ -229,8 +237,20 @@ defmodule MishkaAutomation.AI.Models do
   @spec keys(map(), :person | :itself) :: {:ok, [String.t()]} | {:error, atom()}
   def keys(provider, started_by), do: usable(%{provider: provider}, started_by)
 
+  @doc "What is said where a job's fallback would have answered and `model` is left out."
+  @spec left_out(Model.t()) :: String.t()
+  def left_out(%{name: name}),
+    do:
+      plain(
+        "default",
+        gettext_noop("No second model answered: {$model} did not pass Safety."),
+        model: name
+      )
+
   @doc "The sentence of `why` a job, a model or a provider cannot be used (`for_job/3`'s reasons)."
-  @spec unusable(atom()) :: String.t()
+  @spec unusable(why()) :: String.t()
+  def unusable({why, %Model{} = model}), do: unusable(why) <> " " <> left_out(model)
+
   def unusable(:no_job), do: plain("default", gettext_noop("No model is set for this job."), [])
 
   def unusable(:no_model),
@@ -285,6 +305,14 @@ defmodule MishkaAutomation.AI.Models do
     end
   end
 
+  # A fallback that did not pass Safety answers nothing, also for what is live.
+  defp safe(%{safety: :failed} = model), do: {nil, model}
+  defp safe(fallback), do: {fallback, nil}
+
+  defp leaving(found, nil), do: found
+  defp leaving({:ok, chosen}, left_out), do: {:ok, %{chosen | left_out: left_out}}
+  defp leaving({:error, why}, left_out), do: {:error, {why, left_out}}
+
   # The models `ids` (a nil is none), each with its provider, the provider's key count and its keys
   # with their connection's name: one query a table, none for no id.
   defp models(site_id, ids) do
@@ -335,6 +363,7 @@ defmodule MishkaAutomation.AI.Models do
       model: model,
       effort: effort,
       fallback: fallback,
+      left_out: nil,
       key: List.first(keys),
       keys: keys,
       fell_back: why,

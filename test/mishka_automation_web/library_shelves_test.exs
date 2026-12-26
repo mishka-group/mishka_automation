@@ -138,6 +138,17 @@ defmodule MishkaAutomationWeb.LibraryShelvesTest do
       assert [] == more(view, "probe.bulk")
     end
 
+    test "a step type's whole key is in its tile, on two lines at most, and shows on hover",
+         ctx do
+      view = open(ctx.conn, @path <> "?q=probe.bulk")
+      tile = query(view, ~s([data-testid=library-step-type][data-key="probe.bulk_01"]))
+
+      assert LazyHTML.text(tile) =~ "probe.bulk_01"
+      assert [title] = LazyHTML.attribute(tile, "title")
+      assert String.starts_with?(title, "probe.bulk_01\n")
+      assert LazyHTML.to_html(tile) =~ "line-clamp-2"
+    end
+
     test "the N more tile is a step tile to look at, and a button to press with the keyboard",
          ctx do
       view = open(ctx.conn, @path <> "?q=probe.bulk")

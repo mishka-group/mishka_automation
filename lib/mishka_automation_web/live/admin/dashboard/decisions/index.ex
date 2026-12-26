@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow}
+  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -1936,6 +1936,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           <h2 class={["m-0 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@card.title}
           </h2>
+          <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
         <Parts.tag entry={Parts.state_entry(@card)} />
@@ -2121,6 +2122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           >
             {@card.title}
           </h2>
+          <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
           <div
             :if={@site}

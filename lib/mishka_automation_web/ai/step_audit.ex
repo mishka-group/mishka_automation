@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
   | `ai_tool_stopped` | an agent step that names a tool the site turned off or set to Never in the Library: its model never sees it, so the agent works without it. Read from the settings' memory, no query |
   | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.AI.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
+  | `model_left_out` | a step on a job whose second model did not pass Safety (`MishkaAutomation.Evals.Safety.left_out/2`): that one answers nothing, and the publish goes on. Where the site stops there it is the to-do item `model_unsafe` instead |
   | `ai_skill_kept` | a step names a skill its site keeps for other workflows (`MishkaAutomation.Skills.Access`), as its live version does: it goes on using it. A step that newly names one is the to-do item of the same rule, which holds the publish |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
   | `ai_no_budget` | a start from outside reaches an AI step, and no budget holds the workflow: none of its own, its project's or the site's (`MishkaAutomation.Budget`). Said once, on the first such step |
@@ -42,6 +43,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   asked for when an agent names a tool, and is in memory (`MishkaAutomation.Hub.Rules.Kept.never/1`);
   then the workflow's owner is read too (one query, and theirs when the viewer is somebody else).
   A start from outside that reaches an AI step asks once whether a budget holds it (one query).
+  Safety's word is asked once (one query, two more once a model of a job failed).
   A step that names a skill asks once whether one is kept for some workflows (one query, and the
   workflow with its live version then).
   """
@@ -53,6 +55,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.AI.{Judge, Unanswered}
   alias MishkaAutomation.AI.StepType.Compare
   alias MishkaAutomation.{Budget, Plugins, ProjectMember}
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.{Providers, SiteLimits, StandIns}
@@ -102,6 +105,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
     Enum.flat_map(steps, &not_given/1) ++
       no_key(steps, site_id) ++
+      left_out(steps, site_id) ++
       kept_skills(steps, site_id, ctx) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
@@ -196,6 +200,24 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
         detail: found.why,
         fixes: []
       })
+    end
+  end
+
+  ## A job whose second model did not pass Safety
+
+  defp left_out(steps, site_id) do
+    for out <- steps |> Enum.map(& &1.step) |> Safety.left_out(site_id) do
+      %{
+        key: "model-left-out-#{out.step}-#{out.job}",
+        rule: "model_left_out",
+        group: gettext("Steps"),
+        node: out.step,
+        field: "model",
+        message: out.title,
+        detail: out.why,
+        suggestion: out.mend,
+        fixes: []
+      }
     end
   end
 

@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.AnswerFixPanel
+  alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, ToolKey}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -456,6 +456,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
           </span>
         </span>
         <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
+        <ToolKey.line decision={@card.decision} />
         <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
           {deck_from(@card, @me)}
         </span>

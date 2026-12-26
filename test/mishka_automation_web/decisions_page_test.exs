@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   alias MishkaAutomation.Spend.CapCard
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Tools
-  alias MishkaAutomationWeb.Decisions.Press
+  alias MishkaAutomationWeb.Decisions.{Press, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
@@ -2416,6 +2416,29 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         authorize?: false
       )
       |> Ash.create!()
+    end
+
+    test "names its tool's key under the title, in the list and on the open card", ctx do
+      card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()})
+      {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+      render_async(view)
+
+      for place <- ["deck-card", "chosen-head"] do
+        assert has_element?(
+                 view,
+                 "[data-testid=#{place}] [data-testid=card-tool-key]",
+                 "builder:document:apply"
+               )
+      end
+    end
+
+    test "a workflow's card names the key of its one tool, and a card of several or none shows none" do
+      key = &rendered_to_string(ToolKey.line(%{decision: &1, __changed__: nil}))
+      calls = &%{"calls" => for(name <- &1, do: %{"name" => name})}
+
+      assert key.(calls.(["blog:tag:create"])) =~ "blog:tag:create"
+      refute key.(calls.(["blog:tag:create", "blog:tag:update"])) =~ "blog:tag"
+      refute key.(%{"title" => "Approve the post"}) =~ "card-tool-key"
     end
 
     test "opens the document's editor in a new tab from an icon", ctx do

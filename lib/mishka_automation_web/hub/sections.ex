@@ -57,7 +57,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   ## The address card
 
   @doc """
-  The dark card with the hub's address, the command, three steps and four numbers. On a site
+  The dark card with the hub's address, the command, three steps and four numbers. The second step
+  follows the way picked in the setup above it (`data-way` of `MishkaAutomationWeb.Hub.Connect`):
+  sign in through the browser, or keep a key; the other one is not displayed. On a site
   without the hub (`context.closed`) it has no command, no steps and no tool total, since no agent
   can reach the address.
   """
@@ -79,7 +81,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     ~H"""
     <Components.dark_block
       tag="section"
-      class={[dark(), "flex flex-col p-[22px]"]}
+      class={[dark(), "group/address flex flex-col p-[22px]"]}
       aria-labelledby="hub-address-title"
       data-testid="hub-address"
     >
@@ -147,7 +149,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       <div :if={not @closed?} class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
         <div
           :for={step <- @steps}
-          class="rounded-xl border border-[#2c2a31] bg-[#1f1e24] px-3 py-[11px]"
+          class={[
+            "rounded-xl border border-[#2c2a31] bg-[#1f1e24] px-3 py-[11px]",
+            step_shown(step.way)
+          ]}
+          data-testid="hub-step"
+          data-step-way={step.way}
         >
           <div class="flex items-center gap-2">
             <span class="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[#34323b] text-[10.5px] font-extrabold text-[#a5a1ff]">
@@ -255,15 +262,21 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       closed?: true
     }
 
+  defp step_shown(:any), do: nil
+  defp step_shown(:browser), do: "group-has-[[data-way=key]]/address:hidden"
+  defp step_shown(:key), do: "hidden group-has-[[data-way=key]]/address:block"
+
   defp steps do
     [
       %{
         n: "1",
+        way: :any,
         title: gettext("Add the address"),
         text: gettext("Run the command on your machine, or paste the address into your agent.")
       },
       %{
         n: "2",
+        way: :browser,
         title: gettext("Sign in once"),
         text:
           gettext(
@@ -271,7 +284,18 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           )
       },
       %{
+        n: "2",
+        way: :key,
+        title: gettext("Give it a key"),
+        text:
+          gettext(
+            "Make one with \"New access key\" on this page, and set it as {$variable} where the agent starts. No browser opens; the agent acts as you.",
+            variable: MishkaAutomation.Hub.Connect.key_variable()
+          )
+      },
+      %{
         n: "3",
+        way: :any,
         title: gettext("Ask it something"),
         text: gettext("Try: list my workflows. It sees only what you may see.")
       }
