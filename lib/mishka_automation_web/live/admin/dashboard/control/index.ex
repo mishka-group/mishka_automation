@@ -1218,7 +1218,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     [
       %{
         key: "running",
-        label: gettext("Runs going now"),
+        label: gettext("Running now"),
         value: OverviewParts.number(runs.running),
         note: running_note(runs.running, pulse, assigns),
         phone_note:

@@ -121,6 +121,7 @@ defmodule MishkaAutomation.Builder.CompareVersions.Compare do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Version
+  alias MishkaAutomation.Workflow.Definition
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -138,7 +139,11 @@ defmodule MishkaAutomation.Builder.CompareVersions.Compare do
          newer: newer,
          older_number: from.number,
          newer_number: to.number,
-         changes: VersionChanges.named(from.definition, to.definition)
+         changes:
+           VersionChanges.named(
+             Definition.today(from.definition),
+             Definition.today(to.definition)
+           )
        )}
     else
       {:error, message} when is_binary(message) -> refused(message)

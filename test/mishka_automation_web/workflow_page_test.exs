@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Resources.Calculations.VersionChanges
+  alias MishkaAutomation.Test.StaleVersion
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
@@ -217,7 +218,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
        ctx do
     workflow = live!(ctx)
 
-    MishkaAutomation.Test.StaleVersion.make!(workflow)
+    StaleVersion.make!(workflow)
 
     view = open(ctx.conn, workflow)
     view |> element("[data-testid=workflow-run-now]") |> render_click()
@@ -232,7 +233,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(
              view,
              "#workflow-run-window [role=alert]",
-             MishkaAutomation.Test.StaleVersion.refusal()
+             StaleVersion.refusal()
            )
 
     assert MishkaAutomation.list_runs!(ctx.opts) == []
@@ -1338,6 +1339,40 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       render_async(view)
       assert has_element?(view, "[data-testid=version-1]", words("2 steps added"))
       refute has_element?(view, "[data-testid=versions-older]")
+    end
+
+    test "a version of before an update of Automation says only what a person changed", ctx do
+      workflow = live!(ctx)
+      :ok = StaleVersion.older!(workflow)
+      changed = put_in(@draft, ["steps", Access.at(0), "name"], "Fetch it")
+
+      workflow =
+        workflow
+        |> MishkaAutomation.save_draft!(changed, ctx.opts)
+        |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+      [second, first] =
+        MishkaAutomation.Version
+        |> Ash.Query.for_read(:for_workflow, %{workflow_id: workflow.id})
+        |> Ash.Query.sort(number: :desc)
+        |> Ash.Query.load(:changes)
+        |> Ash.read!(ctx.opts)
+
+      only = [%{kind: :steps_changed, count: 1}]
+      assert second.changes == only
+      workflow = Ash.load!(workflow, :live_version, ctx.opts)
+      assert %{against_live: ^only} = Page.version(workflow, first.id, ctx.admin)
+
+      compared =
+        MishkaAutomation.Builder.CompareVersions
+        |> Ash.Changeset.for_create(
+          :compare,
+          %{workflow_id: workflow.id, older: first.id, newer: second.id},
+          ctx.opts
+        )
+        |> Ash.create!()
+
+      assert compared.changes == [%{kind: :steps_changed, names: ["Fetch it"]}]
     end
 
     test "Compare with live opens the drawer; Roll back asks why and makes a new version", ctx do

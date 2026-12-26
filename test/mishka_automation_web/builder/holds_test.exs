@@ -141,14 +141,13 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   end
 
   test "a live workflow goes on when nobody it writes to can be reached any more", ctx do
-    reader = create_user!(site_id: ctx.site.id)
-    confirmed = &Ash.Seed.update!(reader, %{confirmed_at: &1})
-    confirmed.(DateTime.utc_now())
+    person = create_user!(site_id: ctx.site.id)
+    reader = Ash.Seed.update!(person, %{confirmed_at: DateTime.utc_now()})
     workflow = workflow!(ctx, draft([mail("user:" <> reader.id)]))
     assert {:ok, _live} = publish(ctx, workflow)
     live = reload(ctx, workflow)
 
-    confirmed.(nil)
+    Ash.Seed.update!(reader, %{confirmed_at: nil})
     assert [%{rule: "mail_nobody", detail: detail}] = holding(ctx, live)
     assert detail =~ "The version that is live stays live"
 
