@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Hub.Rules.Names
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Tools.Use
+  alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
@@ -2111,7 +2111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
       <Frame.part
         title={gettext("Rules on this tool")}
-        sub={result_text(@here.agent, @site, @site_name)}
+        sub={result_text(@here.agent, @tool, @site, @site_name)}
         flush
         flush_top={16}
         class="col-span-12 max-[980px]:col-span-1"
@@ -2129,7 +2129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           </span>
           <span class="text-xs font-medium text-[#3a382f]">
             {(rule.line && Gettext.gettext(MishkaCmsCore.Gettext, rule.line)) ||
-              rule_cover(rule.tool)}
+              AsksWhen.text(%{rule: rule.cap, rule_when: rule.when}) || rule_cover(rule.tool)}
           </span>
           <span class="text-[11.5px] font-semibold text-[#5c5a54]">
             {Agent.source_text(rule.source, @site_name)}
@@ -2396,13 +2396,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp rule_cover(pattern), do: gettext("Covers {$tools}", tools: pattern)
 
   # The verdict in one sentence: what an agent does with the tool here, and which rule says so.
-  defp result_text(verdict, site, site_name),
-    do:
+  defp result_text(verdict, tool, site, site_name) do
+    said =
       gettext("On {$site} an agent {$does}: {$source}.",
         site: site,
         does: does(verdict.cap),
         source: Agent.source_text(verdict.source, site_name)
       )
+
+    case verdict.cap == :alone && AsksWhen.text(tool) do
+      asks_when when is_binary(asks_when) -> said <> " " <> asks_when <> "."
+      _always_the_same -> said
+    end
+  end
 
   defp does(:alone), do: gettext("calls it alone")
   defp does(:ask), do: gettext("asks first")
@@ -2418,6 +2424,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           "What a workflow's step does with it, an AI step's call too. The level belongs to the workflow."
         ),
         asks_why(Tools.effect(tool)),
+        asks_when(tool),
         step_beside(tool.name)
       ]
       |> Enum.reject(&is_nil/1)
@@ -2430,6 +2437,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")
+  end
+
+  # Its own rule about some input holds at every level, 4 too.
+  defp asks_when(tool) do
+    if said = AsksWhen.text(tool), do: gettext("At every level: {$said}.", said: said)
   end
 
   defp asks_why(:permanent),
