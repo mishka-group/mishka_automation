@@ -66,6 +66,7 @@ defmodule MishkaAutomation.StepType.Net.Pinned do
       body: request.body,
       into: request.into,
       receive_timeout: request.options[:receive_timeout],
+      request_timeout: request.options[:request_timeout],
       connect_options: request.options[:connect_options],
       raw: true,
       retry: false,
