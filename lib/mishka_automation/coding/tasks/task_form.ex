@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
   import MishkaAutomation.Coding.WorkRows, only: [answer_rows: 0, value_rows: 1]
 
+  alias MishkaAutomation.Coding.{RepositoryPicker, RepositoryPickerHandler}
   alias MishkaAutomation.Coding.Tasks.TaskForm.{Save, Shaped}
   alias MishkaAutomation.Coding.WorkRows
   alias MishkaAutomation.Helpers.SiteField
@@ -52,8 +53,8 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             :workflow_id,
             :project_id,
             :from,
-            :repository,
             :connection_id,
+            :repository,
             :issue,
             :link,
             :outside,
@@ -209,23 +210,6 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
-        field :repository, :text do
-          visible &Choices.placed?/1
-          max_length 200
-
-          ui do
-            label fn -> dgettext("mishka_gervaz", "Repository") end
-            placeholder "owner/name"
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "As its host names it. The agent must be able to reach it."
-              )
-            end
-          end
-        end
-
         field :connection_id, :relation do
           resource MishkaAutomation.Connection
           display_field :name
@@ -237,7 +221,6 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           visible &Choices.placed?/1
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Connection") end
             placeholder fn -> dgettext("mishka_gervaz", "The only one of this site") end
 
@@ -249,6 +232,27 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
               dgettext(
                 "mishka_gervaz",
                 "Pick one when this site has more than one connection to the place its code is kept."
+              )
+            end
+          end
+        end
+
+        field :repository, :relation do
+          mode :search
+          visible &Choices.placed?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Repository") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the repositories by name") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "None by that name. Write the whole owner/name.")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Those the connection reaches. The machine must be able to reach it too."
               )
             end
           end
@@ -431,7 +435,6 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           mode :search
           load_action :pick
           load &Choices.machines/2
-          depends_on :agent
           visible &Choices.named?/1
 
           ui do
@@ -520,6 +523,14 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         on_validate fn params, _state -> WorkRows.started(params) end
       end
 
+      data_loader do
+        relation RepositoryPicker
+      end
+
+      events do
+        relation RepositoryPickerHandler
+      end
+
       presentation do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
@@ -561,7 +572,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
       validate present(:repository),
         where: [absent(:workflow_id), attribute_does_not_equal(:from, :plain)],
-        message: gettext_noop("Name the repository, like owner/name.")
+        message: gettext_noop("Pick the repository.")
 
       validate match(:repository, ~r/\A[\w.-]+(\/[\w.-]+)*\z/),
         where: [absent(:workflow_id), present(:repository)],

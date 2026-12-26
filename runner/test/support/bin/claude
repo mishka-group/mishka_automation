@@ -57,7 +57,7 @@ if [ "$first" = lost ] && [ "$resumed" = yes ]; then
   exit 1
 fi
 
-if [ "$word" != broken ] && [ "$word" != alone ]; then
+if [ "$word" != broken ] && [ "$word" != alone ] && [ "$word" != later ]; then
   init connected
   [ "$resumed" = yes ] && { [ "$first" = never ] || [ "$first" = early ]; } && end 0.5
   [ "$resumed" = yes ] && finish 0.5
@@ -78,6 +78,11 @@ case $word in
     kill -s KILL $$
     ;;
   alone)
+    init failed
+    hold
+    ;;
+  later)
+    [ "$(wc -l <"$seen")" -gt 1 ] && init connected && finish 0.5
     init failed
     hold
     ;;
