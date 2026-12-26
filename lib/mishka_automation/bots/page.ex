@@ -500,6 +500,11 @@ defmodule MishkaAutomation.Bots.Page do
     |> but(mine)
   end
 
+  @doc "The picker of any bot of the form's site that is not archived, by name."
+  @spec bots(Ash.Query.t(), map()) :: Ash.Query.t()
+  def bots(query, state),
+    do: query |> on_site(state) |> Ash.Query.filter(is_nil(archived_at))
+
   @doc "The picker of another bot of a team, for an item or to lead: all but the one that has it now."
   @spec others(Ash.Query.t(), map()) :: Ash.Query.t()
   def others(query, state) do

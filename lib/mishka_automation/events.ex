@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Events do
   | `alert_deliver/0` | `"automation:alert:deliver"` | `MishkaAutomation.Alert.Deliver` |
   | `channels/0` | `"automation:channels"` | `MishkaAutomation.Settings.Channels` |
   | `channel_heard/0` | `"automation:channel:heard"` | `MishkaAutomation.Channels`: a chat platform told the site something; take it, or leave it to the next |
+  | `channel_reply/0` | `"automation:channel:reply"` | `MishkaAutomation.Channels.Reply`: an answer is about to go out in a chat by itself; have it wait, or say nothing |
   | `trigger_events/0` | `"automation:trigger_events"` | `MishkaAutomation.Triggers.Events` |
   | `workflow_to_do/0` | `"automation:workflow:to_do"` | `MishkaAutomation.Workflow.ToDo` |
   | `export_columns/0` | `"automation:export:columns"` | `MishkaAutomation.Run.Export` |
@@ -642,6 +643,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(What a chat platform told a site, for whoever takes it: `"automation:channel:heard"`.)
   @spec channel_heard() :: String.t()
   def channel_heard, do: "automation:channel:heard"
+
+  @doc ~s(An answer that is about to go out in a chat by itself: `"automation:channel:reply"`.)
+  @spec channel_reply() :: String.t()
+  def channel_reply, do: "automation:channel:reply"
 
   @doc ~s(The event of the `:coding_agents` kind: `"automation:coding:agents"`.)
   @spec coding_agents() :: String.t()

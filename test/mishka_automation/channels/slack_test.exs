@@ -311,10 +311,8 @@ defmodule MishkaAutomation.Channels.SlackTest do
     assert [%{"thread_ts" => "1.1"}] =
              assert_rendered(Slack, %{text: "Hi", thread: "1.1", reply_to: "1.9"}, app())
 
-    assert [%{"thread_ts" => "1.9"}] =
-             assert_rendered(Slack, %{text: "Hi", reply_to: "1.9"}, app())
-
-    assert [payload] = assert_rendered(Slack, %{text: "Hi"}, app())
+    # In a direct message nobody opened a thread.
+    assert [payload] = assert_rendered(Slack, %{text: "Hi", reply_to: "1.9"}, app())
     refute is_map_key(payload, "thread_ts")
   end
 

@@ -6,7 +6,7 @@ What a chat platform tells a site and what a site says in a chat pass one door
 that connect one, the address a platform calls, the rows and the job that tells them, the rooms an
 account is seen in, the queue of each room, a workflow that starts from a chat message, a step and an
 alert that write to a room, linked people, decision cards in a chat, the page of a platform, Telegram,
-Slack, and the practice chat. **Not built yet:** the team of a room, and Discord (#50, #51).
+Slack, and the practice chat. **Not built yet:** bots that hear a room, and Discord (#50, #51).
 
 ```text
 platform ── request ──▶ verify ▶ handshake ▶ heard ──▶ a row ──▶ "automation:channel:heard" ──▶ who takes it
@@ -105,13 +105,45 @@ the first unfinished row of the room, then starts the next one (`MishkaAutomatio
   account, and the words the message begins with. The run reads `{{input.text}}`, what came after the
   first words (`{{input.rest}}`) and who wrote (`{{input.from}}`). A room that hears "only what is meant for it" starts nothing with its other messages.
 - **A run that a chat started asks a person before every step that writes**, whatever the level of the
-  workflow is (`MishkaAutomation.Trust.Gate.at/3`): what a chat says is a stranger's text.
+  workflow is (`MishkaAutomation.Trust.Gate.at/3`): what a chat says is a stranger's text. The one exception is an
+  answer in the same chat, below.
+- **It reads for whoever wrote** (`MishkaAutomation.Channels.Asker`): agent steps and Knowledge give a guest, and anybody in
+  a room others read, what a signed-out visitor may read, and a linked person in a private chat what they may read
+  themselves.
 - **"Send a message to a channel" takes a room**, or "The chat that started the run"
   (`MishkaAutomation.StepType.SendMessage.Room`). Its key is the step's, so a repeat sends nothing twice.
 - **An alert goes to a room** (`MishkaAutomation.Hooks.ChatAlerts`), once for each time it is raised.
 
 Who takes a message is asked in this order on `"automation:channel:heard"`: 10 a link code or a card
 (`Hooks.ChatPeople`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
+
+## An answer in the chat that asked
+
+"Send a message to a channel" with "The chat that started the run" goes out with nobody asked, from level 2 on
+([ADR 0090](adr/0090-an-answer-goes-out-in-the-chat-that-asked.md), `MishkaAutomation.Channels.Reply`). It is held to
+these, and otherwise waits on a card that says why:
+
+| Rule of the account | What it holds | Begins as |
+|---|---|---|
+| `reply` | Runs alone, Asks first, Never. A room may be stricter, never looser | Runs alone, and Asks first in a channel |
+| `a_writer`, `a_room` | how much one person and one room start in a day. Over it nothing starts, and the chat hears so once | 20 and 200 |
+| `a_run` | how many answers of one run ask nobody | 3 |
+| `letters` | the longest answer, one message of the platform at most | 4,000 |
+| `links` | the site's own hosts only, or any | the site's |
+
+An answer with a button waits, and so does one made after a step that read more than whoever asked may read
+(`Asker.read_more?/2`). A name in an answer calls nobody. A plugin on `"automation:channel:reply"` may hold an answer or
+have nothing said, never loosen it.
+
+**Where a held answer is seen:** in "Messages, as they pass" on the page of the platform, as a line that says for whom it
+waits and opens its card, with every other step of such a run that waits for a person (`MishkaAutomation.Channels.Held`).
+Whoever may read the chat sees that it waits. What it says is on its card, for who may see the decisions.
+
+**A bot's answer:** `Reply.way(room, %{text: text}, %{writer: writer})`, with the account of the room loaded, answers
+`:alone`, `{:ask, why}` or `{:never, why}`.
+
+**Who lives in a room** is a team of bots or one bot of the site (`team_id`, `bot_id` of `MishkaAutomation.ChannelRoom`,
+never both), picked in the form of the room. With neither, its plain messages reach workflows only.
 
 ## Who somebody in a chat is
 
@@ -138,7 +170,7 @@ Everybody is a guest until they link their account of the site (`MishkaAutomatio
 | Start a workflow with a message | everyone, linked people, linked editors (who may change that workflow), nobody | linked editors |
 | Answer a decision card | linked people, nobody | linked people |
 
-A room's own rule may be stricter than its account's, never looser. Who may not start a workflow is
+How an answer goes out has its own rules, above. A room's own rule may be stricter than its account's, never looser. Who may not start a workflow is
 told so once an hour.
 
 ## A decision card in a chat

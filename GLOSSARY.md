@@ -344,6 +344,16 @@ One message of the site in the queue of a room (`MishkaAutomation.ChannelDeliver
 sent, not delivered, or may have arrived.
 _Avoid_: message (that is what a chat holds), outbox (that is the module)
 
+**Answer to the chat that asked**:
+What a run or a bot says in the same room and thread as the message that started it
+(`MishkaAutomation.Channels.Reply`). It may go out by itself; every other message waits for a person.
+_Avoid_: post (nobody asked for that), notification
+
+**Asker** (of a run):
+Whoever wrote the chat message that started a run, and so for whom it reads (`MishkaAutomation.Channels.Asker`): a
+guest or a linked person. The run still acts as its workflow's owner.
+_Avoid_: starter, user
+
 **Practice chat**:
 The chat platform of a development site (`MishkaAutomation.Channels.Practice`): it lives in this
 server's memory, meets the same address and checks as any platform, and is not in a production build.

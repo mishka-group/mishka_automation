@@ -1389,6 +1389,18 @@ defmodule MishkaAutomation.CrossSiteTest do
        fn actor, home, there ->
          Scope.update(fresh(home, Bot, home.bot.id), :move, %{team_id: there.bot_team.id}, actor)
        end},
+      {MishkaAutomation.ChannelRoom, [:arrange, :master_arrange],
+       "has a team of another site live in a room",
+       fn actor, home, there ->
+         [room | _rest] = rows(MishkaAutomation.ChannelRoom, home.site.id)
+         Scope.update(room, :arrange, %{team_id: there.bot_team.id}, actor)
+       end},
+      {MishkaAutomation.ChannelRoom, [:arrange, :master_arrange],
+       "has a bot of another site live in a room",
+       fn actor, home, there ->
+         [room | _rest] = rows(MishkaAutomation.ChannelRoom, home.site.id)
+         Scope.update(room, :arrange, %{bot_id: there.bot.id}, actor)
+       end},
       {BotItem, [:give, :master_give], "gives an item to a bot of another site",
        fn actor, home, there ->
          bot = fresh(home, Bot, home.bot.id)

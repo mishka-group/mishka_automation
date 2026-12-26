@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   A platform that is only planned draws the empty page (`Parts.unbuilt/1`), any other that is not
   installed is not here; a master picks a site first, since an account is one site's.
 
-  Live: it follows `MishkaAutomation.Topics.bots/1`. A change is one read of the accounts with their
+  Live: it follows `MishkaAutomation.Topics.bots/1` and `Topics.cards/1`. A change is one read of the accounts with their
   numbers and of the newest messages, once a second at most (`MishkaAutomationWeb.Live`); the rooms
   follow by themselves.
 
@@ -81,21 +81,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     :updated_at
   ]
   @most_lines 300
+  @rules Enum.map(Rules.names(), &to_string/1)
 
   @impl true
   def mount(_params, _session, %{assigns: %{current_user: user}} = socket) do
     writes = SidebarMenu.permissions("automation.channel.connect")
+    decides = SidebarMenu.permissions("automation.decisions")
 
     new_socket =
       socket
       |> assign(:may_connect?, AccessPermissions.match?(user, %{}, permissions: writes))
+      |> assign(:may_decide?, AccessPermissions.match?(user, %{}, permissions: decides))
       |> assign(all: [], accounts: [], numbers: nil, view: "all", line: nil)
       |> assign(room: nil, round: 0, code?: false, made: nil)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> stream_configure(:log, dom_id: &("channel-line-" <> Passed.id(&1)))
       |> stream(:log, [])
-      |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &read/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &read/1, halt: false)
 
     {:ok, new_socket}
   end
@@ -115,6 +118,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
     {:noreply, new_socket}
   end
+
+  # What a person looks at first is in the log too, so an answered card leaves it.
+  defp topics(site_id), do: Topics.bots(site_id) ++ Topics.cards(site_id)
 
   # The accounts are read once: another platform of the switch is among them.
   defp listed(%{assigns: %{info: info, all_sites: all?}} = socket) when is_nil(info) or all?,
@@ -257,7 +263,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   def handle_event("rule", %{"account" => id} = params, socket) do
     case Enum.find(socket.assigns.accounts, &(&1.id == id)) do
       nil -> {:noreply, socket}
-      account -> {:noreply, ruled(socket, account, Map.take(params, ["work", "answer"]))}
+      account -> {:noreply, ruled(socket, account, picked(params))}
     end
   end
 
@@ -389,6 +395,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   end
 
   defp pressed(_unknown, _account, _params, socket), do: socket
+
+  # A number that was emptied says nothing, so its rule stays.
+  defp picked(params), do: params |> Map.take(@rules) |> Map.reject(&match?({_rule, ""}, &1))
+
+  defp ruled(socket, _account, rule) when rule == %{}, do: socket
 
   defp ruled(socket, account, rule) do
     rules = Rules.of(account)
@@ -830,7 +841,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         round={@round}
         made={@made}
       />
-      <Log.drawer line={@line} accounts={@accounts} may_write?={@may_connect?} />
+      <Log.drawer
+        line={@line}
+        accounts={@accounts}
+        may_write?={@may_connect?}
+        may_decide?={@may_decide?}
+      />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

@@ -9,7 +9,9 @@ defmodule MishkaAutomation.ChannelRoom do
   (`MishkaAutomation.Channels.Inbox`), under the name the platform gives it, and is never made by
   hand. `out_at` is when the account was taken out of it; being heard from again puts it back.
 
-  A person sets two things (`:arrange`). `mentions_only?` drops at the door what is not meant for the
+  A person says who lives there (`:arrange`): a team of bots or one bot, never both, and only of its
+  site. With neither, the plain messages of the room reach workflows only. Who lives there may be
+  archived meanwhile, and answers nothing then. A person sets two things more. `mentions_only?` drops at the door what is not meant for the
   account, so it is never kept; it matters only where the account hears every message. `paused_at` holds the room: what is meant for the account is kept, and what
   the site says waits, until the room goes on.
 
@@ -28,7 +30,10 @@ defmodule MishkaAutomation.ChannelRoom do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.ChannelRoomAdmin]
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias MishkaAutomation.Resources.Changes.ChannelRoomArrange
+  alias MishkaAutomation.Resources.Validations.OnSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -37,6 +42,18 @@ defmodule MishkaAutomation.ChannelRoom do
   @readers ["admin:dashboard:automation:channels", "admin:api:automation:channels"] ++ @writers
   @engine [:engine_read, :see, :left, :trimmed]
 
+  @one_there gettext_noop("Pick a team or a bot, not both.")
+  @team_here {OnSite,
+              field: :team_id,
+              resource: MishkaAutomation.BotTeam,
+              where: [archived_at: nil],
+              message: gettext_noop("Pick a team of this site.")}
+  @bot_here {OnSite,
+             field: :bot_id,
+             resource: MishkaAutomation.Bot,
+             where: [archived_at: nil],
+             message: gettext_noop("Pick a bot of this site.")}
+
   postgres do
     table "mishka_automation_channel_rooms"
     repo Application.compile_env!(:mishka_cms_core, :repo)
@@ -44,10 +61,20 @@ defmodule MishkaAutomation.ChannelRoom do
     references do
       reference :site, on_delete: :delete
       reference :account, on_delete: :delete
+      reference :team, on_delete: :nilify
+      reference :bot, on_delete: :nilify
     end
 
     custom_indexes do
       index [:account_id, :seen_at], all_tenants?: true
+      index [:team_id], where: "team_id IS NOT NULL", all_tenants?: true
+      index [:bot_id], where: "bot_id IS NOT NULL", all_tenants?: true
+    end
+
+    check_constraints do
+      check_constraint :team_id, "one_lives_there",
+        check: "num_nonnulls(team_id, bot_id) <= 1",
+        message: "Pick a team or a bot, not both."
     end
   end
 
@@ -94,22 +121,28 @@ defmodule MishkaAutomation.ChannelRoom do
     end
 
     update :arrange do
-      description "How the site is there: whether it hears only what is meant for it, and whether the room is held."
+      description "How the site is there: which team or bot lives there, how its answers go out, whether it hears only what is meant for it, and whether the room is held."
       require_atomic? false
-      accept [:mentions_only?, :work, :cards?]
+      accept [:team_id, :bot_id, :mentions_only?, :work, :reply, :cards?]
       argument :paused, :boolean
       validate {TenantContext, require_master: false}
+      validate present([:team_id, :bot_id], at_most: 1), message: @one_there
+      validate @team_here, where: [changing(:team_id)]
+      validate @bot_here, where: [changing(:bot_id)]
       change ChannelRoomArrange
     end
 
     update :master_arrange do
       description "How any site is in one of its rooms: a master."
       require_atomic? false
-      accept [:mentions_only?, :work, :cards?]
+      accept [:team_id, :bot_id, :mentions_only?, :work, :reply, :cards?]
       multitenancy :bypass
       argument :paused, :boolean
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate present([:team_id, :bot_id], at_most: 1), message: @one_there
+      validate @team_here, where: [changing(:team_id)]
+      validate @bot_here, where: [changing(:bot_id)]
       change ChannelRoomArrange
     end
   end
@@ -147,6 +180,7 @@ defmodule MishkaAutomation.ChannelRoom do
 
   validations do
     validate one_of(:work, MishkaAutomation.Channels.Rules.people()), where: [present(:work)]
+    validate one_of(:reply, MishkaAutomation.Channels.Rules.replies()), where: [present(:reply)]
   end
 
   multitenancy do
@@ -204,6 +238,13 @@ defmodule MishkaAutomation.ChannelRoom do
       description "Who may start a workflow from it, when that is stricter than its account's rule (`MishkaAutomation.Channels.Rules`)."
     end
 
+    attribute :reply, :string do
+      public? true
+      constraints max_length: 20
+
+      description "How an answer to a message in it goes out, when that is stricter than its account's rule (`MishkaAutomation.Channels.Rules.reply/2`)."
+    end
+
     attribute :cards?, :boolean do
       allow_nil? false
       public? true
@@ -231,6 +272,18 @@ defmodule MishkaAutomation.ChannelRoom do
 
     belongs_to :account, MishkaAutomation.ChannelAccount, allow_nil?: false, public?: true
 
+    belongs_to :team, MishkaAutomation.BotTeam do
+      public? true
+      read_action :read_any
+      description "The team that lives there; nil for a room of one bot or of nobody."
+    end
+
+    belongs_to :bot, MishkaAutomation.Bot do
+      public? true
+      read_action :read_any
+      description "The one bot that lives there alone; nil for a room of a team or of nobody."
+    end
+
     has_many :deliveries, MishkaAutomation.ChannelDelivery do
       destination_attribute :room_id
       public? true
@@ -241,6 +294,11 @@ defmodule MishkaAutomation.ChannelRoom do
     calculate :account_name, :string, expr(account.name) do
       public? true
       description "What the chat calls the account that is in it."
+    end
+
+    calculate :lives_here, :string, expr(team.name || bot.name) do
+      public? true
+      description "The name of the team or the bot that lives there."
     end
   end
 

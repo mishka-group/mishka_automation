@@ -301,6 +301,7 @@ defmodule MishkaAutomation.Engine.Step do
               :sandbox,
               :trial,
               :stand_in,
+              :reply,
               :stop,
               :site_id,
               :actor_id,
@@ -318,6 +319,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("sandbox"), do: :sandbox
   defp context_key("trial"), do: :trial
   defp context_key("stand_in"), do: :stand_in
+  defp context_key("reply"), do: :reply
   defp context_key("stop"), do: :stop
   defp context_key("site_id"), do: :site_id
   defp context_key("actor_id"), do: :actor_id

@@ -5,15 +5,15 @@
 defmodule MishkaAutomationWeb.Templates.ChannelRoomRows do
   @moduledoc """
   The rows of "Rooms" on the page of a chat platform (#60, design board Channel), the template of
-  `MishkaAutomation.ChannelRoom`'s table: one row a room with what it is, its account, its team (pale
-  until the teams are built) and when something was last heard. A press opens the form of the room.
+  `MishkaAutomation.ChannelRoom`'s table: one row a room with what it is, its account, who lives
+  there with how an answer goes out, and when something was last heard. A press opens the form of the room.
 
   The page answers `room` (with `id`) and `rooms_retry`. Below 980px a row is a card
   (`MishkaAutomationWeb.Components.card_mode/1`).
 
   ## Test ids
 
-  `channel-room` (with `data-room`), `channel-room-paused`, `channel-room-quiet`, `channel-room-out`,
+  `channel-room-lives`, `channel-room-replies`, `channel-room` (with `data-room`), `channel-room-paused`, `channel-room-quiet`, `channel-room-out`,
   `channel-rooms-loading`, `channel-rooms-error`, `channel-rooms-retry`, `channel-rooms-none`,
   `channel-rooms-more`.
   """
@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Templates.ChannelRoomRows do
         ]}>
           <span>{gettext("Room")}</span>
           <span>{gettext("Account")}</span>
-          <span>{gettext("Team")}</span>
+          <span>{gettext("Who lives there")}</span>
           <span>{gettext("Last heard")}</span>
         </div>
         <Components.list_state
@@ -165,12 +165,14 @@ defmodule MishkaAutomationWeb.Templates.ChannelRoomRows do
         <Components.card_label>{gettext("Account")}</Components.card_label>
         {Parts.account_name(%{name: @record.account_name})}
       </span>
-      <span
-        class={["text-xs font-medium text-[#6f6d68] opacity-60", Components.card_mode(:cell)]}
-        title={gettext("Teams are not built yet.")}
-      >
-        <Components.card_label>{gettext("Team")}</Components.card_label>
-        {gettext("no team")}
+      <span class={["min-w-0 text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Who lives there")}</Components.card_label>
+        <span class="block truncate" data-testid="channel-room-lives">
+          {@record.lives_here || gettext("nobody")}
+        </span>
+        <span class="block truncate text-[11.5px]" data-testid="channel-room-replies">
+          {Parts.replies(@record)}
+        </span>
       </span>
       <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Last heard")}</Components.card_label>

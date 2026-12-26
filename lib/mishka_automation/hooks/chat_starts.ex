@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
   any message of a room that is opened for them. A press, being added to a room and what another
   bot writes start nothing. Who may start one is a rule of the account and the room
   (`MishkaAutomation.Channels.Rules`, `work`): who may not is told so once an hour, and the message is
-  taken, so no bot answers what was meant for a workflow.
+  taken, so no bot answers what was meant for a workflow. So are how much one person and one room may
+  start in a day (`a_writer`, `a_room`): over it nothing starts, and who wrote, or the room, is told so once that day.
 
   It fires inside the job that tells the event, so nothing of the chat is ever in a job's
   arguments, and once for one event of one account, whatever a trigger's own "once". One read when
@@ -31,6 +32,7 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
 
   @engine %{private: %{ash_oban?: true}}
   @an_hour 3_600_000
+  @a_day 86_400_000
   @written [:direct, :mention, :reply, :command, :room]
 
   @impl true
@@ -43,31 +45,53 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
         {:reply, state}
 
       triggers ->
-        {:reply, %{state | outcome: triggers |> may_start(heard) |> begun(heard, text)}}
+        {:reply, %{state | outcome: heard |> room() |> begun(triggers, heard, text)}}
     end
   end
 
   def call(state), do: {:reply, state}
 
-  defp begun([], heard, _text) do
-    refused(heard)
-    %{by: "automation", note: "A workflow waits for it, and who wrote it may not start one."}
+  defp begun(%{account: account} = room, triggers, heard, text) do
+    case may_start(triggers, heard, Rules.work(account, room)) do
+      [] ->
+        told_once(heard, why(heard.from), {:refused, @an_hour})
+        %{by: "automation", note: "A workflow waits for it, and who wrote it may not start one."}
+
+      startable ->
+        case over(heard, Rules.of(account)) do
+          nil ->
+            startable |> Enum.map(&fire(&1, heard, text)) |> outcome()
+
+          whose ->
+            told_once(heard, enough(), {whose, @a_day})
+            %{by: "automation", note: "A workflow waits for it, and today's limit is reached."}
+        end
+    end
   end
 
-  defp begun(triggers, heard, text),
-    do: triggers |> Enum.map(&fire(&1, heard, text)) |> outcome()
-
-  # The triggers this person may start, by the rule of the room and of its account.
-  defp may_start(triggers, heard) do
-    room =
-      ChannelRoom
-      |> Ash.Query.for_read(:engine_read, %{}, tenant: heard.site_id, context: @engine)
-      |> Ash.Query.filter(id == ^heard.room.id)
-      |> Ash.read_one!()
-      |> Ash.load!(:account, tenant: heard.site_id, authorize?: false)
-
-    may_start(triggers, heard, Rules.work(room.account, room))
+  defp room(heard) do
+    ChannelRoom
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: heard.site_id, context: @engine)
+    |> Ash.Query.filter(id == ^heard.room.id)
+    |> Ash.read_one!()
+    |> Ash.load!(:account, tenant: heard.site_id, authorize?: false)
   end
+
+  # What one person, and one room, starts in a day (`MishkaAutomation.Channels.Rules`), counted before
+  # anything runs, so a flood of messages asks no model. Who is over their own count uses none of the room's.
+  defp over(%{room: room, from: from} = heard, rules) do
+    writer = Enum.join(["channel_writer", heard.account_id, from.external_id], ":")
+
+    cond do
+      over?(writer, rules.a_writer) -> :writer
+      over?("channel_room:" <> room.id, rules.a_room) -> :room
+      true -> nil
+    end
+  end
+
+  defp over?(key, most), do: match?({:deny, _wait}, RateLimitState.hit(key, @a_day, most))
+
+  defp enough, do: gettext("That is all I can answer today. Try again tomorrow.")
 
   defp may_start(triggers, _heard, "everyone"), do: triggers
   defp may_start(_triggers, _heard, "admin"), do: []
@@ -80,17 +104,18 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
     end
   end
 
-  # A few words why, to one person once an hour, and never for talk that was not meant for it.
-  defp refused(%{kind: :room}), do: :ok
+  # A few words why, once in a while to one person, or to the room for what is the room's, and never for talk
+  # that was not meant for it.
+  defp told_once(%{kind: :room}, _text, _once), do: :ok
 
-  defp refused(%{room: room, from: from} = heard) do
-    key = Enum.join(["channel_refused", room.id, from.external_id], ":")
+  defp told_once(%{room: room, from: from} = heard, text, {what, every_ms}) do
+    key = Enum.join(["channel_told", what, room.id, if(what != :room, do: from.external_id)], ":")
 
-    case RateLimitState.hit(key, @an_hour, 1) do
+    case RateLimitState.hit(key, every_ms, 1) do
       {:allow, _count} ->
         message = %{
-          text: why(from),
-          only_for: from.external_id,
+          text: text,
+          only_for: if(what != :room, do: from.external_id),
           reply_to: heard.message_id,
           thread: room.thread
         }
@@ -147,6 +172,7 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
         "rest" => heard.text,
         "from" => heard.from.name,
         "from_id" => heard.from.external_id,
+        "account_id" => heard.account_id,
         "person" => person(heard),
         "room" => Rooms.key(heard.room.id),
         "room_name" => heard.room.name,

@@ -5,8 +5,9 @@
 defmodule MishkaAutomationWeb.Channels.Log do
   @moduledoc """
   "Messages, as they pass" on the page of a chat platform (#60, design board Channel): a dark list of
-  what was heard and what was sent (`MishkaAutomation.Channels.Passed`), the newest on top, and the
-  drawer of one line.
+  what was heard, what was sent and what a person looks at first (`MishkaAutomation.Channels.Passed`), the
+  newest on top, and the drawer of one line. What waits for a person says for whom, and its drawer opens the
+  card for who may see the decisions.
 
   A line says when, which way, where, what it was and how it ended. What was written is not shown: it
   is kept with the message and goes with it.
@@ -15,16 +16,16 @@ defmodule MishkaAutomationWeb.Channels.Log do
 
   `channel-log`, `channel-log-live`, `channel-log-view-<all|waits|refused>`, `channel-log-line` (with
   `data-line`, `data-tone`), `channel-log-none`, `channel-log-more`, `channel-line-drawer`,
-  `channel-line-again`.
+  `channel-line-again`, `channel-line-card`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{ChannelDelivery, ChannelEvent}
-  alias MishkaAutomation.Channels.Passed
+  alias MishkaAutomation.{ChannelDelivery, ChannelEvent, Wait}
+  alias MishkaAutomation.Channels.{Held, Passed}
   alias MishkaAutomationWeb.Channels.Parts
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
@@ -163,6 +164,19 @@ defmodule MishkaAutomationWeb.Channels.Log do
   defp said(%ChannelDelivery{} = delivery),
     do: gettext("out · {$room} · a message", room: Parts.room_name(delivery.room))
 
+  defp said(%Wait{} = card) do
+    %{from: from, answer?: answer?} = told = Held.told(card)
+    words = [room: held_place(told), who: from || gettext("somebody")]
+
+    case answer? do
+      true -> gettext("out · {$room} · the answer to {$who}", words)
+      false -> gettext("out · {$room} · a step of the workflow {$who} wrote to", words)
+    end
+  end
+
+  defp held_place(%{room: name}) when is_binary(name) and name != "", do: name
+  defp held_place(_told), do: gettext("a room")
+
   defp place(%{room_name: name}) when is_binary(name) and name != "", do: name
   defp place(_event), do: gettext("a room")
 
@@ -196,6 +210,9 @@ defmodule MishkaAutomationWeb.Channels.Log do
   def ended(%ChannelDelivery{state: :failed}), do: {:bad, gettext("not delivered")}
   def ended(%ChannelDelivery{state: :uncertain}), do: {:warn, gettext("may have arrived")}
 
+  def ended(%Wait{} = card),
+    do: {:warn, gettext("waits for {$who}", who: Held.asked(card))}
+
   attr(:line, :any,
     default: nil,
     doc: "the line that is open, nil for none, `:gone` for one that is not there"
@@ -203,6 +220,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
 
   attr(:accounts, :list, required: true)
   attr(:may_write?, :boolean, required: true)
+  attr(:may_decide?, :boolean, required: true, doc: "whether the person may open the decisions")
 
   @doc "The drawer of one line."
   def drawer(assigns) do
@@ -211,7 +229,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
       id={drawer_id()}
       title={title(@line)}
       sub={sub(@line)}
-      icon={if(match?(%ChannelDelivery{}, @line), do: "upload", else: "download")}
+      icon={if(match?(%ChannelEvent{}, @line), do: "download", else: "upload")}
       ui={UIAdapter}
     >
       <p :if={@line == :gone} class="m-0 text-[13px] font-medium text-[#5c5a54]">
@@ -229,6 +247,18 @@ defmodule MishkaAutomationWeb.Channels.Log do
           <Components.drawer_list items={kept(@line, account(@accounts, @line))} />
         </Components.drawer_section>
       </div>
+      <:footer :if={is_struct(@line, Wait) and @may_decide?}>
+        <Components.action_button phx-click={Windows.ask_close(drawer_id())}>
+          {gettext("Close")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          navigate={Routes.decisions_path(@line.id)}
+          data-testid="channel-line-card"
+        >
+          {gettext("Open the card")}
+        </Components.action_button>
+      </:footer>
       <:footer :if={again?(@line) and @may_write?}>
         <Components.action_button phx-click={Windows.ask_close(drawer_id())}>
           {gettext("Close")}
@@ -252,10 +282,21 @@ defmodule MishkaAutomationWeb.Channels.Log do
   defp title(%ChannelEvent{state: :refused}), do: gettext("A request that was refused")
   defp title(%ChannelEvent{} = event), do: what(event)
   defp title(%ChannelDelivery{}), do: gettext("A message of this site")
+
+  defp title(%Wait{} = card) do
+    case Held.told(card) do
+      %{answer?: true} -> gettext("An answer that waits for a person")
+      %{answer?: false} -> gettext("A step that waits for a person")
+    end
+  end
+
   defp title(_none), do: gettext("A message")
 
   defp sub(%{inserted_at: at}), do: Localized.datetime(at)
   defp sub(_none), do: nil
+
+  defp account(accounts, %Wait{} = card),
+    do: account(accounts, %{account_id: Held.account_id(card)})
 
   defp account(accounts, %{account_id: id}), do: Enum.find(accounts, &(&1.id == id))
 
@@ -300,6 +341,24 @@ defmodule MishkaAutomationWeb.Channels.Log do
       end ++ [{gettext("Its id"), delivery.id}]
   end
 
+  defp rows(%Wait{} = card, account) do
+    told = Held.told(card)
+
+    [
+      {gettext("Direction"), gettext("Goes out")},
+      {gettext("Account"), Parts.account_name(account)},
+      {gettext("Where"), held_place(told)},
+      {gettext("Who"), told.from || gettext("somebody")},
+      {gettext("Waits for"), Held.asked(card)}
+    ]
+  end
+
+  defp note(%Wait{}),
+    do:
+      gettext(
+        "Nobody was answered yet: a person looks first. Why, and what it says, is on its card in Decisions."
+      )
+
   defp note(%ChannelEvent{state: :refused, note: note}),
     do: note || gettext("It was refused, and nobody was told.")
 
@@ -335,6 +394,17 @@ defmodule MishkaAutomationWeb.Channels.Log do
       %{
         title: gettext("Nothing of what it said"),
         note: gettext("Only when it came and why it was refused.")
+      }
+    ]
+
+  defp kept(%Wait{}, _account),
+    do: [
+      %{
+        title: gettext("Its card"),
+        note:
+          gettext(
+            "Whoever may answer it sees it in Decisions, until it is answered or its time is over."
+          )
       }
     ]
 

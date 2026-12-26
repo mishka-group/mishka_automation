@@ -132,6 +132,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   require Ash.Query
 
+  alias MishkaAutomation.Channels.Reply
   alias MishkaAutomation.Decisions.Card
 
   alias MishkaAutomation.Engine.{
@@ -318,9 +319,13 @@ defmodule MishkaAutomation.Engine.Walk do
     given =
       state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"])
 
-    way =
+    {way, reply} =
       state
       |> way(step, facts, answer, visit)
+      |> replied(state, step, %{facts: facts, given: given})
+
+    way =
+      way
       |> unless_needs(state, step, answer || resume)
       |> unless_cannot(state, step, given)
 
@@ -339,6 +344,7 @@ defmodule MishkaAutomation.Engine.Walk do
       sandbox: state.run.sandbox,
       trial: Trial.of(state.run),
       stand_in: stand_in(state.run, step),
+      reply: reply,
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
@@ -534,6 +540,24 @@ defmodule MishkaAutomation.Engine.Walk do
     Gate.decide(level, facts, covered?(state, step), fn -> sure?(state, step, facts, level) end)
   end
 
+  # An answer to the chat message that started the run goes out by itself, waits with its own reason, or is
+  # not said at all (`MishkaAutomation.Channels.Reply`). A yes a person gave on the way there stays theirs,
+  # and a step that says "Before" asks.
+  defp replied(way, state, step, at) when way in [:ask, :covered] do
+    at = Map.merge(at, %{level: level(state, step), steps: state.steps})
+
+    case {Reply.of_step(state.run, step, at), review(step), way} do
+      {nil, _review, way} -> {way, nil}
+      {{:never, why}, _review, _way} -> {:alone, %{"way" => "never", "why" => why}}
+      {_way, _review, :covered} -> {:covered, nil}
+      {{:ask, why}, nil, :ask} -> {:ask, %{"way" => "ask", "why" => why}}
+      {:alone, nil, :ask} -> {:alone, %{"way" => "alone"}}
+      {_way, _a_person_looks, :ask} -> {:ask, nil}
+    end
+  end
+
+  defp replied(way, _state, _step, _at), do: {way, nil}
+
   defp sure?(%{run: run}, step, facts, level),
     do:
       Gate.sure?(step, facts, %{
@@ -638,7 +662,10 @@ defmodule MishkaAutomation.Engine.Walk do
       %{
         title:
           plain("default", gettext_noop("Let \"{$step}\" run?"), step: step_name(piece.step)),
-        prompt: asked_why(review(piece.step), piece.step, state.run.started_by_kind)
+        prompt:
+          piece[:reply]["why"] ||
+            asked_why(review(piece.step), piece.step, state.run.started_by_kind),
+        held_why: piece[:reply]["why"]
       }
       |> Map.merge(
         Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside, :calls])

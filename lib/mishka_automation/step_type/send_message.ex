@@ -257,6 +257,19 @@ defmodule MishkaAutomation.StepType.SendMessage do
   end
 
   @impl Jido.Action
+  # The room answers nobody (`MishkaAutomation.Channels.Reply`), and the run goes on without it.
+  def run(%{settings: %{channel: "room." <> _which} = settings}, %{
+        reply: %{"way" => "never"} = held
+      }) do
+    line = Made.line(gettext("No answer was sent"), held["why"])
+
+    {:ok,
+     %{
+       outcome: "sent",
+       output: %{"channel" => settings.channel, "delivery" => nil, "made" => [line]}
+     }}
+  end
+
   def run(%{settings: %{channel: "room." <> _which} = settings} = params, context) do
     data = Map.get(params, :input) || %{}
     meta = %{site_id: context[:site_id], run_id: context[:run_id], channel: settings.channel}
@@ -267,15 +280,11 @@ defmodule MishkaAutomation.StepType.SendMessage do
              room,
              values(settings, data),
              context[:key],
-             Room.thread(settings.channel, data)
+             Room.answering(settings.channel, data)
            ) do
       :telemetry.execute(@sent, %{}, Map.put(meta, :outcome, :sent))
 
-      line =
-        Made.line(
-          plain("default", gettext_noop("A message for {$room}"), room: Room.name(room)),
-          plain("default", gettext_noop("in its queue"), [])
-        )
+      line = sent_line(context[:reply], Room.name(room))
 
       {:ok,
        %{
@@ -332,6 +341,34 @@ defmodule MishkaAutomation.StepType.SendMessage do
   defp answered(failed, _channel, meta) do
     :telemetry.execute(@sent, %{}, Map.put(meta, :outcome, :failed))
     failed
+  end
+
+  defp sent_line(%{"way" => "alone"}, room),
+    do:
+      Made.line(
+        plain("default", gettext_noop("Answered in {$room} by itself"), room: room),
+        plain("default", gettext_noop("in its queue"), [])
+      )
+
+  defp sent_line(_a_person_said_yes, room),
+    do:
+      Made.line(
+        plain("default", gettext_noop("A message for {$room}"), room: room),
+        plain("default", gettext_noop("in its queue"), [])
+      )
+
+  @doc """
+  What a step with these stored `settings` says in the chat that started a run with `data`, its subject
+  included; nil for a step that writes anywhere else.
+  """
+  @spec answer(map() | nil, map()) :: String.t() | nil
+  def answer(stored, data) do
+    with {:ok, %{channel: channel} = settings} <- Settings.builder(stored || %{}),
+         true <- channel == Room.here() do
+      settings |> values(data) |> Room.text()
+    else
+      _another_channel -> nil
+    end
   end
 
   defp values(settings, data),

@@ -23,7 +23,10 @@ defmodule MishkaAutomation.Test.HubRows do
   @whole [:integer, :bigint]
   @numbers [:float, :decimal | @whole]
   # A row that has one of two references, never both, is made with the other.
-  @without %{MishkaAutomation.BotRule => [:team_id]}
+  @without %{
+    MishkaAutomation.BotRule => [:team_id],
+    MishkaAutomation.ChannelRoom => [:team_id]
+  }
 
   @doc "What every sensitive attribute of a row starts with."
   @spec marker() :: String.t()

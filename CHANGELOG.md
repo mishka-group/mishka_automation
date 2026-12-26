@@ -3,6 +3,14 @@
 ## 0.0.1
 
 - Initial version
+- An answer to the chat message that started a run goes out by itself from level 2 on, as text in the same room and
+  thread. "Bots: reply in the chat that asked" on the page of a chat has it wait for a person or never go, a room can be
+  stricter, and an answer waits when it has a link out of the site, a button, or more than whoever asked may read. Every
+  other step that writes still asks.
+- A run that a chat message started reads for whoever wrote it: a guest gets what a visitor of the site may read, a linked
+  person in a private chat what they may read themselves. It had read as the workflow's owner.
+- One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
+- A room of a chat has the team of bots or the one bot that lives there. Bots do not hear it yet.
 - A master who looks at one site makes a bot or a team there with nobody picked under "Who answers for it", and answers
   for it themselves; the site reads "A master". Somebody of the site still gives none to a master.
 - A bot has a policy for each of its tools: it runs alone, asks a person first, or is never used. A tool is given by a

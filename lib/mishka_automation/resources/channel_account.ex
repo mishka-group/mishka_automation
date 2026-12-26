@@ -207,22 +207,34 @@ defmodule MishkaAutomation.ChannelAccount do
     end
 
     update :rule do
-      description "Changes what the people of the chat may do with the site."
+      description "Changes what the people of the chat may do with the site, and what goes out there by itself."
       require_atomic? false
       accept []
       argument :work, :string, constraints: [max_length: 20]
       argument :answer, :string, constraints: [max_length: 20]
+      argument :reply, :string, constraints: [max_length: 20]
+      argument :a_writer, :integer
+      argument :a_room, :integer
+      argument :a_run, :integer
+      argument :letters, :integer
+      argument :links, :string, constraints: [max_length: 20]
       validate {TenantContext, require_master: false}
       change ChannelAccountRule
     end
 
     update :master_rule do
-      description "Changes what the people of any site's chat may do with it: a master."
+      description "Changes what the people of any site's chat may do with it, and what goes out there by itself: a master."
       require_atomic? false
       accept []
       multitenancy :bypass
       argument :work, :string, constraints: [max_length: 20]
       argument :answer, :string, constraints: [max_length: 20]
+      argument :reply, :string, constraints: [max_length: 20]
+      argument :a_writer, :integer
+      argument :a_room, :integer
+      argument :a_run, :integer
+      argument :letters, :integer
+      argument :links, :string, constraints: [max_length: 20]
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change ChannelAccountRule
@@ -542,6 +554,13 @@ defmodule MishkaAutomation.ChannelAccount do
     count :rooms_in, :rooms do
       filter expr(is_nil(out_at))
       description "How many rooms it is in."
+    end
+
+    count :teams_here, :rooms do
+      field :team_id
+      uniq? true
+      filter expr(is_nil(out_at))
+      description "How many teams of bots live in its rooms."
     end
 
     count :linked, :identities do

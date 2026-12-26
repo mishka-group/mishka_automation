@@ -134,6 +134,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:trial) => String.t() | nil,
           optional(:stand_in) => map() | nil,
           optional(:let) => String.t() | nil,
+          optional(:reply) => %{optional(String.t()) => String.t()} | nil,
           optional(:set) => map(),
           optional(:input) => map(),
           optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
@@ -291,7 +292,8 @@ defmodule MishkaAutomation.Engine.Piece do
         checkpoint: Map.get(piece, :checkpoint),
         sandbox: sandbox(piece),
         trial: Map.get(piece, :trial),
-        stand_in: Map.get(piece, :stand_in)
+        stand_in: Map.get(piece, :stand_in),
+        reply: Map.get(piece, :reply)
       }
     }
   end

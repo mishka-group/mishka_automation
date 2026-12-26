@@ -188,7 +188,8 @@ defmodule MishkaAutomation.Trust.Gate do
   @doc """
   The level a step of `facts` is held to in a run at `level` that `started_by` started
   (`MishkaAutomation.Run`'s `started_by_kind`): the run's own, but the first, where a person is
-  asked, for whatever changes something in a run a chat message started.
+  asked, for whatever changes something in a run a chat message started. An answer in the chat that asked has
+  its own rule, asked before this one's answer holds (`MishkaAutomation.Channels.Reply`).
   """
   @spec at(1..4, atom() | nil, facts()) :: 1..4
   def at(level, :chat, facts) do

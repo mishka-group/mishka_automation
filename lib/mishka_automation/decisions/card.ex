@@ -93,6 +93,7 @@ defmodule MishkaAutomation.Decisions.Card do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.CardClass
+  alias MishkaAutomation.Channels.Reply
   alias MishkaAutomation.Engine.{Needs, StepChecks, Walk}
   alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
@@ -230,6 +231,10 @@ defmodule MishkaAutomation.Decisions.Card do
       derives: "validate(optional=[boolean])",
       doc: "Whether who called the run still waits for its answer."
 
+    field :answers_chat, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc: "Whether the yes says something in the chat whose message started the run."
+
     field :sandbox_for, String.t(),
       derives: "validate(optional=[string, max_len=40])",
       doc:
@@ -263,7 +268,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
       |> Map.merge(wants(given, step, run.site_id))
-      |> Map.put("why", why(gate?, class, run))
+      |> Map.put("why", given["held_why"] || why(gate?, class, run))
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
       )
@@ -274,7 +279,8 @@ defmodule MishkaAutomation.Decisions.Card do
         "card_class" => class,
         "title" => title(given, input, step),
         "risk_class" => given["risk_class"] || risk_class(after_steps),
-        "caller" => caller?(run, definition)
+        "caller" => caller?(run, definition),
+        "answers_chat" => answers_chat?(run, step)
       })
 
     case builder(card) do
@@ -293,6 +299,12 @@ defmodule MishkaAutomation.Decisions.Card do
   end
 
   defp caller?(_run, _definition), do: nil
+
+  # An answer to the chat that asked, for the log of that chat (`MishkaAutomation.Channels.Held`).
+  defp answers_chat?(%{started_by_kind: :chat}, %{type: type, settings: settings}),
+    do: Reply.answer?(type, settings)
+
+  defp answers_chat?(_run, _step), do: nil
 
   # What the steps before the card were held to and passed (`MishkaAutomation.Engine.StepChecks`),
   # said once for all of them.
@@ -560,7 +572,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp why(true, _class, %{started_by_kind: :chat}),
     do:
       gettext(
-        "A chat message started this run, so a person looks at every step that changes something."
+        "A chat message started this run, so a person looks at every step that changes something, but for an answer in the same chat."
       )
 
   defp why(true, _class, run) do

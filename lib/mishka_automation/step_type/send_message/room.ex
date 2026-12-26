@@ -20,6 +20,10 @@ defmodule MishkaAutomation.StepType.SendMessage.Room do
 
   @here "room.here"
 
+  @doc "The channel that names the chat that started the run."
+  @spec here() :: String.t()
+  def here, do: @here
+
   @doc "Whether the channel of a step is a room, not a channel an admin made."
   @spec room?(term()) :: boolean()
   def room?("room." <> _which), do: true
@@ -52,22 +56,27 @@ defmodule MishkaAutomation.StepType.SendMessage.Room do
   def name(room), do: Rooms.label(room, room.account)
 
   @doc """
-  Puts the message in the queue of `room`, once for `key`; answers the id of the delivery. `thread` is
-  the one it goes in (`thread/2`).
+  Puts the message in the queue of `room`, once for `key`; answers the id of the delivery. `answering` is
+  what it has as an answer (`answering/2`).
   """
-  @spec send(MishkaAutomation.ChannelRoom.t(), map(), String.t() | nil, String.t() | nil) ::
+  @spec send(MishkaAutomation.ChannelRoom.t(), map(), String.t() | nil, map()) ::
           {:ok, String.t()} | {:error, String.t()}
-  def send(room, values, key, thread \\ nil),
+  def send(room, values, key, answering \\ %{}),
     do:
       Channels.deliver(
         room.site_id,
         room.id,
-        %{text: text(values), thread: thread},
+        Map.put(answering, :text, text(values)),
         key || Ash.UUIDv7.generate()
       )
 
-  @doc "The thread of the message that started a run with `data`, for an answer there; nil for any other room."
-  @spec thread(String.t(), map()) :: String.t() | nil
-  def thread(@here, data), do: get_in(data, ["input", "thread"])
-  def thread(_another_room, _data), do: nil
+  @doc """
+  What a message in the chat that started a run with `data` has more than its text: the message it answers,
+  its thread, and that it calls nobody, whatever name its text holds. Nothing for any other room.
+  """
+  @spec answering(String.t(), map()) :: %{optional(atom()) => term()}
+  def answering(@here, %{"input" => %{} = input}),
+    do: %{reply_to: input["message_id"], thread: input["thread"], calls: :nobody}
+
+  def answering(_another_room, _data), do: %{}
 end

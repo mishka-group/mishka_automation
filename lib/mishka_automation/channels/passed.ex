@@ -8,20 +8,31 @@ defmodule MishkaAutomation.Channels.Passed do
   its accounts and their numbers (`accounts/2`, `numbers/1`), the newest messages of both ways in one order (`list/4`), one of them
   (`fetch/3`), and sending again what was not delivered (`again/2`).
 
-  A line is a `MishkaAutomation.ChannelEvent` that was heard, or a
-  `MishkaAutomation.ChannelDelivery` that was sent. Its `id` names which: `"in-<id>"` or `"out-<id>"`.
+  A line is a `MishkaAutomation.ChannelEvent` that was heard, a
+  `MishkaAutomation.ChannelDelivery` that was sent, or a card a person looks at first
+  (`MishkaAutomation.Channels.Held`). Its `id` names which: `"in-<id>"`, `"out-<id>"` or `"card-<id>"`.
   """
 
   require Ash.Query
 
-  alias MishkaAutomation.{ChannelAccount, ChannelDelivery, ChannelEvent, ChannelRoom, Scope}
+  alias MishkaAutomation.{ChannelAccount, ChannelDelivery, ChannelEvent, ChannelRoom, Scope, Wait}
+  alias MishkaAutomation.Channels.Held
 
-  @numbers [:rooms_in, :linked, :heard_today, :sent_today, :failed, :uncertain, :last_failure]
+  @numbers [
+    :rooms_in,
+    :teams_here,
+    :linked,
+    :heard_today,
+    :sent_today,
+    :failed,
+    :uncertain,
+    :last_failure
+  ]
   @views ~w(all waits refused)
   @page 30
   @at_once 200
 
-  @type line :: ChannelEvent.t() | ChannelDelivery.t()
+  @type line :: ChannelEvent.t() | ChannelDelivery.t() | Wait.t()
 
   @doc "The views of the log: everything, what waits for somebody or something, and what was refused."
   @spec views() :: [String.t()]
@@ -51,6 +62,7 @@ defmodule MishkaAutomation.Channels.Passed do
   """
   @spec numbers([ChannelAccount.t()]) :: %{
           rooms: non_neg_integer(),
+          teams: non_neg_integer(),
           linked: non_neg_integer(),
           today: non_neg_integer(),
           failed: non_neg_integer(),
@@ -62,6 +74,7 @@ defmodule MishkaAutomation.Channels.Passed do
 
     %{
       rooms: sum.(:rooms_in),
+      teams: sum.(:teams_here),
       linked: sum.(:linked),
       today: sum.(:heard_today) + sum.(:sent_today),
       failed: sum.(:failed),
@@ -83,8 +96,9 @@ defmodule MishkaAutomation.Channels.Passed do
   end
 
   @doc """
-  The newest `count` messages of `accounts` in `view` (`views/0`), both ways, the newest first. Three
-  queries: what was heard, what was sent, and the rooms it was sent to.
+  The newest `count` messages of `accounts` in `view` (`views/0`), both ways, the newest first. Five
+  queries at most: what was heard, what was sent, the rooms it was sent to, what a person looks at first, and
+  their names.
   """
   @spec list([ChannelAccount.t()], map(), String.t(), pos_integer()) :: [line()]
   def list([], _actor, _view, _count), do: []
@@ -102,7 +116,11 @@ defmodule MishkaAutomation.Channels.Passed do
       |> Ash.Query.load(:room)
       |> Ash.read!(call)
 
-    (heard ++ sent) |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime}) |> Enum.take(count)
+    held = if view == "refused", do: [], else: Held.list(ids, site_id, actor, count)
+
+    (heard ++ sent ++ held)
+    |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime})
+    |> Enum.take(count)
   end
 
   defp newest(resource, ids, count) do
@@ -126,11 +144,16 @@ defmodule MishkaAutomation.Channels.Passed do
   @spec id(line()) :: String.t()
   def id(%ChannelEvent{id: id}), do: "in-" <> id
   def id(%ChannelDelivery{id: id}), do: "out-" <> id
+  def id(%Wait{id: id}), do: "card-" <> id
 
   @doc "The line `id` of one of `accounts` with its room, or nil. At most two queries."
   @spec fetch([ChannelAccount.t()], map(), String.t()) :: line() | nil
   def fetch(accounts, actor, "in-" <> id), do: fetch(ChannelEvent, accounts, actor, id)
   def fetch(accounts, actor, "out-" <> id), do: fetch(ChannelDelivery, accounts, actor, id)
+
+  def fetch([%{site_id: site_id} | _rest] = accounts, actor, "card-" <> id),
+    do: accounts |> Enum.map(& &1.id) |> Held.fetch(site_id, actor, id)
+
   def fetch(_accounts, _actor, _another), do: nil
 
   defp fetch(_resource, [], _actor, _id), do: nil

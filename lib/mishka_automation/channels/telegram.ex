@@ -309,7 +309,7 @@ defmodule MishkaAutomation.Channels.Telegram do
   end
 
   def render(message, _account) do
-    parts = Marks.parts(message.text, 4_096, &units/1)
+    parts = message.text |> Marks.parts(4_096, &units/1) |> calling(message.calls)
     last = length(parts) - 1
 
     for {part, place} <- Enum.with_index(parts) do
@@ -325,6 +325,17 @@ defmodule MishkaAutomation.Channels.Telegram do
       |> put("reply_markup", place == last && keyboard(message.buttons))
     end
   end
+
+  # Telegram calls whoever an "@name" names, so a sign nobody sees stands in it.
+  defp calling(parts, :anyone), do: parts
+
+  defp calling(parts, :nobody) do
+    for part <- parts, do: Enum.map(part, &unnamed/1)
+  end
+
+  defp unnamed({:link, words, url}), do: {:link, unnamed(words), url}
+  defp unnamed({kind, text}), do: {kind, unnamed(text)}
+  defp unnamed(text), do: Regex.replace(~r{(?<![\w@/])@(?=\w)}u, text, "@\u2060")
 
   defp put(payload, _name, nothing) when nothing in [nil, false], do: payload
   defp put(payload, name, value), do: Map.put(payload, name, value)

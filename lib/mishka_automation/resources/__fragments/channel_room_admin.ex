@@ -10,9 +10,9 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
   `:list` reads the rooms of one site by name, one the account was taken out of last, `:master_list`
   those of every site for a master. The page names the platform in the filter `platform`.
 
-  The form runs `:arrange`: whether it hears only what is meant for it, whether it shows the decision
-  cards of the site, who may start a workflow from it, and whether the room is held. Which team
-  lives there comes with the teams.
+  The form runs `:arrange`: which team or bot lives there, how an answer goes out, whether it hears only
+  what is meant for it, whether it shows the decision cards of the site, who may start a workflow from
+  it, and whether the room is held.
 
   The table follows the site's chats (`automation:<site_id>:bots`), so a room appears with the first
   thing heard in it.
@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
 
   require Ash.Query
 
+  alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Channels.Rules
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
     read :list do
       description "The rooms of the chat accounts of one site by name, one the account left last."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
-      prepare build(load: [:account_name], sort: @sort)
+      prepare build(load: [:account_name, :lives_here], sort: @sort)
     end
 
     read :master_list do
@@ -40,7 +41,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
       multitenancy :bypass
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       validate {TenantContext, require_master: true}
-      prepare build(load: [:account_name], sort: @sort)
+      prepare build(load: [:account_name, :lives_here], sort: @sort)
     end
   end
 
@@ -75,6 +76,9 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
             :mentions_only?,
             :cards?,
             :work,
+            :reply,
+            :team_id,
+            :bot_id,
             :paused_at,
             :inserted_at
           ]
@@ -132,6 +136,48 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
       end
 
       fields do
+        field :team_id, :relation do
+          resource MishkaAutomation.BotTeam
+          display_field :name
+          search_field :name
+          mode :search
+          load &Page.teams/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The team that lives here") end
+            placeholder fn -> dgettext("mishka_gervaz", "No team") end
+            empty_text fn -> dgettext("mishka_gervaz", "No team of this site matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "One team for a room. What is written here lands in its mailbox."
+              )
+            end
+          end
+        end
+
+        field :bot_id, :relation do
+          resource MishkaAutomation.Bot
+          display_field :name
+          search_field :name
+          mode :search
+          load &Page.bots/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or one bot alone") end
+            placeholder fn -> dgettext("mishka_gervaz", "No bot") end
+            empty_text fn -> dgettext("mishka_gervaz", "No bot of this site matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Instead of a team. With neither, only a workflow answers here."
+              )
+            end
+          end
+        end
+
         field :mentions_only?, :toggle do
           ui do
             label fn -> dgettext("mishka_gervaz", "Only answer when it is mentioned") end
@@ -170,6 +216,28 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
 
             description fn ->
               dgettext("mishka_gervaz", "Never more people than its account lets.")
+            end
+          end
+        end
+
+        field :reply, :select do
+          default ""
+
+          options fn _state ->
+            [
+              {dgettext("mishka_gervaz", "As its account says"), ""}
+              | Enum.map(Rules.replies(), &{Rules.label(&1), &1})
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Replying here") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "An answer to the message that asked. A room can be stricter than its platform, never looser. A channel asks first until you pick."
+              )
             end
           end
         end

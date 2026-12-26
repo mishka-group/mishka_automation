@@ -376,6 +376,13 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   def room_name(%{external_id: id}) when is_binary(id), do: id
   def room_name(_gone), do: gettext("a room")
 
+  @doc "How an answer goes out in `room`, whose own rule only makes its account's stricter, in words."
+  @spec replies(map()) :: String.t()
+  def replies(%{reply: "never"}), do: gettext("never replies")
+  def replies(%{reply: "ask"}), do: gettext("asks before a reply")
+  def replies(%{reply: nil, kind: :channel}), do: gettext("asks before a reply")
+  def replies(_as_its_account), do: gettext("replies as its account says")
+
   @doc "What a room is, in words."
   @spec room_kind(atom()) :: String.t()
   def room_kind(:direct), do: gettext("a private chat")
@@ -398,7 +405,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
     doc: "`MishkaAutomation.Channels.Passed.numbers/1`, nil while it is read"
   )
 
-  @doc "The four numbers of a platform. The teams are pale until they are built."
+  @doc "The four numbers of a platform."
   def numbers(assigns) do
     ~H"""
     <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2" data-testid="channel-numbers">
@@ -408,14 +415,12 @@ defmodule MishkaAutomationWeb.Channels.Parts do
         note={gettext("it is in now")}
         testid="channel-number-rooms"
       />
-      <div class="opacity-60" title={gettext("Teams are not built yet.")}>
-        <Components.stat_tile
-          label={gettext("Teams here")}
-          value="-"
-          note={gettext("not built yet")}
-          testid="channel-number-teams"
-        />
-      </div>
+      <Components.stat_tile
+        label={gettext("Teams here")}
+        value={(@numbers && @numbers.teams) || "-"}
+        note={gettext("a room has one, or one bot")}
+        testid="channel-number-teams"
+      />
       <Components.stat_tile
         label={gettext("Linked people")}
         value={(@numbers && @numbers.linked) || "-"}
@@ -489,24 +494,16 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       request_close={Windows.ask_close(room_window_id())}
       class="sm:w-[min(680px,calc(100vw-48px))]"
     >
-      <Components.later
-        icon="users"
-        title={gettext("The team that lives here")}
-        text={gettext("One team for a room, which takes its work from the people there.")}
-        why={gettext("Not built yet. A workflow can wait for a message of this room today.")}
-        testid="channel-room-later"
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        record_id={@room.id}
+        defaults={%{site_id: @room.site_id}}
+        submit={:external}
+        notify_dirty
       />
-      <div class="mt-4">
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={@form_id}
-          resource={@resource}
-          current_user={@user}
-          record_id={@room.id}
-          submit={:external}
-          notify_dirty
-        />
-      </div>
       <:footer>
         <span class="flex-auto"></span>
         <Components.action_button phx-click={Windows.ask_close(room_window_id())}>

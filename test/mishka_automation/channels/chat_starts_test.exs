@@ -151,8 +151,8 @@ defmodule MishkaAutomation.Channels.ChatStartsTest do
     refute Oban.Job |> MishkaAutomation.Repo.all() |> inspect(limit: :infinity) =~ "secret order"
   end
 
-  test "its answer waits for a person, and then goes to the room it came from", ctx do
-    waits!(ctx, here(ctx), [answer_step("room.here")])
+  test "its answer waits for a person at level 1, and then goes to the room it came from", ctx do
+    ctx |> waits!(here(ctx), [answer_step("room.here")]) |> at_level!(1)
     say(ctx.chat, "/order 12")
     drain()
 

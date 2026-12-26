@@ -188,6 +188,16 @@ defmodule MishkaAutomation.Channels.TelegramTest do
     assert payload["text"] ==
              ~s(<b>1 &lt; 2</b> &amp; <a href="https://a.test/?a=1&amp;b=2">the shop</a>)
 
+    assert [%{"text" => quiet}] =
+             assert_rendered(
+               Telegram,
+               %{text: "**@lena** and @all, a@b.test", calls: :nobody},
+               bot()
+             )
+
+    assert quiet == "<b>@\u2060lena</b> and @\u2060all, a@b.test"
+    assert [%{"text" => "@lena"}] = assert_rendered(Telegram, %{text: "@lena"}, bot())
+
     assert %{"message_id" => 5} = payload["reply_parameters"]
     assert payload["message_thread_id"] == 8
 

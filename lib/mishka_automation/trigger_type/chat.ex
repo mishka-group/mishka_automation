@@ -34,6 +34,14 @@ defmodule MishkaAutomation.TriggerType.Chat do
       %{name: "command", doc: gettext("The command without its slash, when it is one.")},
       %{name: "rest", doc: gettext("What follows the command, or the whole text.")},
       %{name: "from", doc: gettext("The name of who wrote it, as the chat shows it.")},
+      %{name: "from_id", doc: gettext("The chat's own id of who wrote it.")},
+      %{
+        name: "person",
+        doc:
+          gettext(
+            "The id of who wrote it on this site, for a linked person in a private chat; empty for anybody else."
+          )
+      },
       %{name: "room", doc: gettext("The room it was written in.")},
       %{name: "room_name", doc: gettext("The name of that room.")},
       %{name: "message_id", doc: gettext("The chat's own id of the message.")},

@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Channels.Message do
   |---|---|
   | `reply_to` | the platform's id of the message this one answers |
   | `thread` | the platform's id of the thread it goes in |
+  | `calls` | `:nobody` when no name in its text may call that person, as an answer to a stranger has it. A platform never lets a text call everybody of a room, whatever this says |
   | `only_for` | the platform's id of the one person who may see it, where the platform can (`private?` of `MishkaAutomation.Channels.Platform`) |
   | `handle` | the short-lived handle of the event it answers (`MishkaAutomation.Channels.Heard`), never in `inspect/1` |
   """
@@ -59,6 +60,7 @@ defmodule MishkaAutomation.Channels.Message do
 
     field :reply_to, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
     field :thread, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
+    field :calls, atom(), default: :anyone, derives: "validate(enum=Atom[anyone::nobody])"
     field :only_for, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
     field :handle, String.t(), derives: "validate(optional=[string, max_len=2000])"
   end
@@ -86,6 +88,7 @@ defmodule MishkaAutomation.Channels.Message do
         buttons: Enum.map(kept["buttons"] || [], &stored_button/1),
         reply_to: kept["reply_to"],
         thread: kept["thread"],
+        calls: if(kept["calls"] == "nobody", do: :nobody, else: :anyone),
         only_for: kept["only_for"],
         handle: handle
       })

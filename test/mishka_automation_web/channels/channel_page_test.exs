@@ -11,11 +11,14 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Test.Chat
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
-  alias MishkaAutomation.{ChannelRoom, Channels, Scope}
+  alias MishkaAutomation.{ChannelRoom, Channels, Scope, Wait}
+  alias MishkaAutomation.Channels.{Passed, Rooms, Rules}
   alias MishkaAutomation.Channels.Practice.World
-  alias MishkaAutomation.Channels.{Rooms, Rules}
+  alias MishkaAutomation.Test.BotDesk
   alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
 
   @channel Routes.channel_path("practice")
   @write "admin:dashboard:automation:channels:write"
@@ -46,6 +49,30 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
   defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
   defp line(text), do: ~s([data-testid=channel-log-line]) <> text
 
+  defp held(id), do: line("[data-line=card-#{id}]")
+
+  # A workflow that answers whoever writes to the bot of `chat` with `text`.
+  defp answers_with!(owner, chat, text) do
+    draft = %{
+      "meta" => %{"name" => "Orders"},
+      "triggers" => [
+        %{"type" => "chat", "settings" => %{"channel" => Rooms.account_key(chat.account.id)}}
+      ],
+      "groups" => [%{"key" => "one", "name" => "One"}],
+      "steps" => [
+        %{
+          "id" => "one",
+          "group" => "one",
+          "type" => "cms.send_message",
+          "name" => "Answer",
+          "settings" => %{"channel" => "room.here", "text" => text}
+        }
+      ]
+    }
+
+    published_workflow!(%{project_id: owner.project.id, draft: draft}, opts(owner))
+  end
+
   defp send!(ctx, text) do
     {:ok, id} = Channels.deliver(ctx.site.id, ctx.room.id, %{text: text}, text)
     drain()
@@ -69,6 +96,51 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     assert has_element?(view, "[data-testid=channel-line]", "The chat took all of it.")
     refute has_element?(view, "[data-testid=channel-line-again]")
     refute render(view) =~ "secret"
+  end
+
+  test "an answer that waits for a person is in the log with whom it waits for, and opens its card",
+       ctx do
+    owner = automation_site(%{site: ctx.site})
+    chat = step(ctx.chat, :rule, owner.admin, %{work: "everyone", reply: "ask"})
+    answers_with!(owner, chat, "Our secret answer")
+    view = open(ctx, owner.admin)
+    say(ctx.chat, "my secret order")
+    drain()
+    settled(view)
+    [%{id: id} = card] = Ash.read!(Wait, tenant: ctx.site.id, authorize?: false)
+
+    words = view |> element(held(id)) |> render() |> unmarked()
+    assert words =~ "the answer to Lena Fischer"
+    assert words =~ "waits for Anyone in the project"
+    press(view, "channel-log-view-refused")
+    settled(view)
+    refute has_element?(view, held(id))
+    press(view, "channel-log-view-waits")
+    settled(view)
+    view |> element(held(id)) |> render_click()
+    assert has_element?(view, "[data-testid=channel-line]", "a person looks first")
+    path = Routes.decisions_path(id)
+    assert has_element?(view, "[data-testid=channel-line-card][href='#{path}']")
+    refute render(view) =~ "secret"
+
+    # Who reads the chats and not the decisions sees that it waits, and no way to the card.
+    reader = create_user_with_permissions!([@read], site_id: ctx.site.id)
+    theirs = open(ctx, reader)
+    theirs |> element(held(id)) |> render_click()
+    assert has_element?(theirs, "[data-testid=channel-line]", "a person looks first")
+    refute has_element?(theirs, "[data-testid=channel-line-card]")
+
+    # Another site's log has no such line, whatever id it is asked for.
+    other = automation_site(%{})
+    connect_chat!(other)
+    [_one] = accounts = Passed.accounts(other.site.id, other.admin)
+    assert Passed.list(accounts, other.admin, "waits", 30) == []
+    assert Passed.fetch(accounts, other.admin, "card-" <> id) == nil
+
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(owner))
+    drain()
+    settled(view)
+    refute has_element?(view, held(id))
   end
 
   test "a request with a wrong proof is a red line, and the view Refused holds only that", ctx do
@@ -136,6 +208,46 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     settled(view)
     view |> form("#channel-room-form-2-form", form: %{paused: false}) |> render_submit()
     assert %{mentions_only?: true, paused_at: nil} = hd(rooms(ctx.chat))
+  end
+
+  test "a team lives in a room and an answer there asks first, for a site admin and a master",
+       ctx do
+    boss = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    %{id: team_id, name: name} = BotDesk.team!(%{site: ctx.site, admin: boss})
+    master = create_user_with_permissions!(["*"], site_id: nil)
+    :ok = AdminSite.keep(master, ctx.site.id)
+
+    for {who, reply} <- [
+          {ctx.writer, "ask"},
+          {master, "never"}
+        ] do
+      view = open(ctx, who)
+      view |> element("[data-testid=channel-room]") |> render_click()
+      settled(view)
+      form = "#channel-room-form-1-form"
+
+      view
+      |> form(form, form: %{reply: reply})
+      |> render_submit(%{"form" => %{"team_id" => team_id}})
+
+      settled(view)
+      assert %{team_id: ^team_id, reply: ^reply} = hd(rooms(ctx.chat))
+      assert has_element?(view, "[data-testid=channel-room-lives]", name)
+      assert has_element?(view, "[data-testid=channel-number-teams]", "1")
+    end
+
+    assert has_element?(open(ctx), "[data-testid=channel-room-replies]", "never replies")
+  end
+
+  test "how an answer goes out, and its limits, are picked on the page", ctx do
+    view = open(ctx)
+    id = ctx.chat.account.id
+    view |> form("#channel-rule-reply-#{id}") |> render_change(%{"reply" => "never"})
+    view |> form("#channel-rule-a_writer-#{id}") |> render_change(%{"a_writer" => "7"})
+    assert %{reply: "never", a_writer: 7, a_room: 200} = Rules.of(read(ctx.chat).account)
+
+    view |> form("#channel-rule-a_writer-#{id}") |> render_change(%{"a_writer" => ""})
+    assert %{a_writer: 7} = Rules.of(read(ctx.chat).account)
   end
 
   test "a new room appears by itself", ctx do

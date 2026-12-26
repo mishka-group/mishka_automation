@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
 
   ## Test ids
 
-  `channel-rules`, `channel-rule-work`, `channel-rule-answer` (each with `data-account`),
+  `channel-rules`, one `channel-rule-<name>` for each of `MishkaAutomation.Channels.Rules.names/0` (with
+  `data-account`),
   `channel-code-window`, `channel-code-save`, `channel-code`, `channel-code-copy`, `channel-code-open`,
   `channel-code-done`.
   """
@@ -68,7 +69,20 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
             <span class="block text-[13px] font-bold text-[#17161a]">{rule.title}</span>
             <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">{rule.text}</span>
           </span>
+          <input
+            :if={rule[:within]}
+            type="number"
+            name={rule.name}
+            value={rule.value}
+            min={rule.within.first}
+            max={rule.within.last}
+            phx-debounce="blur"
+            aria-label={rule.title}
+            disabled={not @may_write?}
+            class="mk-field h-[34px] w-[92px] rounded-[10px] border border-[#ecebe6] bg-white px-2.5 text-end text-xs font-bold text-[#3a382f] outline-none disabled:opacity-60"
+          />
           <select
+            :if={rule[:options]}
             name={rule.name}
             aria-label={rule.title}
             disabled={not @may_write?}
@@ -85,7 +99,7 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
       </div>
       <p class="mt-2 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
         {gettext(
-          "Whatever starts from a chat, a person here is asked before each step that writes. A risky action is answered in the admin only."
+          "An answer to the message that asked goes out by itself, inside these limits. Everything else a chat starts still waits for a person, and a risky action is answered in the admin only."
         )}
       </p>
     </Components.card>
@@ -109,6 +123,49 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
         text: gettext("In a room that shows the cards. A guest never can."),
         options: Rules.answerers(),
         value: rules.answer
+      },
+      %{
+        name: "reply",
+        title: gettext("Bots: reply in the chat that asked"),
+        text:
+          gettext("A bot's answer and a workflow's, in the same room. A room may be stricter."),
+        options: Rules.replies(),
+        value: rules.reply
+      },
+      %{
+        name: "a_writer",
+        title: gettext("Answers a day for one person"),
+        text: gettext("Then nothing starts for them until tomorrow, and they are told so once."),
+        within: 1..1_000,
+        value: rules.a_writer
+      },
+      %{
+        name: "a_room",
+        title: gettext("Answers a day in one room"),
+        text: gettext("Whoever writes there."),
+        within: 1..10_000,
+        value: rules.a_room
+      },
+      %{
+        name: "a_run",
+        title: gettext("Answers by itself in one run"),
+        text: gettext("The next one of the same run waits for a person."),
+        within: 1..20,
+        value: rules.a_run
+      },
+      %{
+        name: "letters",
+        title: gettext("The longest answer by itself, in letters"),
+        text: gettext("A longer one waits for a person."),
+        within: 100..4_000,
+        value: rules.letters
+      },
+      %{
+        name: "links",
+        title: gettext("Links in such an answer"),
+        text: gettext("An answer with another link waits for a person."),
+        options: Rules.links(),
+        value: rules.links
       }
     ]
   end

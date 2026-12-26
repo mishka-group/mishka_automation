@@ -24,6 +24,8 @@ SPDX-License-Identifier: Apache-2.0
   `Hooks.ChatCards` follows it. An answer is the card's own `:answer` as the linked person.
 - The host makes a migration: the tables of the deliveries, the linked people, the codes and the cards, and new
   columns on the accounts, the rooms and the events.
-- Next: an answer that goes out by itself, Discord (#50), then teams in a room (#58).
-- Decided: in a run that a chat started, the answer to the message that started it goes out by itself, inside a rule of
-  its account and its room. Until that is built it waits for a person.
+- An answer to the chat that asked goes out by itself inside its rules
+  ([ADR 0090](../adr/0090-an-answer-goes-out-in-the-chat-that-asked.md)): `Channels.Reply` decides, `Engine.Walk` asks it,
+  `Channels.Asker` says whom such a run reads for, and `Channels.Held` puts what waits for a person in the chat's log.
+- A room has the team or the one bot that lives there (`team_id`, `bot_id` of `ChannelRoom`). Nothing reads them yet.
+- Next: bots that hear a room (#47): they call `Channels.Reply.way/3` before they answer. Then Discord (#50).

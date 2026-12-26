@@ -375,8 +375,8 @@ defmodule MishkaAutomation.Channels.Slack do
   defp put(payload, _name, nothing) when nothing in [nil, false], do: payload
   defp put(payload, name, value), do: Map.put(payload, name, value)
 
-  defp to_whom(payload, %{only_for: nil} = message),
-    do: put(payload, "thread_ts", message.thread || message.reply_to)
+  # Slack has no answer but a thread, and what was heard in a channel always names its own.
+  defp to_whom(payload, %{only_for: nil} = message), do: put(payload, "thread_ts", message.thread)
 
   # Slack hides an ephemeral message in a thread nobody has answered in yet.
   defp to_whom(payload, %{only_for: person, thread: thread, reply_to: asked}) do
