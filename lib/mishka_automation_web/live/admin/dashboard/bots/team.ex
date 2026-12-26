@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Bots.Page.{AddForm, LeadForm, TeamEndForm}
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.{Holds, ItemActs, Parts, TeamTabs, Words}
+  alias MishkaAutomationWeb.Bots.{Holds, ItemActs, Levels, Parts, TeamTabs, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -75,6 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       |> Toast.attach()
       |> Holds.attach(&load/1)
       |> ItemActs.attach(&load/1)
+      |> Levels.attach(&load/1)
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
 
@@ -115,10 +116,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
           %{folders: Page.folders(team, user)}
 
         %{key: "budget"} ->
+          members = Page.members(team, user)
+
           %{
-            members: Page.members(team, user),
+            members: members,
             days: Page.days(team),
-            changes: Page.changes(team, user)
+            changes: Page.changes(team, user),
+            level: Levels.facts(team, members, user)
           }
 
         _another ->
@@ -266,8 +270,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
   def handle_event("do_lift", params, socket),
     do: {:noreply, Holds.lift(socket, params, &load/1)}
 
-  def handle_event("item_do_close", params, socket),
-    do: {:noreply, ItemActs.close(socket, params, &load/1)}
+  def handle_event("item_do_" <> act, params, socket),
+    do: {:noreply, ItemActs.confirmed(socket, act, params, &load/1)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -348,10 +352,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp closed(%{assigns: %{window: nil}} = socket), do: socket
-
-  defp closed(%{assigns: %{window: which}} = socket),
-    do: socket |> Windows.close(@windows[which]) |> assign(:window, nil)
+  defp closed(socket), do: Parts.closed(socket, @windows)
 
   ## Drawing
 
@@ -534,6 +535,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
         testid="team-end-save"
       />
       <ItemActs.window act={@item_act} user={@reader} />
+      <Levels.window act={@level_act} user={@reader} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

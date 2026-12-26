@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Bots.Body do
   | The bot | Its workflow |
   |---|---|
   | `name`, `job`, `words`, `persona` | the step's instructions |
-  | `tools` | the step's tools, and no other |
+  | `tools` | the step's tools, and no other: those that ask first are its `ask_before`, one that is never used is left out |
+  | `skills` | the step's skills |
   | `model` | the step's model, else the site's job `default` |
   | `level` | its level |
   | `at_once` | `max_parallel_runs` |
@@ -27,13 +28,15 @@ defmodule MishkaAutomation.Bots.Body do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
-  alias MishkaAutomation.{Bot, Plugins, Run, Shapes, Workflow}
-  alias MishkaAutomation.Bots.Teams
+  alias MishkaAutomation.{Bot, BotTool, Plugins, Run, Scope, Shapes, Workflow}
+  alias MishkaAutomation.Bots.{Account, Teams, Tools}
 
   require Ash.Query
 
   @step "bot"
   @agent "ai.agent"
+  # How long a card of one of its tools waits; then the bot is told that nobody answered.
+  @card_hours 24
 
   @prompt """
   {{input.from}} writes to you. It is {{input.what}}.
@@ -45,6 +48,7 @@ defmodule MishkaAutomation.Bots.Body do
   Do this job only. When you are asked for something else, say in one sentence that it is not your job.
   Before you answer a question of fact, search the notes with the tools you have, and answer only from what you find. When the notes do not hold it, say so.
   In "notes" give the note address of each note you answered from, as the search gave it, and nothing else.
+  A tool may ask a person first. When they say no, or a tool is refused, say so and do not try another way.
   Never say that you did something no tool did. Answer in the language you were written in, in short plain sentences.
   """
 
@@ -60,10 +64,36 @@ defmodule MishkaAutomation.Bots.Body do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
+  @doc "The tools of `bot` with their policies, by name (`MishkaAutomation.BotTool`). One query."
+  @spec tools(Bot.t()) :: [BotTool.t()]
+  def tools(%{id: bot_id, site_id: site_id}) do
+    BotTool
+    |> Ash.Query.filter(bot_id == ^bot_id)
+    |> Ash.Query.sort(name: :asc)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+  end
+
+  @doc "The tools of `bot` its wakes are offered: one it never uses is not, and its account holds nothing for it. One query."
+  @spec offered(Bot.t()) :: [BotTool.t()]
+  def offered(bot), do: bot |> tools() |> Enum.reject(&(&1.policy == :never))
+
+  @doc """
+  After a change of what the bot `bot_id` may use: its account holds what its tools need and nothing else, and its
+  workflow offers them, in the caller's transaction.
+  """
+  @spec uses(String.t(), String.t(), map() | nil) :: {:ok, Workflow.t()} | {:error, term()}
+  def uses(bot_id, site_id, person) do
+    bot = Ash.get!(Bot, bot_id, tenant: site_id, authorize?: false)
+    needs = bot |> offered() |> Enum.map(& &1.name) |> Tools.permissions()
+
+    with :ok <- Account.open(bot.account_id, site_id, needs), do: keep(bot, person)
+  end
+
   @doc "Writes the workflow of `bot` and publishes it as `person`, in the caller's transaction."
   @spec keep(Bot.t(), map() | nil) :: {:ok, Workflow.t()} | {:error, term()}
   def keep(bot, person) do
-    with {:ok, workflow} <- bot |> of() |> written(bot) do
+    with {:ok, workflow} <- bot |> of() |> lowered(bot, person),
+         {:ok, workflow} <- written(workflow, bot) do
       workflow
       |> Changeset.for_update(:publish, %{},
         tenant: bot.site_id,
@@ -73,6 +103,36 @@ defmodule MishkaAutomation.Bots.Body do
       |> Ash.update()
     end
   end
+
+  # A level that went down on the bot's form is a line of the ledger, as every other way down is.
+  defp lowered(%{level: stood} = workflow, %{level: level}, person) when level < stood,
+    do:
+      write(
+        workflow,
+        :lower_level,
+        %{level: level, reason: gettext("Lowered in its settings.")},
+        person
+      )
+
+  defp lowered(workflow, _bot, _person), do: {:ok, workflow}
+
+  @doc "Lowers `bot` to `level` through the workflow it runs as, with why. A bot at or below it stays where it is."
+  @spec lower(Bot.t(), pos_integer(), String.t(), map() | nil) ::
+          {:ok, Workflow.t()} | {:error, term()}
+  def lower(bot, level, why, person),
+    do: bot |> of() |> write(:lower_level, %{level: level, reason: why}, person)
+
+  @doc """
+  Runs `action` of the workflow a bot runs as in the name of `person`, its twin for a master. The rules of the bots let
+  them do it, so the workflow's own are not asked: no role in a project reaches it.
+  """
+  @spec write(Workflow.t(), atom(), map(), map() | nil) :: {:ok, Workflow.t()} | {:error, term()}
+  def write(workflow, action, params, person),
+    do:
+      Scope.update(workflow, action, params, person,
+        authorize?: false,
+        context: %{warn_on_transaction_hooks?: false}
+      )
 
   @doc """
   Archives or restores the workflow of `bot` with it. Archiving also stops the runs that go or wait:
@@ -191,6 +251,7 @@ defmodule MishkaAutomation.Bots.Body do
   end
 
   defp settings(bot) do
+    tools = offered(bot)
     {:ok, agent} = Plugins.fetch(:step_types, @agent)
 
     {:ok, settings} =
@@ -198,7 +259,11 @@ defmodule MishkaAutomation.Bots.Body do
         Map.merge(thinks_with(bot), %{
           prompt: @prompt,
           instructions: instructions(bot),
-          tools: bot.tools,
+          tools: Enum.map(tools, & &1.name),
+          ask_before: for(%{policy: :ask, name: name} <- tools, do: name),
+          answered_by: answered_by(bot),
+          timeout_hours: @card_hours,
+          skills: bot.skills,
           max_tokens: 8_192,
           rounds: 8,
           max_tool_calls: 16,
@@ -217,6 +282,10 @@ defmodule MishkaAutomation.Bots.Body do
 
     settings |> Shapes.to_data() |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
+
+  # Its account never signs in, so whoever answers for it says yes or no, or a person who decides cards.
+  defp answered_by(%{owner_id: nil}), do: ["permission:admin:dashboard:automation:decision"]
+  defp answered_by(%{owner_id: id}), do: ["user:" <> id | answered_by(%{owner_id: nil})]
 
   defp thinks_with(%{model_id: nil}), do: %{job: "default"}
   defp thinks_with(%{model_id: id}), do: %{model_id: id}

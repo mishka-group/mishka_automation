@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Bots.Page.Act do
 
       manual {Act, of: BotItem, action: :give, params: [:bot_id, :words]}
 
-    * `of`: the resource; the form's `record_id` names the record;
+    * `of`: the resource, or a function of the changeset that answers it; the form's `record_id` names the record;
     * `action`: its action, or the twin a master runs (`MishkaAutomation.Scope.update/4`);
     * `params`: the form's fields handed on by their names, or a function of the changeset and the
       record that answers them.
@@ -40,7 +40,11 @@ defmodule MishkaAutomation.Bots.Page.Act do
 
   defp done(nil, opts, changeset, person) do
     with {:ok, record} <-
-           record(opts[:of], Changeset.get_attribute(changeset, :record_id), person),
+           record(
+             resource(opts[:of], changeset),
+             Changeset.get_attribute(changeset, :record_id),
+             person
+           ),
          {:ok, _done} <-
            Scope.update(record, opts[:action], params(opts[:params], changeset, record), person),
          do: {:ok, Ash.UUID.generate()}
@@ -53,6 +57,9 @@ defmodule MishkaAutomation.Bots.Page.Act do
     with {:ok, made} <- Scope.create(resource, opts[:action], params, person, site_id),
          do: {:ok, made.id}
   end
+
+  defp resource(of, changeset) when is_function(of, 1), do: of.(changeset)
+  defp resource(of, _changeset), do: of
 
   defp record(resource, id, person) do
     resource

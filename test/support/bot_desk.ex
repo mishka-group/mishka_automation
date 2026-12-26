@@ -13,9 +13,10 @@ defmodule MishkaAutomation.Test.BotDesk do
   import MishkaCmsCore.Test.Factory
 
   alias MishkaAutomation.{BotItem, Knowledge, Provision, Run}
-  alias MishkaAutomation.Bots.{Mail, Wakes}
+  alias MishkaAutomation.Bots.{Body, Mail, Wakes}
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Notify.Notification
@@ -51,6 +52,44 @@ defmodule MishkaAutomation.Test.BotDesk do
     %{name: "Desk bot", job: "Answers how refunds work.", tools: ["knowledge.search"]}
     |> Map.merge(params)
     |> MishkaAutomation.make_bot!(opts(ctx))
+  end
+
+  @doc "`bot` one level higher, raised by `person` without evidence, as the site's owner may."
+  @spec raised!(struct(), struct()) :: struct()
+  def raised!(bot, person) do
+    workflow = Body.of(bot)
+
+    workflow
+    |> Generator.raise_level(
+      actor: person,
+      tenant: bot.site_id,
+      level: workflow.level + 1,
+      until: DateTime.add(DateTime.utc_now(), 30, :day),
+      anyway: "A test of what it does at this level"
+    )
+    |> Generator.generate()
+
+    now(bot)
+  end
+
+  @doc "Wakes of `bot` that ended well, as many as its site wants before it may ask to go up."
+  @spec earned!(struct()) :: struct()
+  def earned!(bot) do
+    %{id: workflow_id} = Body.of(bot)
+
+    for number <- 1..Trust.rule(bot.site_id).runs do
+      AshPostgres.DataLayer.Info.repo(Run, :mutate).query!(
+        """
+        INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, warned, inserted_at, updated_at)
+        VALUES ($1, $2, 'succeeded', false, $3, false,
+                (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => $4),
+                (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => $4))
+        """,
+        [Ecto.UUID.dump!(bot.site_id), Ecto.UUID.dump!(workflow_id), number, number / 1_000_000]
+      )
+    end
+
+    bot
   end
 
   @doc "A team made by the site's admin, with a new lead unless `opts` say another."

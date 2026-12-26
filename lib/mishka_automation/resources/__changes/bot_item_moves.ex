@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
   @moduledoc """
   What a person does with an item of a mailbox (#58), in one transaction with the bot locked, so no wake
-  begins for it in between: `to:` is `:answer`, `:give`, `:later`, `:close` or `:reopen`.
+  begins for it in between: `to:` is `:answer`, `:give`, `:later`, `:close`,
+  `:reopen`, or for a reply that is ready `:send`, `:reword` or `:drop`.
 
   A wake that goes for it is stopped first (`MishkaAutomation.Bots.Mail.stopped/2`), and what it cost so far
   stays on the item. The item's `trail` then keeps who did what, with their words. An answer also takes
@@ -49,6 +50,10 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
   defp to(:answer, _changeset, person),
     do: ended(%{state: :answered, sources: [], note: nil, answered_by_id: person && person.id})
 
+  defp to(:send, _changeset, _person), do: ended(%{state: :answered, note: nil})
+  defp to(:reword, _changeset, _person), do: %{state: :draft}
+  defp to(:drop, _changeset, _person), do: ended(%{state: :closed, answer: nil, sources: []})
+
   defp to(:close, _changeset, _person), do: ended(%{state: :closed, note: nil})
   defp to(:reopen, _changeset, _person), do: waits(%{put_off_by: nil, not_before: nil})
   defp to(:give, _changeset, _person), do: waits(%{put_off_by: nil, not_before: nil})
@@ -84,18 +89,23 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
       )
 
   defp trail(item, changeset, to, person) do
-    line = Mail.line(to, person, words(to, changeset))
+    line = Mail.line(to, person, words(to, changeset, item))
     [line | Enum.reverse(item.trail)] |> Enum.take(50) |> Enum.reverse()
   end
 
   # An answer is kept in its line too: opening the item again clears the item's own.
-  defp words(:answer, changeset), do: Changeset.get_attribute(changeset, :answer)
-  defp words(_to, changeset), do: Changeset.get_argument(changeset, :words)
+  defp words(to, changeset, _item) when to in [:answer, :reword],
+    do: Changeset.get_attribute(changeset, :answer)
+
+  defp words(:drop, changeset, item), do: Changeset.get_argument(changeset, :words) || item.answer
+  defp words(_to, changeset, _item), do: Changeset.get_argument(changeset, :words)
 
   defp followed(:answer, _changeset, item, person) do
     Mail.take(item, person)
     Wakes.tell_writer(item)
   end
+
+  defp followed(:send, _changeset, item, _person), do: Wakes.tell_writer(item)
 
   defp followed(:close, changeset, item, _person),
     do: if(Changeset.get_argument(changeset, :tell), do: Wakes.tell_writer(item))

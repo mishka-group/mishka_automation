@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.Bots.Words do
     do: entry(:warn, gettext("Waits for tomorrow"))
 
   def item(%{state: :person}), do: entry(:warn, gettext("Waits for a person"))
+  def item(%{state: :draft}), do: entry(:warn, gettext("Reply ready"))
   def item(%{state: :closed}), do: entry(:mute, gettext("Closed"))
 
   def item(%{state: :waiting}), do: entry(:mute, gettext("Waits"))
@@ -99,11 +100,20 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def did(%{"did" => "give"}), do: gettext("gave it to another bot")
   def did(%{"did" => "later"}), do: gettext("had it come back later")
   def did(%{"did" => "close"}), do: gettext("closed it without an answer")
+  def did(%{"did" => "send"}), do: gettext("sent the reply")
+  def did(%{"did" => "reword"}), do: gettext("changed the reply")
+  def did(%{"did" => "drop"}), do: gettext("dropped the reply")
   def did(%{"did" => "reopen"}), do: gettext("opened it again")
 
   @doc "Why an item stands as it does, or has no answer; nil when there is nothing to say."
   @spec note(map()) :: String.t() | nil
   def note(%{note: note}) when is_binary(note), do: Gettext.gettext(MishkaCmsCore.Gettext, note)
+
+  def note(%{state: :draft}),
+    do:
+      gettext(
+        "The bots may not post here by themselves. The reply waits until a person sends it or drops it."
+      )
 
   def note(%{state: :person}),
     do: gettext("A person has this talk, so the bot is silent in it until it is given back.")

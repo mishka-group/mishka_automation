@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
   alias MishkaAutomation.{BotItem, BotTeam}
   alias MishkaAutomation.Bots.Page.MailSearch
   alias MishkaAutomation.People.Roster
-  alias MishkaAutomationWeb.Bots.{ItemActs, Parts, Words}
+  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaCmsCore.Localized
 
@@ -529,22 +529,21 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
         </Components.card>
       </div>
       <div class="flex min-w-0 flex-col gap-4">
-        <Components.card title={gettext("Level")} icon="shield">
-          <Components.level_pill level={@record.level} />
-          <p class="mt-2.5 mb-0 text-xs font-medium leading-[1.55] text-[#6f6d68]">
-            {level(@record.level)} {gettext("None of its bots works at a higher level.")}
-          </p>
-        </Components.card>
-        <Components.later
-          icon="shield"
-          title={gettext("Lower it, or ask to go up")}
-          text={
-            gettext("A lower level takes effect at once. A higher one asks a person, with evidence.")
-          }
-          why={gettext("Not built yet.")}
-          testid="team-later-level"
+        <Levels.card
+          record={@record}
+          standing={@context.level.standing}
+          members={@context.members}
+          user={@context.actor}
+          may_write?={@context.may_write?}
         />
-        <Components.card title={gettext("What changed")} icon="clock" testid="team-changes">
+        <Components.card
+          :if={@context.level.moves != []}
+          title={gettext("What moved a level")}
+          icon="clock"
+        >
+          <Levels.moves moves={@context.level.moves} />
+        </Components.card>
+        <Components.card title={gettext("Who held it")} icon="pause" testid="team-changes">
           <div
             :for={change <- changes(@context.changes)}
             class="border-t border-[#f0efea] py-2.5 text-xs font-medium text-[#5c5a54]"
@@ -565,9 +564,6 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
   end
 
   defp cents(cost), do: cost |> Decimal.mult(100) |> Decimal.round(0, :up) |> Decimal.to_integer()
-
-  defp level(1), do: gettext("Its bots ask a person before each wake.")
-  defp level(_two), do: gettext("Its bots read alone, and ask before anything else.")
 
   defp changes(holds) do
     holds

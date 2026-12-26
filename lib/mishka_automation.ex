@@ -151,6 +151,7 @@ defmodule MishkaAutomation do
       define :archive_bot, action: :archive
       define :restore_bot, action: :restore
       define :move_bot, action: :move
+      define :ask_bot_up, action: :ask_up
     end
 
     resource MishkaAutomation.BotItem do
@@ -160,6 +161,15 @@ defmodule MishkaAutomation do
       define :bot_item_later, action: :later
       define :close_bot_item, action: :close
       define :reopen_bot_item, action: :reopen
+      define :send_bot_reply, action: :send
+      define :reword_bot_reply, action: :reword
+      define :drop_bot_reply, action: :drop
+    end
+
+    resource MishkaAutomation.BotTool do
+      define :give_bot_tool, action: :give
+      define :allow_bot_tool, action: :allow
+      define :take_bot_tool, action: :take
     end
 
     resource MishkaAutomation.BotTalk do
@@ -170,6 +180,8 @@ defmodule MishkaAutomation do
       define :make_bot_team, action: :create
       define :edit_bot_team, action: :edit
       define :archive_bot_team, action: :archive
+      define :lower_bot_team, action: :lower
+      define :ask_bot_team_up, action: :ask_up
     end
 
     resource MishkaAutomation.BotHold do
@@ -695,13 +707,18 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Bots.Search
     resource MishkaAutomation.Bots.Page.AddForm
     resource MishkaAutomation.Bots.Page.ItemAnswerForm
+    resource MishkaAutomation.Bots.Page.ItemRewordForm
     resource MishkaAutomation.Bots.Page.ItemGiveForm
     resource MishkaAutomation.Bots.Page.ItemLaterForm
     resource MishkaAutomation.Bots.Page.LeadForm
+    resource MishkaAutomation.Bots.Page.LevelLowerForm
+    resource MishkaAutomation.Bots.Page.LevelAskForm
     resource MishkaAutomation.Bots.Page.MailSearch
     resource MishkaAutomation.Bots.Page.BotMoveForm
+    resource MishkaAutomation.Bots.Page.SkillGiveForm
     resource MishkaAutomation.Bots.Page.TeamEndForm
     resource MishkaAutomation.Bots.Page.TeamForm
+    resource MishkaAutomation.Bots.Page.ToolGiveForm
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm
     resource MishkaAutomation.Knowledge.Page.RerankerForm
     resource MishkaAutomation.Knowledge.Page.VoiceForm

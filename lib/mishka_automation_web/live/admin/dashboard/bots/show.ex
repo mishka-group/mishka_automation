@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Bots.Page.BotMoveForm
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.{ItemActs, Parts, Words}
+  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Uses, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -60,12 +60,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
     new_socket =
       socket
-      |> assign(page_title: gettext("Bot"), id: id, reader: user, params: %{}, uri: nil)
+      |> assign(
+        page_title: gettext("Bot"),
+        id: id,
+        reader: user,
+        params: %{},
+        uri: nil,
+        tab: nil,
+        level: nil
+      )
       |> assign(window: nil, form_round: 0, settings_round: 0, may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> ItemActs.attach(&load/1)
+      |> Uses.attach(&load/1)
+      |> Levels.attach(&load/1)
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
 
@@ -80,15 +90,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       bot ->
         context = %{actor: user, site_id: user.site_id, record: bot}
 
-        assign(socket,
-          bot: bot,
-          page_title: bot.name,
-          latest: Page.latest(bot, user),
-          tabs: PageParts.all(@page, :tab, context),
-          header_parts: PageParts.all(@page, :header_action, context)
-        )
+        new_socket =
+          assign(socket,
+            bot: bot,
+            page_title: bot.name,
+            latest: Page.latest(bot, user),
+            tabs: PageParts.all(@page, :tab, context),
+            header_parts: PageParts.all(@page, :header_action, context)
+          )
+
+        read_level(new_socket)
     end
   end
+
+  # Where it stands and what moved it: read only for the tab that says it.
+  defp read_level(
+         %{assigns: %{bot: %Bot{} = bot, tab: %{key: "settings"}, reader: user}} = socket
+       ),
+       do: assign(socket, :level, Levels.facts(bot, [bot], user))
+
+  defp read_level(socket), do: assign(socket, :level, nil)
 
   @impl true
   def handle_params(params, uri, socket) do
@@ -101,13 +122,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         _mail -> %{"bot" => socket.assigns.id, "view" => "mail"}
       end
 
-    {:noreply,
-     assign(socket,
-       params: Map.take(params, ["tab"]),
-       tab: tab,
-       result: result,
-       url_state: UrlNames.decode(kept, uri, BotItem, @names)
-     )}
+    new_socket =
+      socket
+      |> assign(params: Map.take(params, ["tab"]), tab: tab, result: result)
+      |> assign(url_state: UrlNames.decode(kept, uri, BotItem, @names))
+      |> read_level()
+
+    {:noreply, new_socket}
   end
 
   ## The buttons of the head
@@ -211,8 +232,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       {:noreply,
        act(socket, :restore, %{}, gettext("It is back, asleep. Its keys stay revoked."))}
 
-  def handle_event("item_do_close", params, socket),
-    do: {:noreply, ItemActs.close(socket, params, &load/1)}
+  def handle_event("item_do_" <> act, params, socket),
+    do: {:noreply, ItemActs.confirmed(socket, act, params, &load/1)}
+
+  def handle_event("do_take_tool", params, %{assigns: %{bot: %Bot{}}} = socket),
+    do: {:noreply, Uses.take(socket, params, &load/1)}
+
+  def handle_event("do_drop_skill", params, %{assigns: %{bot: %Bot{}}} = socket),
+    do: {:noreply, Uses.drop(socket, params, &load/1)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -288,10 +315,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp closed(%{assigns: %{window: nil}} = socket), do: socket
-
-  defp closed(%{assigns: %{window: which}} = socket),
-    do: socket |> Windows.close(@windows[which]) |> assign(:window, nil)
+  defp closed(socket), do: Parts.closed(socket, @windows)
 
   ## Drawing
 
@@ -325,6 +349,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         site_id: assigns.reader.site_id,
         record: bot,
         latest: assigns.latest,
+        level: assigns.level,
+        may_write?: assigns.may_write?,
         result: assigns.result,
         url_state: assigns.url_state,
         round: assigns.settings_round
@@ -386,6 +412,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         testid="bot-move-save"
       />
       <ItemActs.window act={@item_act} user={@reader} />
+      <Levels.window act={@level_act} user={@reader} />
+      <Uses.window gives={@gives} bot={@bot} user={@reader} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

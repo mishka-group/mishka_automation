@@ -18,14 +18,17 @@ defmodule MishkaAutomation.Bots.Page do
     BotItem,
     BotTalk,
     BotTeam,
+    BotTool,
     Model,
     Scope,
+    Skill,
+    Skills,
     Spend,
     UsageDay,
     Wait
   }
 
-  alias MishkaAutomation.Bots.Tools
+  alias MishkaAutomation.Bots.{Body, Levels}
   alias MishkaAutomation.Knowledge.Sources, as: Clock
   alias MishkaAutomation.Run.List, as: Runs
   alias MishkaAutomationWeb.Design
@@ -40,6 +43,13 @@ defmodule MishkaAutomation.Bots.Page do
   @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
 
   @readers ["admin:dashboard:automation:bots", "admin:api:automation:bots"] ++ @writers
+
+  @doc "The page parts `data` (`\"dashboard:page_parts\"`) with those `own` answers for its kind, when it is about `page`."
+  @spec with_parts(map(), String.t(), (atom() -> [map()])) :: map()
+  def with_parts(%{page: page, kind: kind, parts: parts} = data, page, own),
+    do: %{data | parts: parts ++ own.(kind)}
+
+  def with_parts(data, _page, _own), do: data
 
   @doc "The permissions that may make, change and write to a bot."
   @spec writers() :: [String.t()]
@@ -313,7 +323,7 @@ defmodule MishkaAutomation.Bots.Page do
     mail =
       BotItem
       |> every(person)
-      |> Ash.Query.filter(state in [:waiting, :taken, :person])
+      |> Ash.Query.filter(state in ^BotItem.open_states())
       |> Ash.count!(opts)
 
     {:ok, teams} =
@@ -347,23 +357,85 @@ defmodule MishkaAutomation.Bots.Page do
 
   ## What a form offers
 
-  @doc "The tools a bot may be given, for its form: those the person may use themselves."
-  @spec tool_options(map()) :: [{String.t(), String.t()}]
-  def tool_options(state) do
-    tools = Tools.all()
-    beyond = Tools.beyond(tools, AccessPermissions.with_permissions(state.current_user))
-    for tool <- tools -- beyond, do: {tool_label(tool), tool}
+  @doc "What a bot may do with a tool, for its form."
+  @spec policy_options(map()) :: [{String.t(), String.t()}]
+  def policy_options(_state),
+    do: for({policy, label} <- policies(), do: {label, to_string(policy)})
+
+  @doc "What a bot may do with a tool, by its policy, in words."
+  @spec policies() :: [{:alone | :ask | :never, String.t()}]
+  def policies,
+    do: [
+      {:alone, gettext("Runs alone")},
+      {:ask, gettext("Asks first")},
+      {:never, gettext("Never")}
+    ]
+
+  @doc "The tool `id` of a bot as `person` may read it, or nil when it is not here."
+  @spec tool(map(), String.t()) :: BotTool.t() | nil
+  def tool(person, id) do
+    case Ash.get(
+           BotTool,
+           id,
+           [action: one_read(person), not_found_error?: false] ++
+             Scope.opts(person, person.site_id)
+         ) do
+      {:ok, tool} -> tool
+      {:error, _not_an_id} -> nil
+    end
   end
 
-  @doc "What a tool of a bot does, in a few words."
-  @spec tool_label(String.t()) :: String.t()
-  def tool_label("knowledge.search"), do: gettext("Search the site's notes")
-  def tool_label(name), do: name
+  @doc "The names of the tools of `bot`. One query."
+  @spec tool_names(Bot.t()) :: [String.t()]
+  def tool_names(bot), do: bot |> Body.tools() |> Enum.map(& &1.name)
 
-  @doc "The levels a bot may work at."
+  @doc "The skills of `bot`, each its name, its title and whether a step can load it now. Two queries, none for a bot without one."
+  @spec bot_skills(Bot.t()) :: [%{name: String.t(), title: String.t(), live?: boolean()}]
+  def bot_skills(%{skills: names, site_id: site_id}) do
+    for name <- names do
+      case Skills.live(site_id, [name]) do
+        {:ok, [%{title: title} = live]} -> %{name: name, title: title, live?: not live.off?}
+        {:error, _sentence} -> %{name: name, title: name, live?: false}
+      end
+    end
+  end
+
+  @doc "The picker of a skill for a bot: the live ones every workflow of its site may use and it lacks."
+  @spec skills(Ash.Query.t(), map()) :: Ash.Query.t()
+  def skills(query, state) do
+    %{site_id: site_id, has: has} = state.defaults
+
+    query
+    |> Ash.Query.filter(is_nil(site_id) or site_id == ^site_id)
+    |> Ash.Query.filter(not is_nil(live_version) and is_nil(off_at) and who == :site)
+    |> Ash.Query.filter(slug not in ^has)
+    |> Ash.Query.sort(title: :asc)
+  end
+
+  @doc "The skills of `bot` with the one a form picked, by its name."
+  @spec with_skill(Ash.Changeset.t(), Bot.t()) :: %{skills: [String.t()]}
+  def with_skill(changeset, bot) do
+    skill =
+      Ash.get!(Skill, Ash.Changeset.get_attribute(changeset, :skill_id),
+        action: :for_site,
+        authorize?: false,
+        tenant: bot.site_id
+      )
+
+    %{skills: Enum.uniq(bot.skills ++ [skill.slug])}
+  end
+
+  @doc "The levels a form of a bot or of a new team offers: those it may start at, and what it has. More is asked for."
   @spec level_options(map()) :: [{String.t(), String.t()}]
-  def level_options(_state),
-    do: for(level <- 1..2, do: {Design.level_option(level), to_string(level)})
+  def level_options(state) do
+    has =
+      case state do
+        %{form: %{data: %Bot{level: level}}} when is_integer(level) -> level
+        _new -> Levels.start()
+      end
+
+    for level <- 1..max(has, Levels.start()), do: {Design.level_option(level), to_string(level)}
+  end
 
   @doc "The picker of a bot's model: the models of the form's site that are on."
   @spec models(Ash.Query.t(), map()) :: Ash.Query.t()

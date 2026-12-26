@@ -21,9 +21,15 @@ defmodule MishkaAutomation.Bots.Mail do
   | `guest`, `guest_name` | who wrote it, by the chat's own id, when they have no account of the site |
   | `from_id` | the person of the site who wrote it, when their account is linked |
   | `wake_key` | the reason, so the same one twice is one wake |
+  | `asks_first` | whether the answer waits until a person sends it |
 
   What the bot has to say about it is `reply/1` once the item ended: its answer, or the one fixed
   sentence of the cap it met. That sentence costs no model call, and a guest hears it once a day.
+
+  ## Reply ready
+
+  Where the bots may not write by themselves (`asks_first`), an answer waits as a draft, and who answers for the
+  bot is told (`ready/1`): a person sends it, changes it or drops it. Only a sent one is a `reply/1`.
 
   ## A person in its place
 
@@ -45,10 +51,13 @@ defmodule MishkaAutomation.Bots.Mail do
   require Ash.Query
 
   @may %{
-    answer: [:waiting, :taken, :person, :failed],
-    give: [:waiting, :taken, :person, :failed],
+    answer: [:waiting, :taken, :person, :draft, :failed],
+    give: [:waiting, :taken, :person, :draft, :failed],
     later: [:waiting, :taken, :person],
     close: [:waiting, :taken, :person],
+    send: [:draft],
+    reword: [:draft],
+    drop: [:draft],
     reopen: [:answered, :failed, :closed]
   }
 
@@ -162,20 +171,36 @@ defmodule MishkaAutomation.Bots.Mail do
       {gettext_noop("Your message waits"),
        gettext_noop("The team of \"{$bot}\" is on hold, so an answer takes longer."), :info}
 
-  defp tell_person(item, nil) do
+  @doc "Tells who has the talk of `item`, else who answers for its bot, that a reply waits to be sent."
+  @spec ready(BotItem.t()) :: :ok
+  def ready(item) do
+    talk = taken_over(item.bot_id, item.talk, item.site_id)
+
+    tell_person(item, talk && talk.by_id, {
+      gettext_noop("A reply waits for you"),
+      gettext_noop("\"{$bot}\" has a reply ready. It goes out when you send it."),
+      :warn
+    })
+
+    :ok
+  end
+
+  defp tell_person(item, person_id), do: tell_person(item, person_id, silent())
+
+  defp tell_person(item, nil, words) do
     case Ash.get!(Bot, item.bot_id, engine(item)).owner_id do
       nil -> :ok
-      owner_id -> tell_person(item, owner_id)
+      owner_id -> tell(item, owner_id, "automation:bot:person", words)
     end
   end
 
-  defp tell_person(item, person_id),
+  defp tell_person(item, person_id, words),
+    do: tell(item, person_id, "automation:bot:person", words)
+
+  defp silent,
     do:
-      tell(item, person_id, "automation:bot:person", {
-        gettext_noop("A message waits for you"),
-        gettext_noop("\"{$bot}\" is silent in this talk until you give it back."),
-        :warn
-      })
+      {gettext_noop("A message waits for you"),
+       gettext_noop("\"{$bot}\" is silent in this talk until you give it back."), :warn}
 
   defp tell(item, person_id, type, {title, body, severity}) do
     bot = Ash.get!(Bot, item.bot_id, engine(item))

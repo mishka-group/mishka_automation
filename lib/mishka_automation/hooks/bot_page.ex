@@ -19,16 +19,13 @@ defmodule MishkaAutomation.Hooks.BotPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Bots.Page
-  alias MishkaAutomationWeb.Bots.Tabs
+  alias MishkaAutomationWeb.Bots.{Tabs, Uses}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show
 
   @page MishkaAutomation.Events.bot_page()
 
   @impl true
-  def call(%{page: @page, kind: kind, parts: parts} = data),
-    do: {:reply, %{data | parts: parts ++ own(kind)}}
-
-  def call(data), do: {:reply, data}
+  def call(data), do: {:reply, Page.with_parts(data, @page, &own/1)}
 
   defp own(:tab) do
     [
@@ -41,7 +38,7 @@ defmodule MishkaAutomation.Hooks.BotPage do
         count: {Tabs, :open_items}
       },
       %{key: "wakes", label: gettext_noop("Wakes"), order: 30, render: {Tabs, :wakes}},
-      %{key: "uses", label: gettext_noop("What it may use"), order: 40, render: {Tabs, :uses}},
+      %{key: "uses", label: gettext_noop("What it may use"), order: 40, render: {Uses, :tab}},
       %{
         key: "settings",
         label: gettext_noop("Settings"),

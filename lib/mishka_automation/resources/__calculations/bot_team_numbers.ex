@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Resources.Calculations.BotTeamNumbers do
 
   use Ash.Resource.Calculation
 
-  alias MishkaAutomation.Bots.Wakes
-  alias MishkaAutomation.{BotTeam, Spend}
+  alias MishkaAutomation.{BotItem, BotTeam, Spend}
+  alias MishkaAutomation.Bots.{Numbers, Wakes}
 
   require Ash.Query
 
@@ -24,15 +24,7 @@ defmodule MishkaAutomation.Resources.Calculations.BotTeamNumbers do
   def load(_query, _opts, _context), do: [:id, :site_id]
 
   @impl true
-  def calculate(teams, _opts, _context) do
-    numbers =
-      teams
-      |> Enum.group_by(& &1.site_id, & &1.id)
-      |> Enum.flat_map(fn {site_id, ids} -> of_site(site_id, ids) end)
-      |> Map.new()
-
-    Enum.map(teams, &Map.get(numbers, &1.id, @none))
-  end
+  def calculate(teams, _opts, _context), do: Numbers.by_site(teams, @none, &of_site/2)
 
   defp of_site(site_id, ids) do
     today = Wakes.today(site_id)
@@ -42,9 +34,9 @@ defmodule MishkaAutomation.Resources.Calculations.BotTeamNumbers do
     |> Ash.Query.filter(id in ^ids)
     |> Ash.Query.select([:id])
     |> counted(:bots, :bots, expr(is_nil(archived_at)))
-    |> counted(:mail, :items, expr(state in [:waiting, :taken, :person]))
+    |> counted(:mail, :items, expr(state in ^BotItem.open_states()))
     |> counted(:working, :items, expr(state == :taken))
-    |> counted(:person, :items, expr(state == :person))
+    |> counted(:person, :items, expr(state in [:person, :draft]))
     |> counted(:woke_today, :items, expr(taken_at >= ^today))
     |> counted(:done_today, :items, expr(ended_at >= ^today and state == :answered))
     |> Ash.read!(tenant: site_id, authorize?: false)

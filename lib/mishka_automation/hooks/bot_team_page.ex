@@ -23,10 +23,7 @@ defmodule MishkaAutomation.Hooks.BotTeamPage do
   @page MishkaAutomation.Events.bot_team_page()
 
   @impl true
-  def call(%{page: @page, kind: kind, parts: parts} = data),
-    do: {:reply, %{data | parts: parts ++ own(kind)}}
-
-  def call(data), do: {:reply, data}
+  def call(data), do: {:reply, Page.with_parts(data, @page, &own/1)}
 
   defp own(:tab) do
     [

@@ -40,10 +40,10 @@ defmodule MishkaAutomation.BotItem do
   ## Who may do what
 
   Reading takes the bots area on the person's own site, and then their own items, or all of them for
-  whoever may read the site's Knowledge, since an answer holds what the notes say. Writing one takes the
-  write area and the right to use every tool of the bot
-  (`MishkaAutomation.Resources.Validations.MayAskBot`): nobody reaches through a bot what they may not reach
-  themselves.
+  whoever may read the site's Knowledge and use every tool the bot had when it woke for it (`needs`,
+  `MishkaAutomation.Resources.Checks.BotAnswers`), since an answer holds what those tools read. Writing one takes the
+  write area; what the bot may use for whoever wrote is asked at each call (`MishkaAutomation.Hooks.BotGuest`), so
+  nobody reaches through a bot what they may not reach themselves.
 
   ## How long it is kept
 
@@ -68,6 +68,7 @@ defmodule MishkaAutomation.BotItem do
 
   alias MishkaAutomation.Resources.Actions.{BeginWake, EndWake}
   alias MishkaAutomation.Resources.Changes.{BotItemArrives, BotItemMoves, BotItemWakes}
+  alias MishkaAutomation.Resources.Checks.BotAnswers
   alias MishkaAutomation.Resources.Validations.{BotItemMove, MayAskBot}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -77,7 +78,6 @@ defmodule MishkaAutomation.BotItem do
 
   @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
   @readers ["admin:dashboard:automation:bots", "admin:api:automation:bots"] ++ @writers
-  @knowledge ["admin:dashboard:automation:knowledge", "admin:api:automation:knowledge"]
   @said [:bot_id, :text, :kind, :wake]
   @keep_days 90
   @most 600
@@ -93,6 +93,12 @@ defmodule MishkaAutomation.BotItem do
       __MODULE__
       |> Ash.Query.for_read(:of_run, %{run_id: run_id}, tenant: site_id, authorize?: false)
       |> Ash.read_one!()
+
+  @open [:waiting, :taken, :person, :draft]
+
+  @doc "The states of an item nobody finished yet."
+  @spec open_states() :: [atom()]
+  def open_states, do: @open
 
   @folders ~w(inbox working person later done)
 
@@ -113,7 +119,7 @@ defmodule MishkaAutomation.BotItem do
     do:
       Ash.Query.filter(
         query,
-        state == :person or
+        state in [:person, :draft] or
           (state == :taken and exists(run.waits, kind == :decision and state == :open))
       )
 
@@ -270,9 +276,9 @@ defmodule MishkaAutomation.BotItem do
 
     create :hear do
       description "Automation's own: something reached a bot from a chat, a schedule or a signal (`MishkaAutomation.Bots.Mail.hear/2`)."
-      accept @said ++ [:talk, :room, :guest, :guest_name, :wake_key, :from_id]
+      accept @said ++ [:talk, :room, :guest, :guest_name, :wake_key, :from_id, :asks_first]
       validate {TenantContext, require_master: false}
-      validate {MayAskBot, tools: false}
+      validate MayAskBot
       upsert? true
       upsert_identity :one_wake
       upsert_fields [:text, :guest_name, :updated_at]
@@ -395,6 +401,72 @@ defmodule MishkaAutomation.BotItem do
       change BotItemWakes
     end
 
+    update :send do
+      description "Sends the reply a bot has ready, as the bot: it goes where the question was asked."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      validate {BotItemMove, to: :send}
+      change {BotItemMoves, to: :send}
+    end
+
+    update :master_send do
+      description "Sends the reply a bot of any site has ready: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate {BotItemMove, to: :send}
+      change {BotItemMoves, to: :send}
+    end
+
+    update :reword do
+      description "Changes the reply a bot has ready; it still waits to be sent."
+      require_atomic? false
+      accept [:answer]
+      require_attributes [:answer]
+      validate {TenantContext, require_master: false}
+      validate string_length(:answer, max: 800)
+      validate {BotItemMove, to: :reword}
+      change {BotItemMoves, to: :reword}
+    end
+
+    update :master_reword do
+      description "Changes the reply a bot of any site has ready: a master."
+      require_atomic? false
+      accept [:answer]
+      require_attributes [:answer]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate string_length(:answer, max: 800)
+      validate {BotItemMove, to: :reword}
+      change {BotItemMoves, to: :reword}
+    end
+
+    update :drop do
+      description "Drops the reply a bot has ready: nothing is sent, and whoever asked gets no answer."
+      require_atomic? false
+      accept []
+      argument :words, :string, constraints: [max_length: 160]
+      validate {TenantContext, require_master: false}
+      validate {BotItemMove, to: :drop}
+      change {BotItemMoves, to: :drop}
+    end
+
+    update :master_drop do
+      description "Drops the reply a bot of any site has ready: a master."
+      require_atomic? false
+      accept []
+      argument :words, :string, constraints: [max_length: 160]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate {BotItemMove, to: :drop}
+      change {BotItemMoves, to: :drop}
+    end
+
     update :to_person do
       description "Automation's own: an item waits for a person, who has its talk."
       require_atomic? false
@@ -410,8 +482,10 @@ defmodule MishkaAutomation.BotItem do
       description "Automation's own: an item goes to another bot, with its bot's move or its team's end."
       require_atomic? false
       accept [:bot_id, :team_id, :cost]
-      change filter(expr(state in [:waiting, :taken, :person]))
+      change filter(expr(state in ^@open))
       change set_attribute(:state, :waiting)
+      change set_attribute(:answer, nil)
+      change set_attribute(:sources, [])
       change set_attribute(:wake_key, nil)
       change set_attribute(:run_id, nil)
       change BotItemWakes
@@ -456,8 +530,8 @@ defmodule MishkaAutomation.BotItem do
     end
 
     update :taken do
-      description "The engine: the bot woke for this item, as this run."
-      accept [:run_id]
+      description "The engine: the bot woke for this item, as this run, with these tools."
+      accept [:run_id, :needs]
       change filter(expr(state == :waiting))
       change set_attribute(:state, :taken)
       change set_attribute(:taken_at, &DateTime.utc_now/0)
@@ -476,8 +550,16 @@ defmodule MishkaAutomation.BotItem do
       require_atomic? false
       accept [:state, :answer, :sources, :note, :cost, :limit]
       validate one_of(:state, [:answered, :failed])
-      change filter(expr(state in [:waiting, :taken, :person]))
+      change filter(expr(state in ^@open))
       change set_attribute(:ended_at, &DateTime.utc_now/0)
+    end
+
+    update :ready do
+      description "Its wake ended with an answer the bot may not send by itself: it waits until a person sends it or drops it."
+      require_atomic? false
+      accept [:answer, :sources, :cost]
+      change filter(expr(state == :taken))
+      change set_attribute(:state, :draft)
     end
 
     action :end_wake do
@@ -516,6 +598,7 @@ defmodule MishkaAutomation.BotItem do
              :taken,
              :put_off,
              :finish,
+             :ready,
              :end_wake,
              :sweep
            ]) do
@@ -537,7 +620,7 @@ defmodule MishkaAutomation.BotItem do
 
     policy action_type([:read, :update]) do
       authorize_if expr(from_id == ^actor(:id))
-      authorize_if {AccessPermissions, permissions: @knowledge}
+      authorize_if BotAnswers
     end
   end
 
@@ -577,7 +660,7 @@ defmodule MishkaAutomation.BotItem do
       allow_nil? false
       public? true
       default :waiting
-      constraints one_of: [:waiting, :taken, :person, :answered, :failed, :closed]
+      constraints one_of: [:waiting, :taken, :person, :draft, :answered, :failed, :closed]
     end
 
     attribute :wake, :boolean do
@@ -639,6 +722,21 @@ defmodule MishkaAutomation.BotItem do
       constraints one_of: [:guest, :room, :day, :busy]
 
       description "The cap an item of a chat met; `note` is then the sentence the writer is answered."
+    end
+
+    attribute :asks_first, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether its answer waits until a person sends it: the bots may not write by themselves where it was asked."
+    end
+
+    attribute :needs, {:array, :string} do
+      allow_nil? false
+      default []
+
+      description "The permissions its bot's tools took when it woke: who may read an answer that another person asked for."
     end
 
     attribute :trail, {:array, :map} do

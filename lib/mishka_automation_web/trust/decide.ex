@@ -555,7 +555,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   end
 
   defp people(user, card, to) do
-    project_id = card.workflow && card.workflow.project_id
+    # No role in a project raises a bot.
+    project_id =
+      case card.workflow do
+        %{bot_id: nil, project_id: id} -> id
+        _a_bot_or_none -> nil
+      end
+
     raisers = Trust.raisers(card.site_id, project_id, to)
     [user | Enum.reject(raisers, &(&1.id == user.id))]
   end

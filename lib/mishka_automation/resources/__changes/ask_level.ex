@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   Asks to raise a workflow one level (#56, "Ask to go up"): the workflow must be allowed to ask
   (`MishkaAutomation.Workflow.Trust.may_ask/1`, its evidence read here in one query, and its
   failed step records of its window counted in one more for the card) and `to_id`
-  must be a person who may raise it to the next level (`MishkaAutomation.Workflow.Trust.raisers/3`:
+  must be a person who may raise it to the next level (`MishkaAutomation.Workflow.Trust.raisers_of/1`:
   the owner, a master, or a publisher of its project whose ceiling reaches it). Then, in the
   same transaction, it opens a level card on Decisions (`MishkaAutomation.Wait :open_level`): the
   move, why, the measured evidence as the card's proof, and an empty record of the gate's lines a
@@ -68,10 +68,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   defp raiser(workflow, to_id) do
     to_level = workflow.level + 1
 
-    case Enum.find(
-           Trust.raisers(workflow.site_id, workflow.project_id, to_level),
-           &(&1.id == to_id)
-         ) do
+    case Enum.find(Trust.raisers_of(workflow), &(&1.id == to_id)) do
       nil ->
         {:error, :to_id,
          plain("default", gettext_noop("Choose a person who may raise it to level {$n}."),

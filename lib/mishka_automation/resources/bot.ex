@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Bot do
   Reading takes the bots area of Automation, changing one its write area
   (`admin:dashboard:automation:bots`, `:bots:write`), on the person's own site; a master works on any
   site. A person gives a bot only the tools they may use themselves
-  (`MishkaAutomation.Bots.Tools.beyond/2`).
+  (`MishkaAutomation.BotTool`, `MishkaAutomation.Bots.Tools.beyond/3`).
 
   ## Real time
 
@@ -44,7 +44,10 @@ defmodule MishkaAutomation.Bot do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Actions.FollowLevel
+
   alias MishkaAutomation.Resources.Changes.{
+    BotAsksUp,
     BotBack,
     BotEnds,
     BotIs,
@@ -69,15 +72,16 @@ defmodule MishkaAutomation.Bot do
     :persona,
     :model_id,
     :owner_id,
-    :tools,
     :level,
     :at_once,
     :wakes_a_day,
     :run_minutes,
+    :skills,
     :guest_a_day,
     :room_a_day
   ]
 
+  @tools [max_length: 40, items: [max_length: 200]]
   @archived dgettext_noop("errors", "This bot is archived. Restore it first.")
 
   @paused dgettext_noop("errors", "This bot is paused already.")
@@ -171,6 +175,7 @@ defmodule MishkaAutomation.Bot do
       description "Makes a bot on the person's own site, with an account of its own. It is asleep until something reaches it."
       primary? true
       accept [:team_id | @told]
+      argument :tools, {:array, :string}, default: [], constraints: @tools
       validate {TenantContext, require_master: false}
       change BotMade
     end
@@ -178,6 +183,7 @@ defmodule MishkaAutomation.Bot do
     create :master_create do
       description "Makes a bot on the site a master picks."
       accept [:site_id, :team_id | @told]
+      argument :tools, {:array, :string}, default: [], constraints: @tools
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -342,10 +348,47 @@ defmodule MishkaAutomation.Bot do
       change {BotMoves, to: :restore}
       change BotBack
     end
+
+    update :ask_up do
+      description "Asks a person who may raise levels to raise a bot one level, with the evidence of its wakes: a card in Decisions."
+      require_atomic? false
+      argument :to_id, :uuid, allow_nil?: false
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 400]
+      validate {TenantContext, require_master: false}
+      change BotAsksUp
+    end
+
+    update :master_ask_up do
+      description "Asks to raise a bot of any site one level: a master."
+      require_atomic? false
+      multitenancy :bypass
+      argument :to_id, :uuid, allow_nil?: false
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 400]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change BotAsksUp
+    end
+
+    update :leveled do
+      description "Automation's own: the level the workflow it runs as was raised to, or fell to."
+      require_atomic? false
+      accept [:level]
+    end
+
+    action :follow_level do
+      description "The level of a workflow moved (`:level_changed`): the bot that runs as it works at that level, and the team it stands for follows."
+      transaction? true
+      argument :signal, MishkaAutomation.Engine.Signals.LevelChanged, allow_nil?: false
+      run FollowLevel
+    end
   end
 
   policies do
-    policy action(:by_account) do
+    bypass [action(:follow_level), signal_in(MishkaAutomation.Engine.Signals, :level_changed)] do
+      authorize_if always()
+    end
+
+    policy action([:by_account, :leveled, :follow_level]) do
       forbid_if always()
     end
 
@@ -441,21 +484,21 @@ defmodule MishkaAutomation.Bot do
       description "A few words about its tone."
     end
 
-    attribute :tools, {:array, :string} do
+    attribute :skills, {:array, :string} do
       allow_nil? false
       public? true
       default []
-      constraints max_length: 40, items: [max_length: 200]
-      description "The tools it may call, by the names the MCP hub knows."
+      constraints max_length: 10, items: [max_length: 120]
+      description "The skills of the site it loads when the work calls for them, by their names."
     end
 
     attribute :level, :integer do
       allow_nil? false
       public? true
       default 2
-      constraints min: 1, max: 2
+      constraints min: 1, max: 4
 
-      description "How much it may do alone: at level 1 a person lets each wake go, at level 2 it reads alone."
+      description "How much it may do alone, as of a workflow; a new one starts at 2 at most, and more is asked for (`:ask_up`)."
     end
 
     attribute :at_once, :integer do
@@ -542,6 +585,13 @@ defmodule MishkaAutomation.Bot do
       description "The person who answers for it."
     end
 
+    has_many :tools, MishkaAutomation.BotTool do
+      public? true
+      read_action :read_any
+      sort name: :asc
+      description "What it may use, each with its policy."
+    end
+
     belongs_to :team, MishkaAutomation.BotTeam do
       public? true
       read_action :read_any
@@ -565,6 +615,12 @@ defmodule MishkaAutomation.Bot do
       public? true
       read_action :related
       sortable? false
+    end
+  end
+
+  signals_in do
+    from MishkaAutomation.Engine.Signals do
+      on :level_changed, :follow_level
     end
   end
 

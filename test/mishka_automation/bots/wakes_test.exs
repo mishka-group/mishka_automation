@@ -190,17 +190,28 @@ defmodule MishkaAutomation.Bots.WakesTest do
   end
 
   describe "who reaches a bot" do
-    test "only a person who may use every tool it has", ctx do
+    test "whoever may write to it, but it uses no tool for them that they may not use themselves",
+         ctx do
       bot = bot!(ctx)
-      no_notes = person!(ctx, [@bots])
+      searches(ctx)
+      answers(ctx, "I may not look that up for you.")
+      item = say!(bot, person!(ctx, [@bots]))
+      drain()
 
-      assert_raise Ash.Error.Invalid, ~r/which you may not use yourself/, fn ->
-        say!(bot, no_notes)
-      end
+      assert %{state: :answered, sources: []} = now(item)
+      assert_received {:ai_stand_in, _port, %{body: _first}}
+      assert_received {:ai_stand_in, _port, %{body: told}}
 
-      assert %{state: :waiting} = say!(bot, person!(ctx, [@bots, @knowledge]))
-      no_tool = bot!(ctx, %{name: "Thinker", tools: []})
-      assert %{state: :waiting} = say!(no_tool, no_notes)
+      assert inspect(told, limit: :infinity, printable_limit: :infinity) =~
+               "may not use this tool"
+
+      refute inspect(told, limit: :infinity, printable_limit: :infinity) =~ "fourteen days"
+
+      searches(ctx)
+      answers(ctx, "Fourteen days.", [ctx.address])
+      item = say!(bot, person!(ctx, [@bots, @knowledge]))
+      drain()
+      assert %{state: :answered, sources: [_note]} = now(item)
     end
 
     test "never another site's person, by any of its ids", ctx do

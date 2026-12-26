@@ -59,6 +59,12 @@ defmodule MishkaAutomation.Knowledge.Reader do
       doc:
         "Whether it reads its person's own personal notes: never for a workflow run or an eval suite, whose answers other people read (ADR 0037)."
 
+    field :visitor, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether it reads for a signed-out visitor of the site: only published records, each read as nobody (`MishkaAutomation.Bots.Guests`)."
+
     field :call, map(),
       default: %{},
       doc:
@@ -79,7 +85,7 @@ defmodule MishkaAutomation.Knowledge.Reader do
          {:ok, reader} <-
            opts
            |> Map.new()
-           |> Map.merge(%{actor: actor, site_id: site_id, tags: tags(actor)})
+           |> Map.merge(%{actor: actor, site_id: site_id, tags: tags(actor, opts[:visitor])})
            |> builder() do
       memories = memories(actor, site_id)
 
@@ -89,7 +95,11 @@ defmodule MishkaAutomation.Knowledge.Reader do
          | memory_ids: Enum.map(memories, & &1.id),
            systems:
              Map.new(
-               for %{system: key} = memory <- memories, key != "built_in", do: {memory.id, key}
+               for(
+                 %{system: key} = memory <- memories,
+                 key != "built_in" and not reader.visitor,
+                 do: {memory.id, key}
+               )
              )
        }}
     else
@@ -140,6 +150,11 @@ defmodule MishkaAutomation.Knowledge.Reader do
   @spec in_run?(t()) :: boolean()
   def in_run?(%__MODULE__{project_id: project_id}), do: is_binary(project_id)
 
+  @doc "Whom a found record is read as: the person, or nobody for a visitor."
+  @spec reads_as(t()) :: map() | nil
+  def reads_as(%__MODULE__{visitor: true}), do: nil
+  def reads_as(%__MODULE__{actor: actor}), do: actor
+
   defp site(%{site_id: own} = actor, wanted) do
     case {AdminSite.master?(actor), wanted, own} do
       {true, site_id, _own} when is_binary(site_id) -> {:ok, site_id}
@@ -158,7 +173,9 @@ defmodule MishkaAutomation.Knowledge.Reader do
     |> Ash.read!(actor: actor, tenant: site_id)
   end
 
-  defp tags(actor) do
+  defp tags(_actor, true), do: ["public"]
+
+  defp tags(actor, _own) do
     held =
       for %{name: name} <-
             actor |> AccessPermissions.with_permissions() |> Map.get(:permissions) |> List.wrap(),

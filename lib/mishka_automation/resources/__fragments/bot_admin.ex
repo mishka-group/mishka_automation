@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.Pickers
+  alias MishkaAutomationWeb.Templates.ToolsPick
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @states %{"awake" => [:awake], "asleep" => [:asleep], "held" => [:paused, :held, :archived]}
@@ -351,9 +352,9 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
           end
         end
 
-        field :tools, :multi_select do
+        field :tools, ToolsPick do
           default ["knowledge.search"]
-          options &Page.tool_options/1
+          show_on :create
 
           ui do
             span 2
@@ -362,7 +363,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Only tools you may use yourself. Without one it can only think and answer. Tools that write are not built yet."
+                "Only tools you may use yourself. One that only reads runs alone, any other asks a person first. You change each on the page of the bot. Without one it can only think and answer."
               )
             end
           end
@@ -439,6 +440,8 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
           end
         end
       end
+
+      events ToolsPick
 
       presentation do
         debounce 300

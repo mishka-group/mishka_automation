@@ -555,6 +555,14 @@ defmodule MishkaAutomation.Workflow.Trust do
     |> Map.put("lines", Map.take(recorded || %{}, @person_lines))
   end
 
+  @doc "Who may raise `workflow` one level (`raisers/3`): no role in a project raises the one a bot runs as."
+  @spec raisers_of(map()) :: [map()]
+  def raisers_of(%{site_id: site_id, level: level, bot_id: bot_id}) when is_binary(bot_id),
+    do: raisers(site_id, nil, level + 1)
+
+  def raisers_of(%{site_id: site_id, level: level, project_id: project_id}),
+    do: raisers(site_id, project_id, level + 1)
+
   @doc """
   The people of `site_id` who may raise a workflow of `project_id` to `level`, by email: its users
   holding all of Automation (the site's owners), then the publishers of the project whose
@@ -640,6 +648,9 @@ defmodule MishkaAutomation.Workflow.Trust do
     end
   end
 
+  # No role in a project reaches the workflow a bot runs as.
+  defp member_ceiling(_person, %{bot_id: bot_id}) when is_binary(bot_id), do: 0
+
   defp member_ceiling(%{id: id}, %{site_id: site_id, project_id: project_id})
        when is_binary(id) and is_binary(project_id) do
     MishkaAutomation.ProjectMember
@@ -655,7 +666,9 @@ defmodule MishkaAutomation.Workflow.Trust do
   defp member_ceiling(%{id: id}, %{site_id: site_id, workflow_id: workflow_id})
        when is_binary(id) and is_binary(workflow_id) do
     MishkaAutomation.ProjectMember
-    |> Ash.Query.filter(user_id == ^id and exists(project.workflows, id == ^workflow_id))
+    |> Ash.Query.filter(
+      user_id == ^id and exists(project.workflows, id == ^workflow_id and is_nil(bot_id))
+    )
     |> Ash.Query.select([:raise_to])
     |> Ash.read_one(authorize?: false, tenant: site_id)
     |> case do

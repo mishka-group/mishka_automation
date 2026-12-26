@@ -64,6 +64,7 @@ defmodule MishkaAutomation.Dev.Generator do
     BotItem,
     BotTalk,
     BotTeam,
+    BotTool,
     Budget,
     Channel,
     ChannelAccount,
@@ -175,6 +176,16 @@ defmodule MishkaAutomation.Dev.Generator do
       BotHold,
       twin(BotHold, :hold, opts),
       options(opts, team_id: nil, note: "Until the page is fixed", site_id: nil)
+    )
+  end
+
+  @doc "The tool `name` of the bot `bot_id` (`MishkaAutomation.BotTool`, `:give`), asking first unless told."
+  @spec bot_tool(keyword()) :: Ash.Generator.stream_data()
+  def bot_tool(opts \\ []) do
+    changeset_generator(
+      BotTool,
+      twin(BotTool, :give, opts),
+      options(opts, bot_id: nil, name: "knowledge.search", policy: :ask, why: nil, site_id: nil)
     )
   end
 

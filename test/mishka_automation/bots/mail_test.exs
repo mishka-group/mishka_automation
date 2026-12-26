@@ -126,7 +126,7 @@ defmodule MishkaAutomation.Bots.MailTest do
     end
   end
 
-  test "a guest's wake reads nothing no visitor may read, and says who asks", ctx do
+  test "a guest's wake finds no note of the site, and says who asks", ctx do
     bot = bot!(ctx)
     searches(ctx)
     answers(ctx, "I do not know that.")
@@ -139,7 +139,7 @@ defmodule MishkaAutomation.Bots.MailTest do
     assert_received {:ai_stand_in, _port, %{body: second}}
     told = inspect(second, limit: :infinity, printable_limit: :infinity)
     refute told =~ "from the day the desk hears of them"
-    assert told =~ "no visitor of the site may read"
+    assert told =~ ~S(\"hits\":[])
   end
 
   test "a person who lost the right to the notes is read none by the wake they asked for", ctx do

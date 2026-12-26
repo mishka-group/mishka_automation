@@ -18,10 +18,50 @@ defmodule MishkaAutomationWeb.Bots.Parts do
 
   alias MishkaAutomation.{Bot, BotItem, BotTeam}
   alias MishkaAutomation.Bots.Page.TeamForm
+  alias MishkaAutomation.Bots.Tools
   alias MishkaAutomationWeb.Bots.Words
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaGervaz.Toast
+
+  @doc "The page with the window that is open closed (its assign `window` names one of `windows`), if one is."
+  @spec closed(Phoenix.LiveView.Socket.t(), %{atom() => String.t()}) ::
+          Phoenix.LiveView.Socket.t()
+  def closed(%{assigns: %{window: nil}} = socket, _windows), do: socket
+
+  def closed(%{assigns: %{window: which}} = socket, windows),
+    do: socket |> Windows.close(windows[which]) |> assign(:window, nil)
+
+  @doc """
+  What a page does as a form in one of its windows is saved or left: the window `:window` closes, the assign `:act`
+  that says which form is open is emptied, and after a save the page reads its facts again and says `:done` of the
+  form's resource. `:of` are the resources of the window; any other message goes on.
+  """
+  @spec form_done(term(), Phoenix.LiveView.Socket.t(), keyword()) ::
+          {:cont | :halt, Phoenix.LiveView.Socket.t()}
+  def form_done({:form_saved, :create, %resource{}}, socket, opts) do
+    case resource in opts[:of] do
+      true ->
+        text = opts[:done].(resource)
+        {:halt, socket |> form_left(opts) |> opts[:reload].() |> Toast.push(:ok, text)}
+
+      false ->
+        {:cont, socket}
+    end
+  end
+
+  def form_done({:form_cancelled, resource}, socket, opts) do
+    case resource in opts[:of] do
+      true -> {:halt, form_left(socket, opts)}
+      false -> {:cont, socket}
+    end
+  end
+
+  def form_done(_message, socket, _opts), do: {:cont, socket}
+
+  defp form_left(socket, opts),
+    do: socket |> Windows.close(opts[:window]) |> assign(opts[:act], nil)
 
   @doc "The numbers over the list."
   attr(:numbers, :map, default: nil)
@@ -285,6 +325,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   attr(:note, :string, default: nil)
   attr(:class, :string, default: "sm:w-[min(620px,calc(100vw-48px))]")
   attr(:testid, :string, required: true)
+  slot(:lead, doc: "what stands over the form")
 
   @doc "A window that holds one gervaz form, with Cancel and its own button."
   def form_window(assigns) do
@@ -300,6 +341,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
       request_close={Windows.ask_close(@id)}
       class={@class}
     >
+      {render_slot(@lead)}
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}
@@ -389,7 +431,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
         current_user={@user}
         record_id={@bot && @bot.id}
         submit={:external}
-        defaults={@defaults}
+        defaults={Map.put(@defaults, :offer, {Tools, :pickable, []})}
         notify_dirty
       />
       <:footer>

@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Bots.Wakes do
 
   `settle/1` ends the item as its run did: the answer with the notes it came from
   (`MishkaAutomation.Bots.Sources`), or why there is none. Whoever wrote it is told in their bell
-  (`automation:bot:answered`), with no word of the answer in the notice.
+  (`automation:bot:answered`), with no word of the answer in the notice. An answer that asks first
+  waits as a draft until a person sends it.
 
   ## Telemetry
 
@@ -46,7 +47,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   alias Ash.Changeset
   alias Ash.Error.Changes.StaleRecord
   alias MishkaAutomation.{Bot, BotItem, People, Run, Spend, StepRun}
-  alias MishkaAutomation.Bots.{Body, Mail, Sources, Teams}
+  alias MishkaAutomation.Bots.{Body, Mail, Sources, Teams, Tools}
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.Sources, as: Clock
@@ -176,7 +177,8 @@ defmodule MishkaAutomation.Bots.Wakes do
     account = account(bot)
 
     with {:ok, run} <- run(item, bot, account),
-         {:ok, item} <- write(item, :taken, %{run_id: run.id}) do
+         needs = bot |> Body.offered() |> Enum.map(& &1.name) |> Tools.permissions(),
+         {:ok, item} <- write(item, :taken, %{run_id: run.id, needs: needs}) do
       {:woke, item, bot}
     end
   end
@@ -337,10 +339,15 @@ defmodule MishkaAutomation.Bots.Wakes do
   @spec closed(Bot.t()) :: :ok
   def closed(bot) do
     BotItem
-    |> Ash.Query.filter(bot_id == ^bot.id and state in [:waiting, :person])
+    |> Ash.Query.filter(bot_id == ^bot.id and state in [:waiting, :person, :draft])
     |> Ash.read!(tenant: bot.site_id, authorize?: false)
     |> Enum.each(
-      &finished(&1, %{state: :failed, note: said(gettext_noop("The bot was archived."))})
+      &finished(&1, %{
+        state: :failed,
+        answer: nil,
+        sources: [],
+        note: said(gettext_noop("The bot was archived."))
+      })
     )
   end
 
@@ -384,10 +391,27 @@ defmodule MishkaAutomation.Bots.Wakes do
       )
 
     case run.state in @ended do
-      true -> finished(item, run |> how() |> Map.put(:cost, sum(item.cost, run.cost)))
+      true -> came(item, run |> how() |> Map.put(:cost, sum(item.cost, run.cost)))
       false -> {:ok, item}
     end
   end
+
+  # An answer the bot may not send by itself waits for a person (`MishkaAutomation.Bots.Mail.ready/1`).
+  defp came(%{asks_first: true} = item, %{state: :answered} = ended) do
+    case write(item, :ready, Map.delete(ended, :state)) do
+      {:ok, item} ->
+        Mail.ready(item)
+        {:ok, item}
+
+      {:error, %{errors: [%StaleRecord{} | _rest]}} ->
+        {:ok, Ash.reload!(item, tenant: item.site_id, authorize?: false)}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp came(item, ended), do: finished(item, ended)
 
   @doc "What an item cost before, and what its wake cost now; nil when neither is known."
   @spec sum(Decimal.t() | nil, Decimal.t() | nil) :: Decimal.t() | nil

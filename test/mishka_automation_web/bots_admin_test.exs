@@ -287,7 +287,8 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       view |> form("[data-testid=bot-settings] form", typed) |> render_submit()
       settled(view)
 
-      assert %{name: "Help bot", tools: ["knowledge.search"]} = Ash.get!(Bot, bot.id, opts(ctx))
+      assert %{name: "Help bot"} = Ash.get!(Bot, bot.id, opts(ctx))
+      assert ["knowledge.search"] = MishkaAutomation.Bots.Page.tool_names(bot)
       assert has_element?(view, "[data-testid=bot-settings] input[value='Help bot']")
 
       MishkaAutomation.archive_bot!(bot, %{archive_note: "Done"}, opts(ctx))
@@ -334,7 +335,8 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       view |> form("#bot-window form", %{"form" => %{"name" => "Help bot"}}) |> render_submit()
       settled(view)
 
-      assert %{name: "Help bot", tools: ["knowledge.search"]} = Ash.get!(Bot, bot.id, opts(ctx))
+      assert %{name: "Help bot"} = Ash.get!(Bot, bot.id, opts(ctx))
+      assert ["knowledge.search"] = MishkaAutomation.Bots.Page.tool_names(bot)
       assert render(view) =~ "Help bot"
 
       press(view, "bot-head-talk")
@@ -361,21 +363,6 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
 
       page = ctx |> as([@bots, @knowledge]) |> open(Routes.bot_path(bot.id, "mail"))
       assert text(page, "bot-item") =~ "From the admin"
-    end
-
-    test "says what it may use, and what is not built yet", ctx do
-      bot = bot!(ctx)
-      view = open(ctx.conn, Routes.bot_path(bot.id, "uses"))
-      assert text(view, "bot-tool") =~ "knowledge.search"
-
-      later =
-        view
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("[data-role=later]")
-        |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
-
-      assert later == ["bot-later-skills", "bot-later-memories", "bot-later-rooms"]
     end
 
     test "of another site is not here, and the workflow it runs as opens the bot", ctx do

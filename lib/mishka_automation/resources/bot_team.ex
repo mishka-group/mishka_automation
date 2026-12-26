@@ -10,8 +10,9 @@ defmodule MishkaAutomation.BotTeam do
   ## What it holds together
 
     * **Its bots.** A bot is in one team or on its own (`MishkaAutomation.Bot`'s `team_id`). One of them
-      is the `lead`, who gets what is written to the team. No bot works at a higher level than its
-      team.
+      is the `lead`, who gets what is written to the team.
+    * **Its level**, which no bot of it is above. It goes up with its lead and down at once, for all of
+      them (`MishkaAutomation.Bots.Levels`).
     * **Its mailbox** is the items of its bots that came to them in the team
       (`MishkaAutomation.BotItem`'s `team_id`).
     * **Its budget** is a `MishkaAutomation.Budget` of the scope `:team`: every call of its bots counts
@@ -48,7 +49,8 @@ defmodule MishkaAutomation.BotTeam do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.{BotTeamEnds, BotTeamMade}
+  alias MishkaAutomation.Bots.Levels
+  alias MishkaAutomation.Resources.Changes.{BotAsksUp, BotTeamEnds, BotTeamLowered, BotTeamMade}
   alias MishkaAutomation.Resources.Validations.{BotTeamLead, OnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
@@ -174,6 +176,54 @@ defmodule MishkaAutomation.BotTeam do
       accept [:lead_id]
     end
 
+    update :lower do
+      description "Lowers the level of a team at once, and of every bot of it that works above that."
+      require_atomic? false
+      argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 3]
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 200]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change BotTeamLowered
+    end
+
+    update :master_lower do
+      description "Lowers the level of a team of any site at once: a master."
+      require_atomic? false
+      multitenancy :bypass
+      argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 3]
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 200]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change BotTeamLowered
+    end
+
+    update :ask_up do
+      description "Asks a person who may raise levels to raise a team one level, with the evidence of its lead: a card in Decisions."
+      require_atomic? false
+      argument :to_id, :uuid, allow_nil?: false
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 400]
+      validate {TenantContext, require_master: false}
+      change BotAsksUp
+    end
+
+    update :master_ask_up do
+      description "Asks to raise a team of any site one level: a master."
+      require_atomic? false
+      multitenancy :bypass
+      argument :to_id, :uuid, allow_nil?: false
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 400]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change BotAsksUp
+    end
+
+    update :leveled do
+      description "Automation's own: the level its lead was raised to, or fell to."
+      require_atomic? false
+      accept [:level]
+    end
+
     update :archive do
       description "Ends a team for good, with a reason: it takes no more work, and what waits in its mailbox is told, moved to another team or closed. Its bots go on alone, or end with it."
       require_atomic? false
@@ -208,7 +258,7 @@ defmodule MishkaAutomation.BotTeam do
   end
 
   policies do
-    policy action(:led) do
+    policy action([:led, :leveled]) do
       forbid_if always()
     end
 
@@ -249,6 +299,14 @@ defmodule MishkaAutomation.BotTeam do
               message: gettext_noop("Pick a project of this site.")}
 
     validate {BotTeamLead, []}, on: [:update]
+
+    validate numericality(:level, less_than_or_equal_to: Levels.start()),
+      on: [:create],
+      message:
+        dgettext_noop(
+          "errors",
+          "A higher level needs evidence and a person who may raise levels. Ask to go up on its page."
+        )
   end
 
   multitenancy do
@@ -278,7 +336,7 @@ defmodule MishkaAutomation.BotTeam do
       allow_nil? false
       public? true
       default 2
-      constraints min: 1, max: 2
+      constraints min: 1, max: 4
 
       description "How much its bots may do alone; one of them can be lower, never higher."
     end

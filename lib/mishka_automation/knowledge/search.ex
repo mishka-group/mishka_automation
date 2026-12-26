@@ -673,6 +673,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Ash.Query.filter(
       fragment("? = '{}'::text[]", reach) or fragment("? && ?::text[]", reach, ^reader.tags)
     )
+    |> published(reader)
     |> ladder(reader, options.widest)
     |> own(reader)
     |> without(without, expr(is_nil(item.note_id) or item.note_id not in ^without))
@@ -697,6 +698,12 @@ defmodule MishkaAutomation.Knowledge.Search do
 
   # A reader whose answers others read (a run, an eval suite) reads no personal note, not even
   # its own person's (`MishkaAutomation.Knowledge.Reader`, `personal`).
+  # A visitor finds no note, only the records the site published.
+  defp published(query, %Reader{visitor: true}),
+    do: Ash.Query.filter(query, fragment("? && ?::text[]", reach, ["public"]))
+
+  defp published(query, _reader), do: query
+
   defp own(query, %Reader{personal: false}), do: Ash.Query.filter(query, scope != :personal)
   defp own(query, _reader), do: query
 

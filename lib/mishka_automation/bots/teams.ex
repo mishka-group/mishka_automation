@@ -19,11 +19,12 @@ defmodule MishkaAutomation.Bots.Teams do
 
   alias Ash.Changeset
   alias MishkaAutomation.{Bot, BotItem, BotTeam, Budget, Scope}
-  alias MishkaAutomation.Bots.{Body, Mail, Wakes}
+  alias MishkaAutomation.Bots.{Body, Mail, Tools, Wakes}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   require Ash.Query
 
-  @open [:waiting, :taken, :person]
+  @open BotItem.open_states()
 
   @doc "The team `id` of `site_id` that is not archived, or nil. One query, none for no id."
   @spec get(String.t() | nil, String.t()) :: BotTeam.t() | nil
@@ -83,6 +84,7 @@ defmodule MishkaAutomation.Bots.Teams do
     told = %{
       name: name,
       job: team.job,
+      tools: notes(person, team.site_id),
       model_id: given[:lead_model_id],
       owner_id: team.owner_id,
       level: team.level,
@@ -93,6 +95,12 @@ defmodule MishkaAutomation.Bots.Teams do
   end
 
   def lead(_team, _given, _person), do: {:ok, nil}
+
+  # A new lead may search the site's notes, when its maker may.
+  defp notes(person, site_id) do
+    person = person && AccessPermissions.with_permissions(person)
+    ["knowledge.search"] -- Tools.beyond(["knowledge.search"], person, site_id)
+  end
 
   # It is made with its team, in one transaction.
   defp quiet, do: [context: %{warn_on_transaction_hooks?: false}]

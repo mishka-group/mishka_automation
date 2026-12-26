@@ -268,7 +268,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       label: gettext_noop("Tell the person who answers in a bot's place of each new message"),
       description:
         gettext_noop(
-          "While a person has a talk, the bot is silent in it. With nobody named, who answers for the bot is told."
+          "Also when a bot has a reply ready that waits to be sent. With nobody named, who answers for the bot is told."
         ),
       own: gettext_noop("Messages that wait for me in a bot's place")
     },

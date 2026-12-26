@@ -5,22 +5,23 @@
 defmodule MishkaAutomationWeb.Bots.ItemActs do
   @moduledoc """
   What a person does with an item of a mailbox (#58), on a bot's page and on a team's: "Answer in its place", "Give to
-  another bot", "Come back later", "Not the bot's job", "Open it again" and "Give the talk back".
+  another bot", "Come back later", "Not the bot's job", "Open it again", "Give the talk back", and for a reply that is ready "Send the reply",
+  "Change it" and "Drop it".
 
   The page calls `attach/2` in `mount/3`, draws `buttons/1` where the item is, and `window/1` last in its markup.
   `attach/2` answers the buttons itself; a form that was saved, or a change that was made, runs the page's
   `reload`. Each runs the item's own action as the person, so its rules decide, and a second press of
   somebody else's click says that something else happened meanwhile.
 
-  "Not the bot's job" asks first, and the question's answer reaches the page's own `handle_event/3`, never a
-  hook, so the page hands it on:
+  "Not the bot's job", "Send the reply" and "Drop it" ask first, and the question's answer reaches the page's own
+  `handle_event/3`, never a hook, so the page hands it on:
 
-      def handle_event("item_do_close", params, socket),
-        do: {:noreply, ItemActs.close(socket, params, &load/1)}
+      def handle_event("item_do_" <> act, params, socket),
+        do: {:noreply, ItemActs.confirmed(socket, act, params, &load/1)}
 
   ## Test ids
 
-  `item-<answer|give|later|close|reopen|back>`, `item-window`, `item-window-save`.
+  `item-<answer|give|later|close|reopen|back|send|reword|drop>`, `item-window`, `item-window-save`.
   """
 
   use Phoenix.Component
@@ -30,7 +31,7 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
 
   alias MishkaAutomation.{BotItem, BotTalk, Scope}
   alias MishkaAutomation.Bots.{Mail, Page}
-  alias MishkaAutomation.Bots.Page.{ItemAnswerForm, ItemGiveForm, ItemLaterForm}
+  alias MishkaAutomation.Bots.Page.{ItemAnswerForm, ItemGiveForm, ItemLaterForm, ItemRewordForm}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.Parts
   alias MishkaAutomationWeb.Components
@@ -39,7 +40,12 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
   alias Phoenix.LiveView.Socket
 
   @window "item-window"
-  @forms %{"answer" => ItemAnswerForm, "give" => ItemGiveForm, "later" => ItemLaterForm}
+  @forms %{
+    "answer" => ItemAnswerForm,
+    "give" => ItemGiveForm,
+    "later" => ItemLaterForm,
+    "reword" => ItemRewordForm
+  }
   @resources Map.values(@forms)
 
   @doc "Puts the item's buttons on the page; `reload` reads the page's facts again after a change."
@@ -71,6 +77,28 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
     {:halt, allowed(socket, &Ask.ask(&1, confirm, nil, "item_do_close", %{"id" => id}))}
   end
 
+  defp pressed("item_send", %{"id" => id}, socket, _reload) do
+    {:halt, allowed(socket, &ask_send(&1, id, Page.item(&1.assigns.reader, id)))}
+  end
+
+  defp pressed("item_drop", %{"id" => id}, socket, _reload) do
+    confirm = [
+      title: gettext("Drop this reply?"),
+      body:
+        gettext(
+          "Nothing is posted. The person who asked gets no answer from the bot. This cannot be taken back."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Drop it"),
+      reason: [
+        label: gettext("Why, for the others"),
+        placeholder: gettext("The person has the answer already")
+      ]
+    ]
+
+    {:halt, allowed(socket, &Ask.ask(&1, confirm, nil, "item_do_drop", %{"id" => id}))}
+  end
+
   defp pressed("item_reopen", %{"id" => id}, socket, reload) do
     {:halt,
      act(socket, id, reload, gettext("It is open again, and wakes its bot."), fn item, person ->
@@ -94,9 +122,26 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
 
   defp pressed(_event, _params, socket, _reload), do: {:cont, socket}
 
-  @doc "Closes the item `params` name, once the person confirmed it: the page's `\"item_do_close\"`."
-  @spec close(Socket.t(), map(), (Socket.t() -> Socket.t())) :: Socket.t()
-  def close(socket, %{"id" => id} = params, reload) do
+  defp ask_send(socket, _id, nil), do: gone(socket)
+
+  defp ask_send(socket, id, item) do
+    confirm = [
+      title: gettext("Send this reply?"),
+      body:
+        gettext(
+          "It is posted where the question was asked, under the name of {$bot}. This cannot be taken back.",
+          bot: item.bot_name
+        ),
+      tone: :warn,
+      confirm_label: gettext("Send the reply")
+    ]
+
+    Ask.ask(socket, confirm, nil, "item_do_send", %{"id" => id})
+  end
+
+  @doc "Closes, sends or drops the item `params` name, once the person confirmed it: the page's `\"item_do_\" <> act`."
+  @spec confirmed(Socket.t(), String.t(), map(), (Socket.t() -> Socket.t())) :: Socket.t()
+  def confirmed(socket, "close", %{"id" => id} = params, reload) do
     done = gettext("It is closed, and whoever wrote it is told.")
 
     act(socket, id, reload, done, fn item, person ->
@@ -104,7 +149,20 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
     end)
   end
 
-  def close(socket, _params, _reload), do: socket
+  def confirmed(socket, "send", %{"id" => id}, reload) do
+    act(socket, id, reload, gettext("The reply was sent."), fn item, person ->
+      Scope.update(item, :send, %{}, person)
+    end)
+  end
+
+  def confirmed(socket, "drop", %{"id" => id} = params, reload) do
+    act(socket, id, reload, gettext("The reply was dropped. Nothing was posted."), fn item,
+                                                                                      person ->
+      Scope.update(item, :drop, %{words: words(params["reason"])}, person)
+    end)
+  end
+
+  def confirmed(socket, _act, _params, _reload), do: socket
 
   defp words(given) do
     case given |> to_string() |> String.trim() |> String.slice(0, 160) do
@@ -143,20 +201,21 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
 
   ## What was saved
 
-  defp saved({:form_saved, :create, %resource{}}, socket, reload) when resource in @resources,
-    do: {:halt, socket |> closed() |> reload.() |> Toast.push(:ok, done(resource))}
-
-  defp saved({:form_cancelled, resource}, socket, _reload) when resource in @resources,
-    do: {:halt, closed(socket)}
-
-  defp saved(_message, socket, _reload), do: {:cont, socket}
-
-  defp closed(socket), do: socket |> Windows.close(@window) |> assign(:item_act, nil)
+  defp saved(message, socket, reload) do
+    Parts.form_done(message, socket,
+      window: @window,
+      act: :item_act,
+      of: @resources,
+      done: &done/1,
+      reload: reload
+    )
+  end
 
   defp done(ItemAnswerForm),
     do: gettext("Your answer was sent. The bot is silent in this talk until you give it back.")
 
   defp done(ItemGiveForm), do: gettext("It has another bot now, which wakes for it.")
+  defp done(ItemRewordForm), do: gettext("The reply was changed. It still waits for Send.")
   defp done(ItemLaterForm), do: gettext("It is put away, and comes back by itself.")
 
   ## Drawing
@@ -182,6 +241,9 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
 
   defp acts,
     do: [
+      {:send, gettext("Send the reply")},
+      {:reword, gettext("Change it")},
+      {:drop, gettext("Drop it")},
       {:answer, gettext("Answer in its place")},
       {:give, gettext("Give to another bot")},
       {:close, gettext("Not its job")},
@@ -212,6 +274,7 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
         resource: Map.fetch!(@forms, which),
         defaults: %{
           record_id: item.id,
+          answer: if(which == "reword", do: item.answer),
           site_id: item.site_id,
           team_id: item.team_id,
           holder_id: item.bot_id
@@ -240,6 +303,11 @@ defmodule MishkaAutomationWeb.Bots.ItemActs do
        gettext(
          "What it is doing for this stops, and it stays silent in this talk until you give it back."
        ), gettext("Send the answer")}
+
+  defp words("reword", item),
+    do:
+      {"edit", gettext("Change the reply of {$bot}", bot: item.bot_name),
+       gettext("It goes out in your words once you send it."), gettext("Save it")}
 
   defp words("give", item),
     do:
