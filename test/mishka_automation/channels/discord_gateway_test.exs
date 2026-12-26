@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
          [
            site_id: "one",
            account_id: ctx.account,
-           token: fn -> ctx.token end,
+           secrets: fn -> %{token: ctx.token} end,
            tasks: tasks,
            hear: &send(test, {:heard, JSON.decode!(&1)["message"]["id"]}),
            wire: Discord,
@@ -189,7 +189,7 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
 
       for code <- [4_000, 4_001, 4_002, 4_003, 4_005, 4_008] do
         Discord.act(ctx.token, {:close, code})
-        assert %{why: ^code} = change(ctx, :reconnecting)
+        assert %{why: :closed, code: ^code} = change(ctx, :reconnecting)
         assert_receive {:discord, {:resumed, _seq}}
         change(ctx, :ready)
       end
@@ -220,11 +220,18 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
     test "is turned off by a person, and Discord forgets the session", ctx do
       pid = ready(ctx)
       down = Process.monitor(pid)
-      :ok = Gateway.turn_off(pid)
+      send(pid, {:channel_socket, :turn_off})
       assert_receive {:discord, {:hung_up, 1_000}}
       assert %{why: :off} = change(ctx, :stopped)
       assert_receive {:DOWN, ^down, :process, ^pid, {:shutdown, {:stopped, :off}}}
       assert Discord.tell(ctx.token, "MESSAGE_CREATE", message("later")) == 0
+    end
+
+    test "is left to another node, and the session stays at Discord", ctx do
+      send(ready(ctx), {:channel_socket, :leave})
+      assert_receive {:discord, {:hung_up, 4_000}}
+      assert %{why: :not_leading} = change(ctx, :stopped)
+      assert Discord.tell(ctx.token, "MESSAGE_CREATE", message("later")) == 1
     end
 
     test "with its node keeps the session at Discord", ctx do
@@ -258,8 +265,16 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
     end
 
     test "when the account has no token any more", ctx do
-      connect(ctx, token: fn -> nil end)
+      connect(ctx, secrets: fn -> %{} end)
       assert %{why: :token} = change(ctx, :stopped)
+    end
+
+    test "of a practice chat that began anew, and the real Discord is not asked", ctx do
+      gone = Practice.Discord.token("12345678")
+      assert Practice.Discord.stand_in(gone) == Practice.Discord
+      connect(ctx, secrets: fn -> %{token: gone} end)
+      assert %{why: :token} = change(ctx, :stopped)
+      refute Practice.Discord.stand_in("another." <> gone)
     end
   end
 
@@ -327,7 +342,7 @@ defmodule MishkaAutomation.Channels.DiscordGatewayTest do
       Process.exit(broken, :kill)
       last = has([21])
       down = Process.monitor(pid)
-      :ok = Gateway.turn_off(pid)
+      send(pid, {:channel_socket, :turn_off})
       assert_receive {:discord, {:hung_up, 1_000}}
       refute_received {:DOWN, ^down, _process, _pid, _why}
       for task <- rest ++ last, do: send(task, :go)

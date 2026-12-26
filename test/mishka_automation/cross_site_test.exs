@@ -375,8 +375,17 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.channel()
     |> Generator.generate()
 
-    # A chat account with a room it was seen in and something it heard there.
+    # A chat account with a room it was seen in, something it heard there, and how its connection stands.
     chat = opts |> Generator.channel_account() |> Generator.generate()
+
+    {:ok, _socket} =
+      Ash.create(
+        MishkaAutomation.ChannelSocket,
+        %{account_id: chat.id, state: :ready, since: DateTime.utc_now(), link_id: chat.id},
+        action: :tell,
+        tenant: site.id,
+        context: @engine
+      )
 
     {:ok, room} =
       Ash.create(
@@ -2417,6 +2426,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.ChannelIdentity, :link},
     {MishkaAutomation.ChannelCard, :put},
     {MishkaAutomation.ChannelEvent, :keep},
+    {MishkaAutomation.ChannelSocket, :tell},
     {MishkaAutomation.ChannelDelivery, :put},
     {MishkaAutomation.ChannelEvent, :refuse},
     {MishkaAutomation.ChannelEvent, :told},

@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
 
   alias MishkaAutomation.Channels.Rules
   alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.Channels.SocketState
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
@@ -283,7 +284,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       <dl class="m-0 grid grid-cols-[minmax(120px,auto)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[12.5px] max-[640px]:grid-cols-1">
         <dt class="font-semibold text-[#6f6d68]">{gettext("How it listens")}</dt>
         <dd class="m-0 font-bold text-[#17161a]" data-testid="channel-listens">
-          <span :for={way <- @info.listens} class="block">{listens(way)}</span>
+          <span :for={way <- arrive(@info, @way)} class="block">{listens(way)}</span>
         </dd>
         <dt :if={@way} class="font-semibold text-[#6f6d68]">{gettext("What a bot hears")}</dt>
         <dd :if={@way} class="m-0 flex flex-wrap gap-1.5" data-testid="channel-hears">
@@ -331,10 +332,11 @@ defmodule MishkaAutomationWeb.Channels.Parts do
             <span class="block text-[11.5px] font-medium text-[#6f6d68]">{@way.text}</span>
           </dd>
         </div>
+        <SocketState.fact account={@account} way={@way} info={@info} may_connect?={@may_connect?} />
         <div>
           <dt class="font-semibold text-[#6f6d68]">{gettext("Messages arrive by")}</dt>
-          <dd class="m-0">
-            <span :for={way <- @info.listens} class="block font-bold text-[#17161a]">
+          <dd class="m-0" data-testid="channel-arrives">
+            <span :for={way <- arrive(@info, @way)} class="block font-bold text-[#17161a]">
               {listens(way)}
             </span>
             <span class="block text-[11.5px] font-medium text-[#6f6d68]">
@@ -377,6 +379,10 @@ defmodule MishkaAutomationWeb.Channels.Parts do
 
   defp longest(info),
     do: gettext("{$count} characters; a longer one is sent in parts", count: info.text_limit)
+
+  # A platform may keep a connection for one of its ways alone.
+  defp arrive(%{listens: listens}, %{listens: way}) when way != :socket, do: listens -- [:socket]
+  defp arrive(%{listens: listens}, _way), do: listens
 
   defp listens(:webhook), do: gettext("It calls an address of this site")
   defp listens(:poll), do: gettext("This site asks it for news")

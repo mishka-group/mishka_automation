@@ -568,7 +568,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   defp status(:kept, %{plays: Discord}),
     do:
       gettext(
-        "Discord does not send this: over HTTP the application gets its commands and its buttons alone. Write /ask and your question."
+        "Discord does not send this: over HTTP the application gets its commands and its buttons alone. Write /ask and your question, or have it listen to mentions and direct messages too, on the page of Discord."
       )
 
   defp status(:kept, _bot),

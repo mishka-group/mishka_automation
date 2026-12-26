@@ -91,6 +91,10 @@ defmodule MishkaAutomation.Channels.Practice.World do
   def point(token, address, secret),
     do: GenServer.call(__MODULE__, {:change, token, %{address: address, secret: secret}})
 
+  @doc "Whether the practice chat is started on this node."
+  @spec here?() :: boolean()
+  def here?, do: is_pid(Process.whereis(__MODULE__))
+
   @doc "`plays` when `token` is a bot here that plays it, else nil: also where this world is not started."
   @spec played_by(String.t(), module()) :: module() | nil
   def played_by(token, plays) do

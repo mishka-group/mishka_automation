@@ -38,12 +38,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
   on_mount(MishkaAutomationWeb.SecretPage)
 
-  alias MishkaAutomation.{ChannelAccount, ChannelRoom, Plugins, Scope, Topics}
+  alias MishkaAutomation.{ChannelAccount, ChannelRoom, ChannelSocket, Plugins, Scope, Topics}
   alias MishkaAutomation.Channels.Accounts
   alias MishkaAutomation.Channels.Page.KeysForm
   alias MishkaAutomation.Channels.Platform.Guide
   alias MishkaAutomation.Resources.Changes.ChannelAccountStep
-  alias MishkaAutomationWeb.Channels.{ConnectParts, Parts}
+  alias MishkaAutomationWeb.Channels.{ConnectParts, Parts, SocketState}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -57,6 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
     new_socket =
       socket
       |> assign(page_title: gettext("Connect a platform"), account: nil, busy: nil, refused: nil)
+      |> assign(link: nil)
       |> stream_configure(:rooms, dom_id: &"connect-room-#{&1.id}")
       |> stream(:rooms, [])
       |> assign(room: nil, round: 0)
@@ -102,7 +103,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
     if connected?(socket), do: begin(socket), else: drawn(socket, blank(socket))
   end
 
-  defp shown(socket, account), do: socket |> drawn(account) |> arrive()
+  defp shown(%{assigns: %{current_user: user}} = socket, account) do
+    # A page reads one account; the list beside it needs no connections.
+    %{socket: link} = Ash.load!(account, :socket, tenant: account.site_id, actor: user)
+    socket |> assign(:link, link) |> drawn(account) |> arrive()
+  end
 
   defp blank(%{assigns: %{current_user: %{site_id: site_id}, info: info}}),
     do: %ChannelAccount{
@@ -216,8 +221,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
     do: {:noreply, socket |> assign(busy: nil, refused: nil) |> arrive()}
 
   def handle_event("listen", %{"way" => way}, socket) when is_binary(way) do
-    {_done, new_socket} = act(socket, :listen, %{way: way})
-    {:noreply, new_socket}
+    # Whatever connection there was begins anew.
+    case act(socket, :listen, %{way: way}) do
+      {:ok, new_socket} -> {:noreply, assign(new_socket, :link, nil)}
+      {_refused, new_socket} -> {:noreply, new_socket}
+    end
   end
 
   def handle_event("room", %{"id" => id}, %{assigns: %{account: account}} = socket) do
@@ -346,6 +354,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
         %{assigns: %{account: %{id: id}}} = socket
       ),
       do: {:noreply, socket |> drawn(account) |> listed(account)}
+
+  def handle_info(
+        %Broadcast{event: "socket", payload: %{data: %ChannelSocket{account_id: id} = link}},
+        %{assigns: %{account: %{id: id}}} = socket
+      ),
+      do: {:noreply, assign(socket, :link, link)}
 
   def handle_info(
         %Broadcast{payload: %{data: %ChannelAccount{} = account}},
@@ -538,6 +552,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
                 account: @account.name || @info.label
               )}
             </div>
+            <dl class="m-0 mt-2 text-xs">
+              <SocketState.fact
+                account={%{@account | socket: @link}}
+                way={@way}
+                info={@info}
+                may_connect?={false}
+              />
+            </dl>
           </div>
           <Components.action_button
             variant={:primary}

@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Channels.Discord do
     plugin: "mishka_automation_discord",
     settings: MishkaAutomation.Channels.Discord.Settings,
     secrets: [:token],
-    listens: [:webhook],
+    listens: [:webhook, :socket],
     hears: [:direct, :mention, :reply, :command, :press],
     text_limit: 2_000,
     button_limit: 25,
@@ -49,9 +49,11 @@ defmodule MishkaAutomation.Channels.Discord do
 
   import Bitwise
 
-  alias MishkaAutomation.Channels.Discord.{Api, Commands, Interaction, Words, Written}
+  alias MishkaAutomation.Channels.Discord.{Api, Commands, Gateway, Interaction, Words, Written}
+  alias MishkaAutomation.Channels.Discord.Gateway.Wire
   alias MishkaAutomation.Channels.{Marks, Proof}
   alias MishkaAutomation.Channels.Platform.Guide
+  alias MishkaAutomation.Channels.Practice.Discord, as: StandIn
 
   @plugin "mishka_automation_discord"
   @json "application/json"
@@ -96,7 +98,7 @@ defmodule MishkaAutomation.Channels.Discord do
         gettext("Discord is answered within 3 seconds, and the rest follows"),
         gettext("a message to one person alone only as an answer to what they did")
       ],
-      ways: [commands()],
+      ways: [commands(), mentions()],
       steps: steps(account)
     })
   end
@@ -114,6 +116,28 @@ defmodule MishkaAutomation.Channels.Discord do
         %{text: gettext("\"Give to the team\" on a message"), answer: :yes},
         %{text: gettext("Button presses on its cards"), answer: :yes},
         %{text: gettext("A mention or a direct message"), answer: :no},
+        %{text: gettext("Every message of a channel"), answer: :never}
+      ]
+    }
+  end
+
+  defp mentions do
+    %{
+      key: "mentions",
+      listens: :socket,
+      title: gettext("Also mentions and direct messages"),
+      text:
+        gettext("People also write the bot's name in a channel, answer it, or write to it alone."),
+      open: gettext("one connection kept open"),
+      footer:
+        gettext(
+          "This site keeps one connection to Discord open. Commands and buttons go on beside it."
+        ),
+      hears: [
+        %{text: gettext("Every command and button"), answer: :yes},
+        %{text: gettext("A mention in a channel it can see"), answer: :yes},
+        %{text: gettext("An answer to one of its messages"), answer: :yes},
+        %{text: gettext("Direct messages"), answer: :yes},
         %{text: gettext("Every message of a channel"), answer: :never}
       ]
     }
@@ -313,6 +337,13 @@ defmodule MishkaAutomation.Channels.Discord do
     do: Api.call(token, :put, "commands", "/applications/#{id}/commands", commands)
 
   ## Hearing
+
+  # Mentions and direct messages; an application of the practice chat is told them by it.
+  @impl true
+  def listen(%{secrets: secrets}, link) do
+    wire = if StandIn.stand_in(secrets[:token] || ""), do: StandIn.Gateway, else: Wire.Mint
+    {Gateway, Keyword.put(link, :wire, wire)}
+  end
 
   @impl true
   def verify(request, %{settings: settings, secrets: %{token: token}}) when is_binary(token) do

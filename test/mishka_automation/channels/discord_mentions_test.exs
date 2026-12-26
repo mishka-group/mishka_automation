@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Channels.DiscordMentionsTest do
         {Gateway,
          site_id: account.site_id,
          account_id: account.id,
-         token: fn -> token end,
+         secrets: fn -> %{token: token} end,
          tasks: ctx.tasks,
          wire: Discord,
          hear: &hear(account, &1)}

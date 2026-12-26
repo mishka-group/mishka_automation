@@ -33,7 +33,8 @@ defmodule MishkaAutomation.ChannelAccount do
   of the row, or the one it names. `:shaken`, `:heard_from` and `:engine_read` are the door's and its
   job's, and `:spoken_with` is the outbox's (`MishkaAutomation.Channels.Outbox`).
 
-  Every write publishes `"account"` on `MishkaAutomation.Topics.bots/1`.
+  Every write publishes `"account"` on `MishkaAutomation.Topics.bots/1`. The steps that may begin or end a kept
+  connection publish it on `"automation:channel_accounts"` too (`MishkaAutomation.Channels.Sockets.Keeper`).
   """
 
   use Ash.Resource,
@@ -372,6 +373,12 @@ defmodule MishkaAutomation.ChannelAccount do
 
     publish_all :create, [:site_id, "bots"], event: "account"
     publish_all :update, [:site_id, "bots"], event: "account"
+
+    # What a person changes may begin or end a kept connection (`MishkaAutomation.Channels.Sockets`).
+    for step <- ~w(next listen start_over resume disconnect)a,
+        name <- [step, :"master_#{step}"] do
+      publish name, "channel_accounts", event: "account"
+    end
   end
 
   multitenancy do
@@ -541,6 +548,12 @@ defmodule MishkaAutomation.ChannelAccount do
     has_many :identities, MishkaAutomation.ChannelIdentity do
       destination_attribute :account_id
       public? true
+    end
+
+    has_one :socket, MishkaAutomation.ChannelSocket do
+      destination_attribute :account_id
+      public? true
+      description "How its kept connection stands, for one that has it."
     end
 
     has_many :deliveries, MishkaAutomation.ChannelDelivery do

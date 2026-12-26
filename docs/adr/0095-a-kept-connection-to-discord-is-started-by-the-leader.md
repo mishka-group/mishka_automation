@@ -40,6 +40,13 @@ Discord takes 1,000 sign-ins a day from an application: one that passes them los
 10. **The token is opened for one frame.** It is not in the state of the process, in a log, in telemetry or in the report
     of a crash.
 
+11. **A keeper compares and starts** (`MishkaAutomation.Channels.Sockets.Keeper`): what the accounts of every site ask for with
+    what runs here, when the lead changes, when a person changes an account, and once a minute. It hears Oban's election
+    as telemetry, talks to no platform and waits for no connection.
+12. **Each connection writes how it stands into one row** (`MishkaAutomation.ChannelSocket`), so a page of any node reads the
+    same. One that stopped is not started again until a person changes the account, which takes the row away. A token
+    Discord does not know makes the account fail, as a refused message does.
+
 ## What was not chosen
 
 - **A Discord library.** Each brings a cache of every server and its own way to answer, and the door here is one for
@@ -52,4 +59,4 @@ Discord takes 1,000 sign-ins a day from an application: one that passes them los
 
 - Another platform with a kept connection starts its own process the same way, and hands on through the same door.
 - A message sent while no node was up is told again only within the time Discord keeps a session.
-- The page of an account can say what its connection does, since every change is an event of telemetry.
+- The page of an account says what its connection does, and every change is an event of telemetry too.

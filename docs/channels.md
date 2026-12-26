@@ -6,8 +6,7 @@ What a chat platform tells a site and what a site says in a chat pass one door
 that connect one, the address a platform calls, the rows and the job that tells them, the rooms an
 account is seen in, the queue of each room, a workflow that starts from a chat message, a step and an
 alert that write to a room, linked people, decision cards in a chat, bots that hear a room, the page of a
-platform, Telegram, Slack, Discord, and the practice chat. **Not built yet:** mentions and direct messages on
-Discord (#51).
+platform, Telegram, Slack, Discord, and the practice chat.
 
 ```text
 platform ── request ──▶ verify ▶ handshake ▶ heard ──▶ a row ──▶ "automation:channel:heard" ──▶ who takes it
@@ -34,6 +33,7 @@ platform ◀── send ◀── render ◀── the room's queue ◀── Ch
 | `setup(account)`, `teardown(account)` (optional) | tells the platform where to call, `{:ok, [sentence]}` or `{:error, sentence}`; ends that |
 | `render(message, account)` | the platform's payloads, a long text in parts, the buttons on the last |
 | `send(payload, room, account)`, `edit(payload, room, message_id, account)` (optional) | `{:ok, id}`, `{:wait, seconds}`, `{:refused, why}`, `{:denied, why}`, `{:down, why}`, `{:uncertain, why}` |
+| `listen(account, link)`, optional | the child spec of the connection the site keeps for the account ("A kept connection") |
 | `named({:room \| :person, id}, account)`, optional | `{:ok, name}` or `:unknown`, when its events carry ids alone; asked once in 7 days for one id (`Channels.Names`) |
 | `link_hint(code, account)` | what a person does in the chat with the code that links their account |
 
@@ -79,6 +79,26 @@ sealed in the row and removed once it was told. The rows are kept for the days o
 there and is done with is emptied the same night, and its item deleted a day later, 90 days after it ended at the latest.
 
 Telemetry: `[:mishka_cms, :automation_channel, :arrived]` and `[…, :told]`.
+
+## A kept connection
+
+A platform that tells some things over a connection alone has a way with `listens: :socket` in its guide, and answers
+`listen/2` with the child spec of a process that owns its socket (`MishkaAutomation.Channels.Sockets`,
+[ADR 0095](adr/0095-a-kept-connection-to-discord-is-started-by-the-leader.md)). What it hears goes through the same
+door as a request, `Door.take/3`, so the row, the rules of the room and the once are the same.
+
+| When | The connection |
+|---|---|
+| an account is connected and listens in such a way | is started, on the node that leads Oban's jobs |
+| it is paused | stays: what arrives is kept and told later |
+| it listens in another way, or is disconnected | is closed at once, for good |
+| its plugin or Automation is switched off for the site | is closed within a minute, and comes back within one |
+| another node leads | is left to that node |
+| no other try can help | stops with its reason, until a person changes the account or presses "Try again" on its page |
+
+How it stands is one row (`MishkaAutomation.ChannelSocket`), and the page of the platform says it in a sentence.
+Telemetry: `[:mishka_cms, :automation_channel, :socket]` at each change of one connection, `[…, :sockets]` when a node compared
+what should be there with what is, and `[…, :socket_dropped]` for a message that a flood left no room for.
 
 ## What a site says: the queue of a room
 
@@ -259,9 +279,9 @@ recorded.**
 
 | | |
 |---|---|
-| Way in | the account's web address, for commands and buttons. Not the gateway: that keeps a connection open for each site, which one node of the site has to hold, and any host that serves a site can take a request. The gateway is what mentions and direct messages need, and comes with them (#51) |
+| Way in | the account's web address, for commands and buttons. Mentions, answers and direct messages come over one connection this site keeps open, for an account that chose them ("A kept connection") |
 | Proof | `X-Signature-Ed25519` over the time and the raw body, with the public key of the application; older than 5 minutes is refused. Discord sends wrong signatures on purpose, and removes an address that takes one |
-| It hears | `/ask`, `/link`, `/person` and `/forget`, in a channel or in the direct chat with the bot, "Give to the team" in the menu of a message, a button. Discord sends nothing else over HTTP |
+| It hears | `/ask`, `/link`, `/person` and `/forget`, in a channel or in the direct chat with the bot, "Give to the team" in the menu of a message, a button. Discord sends nothing else over HTTP; over the kept connection also a mention, an answer to one of its messages, and a direct message |
 | At once | Discord waits three seconds, so the door says something first (`answer/2`): the question of an `/ask` for the whole room, a word to its writer alone for the others, and nothing for a button |
 | It writes | Discord's Markdown from the five marks of a message, every other sign escaped, and `allowed_mentions` empty, so no text calls anybody; the buttons in the last part, five in a row |
 | Where it answers | in the channel or thread of the command; under the message that was given. A thread belongs to its channel, so the rules of the channel hold in it |

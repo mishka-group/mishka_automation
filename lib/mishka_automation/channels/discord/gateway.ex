@@ -30,16 +30,16 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
 
   ## Options
 
-  `:site_id` and `:account_id` say whose it is; `:token` is a function that answers the token of the account, or
-  nil; `:hear` is handed each message, as the body of a request
-  (`MishkaAutomation.Channels.Discord.Written.body/2`), in a task of the supervisor `:tasks`; `:leads?` says whether this node is the one that
+  They are those of `MishkaAutomation.Channels.Sockets`. `:secrets` answers the `token` of the account; `:hear` is handed
+  each message, as the body of a request (`MishkaAutomation.Channels.Discord.Written.body/2`), in a task of the
+  supervisor `:tasks`; `:told` hears how it stands; `:leads?` says whether this node is the one that
   keeps the connections, asked before each try; `:session` is where another process of this account stopped.
   `:wire` and `:pauses` (in milliseconds) are for a stand-in.
 
   ## Telemetry
 
   `[:mishka_cms, :automation_channel, :socket]` when its state changes and after each try, with `:wait_ms` until its next try, and
-  `:site_id`, `:account_id`, `:platform`, `:state` and `:why`. The states are `:connecting`, `:ready`,
+  `:site_id`, `:account_id`, `:platform`, `:state`, `:why` and the `:code` Discord closed it with. The states are `:connecting`, `:ready`,
   `:reconnecting`, `:resting` and `:stopped`.
 
   `[:mishka_cms, :automation_channel, :socket_dropped]` with `:count` for a message that was not handed on, and
@@ -78,14 +78,16 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   }
   @new_session [4_007, 4_009]
 
-  @enforce_keys [:site_id, :account_id, :token, :hear, :tasks]
+  @enforce_keys [:site_id, :account_id, :secrets, :hear, :tasks]
   defstruct @enforce_keys ++
               [
                 :link,
                 :session,
                 :interval,
                 :ready_at,
+                :code,
                 leads?: &__MODULE__.alone/0,
+                told: &__MODULE__.nobody/1,
                 wire: Wire.Mint,
                 pauses: @pauses,
                 answered?: true,
@@ -107,6 +109,8 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
 
   @doc false
   def alone, do: true
+  @doc false
+  def nobody(_stands), do: :ok
 
   @doc false
   def child_spec(opts),
@@ -120,13 +124,11 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   @doc "Starts the connection of one account, see the moduledoc."
   @spec start_link(keyword()) :: :gen_statem.start_ret()
   def start_link(opts) do
-    {server, opts} = Keyword.pop(opts, :server_opts, [])
-    :gen_statem.start_link(__MODULE__, opts, server)
+    case Keyword.pop(opts, :name) do
+      {nil, opts} -> :gen_statem.start_link(__MODULE__, opts, [])
+      {name, opts} -> :gen_statem.start_link(name, __MODULE__, opts, [])
+    end
   end
-
-  @doc "Ends the connection for good, as a person who turned it off: Discord forgets the session."
-  @spec turn_off(pid()) :: :ok
-  def turn_off(pid), do: :gen_statem.cast(pid, :turn_off)
 
   @impl true
   def callback_mode, do: :handle_event_function
@@ -170,10 +172,13 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
     end
   end
 
-  def handle_event(:cast, :turn_off, _state, data) do
+  # A person turned it off, so Discord may forget the session.
+  def handle_event(:info, {:channel_socket, :turn_off}, _state, data) do
     :ok = hang_up(data, @for_good)
     stop(%{data | link: nil, session: nil}, :off)
   end
+
+  def handle_event(:info, {:channel_socket, :leave}, _state, data), do: stop(data, :not_leading)
 
   def handle_event(:info, {:EXIT, _of_the_wire, _reason}, _state, _data), do: :keep_state_and_data
 
@@ -362,8 +367,8 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
 
   # An error in here may name the token, and its trace too, so neither goes on as it is.
   defp with_token(data, fun) do
-    case data.token.() do
-      token when is_binary(token) -> fun.(token)
+    case data.secrets.() do
+      %{token: token} when is_binary(token) -> fun.(token)
       _gone -> {:stop, :token}
     end
   rescue
@@ -385,7 +390,9 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
 
   ## When it breaks off
 
-  defp closed(data, code) when is_map_key(@stops, code) do
+  defp closed(data, code), do: ended(%{data | code: code}, code)
+
+  defp ended(data, code) when is_map_key(@stops, code) do
     if @stops[code] == :ours,
       do:
         Logger.error(
@@ -395,8 +402,9 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
     data |> hung_up() |> stop(@stops[code])
   end
 
-  defp closed(data, code) when code in @new_session, do: lost(%{data | session: nil}, code)
-  defp closed(data, code), do: lost(data, code || :dropped)
+  defp ended(data, code) when code in @new_session, do: lost(%{data | session: nil}, :closed)
+  defp ended(data, nil), do: lost(data, :dropped)
+  defp ended(data, _code), do: lost(data, :closed)
 
   defp lost(data, why, at_least \\ 0) do
     data = data |> hung_up() |> steadied()
@@ -459,13 +467,10 @@ defmodule MishkaAutomation.Channels.Discord.Gateway do
   end
 
   defp report(data, state, why, wait_ms \\ 0) do
-    :telemetry.execute(
-      @event,
-      %{wait_ms: wait_ms},
-      Map.merge(about(data), %{state: state, why: why})
-    )
-
-    data
+    stands = %{state: state, why: why, code: data.code}
+    :telemetry.execute(@event, %{wait_ms: wait_ms}, Map.merge(about(data), stands))
+    :ok = data.told.(Map.put(stands, :wait_ms, wait_ms))
+    %{data | code: nil}
   end
 
   defp about(data),
