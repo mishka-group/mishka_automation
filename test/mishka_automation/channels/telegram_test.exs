@@ -92,7 +92,14 @@ defmodule MishkaAutomation.Channels.TelegramTest do
            "abc"},
           {message("/ask@Shop_Bot when?", entity("bot_command", 0, 13)), :command, "when?"},
           {message("Yes", %{"reply_to_message" => %{"message_id" => 4, "from" => @bot}}), :reply,
-           "Yes"}
+           "Yes"},
+          {message(
+             "@shop_bot yes",
+             Map.merge(
+               %{"reply_to_message" => %{"message_id" => 4, "from" => @bot}},
+               entity("mention", 0, 9)
+             )
+           ), :reply, "yes"}
         ] do
       assert [%{kind: ^kind, text: ^text, from: %{external_id: "41", name: "Lena Fischer"}}] =
                assert_heard(Telegram, request, bot())

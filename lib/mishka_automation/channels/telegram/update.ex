@@ -135,11 +135,12 @@ defmodule MishkaAutomation.Channels.Telegram.Update do
 
   defp in_group(message, entities, text, account) do
     named = Enum.find(entities, &names?(&1, text, account))
+    unnamed = if named, do: text |> without(named) |> String.trim(), else: text
 
     cond do
-      to_bot?(message, account) -> %{kind: :reply, text: text}
+      to_bot?(message, account) -> %{kind: :reply, text: unnamed}
       account.way != "every" -> nil
-      named -> %{kind: :mention, text: text |> without(named) |> String.trim()}
+      named -> %{kind: :mention, text: unnamed}
       true -> %{kind: :room, text: text}
     end
   end

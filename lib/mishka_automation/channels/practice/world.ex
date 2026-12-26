@@ -156,16 +156,14 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   defp meant(_group, text, reply_to, bot) do
     names? = String.contains?(text, "@" <> bot.name)
+    unnamed = text |> String.replace("@" <> bot.name, "") |> String.trim()
 
     cond do
       is_binary(reply_to) ->
-        %{"kind" => "reply", "text" => text}
+        %{"kind" => "reply", "text" => unnamed}
 
       names? ->
-        %{
-          "kind" => "mention",
-          "text" => text |> String.replace("@" <> bot.name, "") |> String.trim()
-        }
+        %{"kind" => "mention", "text" => unnamed}
 
       true ->
         %{"kind" => "room", "text" => text}
