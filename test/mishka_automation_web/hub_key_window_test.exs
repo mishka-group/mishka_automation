@@ -414,7 +414,7 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
                ctx |> key_named("chosen") |> Auth.caller_of()
     end
 
-    test "another group on the key of someone who holds more is refused with why", ctx do
+    test "the key of someone who holds more keeps its group, whatever a form sends", ctx do
       wider = create_user_with_permissions!(["*"], site_id: ctx.site.id)
       key = Hub.hub_key!(name: "wider", group: "read", actor: wider, tenant: ctx.site.id)
 
@@ -422,12 +422,23 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
       view |> element("[data-testid=hub-client-head-change_scope]") |> render_click()
       render_async(view)
 
+      assert has_element?(view, "#hub-scope-window", words("you can only make it do less"))
+
       view
       |> form("[id^=hub-scope-form] form")
       |> render_submit(%{"form" => %{"group" => "content", "why" => "Posts too"}})
 
-      assert view |> render() |> unmarked() =~ "A key may act only as you"
-      assert %HubClient{group: "read"} = key_named(ctx, "wider")
+      assert %HubClient{group: "read"} = kept = key_named(ctx, "wider")
+
+      assert {:error, refused} =
+               kept
+               |> Ash.Changeset.for_update(:change_scope, %{group: "content", why: "Posts too"},
+                 actor: ctx.site_admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.update()
+
+      assert Exception.message(refused) =~ "A key may act only as you"
     end
   end
 end

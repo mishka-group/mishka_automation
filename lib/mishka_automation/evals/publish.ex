@@ -93,6 +93,10 @@ defmodule MishkaAutomation.Evals.Publish do
     end
   end
 
+  @doc "Whether a step of `definition`, a draft or a built definition, asks a model its examples try. No query."
+  @spec asks?(map() | nil) :: boolean()
+  def asks?(definition), do: asking_steps(definition, Provide.step_types()) != []
+
   defp changed_of(now, before) do
     old = Map.new(before)
 
@@ -128,15 +132,26 @@ defmodule MishkaAutomation.Evals.Publish do
   def look(workflow, definition, live) do
     dumped = Definition.dump(definition)
 
-    case {Safety.refusal(dumped, workflow.site_id), changed(dumped, live)} do
-      {%{} = unsafe, _changed} -> unsafe(unsafe)
-      {nil, []} -> nothing([])
-      {nil, changed} -> drafted(changed, suite(workflow), definition, workflow)
+    case Safety.refusal(dumped, workflow.site_id) do
+      nil -> by_examples(workflow, definition, live)
+      unsafe -> unsafe(unsafe)
     end
   end
 
   defp unsafe(%{why: why, mend: mend, job: job}),
     do: %{nothing([]) | state: :unsafe, said: :stop, why: [why, mend], job: job}
+
+  @doc """
+  The same by its examples alone, whatever Safety said of its models, for a reader that has that already
+  (the editor's Audit). At most five queries, none when nothing its models are sent changed.
+  """
+  @spec by_examples(Workflow.t(), Definition.t(), map() | nil) :: t()
+  def by_examples(workflow, definition, live) do
+    case definition |> Definition.dump() |> changed(live) do
+      [] -> nothing([])
+      changed -> drafted(changed, suite(workflow), definition, workflow)
+    end
+  end
 
   defp nothing(changed),
     do: %{

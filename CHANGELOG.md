@@ -10,6 +10,12 @@
   They were taken and dropped with "saved" before.
 - A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
   bot's account is shown nowhere.
+- What a failure stops is read whole in the list of suites, over two lines where its column is narrow.
+- "Try a model" and the night of Evals say from what to what they may cost before a person types.
+- What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
+  Safety, one whose type is turned off, and examples that stop the draft or did not check it yet. A model that failed
+  Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
+  whose reader is known only when it runs is, and what is live goes on.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
   publishes a workflow whose step asks that job until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
@@ -457,7 +463,8 @@
 - A live workflow with changes that are not published says so: "Changes not published" in the list, on its card and
   on its page, where a press shows them. "Published" in the list's filters finds them. A workflow that was live
   before this gets its mark when the server starts.
-- The Audit asks for a try in the sandbox only while there is something to publish.
+- The Audit names what only a publish waits for (a try in the sandbox, the examples, a step type that is off) only
+  while there is something to publish, so a live workflow nobody changed has nothing to fix.
 - "Try the draft in the sandbox" opens with values to go on with: the newest post, or an example, in words, with what
   may stay empty. "Try" works with nothing typed.
 - What a full run of Quality checks cost is said as a trial's is: with a model of no known price, that it isn't known

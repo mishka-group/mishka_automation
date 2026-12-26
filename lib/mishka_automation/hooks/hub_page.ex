@@ -309,7 +309,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
         label: gettext_noop("Rotate the key"),
         order: 20,
         icon: "refresh",
-        shown?: {__MODULE__, :live_key?},
+        shown?: {__MODULE__, :rotatable?},
         handle: {Actions, :ask_rotate}
       },
       %{
@@ -580,19 +580,26 @@ defmodule MishkaAutomation.Hooks.HubPage do
   def signs_in?(%{record: %{kind: kind}}), do: kind != :key
   def signs_in?(_context), do: false
 
-  @doc "Whether the page's client is a key that is not revoked: it can be rotated."
+  @doc """
+  Whether the reader can rotate the page's client: a live key that is theirs to give out (`gives?`,
+  `MishkaAutomation.Resources.Validations.HubActsAs.may_give?/2`).
+  """
+  @spec rotatable?(map()) :: boolean()
+  def rotatable?(context), do: live_key?(context) and Map.get(context, :gives?, true)
+
+  @doc "Whether the page's client is a key that is not revoked: it can be revoked."
   @spec live_key?(map()) :: boolean()
   def live_key?(%{record: %{kind: :key, revoked_at: nil}}), do: true
   def live_key?(_context), do: false
 
   @doc """
-  Whether the page's client is a live key on a site whose rotate keeps the old key working for a
+  Whether the page's client is a key the reader can rotate on a site whose rotate keeps the old key working for a
   while (`MishkaAutomation.Hub.Settings.rotate_overlap_minutes/1` above 0): it can also be rotated
   with the old key stopped at once. No query.
   """
   @spec live_key_kept?(map()) :: boolean()
-  def live_key_kept?(%{record: %{kind: :key, revoked_at: nil, site_id: site_id}}),
-    do: MishkaAutomation.Hub.Settings.rotate_overlap_minutes(site_id) > 0
+  def live_key_kept?(%{record: %{site_id: site_id}} = context),
+    do: rotatable?(context) and MishkaAutomation.Hub.Settings.rotate_overlap_minutes(site_id) > 0
 
   def live_key_kept?(_context), do: false
 

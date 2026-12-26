@@ -726,12 +726,12 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   attr(:stops, :atom, required: true)
 
-  @doc "What a failure of a suite stops, as the pill of its row."
+  @doc "What a failure of a suite stops, as the pill of its row: its words go over two lines in a narrow column, so none runs under the buttons beside it."
   def gate(assigns) do
     ~H"""
     <span
       class={[
-        "inline-flex items-center whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
+        "inline-block max-w-full rounded-[12px] px-[9px] py-[3px] text-start text-[10.5px] leading-[1.35] font-bold",
         gate_class(@stops)
       ]}
       data-role="stops"

@@ -40,8 +40,24 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
         end
       end
 
+      layout do
+        notice :less_only do
+          position {:before_group, :scope}
+          type :info
+          show_when &KeyWindow.less_only?/1
+
+          content fn _state ->
+            dgettext(
+              "mishka_gervaz",
+              "It acts as someone who may do more than you, so you can only make it do less. More is for them or a master."
+            )
+          end
+        end
+      end
+
       fields do
         field :group, :select do
+          readonly &KeyWindow.less_only?/1
           mode :search
           page_size 20
           required true
@@ -62,6 +78,8 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
         end
 
         field :read_only, :toggle do
+          readonly &(KeyWindow.less_only?(&1) and &1.defaults[:read_only] == true)
+
           ui do
             label fn -> dgettext("mishka_gervaz", "Read only") end
 
@@ -74,6 +92,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Calls a minute, at most") end
+            description &KeyWindow.calls_text/1
           end
         end
 
