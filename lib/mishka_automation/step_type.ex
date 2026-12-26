@@ -771,8 +771,13 @@ defmodule MishkaAutomation.StepType do
     end
   end
 
-  # The coding agents are a plugin of their own that ships with this one (`MishkaAutomation.Coding`).
+  # The coding agents and Telegram are plugins of their own that ship with this one
+  # (`MishkaAutomation.Coding`, `MishkaAutomation.Channels.Telegram`).
   defp plugin_of(MishkaAutomation.Coding.Step.Session), do: MishkaAutomation.Coding.plugin()
+
+  defp plugin_of(MishkaAutomation.Channels.Telegram.SendStep),
+    do: MishkaAutomation.Channels.Telegram.plugin()
+
   defp plugin_of(module), do: module |> Application.get_application() |> to_string()
 
   @doc """

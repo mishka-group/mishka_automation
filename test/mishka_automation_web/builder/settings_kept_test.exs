@@ -194,6 +194,12 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "subject" => "Hello",
       "text" => "It is here."
     },
+    "telegram.send_message" => %{
+      "room" => "room.gone",
+      "text" => "It is here.",
+      "button" => "Open it",
+      "button_url" => "https://example.com"
+    },
     "script.lua" => %{"code" => "return 1", "time_limit_ms" => 500, "memory_mb" => 16},
     "signal" => %{"name" => "order.paid", "data" => %{"id" => "{{input.id}}", "count" => 2}},
     "flow.subflow" => %{
@@ -303,6 +309,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "cms.notify" => {"settings", {"title", "Another title"}},
     "cms.send_email" => {"subject", "Another title"},
     "cms.send_message" => {"settings", {"subject", "Another title"}},
+    "telegram.send_message" => {"settings", {"text", "Another text"}},
     "signal" => {"settings", {"name", "order.sent"}},
     "flow.subflow" => {"settings", {"input", "{\"id\": 1}"}},
     "cms.tool_call" => {"settings", {"limit", "7"}},
@@ -327,6 +334,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "meeting_notes" => %{"reach" => "workflow"},
     "ask_notes" => %{},
     "share_post" => %{"channel" => "gone-channel"},
+    "share_mastodon" => %{"visibility" => "unlisted"},
     "check_receipts" => %{"operation" => "runtime:redirect:create", "by" => "anyone"},
     "url_to_draft" => %{"voice" => "Warm and plain."},
     "moderate_comments" => %{"voice" => "We sell mugs."},
