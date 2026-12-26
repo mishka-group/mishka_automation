@@ -569,3 +569,5 @@
 - The Audit offers "Fill the default" only where a field has a default.
 - An Otherwise pipe beside the pipe of a label says "Otherwise" on the canvas. The Publish window says when a step is held
   more strictly than before, and a step's Guard shows what the step says of itself.
+- "Compare two versions" in the builder says each changed field with its value on both versions, as "Compare with live"
+  does. An AI step that names its own model says when that model did not pass Safety.

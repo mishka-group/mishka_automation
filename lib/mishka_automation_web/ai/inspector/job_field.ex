@@ -156,10 +156,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
 
   defp model_rows(offers, id, effort) do
     name =
-      Enum.find_value((offers || %{})[:models] || [], gettext("not on this site now"), fn
-        {label, ^id} -> label
-        _other -> nil
-      end)
+      (offers || %{})[:labels][id] ||
+        Enum.find_value((offers || %{})[:models] || [], gettext("not on this site now"), fn
+          {label, ^id} -> label
+          _other -> nil
+        end)
 
     [
       {"model", gettext("Model"), name},
