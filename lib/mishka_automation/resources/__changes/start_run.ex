@@ -65,7 +65,6 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Actions.Fire
-  alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
@@ -437,27 +436,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         outcomes: Enum.join(outcomes, ", ")
       )
 
-  # The first problem stands in it, so who has no builder open, an agent, knows what to change.
-  defp problems(errors) do
-    case DraftChange.listed(errors) do
-      [%{"message" => problem} | _more] when is_binary(problem) ->
-        plain(
-          "default",
-          gettext_noop(
-            "Its draft has problems; fix them in the builder first. The first one: {$problem}"
-          ),
-          problem: String.trim_trailing(problem, ".")
-        )
-
-      _unsaid ->
-        gettext("Its draft has problems; fix them in the builder first.")
-    end
-  end
-
   defp built({:ok, definition}, _stored, _version_id, _workflow), do: {:ok, definition}
 
   defp built({:error, errors}, stored, nil, _workflow),
-    do: {:error, :workflow_id, Unreadable.no_step_type(errors, stored) || problems(errors)}
+    do: {:error, :workflow_id, Unreadable.draft(errors, stored)}
 
   defp built({:error, errors}, stored, version_id, workflow) do
     if is_nil(workflow.unreadable_since),

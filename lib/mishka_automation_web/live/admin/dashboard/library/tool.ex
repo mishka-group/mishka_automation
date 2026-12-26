@@ -1064,7 +1064,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  defp used_value(%{agents_count: 0, count: count}),
+  # The tile holds one count on one line: with workflows and agents both, the agents are in its note.
+  defp used_value(%{count: count} = used) when count > 0 or used.agents_count == 0,
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
@@ -1078,8 +1079,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp used_note(%{count: 0}),
     do: gettext("that called it through the MCP hub in {$days} days", days: Use.agent_days())
 
-  defp used_note(_used),
-    do: gettext("workflow steps, and agents in {$days} days", days: Use.agent_days())
+  defp used_note(%{agents_count: agents}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{and 1 agent in {$days} days}}\n* {{and {$count} agents in {$days} days}}",
+        count: agents,
+        days: Use.agent_days()
+      )
 
   defp calls_note(true, _policy, _use), do: gettext("it is off: a call is refused")
   defp calls_note(false, :never, _use), do: gettext("it may never be called")

@@ -879,7 +879,12 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, "[data-testid=template-try-http]", "waits")
 
     view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
-    assert has_element?(view, "[data-testid=template-try-refused]", "fix them in the builder")
+
+    assert has_element?(
+             view,
+             "[data-testid=template-try-refused]",
+             "Correct it in the builder first"
+           )
 
     view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
 

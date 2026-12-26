@@ -628,6 +628,13 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     view |> element("[data-testid=tool-switch]") |> render_click()
     assert unmarked(render(view)) =~ "Used by 2 agents"
 
+    # With a workflow too, the tile's one line holds the workflows and its note the agents.
+    workflow = workflow!(ctx, @read)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read, "used"))
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-used-row]", words(workflow.name))
+    assert unmarked(tile(view, "used")) =~ ~r/Used by\s*1 workflow\s*and 2 agents in 30 days/
+
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
     render_async(view)
     assert has_element?(view, "[data-testid=tool-used-empty]", "Nothing uses it yet")

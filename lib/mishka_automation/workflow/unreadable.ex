@@ -133,21 +133,47 @@ defmodule MishkaAutomation.Workflow.Unreadable do
     end
   end
 
+  @doc "Why the draft `stored` starts nothing, from its `errors`: the first one, led by the name of its step, and what to do."
+  @spec draft([map()], map()) :: String.t()
+  def draft(errors, stored) do
+    case no_step_type(errors, stored) || led_first(errors, stored) do
+      nil -> gettext("This draft has problems. Correct them in the builder first.")
+      {:led, problem} -> corrected_first(problem)
+      sentence -> sentence
+    end
+  end
+
+  defp corrected_first(problem),
+    do:
+      plain("default", gettext_noop("{$problem}. Correct it in the builder first."),
+        problem: problem
+      )
+
   defp first(errors, stored) do
-    case errors |> List.wrap() |> DraftChange.listed() do
-      [%{"message" => <<_, _::binary>> = problem} = error | _more] ->
+    case led_first(errors, stored) do
+      {:led, problem} ->
         plain(
           "default",
           gettext_noop(
             "Its live version can no longer be read. {$problem}. Correct it in the builder and publish it again."
           ),
-          problem: stored |> step(error["step"]) |> led(String.trim_trailing(problem, "."))
+          problem: problem
         )
 
-      _unsaid ->
+      nil ->
         gettext(
           "Its live version can no longer be read. Open it in the builder and publish it again."
         )
+    end
+  end
+
+  defp led_first(errors, stored) do
+    case errors |> List.wrap() |> DraftChange.listed() do
+      [%{"message" => <<_, _::binary>> = problem} = error | _more] ->
+        {:led, stored |> step(error["step"]) |> led(String.trim_trailing(problem, "."))}
+
+      _unsaid ->
+        nil
     end
   end
 

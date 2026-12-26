@@ -736,31 +736,40 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   # The four checks that sum the draft up, then what holds the publish, apart from what is only
   # worth knowing, and the builder's answer to the last press.
+  # What Safety and its examples hold is said, and decided, in a box of its own
+  # (`MishkaAutomationWeb.Evals.PublishCheck`).
   defp waiting(audit, params) do
+    {boxed, listed} = Enum.split_with(audit, &(&1.rule in ~w(model_unsafe examples)))
+
     {waits, warnings} =
-      audit |> Enum.filter(&(&1.level == :warning)) |> Enum.split_with(&Publishing.holds?/1)
+      listed |> Enum.filter(&(&1.level == :warning)) |> Enum.split_with(&Publishing.holds?/1)
 
     [
       checks: Enum.filter(audit, &String.starts_with?(&1.rule, "ready_")),
       waits: waits,
       warnings: warnings,
-      refused: refused((params || %{})[:refused], waits)
+      refused: refused((params || %{})[:refused], waits, boxed)
     ]
   end
 
   # What the publish waits for stands below, each with its reason and its way out, so a refusal that
   # names one of them says it no second time.
-  defp refused(nil, _waits), do: nil
+  defp refused(nil, _waits, _boxed), do: nil
 
-  defp refused(refused, waits) do
-    case Enum.any?(waits, &Publishing.says_again?(refused, &1)) do
-      true ->
+  defp refused(refused, waits, boxed) do
+    said? = &Publishing.says_again?(refused, &1)
+
+    cond do
+      Enum.any?(waits, said?) ->
         gettext(
           ".input {$count :number}\n.match $count\none {{Not published yet. This comes first:}}\n* {{Not published yet. These {$count} things come first:}}",
           count: length(waits)
         )
 
-      false ->
+      found = Enum.find(boxed, said?) ->
+        gettext("Not published yet: {$why}.", why: found.message)
+
+      true ->
         refused
     end
   end
@@ -858,6 +867,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             <p class="m-0">
               <span class="font-bold">{String.trim_trailing(wait.message, ".")}.</span>
               {wait[:detail]}
+            </p>
+            <p :if={wait[:suggestion]} class="m-0 text-(--pb-ink)" data-testid="publish-wait-do">
+              {wait.suggestion}
             </p>
             <button
               :for={fix <- wait.fixes}

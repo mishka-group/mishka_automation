@@ -157,8 +157,10 @@ defmodule MishkaAutomation.Builder.Publishing do
   def says_again?(refused, %{rule: "sandbox"}),
     do: String.contains?(refused, translated(ToDo.sandbox_label()))
 
-  def says_again?(refused, %{message: message}),
-    do: String.contains?(refused, String.trim_trailing(message, "."))
+  def says_again?(refused, %{message: message} = finding),
+    do:
+      String.contains?(refused, String.trim_trailing(message, ".")) or
+        (is_binary(finding[:to_do]) and String.contains?(refused, finding.to_do))
 
   @doc """
   The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's findings
@@ -174,7 +176,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   Who answers (`field`). Another extension's item is
   listed under its own `group` with its own `rule` (its key when it names none), once for each step
   it is pinned on (`places`), so a
-  `builder:audit:fixes` plugin can offer a fix for it.
+  `builder:audit:fixes` plugin can offer a fix for it. It keeps the item's own words (`to_do`),
+  which a refused publish names it by (`says_again?/2`).
   """
   @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(draft, ctx) do
@@ -208,6 +211,7 @@ defmodule MishkaAutomation.Builder.Publishing do
       group: translated(item.group || gettext_noop("Before you publish")),
       message: translated(item.label),
       detail: item.detail,
+      to_do: translated(item.label),
       fixes: []
     }
 
