@@ -39,6 +39,10 @@ the server that starts takes the run on at once. This uses up none of the step's
 server stopped while "{step}" worked. The run goes on from there." A model that was cut in its answer is asked, and paid,
 again.
 
+This needs a CMS that starts `MishkaCmsCore.Supervision.children(:caches)` before Oban in its application's children. In
+one that starts Oban first, a step that ends while the server stops loses its settings and fails there; Automation
+writes a warning in the log as it boots.
+
 The server needs that time, so whatever stops it must wait long enough. The 8 seconds begin when Oban is told to stop. The
 CMS closes its web pages before that: about 2 seconds, and up to 17 while long requests are open. So give it 30 seconds.
 Coolify does ("Stop grace period" in the application's advanced settings). `docker stop` waits only 10, so say

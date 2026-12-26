@@ -70,6 +70,9 @@
   chooses again. Its page and the Library say what changed, and the bell does when a live workflow uses it.
 - "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
   tick them and make them tools, up to 200.
+- A deploy loses no counts and no receipts. What a server holds in memory is written as it stops: calls turned away, chains
+  stopped for their depth, agent receipts, and the counts, samples and connection uses of memory runs, which end first.
+  A CMS that starts Oban before its caches is told so in its log: start them first, or a step that ends during a deploy fails.
 - An operation of an API whose filter or other optional input is too big to list is a tool too. The tool's page and an
   agent read that its fields are not listed, and a change of one of them asks again. OpenAPI files in JSON may have
   16 MiB, and one that would fill the server's memory is stopped with a sentence. An input the service's address already

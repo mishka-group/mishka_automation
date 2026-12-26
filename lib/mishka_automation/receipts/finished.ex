@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Receipts.Finished do
   """
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.LastWrites
   alias MishkaAutomation.Receipts
   alias MishkaInstaller.Event.Hook
 
@@ -59,7 +60,7 @@ defmodule MishkaAutomation.Receipts.Finished do
         :ok
 
       settled ->
-        Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
+        Task.Supervisor.start_child(LastWrites.tasks(), fn ->
           Enum.each(settled, &fire(&1, site_id))
         end)
 
