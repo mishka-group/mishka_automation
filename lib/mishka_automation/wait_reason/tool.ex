@@ -6,8 +6,8 @@ defmodule MishkaAutomation.WaitReason.Tool do
   @moduledoc """
   The core's wait reason `tool` (#348): the tool of a "Use a CMS tool" step does not run on the site
   now, whoever asks. It is turned off, set to Never, kept for a person or refused by a rule of the hub or
-  the site's "Never allowed", or it is gone: its outside server was removed, or its extension is not
-  installed any more. Each is what `MishkaAutomation.StepType.ToolCall.stands/3` answers for a member of
+  the site's "Never allowed", or it is gone: its outside server was removed or
+  lists it no more, or its extension is not installed any more. Each is what `MishkaAutomation.StepType.ToolCall.stands/3` answers for a member of
   staff, so a page and a step never say two things.
 
   A rule about one value of the tool's input holds no start: nobody knows the value before the run. The
@@ -62,11 +62,17 @@ defmodule MishkaAutomation.WaitReason.Tool do
     for name <- names,
         tool = Tools.of(name, site_id),
         tool.resource not in @one_persons,
-        state = ToolCall.stands(tool, site_id, @staff),
+        state = tool |> ToolCall.stands(site_id, @staff) |> of_server(name, site_id),
         not runs?(state),
         into: %{},
         do: {name, state}
   end
+
+  # Its server is still connected and lists the tool no more, which only the service can mend.
+  defp of_server(:missing, "outside:" <> _tool = name, site_id),
+    do: if(Servers.prefix(name) in Servers.prefixes(site_id), do: :unlisted, else: :missing)
+
+  defp of_server(state, _name, _site_id), do: state
 
   defp runs?(%Rule{cap: cap}), do: cap in [:alone, :ask]
   defp runs?(_off_or_missing), do: false
@@ -85,6 +91,9 @@ defmodule MishkaAutomation.WaitReason.Tool do
 
   defp text("outside:" <> _tool, :missing),
     do: gettext_noop(~s("{$tool}" is gone with its server))
+
+  defp text(_name, :unlisted),
+    do: gettext_noop(~s(the outside server does not offer "{$tool}" any more))
 
   defp text(_name, :missing), do: gettext_noop(~s(no installed extension has "{$tool}"))
 
@@ -205,6 +214,12 @@ defmodule MishkaAutomation.WaitReason.Tool do
     )
   end
 
+  defp next(_name, :unlisted),
+    do:
+      gettext(
+        "What waits goes on when the server offers the tool again. Or publish the workflow with another tool, for new starts."
+      )
+
   defp next(_name, :missing),
     do:
       gettext(
@@ -220,12 +235,15 @@ defmodule MishkaAutomation.WaitReason.Tool do
   defp next(_name, _unknown), do: gettext("The site looks again within five minutes.")
 
   defp link(_name, %Rule{source: :blocked}, _site_id), do: Routes.trust_path(tab: "never")
-  defp link("outside:" <> _tool, :missing, _site_id), do: Routes.hub_path()
+
+  defp link("outside:" <> _tool, gone, _site_id) when gone in [:missing, :unlisted],
+    do: Routes.hub_path()
 
   defp link(name, %Rule{}, site_id), do: Routes.tool_path(name, "policy", site_id)
   defp link(name, _state, site_id), do: Routes.tool_path(name, nil, site_id)
 
   defp open(%Rule{source: :blocked}), do: gettext("Open Never allowed")
+  defp open(:unlisted), do: gettext("Open the MCP hub")
   defp open(_state), do: gettext("Open the tool")
 
   defp may(%Rule{source: :blocked}, viewer),

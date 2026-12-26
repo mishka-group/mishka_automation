@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
   A description is input from outside. It is walked as maps with string keys: nothing in it
   becomes an atom, a module or a function, and nothing it names is fetched.
 
-    * **What is read.** OpenAPI 3.0, 3.1 and 3.2 as JSON (at most 8 MiB, the request's bound) or
+    * **What is read.** OpenAPI 3.0, 3.1 and 3.2 as JSON (at most 16 MiB, the request's bound) or
       YAML (at most 2 MiB; `YamlElixir` stops at one value a byte or a million, so anchors cannot
       make a small text a huge one). At most 2000 operations.
     * **One operation is one tool**, in the shape an MCP server lists one. Its name is the
@@ -106,7 +106,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
       operations =
         found
         |> Enum.take(@most)
-        |> Enum.map(&operation(&1, context))
+        |> Enum.map_reduce(%{}, &operation(&1, &2, context))
+        |> elem(0)
         |> named()
 
       {:ok,
@@ -163,21 +164,25 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
 
   ## The operations
 
+  # Paths may share an item by one reference; `shared` names it, so it is read once.
   defp listed(paths, document) do
     for {"/" <> _rest = path, item} <- Enum.sort_by(paths, &elem(&1, 0)),
-        found <- item |> resolved(document) |> methods(path),
+        found <- item |> resolved(document) |> methods(path, shared(item)),
         do: found
   end
 
-  defp methods(%{} = item, path),
+  defp shared(%{"$ref" => ref}) when is_binary(ref), do: ref
+  defp shared(_its_own), do: nil
+
+  defp methods(%{} = item, path, shared),
     do:
       for(
         method <- @methods,
         %{} = operation <- [item[method]],
-        do: {path, method, operation, item}
+        do: {path, method, operation, item, shared}
       )
 
-  defp methods(_unknown, path), do: [{path, nil, %{}, %{}}]
+  defp methods(_unknown, path, _shared), do: [{path, nil, %{}, %{}, nil}]
 
   defp context(document, opts) do
     %{
@@ -185,20 +190,29 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
       schemes: schemes(document),
       address: address(opts[:url], nil),
       base: opts[:spec] || opts[:url],
+      typed: query_names(opts[:url]),
       own: [String.downcase(opts[:header] || "authorization") | @own_headers]
     }
   end
 
-  defp operation({path, method, operation, item}, context) do
+  defp operation({path, method, operation, item, shared}, read, context) do
+    line = read[{shared, method}] || line(method, operation, item, context)
+    read = if is_binary(shared), do: Map.put(read, {shared, method}, line), else: read
+    {placed_at(line, path), read}
+  end
+
+  # What an operation is at whatever path it stands.
+  defp line(method, operation, item, context) do
     line = %{
       name: nil,
       id: operation["operationId"],
       title: text(operation["summary"], 256),
-      said: text(operation["description"], 2000) || text(operation["summary"], 2000),
+      said: said(text(operation["summary"], 256), text(operation["description"], 2000)),
       method: method,
-      path: path |> clean() |> String.slice(0, 2000),
+      path: nil,
       tag: operation["tags"] |> List.wrap() |> List.first() |> text(100),
       left: nil,
+      typed: [],
       inputs: [],
       body: nil
     }
@@ -206,13 +220,33 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
     with :ok <- known(method),
          :ok <- current(operation),
          :ok <- at_home(operation["servers"] || item["servers"], context),
-         {:ok, inputs} <- parameters(item, operation, context),
-         {:ok, inputs} <- complete(path, inputs),
+         {:ok, inputs, typed} <- parameters(item, operation, context),
          :ok <- signed(operation, context),
          {:ok, body} <- body(method, operation["requestBody"], context.document) do
-      %{line | inputs: inputs, body: body}
+      %{line | inputs: inputs, typed: typed, body: body}
     else
       {:left, why} -> %{line | left: why}
+    end
+  end
+
+  # Both of its texts, since either may be the one that says what it does.
+  defp said(short, long) do
+    case {short, long} do
+      {nil, long} -> long
+      {short, nil} -> short
+      {short, long} -> if String.starts_with?(long, short), do: long, else: ended(short) <> long
+    end
+  end
+
+  defp ended(text), do: if(text =~ ~r/[.!?]\z/u, do: text <> " ", else: text <> ". ")
+
+  defp placed_at(line, path) do
+    line = %{line | path: path |> clean() |> String.slice(0, 2000)}
+
+    case line.left || complete(path, line.inputs) do
+      {:ok, inputs} -> %{line | inputs: inputs}
+      {:left, why} -> %{line | left: why, inputs: [], body: nil}
+      _left_already -> line
     end
   end
 
@@ -282,8 +316,20 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
     cond do
       nil in parameters -> {:left, "reference"}
       Enum.any?(parameters, &(&1["in"] == "cookie")) -> {:left, "cookie"}
-      true -> parameters |> merged() |> Enum.reject(&own?(&1, context.own)) |> placed()
+      true -> parameters |> merged() |> Enum.reject(&own?(&1, context.own)) |> untyped(context)
     end
+  end
+
+  # What the service's address already says is the word of the person who typed it, so no input
+  # says it again. The names of those left out come last.
+  defp untyped(parameters, %{typed: names}) do
+    {typed, open} =
+      Enum.split_with(
+        parameters,
+        &(&1["in"] == "query" and query_name(&1["name"]) in names)
+      )
+
+    with {:ok, inputs} <- placed(open), do: {:ok, inputs, Enum.map(typed, & &1["name"])}
   end
 
   # The operation's own parameter wins over its path's.
@@ -542,6 +588,9 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
 
   ## The facts
 
+  defp typed_names(names),
+    do: names |> Enum.uniq() |> Enum.take(20) |> Enum.map(&text(&1, 80)) |> Enum.reject(&is_nil/1)
+
   defp facts(document, version, listed, operations, context) do
     left = Enum.filter(operations, & &1.left)
     about = if is_map(document["info"]), do: document["info"], else: %{}
@@ -554,7 +603,8 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
       left: length(left),
       reasons: Enum.map(left, &%{name: &1.name, why: &1.left}),
       names: elsewhere(document, context),
-      asks: asks(document, context)
+      asks: asks(document, context),
+      typed: operations |> Enum.flat_map(& &1.typed) |> typed_names()
     }
   end
 

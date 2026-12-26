@@ -536,8 +536,21 @@ defmodule MishkaAutomation.Hub.Servers do
   @by_name ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]
   @values ["const", "enum"]
 
+  @not_listed "x-not-listed"
+
+  @doc """
+  The key a server kind puts in an input's schema when the input's fields are too many to list: a
+  hash of all of them. It stays in what a person confirms and a card holds to, so a change of a
+  field that is not shown asks again; an agent and the tool's page read that they are left out.
+  """
+  @spec not_listed() :: String.t()
+  def not_listed, do: @not_listed
+
   defp led(%{} = schema, server) do
-    said = Enum.find([schema["description"], schema["title"]], &is_binary/1)
+    said =
+      [schema["description"], schema["title"]]
+      |> Enum.find(&is_binary/1)
+      |> words(schema, server)
 
     inner =
       for {name, held} <- Map.drop(schema, ["title", "description", "$comment"]), into: %{} do
@@ -548,12 +561,21 @@ defmodule MishkaAutomation.Hub.Servers do
         end
       end
 
-    if said, do: Map.put(inner, "description", in_its_words(server, said)), else: inner
+    if said, do: Map.put(inner, "description", said), else: inner
   end
 
   defp led(schemas, server) when is_list(schemas), do: Enum.map(schemas, &led(&1, server))
   defp led(value, _server) when is_binary(value), do: Handed.visible(value)
   defp led(value, _server), do: value
+
+  defp words(nil, %{@not_listed => _hash}, _server),
+    do: gettext("Its fields are not listed here.")
+
+  defp words(said, %{@not_listed => _hash}, server),
+    do: gettext("Its fields are not listed here.") <> " " <> in_its_words(server, said)
+
+  defp words(nil, _schema, _server), do: nil
+  defp words(said, _schema, server), do: in_its_words(server, said)
 
   defp led_named({name, schema}, server), do: {name, led(schema, server)}
 
@@ -728,7 +750,9 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp answered(%{failures: 0, health: health}, _ms) when health in [:healthy, :slow], do: :ok
+  defp answered(%{failures: 0, health: health, refused_at: nil}, _ms)
+       when health in [:healthy, :slow],
+       do: :ok
 
   defp answered(server, ms),
     do:
@@ -740,18 +764,30 @@ defmodule MishkaAutomation.Hub.Servers do
   defp counted(server, {:jsonrpc_error, _code, _message, _data}, ms), do: answered(server, ms)
 
   defp counted(server, reason, _ms) do
-    case failure?(reason) do
-      true ->
+    case {failure?(reason), key_refused?(server, reason)} do
+      {_counts?, true} ->
+        server
+        |> Ash.Changeset.for_update(:note_refused, %{}, authorize?: false)
+        |> Ash.update()
+
+      {true, false} ->
         server
         |> Ash.Changeset.for_update(:note_failure, %{error: sentence(reason, server)},
           authorize?: false
         )
         |> Ash.update()
 
-      false ->
+      {false, false} ->
         :ok
     end
   end
+
+  # A key every caller shares, so one refusal of it is told on the server's page.
+  defp key_refused?(%{auth: "key", refused_at: nil}, {:http_error, status, _body}),
+    do: status in [401, 403]
+
+  defp key_refused?(%{auth: "key", refused_at: nil}, {:authorization_required, _info}), do: true
+  defp key_refused?(_server, _reason), do: false
 
   defp failure?({:input_required, _result}), do: false
   defp failure?({:authorization_required, _info}), do: false

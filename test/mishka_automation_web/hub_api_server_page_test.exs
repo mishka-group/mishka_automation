@@ -162,7 +162,12 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
   describe "its page" do
     test "says another address and another key its file names, and what cannot be a tool", ctx do
       paths = %{
-        "/a" => %{"get" => %{"operationId" => "good"}},
+        "/a" => %{
+          "get" => %{
+            "operationId" => "good",
+            "parameters" => [%{"name" => "edition", "in" => "query"}]
+          }
+        },
         "/b" => %{"get" => %{"operationId" => "gone_soon", "deprecated" => true}}
       }
 
@@ -177,7 +182,7 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
       }
 
       OutsideApi.set!(ctx.api, :description, OutsideApi.description(paths, more))
-      server = added!(ctx)
+      server = added!(ctx, %{url: ctx.api.url <> "?edition=2"})
       {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, server)
 
       words = fn testid ->
@@ -190,8 +195,25 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
                "Calls go only to https://api.shop.example/v2"
 
       assert words.("hub-server-description-asks") =~ "X-Shop-Key"
+      assert words.("hub-server-description-typed") =~ "Its address already says edition"
       assert words.("hub-server-description") =~ "2 operations, 1 of them cannot be a tool"
       assert words.("hub-server-description") =~ "gone_soon"
+    end
+
+    test "says that the service refused the key", ctx do
+      server = added!(ctx, %{auth: "key", key: @key, key_header: "X-API-Key"})
+      {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, server)
+      refute has_element?(page, "[data-testid=hub-server-banner]")
+
+      settled(page, fn ->
+        HubServer
+        |> Ash.get!(server.id, authorize?: false, tenant: ctx.site.id)
+        |> Ash.Changeset.for_update(:note_refused, %{}, authorize?: false)
+        |> Ash.update!()
+      end)
+
+      band = page |> element("[data-testid=hub-server-banner]") |> render()
+      assert band =~ "refused the key at"
     end
 
     test "of a long file says why it has no tool, for a site admin and a master", ctx do

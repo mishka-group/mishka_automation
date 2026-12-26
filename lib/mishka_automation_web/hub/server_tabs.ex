@@ -214,6 +214,15 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
             header: @facts["asks"]
           )}
         </Components.drawer_note>
+        <Components.drawer_note
+          :if={@facts["typed"] not in [nil, []]}
+          tone={:info}
+          testid="hub-server-description-typed"
+        >
+          {gettext("Its address already says {$names}, so no tool takes that as an input.",
+            names: Enum.join(@facts["typed"], ", ")
+          )}
+        </Components.drawer_note>
         <Components.drawer_list
           :if={@facts["reasons"] not in [nil, []]}
           items={
@@ -371,6 +380,21 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         {gettext("Try again now")}
       </Components.action_button>
     </.band>
+    """
+  end
+
+  def banner(%{server: %{auth: "key", refused_at: %DateTime{}, removed_at: nil}} = assigns) do
+    ~H"""
+    <.band
+      tone={:refused}
+      title={gettext("It refused the hub's key")}
+      text={
+        gettext(
+          "The server refused the key at {$when}. It answers, so its tools stay. This line goes after the next call that works, or with a new key on its Key tab.",
+          when: day(@server.refused_at)
+        )
+      }
+    />
     """
   end
 

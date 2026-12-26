@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
   @moduledoc """
-  The OpenAPI file of a service on the hub changes (ADR 0083). A yes to a card that showed
-  an operation as the file said it before runs nothing, and the caller asks again. One let run alone
+  The OpenAPI file of a service on the hub changes (ADR 0083). A waiting card says an
+  operation's words of now, and a yes to the ones it showed before runs nothing. One let run alone
   asks first once the file sends it to another address. A live workflow whose operation left the file
   waits and goes on when it is back. The eval suite of a workflow whose agent may call one is asked.
   """
@@ -14,10 +14,13 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
 
   import MishkaAutomation.Test.{Evals, Factory}
 
-  alias MishkaAutomation.{EvalSuite, HubServer, Run, Scope, Tools, Wait}
+  require Ash.Query
+
+  alias MishkaAutomation.{EvalSuite, HubCall, HubServer, Run, Scope, Tools, Wait, WaitReason}
   alias MishkaAutomation.Hub.Call
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.{HubLua, OutsideApi, UrlToDraft}
+  alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Install.Extensions
 
   @moduletag :capture_log
@@ -83,30 +86,70 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
     )
   end
 
-  test "a yes to the old words of an operation runs nothing; the next card has the new ones",
+  defp yes(card, ctx),
+    do: Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+  defp card!(ctx, id), do: Ash.get!(Wait, id, opts(ctx))
+
+  test "a waiting card says an operation's words of now, and a yes to the old ones runs nothing",
        ctx do
     policy!(ctx, :ask)
     agent = HubLua.caller(ctx.admin, ctx.site.id, read_only: false)
-    order = fn -> Call.run(agent, @tool, %{"sku" => "a-1"}) end
 
-    yes = fn card ->
-      {:ok, _answered} =
-        Wait
-        |> Ash.get!(card, opts(ctx))
-        |> Scope.update(:answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
-    end
+    assert {:asked, %{call: call, card: id}} = Call.run(agent, @tool, %{"sku" => "a-1"})
+    old = card!(ctx, id)
+    assert unmarked(old.decision["subject"]) =~ "POST /orders. Creates an order"
 
-    assert {:asked, %{call: old, card: card}} = order.()
-    file!(ctx, Map.put(without_orders(), "/orders/paid", Map.take(shop()["/orders"], ["post"])))
-    yes.(card)
-    assert {:refused, {:changed, _sentence}} = Call.status(agent, old)
+    file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders and pays at once"))
+    now = card!(ctx, id)
+    assert unmarked(now.decision["subject"]) =~ "Orders and pays at once"
+    assert now.decision["body"] =~ "The tool changed after this was asked"
+
+    assert {:error, error} = yes(old, ctx)
+    assert Exception.message(error) =~ "The tool changed after this was asked"
+    assert {:asked, _waits} = Call.status(agent, call)
     assert orders() == []
 
-    assert {:asked, %{call: call, card: card}} = order.()
-    assert unmarked(Ash.get!(Wait, card, opts(ctx)).decision["subject"]) =~ "POST /orders/paid"
-    yes.(card)
+    assert {:ok, _answered} = yes(now, ctx)
     assert {:ok, %{"answer" => %{"error" => false}}} = Call.status(agent, call)
     assert orders() == [%{"sku" => "a-1"}]
+  end
+
+  test "an operation that changes after the yes runs nothing, and one that left cannot have a yes",
+       ctx do
+    policy!(ctx, :ask)
+    agent = HubLua.caller(ctx.admin, ctx.site.id, read_only: false)
+    ask = fn sku -> Call.run(agent, @tool, %{"sku" => sku}) end
+
+    assert {:asked, %{call: call, card: id}} = ask.("a-1")
+    assert {:ok, _answered} = ctx |> card!(id) |> yes(ctx)
+    file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders and pays at once"))
+    assert {:refused, {:changed, _sentence}} = Call.status(agent, call)
+
+    assert {:asked, %{card: id}} = ask.("a-2")
+    file!(ctx, without_orders())
+    assert {:error, error} = ctx |> card!(id) |> yes(ctx)
+    assert Exception.message(error) =~ "does not offer this tool any more"
+    assert orders() == []
+  end
+
+  test "the card of a workflow's step names the operation and says what it does", ctx do
+    policy!(ctx, :ask)
+    settings = %{"tool" => @tool, "args" => %{"sku" => "b-1"}}
+    workflow = workflow!(ctx, %{"type" => "cms.tool_call", "settings" => settings})
+    at_level!(workflow, 4)
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+
+    assert [%{decision: decision}] =
+             Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(opts(ctx))
+
+    assert unmarked(decision["title"]) =~ ~s("Createorder: shop")
+
+    assert unmarked(decision["body"]) =~
+             "In the words of the outside server Shop: POST /orders. Creates an order"
+
+    assert orders() == []
   end
 
   test "an operation let run alone asks first once the file sends it elsewhere, until chosen again",
@@ -141,10 +184,21 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
 
     assert orders() == []
 
+    assert %{@tool => :unlisted} = held = WaitReason.Tool.missing([@tool], ctx.site.id)
+    assert WaitReason.Tool.short(@tool, held[@tool]) =~ "does not offer"
+
     file!(ctx, shop())
     drain()
     assert %{state: :succeeded} = Ash.get!(Run, run.id, opts(ctx))
     assert orders() == [%{"sku" => "b-2"}]
+
+    master = create_user_with_permissions!(["*"])
+
+    for {action, opts} <- [hub_log: opts(ctx), master_hub_log: [actor: master]] do
+      calls = HubCall |> Ash.Query.for_read(action, %{tool: @tool}, opts)
+      assert [%{} = call | _older] = Ash.read!(calls)
+      assert unmarked(Cells.client_name(call)) == ~s(Workflow "Orders")
+    end
   end
 
   test "the suite of a workflow whose agent may call one is asked, once the file changed", ctx do

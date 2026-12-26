@@ -270,6 +270,7 @@ defmodule MishkaAutomation.Hub.Call do
     OpenLog,
     Rules,
     Seen,
+    Servers,
     Strict,
     Tool
   }
@@ -1027,13 +1028,10 @@ defmodule MishkaAutomation.Hub.Call do
   # What a yes to the call holds to (`MishkaAutomation.Hub.Seen`): the record as its action read it
   # for the card, or the outside server and the tool as it described it.
   defp seen(%Tool{server_id: server_id} = tool, _args, _built) when is_binary(server_id),
-    do: %{"tool" => described(tool)}
+    do: %{"tool" => Asked.mark(tool)}
 
   defp seen(tool, args, {_action, _subject, record}), do: Seen.of(record, sent(tool, args))
   defp seen(_tool, _args, nil), do: nil
-
-  defp described(%Tool{claim: claim} = tool),
-    do: Handed.seal([claim.place, tool.summary, tool.input_schema])
 
   defp sent(tool, args) do
     case Tool.args(tool, args) do
@@ -1213,6 +1211,25 @@ defmodule MishkaAutomation.Hub.Call do
   """
   @spec look_again(Caller.t(), HubCall.t()) ::
           :as_shown | {:changed, String.t(), map(), map()} | {:refused, String.t()}
+  def look_again(
+        %Caller{} = caller,
+        %HubCall{tool: "outside:" <> _tool, pending: %{} = pending} = call
+      ) do
+    seen = pending["seen"]["tool"]
+
+    with {:ok, args} <- opened(pending),
+         {:ok, %Tool{} = tool, _verdict} <- Catalog.verdict_of(caller, call.group, call.tool),
+         true <- seen not in [nil, Asked.mark(tool)],
+         writes = DryRun.writes(tool, args, nil, on_its_site(caller)),
+         {:ok, said} <- card_said(caller, tool, args, {nil, writes}) do
+      shown = writes |> shown(said) |> Map.put("subject", Asked.does(tool))
+      {:changed, tool_changed(), shown, seen(tool, args, nil)}
+    else
+      {:error, :not_found} -> unlisted(call)
+      _as_shown_or_refused -> :as_shown
+    end
+  end
+
   def look_again(%Caller{} = caller, %HubCall{pending: %{"seen" => %{} = seen} = pending} = call) do
     with {:ok, args} <- opened(pending),
          {:ok, %Tool{server_id: nil} = tool, verdict} <-
@@ -1245,6 +1262,26 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   def look_again(_caller, _call), do: :as_shown
+
+  defp tool_changed,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The tool changed after this was asked: its server's address, its words or what it takes. This is what it says now."
+        ),
+        []
+      )
+
+  # A tool its server lists no more; a paused server lists its tools still, and one out of the
+  # person's reach is no word of the server's.
+  defp unlisted(%HubCall{site_id: site_id, tool: name}) do
+    case Servers.prefix(name) in Servers.prefixes(site_id) and
+           is_nil(Servers.library_tool(site_id, name)) do
+      true -> {:refused, gettext("The outside server does not offer this tool any more.")}
+      false -> :as_shown
+    end
+  end
 
   defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _opts) do
     cut = Open.arguments(tool, args)
@@ -2397,7 +2434,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp as_shown(_caller, %Tool{server_id: server_id} = tool, _args, _site_id, seen)
        when is_binary(server_id) do
-    case seen["tool"] in [nil, described(tool)] do
+    case seen["tool"] in [nil, Asked.mark(tool)] do
       true ->
         :ok
 

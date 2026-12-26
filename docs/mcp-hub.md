@@ -182,22 +182,65 @@ client.
 
 ## An API as tools
 
-A service with an OpenAPI description (3.0, 3.1 or 3.2, as JSON or YAML) needs no MCP server. Press Add
-a server, pick "An API as tools" and give two addresses:
+Your shop, your booking system or your invoice program may be a web service your agents can use. It needs no MCP
+server, only an **OpenAPI file**: a list, in JSON or YAML, of what one can ask the service. Look for "OpenAPI" in
+its documentation for developers, or ask whoever runs it for the file's address.
 
-- **Address**: the service's own, such as `https://api.example.com/v2`. Every call goes there, whatever
-  its file says.
-- **Address of the OpenAPI file**: where the description is, up to 8 MiB (2 MiB as YAML).
+Say the shop's file lists two things:
 
-The sign-in is one shared key in a header (for a bearer token leave the header `Authorization`), or none.
-The key goes to the service's address only.
+```yaml
+openapi: 3.1.0
+info: { title: Shop, version: "1" }
+paths:
+  /orders/{id}:
+    get:
+      operationId: readOrder
+      summary: Reads one order
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+  /orders:
+    post:
+      operationId: createOrder
+      summary: Creates an order
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sku]
+              properties: { sku: { type: string }, quantity: { type: integer } }
+```
+
+1. Open **Automation > MCP hub** and press **Add a server**. A master picks the site first.
+2. Name it "Shop" and pick **An API as tools**.
+3. Give its **address**, `https://api.example.com/v2`, and the **address of the OpenAPI file**,
+   `https://api.example.com/openapi.yaml`.
+4. When the service wants a key, pick **One shared key**, give the key and the header it goes in. For a bearer token
+   leave the header `Authorization`.
+5. Save. The page says it reads the tools, then "Healthy", and the Tools tab lists two: `outside:shop:readorder`, which
+   takes an `id`, and `outside:shop:createorder`, which takes a `sku` and a `quantity`.
+6. `readOrder` says it only reads. Open its tool and confirm that, or it asks you each time.
+
+Now an agent can be asked "What is in order 7?" and reads it. Asked to order two blue mugs, it calls `createOrder`, and
+a card asks you first. A workflow's "Use a CMS tool" step can use both too.
+
+What holds for every such service:
+
+- every call goes to the address you gave, whatever the file says, and so does the key;
+- the file is OpenAPI 3.0, 3.1 or 3.2, up to 16 MiB as JSON or 2 MiB as YAML.
 
 The hub reads the file after the save, on "Refresh its tools" and each hour. Each operation is then a tool
 named `outside:<prefix>:<operation>`:
 
 - its inputs are the operation's parameters and the fields of its body, in one flat list;
+- an input it can do without whose fields are too many to list is shortened: its kind and what the service says
+  of it stay, with "Its fields are not listed here". A change of a field that is not shown asks again too;
+- an input that the address you gave already says, such as `?api-version=2`, is no input: your word stands, and
+  the server's page names it;
 - a GET is a change until a person confirms that it only reads, a DELETE is a permanent change, any other
   is a change;
+- a 401 or 403 of a service with a shared key leaves a line on its page, "The server refused the key at …", until a
+  call works or it has a new key. The service answers, so it stays Healthy;
 - an answer is data: its text, and its JSON as structured data. A 4xx is an answer that says it failed. A
   5xx counts as a failure of the service, which is turned off after a few in a row.
 
@@ -207,8 +250,8 @@ a time. Find one by its name or address, a tag, or whether it is a tool, tick it
 "Take them out". At most 200 can be tools. Once you picked for a short file too, an operation its service adds
 later waits to be picked. A picked operation that leaves the file is no tool, and is one again when it is back.
 
-When the file changes an operation, its confirmation as a read no longer holds, and a yes to a card that showed
-the old words runs nothing: the caller asks again. A live workflow whose operation left the file waits until it
+When the file changes an operation, its confirmation as a read no longer holds, and a waiting card says the new
+words: a yes to the old ones is refused, so the person reads the card again. A live workflow whose operation left the file waits until it
 is back.
 
 The server's Overview says what the file holds and why an operation cannot be a tool: it takes a file or a cookie, it is at another address, it asks for a
