@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
   | `machine_off`: the machine a step names (`MishkaAutomation.Coding.Machines.Named`) takes no work of this project any more, where a publish is held unless an API model may do the step, or is off, paused, closed, busy or not ready now | warning | Steps | — |
   | `called_circle`: a "Run another workflow" step runs this workflow itself, or one whose live version leads back to it (`MishkaAutomation.Workflow.Circle`), so it starts itself until a condition or the site's limit ends it | warning | Steps | — |
-  | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
+  | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, or one of an outside server each person signs in to while the owner has not, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`) or one no record of a read has (`c:MishkaAutomation.StepType.lists/1`); a step whose values are not known in advance is left alone | warning | Steps | — |
@@ -1581,9 +1581,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp no_right(calls, site_id, owner) do
-    lacking = calls |> Enum.map(&elem(&1, 1)) |> Rights.lacking(owner, site_id)
+    gaps = calls |> Enum.map(&elem(&1, 1)) |> Rights.gaps(owner, site_id)
 
-    for {id, tool} <- calls, sentence = lacking[tool] do
+    for {id, tool} <- calls, {gap, sentence} <- List.wrap(gaps[tool]) do
       %{
         rule: "no_right",
         level: :warning,
@@ -1594,11 +1594,20 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext(
             "A schedule, an event or a webhook runs it as the workflow's owner. A run that will surely come to this step does not start; one that may take another way fails here. A run another person starts has that person's rights."
           ),
-        suggestion: gettext("Give the owner the right to use the tool, or take the step out."),
+        suggestion: gap_closed(gap),
         fixes: []
       }
     end
   end
+
+  defp gap_closed(:right),
+    do: gettext("Give the owner the right to use the tool, or take the step out.")
+
+  defp gap_closed(:sign_in),
+    do:
+      gettext(
+        "Its owner opens the server's page in the MCP hub and presses Sign in. Or take the step out."
+      )
 
   # A record holds some values no other may have. One written with nothing of the run in it works once.
   defp same_again(draft, document, site_id) do
