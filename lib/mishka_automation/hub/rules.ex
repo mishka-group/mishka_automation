@@ -58,6 +58,11 @@ defmodule MishkaAutomation.Hub.Rules do
   publishes asks and one that fixes a typo runs alone. The site's own rules still hold over it:
   they may make the tool stricter for every call, never looser.
 
+  An input the call leaves out counts as the value the action gives it: a new page is active unless
+  the call says otherwise, so making one asks. A default nobody knows before the action runs (a
+  function), or an attribute a `create` sets itself with `set_attribute`, holds. A change of a
+  record gives nothing to what it leaves out.
+
   A derived tool's `rule_when` is about the record too: a call that changes a record which has one of
   its values now asks as well, so a published post's words ask, setting it back to a draft asks, and
   a draft's words run alone. `called/6` reads the record for it, once, and only when the rule could
@@ -457,7 +462,7 @@ defmodule MishkaAutomation.Hub.Rules do
 
     set
     |> about_input(tool, who)
-    |> Enum.filter(fn rule -> Enum.any?(names, &is_map_key(rule.when, &1)) end)
+    |> Enum.filter(&about_any?(&1, names))
     |> strictest(verdict, tool, who)
   end
 
@@ -489,10 +494,10 @@ defmodule MishkaAutomation.Hub.Rules do
         verdict
 
       conditional ->
-        given = filled(input, tool)
+        {given, unknown} = filled(input, tool)
 
         conditional
-        |> Enum.filter(&Rule.holds_for?(&1, given))
+        |> Enum.filter(&(Rule.holds_for?(&1, given) or about_any?(&1, unknown)))
         |> strictest(verdict, tool, who)
     end
   end
@@ -507,21 +512,31 @@ defmodule MishkaAutomation.Hub.Rules do
     |> for_nobody(who)
   end
 
-  # The call's input with the action's own default for each input it left out, so a rule about
-  # a value the call did not send (`sandbox: false`) holds as the action would run it, and each
-  # value beside the one its type makes of it (" final " is saved as "final"). Read from the
-  # compiled resource.
+  defp about_any?(%Rule{when: wanted}, names), do: Enum.any?(names, &is_map_key(wanted, &1))
+
+  # `{given, unknown}`: the call's input with what the action takes for each input it left out, so
+  # a rule about a value the call did not send (`sandbox: false`, a page made active) holds as the
+  # action would run it, and each value beside the one its type makes of it (" final " is saved as
+  # "final"); and the names of those whose value nobody knows before it runs. Read from the compiled
+  # resource.
   defp filled(input, %{resource: resource, action: action})
        when is_atom(resource) and not is_nil(resource) and is_atom(action) and not is_nil(action) do
     given = Map.new(input || %{}, fn {key, value} -> {to_string(key), value} end)
 
     case Ash.Resource.Info.action(resource, action) do
-      nil -> given
-      found -> found |> defaults(resource) |> Map.merge(typed(given, found, resource))
+      nil ->
+        {given, []}
+
+      found ->
+        left_out = left_out(found, resource, given)
+        known = for {name, value} <- left_out, static?(value), into: %{}, do: {name, value}
+        unknown = for {name, value} <- left_out, computed?(value), do: name
+
+        {Map.merge(typed(given, found, resource), known), unknown ++ set_by(found, resource)}
     end
   end
 
-  defp filled(input, _tool), do: input || %{}
+  defp filled(input, _tool), do: {input || %{}, []}
 
   defp typed(given, action, resource) do
     for %{name: name, type: type, constraints: constraints} <- inputs(action, resource),
@@ -539,12 +554,28 @@ defmodule MishkaAutomation.Hub.Rules do
     Enum.reject(accepted, &is_nil/1) ++ action.arguments
   end
 
-  defp defaults(action, resource) do
-    for %{name: name, default: default} <- inputs(action, resource),
-        static?(default),
-        into: %{},
-        do: {to_string(name), default}
+  # What Ash gives each input the call left out: an argument its default, an attribute the default of
+  # a new record, or on a change its `update_default`, never the default a new one would get.
+  defp left_out(action, resource, given) do
+    for input <- inputs(action, resource),
+        name = to_string(input.name),
+        not is_map_key(given, name) or (action.type == :create and is_nil(given[name])),
+        do: {name, default_of(input, action.type)}
   end
+
+  defp default_of(%Ash.Resource.Attribute{update_default: default}, :update), do: default
+  defp default_of(%{default: default}, _type), do: default
+
+  # The attributes a new record gets from the action itself, whatever the call says.
+  defp set_by(%{type: :create} = action, resource) do
+    for %{change: {Ash.Resource.Change.SetAttribute, opts}} <-
+          action.changes ++ Ash.Resource.Info.changes(resource, :create),
+        do: to_string(opts[:attribute])
+  end
+
+  defp set_by(_action, _resource), do: []
+
+  defp computed?(value), do: is_function(value) or match?({_module, _function, _args}, value)
 
   defp static?(value),
     do: is_binary(value) or is_number(value) or (is_atom(value) and not is_nil(value))
