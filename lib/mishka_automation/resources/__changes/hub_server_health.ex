@@ -28,7 +28,9 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
 
   A failure is counted in the database (`failures + 1`, an atomic update), so two failing calls
   at once count two; at `stop_after` the server is `unreachable` until `try_again_after` has
-  passed. An answer closes it: `healthy`, or `slow` past half its time to give up. A paused
+  passed. One that stays down is asked less and less often: after a tenth of the time it has been
+  down, an hour at most, and never sooner than `try_again_after`. "Check now" asks at
+  once. An answer closes it: `healthy`, or `slow` past half its time to give up. A paused
   server is never called: reading or checking one is refused with a sentence.
 
   The HTTP of `now` and `check` runs before the write, outside any transaction (the actions run
@@ -47,6 +49,9 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
 
   # How old a tool list may be, in seconds, before a check reads it again.
   @read_again 60 * 60
+
+  # The longest a server that stays down waits for its next check, in seconds.
+  @longest 60 * 60
 
   @impl true
   def change(changeset, opts, context) do
@@ -214,7 +219,17 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
       :retry_at,
       Ash.Expr.expr(
         if failures + 1 >= stop_after or health == :reading,
-          do: datetime_add(now(), try_again_after, :second),
+          do:
+            datetime_add(
+              now(),
+              fragment(
+                "greatest(?, least(?, coalesce(extract(epoch from (now() at time zone 'utc') - ?) / 10, 0)))::integer",
+                try_again_after,
+                ^@longest,
+                down_since
+              ),
+              :second
+            ),
           else: retry_at
       )
     )
