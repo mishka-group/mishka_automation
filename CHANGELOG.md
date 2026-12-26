@@ -30,6 +30,8 @@
   email.
 - A chat room is a source of Knowledge: what people mark with "keep", the pages behind the links they post, or every
   message the bot hears. The bot tells the room first, nothing older is kept, and "Forget me" deletes the notes too.
+- Two people who edit one bot, one team or one room of a chat keep what each changed, and the second is told about a field
+  both did.
 - "Channels" in the log of the Control room says what a chat did not take and when it refuses the account of the site.
 - A connection that a channel of the site sends with is called a chat channel in the list of connections.
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.

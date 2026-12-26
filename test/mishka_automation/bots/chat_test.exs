@@ -208,6 +208,24 @@ defmodule MishkaAutomation.Bots.ChatTest do
       assert length(said(ctx)) == 2
     end
 
+    test "two people who arrange one room: the second is told, and does not loosen what the first set",
+         ctx do
+      room = now(ctx.room)
+      assert {:ok, _hers} = Scope.update(room, :arrange, %{work: "linked"}, ctx.admin)
+
+      assert {:error, %{errors: [%{field: :work}]}} =
+               Scope.update(room, :arrange, %{work: "everyone"}, ctx.admin)
+
+      # Each said who lives there: one of the two does.
+      assert {:ok, _hers} = Scope.update(room, :arrange, %{bot_id: bot!(ctx).id}, ctx.admin)
+      team = team!(ctx)
+
+      assert {:error, %{errors: [%{field: :team_id}]}} =
+               Scope.update(room, :arrange, %{team_id: team.id}, ctx.admin)
+
+      assert %{work: "linked", team_id: nil} = now(room)
+    end
+
     test "a message of another site's room wakes nobody here", ctx do
       other = automation_site(%{})
       there = bot!(%{ctx | site: other.site, admin: other.admin}, %{tools: []})

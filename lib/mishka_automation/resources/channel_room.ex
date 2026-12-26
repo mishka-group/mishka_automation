@@ -32,7 +32,7 @@ defmodule MishkaAutomation.ChannelRoom do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.ChannelRoomArrange
+  alias MishkaAutomation.Resources.Changes.{ChannelRoomArrange, StillAsOpened}
   alias MishkaAutomation.Resources.Validations.OnSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
@@ -40,6 +40,7 @@ defmodule MishkaAutomation.ChannelRoom do
 
   @writers ["admin:dashboard:automation:channels:write", "admin:api:automation:channels:write"]
   @readers ["admin:dashboard:automation:channels", "admin:api:automation:channels"] ++ @writers
+  @arranged [:team_id, :bot_id, :mentions_only?, :work, :reply, :cards?]
   @engine [:engine_read, :see, :left, :forget, :trimmed]
 
   @one_there gettext_noop("Pick a team or a bot, not both.")
@@ -129,19 +130,20 @@ defmodule MishkaAutomation.ChannelRoom do
     update :arrange do
       description "How the site is there: which team or bot lives there, how its answers go out, whether it hears only what is meant for it, and whether the room is held."
       require_atomic? false
-      accept [:team_id, :bot_id, :mentions_only?, :work, :reply, :cards?]
+      accept @arranged
       argument :paused, :boolean
       validate {TenantContext, require_master: false}
       validate present([:team_id, :bot_id], at_most: 1), message: @one_there
       validate @team_here, where: [changing(:team_id)]
       validate @bot_here, where: [changing(:bot_id)]
+      change {StillAsOpened, fields: @arranged}
       change ChannelRoomArrange
     end
 
     update :master_arrange do
       description "How any site is in one of its rooms: a master."
       require_atomic? false
-      accept [:team_id, :bot_id, :mentions_only?, :work, :reply, :cards?]
+      accept @arranged
       multitenancy :bypass
       argument :paused, :boolean
       validate {TenantContext, require_master: true}
@@ -149,6 +151,7 @@ defmodule MishkaAutomation.ChannelRoom do
       validate present([:team_id, :bot_id], at_most: 1), message: @one_there
       validate @team_here, where: [changing(:team_id)]
       validate @bot_here, where: [changing(:bot_id)]
+      change {StillAsOpened, fields: @arranged}
       change ChannelRoomArrange
     end
   end

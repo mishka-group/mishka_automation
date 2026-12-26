@@ -269,6 +269,10 @@ and lend it no right, as it acts under its own account. A master may answer for 
 (`MasterNamed`). A site's people read "A master" for a master who answers or wrote. An item goes 90 days after it
 ended, and with the account of the person who wrote it.
 
+Two people may have one bot, one team or one room of a chat open at once. What each changed stays, and a field both changed
+is refused for the second, who sees the other's value and saves again to keep their own
+(`MishkaAutomation.Resources.Changes.StillAsOpened`).
+
 ## Live, and what is measured
 
 `MishkaAutomation.Topics.bots/1`: the event `bot` with a `Bot`, `team` with a `BotTeam`, `hold` with a `BotHold`, `talk` with a `BotTalk`, `item` with a

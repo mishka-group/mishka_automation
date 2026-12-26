@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Bots.TeamsTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Bot, BotHold, BotTeam, Budget, Run, Scope, Wait}
+  alias MishkaAutomation.{Bot, BotHold, BotTeam, Budget, Meanwhile, Run, Scope, Wait}
   alias MishkaAutomation.Bots.{Body, Page, Teams, Wakes}
   alias MishkaAutomation.Spend.Told
   alias MishkaCmsCore.Accounts.AdminSite
@@ -265,7 +265,7 @@ defmodule MishkaAutomation.Bots.TeamsTest do
       assert {:error, %{errors: [%{field: :lead_id}]}} =
                Scope.update(team, :edit, %{lead_id: stranger.id}, ctx.admin)
 
-      assert {:ok, _team} = Scope.update(team, :edit, %{lead_id: other.id}, ctx.admin)
+      assert {:ok, _team} = Scope.update(now(team), :edit, %{lead_id: other.id}, ctx.admin)
       assert {:ok, %{team_id: nil}} = Scope.update(lead, :move, %{team_id: nil}, ctx.admin)
     end
   end
@@ -303,6 +303,31 @@ defmodule MishkaAutomation.Bots.TeamsTest do
       drain()
       assert %{state: :answered, bot_id: bot_id, team_id: team_id} = now(item)
       assert {bot_id, team_id} == {to.lead_id, to.id}
+    end
+  end
+
+  test "two people who edit one bot or one team write over nothing they did not see", ctx do
+    her = MishkaCmsCore.Test.Factory.create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    team = now(team!(ctx))
+    first = %{signals: ["order.paid"]}
+
+    records = [
+      {bot!(ctx, %{name: "Alone"}), %{job: "Hers"}, %{words: "His"}, %{job: "His"}},
+      {bot!(ctx, %{name: "Listens"}), first, %{wakes_a_day: 9}, %{signals: ["order.sent"]}},
+      {team, %{job: "Hers"}, %{quiet: :night}, %{job: "His"}}
+    ]
+
+    for {record, hers, his, his_same} <- records do
+      [field] = Map.keys(his_same)
+      assert {:ok, saved} = Scope.update(record, :edit, hers, her)
+      assert {:ok, _both_stay} = Scope.update(record, :edit, his, ctx.admin)
+      assert Map.fetch!(now(record), field) == hers[field]
+
+      assert {:error, %{errors: [%{field: ^field} = error]}} =
+               Scope.update(record, :edit, his_same, ctx.admin)
+
+      assert Meanwhile.now(error) == {:ok, :stale}
+      assert {:ok, _seen} = Scope.update(saved, :edit, his_same, ctx.admin)
     end
   end
 

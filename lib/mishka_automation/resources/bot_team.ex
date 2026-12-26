@@ -50,7 +50,15 @@ defmodule MishkaAutomation.BotTeam do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Bots.Levels
-  alias MishkaAutomation.Resources.Changes.{BotAsksUp, BotTeamEnds, BotTeamLowered, BotTeamMade}
+
+  alias MishkaAutomation.Resources.Changes.{
+    BotAsksUp,
+    BotTeamEnds,
+    BotTeamLowered,
+    BotTeamMade,
+    StillAsOpened
+  }
+
   alias MishkaAutomation.Resources.Validations.{BotTeamLead, MasterNamed, OnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
@@ -166,6 +174,7 @@ defmodule MishkaAutomation.BotTeam do
       accept [:lead_id | @told]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:archived_at, nil), message: @archived
+      change {StillAsOpened, fields: [:lead_id | @told]}
     end
 
     update :master_edit do
@@ -176,6 +185,7 @@ defmodule MishkaAutomation.BotTeam do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate attribute_equals(:archived_at, nil), message: @archived
+      change {StillAsOpened, fields: [:lead_id | @told]}
     end
 
     update :led do

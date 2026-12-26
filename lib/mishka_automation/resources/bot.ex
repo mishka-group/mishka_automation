@@ -63,7 +63,8 @@ defmodule MishkaAutomation.Bot do
     BotJoins,
     BotMade,
     BotMoves,
-    BotSchedule
+    BotSchedule,
+    StillAsOpened
   }
 
   alias MishkaAutomation.Resources.Notifiers.CountBots
@@ -75,6 +76,7 @@ defmodule MishkaAutomation.Bot do
 
   @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
   @readers ["admin:dashboard:automation:bots", "admin:api:automation:bots"] ++ @writers
+  # What a person edits. Who saves later writes over none of it unseen.
   @told [
     :name,
     :job,
@@ -254,6 +256,7 @@ defmodule MishkaAutomation.Bot do
       validate {TenantContext, require_master: false}
       validate attribute_equals(:archived_at, nil), message: @archived
       validate BotMemories
+      change {StillAsOpened, fields: @told}
       change BotIs
       change BotSchedule
     end
@@ -267,6 +270,7 @@ defmodule MishkaAutomation.Bot do
       change TenantFromSite
       validate attribute_equals(:archived_at, nil), message: @archived
       validate BotMemories
+      change {StillAsOpened, fields: @told}
       change BotIs
       change BotSchedule
     end

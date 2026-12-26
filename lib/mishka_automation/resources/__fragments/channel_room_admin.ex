@@ -258,6 +258,10 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end

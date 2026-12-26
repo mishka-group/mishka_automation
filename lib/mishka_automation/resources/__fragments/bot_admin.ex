@@ -490,6 +490,10 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
 
       events ToolsPick
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         debounce 300
         ui_adapter MishkaAutomationWeb.UIAdapter
