@@ -78,7 +78,8 @@ defmodule MishkaAutomation.Dev.Samples do
 
   Running it again adds nothing: a person, a project or a membership already there is reused, and
   a workflow or a connection whose name is already on the site is left as it is. To make the
-  samples again, `clear/2` first.
+  samples again, `clear/2` first. `renew/2` brings the ones a site has already to what the seed makes
+  now, where their steps read what their start does not hand, and adds nothing.
 
   `opts`: `:many`, how many generated workflows to make besides the named ones (36 by default),
   and `:history`, the most older runs one workflow gets (all of its pattern by default; a workflow
@@ -95,6 +96,7 @@ defmodule MishkaAutomation.Dev.Samples do
   require Ash.Query
 
   alias AshPostgres.DataLayer.Info, as: DataLayerInfo
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Dev.{DesignSamples, Generator, SampleWorkflows}
 
   alias MishkaAutomation.{
@@ -125,6 +127,12 @@ defmodule MishkaAutomation.Dev.Samples do
   @pause_ms 50
   @day 86_400
   @span 14 * @day
+
+  # What the first run of a workflow of the design's scale was given: one that finds nothing to send.
+  @first_input %{"item" => "1", "mode" => "hold"}
+
+  # The note of the version `renew/2` publishes.
+  @renewed "Its steps read what its start hands"
 
   @permissions [
     "admin:dashboard:automation:workflow",
@@ -215,6 +223,65 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Ash.bulk_destroy!(:destroy, %{}, tenant: site_id, authorize?: false, strategy: :stream)
 
     removed
+  end
+
+  @doc """
+  Brings the samples `site_id` has already to what `seed/3` makes now, without the seed. Each sample
+  workflow of `names` (all of them by default) whose steps read what its start does not hand gets the
+  draft `MishkaAutomation.Dev.SampleWorkflows.renewed/2` answers, saved and published by its owner.
+
+  One a person changed is not touched: its draft holds something that is not live, or a version of it is
+  not the seed's. An archived one is not read. No run, card or version there is changed, and a second
+  call finds nothing to do. Answers the names it `renewed` and the ones it `left` as a person made them.
+
+      MishkaAutomation.Dev.Samples.renew(site_id)
+      MishkaAutomation.Dev.Samples.renew(site_id, ["Order confirmation"])
+  """
+  @spec renew(String.t(), [String.t()] | nil) :: %{renewed: [String.t()], left: [String.t()]}
+  def renew(site_id, names \\ nil) do
+    specs = SampleWorkflows.all(%{}, many([]))
+    inputs = Map.new(specs, &{&1.name, SampleWorkflows.first_input(&1)})
+    notes = Enum.flat_map(specs, & &1.versions) ++ [@renewed]
+    samples = Map.keys(inputs) ++ DesignSamples.names()
+
+    {old, changed} =
+      site_id
+      |> named(for(name <- names || samples, name in samples, do: name))
+      |> Enum.map(fn workflow ->
+        input = Map.get(inputs, workflow.name, @first_input)
+        {workflow, SampleWorkflows.renewed(workflow.draft, input)}
+      end)
+      |> Enum.reject(fn {workflow, draft} -> draft == workflow.draft end)
+      |> Enum.split_with(fn {workflow, _draft} -> seeded?(workflow, notes) end)
+
+    Enum.each(old, &renewed/1)
+    %{renewed: names_of(old), left: names_of(changed)}
+  end
+
+  defp names_of(pairs), do: Enum.map(pairs, fn {workflow, _draft} -> workflow.name end)
+
+  defp named(site_id, names) do
+    Workflow
+    |> Ash.Query.filter(name in ^names and state != :archived and not is_nil(owner_id))
+    |> Ash.Query.sort(:name)
+    |> Ash.Query.load([:owner, :live_version, versions: Ash.Query.select(Version, [:id, :note])])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+  end
+
+  # Whether the seed alone wrote it: a person's save raises the stamp of a draft that was never
+  # published, and a person's publish has a note of its own, or none.
+  defp seeded?(%{live_version: nil} = workflow, _notes), do: workflow.draft_revision == 0
+
+  defp seeded?(%{owner: owner, versions: versions} = workflow, notes),
+    do:
+      Enum.all?(versions, &(&1.note in notes)) and
+        not Publishing.read(%{id: workflow.id, actor: owner}).changed?
+
+  defp renewed({%{owner: owner, live_version: live} = workflow, draft}) do
+    saved = workflow |> Generator.save_draft(draft: draft, actor: owner) |> Generator.generate()
+
+    if live,
+      do: saved |> Generator.publish(note: @renewed, actor: owner) |> Generator.generate()
   end
 
   defp cut(spec, nil), do: spec
@@ -575,9 +642,34 @@ defmodule MishkaAutomation.Dev.Samples do
 
     [{:workflow_id, workflow.id} | Enum.to_list(params)]
     |> by(starter, who.site_id)
-    |> Generator.run()
-    |> Generator.generate()
+    |> started()
     |> settled(who.site_id)
+  end
+
+  @doc """
+  The run made from `attrs` (`MishkaAutomation.Dev.Generator.run/1`), with what its card shows kept
+  in its input: the `"card"` of `attrs`' input is no name a start asks for, so the run is made
+  without it and holds it before its first step can run.
+  """
+  @spec started(keyword()) :: Run.t()
+  def started(attrs) do
+    {card, input} = Map.pop(attrs[:input] || %{}, "card")
+
+    {:ok, run} =
+      Ash.transact(Run, fn ->
+        run = attrs |> Keyword.put(:input, input) |> Generator.run() |> Generator.generate()
+        if card, do: keep_card(run, card)
+        run
+      end)
+
+    run
+  end
+
+  defp keep_card(run, card) do
+    DataLayerInfo.repo(Run, :mutate).query!(
+      "UPDATE mishka_automation_runs SET input = COALESCE(input, '{}'::jsonb) || $2 WHERE id = $1",
+      [Ecto.UUID.dump!(run.id), %{"card" => card}]
+    )
   end
 
   defp answer(run, :stop, who) do
