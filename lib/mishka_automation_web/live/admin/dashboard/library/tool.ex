@@ -445,7 +445,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       body: off_text(site_id, used, needed),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
-      reason: [label: gettext("Why"), placeholder: gettext("It sent mail it should not have")]
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("It sent mail it should not have"),
+        required: true
+      ]
     ]
 
     {:noreply, Ask.ask(socket, confirm, tool, "do_off")}
@@ -1884,7 +1888,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:off?, :boolean, required: true)
 
   defp policy(assigns) do
-    assigns = assign(assigns, :levels, levels(assigns.here, assigns.off?))
+    held? = Rules.looser?(assigns.policy, assigns.cap)
+
+    assigns =
+      assign(assigns,
+        levels: levels(assigns.here, assigns.off?),
+        held?: held?,
+        in_force: if(held?, do: assigns.cap.cap, else: assigns.policy)
+      )
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4 max-[980px]:grid-cols-1" data-testid="tool-policy">
@@ -1902,6 +1913,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         flush_top={16}
         class="col-span-12 max-[980px]:col-span-1"
       >
+        <p
+          :if={@held?}
+          class="m-0 flex flex-wrap items-center gap-2 px-5 pb-3 text-[12px] font-medium text-[#3a382f]"
+          data-testid="tool-policy-in-force"
+        >
+          <b>{gettext("In force now")}</b>
+          <Frame.pill tone={cap_tone(@cap.cap)} label={Agent.cap_text(@cap.cap)} />
+          <span>
+            {gettext(
+              ~s(by a rule: {$source}. Without that rule it would be "{$policy}".),
+              source: Agent.source_text(@cap.source, @site_name),
+              policy: Tools.default_label(@policy)
+            )}
+          </span>
+        </p>
         <div class="grid grid-cols-3 gap-[9px] px-5 pb-4 max-[640px]:grid-cols-1">
           <button
             :for={choice <- [:alone, :ask, :never]}
@@ -1910,20 +1936,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             phx-value-policy={choice}
             disabled={held?(@tool, @policy, @cap, choice)}
             aria-disabled={to_string(held?(@tool, @policy, @cap, choice))}
-            aria-pressed={to_string(@policy == choice)}
+            aria-pressed={to_string(@in_force == choice)}
             class={[
               "mk-card flex items-start gap-[9px] rounded-[13px] border px-3 py-[11px] text-left text-[#1b1a18]",
-              @policy == choice && "cursor-pointer border-[#5b57d6] bg-[#faf9ff]",
-              @policy != choice && !held?(@tool, @policy, @cap, choice) &&
+              @in_force == choice && "cursor-pointer border-[#5b57d6] bg-[#faf9ff]",
+              @in_force != choice && !held?(@tool, @policy, @cap, choice) &&
                 "cursor-pointer border-[#e2e0d9] bg-white",
-              @policy != choice && held?(@tool, @policy, @cap, choice) &&
+              @in_force != choice && held?(@tool, @policy, @cap, choice) &&
                 "cursor-not-allowed border-[#e2e0d9] bg-[#f7f6f3] opacity-60"
             ]}
             data-testid={"tool-policy-#{choice}"}
           >
             <span class={[
               "mt-px box-border h-4 w-4 flex-none rounded-full bg-white",
-              (@policy == choice && "border-[5px] border-[#5b57d6]") ||
+              (@in_force == choice && "border-[5px] border-[#5b57d6]") ||
                 "border-2 border-[#cfcdc6]"
             ]}></span>
             <span class="min-w-0 flex-auto">
@@ -1932,6 +1958,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               </span>
               <span class="mt-0.5 block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
                 {Page.policy_text(choice)}
+              </span>
+              <span
+                :if={@held? and @policy == choice}
+                class="mt-1 block text-[11px] font-bold text-[#3a382f]"
+                data-testid="tool-policy-chosen"
+              >
+                {(@follows && gettext("Chosen on {$site}, not in force", site: @site)) ||
+                  gettext("Its default, not in force")}
               </span>
               <span
                 :if={Rules.looser?(choice, @cap)}
@@ -2249,13 +2283,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         gettext(
           "What a workflow's step does with it, an AI step's call too. The level belongs to the workflow."
         ),
-        asks_why(Tools.effect(tool))
+        asks_why(Tools.effect(tool)),
+        step_beside(tool.name)
       ]
       |> Enum.reject(&is_nil/1)
       |> Enum.join(" ")
 
-  defp levels_text(_step, _tool),
-    do: gettext("What a workflow's step does with it. This rule holds at every level.")
+  defp levels_text(%{cap: cap}, tool) do
+    [
+      gettext("What a workflow's step does with it. This rule holds at every level."),
+      if(cap == :ask, do: step_beside(tool.name))
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
 
   defp asks_why(:permanent),
     do: gettext("Levels 2 and 3 ask before it, since no undo is declared for this tool.")
@@ -2264,6 +2305,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do: gettext("Levels 2 and 3 ask before it, since it reaches outside this site.")
 
   defp asks_why(_reads_or_undoable), do: nil
+
+  # A person placed the step where it stands, and an AI chose the tool by itself.
+  defp step_beside("knowledge.save"),
+    do:
+      gettext(
+        ~s(The step "Keep a note" asks nobody: a person placed it, while an AI chooses this tool by itself.)
+      )
+
+  defp step_beside(_name), do: nil
 
   defp levels(here, off?) do
     rules = [
