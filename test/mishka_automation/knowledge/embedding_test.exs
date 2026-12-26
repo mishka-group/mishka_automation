@@ -490,13 +490,15 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
                end)
 
       # What the model reads: the title and the headings with each piece.
-      sent =
+      {count, bytes} =
         MishkaAutomation.KnowledgePiece
         |> Ash.read!(tenant: ctx.site.id, authorize?: false)
-        |> Enum.map(&(&1 |> Embedding.text(8000) |> byte_size()))
+        |> Enum.reduce({0, 0}, fn piece, {count, bytes} ->
+          {count + 1, bytes + (piece |> Embedding.text(8000) |> byte_size())}
+        end)
 
-      assert estimate.pieces == length(sent) and estimate.pieces > 1
-      assert_in_delta estimate.tokens, Enum.sum(sent) / 4, length(sent) * 2
+      assert estimate.pieces == count and count > 1
+      assert_in_delta estimate.tokens, bytes / 4, count * 2
       assert estimate.tokens_most > estimate.tokens
       assert_in_delta estimate.cost, estimate.tokens / 1_000_000, 1.0e-9
       assert_in_delta estimate.cost_most, estimate.tokens_most / 1_000_000, 1.0e-9
