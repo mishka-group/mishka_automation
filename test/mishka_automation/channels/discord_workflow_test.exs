@@ -99,6 +99,9 @@ defmodule MishkaAutomation.Channels.DiscordWorkflowTest do
              "Give to the team"
            ]
 
+    assert inspect(account.found) =~
+             ~s(/ask, /link, /cards, /person, /forget and \\"Give to the team\\")
+
     assert ask(ctx.chat, "Hi") == 200
     assert World.again(ctx.chat.token) == 200
     assert World.again(ctx.chat.token, sign: :wrong) == 401
