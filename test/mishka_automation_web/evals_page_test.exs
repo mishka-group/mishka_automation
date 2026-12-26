@@ -219,6 +219,16 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
   end
 
   describe "the numbers and the table" do
+    test "what a failure stops goes over two lines in its column, and never under the buttons",
+         ctx do
+      safety = suite!(ctx.site, "automation.safety")
+      view = open(admin(ctx))
+      pill = row(safety) <> " [data-role=stops]"
+      assert text(view, pill) == "New jobs and publishes with that model"
+      assert has_element?(view, pill <> ".max-w-full")
+      refute has_element?(view, pill <> ".whitespace-nowrap")
+    end
+
     test "a suite whose part is not installed says so, with no share and out of the share of all",
          ctx do
       suite = suite!(ctx.site, "probe.search")
