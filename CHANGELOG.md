@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
+  "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
+  by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
+  to somebody else reminds that person too, from the start.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
   version and what is still open, each with its button. A paused one stays paused.
 - In the builder's publish window the button waits while something above it comes first, and the checklist names a model
