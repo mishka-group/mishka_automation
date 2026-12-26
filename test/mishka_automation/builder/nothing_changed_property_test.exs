@@ -12,10 +12,11 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
   use ExUnitProperties
 
   alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Resources.Changes.SaveTemplate
   alias MishkaAutomation.Test.FilledSteps
   alias MishkaAutomation.{Version, Workflow}
-  alias MishkaAutomation.Workflow.{Definition, Draft}
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomation.Workflow.{Definition, Draft, OwnWords, Step}
+  alias MishkaAutomationWeb.Builder.{Code, Document}
   alias MishkaCmsBuilder.Graph
 
   @runs "NOTHING_CHANGED_RUNS" |> System.get_env("60") |> String.to_integer()
@@ -55,6 +56,15 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
     %{"script" => "input.total > 1"}
   ]
 
+  # What a step says of itself beside its type, for which the builder has no form.
+  @own [
+    %{},
+    %{"effect" => "outside"},
+    %{"effect" => "permanent", "publishes" => true},
+    %{"risk_class" => "payments"},
+    %{"effect" => "undoable", "publishes" => false, "risk_class" => "production"}
+  ]
+
   setup do
     %{site: create_site!()}
   end
@@ -73,6 +83,7 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
           after_main <- member_of(@modes),
           last <- member_of(@steps),
           pipe <- member_of(@pipes),
+          own <- member_of(@own),
           more <- member_of([%{}, limits(), inputs(), %{"metadata" => %{}}])
         ) do
       %{
@@ -86,7 +97,9 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
             Enum.with_index(groups, fn {_mode, steps}, n ->
               Enum.with_index(steps, &step("g#{n}_#{&2}", "g#{n}", &1))
             end)
-          ) ++ [step("end", "last", last)],
+          )
+          |> Kernel.++([step("end", "last", last)])
+          |> List.update_at(0, &Map.merge(&1, own)),
         "pipes" => [Map.merge(%{"from" => "g0", "to" => "last"}, pipe)]
       }
       |> Map.merge(more)
@@ -248,6 +261,111 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
       workflow = %{workflow | draft: edited}
       assert Draft.definition(edited, ctx.site.id) |> elem(0) == :error
       assert Publishing.changes(workflow) == [%{kind: :steps_changed, names: ["log"]}]
+    end
+  end
+
+  describe "what a step says of itself" do
+    defp own(draft), do: Map.new(draft["steps"], &{&1["id"], OwnWords.take(&1)})
+
+    property "goes with it through every way a draft passes", %{site: site} do
+      check all(draft <- drafts(), max_runs: @runs) do
+        for %{live_version: %{definition: definition}} = workflow <- [live(draft, site)] do
+          document = document(draft)
+          assert own(saved(workflow).draft) == own(draft)
+
+          # A version brought back or looked at, a template of it, and its text over steps that say nothing.
+          assert own(Draft.of(definition)) == own(draft)
+          assert own(saved(%{workflow | draft: Draft.of(definition)}).draft) == own(draft)
+          assert draft |> SaveTemplate.clean() |> own() == own(draft)
+
+          assert {:ok, read} =
+                   document |> Code.code(%{}) |> Code.from_code(document(bare(draft)), %{})
+
+          assert read |> Document.to_draft() |> own() == own(draft)
+          # A copy of a step, and a change of it that is undone.
+          assert own(Document.to_draft(renamed(document))) == own(draft)
+        end
+      end
+    end
+
+    # The same steps, with nothing said of themselves.
+    defp bare(draft) do
+      Map.update!(draft, "steps", fn steps ->
+        Enum.map(steps, &Map.drop(&1, OwnWords.keys()))
+      end)
+    end
+
+    defp plain, do: one({"delay", %{"seconds" => 1}}, hd(@starts), %{})
+
+    defp document(draft) do
+      {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+      Graph.dump(graph)
+    end
+
+    defp renamed(document) do
+      {:ok, graph} = Graph.builder(document)
+      %{id: id} = Enum.find(document.nodes, &(&1.type != "trigger"))
+
+      {:ok, op} =
+        Graph.Op.build(%{"kind" => "set_data", "id" => id, "path" => ["note"], "value" => "New"})
+
+      {:ok, graph} = Graph.Op.apply_to(op, graph)
+      Graph.dump(graph)
+    end
+
+    test "is named when it is taken away, in the window and with its values", %{site: site} do
+      own = %{"effect" => "permanent", "publishes" => true, "risk_class" => "payments"}
+      wait = {"delay", %{"seconds" => 1}}
+
+      draft =
+        wait |> one(hd(@starts), %{}) |> update_in(["steps", Access.at(0)], &Map.merge(&1, own))
+
+      workflow = live(draft, site)
+      assert Publishing.changes(workflow) == []
+
+      loose = %{workflow | draft: one(wait, hd(@starts), %{})}
+      assert [%{kind: :steps_changed, looser: ["g0_0"]} = change] = Publishing.changes(loose)
+
+      assert change |> MishkaAutomationWeb.Builder.Parts.change_line() |> unmarked() ==
+               "Changes 1 step: g0_0. Held less strictly than before: g0_0."
+
+      assert [%{fields: fields}] = Publishing.changed_fields(loose)
+
+      assert for(field <- fields, do: {field.before, field.now}) == [
+               {"It cannot be taken back", "As its step type says"},
+               {"yes", "As its step type says"},
+               {"Payments", "As its step type says"}
+             ]
+
+      stricter = %{live(one(wait, hd(@starts), %{}), site) | draft: draft}
+      assert [%{names: ["g0_0"]} = change] = Publishing.changes(stricter)
+      refute is_map_key(change, :looser)
+    end
+
+    test "and every other field of a step is carried by the builder or made by the build" do
+      made = ~w(group position pipe keep_rounds level group_budgets)
+      base = %{"id" => "it", "group" => "g0", "type" => "delay", "name" => "It"}
+
+      given = %{
+        "settings" => %{"seconds" => 1},
+        "note" => "A note",
+        "timeout_seconds" => 9,
+        "retry" => %{"max_attempts" => 2},
+        "sandbox" => %{"mode" => "record"},
+        "fallback" => "wait",
+        "review" => "before",
+        "checks" => [%{"check" => "text.links"}],
+        "effect" => "outside",
+        "publishes" => true,
+        "risk_class" => "payments"
+      }
+
+      fields = Step |> struct() |> Map.from_struct() |> Map.keys() |> Enum.map(&to_string/1)
+      assert Enum.sort(fields) == Enum.sort(Map.keys(given) ++ ~w(id type name) ++ made)
+
+      draft = Map.put(plain(), "steps", [Map.merge(base, given)])
+      assert [step] = draft |> document() |> Document.to_draft() |> Map.fetch!("steps")
+      assert Map.take(step, Map.keys(given)) == given
     end
   end
 end

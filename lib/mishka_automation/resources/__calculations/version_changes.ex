@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   require Ash.Query
 
   alias MishkaAutomation.{PipeKind, Plugins, StepType}
-  alias MishkaAutomation.Workflow.{Definition, Draft, Parts, RunsOn}
+  alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Workflow.{Definition, Draft, OwnWords, Parts, RunsOn}
 
   # The parts `named/2` says under a kind of their own, and the edges, which follow from the pipes.
   @told ~w(steps groups triggers pipes edges meta)
@@ -137,8 +138,11 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   nowhere before and now leads to a step both have, though no step and no pipe says so
   (`ways_changed`); the triggers; the limits, the inputs, the knowledge and whatever else it keeps
   (`settings_changed`); the name and description (`about_changed`). Steps and groups carry their
-  names; the other kinds an empty list; `ways_changed` has its `ways` too, one entry a step and place:
-  the outcomes (`on`) that lead there now (`to`, a name), or nowhere any more (`to` nil). So two that differ in anything a run or a reader of the canvas
+  names; the other kinds an empty list. `ways_changed` has its `ways` too, one entry a step and
+  place: the outcomes (`on`) that lead there now (`to`, a name), or nowhere any more (`to` nil).
+  `steps_changed` has its `looser` when there are any: the steps held less strictly than before,
+  since they say less of themselves (`MishkaAutomation.Workflow.OwnWords.looser/2`) and their type
+  does not say it. So two that differ in anything a run or a reader of the canvas
   meets have a kind here, and `mark/1` is one number for "nothing differs". The Publish window and
   Compare read it.
 
@@ -150,6 +154,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
           %{
             required(:kind) => atom(),
             required(:names) => [String.t()],
+            optional(:looser) => [String.t()],
             optional(:ways) => [%{step: String.t(), on: [String.t()], to: String.t() | nil}]
           }
         ]
@@ -160,10 +165,33 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
         names: if(kind in @by_name, do: Enum.map(items, &named_as/1), else: [])
       }
 
-      if kind == :ways_changed,
-        do: Map.put(named, :ways, Enum.flat_map(items, &ways/1)),
-        else: named
+      Map.merge(named, more(kind, items))
     end
+  end
+
+  defp more(:ways_changed, items), do: %{ways: Enum.flat_map(items, &ways/1)}
+
+  defp more(:steps_changed, items) do
+    case for {was, now} = item <- items, milder?(was, now), do: named_as(item) do
+      [] -> %{}
+      names -> %{looser: names}
+    end
+  end
+
+  defp more(_kind, _items), do: %{}
+
+  # What its type says anyway is no less for not being said by the step.
+  defp milder?(was, now),
+    do: OwnWords.looser(was, now) != [] and strictness(was) != strictness(now)
+
+  defp strictness(step) do
+    info =
+      case Plugins.fetch(:step_types, step["type"]) do
+        {:ok, module} -> Plugins.values(module)
+        :error -> nil
+      end
+
+    step |> Gate.facts(info) |> Map.take([:effect, :publishes, :risk_class])
   end
 
   defp ways({old, new} = item) do

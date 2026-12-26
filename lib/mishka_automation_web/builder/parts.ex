@@ -298,6 +298,15 @@ defmodule MishkaAutomationWeb.Builder.Parts do
         count: length(names)
       )
 
+  def change_line(%{kind: :steps_changed, looser: looser} = change) do
+    changed = change |> Map.delete(:looser) |> change_line()
+
+    held =
+      gettext("Held less strictly than before: {$names}.", names: joined(looser))
+
+    "#{changed}. #{held}"
+  end
+
   def change_line(%{kind: :steps_changed, names: names}),
     do:
       gettext(

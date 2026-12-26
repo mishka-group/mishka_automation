@@ -328,7 +328,6 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
         |> Document.to_draft()
         |> update_in(["steps", Access.at(0)], fn step ->
           Map.merge(step, %{
-            "effect" => "permanent",
             "level" => 1,
             "position" => %{"x" => 1, "y" => 2}
           })
@@ -340,10 +339,53 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
 
       assert_received {:kind_flash, :info, said}
       said = unmarked(said)
-      assert said =~ ~s("effect" of "Fetch the page" is not taken over: what a step may change)
       assert said =~ ~s("level" of "Fetch the page" is not taken over: a step has the level)
       assert said =~ ~s("position" of "Fetch the page")
-      assert said =~ "And 1 more key like these."
+    end
+
+    test "what a step says of itself is taken over, and a text only ever makes it stricter" do
+      own = %{"effect" => "outside", "publishes" => true, "risk_class" => "payments"}
+      told = put_in(@draft, ["steps", Access.at(0)], Map.merge(hd(@draft["steps"]), own))
+      id = hd(@draft["steps"])["id"]
+      step = fn read -> read |> Document.to_draft() |> Map.fetch!("steps") |> hd() end
+
+      # From its text alone, as in another workflow, and back over itself.
+      for document <- [document(@draft), document(told)] do
+        assert {:ok, read} = told |> document() |> Code.code(%{}) |> Code.from_code(document, %{})
+        assert Map.take(step.(read), Map.keys(own)) == own
+      end
+
+      refute_received {:kind_flash, :info, _said}
+
+      # Left out or less: the step keeps its own, and the page says so.
+      less = Map.merge(own, %{"effect" => "undoable", "publishes" => nil, "risk_class" => nil})
+
+      text =
+        Jason.encode!(
+          put_in(told, ["steps", Access.at(0)], Map.merge(step.(document(told)), less))
+        )
+
+      assert {:ok, read} = Code.from_code(text, document(told), %{})
+      assert Map.take(step.(read), Map.keys(own)) == own
+      assert_received {:kind_flash, :info, said}
+      said = unmarked(said)
+
+      assert said =~
+               ~s("effect" of "#{step.(read)["name"]}" stays outside: the code only ever makes)
+
+      assert said =~ ~s("risk_class" of)
+
+      # One step's code: stricter is written, less is refused on its line.
+      {:ok, text} = Code.part_code({:node, id}, document(told), %{})
+      more = text |> Jason.decode!() |> Map.put("effect", "permanent") |> Jason.encode!()
+      assert {:ok, [op]} = Code.from_part_code({:node, id}, more, document(told), %{})
+      assert %{"path" => ["effect"], "value" => "permanent"} = op
+      none = text |> Jason.decode!() |> Map.delete("effect") |> Jason.encode!()
+
+      assert {:error, [%{message: message}]} =
+               Code.from_part_code({:node, id}, none, document(told), %{})
+
+      assert unmarked(message) =~ "stays outside"
     end
 
     test "every key of one part's code is written on the canvas or refused on its line" do
@@ -369,7 +411,6 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
       end
 
       for {target, key, value, why} <- [
-            {{:node, "fetch"}, "effect", "permanent", "said by its step type"},
             {{:container, "collect"}, "level", 1, "set on its Group tab"},
             {{:container, "collect"}, "place", 2, "only a group inside another group"},
             {{:edge, go_on}, "kind", "error", "picked on its Pipe tab"}

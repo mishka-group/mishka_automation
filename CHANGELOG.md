@@ -504,3 +504,5 @@
   end the run there, and with it off the workflow could not be published. An Otherwise pipe takes each label with no
   pipe of its own. The card says how many answers go on, and "Compare with live" and the Publish window name the
   ways a live version does not have yet (ADR 0092).
+- A step keeps its own effect, publishes and risk when the builder saves it, and in the Code view, where a text only
+  makes a step stricter. "Compare with live" and the Publish window say when a step is held less strictly than before.

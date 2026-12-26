@@ -132,6 +132,11 @@ defmodule MishkaAutomation.Builder.WhatChanged do
 
   defp keyed(_value), do: nil
 
+  # What a step says of itself, where nothing said means what its type says.
+  defp field([key], before, now, _labels) when key in ~w(effect publishes risk_class) do
+    %{label: word(key), before: own(key, before[key]), now: own(key, now[key]), hidden?: false}
+  end
+
   defp field(path, before, now, labels) do
     {was, is} = {before |> Lines.received() |> at(path), now |> Lines.received() |> at(path)}
     {before, now} = {text(was), text(is)}
@@ -143,6 +148,21 @@ defmodule MishkaAutomation.Builder.WhatChanged do
     {before, now} = if(hidden?, do: {nil, nil}, else: cut(before, now))
     %{label: label(path, labels), before: before, now: now, hidden?: hidden?}
   end
+
+  defp own(_key, nothing) when nothing in [nil, ""], do: gettext("As its step type says")
+  defp own("effect", "undoable"), do: gettext("It can be undone")
+  defp own("effect", "outside"), do: gettext("It reaches outside the site")
+  defp own("effect", "permanent"), do: gettext("It cannot be taken back")
+  defp own("publishes", public?), do: text(public?)
+
+  defp own("risk_class", key) do
+    case Plugins.fetch(:risk_classes, key) do
+      {:ok, class} -> class.info().label
+      :error -> humanized(key)
+    end
+  end
+
+  defp own(_key, value), do: text(value)
 
   defp at(value, []), do: value
   defp at(@hidden, _under), do: @hidden
@@ -244,6 +264,9 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp word("fields"), do: gettext("Fields")
   defp word("limits"), do: gettext("Limits")
   defp word("knowledge"), do: gettext("Knowledge")
+  defp word("effect"), do: gettext("What it does, said by the step itself")
+  defp word("publishes"), do: gettext("Makes something public, said by the step itself")
+  defp word("risk_class"), do: gettext("Its risk, said by the step itself")
   defp word("on"), do: gettext("Taken when")
   defp word("condition"), do: gettext("Condition")
   defp word("max_visits"), do: gettext("Most rounds")

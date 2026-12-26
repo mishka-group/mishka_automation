@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.{Draft, Readable, RunsOn}
+  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, RunsOn}
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
@@ -602,16 +602,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
       icon: Library.icon(step["type"]),
       tone: Library.tone(step["type"]),
       data:
-        unread(step, %{
-          "settings" => step["settings"] || %{},
-          "timeout_seconds" => step["timeout_seconds"],
-          "retry" => step["retry"] || %{},
-          "note" => step["note"],
-          "sandbox" => step["sandbox"],
-          "fallback" => step["fallback"],
-          "review" => step["review"],
-          "checks" => step["checks"]
-        })
+        unread(
+          step,
+          Map.merge(OwnWords.take(step), %{
+            "settings" => step["settings"] || %{},
+            "timeout_seconds" => step["timeout_seconds"],
+            "retry" => step["retry"] || %{},
+            "note" => step["note"],
+            "sandbox" => step["sandbox"],
+            "fallback" => step["fallback"],
+            "review" => step["review"],
+            "checks" => step["checks"]
+          })
+        )
     }
   end
 
@@ -1622,6 +1625,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "checks" => if(data["checks"] != [], do: data["checks"]),
       "unread" => data["unread"]
     }
+    |> Map.merge(OwnWords.take(data))
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
