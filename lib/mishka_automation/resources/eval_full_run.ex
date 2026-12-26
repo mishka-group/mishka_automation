@@ -105,6 +105,7 @@ defmodule MishkaAutomation.EvalFullRun do
                   :no_result,
                   :worse,
                   :cost,
+                  :unpriced,
                   :ms,
                   :ran,
                   :ended,
@@ -321,10 +322,10 @@ defmodule MishkaAutomation.EvalFullRun do
   calculations do
     calculate :unpriced,
               :boolean,
-              expr(exists(runs, state != :running and exists(results, unpriced))) do
+              expr(exists(runs, state != :running and unpriced)) do
       public? true
 
-      description "Whether a call of one of its runs has no full price, so `cost` is less than it cost. Loaded for a trial only: it reads what each of its tries kept."
+      description "Whether a call of one of its runs has no full price, so `cost` is less than it cost."
     end
   end
 

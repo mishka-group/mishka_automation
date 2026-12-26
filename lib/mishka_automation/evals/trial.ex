@@ -44,9 +44,10 @@ defmodule MishkaAutomation.Evals.Trial do
   A step that ran more than once is read as it ended last. A run that failed has
   `"failed" => %{"step", "name", "said"}` too. `cost` is the sum of the usage rows of the run, so it is
   what Spend shows, and `unpriced` is true when a call of it has no full price, so the sum is less than
-  it cost. `asked` says whether a model was asked, or turned the request down.
+  it cost. `open` is true when a call was sent and ended before it answered (`MishkaAutomation.Spend.Cut`),
+  so nobody says what it cost. `asked` says whether a model was asked, or turned the request down.
 
-  `{:no_result, sentence}` when the model could not be asked, or the time ended: a step that failed with
+  `{:no_result, sentence, spent}`, with the `cost`, `unpriced` and `open` of what was asked until then, when the model could not be asked, or the time ended: a step that failed with
   no usage row, unless it says itself that the same try would only fail again (`final` of its
   `MishkaAutomation.StepRun`: its question was empty, its provider turned the request down), which is
   the work's own failure and is judged. `{:stop, sentence}` when a budget holds the site's calls, so no
@@ -68,7 +69,7 @@ defmodule MishkaAutomation.Evals.Trial do
   alias MishkaAutomation.Evals.{Calls, Kept}
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.{Plugins, Run, StepRun, Tools, Topics, Usage, Workflow}
-  alias MishkaAutomation.Spend.Gate
+  alias MishkaAutomation.Spend.{Cut, Gate}
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
@@ -84,6 +85,7 @@ defmodule MishkaAutomation.Evals.Trial do
           data: map(),
           cost: Decimal.t() | nil,
           unpriced: boolean(),
+          open: boolean(),
           asked: boolean(),
           kept: %{optional(String.t()) => map()}
         }
@@ -190,7 +192,7 @@ defmodule MishkaAutomation.Evals.Trial do
   (the answers the example keeps) and `:reads` (`reads/2`).
   """
   @spec run(Workflow.t(), map(), keyword()) ::
-          {:ok, tried()} | {:no_result, String.t()} | {:stop, String.t()}
+          {:ok, tried()} | {:no_result, String.t(), map()} | {:stop, String.t()}
   def run(copy, input, opts) do
     opts = Keyword.update(opts, :reads, %{}, &marks(&1, input))
 
@@ -199,7 +201,7 @@ defmodule MishkaAutomation.Evals.Trial do
         run.id |> follow(run.trial_of_id, run.site_id, opts[:seconds]) |> read(opts)
 
       {:error, error} ->
-        {:no_result, said(error)}
+        {:no_result, said(error), %{}}
     end
   end
 
@@ -286,15 +288,18 @@ defmodule MishkaAutomation.Evals.Trial do
   defp usage(run) do
     Usage
     |> Ash.Query.filter(run_id == ^run.id)
-    |> Ash.Query.select([:step_run_id, :cost, :cost_from, :refused])
+    |> Ash.Query.select([:step_run_id, :key, :cost, :cost_from, :refused])
     |> Ash.read!(tenant: run.site_id, authorize?: false)
   end
 
-  defp answered(%{state: state}, _steps, _usage, opts) when state not in @ended do
-    {:no_result,
-     plain("default", gettext_noop("It took longer than its {$seconds} seconds."),
-       seconds: opts[:seconds]
-     )}
+  defp answered(%{state: state}, steps, usage, opts) when state not in @ended do
+    sentence =
+      plain("default", gettext_noop("It took longer than its {$seconds} seconds."),
+        seconds: opts[:seconds]
+      )
+
+    asking? = Enum.any?(steps, &(&1.state == :running and model?(&1.type)))
+    {:no_result, sentence, usage |> spent() |> Map.update!(:open, &(&1 or asking?))}
   end
 
   defp answered(run, steps, usage, opts) do
@@ -302,7 +307,7 @@ defmodule MishkaAutomation.Evals.Trial do
 
     cond do
       Gate.refusal?(run.error) -> {:stop, run.error}
-      failed && unasked?(failed, usage) -> {:no_result, failed.error || run.error}
+      failed && unasked?(failed, usage) -> {:no_result, failed.error || run.error, spent(usage)}
       true -> {:ok, tried(run, steps, usage, failed || nil, opts)}
     end
   end
@@ -312,7 +317,7 @@ defmodule MishkaAutomation.Evals.Trial do
   defp unasked?(step, usage),
     do:
       model?(step.type) and not turned_down?(step) and
-        not Enum.any?(usage, &(&1.step_run_id == step.id))
+        not Enum.any?(usage, &(&1.step_run_id == step.id and not cut?(&1)))
 
   defp turned_down?(%{final: true, type: type}), do: model?(type)
   defp turned_down?(_other), do: false
@@ -335,11 +340,10 @@ defmodule MishkaAutomation.Evals.Trial do
           do: data,
           else: Map.put_new(data, "failed", why(run, nil, %{}))
         ),
-      cost: cost(usage),
-      unpriced: Enum.any?(usage, &(&1.cost_from in [:none, :partial])),
       asked: usage != [] or turned_down?(failed),
       kept: steps |> Map.new(&{&1.step_id, &1}) |> kept(opts) |> Map.merge(told(reads, opts))
     }
+    |> Map.merge(spent(usage))
   end
 
   defp with_calls(data, calls) do
@@ -410,6 +414,25 @@ defmodule MishkaAutomation.Evals.Trial do
       "name" => names[step.step_id] || step.step_id,
       "said" => step.error || run.error
     }
+
+  # A call that was cut keeps a row that says its cost is not known; that is no word on the model's price.
+  @doc "What the usage rows `usage` of a run say it spent: its `cost`, and whether it is `unpriced` or `open`."
+  @spec spent([MishkaAutomation.Usage.t()]) :: %{
+          cost: Decimal.t() | nil,
+          unpriced: boolean(),
+          open: boolean()
+        }
+  def spent(usage) do
+    {cut, whole} = Enum.split_with(usage, &cut?/1)
+
+    %{
+      cost: cost(usage),
+      unpriced: Enum.any?(whole, &(&1.cost_from in [:none, :partial])),
+      open: cut != []
+    }
+  end
+
+  defp cut?(%{key: key}), do: String.contains?(key, Cut.suffix())
 
   defp cost([]), do: nil
 

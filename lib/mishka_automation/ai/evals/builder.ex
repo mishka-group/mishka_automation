@@ -150,39 +150,39 @@ defmodule MishkaAutomation.AI.Evals.Builder do
     end
   end
 
-  defp read(%{state: :working}, _page, _before),
+  defp read(%{state: :working} = message, _page, _before),
     do:
       {:no_result,
-       said(gettext_noop("It took longer than its {$seconds} seconds."), seconds: @waits)}
+       said(gettext_noop("It took longer than its {$seconds} seconds."), seconds: @waits),
+       message |> spent() |> Map.put(:open, true)}
 
   # A budget, a request turned down or a provider in trouble: nothing about the assistant's work.
-  defp read(%{state: :failed, note: note}, _page, _before), do: {:no_result, note}
+  defp read(%{state: :failed, note: note} = message, _page, _before),
+    do: {:no_result, note, spent(message)}
 
   defp read(message, page, before) do
     draft = Page.draft(page)
 
     {:ok,
-     %{
-       cost: message.cost,
-       unpriced: unpriced?(message),
-       data: %{
-         "state" => to_string(message.state),
-         "text" => message.text,
-         "changed" => length(message.changed),
-         "open" => Enum.count(message.to_do, &EndAnswer.missing?/1),
-         "start" => start(draft["triggers"]),
-         "steps" => Enum.map(draft["steps"], & &1["type"]),
-         "settings" => draft["steps"] |> Enum.map(& &1["settings"]) |> JSON.encode!(),
-         "undone" => undone(message.step_ids, page, before)
-       }
-     }}
+     Map.put(spent(message), :data, %{
+       "state" => to_string(message.state),
+       "text" => message.text,
+       "changed" => length(message.changed),
+       "open" => Enum.count(message.to_do, &EndAnswer.missing?/1),
+       "start" => start(draft["triggers"]),
+       "steps" => Enum.map(draft["steps"], & &1["type"]),
+       "settings" => draft["steps"] |> Enum.map(& &1["settings"]) |> JSON.encode!(),
+       "undone" => undone(message.step_ids, page, before)
+     })}
   end
 
-  defp unpriced?(%{run_id: run_id, site_id: site_id}),
+  defp spent(%{run_id: run_id, site_id: site_id}),
     do:
       Usage
-      |> Ash.Query.filter(run_id == ^run_id and cost_from in [:none, :partial])
-      |> Ash.exists?(tenant: site_id, authorize?: false)
+      |> Ash.Query.filter(run_id == ^run_id)
+      |> Ash.Query.select([:key, :cost, :cost_from])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Trial.spent()
 
   defp start([%{"type" => type} = start]),
     do:

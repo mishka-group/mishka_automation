@@ -248,18 +248,21 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
            reads: state.reads
          ) do
       {:ok, %{asked: false, data: data} = tried} -> unasked(tried, data, quiet?(example))
-      {:ok, tried} -> {:ok, Map.take(tried, [:data, :cost, :unpriced, :kept])}
+      {:ok, tried} -> {:ok, Map.take(tried, [:data, :cost, :unpriced, :open, :kept])}
       stopped -> stopped
     end
   end
 
   defp unasked(tried, _data, true),
-    do: {:ok, tried |> Map.take([:data, :cost, :unpriced, :kept]) |> Map.put(:once, true)}
+    do: {:ok, tried |> Map.take([:data, :cost, :unpriced, :open, :kept]) |> Map.put(:once, true)}
 
-  defp unasked(_tried, %{"failed" => failed}, false), do: {:no_result, Read.stopped(failed)}
+  defp unasked(tried, %{"failed" => failed}, false),
+    do: {:no_result, Read.stopped(failed), tried}
 
-  defp unasked(_tried, _data, false),
-    do: {:no_result, said(gettext_noop("No step asked a model, so there is nothing to grade."))}
+  defp unasked(tried, _data, false),
+    do:
+      {:no_result, said(gettext_noop("No step asked a model, so there is nothing to grade.")),
+       tried}
 
   @impl true
   def input(input, _context) do
