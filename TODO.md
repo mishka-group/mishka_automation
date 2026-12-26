@@ -91,6 +91,8 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **No signal wakes a bot** yet. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/mail.ex`
 - [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
+- [ ] **A bot with a model of its own has no fallback:** when that model is down, its wake ends without an answer, and its page says so. A bot on the site's default model has the fallback of that job. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `ai/models.ex` `for_model/3`
+
 ## Chats
 
 - [ ] **The Evals pill on Bots is pale**, until a suite can ask a bot. Issue: [#335](https://github.com/mishka-group/mishka_automation/issues/335)

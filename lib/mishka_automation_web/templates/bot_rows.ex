@@ -179,9 +179,11 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
       data-state={@record.state}
     >
       <span class={["flex min-w-0 items-center gap-2.5", Components.card_mode(:wide)]}>
-        <span class="flex h-8 w-8 flex-none items-center justify-center rounded-[10px] bg-[#f2f1fc] text-[#4f4bcc]">
-          <Components.glyph name="bot" size={16} />
-        </span>
+        <Parts.bot_tile
+          name={@record.name}
+          state={@record.state}
+          lead?={@record.team != nil and @record.team.lead_id == @record.id}
+        />
         <span class="min-w-0">
           <span class="block text-[13px] font-bold text-[#17161a]" data-role="name">
             {@record.name}
@@ -197,9 +199,7 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
         <Components.chip :if={is_nil(@record.team)}>{gettext("On its own")}</Components.chip>
         <span :if={@record.team} class="min-w-0 text-xs font-semibold text-[#3a382f]" data-role="team">
           {@record.team.name}
-          <span :if={@record.team.lead_id == @record.id} class="font-medium text-[#6f6d68]">
-            {gettext("Lead")}
-          </span>
+          <span class="font-medium text-[#6f6d68]">{Words.role(@record, @record.team).label}</span>
         </span>
       </span>
       <span class={Components.card_mode(:cell)}>

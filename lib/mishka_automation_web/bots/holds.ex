@@ -73,6 +73,7 @@ defmodule MishkaAutomationWeb.Bots.Holds do
               gettext("{$name} works again, if nothing else holds it, and takes what waited.",
                 name: team.name
               ),
+            tone: :info,
             confirm_label: gettext("Lift the hold")
           ]
 

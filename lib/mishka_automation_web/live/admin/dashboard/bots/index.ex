@@ -37,9 +37,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   alias MishkaAutomation.{Bot, BotHold, BotItem, BotTeam, Topics}
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Bots.Page.TeamForm
+  alias MishkaAutomation.Channels.Accounts
   alias MishkaAutomationWeb.Bots.{Holds, Parts}
   alias MishkaAutomationWeb.Channels.Parts, as: Platforms
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
@@ -57,7 +58,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("Bots"), reader: user, numbers: nil, url_state: nil)
-      |> assign(q: nil, state: "all", form_round: 0, making: nil, holds: [])
+      |> assign(q: nil, state: "all", form_round: 0, making: nil, holds: [], spent: [])
+      |> assign(accounts: accounts(user))
       |> assign(reads?: Page.may_read?(user), may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -81,6 +83,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
      assign(socket, q: q, state: state, url_state: UrlNames.decode(kept, uri, Bot, @names))}
   end
 
+  # An account of a chat is one site's: a master on All sites is told of none.
+  defp accounts(%{site_id: nil}), do: nil
+
+  defp accounts(user) do
+    case SidebarMenu.opens?(user, "automation.channel") do
+      true -> Accounts.list(user.site_id, user)
+      false -> []
+    end
+  end
+
   defp go(%{assigns: %{q: q, state: state}} = socket, changes) do
     %{"q" => q, "state" => state}
     |> Map.merge(changes)
@@ -101,12 +113,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
   defp counted(user) do
     numbers = Page.numbers(user)
-    {numbers, if(numbers.held > 0, do: Page.holds(user), else: [])}
+    spent = Page.spent_teams(user)
+    more = spent |> Enum.reject(fn {team, _budget} -> team.held end) |> length()
+
+    %{
+      holds: if(numbers.held > 0, do: Page.holds(user), else: []),
+      numbers: Map.update!(numbers, :held, &(&1 + more)),
+      spent: spent
+    }
   end
 
   @impl true
-  def handle_async(:numbers, {:ok, {numbers, holds}}, socket),
-    do: {:noreply, assign(socket, numbers: numbers, holds: holds)}
+  def handle_async(:numbers, {:ok, facts}, socket), do: {:noreply, assign(socket, facts)}
 
   # The numbers it shows stay; the next change of a bot reads them again.
   def handle_async(:numbers, {:exit, _reason}, socket), do: {:noreply, socket}
@@ -230,14 +248,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
         <:actions>
           <Components.action_button
             :if={MishkaAutomation.Settings.Features.on?(:evals)}
-            icon="check"
             class="h-10!"
             disabled
             title={gettext("Evals of bots are not built yet.")}
             data-testid="bots-evals"
           >
-            {gettext("Evals")}
-            <Platforms.unbuilt_pill />
+            {gettext("Evals: not built yet")}
           </Components.action_button>
           <Components.action_button
             :if={@may_write?}
@@ -250,9 +266,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
           </Components.action_button>
           <Components.action_button
             :if={@may_write?}
+            variant={:primary}
             icon="plus"
             icon_stroke="2.2"
-            class="h-10!"
             phx-click="new_team"
             data-testid="bots-new-team"
           >
@@ -262,11 +278,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
       </Components.page_head>
 
       <Parts.tiles :if={@reads?} numbers={@numbers} />
-      <Parts.table :if={@reads?} user={@reader} q={@q} state={@state} url_state={@url_state} />
+      <Parts.teams
+        :if={@reads?}
+        user={@reader}
+        holds={@holds}
+        spent={@spent}
+        may_write?={@may_write?}
+      />
+      <Parts.table
+        :if={@reads?}
+        user={@reader}
+        q={@q}
+        state={@state}
+        url_state={@url_state}
+        numbers={@numbers}
+      />
 
-      <Parts.teams :if={@reads?} user={@reader} holds={@holds} may_write?={@may_write?} />
-
-      <Platforms.platforms user={@current_user} />
+      <Platforms.platforms user={@current_user} accounts={@accounts} />
 
       <Parts.bot_window
         :if={@making == :bot}

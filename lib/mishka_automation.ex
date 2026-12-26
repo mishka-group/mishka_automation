@@ -158,6 +158,7 @@ defmodule MishkaAutomation do
       define :say_to_bot, action: :say
       define :answer_for_bot, action: :answer
       define :give_bot_item, action: :give
+      define :send_bot_item_on, action: :send_on
       define :bot_item_later, action: :later
       define :close_bot_item, action: :close
       define :reopen_bot_item, action: :reopen
@@ -720,6 +721,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Bots.Page.AddForm
     resource MishkaAutomation.Bots.Page.ItemAnswerForm
     resource MishkaAutomation.Bots.Page.ItemRewordForm
+    resource MishkaAutomation.Bots.Page.ItemAwayForm
     resource MishkaAutomation.Bots.Page.ItemGiveForm
     resource MishkaAutomation.Bots.Page.ItemLaterForm
     resource MishkaAutomation.Bots.Page.LeadForm

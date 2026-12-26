@@ -167,7 +167,9 @@ when the lead falls by itself, with every bot that would stand above.
 it: what comes waits for the person, who is told. The talk is the bot's again with "Give the talk back to the bot",
 or 24 hours after its last message.
 
-An item can also go to another bot of the team, come back later, or be closed as not the bot's job. Each leaves a line on
+An item can also go to another bot of the team or come back later. One that is not the team's job goes to the lead of
+another team of the site with its thread (`:send_on`), or is closed (`:close`): whoever wrote it is told in the person's
+own words (`say`), or nobody is (`tell: false`). Each leaves a line on
 the item with who did it.
 
 ## Teams

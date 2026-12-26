@@ -241,8 +241,8 @@ defmodule MishkaAutomation.ChannelDelivery do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation"
 
-    publish_all :create, [:site_id, "bots"], event: "delivery"
-    publish_all :update, [:site_id, "bots"], event: "delivery"
+    publish_all :create, [[nil, :site_id], "bots"], event: "delivery"
+    publish_all :update, [[nil, :site_id], "bots"], event: "delivery"
   end
 
   multitenancy do
@@ -348,6 +348,10 @@ defmodule MishkaAutomation.ChannelDelivery do
   identities do
     identity :once, [:room_id, :key]
   end
+
+  @doc "The permissions that let a person send a message again."
+  @spec writers() :: [String.t()]
+  def writers, do: @writers
 
   @doc "The states of a message, in the order a page lists them."
   @spec states() :: [atom()]

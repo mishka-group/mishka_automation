@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
   @moduledoc """
   What a person does with an item of a mailbox (#58), in one transaction with the bot locked, so no wake
-  begins for it in between: `to:` is `:answer`, `:give`, `:later`, `:close`,
+  begins for it in between: `to:` is `:answer`, `:give`, `:send_on`, `:later`, `:close`,
   `:reopen`, or for a reply that is ready `:send`, `:reword` or `:drop`.
 
   A wake that goes for it is stopped first (`MishkaAutomation.Bots.Mail.stopped/2`), and what it cost so far
@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
 
   alias Ash.Changeset
   alias MishkaAutomation.Bots.{Mail, Wakes}
+  alias MishkaAutomation.BotTeam
 
   @impl true
   def change(changeset, opts, context) do
@@ -58,6 +59,11 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
   defp to(:reopen, _changeset, _person), do: waits(%{put_off_by: nil, not_before: nil})
   defp to(:give, _changeset, _person), do: waits(%{put_off_by: nil, not_before: nil})
 
+  defp to(:send_on, changeset, _person) do
+    %{lead_id: lead_id} = target(changeset)
+    waits(%{bot_id: lead_id, through: [], put_off_by: nil, not_before: nil})
+  end
+
   defp to(:later, changeset, _person),
     do: %{
       state: :waiting,
@@ -90,16 +96,35 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
         attrs
       )
 
+  # Its own team's lead takes what is sent on, as whatever else is written to that team.
+  defp target(changeset),
+    do:
+      Ash.get!(BotTeam, Changeset.get_attribute(changeset, :team_id),
+        tenant: changeset.data.site_id,
+        authorize?: false
+      )
+
   defp trail(item, changeset, to, person) do
-    line = Mail.line(to, person, words(to, changeset, item))
+    line = to |> Mail.line(person, words(to, changeset, item)) |> Map.merge(from(to, item))
     [line | Enum.reverse(item.trail)] |> Enum.take(50) |> Enum.reverse()
   end
+
+  defp from(:send_on, %{team_id: id} = item) when is_binary(id) do
+    team = Ash.get!(BotTeam, id, tenant: item.site_id, authorize?: false)
+    %{"from" => team.name}
+  end
+
+  defp from(_to, _item), do: %{}
 
   # An answer is kept in its line too: opening the item again clears the item's own.
   defp words(to, changeset, _item) when to in [:answer, :reword],
     do: Changeset.get_attribute(changeset, :answer)
 
   defp words(:drop, changeset, item), do: Changeset.get_argument(changeset, :words) || item.answer
+
+  defp words(:close, changeset, _item),
+    do: Changeset.get_argument(changeset, :say) || Changeset.get_argument(changeset, :words)
+
   defp words(_to, changeset, _item), do: Changeset.get_argument(changeset, :words)
 
   defp followed(:answer, _changeset, item, person) do

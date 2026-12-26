@@ -114,7 +114,8 @@ defmodule MishkaAutomationWeb.Channels.Parts do
 
   attr(:accounts, :list,
     default: [],
-    doc: "the site's chat accounts (`MishkaAutomation.Channels.Accounts.list/2`)"
+    doc:
+      "the site's chat accounts (`MishkaAutomation.Channels.Accounts.list/2`); nil on All sites, where a card says no state"
   )
 
   attr(:testid, :string, default: "channels-platforms")
@@ -130,7 +131,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   """
   def platforms(assigns) do
     standings =
-      assigns.accounts
+      (assigns.accounts || [])
       |> Enum.group_by(& &1.platform)
       |> Map.new(fn {key, mine} -> {key, standing(mine)} end)
 
@@ -191,7 +192,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
           testid="channels-platform"
           line="border-[#ecebe6] bg-white"
         >
-          <.state_pill state={Map.get(@standings, platform.key, :disconnected)} />
+          <.state_pill :if={@accounts} state={Map.get(@standings, platform.key, :disconnected)} />
         </.platform_card>
         <.platform_card
           :for={platform <- @planned}

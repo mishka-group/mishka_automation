@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
   alias MishkaAutomation.Bots.Page.MailSearch
   alias MishkaAutomation.People.Roster
   alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Words}
+  alias MishkaAutomationWeb.Channels.Parts, as: Channels
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaCmsCore.Localized
 
@@ -57,67 +58,98 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
 
     ~H"""
     <div
-      class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1"
+      class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1"
       data-testid="team-overview"
     >
-      <div class="flex min-w-0 flex-col gap-4">
-        <Components.card title={gettext("How the team works")} icon="route" testid="team-flow">
-          <div class="grid grid-cols-3 items-stretch gap-3 max-[640px]:grid-cols-1">
-            <Components.soft class="p-3.5">
-              <div class={@label}>{gettext("Comes in")}</div>
-              <p class="mt-2 mb-0 text-[12.5px] font-bold text-[#17161a]">
-                {gettext("From people in the admin")}
-              </p>
-              <p class="mt-1 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
-                {gettext("The lead gets what is written to the team.")}
-              </p>
-              <Parts.reached rooms={@context.rooms} />
-            </Components.soft>
-            <Components.soft class="p-3.5">
-              <div class={@label}>{gettext("The lead")}</div>
-              <.link
-                :if={@lead}
-                navigate={Routes.bot_path(@lead.id)}
-                class="mt-2 block text-[12.5px] font-bold text-[#17161a] no-underline"
-              >
-                {@lead.name}
-              </.link>
-              <p :if={is_nil(@lead)} class="mt-2 mb-0 text-[12.5px] font-bold text-[#17161a]">
-                {gettext("No lead yet")}
-              </p>
-              <p class="mt-1 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
-                {(@lead && @lead.job) || gettext("Add a bot, then pick it in Settings.")}
-              </p>
-            </Components.soft>
-            <Components.soft class="p-3.5">
-              <div class={@label}>{gettext("Hands work to")}</div>
-              <.link
-                :for={bot <- @others}
-                navigate={Routes.bot_path(bot.id)}
-                class="mt-2 block truncate text-[12.5px] font-bold text-[#17161a] no-underline"
-              >
-                {bot.name}
-              </.link>
-              <p :if={@others == []} class="mt-2 mb-0 text-[12.5px] font-bold text-[#17161a]">
-                {gettext("Nobody")}
-              </p>
-              <p class="mt-1 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
-                {gettext("The lead does the work, or hands a part to one of them and gets it back.")}
-              </p>
-            </Components.soft>
+      <Components.card
+        title={gettext("How the team works")}
+        sub={
+          gettext(
+            "What comes in goes to the lead. The lead does it, or hands a part to a member and gets it back."
+          )
+        }
+        testid="team-flow"
+      >
+        <div class="grid grid-cols-[minmax(0,0.9fr)_20px_minmax(0,1fr)_20px_minmax(0,1.25fr)] items-center gap-1.5 max-[640px]:grid-cols-1">
+          <div class="min-w-0">
+            <div class={@label}>{gettext("Comes in")}</div>
+            <div class="mt-2">
+              <Components.chip>{gettext("People in the admin")}</Components.chip>
+            </div>
+            <Parts.reached rooms={@context.rooms} />
           </div>
-          <ul class="mt-4 mb-0 flex list-none flex-col gap-2 p-0 text-xs font-medium leading-[1.55] text-[#5c5a54]">
-            <li :for={rule <- rules(@record)} class="flex gap-2" data-testid="team-rule-kept">
-              <span class="mt-px flex-none text-[#4f4bcc]"><Components.glyph name="check" size={13} /></span>
-              {rule}
-            </li>
-          </ul>
-        </Components.card>
+          <.then />
+          <div class="min-w-0 rounded-[14px] border border-[#c3c1f0] bg-[#faf9ff] p-3 text-center">
+            <div class={[@label, "text-[#4f4bcc]!"]}>{gettext("The lead")}</div>
+            <.link
+              :if={@lead}
+              navigate={Routes.bot_path(@lead.id)}
+              class="mt-2 flex flex-col items-center gap-1.5 text-[13px] font-bold text-[#17161a] no-underline"
+              data-testid="team-lead-card"
+            >
+              <Parts.bot_tile name={@lead.name} state={@lead.state} lead? />
+              <span class="[overflow-wrap:anywhere]">{@lead.name}</span>
+            </.link>
+            <p :if={is_nil(@lead)} class="mt-2 mb-0 text-[13px] font-bold text-[#17161a]">
+              {gettext("No lead yet")}
+            </p>
+            <p class="mt-1 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
+              {(@lead && @lead.job) || gettext("Add a bot, then pick it in Settings.")}
+            </p>
+          </div>
+          <.then />
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <div class={@label}>{gettext("Hands work to")}</div>
+            <.link
+              :for={bot <- @others}
+              navigate={Routes.bot_path(bot.id)}
+              class="mk-card flex items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-2 text-inherit no-underline"
+            >
+              <Parts.bot_tile name={bot.name} state={bot.state} />
+              <span class="min-w-0">
+                <span class="block truncate text-xs font-bold text-[#17161a]">{bot.name}</span>
+                <span class="line-clamp-2 text-[11px] font-medium text-[#6f6d68]">{bot.job}</span>
+              </span>
+            </.link>
+            <p :if={@others == []} class="m-0 text-[11.5px] font-medium text-[#6f6d68]">
+              {gettext("No member yet. The lead does everything itself.")}
+            </p>
+          </div>
+        </div>
+        <p
+          class="mt-3 mb-0 flex items-start gap-2 rounded-xl border border-[#cfe9dc] bg-[#edf7f1] px-3 py-2.5 text-xs font-semibold leading-[1.55] text-[#177a53]"
+          data-testid="team-results"
+        >
+          <Components.glyph name="loop" size={14} class="mt-px flex-none" />
+          <span>
+            {gettext(
+              "Each member gives its result back to the lead. The lead answers where the question came from: here, or in the chat that asked. {$name} answers for the team.",
+              name: Words.owner(@record)
+            )}
+          </span>
+        </p>
+        <h3 class={["mt-4 mb-0", @label]}>{gettext("The rules every team keeps")}</h3>
+        <ul class="mt-2 mb-0 grid list-none grid-cols-2 gap-x-3 gap-y-2.5 p-0 text-xs font-semibold leading-[1.5] text-[#3a382f] max-[640px]:grid-cols-1">
+          <li
+            :for={{icon, tone, rule} <- rules(@record)}
+            class="flex gap-2.5"
+            data-testid="team-rule-kept"
+          >
+            <span
+              class={["flex h-6 w-6 flex-none items-center justify-center rounded-[7px]", tone]}
+              aria-hidden="true"
+            >
+              <Components.glyph name={icon} size={12} />
+            </span>
+            {rule}
+          </li>
+        </ul>
+      </Components.card>
+
+      <div class="flex min-w-0 flex-col gap-4">
         <Components.card
           title={gettext("Members")}
-          icon="users"
-          sub={gettext("Each bot has its own account, its own limits and one team.")}
-          body_class="px-0 pt-3 pb-1"
+          sub={gettext("Press a bot to open its page.")}
         >
           <:tools>
             <Components.action_button
@@ -129,97 +161,142 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
               {gettext("Add a bot")}
             </Components.action_button>
           </:tools>
-          <.link
-            :for={bot <- @members}
-            navigate={Routes.bot_path(bot.id)}
-            class="mk-row flex flex-wrap items-center gap-3 border-t border-[#f0efea] px-5 py-[11px] text-inherit no-underline"
-            data-testid="team-member"
-            data-bot={bot.id}
-          >
-            <span class="min-w-0 flex-[1_1_220px]">
-              <span class="block text-[13px] font-bold text-[#17161a]">
-                {bot.name}
-                <Components.chip :if={bot.id == @record.lead_id}>{gettext("Lead")}</Components.chip>
+          <div class="flex flex-col gap-1.5">
+            <.link
+              :for={bot <- @members}
+              navigate={Routes.bot_path(bot.id)}
+              class="mk-card flex items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-white px-[11px] py-[9px] text-inherit no-underline"
+              data-testid="team-member"
+              data-bot={bot.id}
+            >
+              <Parts.bot_tile
+                name={bot.name}
+                state={bot.state}
+                lead?={bot.id == @record.lead_id}
+              />
+              <span class="min-w-0 flex-auto">
+                <span class="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-[#17161a]">
+                  {bot.name}
+                  <Components.pill entry={Words.role(bot, @record)} />
+                </span>
+                <span class="block text-[11.5px] font-medium text-[#6f6d68]">{bot.job}</span>
               </span>
-              <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{bot.job}</span>
-            </span>
-            <Components.level_pill level={bot.level} />
-            <Components.pill entry={Words.state(bot.state)} />
-            <span class="w-[70px] text-xs font-medium text-[#6f6d68]">
-              {Words.holds(bot.numbers.holds)}
-            </span>
-            <span class={["w-[62px] text-end text-[11.5px] text-[#5c5a54]", Components.mono_font()]}>
-              {Words.cost(bot.numbers.spent)}
-            </span>
-          </.link>
-          <p :if={@members == []} class="m-0 px-5 py-4 text-xs font-medium text-[#6f6d68]">
+              <Components.level_pill level={bot.level} />
+              <span class={["flex-none text-end text-[11px] text-[#5c5a54]", Components.mono_font()]}>
+                <span class="block font-semibold text-[#17161a]">{Words.holds(bot.numbers.holds)}</span>
+                {Words.cost(bot.numbers.spent)}
+              </span>
+              <Components.glyph name="chevr" size={13} class="flex-none text-[#a8a5a0]" />
+            </.link>
+          </div>
+          <p :if={@members == []} class="m-0 text-xs font-medium text-[#6f6d68]">
             {gettext("No bot is in this team. It takes no work until one is.")}
           </p>
         </Components.card>
-      </div>
 
-      <Components.card title={gettext("In short")} icon="info">
-        <div class="flex flex-col">
-          <div class={@line}>
-            <span class="text-xs font-medium text-[#6f6d68]">{gettext("Answers for it")}</span>
-            <.link
-              :if={@people? and @record.owner_id}
-              navigate={Routes.person_path(@record.owner_id)}
-              class="text-[12.5px] font-bold text-[#17161a] no-underline"
-              data-testid="team-owner"
-            >
-              {Words.owner(@record)}
-            </.link>
-            <span
-              :if={!(@people? and @record.owner_id)}
-              class="text-[12.5px] font-bold text-[#17161a]"
-              data-testid="team-owner"
-            >
-              {Words.owner(@record)}
-            </span>
+        <Components.card title={gettext("In short")} icon="info">
+          <div class="flex flex-col">
+            <div class={@line}>
+              <span class="text-xs font-medium text-[#6f6d68]">{gettext("Answers for it")}</span>
+              <.link
+                :if={@people? and @record.owner_id}
+                navigate={Routes.person_path(@record.owner_id)}
+                class="text-[12.5px] font-bold text-[#17161a] no-underline"
+                data-testid="team-owner"
+              >
+                {Words.owner(@record)}
+              </.link>
+              <span
+                :if={!(@people? and @record.owner_id)}
+                class="text-[12.5px] font-bold text-[#17161a]"
+                data-testid="team-owner"
+              >
+                {Words.owner(@record)}
+              </span>
+            </div>
+            <div class={@line}>
+              <span class="text-xs font-medium text-[#6f6d68]">{gettext("Project")}</span>
+              <span class="text-[12.5px] font-bold text-[#17161a]">
+                {Words.project(@record)}
+              </span>
+            </div>
+            <div class={@line}>
+              <span class="text-xs font-medium text-[#6f6d68]">{gettext("Open mail")}</span>
+              <.link
+                patch={Routes.team_path(@record.id, "mail")}
+                class="text-end text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+                data-testid="team-short-mail"
+              >
+                {Words.holds(@record.numbers.mail)}
+                <span :if={@record.numbers.person > 0}>
+                  {gettext("· {$count} for a person", count: @record.numbers.person)}
+                </span>
+              </.link>
+            </div>
+            <div class={@line}>
+              <span class="text-xs font-medium text-[#6f6d68]">{gettext("Wakes today")}</span>
+              <.link
+                patch={Routes.team_path(@record.id, "activity")}
+                class="text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+                data-testid="team-short-wakes"
+              >
+                {gettext("{$count} · {$asked} asked a person",
+                  count: @record.numbers.woke_today,
+                  asked: @record.numbers.asked_today
+                )}
+              </.link>
+            </div>
+            <div class={@line}>
+              <span class="text-xs font-medium text-[#6f6d68]">{gettext("Lives in")}</span>
+              <.link
+                patch={Routes.team_path(@record.id, "rooms")}
+                class="text-end text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+                data-testid="team-short-rooms"
+              >
+                {lives_in(@context.rooms)}
+              </.link>
+            </div>
           </div>
-          <div class={@line}>
-            <span class="text-xs font-medium text-[#6f6d68]">{gettext("Project")}</span>
-            <span class="text-[12.5px] font-bold text-[#17161a]">
-              {(@record.project && @record.project.name) || gettext("The site's first project")}
-            </span>
-          </div>
-          <div class={@line}>
-            <span class="text-xs font-medium text-[#6f6d68]">{gettext("Open mail")}</span>
-            <.link
-              patch={Routes.team_path(@record.id, "mail")}
-              class="text-[12.5px] font-bold text-[#4f4bcc] no-underline"
-            >
-              {Words.holds(@record.numbers.mail)}
-            </.link>
-          </div>
-          <div class={@line}>
-            <span class="text-xs font-medium text-[#6f6d68]">{gettext("Wakes today")}</span>
-            <.link
-              patch={Routes.team_path(@record.id, "activity")}
-              class="text-[12.5px] font-bold text-[#4f4bcc] no-underline"
-            >
-              {@record.numbers.woke_today}
-            </.link>
-          </div>
-        </div>
-        <div class="mt-3"><Parts.budget_bar budget={of_month(@record)} /></div>
-      </Components.card>
+          <div class="mt-3"><Parts.budget_bar budget={of_month(@record)} /></div>
+          <.link
+            patch={Routes.team_path(@record.id, "budget")}
+            class="mt-2.5 inline-flex min-h-[28px] items-center text-xs font-bold text-[#4f4bcc] no-underline"
+            data-testid="team-short-budget"
+          >
+            {gettext("Budget and level")}
+          </.link>
+        </Components.card>
+      </div>
     </div>
+    """
+  end
+
+  # From one box of the picture to the next: to the side, or down on a phone.
+  defp then(assigns) do
+    ~H"""
+    <span class="flex justify-center text-[#a8a5a0] max-[640px]:rotate-90" aria-hidden="true">
+      <Components.glyph name="chevr" size={16} />
+    </span>
     """
   end
 
   defp rules(team),
     do: [
-      gettext("A handoff goes at most {$depth} deep and never in a circle.", depth: team.depth),
-      gettext("One bot holds an item at a time, so nothing is answered twice."),
-      gettext("The team has one budget and one level. A member can be lower, never higher."),
-      gettext("The same reason twice is one wake, and the item counts how often it came."),
-      stuck(team),
-      gettext(
-        "When a person takes a talk over, the bot is silent in it until it is given back or a day passed."
-      ),
-      gettext("A held team starts nothing and loses no mail.")
+      {"branch", "bg-[#eeedfb] text-[#4f4bcc]",
+       gettext("A handoff goes at most {$depth} deep and never in a circle.", depth: team.depth)},
+      {"key", "bg-[#eef1fb] text-[#3d55b8]",
+       gettext("One bot holds an item at a time, so nothing is answered twice.")},
+      {"coin", "bg-[#fbf0e3] text-[#8a5a00]",
+       gettext("The team has one budget and one level. A member can be lower, never higher.")},
+      {"loop", "bg-[#e9f6ef] text-[#177a53]",
+       gettext("The same reason twice is one wake, and the item counts how often it came.")},
+      {"clock", "bg-[#f2f1ec] text-[#5c5a54]", stuck(team)},
+      {"users", "bg-[#fbeef1] text-[#a23a52]",
+       gettext(
+         "When a person takes a talk over, the bot is silent in it until it is given back or a day passed."
+       )},
+      {"pause", "bg-[#fdf3dc] text-[#8a5a00]",
+       gettext("A held team starts nothing and loses no mail.")}
     ]
 
   defp stuck(%{stuck: :lead}),
@@ -233,6 +310,23 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
 
   defp of_month(%{numbers: %{budgets: budgets}}), do: List.first(budgets)
 
+  # The chat platforms of its rooms, by their names.
+  defp lives_in([]), do: gettext("no room yet")
+
+  defp lives_in(rooms) do
+    rooms
+    |> Enum.map(& &1.account.platform)
+    |> Enum.uniq()
+    |> Enum.map_join(", ", &platform_name/1)
+  end
+
+  defp platform_name(key) do
+    case Channels.platform(key) do
+      {_module, %{label: label}} -> label
+      nil -> key
+    end
+  end
+
   ## Mailbox
 
   attr(:id, :string, required: true)
@@ -243,41 +337,22 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
     assigns = assign(assigns, resource: BotItem, search: MailSearch, label: @label)
 
     ~H"""
-    <div
-      class="grid grid-cols-[190px_minmax(0,1fr)_minmax(0,1.15fr)] items-start gap-4 max-[1180px]:grid-cols-[170px_minmax(0,1fr)] max-[980px]:grid-cols-1"
-      data-testid="team-mail"
-    >
-      <div class="flex min-w-0 flex-col gap-4">
-        <Components.card body_class="flex flex-col gap-0.5 p-2 max-[980px]:flex-row max-[980px]:flex-wrap">
-          <.link
-            :for={folder <- BotItem.folders()}
-            patch={mail_path(@record, @context, %{"folder" => folder})}
-            class={[
-              "flex items-center justify-between gap-2 rounded-[9px] px-2.5 py-2 text-[12.5px] font-bold no-underline",
-              (folder == @context.folder && "bg-[#f2f1fc] text-[#4f4bcc]") || "text-[#3a382f]"
-            ]}
-            aria-current={folder == @context.folder && "page"}
-            data-testid={"team-folder-" <> folder}
-          >
-            {Words.folder(folder)}
-            <span class="text-[11px] font-semibold text-[#6f6d68]">{@context.folders[folder]}</span>
-          </.link>
-        </Components.card>
-        <Components.soft class="p-3.5 text-[11.5px] font-medium leading-[1.55] text-[#6f6d68] max-[980px]:hidden">
-          <div class={@label}>{gettext("How it is sorted")}</div>
-          <p class="mt-2 mb-0">
+    <Components.card body_class="p-5 max-[640px]:p-3.5" testid="team-mail">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 flex-[1_1_320px]">
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("The team's mailbox")}
+          </h2>
+          <p class="mt-[3px] mb-0 text-xs font-medium leading-[1.5] text-[#6f6d68]">
             {gettext(
-              "What is written to the team goes to its lead, the oldest first. A person can give an item to another bot, put it away, or answer it."
+              "What reaches the team lands here first. One bot holds an item at a time, and nothing is lost while they sleep."
             )}
           </p>
-        </Components.soft>
-      </div>
-
-      <Components.card class="min-w-0 overflow-hidden" body_class="p-0">
-        <div class="flex flex-wrap items-center gap-2 p-3">
+        </div>
+        <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-[640px]:w-full">
           <div
             class={[
-              "relative min-w-0 flex-[1_1_160px] [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden",
+              "relative w-[190px] max-[640px]:w-full [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden",
               "[&_input]:h-[34px] [&_input]:w-full [&_input]:rounded-[11px] [&_input]:border-[#ecebe6] [&_input]:pl-8 [&_input]:text-xs [&_input]:font-medium [&_input]:text-[#3a382f]",
               "[&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0"
             ]}
@@ -309,29 +384,89 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
             testid="team-kind"
           />
         </div>
-        <.live_component
-          module={MishkaGervaz.Table.Web.Live}
-          id="team-mail-table"
-          resource={@resource}
-          current_user={@context.actor}
-          url_state={@context.url_state}
-        />
-      </Components.card>
-
-      <div class="min-w-0 max-[1180px]:col-span-full">
-        <.item :if={@context.item} item={@context.item} context={@context} />
-        <Components.card :if={is_nil(@context.item)} testid="team-item-none">
-          <Components.list_state
-            status={:empty}
-            title={gettext("Nothing is open")}
-            text={gettext("Press an item to read what was said and what can be done with it.")}
-            testid="team-item-empty"
-          />
-        </Components.card>
       </div>
-    </div>
+      <div class="grid grid-cols-[180px_minmax(0,1fr)_minmax(0,1.15fr)] items-start gap-4 max-[1180px]:grid-cols-[170px_minmax(0,1fr)] max-[980px]:grid-cols-1">
+        <div class="flex min-w-0 flex-col gap-4">
+          <nav
+            class="flex flex-col gap-0.5 max-[980px]:flex-row max-[980px]:flex-wrap"
+            aria-label={gettext("Folders of the mailbox")}
+          >
+            <.link
+              :for={folder <- BotItem.folders()}
+              patch={mail_path(@record, @context, %{"folder" => folder})}
+              class={[
+                "flex items-center justify-between gap-2 rounded-[9px] px-2.5 py-2 text-[12.5px] font-bold no-underline",
+                (folder == @context.folder && "bg-[#f2f1fc] text-[#4f4bcc]") || "text-[#3a382f]"
+              ]}
+              aria-current={folder == @context.folder && "page"}
+              data-testid={"team-folder-" <> folder}
+            >
+              <span class="inline-flex min-w-0 items-center gap-2.5">
+                <Components.glyph name={folder_icon(folder)} size={14} />
+                {Words.folder(folder)}
+              </span>
+              <span class="text-[11px] font-semibold text-[#6f6d68]">
+                {@context.folders[folder]}
+                <span
+                  :if={folder == "sent" and @context.folders["undelivered"] > 0}
+                  class="font-bold text-[#a23a52]"
+                  data-testid="team-folder-undelivered"
+                >
+                  {gettext("· {$count} not delivered", count: @context.folders["undelivered"])}
+                </span>
+              </span>
+            </.link>
+          </nav>
+          <Components.soft class="p-3.5 text-[11.5px] font-medium leading-[1.55] text-[#6f6d68] max-[980px]:hidden">
+            <div class={@label}>{gettext("How it is sorted")}</div>
+            <p class="mt-2 mb-0">
+              {gettext(
+                "What is written to the team goes to its lead, the oldest first. A person can give an item to another bot, put it away, or answer it."
+              )}
+            </p>
+            <div :if={@context.rooms != []} class="mt-3">
+              <div class={@label}>{gettext("Rooms it listens in")}</div>
+              <Parts.reached rooms={@context.rooms} />
+            </div>
+          </Components.soft>
+        </div>
+
+        <div class="min-w-0">
+          <.live_component
+            module={MishkaGervaz.Table.Web.Live}
+            id="team-mail-table"
+            resource={@resource}
+            current_user={@context.actor}
+            url_state={@context.url_state}
+          />
+        </div>
+
+        <div class="min-w-0 max-[1180px]:col-span-full">
+          <.item :if={@context.item} item={@context.item} context={@context} />
+          <Components.card
+            :if={is_nil(@context.item)}
+            testid="team-item-none"
+            class="max-[980px]:hidden"
+          >
+            <Components.list_state
+              status={:empty}
+              title={gettext("Nothing is open")}
+              text={gettext("Press an item to read what was said and what can be done with it.")}
+              testid="team-item-empty"
+            />
+          </Components.card>
+        </div>
+      </div>
+    </Components.card>
     """
   end
+
+  defp folder_icon("inbox"), do: "inbox"
+  defp folder_icon("working"), do: "pulse"
+  defp folder_icon("person"), do: "user"
+  defp folder_icon("later"), do: "clock"
+  defp folder_icon("done"), do: "checkc"
+  defp folder_icon("sent"), do: "send"
 
   defp kinds,
     do: [
@@ -401,12 +536,11 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
             <span :if={line.did}>{line.did}</span>
             <Parts.moment at={line.at} />
           </div>
-          <p
+          <Parts.said
             :if={line.text}
-            class="mt-1.5 mb-0 whitespace-pre-line text-[13px] font-medium leading-[1.6] text-[#3a382f] [overflow-wrap:anywhere]"
-          >
-            {line.text}
-          </p>
+            text={line.text}
+            class="mt-1.5 mb-0 text-[13px] font-medium leading-[1.6] text-[#3a382f]"
+          />
         </div>
       </div>
       <div :if={@family != []} class="mt-3 flex flex-col gap-1.5" data-testid="team-item-parts">
@@ -431,8 +565,28 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
       >
         {Words.note(@item)}
       </p>
+      <p
+        :if={@item.state == :taken and @item.asks != true}
+        class="mk-in mt-3 mb-0 flex items-center gap-2 text-xs font-semibold text-[#5c5a54]"
+        role="status"
+        data-testid="team-item-working"
+      >
+        <span class="inline-flex gap-1" aria-hidden="true">
+          <span
+            :for={delay <- ["", "[animation-delay:.2s]", "[animation-delay:.4s]"]}
+            class={["mk-blink h-1.5 w-1.5 rounded-full bg-[#6d69e6]", delay]}
+          ></span>
+        </span>
+        {gettext("{$bot} works on it", bot: @item.bot_name)}
+      </p>
+      <div :if={@item.undelivered} class="mt-3">
+        <Components.banner tone={:bad} icon="warn" testid="team-item-undelivered">
+          {gettext("The chat did not take the answer.")}
+          <span :if={@context.lost && @context.lost.note}>{@context.lost.note}</span>
+        </Components.banner>
+      </div>
       <div class="mt-3.5 flex flex-wrap items-center gap-2">
-        <ItemActs.buttons :if={@context.may_write?} item={@item} />
+        <ItemActs.buttons :if={@context.may_write?} item={@item} user={@context.actor} />
         <.link
           :if={@card}
           navigate={@card}
@@ -498,7 +652,8 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
 
     assigns =
       assigns
-      |> assign(budget: budget, line: @line, days: days)
+      |> assign(budget: budget, label: @label, line: @line, days: days)
+      |> assign(:split, split(assigns.context.members))
       |> assign(:cents, Enum.map(days, fn {_day, cost} -> cents(cost) end))
       |> assign(
         :total,
@@ -522,7 +677,22 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
               {(@budget.state == :held && gettext("Raise the budget")) || gettext("Change the budget")}
             </Components.action_button>
           </:tools>
-          <Parts.budget_bar budget={@budget} />
+          <p
+            :if={@budget}
+            class="mt-0 mb-2 flex flex-wrap items-baseline gap-2"
+            data-testid="team-spent-sum"
+          >
+            <span class={[
+              "text-[30px] font-semibold leading-none tracking-[-0.02em] text-[#17161a]",
+              Components.space_font()
+            ]}>
+              {Words.cost(@budget.spent)}
+            </span>
+            <span class="text-[12.5px] font-semibold text-[#5c5a54]">
+              {gettext("of {$cap} this month", cap: Words.cost(@budget.cap))}
+            </span>
+          </p>
+          <Parts.budget_bar budget={@budget} bare?={true} />
           <p :if={@budget} class="mt-2.5 mb-0 text-xs font-medium leading-[1.55] text-[#6f6d68]">
             {gettext(
               "Its owner is warned at {$warn}%. When it is spent, the team is held and one card in Decisions asks for more.",
@@ -532,23 +702,52 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
           <p :if={is_nil(@budget)} class="mt-2.5 mb-0 text-xs font-medium text-[#6f6d68]">
             {gettext("Nothing of its own limits what it spends. The site's budget still does.")}
           </p>
-          <div class="mt-4 flex flex-col">
-            <div :for={bot <- @context.members} class={@line}>
+          <h3 :if={@split != []} class={["mt-5 mb-0", @label]}>{gettext("Who spends it")}</h3>
+          <div
+            :if={Enum.any?(@split, &(&1.share > 0))}
+            class="mt-2 flex h-2.5 gap-[2px] overflow-hidden rounded-full bg-[#f0efea]"
+            aria-hidden="true"
+            data-testid="team-split"
+          >
+            <span
+              :for={%{share: share} = part <- @split}
+              :if={share > 0}
+              class={["block h-full", part.tone]}
+              style={"width: #{share}%"}
+            ></span>
+          </div>
+          <div class="mt-2 flex flex-col">
+            <div
+              :for={%{bot: bot} = part <- @split}
+              class={[@line, "flex-wrap"]}
+              data-testid="team-split-row"
+              data-bot={bot.id}
+            >
               <.link
                 navigate={Routes.bot_path(bot.id)}
-                class="min-w-0 truncate text-[12.5px] font-bold text-[#17161a] no-underline"
+                class="flex min-w-0 flex-[1_1_160px] items-center gap-2 text-[12.5px] font-bold text-[#17161a] no-underline"
               >
-                {bot.name}
+                <span class={["h-2.5 w-2.5 flex-none rounded-[3px]", part.tone]} aria-hidden="true"></span>
+                <span class="min-w-0 truncate">{bot.name}</span>
               </.link>
-              <span class={["text-xs text-[#5c5a54]", Components.mono_font()]}>
-                {Words.cost(bot.numbers.spent)}
+              <span
+                class="min-w-0 truncate text-[11.5px] font-medium text-[#6f6d68]"
+                data-role="model"
+              >
+                {Page.model_text(bot)}
+              </span>
+              <span class={["w-[110px] text-end text-xs text-[#5c5a54]", Components.mono_font()]}>
+                {gettext("{$cost} · {$share}%",
+                  cost: Words.cost(bot.numbers.spent),
+                  share: part.share
+                )}
               </span>
             </div>
           </div>
         </Components.card>
         <Components.card
           title={gettext("The last 14 days")}
-          icon="chart"
+          icon="trend"
           sub={gettext("{$cost} in all", cost: Words.cost(@total))}
           body_class="px-0 pt-4 pb-0"
         >
@@ -576,6 +775,16 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
           <Levels.moves moves={@context.level.moves} />
         </Components.card>
         <Components.card title={gettext("Who held it")} icon="pause" testid="team-changes">
+          <:tools>
+            <.link
+              :if={@budget && @trust?}
+              navigate={Routes.trust_path(budget: @budget.id)}
+              class="text-xs font-bold text-[#4f4bcc] no-underline"
+              data-testid="team-ledger"
+            >
+              {gettext("Changes of its budget")}
+            </.link>
+          </:tools>
           <div
             :for={change <- changes(@context.changes)}
             class="border-t border-[#f0efea] py-2.5 text-xs font-medium text-[#5c5a54]"
@@ -593,6 +802,29 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
       </div>
     </div>
     """
+  end
+
+  @tones ~w(bg-[#5b57d6] bg-[#3d8bd4] bg-[#2f9e6e] bg-[#d99a2b] bg-[#c2556e] bg-[#8d8a83])
+
+  # What each bot spent of what they all did, in whole percents, with its colour in the bar.
+  defp split(members) do
+    all = Enum.reduce(members, Decimal.new(0), &Decimal.add(&1.numbers.spent, &2))
+
+    members
+    |> Enum.zip(Stream.cycle(@tones))
+    |> Enum.map(fn {bot, tone} ->
+      %{bot: bot, tone: tone, share: percent(bot.numbers.spent, all)}
+    end)
+  end
+
+  defp percent(part, all) do
+    case Decimal.gt?(all, 0) do
+      true ->
+        part |> Decimal.div(all) |> Decimal.mult(100) |> Decimal.round() |> Decimal.to_integer()
+
+      false ->
+        0
+    end
   end
 
   defp cents(cost), do: cost |> Decimal.mult(100) |> Decimal.round(0, :up) |> Decimal.to_integer()
@@ -648,7 +880,12 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
         <Components.segmented
           options={
             for {value, label} <- results(),
-                do: %{value: value, label: label, patch: activity_path(@record, value)}
+                do: %{
+                  value: value,
+                  label: label,
+                  count: @context.wakes[value],
+                  patch: activity_path(@record, value)
+                }
           }
           value={@context.result}
           label={gettext("Which wakes")}
@@ -662,6 +899,19 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
         current_user={@context.actor}
         url_state={@context.url_state}
       />
+      <p
+        class="m-0 border-t border-[#f0efea] px-5 py-3 text-xs font-medium text-[#6f6d68]"
+        data-testid="team-activity-foot"
+      >
+        {gettext("The latest wake is first.")}
+        <.link
+          :if={Roster.owner?(@context.actor)}
+          navigate={Routes.runs_path()}
+          class="font-bold text-[#4f4bcc] no-underline"
+        >
+          {gettext("Every run of the site is in Runs.")}
+        </.link>
+      </p>
     </Components.card>
     """
   end
@@ -680,6 +930,10 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
 
   ## Settings
 
+  @doc "The id of the settings form, which starts over with each `round`; without one, what they all begin with."
+  @spec settings_form(non_neg_integer() | nil) :: String.t()
+  def settings_form(round \\ nil), do: "team-settings-form-#{round}"
+
   attr(:id, :string, required: true)
   attr(:record, :map, required: true)
   attr(:context, :map, required: true)
@@ -687,7 +941,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
   def settings(assigns) do
     assigns =
       assigns
-      |> assign(:form_id, "team-settings-form-#{assigns.context.round}")
+      |> assign(:form_id, settings_form(assigns.context.round))
       |> assign(:resource, BotTeam)
 
     ~H"""
@@ -697,9 +951,12 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
     >
       <Components.card
         title={gettext("Settings of the team")}
-        icon="gear"
+        icon="sliders"
         sub={gettext("A bot is edited on its own page. These hold for the whole team.")}
       >
+        <:tools>
+          <Parts.unsaved dirty?={@context.dirty?} testid="team-settings-dirty" />
+        </:tools>
         <p :if={@record.archived_at} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
           {gettext("It is archived, so nothing of it can change.")}
         </p>
@@ -711,6 +968,7 @@ defmodule MishkaAutomationWeb.Bots.TeamTabs do
             current_user={@context.actor}
             record_id={@record.id}
             submit={:external}
+            notify_dirty
           />
           <div class="mt-[18px] flex justify-end gap-2">
             <Components.action_button phx-click="discard" data-testid="team-settings-discard">

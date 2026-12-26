@@ -126,9 +126,9 @@ defmodule MishkaAutomation.BotItem do
   @spec open_states() :: [atom()]
   def open_states, do: @open
 
-  @folders ~w(inbox working person later done)
+  @folders ~w(inbox working person later done sent)
 
-  @doc "The folders of a team's mailbox: what waits for a bot, what one works on, what waits for a person, what comes back later, and what ended today."
+  @doc "The folders of a team's mailbox: what waits for a bot, what one works on, what waits for a person, what comes back later, what ended today, and what went out to a chat."
   @spec folders() :: [String.t()]
   def folders, do: @folders
 
@@ -158,9 +158,31 @@ defmodule MishkaAutomation.BotItem do
     Ash.Query.filter(query, ended_at >= ^today)
   end
 
+  def in_folder(query, "sent", _site_id),
+    do: Ash.Query.filter(query, state == :answered and not is_nil(event_key))
+
   def in_folder(query, _inbox, _site_id),
     do:
       Ash.Query.filter(query, state == :waiting and (is_nil(put_off_by) or put_off_by != :person))
+
+  @doc "The wakes of `query`: all of them, those that asked a person (`asked`), or those that were stopped (`stopped`)."
+  @spec wakes(Ash.Query.t() | module(), String.t() | nil) :: Ash.Query.t()
+  def wakes(query, "asked"),
+    do: Ash.Query.filter(query, not is_nil(taken_at) and exists(run.waits, kind == :decision))
+
+  def wakes(query, "stopped"),
+    do: Ash.Query.filter(query, not is_nil(taken_at) and state == :failed)
+
+  def wakes(query, _all), do: Ash.Query.filter(query, not is_nil(taken_at))
+
+  @doc "The folder an item, read with its `:asks`, lies in; one that ended lies in what is done."
+  @spec folder_of(t()) :: String.t()
+  def folder_of(%{state: :taken, asks: true}), do: "person"
+  def folder_of(%{state: state}) when state in [:person, :draft], do: "person"
+  def folder_of(%{state: state}) when state in [:taken, :parts], do: "working"
+  def folder_of(%{state: :waiting, put_off_by: :person}), do: "later"
+  def folder_of(%{state: :waiting}), do: "inbox"
+  def folder_of(_ended), do: "done"
 
   postgres do
     table "mishka_automation_bot_items"
@@ -536,6 +558,34 @@ defmodule MishkaAutomation.BotItem do
       change BotItemWakes
     end
 
+    update :send_on do
+      description "Hands an item that is not this team's job to the lead of another team of the site, with a few words, and wakes it."
+      require_atomic? false
+      accept [:team_id]
+      require_attributes [:team_id]
+      argument :words, :string, constraints: [max_length: 160]
+      validate {TenantContext, require_master: false}
+      validate {BotItemMove, to: :send_on}
+      change {BotItemMoves, to: :send_on}
+      change BotItemParts
+      change BotItemWakes
+    end
+
+    update :master_send_on do
+      description "Hands an item of any site to another team of that site: a master."
+      require_atomic? false
+      accept [:team_id]
+      require_attributes [:team_id]
+      argument :words, :string, constraints: [max_length: 160]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate {BotItemMove, to: :send_on}
+      change {BotItemMoves, to: :send_on}
+      change BotItemParts
+      change BotItemWakes
+    end
+
     update :later do
       description "Has an item come back at a time, or, without one, when something else wakes the bot."
       require_atomic? false
@@ -559,9 +609,10 @@ defmodule MishkaAutomation.BotItem do
     end
 
     update :close do
-      description "Ends an item that is not the bot's job, without an answer; whoever wrote it is told, unless `tell` is off."
+      description "Ends an item that is not the bot's job, without an answer; whoever wrote it is told, with `say` in a person's own words, unless `tell` is off."
       require_atomic? false
       accept []
+      argument :say, :string, constraints: [max_length: 800]
       argument :words, :string, constraints: [max_length: 160]
       argument :tell, :boolean, allow_nil?: false, default: true
       validate {TenantContext, require_master: false}
@@ -575,6 +626,7 @@ defmodule MishkaAutomation.BotItem do
       description "Ends an item of any site without an answer: a master."
       require_atomic? false
       accept []
+      argument :say, :string, constraints: [max_length: 800]
       argument :words, :string, constraints: [max_length: 160]
       argument :tell, :boolean, allow_nil?: false, default: true
       multitenancy :bypass

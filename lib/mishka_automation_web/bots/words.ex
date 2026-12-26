@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def folder("person"), do: gettext("Waits for a person")
   def folder("later"), do: gettext("Comes back later")
   def folder("done"), do: gettext("Done today")
+  def folder("sent"), do: gettext("Sent")
 
   @doc "The pill of an item: it waits, the bot is on it, it answered, or it could not."
   @spec item(map()) :: map()
@@ -66,6 +67,7 @@ defmodule MishkaAutomationWeb.Bots.Words do
       |> Design.tone()
       |> Map.merge(%{label: gettext("It works on it"), pulse: "mk-pulse-i"})
 
+  def item(%{state: :answered, undelivered: true}), do: entry(:bad, gettext("Not delivered"))
   def item(%{state: :answered}), do: entry(:ok, gettext("Answered"))
   def item(%{state: :failed}), do: entry(:bad, gettext("No answer"))
 
@@ -78,6 +80,16 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def kind(%{kind: :handoff}), do: gettext("Handoff")
   def kind(_item), do: gettext("Work")
 
+  @doc "Who holds an item, and where it came from."
+  @spec held(map()) :: String.t()
+  def held(%{kind: :handoff, bot_name: bot}),
+    do: gettext("held by {$bot} · inside the team", bot: bot)
+
+  def held(%{event_key: key, bot_name: bot}) when is_binary(key),
+    do: gettext("held by {$bot} · from a chat", bot: bot)
+
+  def held(%{bot_name: bot}), do: gettext("held by {$bot}", bot: bot)
+
   @doc "What a bot holds, for a row."
   @spec holds(non_neg_integer()) :: String.t()
   def holds(0), do: gettext("nothing")
@@ -87,6 +99,26 @@ defmodule MishkaAutomationWeb.Bots.Words do
       gettext(".input {$count :number}\n.match $count\none {{1 item}}\n* {{{$count} items}}",
         count: count
       )
+
+  @doc "What `bot` is in `team`, or on its own without one."
+  @spec role(map(), map() | nil) :: map()
+  def role(_bot, nil), do: entry(:mute, gettext("On its own"))
+  def role(%{id: id}, %{lead_id: id}), do: entry(:info, gettext("Lead"))
+  def role(_bot, _team), do: entry(:mute, gettext("Member"))
+
+  @doc "`role/2` with the name of its team, for its own page."
+  @spec place(map()) :: map()
+  def place(%{team: nil}), do: entry(:mute, gettext("Works alone"))
+
+  def place(%{id: id, team: %{lead_id: id, name: name}}),
+    do: entry(:info, gettext("Lead of {$team}", team: name))
+
+  def place(%{team: %{name: name}}), do: entry(:mute, gettext("Member of {$team}", team: name))
+
+  @doc "The project what a team spends counts in."
+  @spec project(map()) :: String.t()
+  def project(%{project: %{name: name}}), do: name
+  def project(_the_first), do: gettext("The site's first project")
 
   @doc "How many bots a team has."
   @spec bots(non_neg_integer()) :: String.t()
@@ -105,8 +137,13 @@ defmodule MishkaAutomationWeb.Bots.Words do
   @spec did(map()) :: String.t()
   def did(%{"did" => "answer"}), do: gettext("answered in its place")
   def did(%{"did" => "give"}), do: gettext("gave it to another bot")
+
+  def did(%{"did" => "send_on", "from" => name}),
+    do: gettext("sent it on from {$team}", team: name)
+
+  def did(%{"did" => "send_on"}), do: gettext("sent it on to this team")
   def did(%{"did" => "later"}), do: gettext("had it come back later")
-  def did(%{"did" => "close"}), do: gettext("closed it without an answer")
+  def did(%{"did" => "close"}), do: gettext("closed it")
   def did(%{"did" => "send"}), do: gettext("sent the reply")
   def did(%{"did" => "reword"}), do: gettext("changed the reply")
   def did(%{"did" => "drop"}), do: gettext("dropped the reply")
@@ -136,11 +173,11 @@ defmodule MishkaAutomationWeb.Bots.Words do
   def note(%{state: :waiting, put_off_by: :quiet, not_before: %DateTime{} = at}),
     do:
       gettext("Its team has quiet hours until {$when}. A person still wakes it.",
-        when: Localized.datetime(at)
+        when: Localized.datetime(at, :yMMMdjm)
       )
 
   def note(%{state: :waiting, put_off_by: :person, not_before: %DateTime{} = at}),
-    do: gettext("It comes back {$when}.", when: Localized.datetime(at))
+    do: gettext("It comes back {$when}.", when: Localized.datetime(at, :yMMMdjm))
 
   def note(%{state: :waiting, not_before: %DateTime{}}),
     do: gettext("The bot used its wakes of today. It reads this tomorrow.")

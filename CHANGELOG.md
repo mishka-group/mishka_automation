@@ -19,6 +19,15 @@
   chat.
 - "Rooms" on the page of a team shows who may do what on each chat platform. A rule set there is set for all rooms of
   the team on it, with Undo, and the team can rest on one platform alone.
+- An item that is not a team's job goes to another team with its thread, or is closed with the person's own words to
+  whoever wrote it, or without a word.
+- "Sent" in the mailbox of a team shows what went out to a chat and what the chat did not take, which a person sends
+  again there.
+- The card of a team shows its project, its bots and what each does now, and what it did today. The page of a team says
+  who spends its budget, and the page of a bot what part of it is its own.
+- "Pause the team" can be undone, and the settings of a team and of a bot say when changes are not saved.
+- "Share a published post" sends the post to up to three channels or chats after one approval. One that refuses it keeps
+  it from none of the others.
 - The tile "Bots" says how many archived bots it leaves out.
 - A master who looks at one site makes a bot or a team there with nobody picked under "Who answers for it", and answers
   for it themselves; the site reads "A master". Somebody of the site still gives none to a master.

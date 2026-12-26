@@ -93,7 +93,11 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         <div
           id={"#{@static.id}-rows"}
           phx-update="stream"
-          class={[@view == :mail && "flex flex-col gap-3 px-5 pb-4", @loading? && "opacity-60"]}
+          class={[
+            @view == :mail && "flex flex-col gap-3 px-5 pb-4",
+            @view == :folder && "flex flex-col gap-2",
+            @loading? && "opacity-60"
+          ]}
         >
           <.render_item
             :for={{id, record} <- @stream}
@@ -170,6 +174,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
     assigns =
       assigns
       |> assign(:grid, grid(assigns.state))
+      |> assign(:reader, reader)
       |> assign(:team?, team?(assigns.state))
       |> assign(:may_write?, Page.may_write?(reader))
       |> assign(:entry, Words.item(item))
@@ -198,21 +203,29 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         |> JS.patch(open_path(@record, @state))
       }
       class={[
-        "mk-row block border-t border-[#f0efea] px-4 py-3 text-inherit no-underline aria-[current=true]:bg-[#f7f6fd]",
+        "mk-row flex gap-2.5 rounded-xl border border-[#ecebe6] bg-white px-3 py-2.5 text-inherit no-underline aria-[current=true]:border-[#8f8be8] aria-[current=true]:bg-[#fbfaff]",
         @new? && "mk-new"
       ]}
       data-testid="team-mail-row"
       data-item={@record.id}
       data-state={@record.state}
     >
-      <span class="flex items-center gap-2 text-[11.5px] font-medium text-[#6f6d68]">
-        <span class="min-w-0 truncate font-bold text-[#17161a]">{@writer}</span>
-        <span class="ms-auto flex-none"><Parts.moment at={@record.inserted_at} /></span>
-      </span>
-      <span class="mt-1 block truncate text-[12.5px] font-semibold text-[#3a382f]">{@record.text}</span>
-      <span class="mt-1.5 flex flex-wrap items-center gap-1.5">
-        <Components.pill entry={@entry} />
-        <span class="text-[11px] font-medium text-[#6f6d68]">{@record.bot_name}</span>
+      <Components.avatar name={@writer} class="mt-0.5 h-7! w-7! bg-[#f2f1fc] text-[#4f4bcc]" />
+      <span class="min-w-0 flex-auto">
+        <span class="flex items-center gap-1.5 text-[11.5px] font-medium text-[#6f6d68]">
+          <span class="min-w-0 truncate font-bold text-[#17161a]">{@writer}</span>
+          <Components.chip>{Words.kind(@record)}</Components.chip>
+          <span class="ms-auto flex-none"><Parts.moment at={@record.inserted_at} /></span>
+        </span>
+        <span class="mt-1 line-clamp-2 text-[12.5px] font-semibold leading-[1.45] text-[#3a382f] [overflow-wrap:anywhere]">
+          {@record.text}
+        </span>
+        <span class="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <Components.pill entry={@entry} />
+          <span class="min-w-0 truncate text-[11px] font-medium text-[#6f6d68]">
+            {Words.held(@record)}
+          </span>
+        </span>
       </span>
     </.link>
     """
@@ -251,17 +264,19 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         <Parts.moment at={@record.inserted_at} />
         <span class="ms-auto"><Components.pill entry={@entry} /></span>
       </header>
-      <p class="mt-2 mb-0 whitespace-pre-line text-[13px] font-semibold text-[#17161a] [overflow-wrap:anywhere]">
-        {@record.text}
-      </p>
+      <Parts.said
+        text={@record.text}
+        class="mt-2 mb-0 text-[13px] font-semibold text-[#17161a]"
+      />
       <div
         :if={@record.answer}
         class="mt-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3.5 py-3"
         data-testid="bot-item-answer"
       >
-        <p class="m-0 whitespace-pre-line text-[13px] font-medium leading-[1.6] text-[#3a382f] [overflow-wrap:anywhere]">
-          {@record.answer}
-        </p>
+        <Parts.said
+          text={@record.answer}
+          class="m-0 text-[13px] font-medium leading-[1.6] text-[#3a382f]"
+        />
         <div
           :if={@record.sources != []}
           class="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#ecebe6] pt-2.5"
@@ -293,7 +308,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         {Words.note(@record)}
       </p>
       <div :if={@may_write?} class="mt-3 flex flex-wrap gap-2">
-        <ItemActs.buttons item={@record} />
+        <ItemActs.buttons item={@record} user={@reader} />
       </div>
       <footer
         :if={@run || @card || @record.cost}
@@ -341,11 +356,17 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
       </span>
       <span
         :if={@team?}
-        class={["min-w-0 truncate text-[12px] font-bold", Components.card_mode(:cell)]}
+        class={["min-w-0 text-[12px] font-bold", Components.card_mode(:cell)]}
         data-role="bot"
       >
         <Components.card_label>{gettext("Bot")}</Components.card_label>
-        {@record.bot_name}
+        <span class="flex min-w-0 items-center gap-2">
+          <Components.avatar
+            name={@record.bot_name || "-"}
+            class="h-6! w-6! flex-none rounded-lg! bg-[#eef1fb] text-[#3d55b8]"
+          />
+          <span class="min-w-0 truncate">{@record.bot_name}</span>
+        </span>
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Woke by")}</Components.card_label>

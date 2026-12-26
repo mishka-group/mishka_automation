@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Bots.Numbers do
   The numbers of each of `records`, in their order: `of_site` answers `{id, numbers}` for the ids of one site, and a
   record it does not name has `none`.
   """
-  @spec by_site([map()], map(), (String.t(), [String.t()] -> [{String.t(), map()}])) :: [map()]
+  @spec by_site([map()], value, (String.t(), [String.t()] -> [{String.t(), value}])) :: [value]
+        when value: map() | [map()]
   def by_site(records, none, of_site) do
     numbers =
       records

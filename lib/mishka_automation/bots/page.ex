@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Bots.Page do
     BotTalk,
     BotTeam,
     BotTool,
+    ChannelDelivery,
     Model,
     Scope,
     Skill,
@@ -73,6 +74,20 @@ defmodule MishkaAutomation.Bots.Page do
       Ash.load!(bot, @shown, actor: person, tenant: bot.site_id)
     else
       _not_here -> nil
+    end
+  end
+
+  @doc "What `bot` spent this month of the budget of its team, in whole percents; nil without a team or a budget. One query."
+  @spec budget_share(Bot.t()) :: non_neg_integer() | nil
+  def budget_share(%{team_id: nil}), do: nil
+
+  def budget_share(%{team_id: team_id, site_id: site_id, numbers: %{spent: spent}}) do
+    case Spend.of_teams(site_id, [team_id]) do
+      [%{period: :month, cap: cap} | _day] ->
+        spent |> Decimal.div(cap) |> Decimal.mult(100) |> Decimal.round() |> Decimal.to_integer()
+
+      _none_of_a_month ->
+        nil
     end
   end
 
@@ -153,17 +168,18 @@ defmodule MishkaAutomation.Bots.Page do
     |> Ash.Query.filter(team_id == ^team.id and is_nil(archived_at))
     |> Ash.Query.limit(60)
     |> Ash.read!()
+    |> Ash.load!([model: [:name]], actor: person, tenant: team.site_id)
     |> Enum.sort_by(&{&1.id != team.lead_id, &1.name})
   end
 
   @doc """
   How many items each folder of the mailbox of `team` holds, of those `person` may read:
-  `MishkaAutomation.BotItem.folders/0`. One query.
+  `MishkaAutomation.BotItem.folders/0`, and `"undelivered"`, those of Sent the chat did not take. One query.
   """
   @spec folders(BotTeam.t(), map()) :: %{String.t() => non_neg_integer()}
   def folders(team, person) do
     counts =
-      for folder <- [:inbox, :working, :person, :later, :done],
+      for folder <- [:inbox, :working, :person, :later, :done, :sent],
           do:
             Aggregate.new!(BotItem, folder, :count,
               query: BotItem.in_folder(BotItem, to_string(folder), team.site_id)
@@ -173,9 +189,56 @@ defmodule MishkaAutomation.Bots.Page do
     |> Ash.Query.for_read(Scope.action(person, :list), %{}, Scope.opts(person, team.site_id))
     |> Ash.Query.filter(team_id == ^team.id)
     |> Ash.Query.unset([:load, :sort])
-    |> Ash.aggregate!(counts, Scope.opts(person, team.site_id))
+    |> Ash.aggregate!([undelivered() | counts], Scope.opts(person, team.site_id))
     |> Map.new(fn {folder, count} -> {Atom.to_string(folder), count} end)
   end
+
+  @doc """
+  How many wakes `one`, a team or a bot, had, of those `person` may read: `"all"`, `"asked"` and `"stopped"`
+  (`MishkaAutomation.BotItem.wakes/2`). One query.
+  """
+  @spec wakes(BotTeam.t() | Bot.t(), map()) :: %{String.t() => non_neg_integer()}
+  def wakes(%kind{} = one, person) do
+    counts =
+      for {name, result} <- [all: "all", asked: "asked", stopped: "stopped"],
+          do: Aggregate.new!(BotItem, name, :count, query: BotItem.wakes(BotItem, result))
+
+    BotItem
+    |> Ash.Query.for_read(Scope.action(person, :list), %{}, Scope.opts(person, one.site_id))
+    |> Ash.Query.filter(^[{if(kind == BotTeam, do: :team_id, else: :bot_id), one.id}])
+    |> Ash.Query.unset([:load, :sort])
+    |> Ash.aggregate!(counts, Scope.opts(person, one.site_id))
+    |> Map.new(fn {name, count} -> {Atom.to_string(name), count} end)
+  end
+
+  defp undelivered,
+    do:
+      Aggregate.new!(BotItem, :undelivered, :count,
+        query: Ash.Query.filter(BotItem, undelivered == true)
+      )
+
+  @doc """
+  What the chat did not take of the answer of `item`, as `person` may read and change the chats: the newest message, or nil
+  for none or for a person who may not.
+  """
+  @spec lost(BotItem.t(), map()) :: ChannelDelivery.t() | nil
+  def lost(%{undelivered: true, id: id, site_id: site_id}, person) do
+    if may_send_again?(person) do
+      ChannelDelivery
+      |> Ash.Query.filter(state in [:failed, :uncertain])
+      |> Ash.Query.filter(fragment("starts_with(?, ?)", key, ^"bot:#{id}:"))
+      |> Ash.Query.sort(id: :desc)
+      |> Ash.Query.limit(1)
+      |> Ash.read_one!(tenant: site_id, authorize?: false)
+    end
+  end
+
+  def lost(_delivered, _person), do: nil
+
+  @doc "Whether `person` may send a message of a chat again."
+  @spec may_send_again?(map()) :: boolean()
+  def may_send_again?(person),
+    do: AccessPermissions.match?(person, %{}, permissions: ChannelDelivery.writers())
 
   @doc """
   What stands around `item` in its team, as `person` may read it: the item it is a part of (`:whole`), and what was
@@ -240,10 +303,36 @@ defmodule MishkaAutomation.Bots.Page do
     |> every(person)
     |> Ash.Query.filter(is_nil(lifted_at) and is_nil(team.archived_at))
     |> Ash.Query.sort(id: :asc)
-    |> Ash.Query.load([:by_name, :team])
+    |> Ash.Query.load([:by_name, team: with_site(person)])
     |> Ash.Query.limit(20)
     |> Ash.read!(actor: person, tenant: person.site_id)
   end
+
+  @doc """
+  The teams `person` sees whose budget is spent, by name, each with that budget and its `:held`: the other half of the
+  Bots page's Held teams. Two queries, and one more for each other site of a master.
+  """
+  @spec spent_teams(map()) :: [{BotTeam.t(), MishkaAutomation.Budget.t()}]
+  def spent_teams(person) do
+    teams =
+      BotTeam
+      |> every(person)
+      |> Ash.Query.filter(is_nil(archived_at))
+      |> Ash.Query.unset(:load)
+      |> Ash.Query.load([:held | with_site(person)])
+      |> Ash.read!(actor: person, tenant: person.site_id, page: false)
+
+    for {site_id, theirs} <- Enum.group_by(teams, & &1.site_id),
+        budget <- Spend.of_teams(site_id, Enum.map(theirs, & &1.id)),
+        Spend.state(budget, budget.spent) == :held,
+        team <- theirs,
+        team.id == budget.scope_id,
+        do: {team, budget}
+  end
+
+  # A master on All sites reads teams of many sites, so each says its own.
+  defp with_site(%{site_id: nil}), do: [:site]
+  defp with_site(_person), do: []
 
   @doc "The hold `id` as `person` may read it, with its team; nil when it is not here."
   @spec hold(map(), String.t()) :: BotHold.t() | nil
@@ -365,7 +454,7 @@ defmodule MishkaAutomation.Bots.Page do
     person |> of_bots() |> Map.merge(of_teams(person)) |> Map.merge(%{mail: mail, asked: asked})
   end
 
-  @doc "How many bots `person` sees that are not archived (`:bots`), how many of them are awake (`:awake`), and how many are archived (`:archived`). One query."
+  @doc "How many bots `person` sees that are not archived (`:bots`), how many are awake (`:awake`), asleep (`:asleep`), held, paused or archived (`:stopped`), and archived (`:archived`). One query."
   @spec of_bots(map()) :: %{atom() => non_neg_integer()}
   def of_bots(person) do
     {:ok, counted} =
@@ -375,6 +464,10 @@ defmodule MishkaAutomation.Bots.Page do
         [
           Aggregate.new!(Bot, :bots, :count, query: Ash.Query.filter(Bot, is_nil(archived_at))),
           Aggregate.new!(Bot, :awake, :count, query: Ash.Query.filter(Bot, state == :awake)),
+          Aggregate.new!(Bot, :asleep, :count, query: Ash.Query.filter(Bot, state == :asleep)),
+          Aggregate.new!(Bot, :stopped, :count,
+            query: Ash.Query.filter(Bot, state in [:paused, :held, :archived])
+          ),
           Aggregate.new!(Bot, :archived, :count,
             query: Ash.Query.filter(Bot, not is_nil(archived_at))
           )
@@ -532,6 +625,14 @@ defmodule MishkaAutomation.Bots.Page do
     |> but(mine)
   end
 
+  @doc "The picker of a team an item is sent on to: `teams/2` with a lead that reads its mail."
+  @spec led_teams(Ash.Query.t(), map()) :: Ash.Query.t()
+  def led_teams(query, state),
+    do:
+      query
+      |> teams(state)
+      |> Ash.Query.filter(not is_nil(lead_id) and is_nil(lead.archived_at))
+
   @doc "The picker of any bot of the form's site that is not archived, by name."
   @spec bots(Ash.Query.t(), map()) :: Ash.Query.t()
   def bots(query, state),
@@ -575,8 +676,8 @@ defmodule MishkaAutomation.Bots.Page do
   @spec depth_options(map()) :: [{String.t(), String.t()}]
   def depth_options(_state),
     do: [
-      {gettext("1 deep: the lead to a member"), "1"},
-      {gettext("2 deep: a member may ask one more"), "2"},
+      {gettext("1 deep"), "1"},
+      {gettext("2 deep"), "2"},
       {gettext("3 deep"), "3"}
     ]
 
@@ -651,6 +752,32 @@ defmodule MishkaAutomation.Bots.Page do
       {gettext("Hold the team and ask its owner with a card"), "ask"},
       {gettext("Move to a cheaper model at the warning, then hold the team"), "cheaper"}
     ]
+
+  @doc "What becomes of an item that is not its team's job."
+  @spec away_options() :: [keyword()]
+  def away_options,
+    do: [
+      [
+        label: gettext("Send it to another team"),
+        value: "send",
+        description: gettext("It lands in their mailbox with this thread.")
+      ],
+      [
+        label: gettext("Tell the sender"),
+        value: "tell",
+        description: gettext("They get a short answer that it is not for this team.")
+      ],
+      [
+        label: gettext("Close it"),
+        value: "close",
+        description: gettext("Nobody is told. Use this for noise.")
+      ]
+    ]
+
+  @doc "What whoever wrote an item is told that is not the team's job, unless the person says it another way."
+  @spec not_ours() :: String.t()
+  def not_ours,
+    do: gettext("This is not something I can help with. Please write to the support of the site.")
 
   @doc "What may be written to a bot."
   @spec kind_options() :: [keyword()]
