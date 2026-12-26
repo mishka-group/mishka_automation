@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
 
   defp answer(:read_ready, machine, arguments, actor) do
     %{yours: yours, ready: ready} =
-      offered = Tasks.offered(machine, Map.get(arguments, :repository), actor)
+      offered = Tasks.offered(machine, Map.take(arguments, [:repository, :title]), actor)
 
     {:ok, %{offered | yours: Enum.map(yours, &brief/1), ready: Enum.map(ready, &brief/1)}}
   end

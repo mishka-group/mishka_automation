@@ -436,13 +436,16 @@ In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.A
 
 | Tool | Does |
 |---|---|
-| `tasks.list` | the tasks it may take, those it has, and why it may take none now |
+| `tasks.list` | the tasks it may take, the 20 oldest, those it has, and why it may take none now. `title` and `repository` narrow it |
 | `tasks.claim` | takes the one it names, or the oldest it may take; a second claim is refused. `problem` says what keeps its work from passing |
 | `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem` |
 | `tasks.progress` | writes one numbered line to the log of the task |
 | `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
 | `tasks.release` | gives a task it cannot do back, with `why`: it is ready for another machine, and not offered to this one again until a person gives it, frees it or runs it again |
 | `tasks.submit` | hands the work in: `summary`, `answer`, `output`, `files` |
+
+A task a person names is found by `tasks.list` and its title, and the tools say so: a site may have a thousand
+workflows, and an agent that looks there for the task reads them page by page.
 
 Each call notes the time and brings what people wrote to the agent since the last one (`CodingMessage`). After
 Stop, every call about the task answers who stopped it and why. What an agent writes is kept with its keys
