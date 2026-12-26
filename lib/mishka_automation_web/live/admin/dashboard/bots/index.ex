@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   alias MishkaAutomationWeb.Bots.{Holds, Parts}
   alias MishkaAutomationWeb.Channels.Parts, as: Platforms
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Evals.Pill
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
@@ -246,15 +247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
           )}
         </:sub>
         <:actions>
-          <Components.action_button
-            :if={MishkaAutomation.Settings.Features.on?(:evals)}
-            class="h-10!"
-            disabled
-            title={gettext("Evals of bots are not built yet.")}
-            data-testid="bots-evals"
-          >
-            {gettext("Evals: not built yet")}
-          </Components.action_button>
+          <.live_component module={Pill} id="bots-evals" user={@current_user} view={{:part, :bots}} />
           <Components.action_button
             :if={@may_write?}
             icon="bot"

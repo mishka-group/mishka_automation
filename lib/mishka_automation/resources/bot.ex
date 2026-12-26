@@ -44,7 +44,11 @@ defmodule MishkaAutomation.Bot do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban, GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.CountBots],
+    notifiers: [
+      Ash.Notifier.PubSub,
+      MishkaAutomation.Resources.Notifiers.AskBotEvals,
+      MishkaAutomation.Resources.Notifiers.CountBots
+    ],
     fragments: [MishkaAutomation.Resources.Fragments.BotAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext

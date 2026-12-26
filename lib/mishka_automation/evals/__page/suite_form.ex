@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
   (`MishkaAutomation.Evals.Subject`, `case_form`) and may change, one card each, so an extension's
   subject is offered with no line here. One whose suites are of one thing asks which
   (`c:MishkaAutomation.Evals.Subject.things/2`): a tool or a skill, a prompt. What the page cannot do yet is
-  shown and cannot be picked, each with what it waits for: a suite of a bot, and who is told. A workflow has
+  shown and cannot be picked, each with why: who is told. A workflow has
   its own.
   """
 
@@ -360,12 +360,6 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
           label: dgettext("mishka_gervaz", "A workflow"),
           description:
             dgettext("mishka_gervaz", "Not needed: each one with an AI step has its own."),
-          disabled: true
-        ],
-        [
-          value: "bot",
-          label: dgettext("mishka_gervaz", "A bot"),
-          description: dgettext("mishka_gervaz", "Comes with the bots."),
           disabled: true
         ]
       ]

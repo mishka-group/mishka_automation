@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Bots.Body do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{Bot, BotTool, Plugins, Run, Scope, Shapes, Workflow}
-  alias MishkaAutomation.Bots.{Account, Teams, Tools}
+  alias MishkaAutomation.Bots.{Account, Rules, Teams, Tools}
 
   require Ash.Query
 
@@ -273,6 +273,32 @@ defmodule MishkaAutomation.Bots.Body do
       ]
     }
   end
+
+  @doc """
+  The draft of `bot` as one message finds it, for a case of its suite (`MishkaAutomation.AI.Evals.Bot`): the message
+  is `input.text`, and what a wake is told beside it is written in. It knows no earlier talk and hands nothing on.
+  One query for its tools and one for its rules.
+  """
+  @spec asked(Bot.t()) :: map()
+  def asked(bot) do
+    told = %{
+      "rules" => Rules.told(bot),
+      "before" => "",
+      "from" => "Somebody",
+      "what" => "a question",
+      "parts" => "",
+      "team" => ""
+    }
+
+    update_in(bot |> draft(), ["steps", Access.at(0), "settings", "prompt"], &filled(&1, told))
+  end
+
+  # What people wrote is told as it is: no name in braces of theirs is read as one of ours.
+  defp filled(prompt, told),
+    do:
+      Enum.reduce(told, prompt, fn {name, text}, prompt ->
+        String.replace(prompt, "{{input.#{name}}}", String.replace(text, "{{", "{ {"))
+      end)
 
   defp settings(bot) do
     tools = offered(bot)

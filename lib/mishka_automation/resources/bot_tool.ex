@@ -20,7 +20,7 @@ defmodule MishkaAutomation.BotTool do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub],
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.AskBotEvals],
     fragments: [MishkaAutomation.Resources.Fragments.BotToolAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext

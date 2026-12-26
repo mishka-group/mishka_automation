@@ -336,8 +336,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       |> form("#evals-new-window form")
       |> render_change(%{"form" => %{"subject" => "probe.search", "from" => "copy"}})
 
-      for pale <- ~w(workflow bot),
-          do: assert(has_element?(view, "#evals-new-window input[value=#{pale}][disabled]"))
+      assert has_element?(view, "#evals-new-window input[value=workflow][disabled]")
 
       view
       |> form("#evals-new-window form")

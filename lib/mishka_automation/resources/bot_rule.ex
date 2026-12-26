@@ -22,7 +22,7 @@ defmodule MishkaAutomation.BotRule do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.AskBotEvals]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

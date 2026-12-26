@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Evals.Pill do
 
   `view` is `:workflows` for the suites of the workflows alone, which it says ("Workflow evals: 5 of 6
   pass") since Evals counts more than these, `{:part, part}` for the suites of one part
-  (`MishkaAutomation.EvalSuite.parts/0`), whose link opens that part's own suite, or `:parts` for
+  (`MishkaAutomation.EvalSuite.parts/0`), whose link opens that part's own suite (Evals, searched for the bots, for the suites
+  people made of them), or `:parts` for
   every one. It draws
   nothing while Evals is switched off (`MishkaAutomation.Settings.Features`) and for a person who may
   not open it. Its test id is its `id`; green is said only of cases that ran and all pass.
@@ -24,6 +25,7 @@ defmodule MishkaAutomationWeb.Evals.Pill do
   alias MishkaAutomation.Evals.Overview
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
+  alias MishkaAutomationWeb.Evals.Words
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias Phoenix.LiveView.AsyncResult
 
@@ -87,6 +89,8 @@ defmodule MishkaAutomationWeb.Evals.Pill do
   end
 
   defp path(:workflows, _user), do: Routes.evals_path(filter: "workflows")
+
+  defp path({:part, :bots}, _user), do: Routes.evals_path(q: Words.part(:bots))
 
   defp path({:part, part}, %{site_id: site_id}) when is_binary(site_id),
     do: Routes.eval_suite_path(to_string(part))

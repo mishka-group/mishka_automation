@@ -17,6 +17,8 @@
   kept. On Discord a rule can go by a role people have on the server.
 - The last step of connecting a chat picks the team of each room on the spot.
 - "Autonomy levels" counts the bots of each level beside the workflows.
+- "New suite" on Evals makes a suite of one bot: each case is a message, answered with the bot's own rules, tools, model
+  and level, with nothing changed and nobody asked. It runs again once the bot, a tool or a rule of it changed.
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
 - A room of a chat has the team of bots or the one bot that lives there. A message there wakes the bot, or the lead of
   the team, once, and the answer goes out under it as the room allows: by itself, after a person looked, or not at all.

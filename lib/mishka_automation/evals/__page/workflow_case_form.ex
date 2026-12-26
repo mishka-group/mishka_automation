@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   As data it is the example's whole input: `"start"`, `"start_key"` and `"given"`, the answers of steps
   it does not run (`MishkaAutomation.AI.Evals.Workflow`).
 
-  A suite that is of one tool or one prompt asks what the draft of its subject is started with
+  A suite that is of one tool, one prompt or one bot asks what the draft of its subject is started with
   (`c:MishkaAutomation.Evals.Subject.of/2`) in the same way; the first rule of a tool's case is that it is
   asked for.
 
@@ -380,6 +380,11 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
       rules: if(picked == [], do: [first_rule(suite, draft)], else: picked)
     }
   end
+
+  defp first_rule(%{kind: :made}, %{
+         "steps" => [%{"id" => id, "settings" => %{"fields" => [%{"name" => field} | _more]}}]
+       }),
+       do: %{"rule" => "holds", "path" => "steps.#{id}.output.answer.#{field}"}
 
   defp first_rule(%{kind: :made}, %{"steps" => [%{"id" => id} = step]}) do
     case Use.tools_of(step) do
