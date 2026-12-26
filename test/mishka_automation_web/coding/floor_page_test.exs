@@ -566,6 +566,24 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       assert many == few
     end
 
+    test "says how many developers are connected, each once", ctx do
+      connected? = &has_element?(&1, "[data-testid=coding-pull-connected]", &2)
+
+      other =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      view = open(ctx.conn)
+      assert connected?.(view, "No developer connected")
+
+      # Two machines of one person, one of them with nobody named as its owner.
+      paired!(ctx, owner_id: ctx.admin.id)
+      paired!(ctx, name: "Laptop")
+      assert view |> again() |> connected?.("1 developer connected")
+
+      paired!(%{ctx | admin: other}, name: "Rack")
+      assert view |> again() |> connected?.("2 developers connected")
+    end
+
     test "holds nothing of another site", ctx do
       site = MishkaCmsCore.Test.Factory.create_site!()
       admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)

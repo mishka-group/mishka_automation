@@ -643,6 +643,9 @@ defmodule MishkaAutomation.CodingMachine do
       public?: true,
       description: "What the hub calls the key its agent signs in with."
 
+    calculate :developer_id, :uuid, expr(owner_id || hub_client.user_id),
+      description: "Who works there: its owner, or the person its agent signs in as."
+
     calculate :owner_text, :string, {PersonText, relationship: :owner}, public?: true
   end
 
