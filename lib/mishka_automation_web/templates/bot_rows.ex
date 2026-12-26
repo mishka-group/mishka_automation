@@ -198,7 +198,13 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Team")}</Components.card_label>
-        <Components.chip>{gettext("On its own")}</Components.chip>
+        <Components.chip :if={is_nil(@record.team)}>{gettext("On its own")}</Components.chip>
+        <span :if={@record.team} class="min-w-0 text-xs font-semibold text-[#3a382f]" data-role="team">
+          {@record.team.name}
+          <span :if={@record.team.lead_id == @record.id} class="font-medium text-[#6f6d68]">
+            {gettext("Lead")}
+          </span>
+        </span>
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Level")}</Components.card_label>

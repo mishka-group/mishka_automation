@@ -7,6 +7,8 @@ defmodule MishkaAutomation.Spend.BudgetTest do
 
   import MishkaAutomation.Test.Spend
 
+  require Ash.Query
+
   alias MishkaAutomation.{Budget, Spend}
   alias MishkaAutomation.Dev.Generator
 
@@ -146,25 +148,31 @@ defmodule MishkaAutomation.Spend.BudgetTest do
              try_set(ctx, ctx.owner, scope: :workflow, scope_id: Ecto.UUID.generate(), cap: 5)
   end
 
-  test "a team's budget is refused with a sentence, for the site's owner and a master", ctx do
+  test "a budget is for a team of this site alone, for the site's owner and a master", ctx do
     master = create_user_with_permissions!(["admin:dashboard:automation:*"])
-    team = Ecto.UUID.generate()
+    team = team!(ctx.site)
+    theirs = team!(create_site!())
 
     refusals = [
-      try_set(ctx, ctx.owner, scope: :team, scope_id: team, cap: 5),
+      try_set(ctx, ctx.owner, scope: :team, scope_id: theirs.id, cap: 5),
       try_set(ctx, ctx.owner, scope: :team, cap: 5),
       MishkaAutomation.master_set_budget(
-        %{site_id: ctx.site.id, scope: :team, scope_id: team, period: :month, cap: 5},
+        %{site_id: ctx.site.id, scope: :team, scope_id: theirs.id, period: :month, cap: 5},
         actor: master
       )
     ]
 
-    for refused <- refusals do
-      assert {:error, %{errors: [%{field: :scope, message: sentence}]}} = refused
-      assert sentence =~ "no teams of bots yet"
-    end
+    for refused <- refusals, do: assert({:error, %{errors: [%{field: :scope_id}]}} = refused)
+    assert %{scope: :team} = set(ctx, ctx.owner, scope: :team, scope_id: team.id, period: :day)
+  end
 
-    assert Ash.read!(Budget, tenant: ctx.site.id, authorize?: false) == []
+  # A team with no lead, whose own month budget it was made with.
+  defp team!(site) do
+    owner = create_user_with_permissions!(["*"], site_id: site.id)
+
+    [lead_name: nil, actor: owner, tenant: site.id]
+    |> Generator.bot_team()
+    |> Generator.generate()
   end
 
   test "a site admin never reads or changes another site's budgets; a master names the site",
@@ -208,7 +216,7 @@ defmodule MishkaAutomation.Spend.BudgetTest do
   end
 
   test "applies/1 is every budget a call counts against, in one read", ctx do
-    team_id = Ecto.UUID.generate()
+    %{id: team_id} = team!(ctx.site)
     site = set(ctx, ctx.owner, cap: Decimal.new(600))
     day = set(ctx, ctx.owner, period: :day, cap: Decimal.new(20))
 
@@ -217,15 +225,11 @@ defmodule MishkaAutomation.Spend.BudgetTest do
 
     person = set(ctx, ctx.owner, scope: :person, scope_id: ctx.maker.id, cap: Decimal.new(40))
 
-    # No action makes one until teams have rows (#58); the read is ready for them.
-    team =
-      Ash.Seed.seed!(Budget, %{
-        site_id: ctx.site.id,
-        scope: :team,
-        scope_id: team_id,
-        period: :month,
-        cap: Decimal.new(30)
-      })
+    # A team is made with its own (#58).
+    [team] =
+      Budget
+      |> Ash.Query.filter(scope == :team)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
     _elsewhere =
       set(ctx, ctx.owner, scope: :person, scope_id: ctx.publisher.id, cap: Decimal.new(5))

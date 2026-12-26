@@ -424,7 +424,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     {_read, many} = queries(fn -> Page.read(ctx.admin) end)
 
     assert length(few) == length(many)
-    assert length(many) <= 17
+    assert length(many) <= 21
   end
 
   test "an empty site reads zeros and says nothing waits", ctx do

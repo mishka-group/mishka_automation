@@ -58,16 +58,6 @@ defmodule MishkaAutomation.AI.BudgetStartTest do
     budget!(ctx.site, Keyword.put(budget, :cap, 5))
   end
 
-  # The tasks that tell are over.
-  defp quiet_tasks do
-    for pid <- Task.Supervisor.children(MishkaCmsCore.Runtime.TaskSupervisor) do
-      ref = Process.monitor(pid)
-      assert_receive {:DOWN, ^ref, :process, _pid, _why}
-    end
-
-    :ok
-  end
-
   test "a manual start of a workflow whose budget is spent is refused with its sentence", ctx do
     id = ctx.workflow.id
     budget = spent!(ctx, [scope: :workflow, scope_id: id], workflow_id: id)

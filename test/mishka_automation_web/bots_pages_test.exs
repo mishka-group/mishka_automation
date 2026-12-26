@@ -92,11 +92,13 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
   end
 
-  test "Bots says which parts are not built, and lists the platforms that are installed", ctx do
+  test "Bots lists its teams and the platforms that are installed, with no button for a reader",
+       ctx do
     view = ctx |> as([@bots]) |> open(Routes.bots_path())
 
     assert later(view) == []
-    assert has_element?(view, "[data-testid=bots-teams-open] [data-testid=unbuilt]")
+    assert has_element?(view, "[data-testid=bots-teams]")
+    refute has_element?(view, "[data-testid=bots-new-team]")
     refute has_element?(view, "[data-testid=bots-new]")
     refute has_element?(view, "[data-testid=channels-connect]")
     refute has_element?(view, "[data-testid=channels-connections]")
@@ -138,19 +140,14 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     bots = open(conn, Routes.bots_path())
     settings = Routes.settings_path("connections")
 
-    assert has_element?(bots, "[data-testid=bots-new-team][disabled]", "New team")
+    assert has_element?(bots, "[data-testid=bots-new-team]:not([disabled])", "New team")
     assert has_element?(bots, "[data-testid=bots-evals][disabled]", "Evals")
     assert has_element?(bots, "a[data-testid=channels-connect]", "Connect a platform")
     assert has_element?(bots, "[data-testid=channels-connections][href='#{settings}']")
 
-    {:ok, team, _html} =
-      bots
-      |> element("[data-testid=bots-teams-open]")
-      |> render_click()
-      |> follow_redirect(conn, Routes.teams_path())
-
-    assert unbuilt(team) == {"Team", ["Automation", "Bots", "Team"], 0}
-    assert unbuilt(open(conn, Routes.team_path("desk"))) == unbuilt(team)
+    # No team was named: its place is the list.
+    bots_path = Routes.bots_path()
+    assert {:error, {:live_redirect, %{to: ^bots_path}}} = live(conn, Routes.teams_path())
 
     for {key, label} <- [
           {"telegram", "Telegram"},
@@ -206,6 +203,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
 
     for {path, testid} <- [
           {Routes.bot_path(Ash.UUID.generate()), "bot-not-here"},
+          {Routes.team_path(Ash.UUID.generate()), "team-not-here"},
+          {Routes.team_path("desk"), "team-not-here"},
           {Routes.channel_path("nobody.has_it"), "channel-not-here"},
           {Routes.channel_connect_path("nobody.has_it"), "channel-not-here"}
         ] do

@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Resources.Changes.BotIs do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
-  alias MishkaAutomation.Bots.{Account, Body, Tools, Wakes}
+  alias MishkaAutomation.Bots.{Account, Body, Teams, Tools, Wakes}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -26,8 +26,8 @@ defmodule MishkaAutomation.Resources.Changes.BotIs do
   end
 
   @doc """
-  Refuses a tool a bot may not have, one added that `person` may not use themselves, and an owner who
-  is a bot.
+  Refuses a tool a bot may not have, one added that `person` may not use themselves, an owner who is a
+  bot, and a level above the one of its team.
   """
   @spec checked(Changeset.t(), map() | nil) :: Changeset.t()
   def checked(changeset, person) do
@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.BotIs do
     |> unknown(added -- Tools.all())
     |> beyond(Tools.beyond(added, person))
     |> answered_for()
+    |> leveled()
   end
 
   defp unknown(changeset, []), do: changeset
@@ -76,6 +77,27 @@ defmodule MishkaAutomation.Resources.Changes.BotIs do
 
       false ->
         changeset
+    end
+  end
+
+  defp leveled(changeset) do
+    level = Changeset.get_attribute(changeset, :level)
+
+    with true <-
+           Changeset.changing_attribute?(changeset, :level) or changeset.action_type == :create,
+         %{level: most} when level > most <-
+           Teams.get(Changeset.get_attribute(changeset, :team_id), changeset.to_tenant) do
+      Changeset.add_error(changeset,
+        field: :level,
+        message:
+          plain(
+            "default",
+            gettext_noop("Its team works at level {$level}, so it cannot work at a higher one."),
+            level: most
+          )
+      )
+    else
+      _fits -> changeset
     end
   end
 

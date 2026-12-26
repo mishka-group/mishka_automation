@@ -52,8 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   `:context` of the page (`:actor`, `:site_id`).
   The spend of the month and its parts are the day lines' (`MishkaAutomation.Spend.Page.month/3`),
   shown to a reader of usage and live on the site's spend (`MishkaAutomation.Topics.spend/1`).
-  What nothing records yet (the bots and a run's cost) comes from
-  `MishkaAutomationWeb.Overview.Sample` with the "Sample" chip.
+  The bots on duty are their teams (`MishkaAutomationWeb.Bots.Duty.read/1`).
 
   A site admin reads their site, a master the site picked, or every site on All sites. A person sees
   and is read only the blocks, numbers and buttons whose pages they may open
@@ -94,7 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Overview.{Page, Parts, Sample, Setup}
+  alias MishkaAutomationWeb.Overview.{Page, Parts, Setup}
   alias MishkaAutomationWeb.SidebarMenu
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
@@ -116,6 +115,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   @panels %{
     band: [:floor, :runs, :waiting, :spend],
+    bots: [:bots],
     fuel: [:spend],
     floor: [:floor],
     pulse: [:pulse],

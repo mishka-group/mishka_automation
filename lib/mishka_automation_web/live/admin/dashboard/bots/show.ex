@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
     * Pause asks why (a few words, if they like); a run that goes finishes.
     * Archive asks why and needs an answer: the bot's account loses what it holds.
+    * "Move to another team" takes what waits for it along (`MishkaAutomation.Bots.Page.BotMoveForm`).
     * Edit opens the bot's form, which the Settings tab holds too, and "Talk to it" the form of an item
       of its mailbox.
 
@@ -40,8 +41,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   alias MishkaAutomation.{Bot, BotItem, Scope, Topics}
   alias MishkaAutomation.Bots.Page
+  alias MishkaAutomation.Bots.Page.BotMoveForm
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.{Parts, Words}
+  alias MishkaAutomationWeb.Bots.{ItemActs, Parts, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -50,8 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   @page MishkaAutomation.Events.bot_page()
   @names [prefix: "bi", filters: [:bot, :view, :result]]
-  @window "bot-window"
-  @talk "bot-talk-window"
+  @windows %{edit: "bot-window", talk: "bot-talk-window", move: "bot-move-window"}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -64,6 +65,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
+      |> ItemActs.attach(&load/1)
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
 
@@ -140,17 +142,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   @doc "Opens its form."
   @spec edit(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def edit(socket, _params), do: window(socket, :edit, @window)
+  def edit(socket, _params), do: window(socket, :edit)
 
   @doc ~s(Opens "Talk to it".)
   @spec talk(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def talk(socket, _params), do: window(socket, :talk, @talk)
+  def talk(socket, _params), do: window(socket, :talk)
 
-  defp window(socket, which, id) do
+  @doc "Opens \"Move to another team\"."
+  @spec move(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def move(socket, _params), do: window(socket, :move)
+
+  defp window(socket, which) do
     socket
     |> assign(:window, which)
     |> update(:form_round, &(&1 + 1))
-    |> Windows.open(id)
+    |> Windows.open(@windows[which])
   end
 
   @impl true
@@ -204,6 +210,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     do:
       {:noreply,
        act(socket, :restore, %{}, gettext("It is back, asleep. Its keys stay revoked."))}
+
+  def handle_event("item_do_close", params, socket),
+    do: {:noreply, ItemActs.close(socket, params, &load/1)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -259,8 +268,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_cancelled, resource}, socket) when resource in [Bot, BotItem],
-    do: {:noreply, closed(socket)}
+  def handle_info({:form_saved, :create, %BotMoveForm{}}, socket),
+    do: {:noreply, socket |> closed() |> load() |> Toast.push(:ok, gettext("It was moved."))}
+
+  def handle_info({:form_cancelled, resource}, socket)
+      when resource in [Bot, BotItem, BotMoveForm],
+      do: {:noreply, closed(socket)}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{data: data}} = message,
@@ -275,11 +288,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp closed(%{assigns: %{window: which}} = socket) do
-    socket
-    |> Windows.close(if(which == :talk, do: @talk, else: @window))
-    |> assign(:window, nil)
-  end
+  defp closed(%{assigns: %{window: nil}} = socket), do: socket
+
+  defp closed(%{assigns: %{window: which}} = socket),
+    do: socket |> Windows.close(@windows[which]) |> assign(:window, nil)
 
   ## Drawing
 
@@ -343,18 +355,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         </:pill>
         <:sub>{@bot.job}</:sub>
         <:actions>
-          <.head_part :for={part <- Enum.filter(@header_parts, &(&1.order < 20))} part={part} />
-          <Components.action_button
-            :if={@may_write? and is_nil(@bot.archived_at)}
-            icon="swap"
-            class="h-10!"
-            disabled
-            title={gettext("Teams are not built yet.")}
-            data-testid="bot-head-move"
-          >
-            {gettext("Move to another team")}
-          </Components.action_button>
-          <.head_part :for={part <- Enum.filter(@header_parts, &(&1.order >= 20))} part={part} />
+          <.head_part :for={part <- @header_parts} part={part} />
         </:actions>
 
         <.note bot={@bot} may_write?={@may_write?} />
@@ -371,6 +372,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
       <Parts.bot_window :if={@window == :edit} user={@reader} round={@form_round} bot={@bot} />
       <Parts.talk_window :if={@window == :talk} user={@reader} round={@form_round} bot={@bot} />
+      <Parts.form_window
+        :if={@window == :move}
+        id="bot-move-window"
+        icon="swap"
+        title={gettext("Move {$name} to a team", name: @bot.name)}
+        sub={gettext("A bot is in one team, or on its own.")}
+        resource={BotMoveForm}
+        round={@form_round}
+        user={@reader}
+        defaults={%{record_id: @bot.id, site_id: @bot.site_id, own_team_id: @bot.team_id}}
+        save={gettext("Move it")}
+        testid="bot-move-save"
+      />
+      <ItemActs.window act={@item_act} user={@reader} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -422,6 +437,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       {(@bot.pause_note &&
           gettext("It is paused: {$why}. What reaches it waits in its mailbox.", why: @bot.pause_note)) ||
         gettext("It is paused. What reaches it waits in its mailbox.")}
+    </Components.banner>
+    """
+  end
+
+  defp note(%{bot: %{state: :held, team: %{} = team}} = assigns) do
+    assigns = assign(assigns, :team, team)
+
+    ~H"""
+    <Components.banner tone={:warn} icon="pause" testid="bot-note">
+      {gettext("Its team {$team} is held, so it starts nothing. What reaches it waits.",
+        team: @team.name
+      )}
+      <:actions>
+        <Components.action_button
+          navigate={Routes.team_path(@team.id)}
+          data-testid="bot-note-team"
+        >
+          {gettext("Open the team")}
+        </Components.action_button>
+      </:actions>
     </Components.banner>
     """
   end

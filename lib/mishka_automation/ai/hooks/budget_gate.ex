@@ -11,8 +11,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   For one call it reads, in one short transaction:
 
     1. every budget the call counts against, locked until the transaction ends
-       (`MishkaAutomation.Spend.applies/2`: the site's, its project's, its workflow's and its
-       person's, for the day and the month);
+       (`MishkaAutomation.Spend.applies/2`: the site's, its project's, its workflow's, its team's
+       and its person's, for the day and the month);
     2. what the calls still in flight hold against each (`MishkaAutomation.Spend.InFlight`);
     3. what each spent in its period (`MishkaAutomation.Spend.spent/2`), read after the holds: a
        call that ends in between is counted twice for a moment, never not at all;
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   alias MishkaAutomation.{Budget, ModelProvider, Plugins, Spend, SpendHold}
   alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.{Alert, Gate, GroupCap, InFlight, ProviderCap, Told}
+  alias MishkaAutomation.Spend.{Alert, Gate, GroupCap, InFlight, ProviderCap, Subject, Told}
   alias MishkaAutomation.Spend.Page, as: Money
 
   @checked [:mishka_cms, :automation_budget, :checked]
@@ -138,15 +138,12 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       site_id: site_id,
       project_id: request.project_id,
       workflow_id: request.workflow_id,
-      person_id: person(request),
+      team_id: request.team_id,
+      person_id: Subject.person(request),
       run_id: request.run_id,
       groups: GroupCap.keys(request.group_budgets),
       provider_id: provider.id
     }
-
-  defp person(%{trial?: true}), do: nil
-  defp person(%{started_by_kind: :person, actor_id: id}), do: id
-  defp person(_request), do: nil
 
   # The worst case on the job's fallback; nil when the call cannot move to it: it has none that
   # this run may use, or neither the job at a budget's line nor the provider at its cap moves it.

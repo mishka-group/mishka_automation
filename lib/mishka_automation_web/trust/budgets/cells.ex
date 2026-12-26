@@ -67,8 +67,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   What a budget row shows: `:name`, `:kind` (its scope), `:period` ("a month", "a day"), `:icon` and `:tile`, `:spent` and `:cap`
   (dollars), `:text` ("$38.20 / $60", "no price / $60" when no price is known for what it called),
   `:uncounted` (`uncounted/1`), `:pct` (0 to 100), `:warn_at`, `:state` with its `:word`,
-  `:pill` and `:bar` classes, and `:link` (`%{href:, tip:}`, nil for a team: teams of bots have no
-  page yet, #58).
+  `:pill` and `:bar` classes, and `:link` (`%{href:, tip:}`, nil for the site).
   """
   @spec row(map()) :: map()
   def row(budget) do
@@ -205,12 +204,12 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
     gettext("{$name}, a person", name: name)
   end
 
-  def name_of(%{scope: :team}), do: gettext("A team of bots")
+  def name_of(%{scope: :team} = budget),
+    do: gettext("{$name}, a team", name: plain(budget) || gettext("A team of bots"))
 
   @doc ~s|What a budget is for, without its kind: "Engineering", "Lena Fischer", "the site".|
   @spec short_name(map()) :: String.t()
   def short_name(%{scope: :site}), do: gettext("the site")
-  def short_name(%{scope: :team}), do: gettext("the team")
 
   def short_name(%{scope: :person} = budget) do
     case plain(budget) do
@@ -226,6 +225,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
 
   defp goes_to(%{scope: :workflow, scope_id: id}),
     do: %{href: Routes.workflow_path(id, "trust"), tip: gettext("Open the workflow")}
+
+  defp goes_to(%{scope: :team, scope_id: id}),
+    do: %{href: Routes.team_path(id), tip: gettext("Open the team")}
 
   defp goes_to(%{scope: :person, scope_id: id}),
     do: %{href: Routes.person_path(id), tip: gettext("Open the person")}

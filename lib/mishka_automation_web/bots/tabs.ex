@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
 
     assigns =
       assigns
-      |> assign(:holding, Enum.filter(latest, &(&1.state in [:waiting, :taken])))
+      |> assign(:holding, Enum.filter(latest, &(&1.state in [:waiting, :taken, :person])))
       |> assign(:woke, Enum.reject(latest, &is_nil(&1.taken_at)))
       |> assign(:runs?, Roster.owner?(assigns.context.actor))
       |> assign(:people?, SidebarMenu.opens?(assigns.context.actor, "automation.people"))
@@ -160,7 +160,17 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
             </div>
             <div class={@line}>
               <span class="text-xs font-medium text-[#6f6d68]">{gettext("Team")}</span>
-              <span class="text-[12.5px] font-bold text-[#17161a]">{gettext("On its own")}</span>
+              <.link
+                :if={@record.team}
+                navigate={Routes.team_path(@record.team.id)}
+                class="text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+                data-testid="bot-team"
+              >
+                {@record.team.name}
+              </.link>
+              <span :if={is_nil(@record.team)} class="text-[12.5px] font-bold text-[#17161a]">
+                {gettext("On its own")}
+              </span>
             </div>
             <div class={@line} data-testid="bot-account">
               <span class="text-xs font-medium text-[#6f6d68]">{gettext("Its account")}</span>

@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Settings.{Features, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomationWeb.Bots.Duty
   alias MishkaAutomationWeb.Control.Machines
   alias MishkaAutomationWeb.{Design, SidebarMenu}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
@@ -116,6 +117,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       models: models(user, now),
       skills: MishkaAutomation.Skills.count(user.site_id),
       machines: Machines.read(user, now),
+      bots: Duty.read(user),
       evals: evals(user),
       findings: findings(user),
       alerts: alerts(user, now)

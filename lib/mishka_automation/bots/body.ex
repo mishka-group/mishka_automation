@@ -24,8 +24,11 @@ defmodule MishkaAutomation.Bots.Body do
   really found.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias Ash.Changeset
   alias MishkaAutomation.{Bot, Plugins, Run, Shapes, Workflow}
+  alias MishkaAutomation.Bots.Teams
 
   require Ash.Query
 
@@ -72,29 +75,46 @@ defmodule MishkaAutomation.Bots.Body do
   end
 
   @doc """
-  Pauses, resumes, archives or restores the workflow of `bot` with it. Archiving also stops the runs
-  that go or wait: the account they act under holds nothing any more.
+  Archives or restores the workflow of `bot` with it. Archiving also stops the runs that go or wait:
+  the account they act under holds nothing any more. A restored one stands as `stand/2` says.
   """
-  @spec move(Bot.t(), :pause | :resume | :archive | :restore, map() | nil) ::
-          {:ok, Workflow.t()} | {:error, term()}
-  def move(bot, to, person), do: bot |> of() |> moved(to, bot, of_site(person))
+  @spec move(Bot.t(), :archive | :restore, map() | nil) :: {:ok, term()} | {:error, term()}
+  def move(bot, :archive, person) do
+    person = of_site(person)
 
-  defp moved(workflow, :pause, bot, person),
-    do: change(workflow, :pause, %{reason: bot.pause_note}, person)
-
-  defp moved(workflow, :resume, _bot, person), do: change(workflow, :resume, %{}, person)
-
-  defp moved(workflow, :archive, bot, person) do
-    with {:ok, workflow} <- change(workflow, :archive, %{reason: bot.archive_note}, person),
+    with {:ok, workflow} <- bot |> of() |> change(:archive, %{reason: bot.archive_note}, person),
          :ok <- stopped(workflow, bot, person) do
       {:ok, workflow}
     end
   end
 
-  defp moved(workflow, :restore, _bot, person) do
-    with {:ok, workflow} <- change(workflow, :unarchive, %{}, person),
-         do: change(workflow, :resume, %{}, person)
+  def move(bot, :restore, person) do
+    with {:ok, _workflow} <- bot |> of() |> change(:unarchive, %{}, of_site(person)),
+         do: stand(bot, person)
   end
+
+  @doc """
+  Pauses the workflow of `bot`, or lets it go on, as the bot stands: it is off while the bot is paused or a
+  person holds its team (`MishkaAutomation.BotHold`). Answers whether it is `:on` or `:off`.
+  """
+  @spec stand(Bot.t(), map() | nil) :: {:ok, :on | :off} | {:error, term()}
+  def stand(bot, person) do
+    workflow = of(bot)
+    stands = if bot.paused_at || Teams.held?(bot.team_id, bot.site_id), do: :off, else: :on
+
+    with {:ok, _workflow} <- stood(workflow, stands, bot, of_site(person)), do: {:ok, stands}
+  end
+
+  defp stood(%{state: :active} = workflow, :off, bot, person),
+    do: change(workflow, :pause, %{reason: off(bot)}, person)
+
+  defp stood(%{state: :paused} = workflow, :on, _bot, person),
+    do: change(workflow, :resume, %{}, person)
+
+  defp stood(workflow, _as_it_is, _bot, _person), do: {:ok, workflow}
+
+  defp off(%{paused_at: nil}), do: gettext("Its team is on hold.")
+  defp off(bot), do: bot.pause_note
 
   defp change(workflow, action, params, person) do
     workflow

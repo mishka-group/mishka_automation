@@ -11,8 +11,8 @@ defmodule MishkaAutomation.Hooks.BotPage do
     * `:tab`: `overview` (10), `mail` (20, its mailbox), `wakes` (30), `uses` (40, what it may use) and
       `settings` (50, for whoever may change it), each given the bot as `record` and `%{actor:, site_id:,
       record:}`;
-    * `:header_action`: `pause` or `resume` (10), `edit` (30) and `talk` (40), each shown only when it
-      can run. "Move to another team" is pale on the page until teams are built.
+    * `:header_action`: `pause` or `resume` (10), `move` (20, to another team, but not the lead of one), `edit` (30)
+      and `talk` (40), each shown only when it can run.
   """
 
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 40}
@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Hooks.BotPage do
     [
       action(:pause, gettext_noop("Pause this bot"), "pause", 10, :on?),
       action(:resume, gettext_noop("Turn it on again"), "play", 10, :paused?),
+      action(:move, gettext_noop("Move to another team"), "swap", 20, :movable?),
       action(:edit, gettext_noop("Edit"), "edit", 30, :here?),
       action(:talk, gettext_noop("Talk to it"), "chat", 40, :here?)
     ]
@@ -77,6 +78,11 @@ defmodule MishkaAutomation.Hooks.BotPage do
   @doc "Whether the bot of the page is not archived."
   @spec here?(map()) :: boolean()
   def here?(%{record: %{archived_at: at}}), do: is_nil(at)
+
+  @doc "Whether it may go to another team: it leads none."
+  @spec movable?(map()) :: boolean()
+  def movable?(%{record: %{id: id, team: %{lead_id: id}}}), do: false
+  def movable?(context), do: here?(context)
 
   @doc "Whether it may wake."
   @spec on?(map()) :: boolean()

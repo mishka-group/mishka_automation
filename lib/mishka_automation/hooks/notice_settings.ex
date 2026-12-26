@@ -261,6 +261,23 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       label: gettext_noop("Tell a bot's owner when it used its wakes of the day"),
       description: gettext_noop("Once a day for a bot, however many messages wait for it."),
       own: gettext_noop("Bots of mine that used their wakes of the day")
+    },
+    %{
+      type: "automation:bot:person",
+      permission: @bots,
+      label: gettext_noop("Tell the person who answers in a bot's place of each new message"),
+      description:
+        gettext_noop(
+          "While a person has a talk, the bot is silent in it. With nobody named, who answers for the bot is told."
+        ),
+      own: gettext_noop("Messages that wait for me in a bot's place")
+    },
+    %{
+      type: "automation:bot:slow",
+      permission: @bots,
+      label: gettext_noop("Tell the person who wrote to a team on hold that it takes longer"),
+      description: gettext_noop("Only for a team whose settings say so."),
+      own: gettext_noop("Teams on hold that I write to")
     }
   ]
 

@@ -9,7 +9,9 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
 
     * `mail`: one card an item, what was asked and by whom, its state, then the answer with the notes it
       came from, or why there is none;
-    * `wakes`: one row a wake, when, what woke it, what it did, how it ended and what it cost.
+    * `wakes`: one row a wake, when, what woke it, what it did, how it ended and what it cost, and which bot it was
+      when the table is a team's;
+    * `folder`: one row an item of a folder of a team's mailbox, a link that opens it beside the list.
 
   An answer is a model's text: it is drawn as text, never as markup. A source is a note the bot's own
   search found, so its link stays on the admin. The run of a wake opens for whoever may read runs
@@ -18,7 +20,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
   ## Test ids
 
   `bot-item` (with `data-item`, `data-state`), `bot-item-answer`, `bot-item-source`, `bot-item-note`,
-  `bot-item-run`, `bot-item-card`, `bot-wake` (with `data-item`), `bot-items-loading`, `bot-items-error`,
+  `bot-item-run`, `bot-item-card`, `team-mail-row` (with `data-item`, `data-state`), `bot-wake` (with `data-item`), `bot-items-loading`, `bot-items-error`,
   `bot-items-empty`, `bot-items-more`.
   """
 
@@ -28,14 +30,17 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
     features [:paginate]
   end
 
+  alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.People.Roster
-  alias MishkaAutomationWeb.Bots.{Parts, Words}
+  alias MishkaAutomationWeb.Bots.{ItemActs, Parts, TeamTabs, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
+  alias Phoenix.LiveView.JS
 
   @grid "grid grid-cols-[110px_96px_minmax(0,2fr)_150px_84px] items-center gap-3"
+  @team_grid "grid grid-cols-[110px_minmax(0,1fr)_96px_minmax(0,2fr)_150px_84px] items-center gap-3"
 
   @impl true
   def name, do: :bot_items
@@ -56,8 +61,10 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
 
     assigns =
       assigns
-      |> assign(:grid, @grid)
-      |> assign(:wakes?, wakes?(state))
+      |> assign(:team?, team?(state))
+      |> assign(:grid, grid(state))
+      |> assign(:view, view(state))
+      |> assign(:wakes?, view(state) == :wakes)
       |> assign(:shown, counts.shown)
       |> assign(:more?, counts.more?)
       |> assign(:result, Helpers.filter_value(state, :result))
@@ -76,6 +83,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
           ]}
         >
           <span>{gettext("When")}</span>
+          <span :if={@team?}>{gettext("Bot")}</span>
           <span>{gettext("Woke by")}</span>
           <span>{gettext("What it did")}</span>
           <span>{gettext("Result")}</span>
@@ -89,7 +97,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         <div
           id={"#{@static.id}-rows"}
           phx-update="stream"
-          class={[!@wakes? && "flex flex-col gap-3 px-5 pb-4", @loading? && "opacity-60"]}
+          class={[@view == :mail && "flex flex-col gap-3 px-5 pb-4", @loading? && "opacity-60"]}
         >
           <.render_item
             :for={{id, record} <- @stream}
@@ -109,8 +117,8 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         <Components.list_state
           :if={!@loading? and !@failed? and @shown == 0}
           status={:empty}
-          title={empty_title(@wakes?, @result)}
-          text={empty_text(@wakes?, @result)}
+          title={empty_title(@view, @result)}
+          text={empty_text(@view, @result)}
           testid="bot-items-empty"
         />
       </div>
@@ -128,20 +136,34 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
     """
   end
 
-  defp wakes?(state), do: Helpers.filter_value(state, :view) == "wakes"
+  defp view(state) do
+    case Helpers.filter_value(state, :view) do
+      "wakes" -> :wakes
+      "folder" -> :folder
+      _mail -> :mail
+    end
+  end
 
-  defp empty_title(true, "asked"), do: gettext("It asked nobody")
-  defp empty_title(true, "stopped"), do: gettext("No wake was stopped")
-  defp empty_title(true, _all), do: gettext("It has never woken")
-  defp empty_title(false, _result), do: gettext("Nothing in its mailbox")
+  defp team?(state), do: Helpers.filter_value(state, :team) not in [nil, ""]
 
-  defp empty_text(true, "asked"),
+  defp grid(state), do: if(team?(state), do: @team_grid, else: @grid)
+
+  defp empty_title(:wakes, "asked"), do: gettext("It asked nobody")
+  defp empty_title(:wakes, "stopped"), do: gettext("No wake was stopped")
+  defp empty_title(:wakes, _all), do: gettext("It has never woken")
+  defp empty_title(:folder, _result), do: gettext("Nothing here")
+  defp empty_title(:mail, _result), do: gettext("Nothing in its mailbox")
+
+  defp empty_text(:wakes, "asked"),
     do: gettext("At level 1 it asks before each wake, at level 2 it reads alone.")
 
-  defp empty_text(true, "stopped"), do: gettext("Every wake here ended with an answer.")
-  defp empty_text(true, _all), do: gettext("It wakes when something reaches it.")
+  defp empty_text(:wakes, "stopped"), do: gettext("Every wake here ended with an answer.")
+  defp empty_text(:wakes, _all), do: gettext("It wakes when something reaches it.")
 
-  defp empty_text(false, _result),
+  defp empty_text(:folder, _result),
+    do: gettext("No item of this folder fits what you look for.")
+
+  defp empty_text(:mail, _result),
     do: gettext("Talk to it: what you write and what it answers stay here.")
 
   @impl true
@@ -151,14 +173,63 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
 
     assigns =
       assigns
-      |> assign(:grid, @grid)
+      |> assign(:grid, grid(assigns.state))
+      |> assign(:team?, team?(assigns.state))
+      |> assign(:may_write?, Page.may_write?(reader))
       |> assign(:entry, Words.item(item))
       |> assign(:writer, Words.writer(item, reader))
       |> assign(:run, item.run_id && Roster.owner?(reader) && Routes.run_path(item.run_id))
       |> assign(:card, card(item, reader))
       |> assign(:new?, TableTemplate.just_arrived?(item))
 
-    if wakes?(assigns.state), do: wake(assigns), else: mail(assigns)
+    case view(assigns.state) do
+      :wakes -> wake(assigns)
+      :folder -> row(assigns)
+      :mail -> mail(assigns)
+    end
+  end
+
+  # The page keeps the folder and the search in its address, so the link changes the item alone; the row that is open is
+  # marked in the browser, as a stream draws a row only once.
+  defp row(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      patch={open_path(@record, @state)}
+      phx-click={
+        JS.remove_attribute("aria-current", to: "[data-testid=team-mail-row]")
+        |> JS.set_attribute({"aria-current", "true"})
+        |> JS.patch(open_path(@record, @state))
+      }
+      class={[
+        "mk-row block border-t border-[#f0efea] px-4 py-3 text-inherit no-underline aria-[current=true]:bg-[#f7f6fd]",
+        @new? && "mk-new"
+      ]}
+      data-testid="team-mail-row"
+      data-item={@record.id}
+      data-state={@record.state}
+    >
+      <span class="flex items-center gap-2 text-[11.5px] font-medium text-[#6f6d68]">
+        <span class="min-w-0 truncate font-bold text-[#17161a]">{@writer}</span>
+        <span class="ms-auto flex-none"><Parts.moment at={@record.inserted_at} /></span>
+      </span>
+      <span class="mt-1 block truncate text-[12.5px] font-semibold text-[#3a382f]">{@record.text}</span>
+      <span class="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <Components.pill entry={@entry} />
+        <span class="text-[11px] font-medium text-[#6f6d68]">{@record.bot_name}</span>
+      </span>
+    </.link>
+    """
+  end
+
+  defp open_path(item, state) do
+    context = %{
+      folder: Helpers.filter_value(state, :folder),
+      kind: Helpers.filter_value(state, :kind),
+      q: Helpers.filter_value(state, :q)
+    }
+
+    TeamTabs.mail_path(%{id: item.team_id}, context, %{"item" => item.id})
   end
 
   defp card(%{card_id: id}, reader) when is_binary(id),
@@ -219,12 +290,15 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         </p>
       </div>
       <p
-        :if={note(@record)}
+        :if={Words.note(@record)}
         class="mt-2.5 mb-0 text-[12px] font-medium text-[#6f6d68]"
         data-testid="bot-item-note"
       >
-        {note(@record)}
+        {Words.note(@record)}
       </p>
+      <div :if={@may_write?} class="mt-3 flex flex-wrap gap-2">
+        <ItemActs.buttons item={@record} />
+      </div>
       <footer
         :if={@run || @card || @record.cost}
         class="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#6f6d68]"
@@ -251,16 +325,6 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
     """
   end
 
-  defp note(%{note: note}) when is_binary(note), do: Gettext.gettext(MishkaCmsCore.Gettext, note)
-
-  defp note(%{state: :waiting, not_before: %DateTime{}}),
-    do: gettext("The bot used its wakes of today. It reads this tomorrow.")
-
-  defp note(%{state: :waiting, wake: false}),
-    do: gettext("It reads this when something else wakes it.")
-
-  defp note(_item), do: nil
-
   defp wake(assigns) do
     ~H"""
     <div
@@ -278,6 +342,14 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
       <span class={["text-[12px] font-semibold", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("When")}</Components.card_label>
         <Parts.moment at={@record.taken_at} />
+      </span>
+      <span
+        :if={@team?}
+        class={["min-w-0 truncate text-[12px] font-bold", Components.card_mode(:cell)]}
+        data-role="bot"
+      >
+        <Components.card_label>{gettext("Bot")}</Components.card_label>
+        {@record.bot_name}
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Woke by")}</Components.card_label>
@@ -298,7 +370,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Result")}</Components.card_label>
-        <span title={note(@record)}><Components.pill entry={@entry} /></span>
+        <span title={Words.note(@record)}><Components.pill entry={@entry} /></span>
       </span>
       <span class={[
         "text-end text-[11.5px] text-[#5c5a54] max-[980px]:text-start",

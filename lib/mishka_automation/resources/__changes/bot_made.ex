@@ -33,7 +33,9 @@ defmodule MishkaAutomation.Resources.Changes.BotMade do
     |> Changeset.before_transaction(&housed/1)
     |> Changeset.before_action(&accounted/1, prepend?: true)
     |> Changeset.after_action(fn _changeset, bot ->
-      with {:ok, _workflow} <- Body.keep(bot, context.actor), do: {:ok, bot}
+      with {:ok, _workflow} <- Body.keep(bot, context.actor),
+           {:ok, _stands} <- Body.stand(bot, context.actor),
+           do: {:ok, bot}
     end)
   end
 
@@ -49,7 +51,8 @@ defmodule MishkaAutomation.Resources.Changes.BotMade do
          {:error, error} <-
            MishkaAutomation.create_project(%{name: Project.default_name()},
              tenant: changeset.tenant,
-             authorize?: false
+             authorize?: false,
+             context: Map.take(changeset.context, [:warn_on_transaction_hooks?])
            ) do
       Changeset.add_error(changeset, error)
     else

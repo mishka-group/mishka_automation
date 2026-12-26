@@ -34,8 +34,8 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
   alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @states %{"awake" => [:awake], "asleep" => [:asleep], "held" => [:paused, :archived]}
-  @row [:state, :numbers]
+  @states %{"awake" => [:awake], "asleep" => [:asleep], "held" => [:paused, :held, :archived]}
+  @row [:state, :numbers, team: [:name, :lead_id]]
 
   actions do
     read :list do
@@ -75,7 +75,19 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
       columns do
         column :name do
           static true
-          requires [:id, :site_id, :name, :job, :level, :paused_at, :archived_at, :inserted_at]
+
+          requires [
+            :id,
+            :site_id,
+            :team_id,
+            :name,
+            :job,
+            :level,
+            :paused_at,
+            :archived_at,
+            :inserted_at
+          ]
+
           label fn -> dgettext("mishka_gervaz", "Bot") end
         end
       end
@@ -155,7 +167,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
 
       groups do
         group :who do
-          fields [:site_id, :name, :job, :words, :model_id, :persona, :owner_id]
+          fields [:site_id, :name, :job, :team_id, :words, :model_id, :persona, :owner_id]
 
           ui do
             columns 2
@@ -171,7 +183,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
         end
 
         group :wakes do
-          fields [:at_once, :wakes_a_day, :run_minutes]
+          fields [:at_once, :wakes_a_day, :run_minutes, :guest_a_day, :room_a_day]
 
           ui do
             columns 2
@@ -253,6 +265,23 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
             description fn ->
               dgettext("mishka_gervaz", "One job, in a sentence. It says no to anything else.")
             end
+          end
+        end
+
+        field :team_id, :relation do
+          resource MishkaAutomation.BotTeam
+          display_field :name
+          search_field :name
+          mode :search
+          depends_on :site_id
+          load &Page.teams/2
+          show_on :create
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Team") end
+            placeholder fn -> dgettext("mishka_gervaz", "On its own") end
+            empty_text fn -> dgettext("mishka_gervaz", "No team of this site matches") end
           end
         end
 
@@ -383,6 +412,30 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
           ui do
             label fn -> dgettext("mishka_gervaz", "A run ends after, in minutes") end
             description fn -> dgettext("mishka_gervaz", "1 to 120.") end
+          end
+        end
+
+        field :guest_a_day, :number do
+          default 20
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Answers a day to one guest, at most") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "1 to 200. A guest writes in a chat and has no account here. After it they hear one fixed sentence."
+              )
+            end
+          end
+        end
+
+        field :room_a_day, :number do
+          default 200
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Answers a day in one room, at most") end
+            description fn -> dgettext("mishka_gervaz", "1 to 2000, for a room of a chat.") end
           end
         end
       end

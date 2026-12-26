@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       each one read of `MishkaAutomation.Spend.Budgets`. **New budget** in the head, a row, and
       **Change the site budget** open the form `MishkaAutomation.Trust.BudgetForm`
       (`MishkaAutomationWeb.Trust.Budgets.Form`); other pages open it through the address
-      (`?budget=new` with `workflows`, `person` or `project`, or `?budget=<id>`, with
+      (`?budget=new` with `workflows`, `person`, `team` or `project`, or `?budget=<id>`, with
       `field=per_run` or `per_loop` to stand on that field), which the page
       clears once the form is open; one workflow, person or project that has a budget already
       opens that budget instead. The form reads the site's month budget itself (its hints), and
@@ -483,6 +483,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp one_thing(%{scope: "workflow", workflow_ids: [id]}), do: {:workflow, id}
   defp one_thing(%{scope: "person", person_id: id}), do: {:person, id}
   defp one_thing(%{scope: "project", project_id: id}), do: {:project, id}
+  defp one_thing(%{scope: "team", team_id: id}), do: {:team, id}
   defp one_thing(_picked), do: nil
 
   defp picked(%{"workflows" => ids}) when is_binary(ids) do
@@ -497,6 +498,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   defp picked(%{"person" => id}), do: one_picked(:person_id, "person", id)
   defp picked(%{"project" => id}), do: one_picked(:project_id, "project", id)
+  defp picked(%{"team" => id}), do: one_picked(:team_id, "team", id)
   defp picked(_params), do: %{}
 
   defp one_picked(field, scope, id) do

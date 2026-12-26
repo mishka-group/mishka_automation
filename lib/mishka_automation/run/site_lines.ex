@@ -176,10 +176,10 @@ defmodule MishkaAutomation.Run.SiteLines do
 
   # A person's budget goes by their address, which is not everyone's to read.
   defp budget_name(%{scope: :person}), do: gettext("one person")
-  defp budget_name(%{scope: :team}), do: gettext("a team")
   defp budget_name(%{name: name}) when is_binary(name) and name != "", do: "\"#{name}\""
   defp budget_name(%{scope: :workflow}), do: gettext("a workflow that is gone")
   defp budget_name(%{scope: :project}), do: gettext("a project that is gone")
+  defp budget_name(%{scope: :team}), do: gettext("a team that is gone")
   defp budget_name(_site), do: gettext("the site")
 
   defp budget_about(%{scope: :workflow, workflow: %{id: id}}), do: %{workflow_id: id}

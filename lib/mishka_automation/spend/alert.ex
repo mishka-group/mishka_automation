@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Spend.Alert do
   @moduledoc """
   Who hears that a budget is spent or near its line (#272), in the bell: whoever set it, and for a
-  workflow's budget the workflow's owner; with neither, everyone on the site who holds all of
+  workflow's or a team's budget its owner; with neither, everyone on the site who holds all of
   Automation and so may raise it.
 
   `MishkaAutomation.Spend.Told` tells it once a period, whichever way the budget got there. Each
@@ -54,7 +54,11 @@ defmodule MishkaAutomation.Spend.Alert do
     {type, title, severity} = Map.fetch!(@notices, moment)
 
     budget =
-      Ash.load!(budget, [:name, :workflow], tenant: site_id, authorize?: false, lazy?: true)
+      Ash.load!(budget, [:name, :workflow, :team],
+        tenant: site_id,
+        authorize?: false,
+        lazy?: true
+      )
 
     MishkaCmsCore.Notify.deliver(
       %{
@@ -168,6 +172,7 @@ defmodule MishkaAutomation.Spend.Alert do
       )
 
   defp owner(%{workflow: %{owner_id: id}}), do: id
+  defp owner(%{team: %{owner_id: id}}), do: id
   defp owner(_not_a_workflow), do: nil
 
   defp body(:held, budget, _spent),

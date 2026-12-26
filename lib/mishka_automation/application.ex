@@ -199,13 +199,15 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.EmailNoProvider
   ]
 
-  # Nobody signs in as a bot, its account keeps no password, and no email goes to it. The tabs
-  # and buttons of its page.
+  # Nobody signs in as a bot, its account keeps no password, and no email goes to it. A tool runs in its
+  # wake only for whoever may use it. The tabs and buttons of its page and of a team's.
   @bots [
     MishkaAutomation.Hooks.BotSignIn,
     MishkaAutomation.Hooks.BotPassword,
     MishkaAutomation.Hooks.BotMail,
-    MishkaAutomation.Hooks.BotPage
+    MishkaAutomation.Hooks.BotGuest,
+    MishkaAutomation.Hooks.BotPage,
+    MishkaAutomation.Hooks.BotTeamPage
   ]
 
   # The practice chat of a development site, a chat platform with no account anywhere

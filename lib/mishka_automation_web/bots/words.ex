@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Bots.Words do
-  @moduledoc "How the pages say the state of a bot and of an item of its mailbox (#38, #59)."
+  @moduledoc "How the pages say the state of a bot of a team and of an item of a mailbox (#38, #58, #59)."
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCore.Localized
 
   @doc "The pill of a bot's state."
   @spec state(atom()) :: map()
@@ -17,12 +18,37 @@ defmodule MishkaAutomationWeb.Bots.Words do
 
   def state(:asleep), do: entry(:mute, gettext("Asleep"))
   def state(:paused), do: entry(:warn, gettext("Paused"))
+  def state(:held), do: entry(:warn, gettext("Its team is held"))
   def state(:archived), do: entry(:mute, gettext("Archived"))
+
+  @doc "The pill of where a team stands (`MishkaAutomation.Bots.Page.team_state/1`)."
+  @spec team(atom()) :: map()
+  def team(:on_duty), do: entry(:ok, gettext("On duty"))
+  def team(:held), do: entry(:warn, gettext("Held"))
+  def team(:new), do: entry(:info, gettext("New"))
+  def team(:archived), do: entry(:mute, gettext("Archived"))
+
+  @doc "The name of a folder of a team's mailbox."
+  @spec folder(String.t()) :: String.t()
+  def folder("inbox"), do: gettext("Inbox")
+  def folder("working"), do: gettext("Working on")
+  def folder("person"), do: gettext("Waits for a person")
+  def folder("later"), do: gettext("Comes back later")
+  def folder("done"), do: gettext("Done today")
 
   @doc "The pill of an item: it waits, the bot is on it, it answered, or it could not."
   @spec item(map()) :: map()
+  def item(%{state: :waiting, put_off_by: :person}),
+    do: entry(:mute, gettext("Comes back later"))
+
+  def item(%{state: :waiting, put_off_by: :budget}),
+    do: entry(:warn, gettext("Waits for its budget"))
+
   def item(%{state: :waiting, not_before: %DateTime{}}),
     do: entry(:warn, gettext("Waits for tomorrow"))
+
+  def item(%{state: :person}), do: entry(:warn, gettext("Waits for a person"))
+  def item(%{state: :closed}), do: entry(:mute, gettext("Closed"))
 
   def item(%{state: :waiting}), do: entry(:mute, gettext("Waits"))
 
@@ -54,18 +80,60 @@ defmodule MishkaAutomationWeb.Bots.Words do
         count: count
       )
 
+  @doc "How many bots a team has."
+  @spec bots(non_neg_integer()) :: String.t()
+  def bots(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 bot}}\n* {{{$count} bots}}",
+        count: count
+      )
+
   @doc "What a wake or a month cost."
   @spec cost(Decimal.t() | nil) :: String.t()
   def cost(nil), do: "-"
   def cost(cost), do: Words.cost(cost, 0)
 
+  @doc "What people did with an item, of a line of its trail."
+  @spec did(map()) :: String.t()
+  def did(%{"did" => "answer"}), do: gettext("answered in its place")
+  def did(%{"did" => "give"}), do: gettext("gave it to another bot")
+  def did(%{"did" => "later"}), do: gettext("had it come back later")
+  def did(%{"did" => "close"}), do: gettext("closed it without an answer")
+  def did(%{"did" => "reopen"}), do: gettext("opened it again")
+
+  @doc "Why an item stands as it does, or has no answer; nil when there is nothing to say."
+  @spec note(map()) :: String.t() | nil
+  def note(%{note: note}) when is_binary(note), do: Gettext.gettext(MishkaCmsCore.Gettext, note)
+
+  def note(%{state: :person}),
+    do: gettext("A person has this talk, so the bot is silent in it until it is given back.")
+
+  def note(%{state: :waiting, put_off_by: :budget}),
+    do: gettext("A budget it counts against is spent. It goes on when that has room again.")
+
+  def note(%{state: :waiting, put_off_by: :person, not_before: %DateTime{} = at}),
+    do: gettext("It comes back {$when}.", when: Localized.datetime(at))
+
+  def note(%{state: :waiting, not_before: %DateTime{}}),
+    do: gettext("The bot used its wakes of today. It reads this tomorrow.")
+
+  def note(%{state: :waiting, wake: false}),
+    do: gettext("It reads this when something else wakes it.")
+
+  def note(_item), do: nil
+
   @doc "Who wrote an item (`from_name`), as `reader` reads it."
   @spec writer(map(), map()) :: String.t()
+  def writer(%{guest_name: name}, _reader) when is_binary(name) and name != "",
+    do: gettext("{$name}, a guest", name: name)
+
+  def writer(%{guest: guest}, _reader) when is_binary(guest), do: gettext("A guest")
+  def writer(%{from_id: nil}, _reader), do: gettext("The site")
   def writer(%{from_id: id}, %{id: id}), do: gettext("You")
   def writer(%{from_name: name}, _reader) when is_binary(name), do: name
   def writer(_item, _reader), do: gettext("A person")
 
-  @doc "Who answers for a bot (`owner_name`)."
+  @doc "Who answers for a bot or a team (`owner_name`)."
   @spec owner(map()) :: String.t()
   def owner(%{owner_name: name}) when is_binary(name), do: name
   def owner(_bot), do: gettext("Nobody")

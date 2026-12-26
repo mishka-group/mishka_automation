@@ -3,6 +3,14 @@
 ## 0.0.1
 
 - Initial version
+- Teams of bots: a few bots with one mailbox, one budget and a lead, on a page of their own. A person holds a team with
+  why; a held team, and one whose budget is spent, starts nothing and loses no mail. "Bots on duty" on the Overview
+  and the teams on the live map are real.
+- The mailbox of a team: answer in a bot's place, give an item to another bot, put it away, close it or open it
+  again. A bot stays silent in a talk a person took over until it is given back or 24 hours pass.
+- A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
+  sentence, and no model is asked. The same reason twice is one wake.
+- A budget can be for a team of bots.
 - "Run it in memory" in the Audit of a workflow that is to answer a CMS event, but is durable: a window says what a
   run in memory gives up, sets how the workflow runs, and takes it back with "Undo". The help of "How it runs" on the
   Settings tab names this case too.

@@ -28,6 +28,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       session header, in its stable session id (`run_id:step_id`); `scope` (the run's id, or a
       branch's scope) and `attempt` (the step's try) make its usage key
       (`MishkaAutomation.Spend.key/6`) with them;
+    * `bot_id`, `team_id` and `person_id`: the bot that makes it, its team and who answers for it, whose
+      budgets it counts against (`MishkaAutomation.Spend.Subject`);
     * `conversation`: for a call with no run, the caller's own stable name of its conversation
       (a test, a conformance check): its session id is a hash of it and the site;
     * `seconds`: for a recording that is written out (`MishkaAutomation.AI.OnProvider`), the most
@@ -79,6 +81,9 @@ defmodule MishkaAutomation.AI.Call.Request do
     field :step_run_id, String.t(), derives: "validate(optional=[uuid])"
     field :workflow_id, String.t(), derives: "validate(optional=[uuid])"
     field :project_id, String.t(), derives: "validate(optional=[uuid])"
+    field :bot_id, String.t(), derives: "validate(optional=[uuid])"
+    field :team_id, String.t(), derives: "validate(optional=[uuid])"
+    field :person_id, String.t(), derives: "validate(optional=[uuid])"
     field :scope, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
     field :visit, integer(), default: 1, derives: "validate(integer, min_len=1)"
     field :attempt, integer(), default: 1, derives: "validate(integer, min_len=1)"

@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Bot do
   @moduledoc """
   A bot of a site (#38, #59): a name, one narrow job, a model, what it may use and its limits. It
-  works alone, for the person who answers for it (`owner`).
+  works for the person who answers for it (`owner`), on its own or in a team
+  (`team`, `MishkaAutomation.BotTeam`), never at a higher level than that.
 
   ## Its account
 
@@ -16,7 +17,7 @@ defmodule MishkaAutomation.Bot do
 
   A bot is on unless it is paused (`paused_at`, by whom and why) or archived (`archived_at`). `state`
   says it in one word, with `awake` while it works on an item and `asleep` while it does not. A paused
-  bot starts nothing, and what waits for it stays in its mailbox. An archived one also loses what its
+  bot, and one whose team a person holds (`held`), starts nothing, and what waits for it stays in its mailbox. An archived one also loses what its
   account holds, and the hub's keys that act as it are revoked in the same transaction
   (`MishkaAutomation.Resources.Changes.BotEnds`).
 
@@ -43,8 +44,17 @@ defmodule MishkaAutomation.Bot do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.{BotBack, BotEnds, BotIs, BotMade, BotMoves}
+  alias MishkaAutomation.Resources.Changes.{
+    BotBack,
+    BotEnds,
+    BotIs,
+    BotJoins,
+    BotMade,
+    BotMoves
+  }
+
   alias MishkaAutomation.Resources.Notifiers.CountBots
+  alias MishkaAutomation.Resources.Validations.{BotNotLead, OnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -63,7 +73,9 @@ defmodule MishkaAutomation.Bot do
     :level,
     :at_once,
     :wakes_a_day,
-    :run_minutes
+    :run_minutes,
+    :guest_a_day,
+    :room_a_day
   ]
 
   @archived dgettext_noop("errors", "This bot is archived. Restore it first.")
@@ -80,6 +92,7 @@ defmodule MishkaAutomation.Bot do
       reference :account, on_delete: :restrict
       reference :owner, on_delete: :nilify
       reference :model, on_delete: :nilify
+      reference :team, on_delete: :nilify
       reference :paused_by, on_delete: :nilify
       reference :archived_by, on_delete: :nilify
     end
@@ -89,6 +102,7 @@ defmodule MishkaAutomation.Bot do
       index [:account_id], unique: true, all_tenants?: true
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
       index [:model_id], where: "model_id IS NOT NULL", all_tenants?: true
+      index [:team_id], where: "team_id IS NOT NULL", all_tenants?: true
       index [:paused_by_id], where: "paused_by_id IS NOT NULL", all_tenants?: true
       index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
     end
@@ -141,6 +155,11 @@ defmodule MishkaAutomation.Bot do
       multitenancy :bypass
     end
 
+    read :read_any do
+      description "Reads a bot of any site for the pages of its team and its mailbox, whichever site the reader stands on."
+      multitenancy :bypass
+    end
+
     read :master_get do
       description "Reads one bot of any site by id: a master."
       get? true
@@ -151,14 +170,14 @@ defmodule MishkaAutomation.Bot do
     create :create do
       description "Makes a bot on the person's own site, with an account of its own. It is asleep until something reaches it."
       primary? true
-      accept @told
+      accept [:team_id | @told]
       validate {TenantContext, require_master: false}
       change BotMade
     end
 
     create :master_create do
       description "Makes a bot on the site a master picks."
-      accept [:site_id | @told]
+      accept [:site_id, :team_id | @told]
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -184,6 +203,28 @@ defmodule MishkaAutomation.Bot do
       change TenantFromSite
       validate attribute_equals(:archived_at, nil), message: @archived
       change BotIs
+    end
+
+    update :move do
+      description "Moves a bot to another team, or out of its team without one. What waits for it goes along, and it works at the team's level at most."
+      require_atomic? false
+      accept [:team_id]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:archived_at, nil), message: @archived
+      validate BotNotLead
+      change BotJoins
+    end
+
+    update :master_move do
+      description "Moves a bot of any site to another team of that site: a master."
+      require_atomic? false
+      accept [:team_id]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate attribute_equals(:archived_at, nil), message: @archived
+      validate BotNotLead
+      change BotJoins
     end
 
     update :pause do
@@ -245,6 +286,7 @@ defmodule MishkaAutomation.Bot do
       require_attributes [:archive_note]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:archived_at, nil), message: @archived
+      validate BotNotLead
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
       change {BotMoves, to: :archive}
@@ -260,6 +302,7 @@ defmodule MishkaAutomation.Bot do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate attribute_equals(:archived_at, nil), message: @archived
+      validate BotNotLead
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
       change {BotMoves, to: :archive}
@@ -350,7 +393,14 @@ defmodule MishkaAutomation.Bot do
               read_action: :related},
              before_action?: true
 
-    validate {MishkaAutomation.Resources.Validations.OnSite,
+    validate {OnSite,
+              field: :team_id,
+              resource: MishkaAutomation.BotTeam,
+              where: [archived_at: nil],
+              message: gettext_noop("Pick a team of this site.")},
+             where: [changing(:team_id)]
+
+    validate {OnSite,
               field: :model_id,
               resource: MishkaAutomation.Model,
               message: gettext_noop("Pick a model of this site.")}
@@ -431,6 +481,23 @@ defmodule MishkaAutomation.Bot do
       description "A run ends after so many minutes."
     end
 
+    attribute :guest_a_day, :integer do
+      allow_nil? false
+      public? true
+      default 20
+      constraints min: 1, max: 200
+
+      description "Answers a day, at most, to one writer in a chat who has no account of the site."
+    end
+
+    attribute :room_a_day, :integer do
+      allow_nil? false
+      public? true
+      default 200
+      constraints min: 1, max: 2_000
+      description "Answers a day, at most, in one room of a chat."
+    end
+
     attribute :paused_at, :utc_datetime_usec, public?: true
     attribute :pause_note, :string, public?: true, constraints: [max_length: 200]
     attribute :archived_at, :utc_datetime_usec, public?: true
@@ -475,6 +542,12 @@ defmodule MishkaAutomation.Bot do
       description "The person who answers for it."
     end
 
+    belongs_to :team, MishkaAutomation.BotTeam do
+      public? true
+      read_action :read_any
+      description "The team it is in; nil for a bot on its own."
+    end
+
     belongs_to :model, MishkaAutomation.Model do
       public? true
       description "The model it thinks with; the one of the site's default job when empty."
@@ -502,12 +575,13 @@ defmodule MishkaAutomation.Bot do
                 cond do
                   not is_nil(archived_at) -> :archived
                   not is_nil(paused_at) -> :paused
+                  exists(team.holds, true) -> :held
                   exists(items, state == :taken) -> :awake
                   true -> :asleep
                 end
               ) do
       public? true
-      constraints one_of: [:awake, :asleep, :paused, :archived]
+      constraints one_of: [:awake, :asleep, :paused, :held, :archived]
     end
 
     calculate :owner_name,

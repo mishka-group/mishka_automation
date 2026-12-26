@@ -123,7 +123,7 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       view = open(ctx.conn, Routes.bots_path(%{"q" => "shop"}))
       assert rows(view) == ["Shop bot"]
 
-      view |> element("[data-testid=bots-state] button", "Paused or archived") |> render_click()
+      view |> element("[data-testid=bots-state] button", "Held or archived") |> render_click()
       assert_patch(view, Routes.bots_path(%{"q" => "shop", "state" => "held"}))
       settled(view)
       assert has_element?(view, "[data-testid=bots-empty]")

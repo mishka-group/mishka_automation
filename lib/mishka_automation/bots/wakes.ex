@@ -11,14 +11,18 @@ defmodule MishkaAutomation.Bots.Wakes do
   `begin/1` runs in the item's own job. It locks the bot, so two items never count the same wake, and
   then:
 
-    * a bot that is paused or archived starts nothing: the item waits;
+    * a bot that is paused or archived, or whose team a person holds, starts nothing: the item waits;
+    * an item of a chat ends with one fixed sentence and no model call when a cap is met (`limit`): the
+      answers of a day to one guest or in one room, the bot's wakes of the day, or its runs at once;
     * one that used its `wakes_a_day` (a day of the site's time zone) puts the item off to the next
       day, and its owner is told, once a day;
     * else a run of the bot's workflow starts under its account, with why (`reason/1`). A bot that is
       busy has the run wait its turn (`at_once`, `MishkaAutomation.Resources.Changes.StartRun`). What was
       written without "Wake it now" is taken along: each such item gets its own wake.
 
-  A start that is refused (Automation is off on the site, a budget) ends the item with that sentence.
+  A start that a spent budget refuses loses nothing: the item waits (`put_off_by: :budget`), and `room/0`
+  lets it begin once its budgets have room again. Any other refusal (Automation is off on the site)
+  ends the item with that sentence.
 
   ## Ending
 
@@ -29,7 +33,8 @@ defmodule MishkaAutomation.Bots.Wakes do
   ## Telemetry
 
     * `[:mishka_cms, :automation_bot, :woke]` with `:site_id`, `:bot_id`, `:item_id` and `:run_id`;
-    * `[:mishka_cms, :automation_bot, :capped]` when an item is put off to the next day;
+    * `[:mishka_cms, :automation_bot, :capped]` when an item is put off to the next day, waits for a
+      budget, or meets a cap of a chat (`:why`: `:day`, `:budget`, `:guest`, `:room`, `:busy`);
     * `[:mishka_cms, :automation_bot, :answered]` with `%{duration: milliseconds}` and the item's
       `:state`. Never what was asked or answered.
   """
@@ -39,11 +44,14 @@ defmodule MishkaAutomation.Bots.Wakes do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
-  alias MishkaAutomation.{Bot, BotItem, People, Run, StepRun}
-  alias MishkaAutomation.Bots.{Body, Sources}
+  alias Ash.Error.Changes.StaleRecord
+  alias MishkaAutomation.{Bot, BotItem, People, Run, Spend, StepRun}
+  alias MishkaAutomation.Bots.{Body, Mail, Sources, Teams}
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.Sources, as: Clock
+  alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Spend.Subject
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Notify
 
@@ -78,7 +86,9 @@ defmodule MishkaAutomation.Bots.Wakes do
     end
   end
 
-  defp locked(item) do
+  @doc "The bot of `item`, locked until the transaction ends, so nothing begins for it meanwhile."
+  @spec locked(BotItem.t()) :: Bot.t()
+  def locked(item) do
     Bot
     |> Ash.Query.filter(id == ^item.bot_id)
     |> Ash.Query.lock(:for_update)
@@ -86,13 +96,53 @@ defmodule MishkaAutomation.Bots.Wakes do
   end
 
   defp stands(%{state: :waiting} = item, %{paused_at: nil, archived_at: nil} = bot) do
-    case woke_today(bot) < bot.wakes_a_day do
-      true -> :go
-      false -> put_off(item, bot)
+    held? = Teams.held?(bot.team_id, bot.site_id)
+    chat? = is_binary(item.room) or is_binary(item.guest)
+
+    cond do
+      held? -> {:waits, item}
+      limit = chat? && met(item, bot) -> limited(item, limit)
+      woke_today(bot) < bot.wakes_a_day -> :go
+      true -> put_off(item, bot)
     end
   end
 
   defp stands(item, _bot), do: {:waits, item}
+
+  # The cap an item of a chat meets: a chat is answered now or never, so it does not wait for a day.
+  defp met(item, bot) do
+    today = today(bot.site_id)
+
+    cond do
+      is_binary(item.guest) and answers(bot, today, guest: item.guest) >= bot.guest_a_day ->
+        :guest
+
+      is_binary(item.room) and answers(bot, today, room: item.room) >= bot.room_a_day ->
+        :room
+
+      woke_today(bot) >= bot.wakes_a_day ->
+        :day
+
+      answers(bot, today, state: :taken) >= bot.at_once ->
+        :busy
+
+      true ->
+        nil
+    end
+  end
+
+  defp answers(bot, since, of) do
+    BotItem
+    |> Ash.Query.filter(bot_id == ^bot.id and taken_at >= ^since)
+    |> Ash.Query.filter(^of)
+    |> Ash.count!(tenant: bot.site_id, authorize?: false)
+  end
+
+  defp limited(item, limit) do
+    with {:ok, item} <-
+           write(item, :finish, %{state: :failed, limit: limit, note: Mail.limit_said(limit)}),
+         do: {:limited, item}
+  end
 
   @doc "How many times `bot` woke today, a day of its site's time zone. One query."
   @spec woke_today(Bot.t()) :: non_neg_integer()
@@ -118,7 +168,7 @@ defmodule MishkaAutomation.Bots.Wakes do
       |> Ash.exists?(tenant: bot.site_id, authorize?: false)
       |> Kernel.not()
 
-    with {:ok, item} <- write(item, :put_off, %{not_before: until}),
+    with {:ok, item} <- write(item, :put_off, %{not_before: until, put_off_by: :wakes}),
          do: {:capped, item, bot, first?}
   end
 
@@ -155,11 +205,20 @@ defmodule MishkaAutomation.Bots.Wakes do
     |> Ash.create()
   end
 
+  defp writer(%{from_id: nil, guest_name: name}) when is_binary(name) and name != "",
+    do: gettext("{$name}, a guest", name: name)
+
+  defp writer(%{from_id: nil, guest: guest}) when is_binary(guest), do: gettext("A guest")
+  defp writer(%{from_id: nil}), do: gettext("The site")
+
   # A master's name is never told to a site, and the run is the site's.
   defp writer(%{from: %{site_id: site_id} = person}) when is_binary(site_id),
     do: People.kept(person)
 
   defp writer(_master), do: People.a_master()
+
+  defp what(%{times: times} = item) when times > 1,
+    do: "#{what(%{item | times: 1})}, told #{times} times"
 
   defp what(%{kind: :question}), do: "a question"
   defp what(_item), do: "work to do"
@@ -183,18 +242,75 @@ defmodule MishkaAutomation.Bots.Wakes do
   end
 
   defp begun({:ok, {:capped, item, bot, first?}}, _item) do
-    told(@capped, item, %{count: 1})
+    capped(item, :day)
     if first?, do: tell_owner(bot)
     {:ok, item}
   end
 
+  defp begun({:ok, {:limited, item}}, _item) do
+    capped(item, item.limit)
+    ended(item)
+  end
+
   defp begun({:ok, {:waits, item}}, _item), do: {:ok, item}
 
-  # The start was refused before it wrote anything: the item says why.
-  defp begun({:error, %{errors: _errors} = error}, item),
-    do: finished(item, %{state: :failed, note: Raised.refusal(error, "the start of a bot's run")})
+  # The start was refused before it wrote anything: it waits for its budget, or says why.
+  defp begun({:error, %{errors: _errors} = error}, item) do
+    case spent?(item) do
+      true ->
+        wait_for_room(item)
+
+      false ->
+        finished(item, %{state: :failed, note: Raised.refusal(error, "the start of a bot's run")})
+    end
+  end
 
   defp begun({:error, error}, _item), do: {:error, error}
+
+  defp wait_for_room(item) do
+    case write(item, :put_off, %{put_off_by: :budget}) do
+      {:ok, item} ->
+        capped(item, :budget)
+        {:ok, item}
+
+      {:error, %{errors: [%StaleRecord{} | _rest]}} ->
+        {:ok, Ash.reload!(item, tenant: item.site_id, authorize?: false)}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  # Whether a budget the bot's calls count against has nothing left, as the engine asks it at a start.
+  defp spent?(%{bot_id: bot_id, site_id: site_id}) do
+    bot = Ash.get!(Bot, bot_id, tenant: site_id, authorize?: false)
+    workflow = Body.of(bot)
+
+    Installed.budget_on?(site_id) and
+      site_id
+      |> Subject.of(workflow.id)
+      |> Map.merge(%{site_id: site_id, workflow_id: workflow.id})
+      |> Spend.standing()
+      |> Enum.any?(&(Spend.state(&1, &1.spent) == :held))
+  end
+
+  @doc """
+  Lets the items that waited for a budget begin where it has room again: it was raised, a new day or month
+  began, or Budget is off. It runs with `MishkaAutomation.Resources.Actions.ReleaseBudgetHeld`, each
+  minute and at once after a budget changed. One query when none waits. Answers how many bots go on.
+  """
+  @spec room() :: non_neg_integer()
+  def room do
+    BotItem
+    |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
+    |> Ash.Query.filter(state == :waiting and put_off_by == :budget)
+    |> Ash.Query.distinct([:bot_id])
+    |> Ash.read!(page: false)
+    |> Enum.reject(&spent?/1)
+    |> Enum.map(&Ash.get!(Bot, &1.bot_id, tenant: &1.site_id, authorize?: false))
+    |> Enum.map(&again/1)
+    |> length()
+  end
 
   # "Off: it reads the message when something else wakes it."
   defp take_along(bot) do
@@ -205,12 +321,14 @@ defmodule MishkaAutomation.Bots.Wakes do
   end
 
   @doc """
-  Lets what waits for `bot` and asks to be read begin now: it is on again, or it may wake more often.
+  Lets what waits for `bot` and asks to be read begin now: it is on again, or it may wake more often. What a
+  person had come back later stays until then.
   """
   @spec again(Bot.t()) :: :ok
   def again(bot) do
     BotItem
     |> Ash.Query.filter(bot_id == ^bot.id and state == :waiting and wake == true)
+    |> Ash.Query.filter(is_nil(put_off_by) or put_off_by != :person)
     |> Ash.read!(tenant: bot.site_id, authorize?: false)
     |> Enum.each(&write(&1, :wake_now, %{}))
   end
@@ -219,7 +337,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   @spec closed(Bot.t()) :: :ok
   def closed(bot) do
     BotItem
-    |> Ash.Query.filter(bot_id == ^bot.id and state == :waiting)
+    |> Ash.Query.filter(bot_id == ^bot.id and state in [:waiting, :person])
     |> Ash.read!(tenant: bot.site_id, authorize?: false)
     |> Enum.each(
       &finished(&1, %{state: :failed, note: said(gettext_noop("The bot was archived."))})
@@ -266,21 +384,31 @@ defmodule MishkaAutomation.Bots.Wakes do
       )
 
     case run.state in @ended do
-      true -> finished(item, run |> how() |> Map.put(:cost, run.cost))
+      true -> finished(item, run |> how() |> Map.put(:cost, sum(item.cost, run.cost)))
       false -> {:ok, item}
     end
+  end
+
+  @doc "What an item cost before, and what its wake cost now; nil when neither is known."
+  @spec sum(Decimal.t() | nil, Decimal.t() | nil) :: Decimal.t() | nil
+  def sum(nil, now), do: now
+  def sum(before, nil), do: before
+  def sum(before, now), do: Decimal.add(before, now)
+
+  defp ended(item) do
+    duration = DateTime.diff(item.ended_at, item.inserted_at, :millisecond)
+    told(@answered, item, %{duration: duration})
+    tell_writer(item)
+    {:ok, item}
   end
 
   defp finished(item, ended) do
     case write(item, :finish, ended) do
       {:ok, item} ->
-        duration = DateTime.diff(item.ended_at, item.inserted_at, :millisecond)
-        told(@answered, item, %{duration: duration})
-        tell_writer(item)
-        {:ok, item}
+        ended(item)
 
       # Two signals of one run: the first ended it.
-      {:error, %{errors: [%Ash.Error.Changes.StaleRecord{} | _rest]}} ->
+      {:error, %{errors: [%StaleRecord{} | _rest]}} ->
         {:ok, Ash.reload!(item, tenant: item.site_id, authorize?: false)}
 
       {:error, error} ->
@@ -327,9 +455,11 @@ defmodule MishkaAutomation.Bots.Wakes do
 
   defp said(sentence), do: plain("default", sentence, [])
 
-  defp tell_writer(%{from_id: nil}), do: :ok
+  @doc "Tells the person who wrote `item`, in their bell, that it ended."
+  @spec tell_writer(BotItem.t()) :: :ok | term()
+  def tell_writer(%{from_id: nil}), do: :ok
 
-  defp tell_writer(item) do
+  def tell_writer(item) do
     bot = Ash.get!(Bot, item.bot_id, tenant: item.site_id, authorize?: false)
     {title, severity} = notice(item)
 
@@ -350,6 +480,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   end
 
   defp notice(%{state: :answered}), do: {gettext_noop("A bot answered you"), :info}
+  defp notice(%{state: :closed}), do: {gettext_noop("A bot's team closed your message"), :info}
   defp notice(_failed), do: {gettext_noop("A bot could not answer you"), :warn}
 
   defp write(item, action, params) do
@@ -358,13 +489,19 @@ defmodule MishkaAutomation.Bots.Wakes do
     |> Ash.update()
   end
 
-  defp told(event, item, measured) do
-    :telemetry.execute(event, measured, %{
-      site_id: item.site_id,
-      bot_id: item.bot_id,
-      item_id: item.id,
-      run_id: item.run_id,
-      state: item.state
-    })
+  defp capped(item, why), do: told(@capped, item, %{count: 1}, %{why: why})
+
+  defp told(event, item, measured, more \\ %{}) do
+    :telemetry.execute(
+      event,
+      measured,
+      Map.merge(more, %{
+        site_id: item.site_id,
+        bot_id: item.bot_id,
+        item_id: item.id,
+        run_id: item.run_id,
+        state: item.state
+      })
+    )
   end
 end

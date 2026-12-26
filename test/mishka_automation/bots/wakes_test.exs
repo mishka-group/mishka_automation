@@ -11,88 +11,22 @@ defmodule MishkaAutomation.Bots.WakesTest do
   """
   use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Knowledge, only: [note!: 2, index!: 1]
+  import MishkaAutomation.Test.BotDesk
 
   require Ash.Query
 
-  alias MishkaAutomation.{Bot, BotItem, Knowledge, Provision, Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.{Bot, BotItem, Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Bots.{Body, Page, Wakes}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.User
-  alias MishkaCmsCore.Install.Extensions
-  alias MishkaCmsCore.Notify.Notification
 
   @bots "admin:dashboard:automation:bots:write"
   @knowledge "admin:dashboard:automation:knowledge"
-  @refunds "Refunds take fourteen days from the day the desk hears of them."
 
-  # An admin of all of the site, who may install Automation's permissions.
-  setup do
-    site = create_site!()
-    %{site: site, admin: create_user_with_permissions!(["*"], site_id: site.id)}
-  end
-
+  setup :site
   setup :automation_site
-
-  setup ctx do
-    stand_in = AI.stand_in!()
-    AI.provider!(stand_in, opts(ctx))
-    Provision.install(ctx.site.id, ctx.admin)
-    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
-    watch_telemetry(Wakes.events())
-    {:ok, memory} = Knowledge.site_memory(ctx.site.id)
-    note = note!(memory, title: "Refund policy", text: @refunds, actor: ctx.admin)
-    index!(ctx.site)
-    %{stand_in: stand_in, note: note, address: Routes.knowledge_note_path(note.id)}
-  end
-
-  defp bot!(ctx, params \\ %{}) do
-    %{name: "Desk bot", job: "Answers how refunds work.", tools: ["knowledge.search"]}
-    |> Map.merge(params)
-    |> MishkaAutomation.make_bot!(opts(ctx))
-  end
-
-  defp say!(bot, person, params \\ %{}) do
-    %{bot_id: bot.id, text: "How long does a refund take?", kind: :question}
-    |> Map.merge(params)
-    |> MishkaAutomation.say_to_bot!(actor: person, tenant: bot.site_id)
-  end
-
-  defp searches(ctx),
-    do:
-      AI.expect_call(
-        ctx.stand_in,
-        {:tool_call, "knowledge-search", %{"input" => %{"query" => "refund"}}}
-      )
-
-  defp answers(ctx, text, sources),
-    do:
-      AI.expect_call(
-        ctx.stand_in,
-        {:tool_call, "give_answer", %{"reply" => text, "notes" => sources}}
-      )
-
-  defp now(item),
-    do: Ash.get!(BotItem, item.id, action: :read, tenant: item.site_id, authorize?: false)
-
-  defp run(item),
-    do:
-      Ash.get!(Run, now(item).run_id,
-        action: :read_any,
-        authorize?: false,
-        load: [:started_by_text]
-      )
-
-  defp notices(user),
-    do:
-      Notification
-      |> Ash.Query.filter(user_id == ^user.id)
-      |> Ash.read!(authorize?: false, tenant: user.site_id)
-      |> Enum.filter(&String.starts_with?(&1.type, "automation:bot:"))
-
-  defp person!(ctx, permissions),
-    do: create_user_with_permissions!(permissions, site_id: ctx.site.id)
+  setup :desk
 
   describe "a question" do
     test "wakes the bot under its own account and is answered with the notes it found", ctx do
@@ -372,9 +306,13 @@ defmodule MishkaAutomation.Bots.WakesTest do
 
     test "follows a change of the bot, for the next wake", ctx do
       bot = bot!(ctx)
-      MishkaAutomation.edit_bot!(bot, %{name: "New name", at_once: 3, run_minutes: 4}, opts(ctx))
+      changes = %{name: "New name", level: 1, at_once: 3, run_minutes: 4}
+      MishkaAutomation.edit_bot!(bot, changes, opts(ctx))
 
-      assert %{name: "New name", max_parallel_runs: 3, max_run_seconds: 240} = Body.of(bot)
+      assert %{name: "New name", level: 1, max_parallel_runs: 3, max_run_seconds: 240} =
+               workflow = Body.of(bot)
+
+      assert workflow.draft["limits"]["level"] == 1
     end
   end
 

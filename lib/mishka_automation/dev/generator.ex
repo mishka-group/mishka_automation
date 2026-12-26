@@ -60,7 +60,10 @@ defmodule MishkaAutomation.Dev.Generator do
   alias MishkaAutomation.{
     BlockRule,
     Bot,
+    BotHold,
     BotItem,
+    BotTalk,
+    BotTeam,
     Budget,
     Channel,
     ChannelAccount,
@@ -133,8 +136,55 @@ defmodule MishkaAutomation.Dev.Generator do
         at_once: 1,
         wakes_a_day: 30,
         run_minutes: 10,
+        guest_a_day: 20,
+        room_a_day: 200,
+        team_id: nil,
         site_id: nil
       )
+    )
+  end
+
+  @doc "A team of bots (`MishkaAutomation.BotTeam`, `:create`) with a new lead and a budget of 20 dollars a month."
+  @spec bot_team(keyword()) :: Ash.Generator.stream_data()
+  def bot_team(opts \\ []) do
+    changeset_generator(
+      BotTeam,
+      twin(BotTeam, :create, opts),
+      options(opts,
+        name: sequence(:automation_team_name, &"Team #{&1}"),
+        job: "Answers questions about a release.",
+        project_id: nil,
+        owner_id: nil,
+        level: 2,
+        held_mail: :keep,
+        lead_id: nil,
+        lead_name: sequence(:automation_team_lead, &"Lead #{&1}"),
+        lead_model_id: nil,
+        cap: 20,
+        warn_at: 80,
+        at_limit: :ask,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc "Its actor's hold on the team `team_id` (`MishkaAutomation.BotHold`, `:hold`)."
+  @spec bot_hold(keyword()) :: Ash.Generator.stream_data()
+  def bot_hold(opts \\ []) do
+    changeset_generator(
+      BotHold,
+      twin(BotHold, :hold, opts),
+      options(opts, team_id: nil, note: "Until the page is fixed", site_id: nil)
+    )
+  end
+
+  @doc "The talk `key` of the bot `bot_id` as a person has it (`MishkaAutomation.BotTalk`, `:take`), written as the engine writes it."
+  @spec bot_talk(keyword()) :: Ash.Generator.stream_data()
+  def bot_talk(opts \\ []) do
+    changeset_generator(
+      BotTalk,
+      twin(BotTalk, :take, opts),
+      options(opts, bot_id: nil, key: sequence(:automation_talk, &"talk-#{&1}"), by_id: nil)
     )
   end
 

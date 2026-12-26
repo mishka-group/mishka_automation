@@ -398,6 +398,21 @@ One run of a bot for one item, under the bot's own account, with its reason. A b
 works on an item and **asleep** while it does not.
 _Avoid_: session, turn (that is one question to the model)
 
+**Team** (of bots):
+A few bots with one job, one mailbox, one budget and a **lead** that gets what is written to it
+(`MishkaAutomation.BotTeam`).
+_Avoid_: group (that is steps on the canvas), swarm, crew
+
+**Hold** (on a team):
+One person's stop of a team, with why (`MishkaAutomation.BotHold`). A spent budget holds it too. A held team
+starts nothing and keeps its mail.
+_Avoid_: pause (that is one bot or a workflow), freeze
+
+**Talk** (of a bot):
+What one writer and one bot say to each other. A person can **take it over**: the bot is silent in it until it is
+given back (`MishkaAutomation.BotTalk`).
+_Avoid_: thread, session, conversation
+
 **Channel** (a channel of your own, Custom):
 A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the
 site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A

@@ -228,7 +228,23 @@ SPDX-License-Identifier: Apache-2.0
         >
         </div>
     <% end %>
-    <Parts.bots :if={opens?(@opened, "automation.bots")} bots={Sample.teams()} />
+    <%= case @panels.bots do %>
+      <% :hidden -> %>
+      <% :ok -> %>
+        <Parts.bots :if={@data.bots} bots={@data.bots} />
+      <% :failed -> %>
+        <Parts.failed
+          panel="bots"
+          title={gettext("The bots could not be read.")}
+          class="min-h-[260px] max-[640px]:hidden"
+        />
+      <% :loading -> %>
+        <div
+          class="mk-skel h-[260px] rounded-2xl max-[640px]:hidden"
+          data-testid="overview-bots-loading"
+        >
+        </div>
+    <% end %>
   </div>
 
   <div
