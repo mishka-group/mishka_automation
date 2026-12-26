@@ -32,7 +32,8 @@ defmodule MishkaAutomation.Settings.Roles do
   ## The CMS permissions
 
   Automation's two permissions of the CMS (`admin:dashboard:automation`, `admin:api:automation`)
-  are held by people, granted on the CMS's own Users page; `holders/2` reads who holds one on a
+  are held by people, granted on the CMS's own Users page or in "Who has ..." of this table
+  (`MishkaAutomation.People.Holders`); `holders/3` reads who holds one on a
   site, as the core's checks match it: the permission, anything under it, or a wildcard above it.
   """
 
@@ -163,19 +164,29 @@ defmodule MishkaAutomation.Settings.Roles do
   def holders({:under, prefix}, site_id, limit), do: holders(prefix, site_id, limit)
 
   def holders(key, site_id, limit) do
-    covering = covering(key)
-    under = key <> ":%"
-
     people =
       MishkaCmsCore.Accounts.User
       |> Ash.Query.select([:id, :email])
-      |> Ash.Query.filter(exists(permissions, name in ^covering or like(name, ^under)))
-      |> Ash.Query.filter(^Account.person_expr())
+      |> of_permission(key)
       |> in_site(site_id)
       |> Ash.Query.sort(email: :asc)
       |> Ash.read!(authorize?: false, tenant: nil)
 
     %{count: length(people), names: people |> Enum.take(limit) |> Enum.map(&to_string(&1.email))}
+  end
+
+  @doc """
+  The accounts of `query` that are a person's and hold the CMS permission `key`, anything under it or a
+  wildcard above it: whom `holders/3` counts.
+  """
+  @spec of_permission(Ash.Query.t(), String.t()) :: Ash.Query.t()
+  def of_permission(query, key) do
+    covering = covering(key)
+    under = key <> ":%"
+
+    query
+    |> Ash.Query.filter(exists(permissions, name in ^covering or like(name, ^under)))
+    |> Ash.Query.filter(^Account.person_expr())
   end
 
   defp in_site(query, nil), do: query

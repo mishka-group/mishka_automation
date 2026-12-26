@@ -140,8 +140,9 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
     """
   end
 
-  defp name(%{name: name}) when is_binary(name) and name != "", do: name
-  defp name(%{email: email}), do: to_string(email)
+  defp name(%{email: email} = person) when not is_nil(email),
+    do: MishkaAutomation.People.display(person)
+
   defp name(_person), do: ""
 
   defp cost(nil), do: gettext("not counted")

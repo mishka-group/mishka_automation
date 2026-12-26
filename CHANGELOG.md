@@ -14,6 +14,14 @@
 - An agent that told no turns and no cost is said to have told none, not "0 turns, $0.00", and an empty value of a
   coding task shows as `null`.
 - A run that waits for a coding agent names the task, and "Answered lately" names the workflow of a coding task's card.
+||||||| 3dbb7fbd1
+- Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
+  and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
+  it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.
+- The effort and the fallback of a job without a model cannot be changed before a model is picked, and the row says so.
+  They were taken and dropped with "saved" before.
+- A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
+  bot's account is shown nowhere.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
   publishes a workflow whose step asks that job until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
