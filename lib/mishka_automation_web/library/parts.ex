@@ -357,7 +357,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
               :for={{type, at} <- Enum.with_index(shelf.items)}
               navigate={Routes.step_type_path(type.key)}
               phx-mounted={at == shelf.first_new && JS.focus()}
-              title={type.summary}
+              title={"#{type.key}\n#{type.summary}"}
               class={[
                 "mk-card relative box-border block min-h-14 overflow-hidden rounded-[10px] border py-2 pr-2 pl-3 no-underline",
                 type.missing? && "border-dashed border-[#e8b9c4] bg-[#fdf8f8]",
@@ -370,7 +370,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
             >
               <span class={["absolute inset-y-0 left-0 w-1", Page.strip(type.risk)]}></span>
               <span class={[
-                "block truncate text-[9.5px] font-semibold",
+                "line-clamp-2 text-[9.5px] font-semibold leading-[1.3] [overflow-wrap:anywhere]",
                 Components.mono_font(),
                 (type.missing? && "text-[#a23a52]") || Page.key_ink(shelf.tone)
               ]}>

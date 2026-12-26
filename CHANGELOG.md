@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- A card that asks about one tool, an agent's or a workflow's, shows the tool's key small under its title.
+- The hub's address card says how to give an agent a key when the setup is shown "With a key", where its second step
+  still told to sign in.
+- A workflow whose tool or connection is missing tells of its last run without "Healthy", since the banner above says
+  that its starts wait.
+- The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
+- The key of a step type in the Library wraps to a second line, and shows whole on hover.
 - Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
   and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
   it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.
