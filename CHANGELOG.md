@@ -5,6 +5,8 @@
 - Initial version
 - A card whose own words name nothing of the run shows what it asks about: what the step before it handed on, by name,
   with "Show all" for a long text. The page of the run shows it too.
+- A card before a coding agent's step says its workflow, its reason and what comes next, as every card does. It stood
+  there with its question alone.
 - A pairing code that is refused says every reason it can have, and that the key must act as the person the machine
   belongs to. The window names that person before, and changes to "Paired" by itself once the code is used.
 - The connect lines of a new hub key never hold the key: one line sets it without the shell's history.

@@ -19,10 +19,13 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   (`MishkaAutomation.Hub.Call`), a share request's (`MishkaAutomation.Knowledge.ShareCard`) and a
   cap's (`MishkaAutomation.Spend.CapCard`). When the run or its
   definition cannot be read, the card keeps the step's words and is an Approval
-  (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open.
+  (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open, and the
+  log has a warning.
   """
 
   use Ash.Resource.Change
+
+  require Logger
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
@@ -69,7 +72,12 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
            {:ok, card, class} <- Card.build(decision, definition, step_id, run, branch) do
         {card, class, run.workflow, run.site_id}
       else
-        _unread -> {plain(decision), CardClass.fallback(), nil, changeset.tenant}
+        unread ->
+          Logger.warning(
+            "[mishka_automation] the card of step #{Ash.Changeset.get_attribute(changeset, :step_id)} opened with its own words alone: #{inspect(unread, limit: 20)}"
+          )
+
+          {plain(decision), CardClass.fallback(), nil, changeset.tenant}
       end
 
     defaults = Settings.get(site_id, workflow)

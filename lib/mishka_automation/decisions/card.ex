@@ -176,8 +176,9 @@ defmodule MishkaAutomation.Decisions.Card do
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=160)"
 
       field :effect, String.t(),
-        derives: "validate(enum=String[public::outside::own::change::risky::read::model])",
-        doc: "What the step touches: `read` only reads, `model` asks a model, `own` neither."
+        derives: "validate(enum=String[public::outside::own::change::risky::read::model::agent])",
+        doc:
+          "What the step touches: `read` only reads, `model` asks a model, `agent` a coding agent, `own` none of these."
 
       field :later, boolean(),
         default: false,

@@ -228,6 +228,40 @@ defmodule MishkaAutomation.Decisions.CardTest do
              wait.decision["look"]
   end
 
+  test "the card before a coding task says its workflow, as every card does", ctx do
+    code = %{
+      "id" => "write",
+      "type" => "agent.session",
+      "name" => "Write it",
+      "settings" => %{"task" => "Say hello"}
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Cards"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [Map.put(code, "group", "main")]
+    }
+
+    by = opts(ctx, ctx.admin)
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft} |> published_workflow!(by) |> at_level!(1)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, by)
+    drain()
+    wait = Enum.find(MishkaAutomation.list_waits!(by), &(&1.run_id == run.id))
+
+    assert wait.decision["level_gate"]
+    assert wait.decision["workflow_name"] == "Cards"
+    assert [%{"text" => "Write it", "effect" => "agent"}] = wait.decision["next"]
+
+    wait = card!(ctx, [ask("ask"), code], [link("ask", "write")])
+    assert wait.decision["workflow_name"] == "Cards"
+    assert [%{"text" => "Write it", "effect" => "agent"}] = wait.decision["next"]
+    assert wait.decision["look"]["on_card"] == nil
+  end
+
   describe "a card whose words name nothing of the run" do
     defp set(id, values),
       do: %{
