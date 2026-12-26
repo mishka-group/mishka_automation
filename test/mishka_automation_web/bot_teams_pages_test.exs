@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
   # The page's host and the stand-in provider are the node's.
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.BotDesk, only: [now: 1, say!: 2, say!: 3, team!: 2]
+  import MishkaAutomation.Test.BotDesk, only: [bot!: 2, now: 1, say!: 2, say!: 3, team!: 2]
 
   alias MishkaAutomation.{Bot, BotItem, BotTalk, BotTeam, Provision, Scope}
   alias MishkaAutomation.Bots.{Mail, Rules, Wakes}
@@ -266,6 +266,46 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
       refute has_element?(mail, "[data-testid=item-answer]")
       render_click(mail, "item_do_close", %{"id" => item.id, "reason" => ""})
       assert %{state: :waiting} = now(item)
+    end
+  end
+
+  describe "a bot of a team" do
+    test "that leads it stays, and its page says so until another leads", ctx do
+      team = team!(ctx, name: "Desk")
+      lead = lead(team)
+      other = bot!(ctx, %{name: "Second", team_id: team.id})
+      view = open(ctx.conn, Routes.bot_path(lead.id, "settings"))
+
+      assert text(view, "bot-settings") =~ "It leads Desk. Choose another lead first."
+      assert has_element?(view, "[data-testid=bot-archive][disabled]")
+      assert has_element?(view, "[data-testid=bot-leads][href*='#{team.id}']")
+
+      press(view, "bot-head-move")
+      assert unmarked(render(view)) =~ "#{lead.name} leads Desk. Choose another lead"
+      refute has_element?(view, "#bot-move-window")
+
+      {:ok, _team} = Scope.update(team, :edit, %{lead_id: other.id}, ctx.admin)
+      view = open(ctx.conn, Routes.bot_path(lead.id, "settings"))
+      refute has_element?(view, "[data-testid=bot-leads]")
+      refute has_element?(view, "[data-testid=bot-archive][disabled]")
+    end
+
+    test "goes to another one with what waits for it, by an admin and by a master", ctx do
+      home = team!(ctx, name: "Desk")
+      there = team!(ctx, name: "Newsroom")
+      bot = bot!(ctx, %{name: "Writer", team_id: home.id})
+      item = say!(bot, ctx.admin, %{wake: false})
+      master = log_in(build_conn_for_host(), create_user_with_permissions!(["*"]))
+
+      for {%{id: team_id} = team, conn} <- [{there, ctx.conn}, {home, master}] do
+        view = open(conn, Routes.bot_path(bot.id))
+        press(view, "bot-head-move")
+        pick(view, "bot-move-window", "team_id", team)
+
+        refute has_element?(view, "#bot-move-window")
+        assert %{team_id: ^team_id} = now(bot)
+        assert %{team_id: ^team_id, state: :waiting} = now(item)
+      end
     end
   end
 

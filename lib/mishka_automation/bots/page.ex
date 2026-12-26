@@ -514,6 +514,11 @@ defmodule MishkaAutomation.Bots.Page do
   @spec projects(Ash.Query.t(), map()) :: Ash.Query.t()
   def projects(query, state), do: on_site(query, state)
 
+  @doc "The team `bot` leads, or nil: it stays in it, and is not archived, until the team has another lead."
+  @spec leads(%{:id => String.t(), optional(atom()) => term()}) :: BotTeam.t() | nil
+  def leads(%{id: id, team: %BotTeam{lead_id: id} = team}), do: team
+  def leads(_member_or_alone), do: nil
+
   @doc "The picker of a team: those of the form's site that go on."
   @spec teams(Ash.Query.t(), map()) :: Ash.Query.t()
   def teams(query, state) do

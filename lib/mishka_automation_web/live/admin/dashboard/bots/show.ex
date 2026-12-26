@@ -170,9 +170,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   @spec talk(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def talk(socket, _params), do: window(socket, :talk)
 
-  @doc "Opens \"Move to another team\"."
+  @doc "Opens \"Move to another team\", or says why it stays: a bot that leads its team goes nowhere."
   @spec move(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def move(socket, _params), do: window(socket, :move)
+  def move(%{assigns: %{bot: bot}} = socket, _params) do
+    case Page.leads(bot) do
+      nil -> window(socket, :move)
+      team -> stays(socket, bot, team)
+    end
+  end
+
+  defp stays(socket, bot, team) do
+    Toast.push(
+      socket,
+      :warn,
+      gettext("{$bot} leads {$team}. Choose another lead on the Settings tab of the team first.",
+        bot: bot.name,
+        team: team.name
+      )
+    )
+  end
 
   defp window(socket, which) do
     socket

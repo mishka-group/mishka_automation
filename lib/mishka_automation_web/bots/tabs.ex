@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
 
   `bot-overview`, `bot-words`, `bot-holds`, `bot-hold`, `bot-latest`, `bot-latest-wake`, `bot-account`,
   `bot-owner`, `bot-mail`, `bot-wakes`, `bot-wakes-<all|asked|stopped>`,
-  `bot-settings`, `bot-settings-save`, `bot-settings-discard`, `bot-archive`; the items' own in `MishkaAutomationWeb.Templates.BotItems`.
+  `bot-settings`, `bot-settings-save`, `bot-settings-discard`, `bot-archive`, `bot-leads`; the items' own in `MishkaAutomationWeb.Templates.BotItems`.
   """
 
   use Phoenix.Component
@@ -332,6 +332,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       assigns
       |> assign(:form_id, "bot-settings-form-#{assigns.context.round}")
       |> assign(:resource, Bot)
+      |> assign(:leads, Page.leads(assigns.record))
 
     ~H"""
     <div
@@ -401,17 +402,21 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
                 {gettext("Archive this bot")}
               </span>
               <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-                {(@record.archived_at &&
-                    gettext("It is archived. Restore it at the top of this page.")) ||
-                  gettext(
-                    "It never wakes again, what it is doing stops, and its account loses every right and key. Its wakes stay."
-                  )}
+                {archive_said(@record, @leads)}
+                <.link
+                  :if={@leads}
+                  navigate={Routes.team_path(@leads.id, "settings")}
+                  class="font-bold text-[#4541c4] no-underline"
+                  data-testid="bot-leads"
+                >
+                  {gettext("Open the team")}
+                </.link>
               </span>
             </span>
             <Components.action_button
               variant={:danger_outline}
               phx-click="ask_archive"
-              disabled={not is_nil(@record.archived_at)}
+              disabled={not is_nil(@record.archived_at || @leads)}
               data-testid="bot-archive"
             >
               {gettext("Archive")}
@@ -422,4 +427,16 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
     </div>
     """
   end
+
+  defp archive_said(%{archived_at: %DateTime{}}, _leads),
+    do: gettext("It is archived. Restore it at the top of this page.")
+
+  defp archive_said(_bot, %{name: name}),
+    do: gettext("It leads {$team}. Choose another lead first.", team: name)
+
+  defp archive_said(_bot, nil),
+    do:
+      gettext(
+        "It never wakes again, what it is doing stops, and its account loses every right and key. Its wakes stay."
+      )
 end
