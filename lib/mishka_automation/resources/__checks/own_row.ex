@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Resources.Checks.OwnRow do
   def describe(opts), do: "the row is the actor's own (#{inspect(opts[:by])})"
 
   @impl true
+  def filter(nil, _authorizer, _opts), do: expr(false)
+
   def filter(actor, authorizer, opts) do
     case Origin.in_run?(actor, authorizer) do
       true -> expr(false)
