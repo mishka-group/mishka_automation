@@ -946,10 +946,14 @@ defmodule MishkaAutomation.StepType do
   def card_values(module, %{} = output) do
     module
     |> handed_on(output, function_exported?(module, :card_values, 1))
-    |> Enum.reject(fn {_name, value} -> value in [nil, "", [], %{}] end)
+    |> filled()
   end
 
   def card_values(_module, _no_output), do: []
+
+  @doc "The `{name, value}` pairs that hold something."
+  @spec filled([{String.t(), term()}]) :: [{String.t(), term()}]
+  def filled(pairs), do: Enum.reject(pairs, fn {_name, value} -> value in [nil, "", [], %{}] end)
 
   defp handed_on(module, output, true), do: module.card_values(output)
 

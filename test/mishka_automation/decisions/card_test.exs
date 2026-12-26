@@ -275,6 +275,66 @@ defmodule MishkaAutomation.Decisions.CardTest do
       assert wait.decision["look"] == nil
     end
 
+    defp each!(ctx, inside, after_it, cities \\ ["Dubai", "Riyadh"]) do
+      groups = [
+        %{"key" => "before", "name" => "Before"},
+        %{
+          "key" => "each",
+          "name" => "Each city",
+          "mode" => "for_each",
+          "rules" => %{"items" => "input.cities"}
+        },
+        %{"key" => "after", "name" => "After"}
+      ]
+
+      steps =
+        [Map.put(set("first", %{"title" => "Before the cities"}), "group", "before")] ++
+          Enum.map(inside, &Map.put(&1, "group", "each")) ++
+          Enum.map(after_it, &Map.put(&1, "group", "after"))
+
+      draft = %{
+        "meta" => %{"name" => "Cities"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => groups,
+        "steps" => steps,
+        "pipes" => [link("before", "each"), link("each", "after")]
+      }
+
+      by = opts(ctx, ctx.admin)
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, by)
+      run = start_run!(%{workflow_id: workflow.id, input: %{"cities" => cities}}, by)
+      drain()
+
+      by
+      |> MishkaAutomation.list_waits!()
+      |> Enum.filter(&(&1.run_id == run.id and &1.state == :open))
+    end
+
+    test "inside a For each shows its own branch: the step before it there, else its item", ctx do
+      write = set("write", %{"text" => "All about {{item}}"})
+      last = [ask("last", "approval", %{"prompt" => "Go on?"})]
+
+      cards = each!(ctx, [write, ask("ask")], last)
+
+      assert cards |> Enum.map(&rows/1) |> Enum.sort() == [
+               [{"Text", "All about Dubai"}],
+               [{"Text", "All about Riyadh"}]
+             ]
+
+      cards = each!(ctx, [ask("ask")], last)
+
+      assert cards |> Enum.map(&rows/1) |> Enum.sort() == [
+               [{"Item", "Dubai"}],
+               [{"Item", "Riyadh"}]
+             ]
+    end
+
+    test "after a For each shows what each item came to", ctx do
+      write = set("write", %{"text" => "All about {{item}}"})
+      assert [card] = each!(ctx, [write], [ask("ask")])
+      assert rows(card) == [{"1", "text: All about Dubai"}, {"2", "text: All about Riyadh"}]
+    end
+
     test "leaves a card that names a value as its author wrote it", ctx do
       words = %{"prompt" => "Send {{steps.write.output.title}}?"}
 

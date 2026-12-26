@@ -641,7 +641,8 @@ machine, however long that takes.
 ### A person's step after a coding step
 
 An approval or a question whose words name no value of the run (`{{path}}`) shows on its card what the nearest step
-before it handed on, else what the run started with. After a coding step that is the values it was asked for, its
+before it handed on, else what the run started with (`Decisions.AskedAbout`). In a For each it is the branch's own step
+or item, and after one it is what each item came to. After a coding step that is the values it was asked for, its
 files, what its commits change and its agent's words (`c:MishkaAutomation.StepType.card_values/1`; a step type of
 yours says its own there). A long value is cut, "Show all" opens the whole, and a secret is never shown. A card that
 names a value stays as its author wrote it.
