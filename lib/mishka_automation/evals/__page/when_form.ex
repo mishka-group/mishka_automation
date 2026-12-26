@@ -17,7 +17,12 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
   alias MishkaAutomation.Evals.Night
   alias MishkaAutomation.Evals.Page.WhenForm
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.FormState
+
+  # What a night may cost.
+  @least_usd 0
+  @most_usd 1000
 
   mishka_gervaz do
     form do
@@ -138,12 +143,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
             label fn -> dgettext("mishka_gervaz", "A night run may cost at most") end
             suffix "USD"
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "It stops when it would cost more, and says which cases did not run."
-              )
-            end
+            description &WhenForm.cap_text/0
           end
         end
       end
@@ -194,7 +194,19 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
     attribute :cap, :decimal,
       public?: true,
       default: Decimal.new(3),
-      constraints: [min: 0, max: 1000]
+      constraints: [min: @least_usd, max: @most_usd]
+  end
+
+  @doc "What it takes, as the save checks it, and what it does."
+  @spec cap_text() :: String.t()
+  def cap_text do
+    stops =
+      dgettext(
+        "mishka_gervaz",
+        "It stops when it would cost more, and says which cases did not run."
+      )
+
+    Words.range(@least_usd, @most_usd) <> " " <> stops
   end
 
   @doc "Who may be told of a night that fell (`MishkaAutomation.Evals.NightNotice`)."
