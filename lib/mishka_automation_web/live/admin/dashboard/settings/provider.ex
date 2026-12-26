@@ -78,7 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{ModelProvider, Topics}
+  alias MishkaAutomation.{Meanwhile, ModelProvider, Topics}
   alias MishkaAutomation.ProviderCatalogModel
 
   alias MishkaAutomation.Settings.{
@@ -737,7 +737,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp limit_defaults(provider, limits),
     do:
       Map.merge(
-        %{provider: provider.id},
+        %{provider: provider.id, opened: Meanwhile.opened(limits)},
         Map.new(limits, fn {name, value} -> {String.to_existing_atom(name), to_string(value)} end)
       )
 

@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   alias MishkaAutomation.Evals.Bench
   alias MishkaAutomation.Evals.Page.JudgeForm
   alias MishkaAutomation.Evals.Record
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.Checks.Section
@@ -129,13 +130,13 @@ defmodule MishkaAutomationWeb.Checks.JudgeCard do
   def handle_event("judge_change", _params, %{assigns: %{may?: true, bench: %{}}} = socket) do
     %{bench: bench, context: %{site_id: site_id}, round: round} = socket.assigns
 
-    form = %{
-      models: site_id |> Providers.list() |> Providers.job_models(),
-      judge: bench.judge_id,
-      fallback: bench.fallback_id || "stop",
-      mark: round(bench.rules.mark * 100),
-      stops_from: bench.rules.stops_from
-    }
+    kept = JudgeForm.kept(bench.judge_id, bench.fallback_id, bench.rules)
+
+    form =
+      Map.merge(kept, %{
+        models: site_id |> Providers.list() |> Providers.job_models(),
+        opened: Meanwhile.opened(kept)
+      })
 
     Section.window(:open, @window)
     {:noreply, assign(socket, form: form, round: round + 1)}
