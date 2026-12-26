@@ -8,6 +8,9 @@
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
   decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
   asks again.
+- The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
+  that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
+  bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
 - What it costs to embed a site counts the titles and headings that are sent too, and says about how much and at most.
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.

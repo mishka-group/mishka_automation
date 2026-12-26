@@ -395,7 +395,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
       now = open_card(ctx, run)
       assert now.id == card.id
-      assert ["The tool changed after this was asked" <> _why | _values] = lines(now)
+      assert "The tool changed after this was asked" <> _why = now.decision["since"]
+      assert lines(now) == lines(card)
 
       # Moved once more, between the yes and the call.
       MishkaAutomation.answer_wait!(now, %{"answer" => "approved"}, opts(ctx))

@@ -20,11 +20,12 @@ defmodule MishkaAutomationWeb.CardReaderTest do
 
   alias MishkaAutomation.Decisions.{Card, CardForm, NamedRecords, Notices, Settings}
   alias MishkaAutomation.Hooks.{BuilderAgentCards, TopbarSearch}
-  alias MishkaAutomation.Hub.AskedCard
+  alias MishkaAutomation.Hub.{AskedCard, Call}
   alias MishkaAutomation.People.Tiles
   alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaAutomation.{Scope, Wait}
   alias MishkaAutomation.Test.BlogDesk
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaAutomationWeb.Overview
   alias MishkaAutomationWeb.People.Page
@@ -82,8 +83,10 @@ defmodule MishkaAutomationWeb.CardReaderTest do
   defp input, do: %{"title" => @new, "content" => "<p>#{@text} and a drum.</p>"}
 
   # The card of the writer's agent, which wants to change the published post.
-  defp asked!(ctx, input \\ input()) do
-    hub = caller(ctx.writer, ctx.site.id, group: "dev", read_only: false)
+  defp asked!(ctx, input \\ input()), do: asked_as!(ctx, ctx.writer, input)
+
+  defp asked_as!(ctx, person, input) do
+    hub = caller(person, ctx.site.id, group: "dev", read_only: false)
 
     assert {:asked, %{card: id, call: call}} =
              call_tool(hub, @update, %{"id" => ctx.post.id, "input" => input})
@@ -424,23 +427,121 @@ defmodule MishkaAutomationWeb.CardReaderTest do
     end
   end
 
-  test "an ended card stays as it was asked, whatever became of the post since", ctx do
-    %{card: card} = asked!(ctx)
-    refuse!(card, ctx.editor)
+  describe "a press on the page" do
+    # Who reads the card whole: the person it acts as, one who holds their rights, a master.
+    defp answerers(ctx), do: [ctx.editor, person!(ctx.site, [@automation, @blog]), ctx.master]
 
-    ctx.post
-    |> Ash.Changeset.for_update(:update, %{title: "Another supper"},
-      tenant: ctx.site.id,
-      authorize?: false
-    )
-    |> Ash.update!()
+    test "approves the card as it was read, by its person and by whoever may open the post",
+         ctx do
+      for {reader, at} <- Enum.with_index(answerers(ctx)) do
+        %{card: card, hub: hub, call: call} =
+          asked_as!(ctx, ctx.editor, %{"title" => "#{@new} #{at}"})
 
-    view = open(ctx.editor, @path <> "?tab=answered&card=" <> card.id)
-    html = view |> render() |> unmarked()
-    assert html =~ @old
-    refute html =~ "Another supper"
-    refute html =~ "Changed since"
-    assert stored(ctx.site, card.id).decision == card.decision
+        view = open(reader, @path <> "?card=" <> card.id)
+        assert has_element?(view, "[data-testid=chosen-subject], [data-testid=chosen-body]")
+        view |> element("[data-testid=chosen-approve]") |> render_click()
+        render_async(view)
+
+        assert %{state: :answered, answer: %{"answer" => "approved"}} =
+                 answered = stored(ctx.site, card.id)
+
+        assert answered.answered_by_id == reader.id
+        assert {:ok, %{"title" => title}} = Call.status(hub, call)
+        assert title == "#{@new} #{at}"
+      end
+    end
+
+    test "rejects it with the reason written", ctx do
+      for reader <- answerers(ctx) do
+        %{card: card} = asked_as!(ctx, ctx.editor, %{"title" => @new})
+        view = open(reader, @path <> "?card=" <> card.id)
+        view |> element("[data-testid=chosen-reject]") |> render_click()
+
+        view
+        |> form("[id^=reject-form] form")
+        |> render_submit(%{"form" => %{"note" => @note, "reason_kind" => "not_now"}})
+
+        render_async(view)
+
+        assert %{state: :answered, answer: %{"answer" => "rejected", "note" => @note}} =
+                 answered = stored(ctx.site, card.id)
+
+        assert answered.answered_by_id == reader.id
+      end
+    end
+
+    test "has no button for whoever reads it veiled, and a press sent all the same does nothing",
+         ctx do
+      %{card: %{id: id} = card} = asked!(ctx)
+      [read] = deck(ctx.colleague, :deck_waiting)
+      view = open(ctx.colleague, @path <> "?card=" <> id)
+
+      for button <- ~w(chosen-approve chosen-reject chosen-changes chosen-give phone-bar),
+          do: refute(has_element?(view, "[data-testid=#{button}]"))
+
+      for seen <- [read, card], event <- ~w(approve do_approve do_approve_anyway) do
+        render_click(view, event, %{"id" => id, "version" => Press.version(seen)})
+        assert %{state: :open, answered_by_id: nil} = stored(ctx.site, id)
+      end
+
+      html = view |> render() |> unmarked()
+      for word <- @words, do: refute(html =~ word)
+    end
+  end
+
+  describe "a post that changed since the card was asked" do
+    defp retitled!(ctx, title) do
+      ctx.post
+      |> Ash.Changeset.for_update(:update, %{title: title},
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.update!()
+    end
+
+    test "is told on the open card, whose yes is of what stands there now, and not once it ended",
+         ctx do
+      %{card: %{id: id}} = asked!(ctx)
+      retitled!(ctx, "Another supper")
+
+      view = open(ctx.editor, @path <> "?card=" <> id)
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=chosen-since]",
+               "Changed since this was asked: title"
+             )
+
+      assert view |> render() |> unmarked() =~ "Another supper"
+
+      # Whoever may not open the post learns no more of it by the change.
+      veiled = open(ctx.colleague, @path <> "?card=" <> id)
+      refute has_element?(veiled, "[data-testid=chosen-since]")
+      refute veiled |> render() |> unmarked() =~ "Another supper"
+
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      render_async(view)
+      assert %{state: :answered} = stored(ctx.site, id)
+
+      view = open(ctx.editor, @path <> "?tab=answered&card=" <> id)
+      refute view |> render() |> unmarked() =~ "Changed since"
+      render_click(view, "look", %{"id" => id})
+      refute view |> render() |> unmarked() =~ "Changed since"
+    end
+
+    test "leaves an ended card as it was asked", ctx do
+      %{card: card} = asked!(ctx)
+      refuse!(card, ctx.editor)
+      retitled!(ctx, "Another supper")
+
+      view = open(ctx.editor, @path <> "?tab=answered&card=" <> card.id)
+      html = view |> render() |> unmarked()
+      assert html =~ @old
+      refute html =~ "Another supper"
+      refute html =~ "Changed since"
+      assert stored(ctx.site, card.id).decision == card.decision
+    end
   end
 
   describe "the pages that show somebody else's cards" do

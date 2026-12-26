@@ -1098,6 +1098,15 @@ defmodule MishkaAutomation.Decisions.Card do
   end
 
   @doc """
+  What changed since `card` was asked, for whoever decides it now: the line it was drawn again with
+  (`MishkaAutomation.Hub.AskedCard.look_again/1`). Nil for a card that is as it was asked, and once
+  it ended.
+  """
+  @spec since(map() | nil) :: String.t() | nil
+  def since(%{state: :open, decision: %{"since" => "" <> since}}), do: since
+  def since(_as_asked_or_ended), do: nil
+
+  @doc """
   What stands in the place of the words of `card` for a reader who may not open its record
   (`MishkaAutomation.Resources.Preparations.Veiled`); nil for a card they read whole.
   """

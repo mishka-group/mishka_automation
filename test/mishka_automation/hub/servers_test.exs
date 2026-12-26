@@ -561,10 +561,10 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
       assert Exception.message(error) =~ "The tool changed after this was asked"
 
-      assert %{state: :open, decision: %{"drawn" => 2, "body" => body}} =
+      assert %{state: :open, decision: %{"drawn" => 2, "since" => since}} =
                Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
 
-      assert body =~ "its server's address"
+      assert since =~ "its server's address"
       assert {:asked, _still} = Call.status(caller(ctx, ctx.admin), call_id)
       refute_received {:outside_server, _port, %{method: "tools/call"}}
     end

@@ -2371,6 +2371,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             >
               {@d["subject"]}
             </div>
+            <p
+              :if={since = Card.since(@card)}
+              class="m-0 mt-2 text-[13px] font-medium leading-[1.6] text-[#8a6d1f]"
+              data-testid="chosen-since"
+            >
+              {since}
+            </p>
             <div
               :if={@d["body"]}
               class="mt-2 whitespace-pre-line text-[13px] font-medium leading-[1.6] text-[#3a382f]"

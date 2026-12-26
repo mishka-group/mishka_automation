@@ -26,7 +26,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   `look_again/1` is asked when a person opens the card of a change (`changes_record?/1`) and by
   their yes (`MishkaAutomation.Resources.Changes.AsShown`): when the record changed since the card was
-  drawn, the card is drawn again with the values of now.
+  drawn, the card is drawn again with the values of now, and says so while it is open
+  (`MishkaAutomation.Decisions.Card.since/1`). An ended card is never looked at again: it is what was
+  asked and what was answered.
 
   Only the agent that asked adds a line or takes its question back: the same key or sign-in of the
   same person (`MishkaAutomation.Hub.Call.own/2`), on the site the call acts on; another's call is not
@@ -196,6 +198,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
       {:changed,
        %{
          shown: %{
+           "since" => Handed.tool_changed(),
            "body" =>
              reworded(decision["body"], calls |> Enum.map(& &1["does"]) |> Enum.zip(said)),
            "calls" => Enum.zip_with(calls, said, &Map.put(&1, "does", &2)),
@@ -212,7 +215,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
     with {:ok, %HubCall{} = call} <- waiting_call(card),
          {:ok, caller} <- asker(call, card),
          {:changed, told, shown, seen} <- Call.look_again(caller, call),
-         do: {:changed, %{shown: again(shown, told), call: call, seen: seen}}
+         do: {:changed, %{shown: Map.put(shown, "since", told), call: call, seen: seen}}
   end
 
   defp marks_now(%{"card_class" => "tool_review"}, tools),
@@ -224,16 +227,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
   defp reworded(body, words) do
     now = Map.new(words)
 
-    lines =
-      body
-      |> String.replace_prefix(Handed.tool_changed() <> "\n\n", "")
-      |> String.split("\n")
-      |> Enum.map_join("\n", &Map.get(now, &1, &1))
-
-    Handed.tool_changed() <> "\n\n" <> lines
+    body
+    |> String.replace_prefix(Handed.tool_changed() <> "\n\n", "")
+    |> String.split("\n")
+    |> Enum.map_join("\n", &Map.get(now, &1, &1))
   end
-
-  defp again(shown, told), do: Map.update!(shown, "body", &(told <> "\n" <> &1))
 
   defp read_again(%{decision: %{"calls" => [_outside | _more]}}), do: tool_read_again()
   defp read_again(%{decision: %{"tool" => "outside:" <> _tool}}), do: tool_read_again()

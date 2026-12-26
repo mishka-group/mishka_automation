@@ -46,7 +46,8 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
    hub answers no aggregate of them. The bell and the emails follow it: the person the card acts as,
    or was given to, reads its title, and whoever a permission reaches reads one that names no record.
    A workflow's card stays its run's, for whom its project lets read the run (ADR 0045). An ended
-   card is what was asked and what was answered: it is never compared with the record again.
+   card is what was asked and what was answered: it is never compared with the record again, and what changed
+   since is told only while it is open (`Decisions.Card.since/1`).
 
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.

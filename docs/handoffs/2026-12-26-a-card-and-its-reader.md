@@ -14,5 +14,9 @@
   one to whoever a permission reaches.
 - **The hub's tools**: `Hub.QueryFields` keeps the card's words out of `min`, `max` and `count` of a field, since an
   aggregate never passes a read. A filter and a sort do, so the preparation answers for them.
+- **What changed since a card was asked** is `decision["since"]`, beside the body and not in it, and is drawn through
+  `Decisions.Card.since/1`: while the card is open, and never on an ended one.
+- **A press** is compared with the card as its reader reads it (`Press`, `as_read/2` of the Decisions page). The
+  preparation gives both the same card, since both are read with the same reader.
 - Tests: `test/mishka_automation_web/card_reader_test.exs`. The deck makes 14 queries with an open card and 7 on
   Answered, a run page 14, as before.

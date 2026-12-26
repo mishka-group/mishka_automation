@@ -2620,7 +2620,12 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       render_async(view)
       body = view |> element("[data-testid=chosen-body]") |> render() |> unmarked()
 
-      assert body =~ "Changed since this was asked: name"
+      assert has_element?(
+               view,
+               "[data-testid=chosen-since]",
+               "Changed since this was asked: name"
+             )
+
       assert body =~ "as it is now: Market"
       refute body =~ ctx.project.name
 

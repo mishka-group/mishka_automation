@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
       who: Asked.who(decision),
       agent: decision["agent"],
       tool: decision["tool"],
-      body: Card.veiled_text(wait) || body(decision),
+      body: Card.veiled_text(wait) || body(wait),
       asked_at: wait.inserted_at,
       ends_at: wait.until,
       open: %{href: Routes.decisions_path(wait.id), label: gettext("Open in Decisions")},
@@ -119,15 +119,15 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   end
 
   # What stands in the place of the words of a card the person may only know of
-  # (`Card.veiled_text/1`), else the call's own arguments, then what its agent added while the card waits.
-  defp body(decision) do
-    case Card.added_lines(decision) do
-      [] ->
-        decision["body"]
+  # (`Card.veiled_text/1`), else what changed since it was asked, the call's own arguments, then what
+  # its agent added while the card waits.
+  defp body(%{decision: decision} = wait) do
+    said =
+      for line <- Card.added_lines(decision),
+          do: gettext("{$agent} added: {$line}", agent: line.by, line: line.text)
 
-      lines ->
-        said = Enum.map(lines, &gettext("{$agent} added: {$line}", agent: &1.by, line: &1.text))
-        [decision["body"] | said] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n")
-    end
+    [Card.since(wait), (decision || %{})["body"] | said]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join("\n")
   end
 end
