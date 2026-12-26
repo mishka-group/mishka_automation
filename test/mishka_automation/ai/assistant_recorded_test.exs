@@ -121,12 +121,13 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
     %{stand_in: stand_in}
   end
 
-  # `text` asked about a new, empty workflow: the answer and the draft it left.
-  defp wished!(ctx, wish, text) do
+  # `text` asked about a new, empty workflow that starts as `trigger` says: the answer and the draft it
+  # left.
+  defp wished!(ctx, wish, text, trigger \\ %{"type" => "manual"}) do
     key = (AI.recording?() && AI.real_env()["OPENCODE_API_KEY"]) || "sk-test-recorded"
     wish |> turns() |> provided!(key, ctx)
     if !AI.recording?(), do: recorded_person!(ctx, wish)
-    workflow = workflow!(ctx)
+    workflow = workflow!(ctx, trigger)
     page = AssistantPage.open!(workflow, ctx.admin)
     assert {:ok, %{run_id: run_id}} = Assistant.ask(page, text, ctx.admin)
     drain()
@@ -214,7 +215,7 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
     end
   end
 
-  defp workflow!(ctx) do
+  defp workflow!(ctx, trigger \\ %{"type" => "manual"}) do
     Workflow
     |> Ash.Changeset.for_create(
       :create,
@@ -222,7 +223,7 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
         name: "New workflow",
         project_id: ctx.project.id,
         draft: %{
-          "triggers" => [%{"type" => "manual"}],
+          "triggers" => [trigger],
           "groups" => [%{"key" => "main", "name" => "Main"}],
           "steps" => []
         }
@@ -299,6 +300,26 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
       undone = AssistantWishes.undone(wish, ran!(ctx, wish, draft, stand_in))
       assert AssistantWishes.missing(wish, nil, draft) ++ undone == wish.misses
     end
+  end
+
+  # What a person picks in "Describe it" by the sound of its name, which can never ask them first.
+  test "a start that answers at once gives way to the one told once a post is published", ctx do
+    before = %{"type" => "event", "settings" => %{"event" => "blog:post:before_publish"}}
+
+    {answer, draft} =
+      wished!(
+        ctx,
+        "a_start_that_does_not_fit",
+        "When a blog post is published, ask me first, and then send an email to me.",
+        before
+      )
+
+    assert [%{"type" => "event", "settings" => %{"event" => "blog:post:published"}}] =
+             draft["triggers"]
+
+    assert ["approval", "cms.send_email"] = Enum.map(draft["steps"], & &1["type"])
+    assert answer.state == :done
+    assert answer.text =~ ~r/start/i
   end
 
   # The same recorded answers through `Assistant.ask/3`, with what it says it did.

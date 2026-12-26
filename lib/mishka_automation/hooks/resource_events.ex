@@ -141,9 +141,40 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
         do: event
   end
 
-  defp asked(resource, action) do
-    for %Ash.Resource.Change{change: {PluginBeforeHook, opts}} <- Map.get(action, :changes, []),
-        do: named(resource, "before_#{opts[:event] || action.name}")
+  defp asked(resource, action), do: for({asks, _told} <- asked_told(resource, action), do: asks)
+
+  # Each event the action asks with the one the notifier fires once it is done.
+  defp asked_told(resource, action) do
+    for %Ash.Resource.Change{change: {PluginBeforeHook, opts}} <- Map.get(action, :changes, []) do
+      case opts[:event] do
+        nil ->
+          {named(resource, "before_#{action.name}"), PluginHook.event_name(resource, action.name)}
+
+        :save ->
+          {named(resource, "before_save"), PluginHook.save_event_name(resource)}
+
+        event ->
+          {named(resource, "before_#{event}"), PluginHook.event_name(resource, action.name)}
+      end
+    end
+  end
+
+  @doc """
+  The event the core's notifier fires once the action that asks `event`, one of `asks/1`, is done:
+  `after_publish` for `before_publish`, `after_save` for `before_save`. nil for a resource without
+  the notifier, which tells nobody.
+  """
+  @spec told_after(module(), String.t()) :: String.t() | nil
+  def told_after(resource, event) do
+    fired = after_events(resource)
+
+    told =
+      for action <- Ash.Resource.Info.actions(resource),
+          {^event, told} <- asked_told(resource, action),
+          told in fired,
+          do: told
+
+    List.first(told)
   end
 
   @doc """

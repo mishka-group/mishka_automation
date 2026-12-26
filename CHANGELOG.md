@@ -663,3 +663,10 @@
 - "Pair a machine" names the hub's MCP as the hub does (`mishka-green-shop-dev`), in its command and its sentences.
 - A machine whose agent a person starts says "Connected" for a minute after a call, then when the last call was. An
   agent that had left stood there as connected for five minutes.
+- The list of CMS events names what has happened first. An event that waits for an answer stands after it and says that it
+  answers at once, so it cannot ask a person.
+- A workflow that starts while something is still being saved or published, and has a step that waits for a person, is one
+  line of the Audit, the first, with a button that starts it once that is done ("Start once a blog post is published
+  instead"). "Run it in memory" is offered only while no step waits, and the Audit says what "durable" and "in memory" mean.
+- "Describe it" fills "What it does, in one sentence" with your sentence while you typed none there. The assistant says when
+  the start and your wish do not fit, and changes the start.

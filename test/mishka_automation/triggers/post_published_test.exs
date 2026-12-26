@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Triggers.PostPublishedTest do
   alias MishkaInstaller.Event.Hook
 
   @published "blog:post:published"
+  @before "blog:post:before_publish"
   @button "blog:blog_post:after_publish"
 
   test "is not offered where no blog fires it" do
@@ -53,6 +54,21 @@ defmodule MishkaAutomation.Triggers.PostPublishedTest do
       assert unmarked(first) =~ "(any way)"
       assert {button, @button} = List.keyfind(others, @button, 1)
       assert unmarked(button) =~ "(the button alone)"
+    end
+
+    test "the one asked before stands after them all, says that it asks nobody, and names this one" do
+      choices =
+        Enum.find_value(Events.options(nil), fn {_group, choices} ->
+          if List.keyfind(choices, @before, 1), do: choices
+        end)
+
+      assert {words, @before} = List.last(choices)
+
+      assert unmarked(words) ==
+               "Before a blog post is published (any way). Answers at once, so it cannot ask a person · #{@before}"
+
+      assert %{event: %{key: @published}, once: once} = Events.told_after(@before)
+      assert once == "Start once a blog post is published instead"
     end
 
     test "the sample \"Share a published post\" starts one run however a post goes live" do

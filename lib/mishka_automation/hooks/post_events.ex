@@ -15,8 +15,9 @@ defmodule MishkaAutomation.Hooks.PostEvents do
       sentence (`MishkaAutomation.Triggers.Answer`), and reads the post as it would be saved, its
       fields right under `input` (`{{input.title}}`).
 
-  Both stand first among the events of a post, and the blog's own two for its Publish button
-  (`after_publish`, `before_publish`) say that they hear the button alone.
+  The first stands first among the events of a post, and the Audit's button starts on it in place of
+  the second (`MishkaAutomation.Triggers.Events.told_after/1`). The blog's own two for its Publish
+  button (`after_publish`, `before_publish`) say that they hear the button alone.
 
   The fields are those of the resource the blog's own post events name. None is told while no
   code fires it.
@@ -58,10 +59,12 @@ defmodule MishkaAutomation.Hooks.PostEvents do
   defp told(@before),
     do: %{
       key: @before,
-      label: gettext_noop("Before a blog post is published (any way, waits for an answer)"),
+      label: gettext_noop("Before a blog post is published (any way)"),
       among: @resource,
       fields: post_fields(),
-      answer: :changeset
+      answer: :changeset,
+      after: @published,
+      once: gettext_noop("Start once a blog post is published instead")
     }
 
   defp told(@button),
@@ -74,11 +77,10 @@ defmodule MishkaAutomation.Hooks.PostEvents do
   defp told(@before_button),
     do: %{
       key: @before_button,
-      label:
-        gettext_noop(
-          "Blog post: before its Publish button (the button alone, waits for an answer)"
-        ),
-      fields: post_fields()
+      label: gettext_noop("Blog post: before its Publish button (the button alone)"),
+      fields: post_fields(),
+      after: @button,
+      once: gettext_noop("Start once its Publish button is pressed instead")
     }
 
   defp published_fields([]), do: ["post"]
