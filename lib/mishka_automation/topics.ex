@@ -115,18 +115,18 @@ defmodule MishkaAutomation.Topics do
   @spec runs(String.t() | nil) :: [String.t()]
   def runs(site_id), do: site(site_id, "automation:run", ~w(created updated))
 
+  @doc "One run's own row, without its steps, for a page that only says where the run stands."
+  @spec run_row(String.t()) :: [String.t()]
+  def run_row(run_id), do: ["automation:run:#{run_id}"]
+
   @doc """
   Everything one run's page follows: the run, its step runs, its branches and its lines. Work outside the
   run it waits for says on the first that it moved (`MishkaAutomation.CodingTask`), and the page reads again.
   """
   @spec run(String.t()) :: [String.t()]
   def run(run_id) do
-    [
-      "automation:run:#{run_id}",
-      "automation:step_run:#{run_id}",
-      "automation:branch:#{run_id}",
-      run_events(run_id)
-    ]
+    run_row(run_id) ++
+      ["automation:step_run:#{run_id}", "automation:branch:#{run_id}", run_events(run_id)]
   end
 
   @doc """
