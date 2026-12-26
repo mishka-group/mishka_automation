@@ -28,7 +28,6 @@ defmodule MishkaAutomation.Bots.MailRaceTest do
     on_exit(fn ->
       Repo.query!("DELETE FROM oban_jobs WHERE queue LIKE 'automation%'")
       Repo.query!("DELETE FROM user_permissions")
-      Repo.query!("DELETE FROM permissions")
       Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)
     end)
 

@@ -46,9 +46,8 @@ defmodule MishkaAutomation.Test.RealQueues do
         "DELETE FROM oban_jobs WHERE queue LIKE 'automation%' OR queue = 'knowledge_eval'"
       )
 
-      # the permission the factory made is global; the sandboxed tests make their own
+      # the names of the permissions stay: the suite stored them before its first test
       Repo.query!("DELETE FROM user_permissions")
-      Repo.query!("DELETE FROM permissions")
       Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)
     end)
 
