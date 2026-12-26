@@ -457,6 +457,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
      "CodingTask :give and :again and CodingMessage :say, which a person does"},
     {MishkaAutomation.Coding.Tasks.TaskForm, "CodingTask :add, which a person does"},
     {MishkaAutomation.Coding.Workspace.HostForm, "CodingHostChange :allow, which a person does"},
+    {MishkaAutomation.People.HoldersForm,
+     "the CMS's User :add_permission and :remove_permission, which a person does here"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,
      "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :closed_sites"}

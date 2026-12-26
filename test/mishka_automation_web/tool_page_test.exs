@@ -739,6 +739,41 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     refute render(view) =~ to_string(master.email)
   end
 
+  test "a call through the hub names who it acts as: the person, or the bot, never a made-up address",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    bot = MishkaAutomation.make_bot!(%{name: "Desk bot", job: "Answers from the notes."}, opts)
+    nameless = MishkaAutomation.make_bot!(%{name: "Old bot", job: "Answers too."}, opts)
+
+    MishkaCmsCore.Accounts.User
+    |> Ash.get!(nameless.account_id, authorize?: false)
+    |> Ash.Seed.update!(%{name: nil})
+
+    for user_id <- [ctx.admin.id, bot.account_id, nameless.account_id] do
+      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+        site_id: ctx.site.id,
+        group: "all",
+        tool: @create,
+        outcome: :ok,
+        user_id: user_id
+      })
+    end
+
+    master = create_admin("master-calls@example.com")
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+    for conn <- [ctx.site_conn, log_in(build_conn_for_host(), master)] do
+      {:ok, view, _html} = live(conn, Routes.tool_path(@create, "calls"))
+      render_async(view)
+      line = "[data-testid=tool-call-line]"
+      assert has_element?(view, line, MishkaAutomation.People.display(ctx.admin))
+      assert has_element?(view, line, "Desk bot")
+      assert has_element?(view, line, "A bot")
+      refute has_element?(view, line, "nobody")
+      refute render(view) =~ "bots.invalid"
+    end
+  end
+
   test "a call of another day says its day, one of today only its time", ctx do
     {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
     workflow = workflow!(ctx, @create)

@@ -186,8 +186,8 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
     """
   end
 
-  defp who(%{user: %{email: email} = user}),
-    do: %{name: People.display(user), email: to_string(email)}
+  defp who(%{user: %{email: _read} = user}),
+    do: %{name: People.display(user), email: People.address(user)}
 
   defp who(_person), do: %{name: gettext("A person no longer here"), email: ""}
 
