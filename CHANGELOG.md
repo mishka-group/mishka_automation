@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- Two people who have the same settings open no longer write over each other: the settings of a workflow, a suite, a
+  machine, a client and an outside server's limits, a budget, a trigger, an example, a connection, a project, an MCP and a
+  source keep what each of them changed. What both changed is saved by nobody until the second has seen the other's value
+  and saves again.
+- The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
+- A new name or description of a published workflow holds at once and no longer asks for a publish.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
 - A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
