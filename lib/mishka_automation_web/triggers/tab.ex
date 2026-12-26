@@ -547,7 +547,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             </Components.chip>
           </.head>
           <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-last">
-            {Words.last(trigger)}<br />{Words.next(trigger)}
+            {Words.last(trigger)}<br />
+            {(@rests && gettext("archived: it starts nothing")) || Words.next(trigger)}
           </span>
           <span
             :if={trigger.type == "manual"}
@@ -568,7 +569,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             aria-label={gettext("Turn this trigger on or off")}
             data-testid="trigger-switch"
             class={[
-              "relative h-[22px] w-[38px] flex-none cursor-pointer rounded-xl border-0 p-0 transition-[background] duration-200 disabled:cursor-not-allowed",
+              "relative h-[22px] w-[38px] flex-none cursor-pointer rounded-xl border-0 p-0 transition-[background] duration-200 disabled:cursor-not-allowed disabled:opacity-60",
               trigger.on && "bg-[#4f4bcc]",
               !trigger.on && "bg-[#d9d7d0]"
             ]}

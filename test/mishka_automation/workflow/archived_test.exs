@@ -314,6 +314,7 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
     archive!(ctx, workflow)
     render(view)
     assert has_element?(view, ~s([title="#{@rests}"] [data-testid=triggers-add][disabled]))
+    assert has_element?(view, "[data-testid=trigger-last]", "archived: it starts nothing")
 
     for event <- ~w(switch test) do
       view
