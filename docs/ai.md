@@ -25,7 +25,7 @@ and a master on any site (`master_*` actions with `site_id`):
 
 | Row | What it is | Page |
 |---|---|---|
-| `MishkaAutomation.ModelProvider` | who answers: a kind, a name, an address, a wire, headers, limits, `unattended`, off with a reason | Settings, Models and providers; one provider's page |
+| `MishkaAutomation.ModelProvider` | who answers: a kind, a name, an address, another one of the same host where it embeds (`embeds_url`, [knowledge.md](knowledge.md) "Embedding"), a wire, headers, limits, `unattended`, off with a reason | Settings, Models and providers; one provider's page |
 | `MishkaAutomation.ModelProviderKey` | a connection of the site that holds the provider's key, and when it is used | the provider's Keys tab |
 | `MishkaAutomation.Model` | a model of the provider, listed by its plugin or added by hand; off; its conformance mark | the provider's Models tab |
 | `MishkaAutomation.ModelJob` | which model does one job, with its effort and fallback | Settings, Which model does which job |

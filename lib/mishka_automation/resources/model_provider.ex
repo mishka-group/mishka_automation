@@ -15,6 +15,9 @@ defmodule MishkaAutomation.ModelProvider do
     * `base_url` is where its calls go; nil is the kind's own address. `wire` is what that address
       speaks, the kind's own unless the kind takes another (an OpenAI-compatible address may speak
       the Anthropic Messages wire).
+    * `embeds_url` is where it turns text into vectors, for search by meaning, when that is another
+      address: on the host of its own address, since its key goes to no other. Nil: the one known
+      for the service, else its own (`MishkaAutomation.AI.Provider.embeds_at/1`).
     * `headers` are extra headers of every call (a gateway's user agent, a region), never a secret:
       a name that carries one (`authorization`, `x-api-key`, `cookie`) is refused.
       `session_header` names a header that carries a stable id of each conversation, for a gateway
@@ -67,7 +70,16 @@ defmodule MishkaAutomation.ModelProvider do
 
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
-  @setup [:name, :base_url, :wire, :unattended, :limits, :headers, :session_header]
+  @setup [
+    :name,
+    :base_url,
+    :embeds_url,
+    :wire,
+    :unattended,
+    :limits,
+    :headers,
+    :session_header
+  ]
   @system [:cap_told, :conformed, :conform, :conform_failed, :tested, :engine_read]
   @stale_seconds 900
   @limits %{
@@ -113,6 +125,9 @@ defmodule MishkaAutomation.ModelProvider do
       derives: "sanitize(trim, squish) validate(optional=[string, not_empty, max_len=60])"
 
     field :base_url, :string, derives: "sanitize(trim) validate(optional=[string, max_len=2048])"
+
+    field :embeds_url, :string,
+      derives: "sanitize(trim) validate(optional=[string, max_len=2048])"
 
     field :session_header, :string,
       derives:
@@ -428,6 +443,13 @@ defmodule MishkaAutomation.ModelProvider do
       description "Where its calls go; nil: its kind's own address."
     end
 
+    attribute :embeds_url, :string do
+      public? true
+      constraints max_length: 2048, trim?: true
+
+      description "Where it turns text into vectors, on the host of its own address; nil: the address known for the service, else its own."
+    end
+
     attribute :wire, :atom do
       allow_nil? false
       public? true
@@ -604,9 +626,10 @@ defmodule MishkaAutomation.ModelProvider do
 
   @doc """
   `provider` as the plain map a provider plugin's callbacks are handed
-  (`MishkaAutomation.AI.Provider`): `kind`, `base_url`, `wire`, `headers` and `session_header`.
+  (`MishkaAutomation.AI.Provider`): `kind`, `base_url`, `wire`, `headers`, `session_header` and
+  `embeds_url`.
   """
   @spec as_map(map()) :: map()
   def as_map(provider),
-    do: Map.take(provider, [:kind, :base_url, :wire, :headers, :session_header])
+    do: Map.take(provider, [:kind, :base_url, :wire, :headers, :session_header, :embeds_url])
 end
