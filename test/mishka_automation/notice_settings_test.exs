@@ -17,6 +17,7 @@ defmodule MishkaAutomation.NoticeSettingsTest do
 
   alias MishkaCmsCore.Notify
   alias MishkaCmsCore.Notify.Notification
+  alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Settings
 
   @types ~w(automation:run:failed automation:run:held automation:starts:turned_away
@@ -30,7 +31,10 @@ defmodule MishkaAutomation.NoticeSettingsTest do
 
   setup :automation_site
 
+  # Loading the definitions also puts every default in the node's cache as All sites' value.
   setup do
+    snapshot = SettingsState.snapshot()
+    on_exit(fn -> SettingsState.restore(snapshot) end)
     Settings.load_definitions()
     :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
     MishkaAutomation.Test.Work.reset()
