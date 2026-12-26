@@ -43,6 +43,7 @@ defmodule MishkaAutomation.ChannelIdentity do
     end
 
     custom_indexes do
+      index [:account_id], all_tenants?: true
       index [:user_id], all_tenants?: true
     end
   end

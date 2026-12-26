@@ -36,6 +36,7 @@ defmodule MishkaAutomation.ChannelCard do
 
     custom_indexes do
       index [:room_id], all_tenants?: true
+      index [:wait_id], all_tenants?: true
     end
   end
 

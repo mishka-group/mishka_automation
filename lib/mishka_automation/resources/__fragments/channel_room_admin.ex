@@ -134,7 +134,6 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
       fields do
         field :mentions_only?, :toggle do
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Only answer when it is mentioned") end
 
             description fn ->
@@ -145,7 +144,6 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
 
         field :cards?, :toggle do
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Show the decision cards of this site here") end
 
             description fn ->
@@ -168,7 +166,6 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
           end
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Who may start a workflow from here") end
 
             description fn ->
@@ -182,7 +179,6 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
           derive_value fn record -> not is_nil(record.paused_at) end
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Pause this room") end
 
             description fn ->
