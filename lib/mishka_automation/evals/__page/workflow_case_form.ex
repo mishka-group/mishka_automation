@@ -569,7 +569,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
   @spec held_options() :: [{String.t(), String.t()}]
   def held_options,
     do: [
-      {dgettext("mishka_gervaz", "Training"), "false"},
+      {dgettext("mishka_gervaz", "For learning"), "false"},
       {dgettext("mishka_gervaz", "Held back"), "true"}
     ]
 

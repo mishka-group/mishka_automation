@@ -39,7 +39,9 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
     mate = create_user_with_permissions!([@area], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
     project = create_project!(%{name: "Content"}, opts)
-    workflow = create_workflow!(%{project_id: project.id, draft: @draft}, opts)
+    started = create_workflow!(%{project_id: project.id, name: "Call home"}, opts)
+    # A draft from before a typed key was refused still holds one.
+    workflow = Ash.Seed.update!(started, %{draft: @draft})
 
     [maker_role, _mate_role] =
       for user <- [maker, mate] do
@@ -121,7 +123,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
         "headers" => %{"Authorization" => "Bearer new", "Accept" => "text/plain"}
       })
 
-    {:ok, _workflow} = MishkaAutomation.save_draft(ctx.workflow, changed, ctx.opts)
+    Ash.Seed.update!(ctx.workflow, %{draft: changed})
     ref = watch_telemetry([Template.event(:updated)])
 
     assert {:ok, refreshed} = Scope.update(ctx.saved, :refresh, ctx.maker)

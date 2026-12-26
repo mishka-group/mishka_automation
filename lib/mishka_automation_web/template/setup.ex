@@ -423,7 +423,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         Kept.drop(socket.assigns.context.actor.id, entry.key)
 
         message =
-          gettext("\"{$name}\" was created as a draft from the template.", name: entry.name)
+          gettext("\"{$name}\" was created as a draft from the template.", name: kept.name)
 
         socket
         |> assign(workflow: kept, created: true)

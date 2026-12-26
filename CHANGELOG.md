@@ -5,8 +5,13 @@
 - Initial version
 - Search by meaning works with OpenCode's key with nothing more to set: a provider that embeds at another address of its
   own host is used there. For one not known, "Address for search by meaning" stands under More beside its address; it
-  must be on the same host, since a key goes only to the host it was given for. Settings, Knowledge lists the models the
-  provider itself names, each with its price, and with no provider that can, it names the connected ones and says why.
+  must be on the same host, since a key goes only to the host it was given for. Settings, Knowledge offers the
+  models the provider itself names, at its price, and with no provider that can, it names the connected ones and says why.
+- A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
+  import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
+- Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
+  a draft was made (from which template, how it was started) is no change of it.
+- The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
   by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
@@ -25,6 +30,16 @@
   that did not pass Safety with where another is picked, instead of "Some steps still need something".
 - A step whose job has a second model that did not pass Safety says "If it fails: the step stops", with why and the way to
   Safety, not "fallback".
+- Pages say names in words. A step, a tool, a rule of "Never allowed" and a permission of the CMS show what they are
+  ("Destroy: anything in Blog"), and the code stands small beside them or in a hint: in the Library, the autonomy
+  levels, the MCP hub, People, Settings, Templates and Evals.
+- A step the run did not take says where the run went instead, or that its condition was not met.
+- An archived workflow no longer reads "live" beside "Archived", and the toast after a template is set up names the new
+  workflow.
+- When Knowledge's embedding model can't be asked, the page says how many pieces wait for it, with the way to its
+  settings.
+- Settings shows no number beside "Chat channels" while there is none, and says plainly that a platform comes with its
+  plugin.
 - A decision card that somebody answers in another window says who answered it and what, before the next card opens.
 - The short text of a card about a page keeps the words of its pictures and paragraphs apart.
 - "Failed today" on the Overview says beside today's failures how many workflows still fail, on a phone too, where it

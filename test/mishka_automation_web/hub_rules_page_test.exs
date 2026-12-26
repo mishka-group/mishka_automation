@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
 
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Hub.Rules.Kept
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubRules, HubTools}
   alias MishkaCmsCore.Agent.Operation
 
@@ -243,7 +244,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     |> render_change(%{"form" => %{"tools" => ["runs.start"]}})
 
     assert view |> element("[id^=hub-rule-form] form") |> render() |> unmarked() =~
-             "It also holds for automation:run:start, flow.subflow: other names of the same act."
+             "It also holds for #{PlainWords.rule("automation:run:start")}, #{PlainWords.rule("flow.subflow")}: other names of the same act."
   end
 
   test "turning on Every tool saves nothing until Add the rule", ctx do

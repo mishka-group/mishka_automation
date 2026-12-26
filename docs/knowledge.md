@@ -602,7 +602,7 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
      hour on the node): the mean of its similarities to every piece, one dot product. A model's
      own scale (Gemini puts an unrelated piece at 0.55, a good one at 0.72) drops out. A piece
      under the site's "Closest a meaning hit must be" (35% unless set) is not a hit.
-   - **Weights**: meaning 1, words the site's "Weight of exact words beside meaning" (50%
+   - **Weights**: meaning 1, words the site's "How much exact words count" (50%
      unless set), three times as much when the question names something exactly (a quote, a
      code like `k241` or `refund-rules`, a number).
    - **The title** weighs up to a tenth more: the part of the question's words the title holds, in

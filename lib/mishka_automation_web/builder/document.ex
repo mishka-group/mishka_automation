@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, RunsOn}
+  alias MishkaAutomation.Workflow.{Draft, OwnWords, Readable, RunsOn, TypedKeys}
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
@@ -2067,7 +2067,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # draft the workflow already holds, another person's saved one, so its scripts are not this
   # person's writing; the workflow's `:save_draft` still refuses a script that differs from it.
   # A machine a step names for the first time is asked about the same way
-  # (`MishkaAutomation.Coding.Machines.Named.refused/4`).
+  # (`MishkaAutomation.Coding.Machines.Named.refused/4`), and a key typed into a step's headers is
+  # never taken in (`MishkaAutomation.Workflow.TypedKeys`).
   defp written_rule(_op, _document, %{catch_up: true}), do: :ok
 
   defp written_rule(op, document, ctx) do
@@ -2075,10 +2076,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
     code = &ScriptWriter.scripts/1
 
     case ScriptWriter.refused(code.(after_op), code.(before), ctx[:actor], %{}, site_of(ctx)) ||
-           machine_refused(after_op, before, ctx) do
+           machine_refused(after_op, before, ctx) || key_refused(after_op, before) do
       nil -> :ok
       sentence -> {:error, sentence}
     end
+  end
+
+  defp key_refused(after_op, before) do
+    with {_step, _n, sentence} <- TypedKeys.refused(after_op, before), do: sentence
   end
 
   defp machine_refused(after_op, before, ctx) do

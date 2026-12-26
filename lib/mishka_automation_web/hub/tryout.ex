@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
   alias MishkaAutomation.Hub.{Rules, ToolVectors}
   alias MishkaAutomationWeb.{Components, Helpers, Routes}
-  alias MishkaAutomationWeb.Hub.Tried
+  alias MishkaAutomationWeb.Hub.{Cells, Tried}
   alias Phoenix.LiveView.JS
 
   @shown 3
@@ -504,9 +504,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           ]}
           data-testid="hub-tryout-tool"
         >
-          <span class={[Components.mono_font(), "flex-none text-xs font-semibold text-[#17161a]"]}>
-            {tool.name}
-          </span>
+          <span class="min-w-0 flex-[0_1_45%]"><Cells.tool_name name={tool.name} /></span>
           <span class="min-w-0 flex-auto truncate text-xs font-medium text-[#5c5a54]">
             {tool.summary}
           </span>

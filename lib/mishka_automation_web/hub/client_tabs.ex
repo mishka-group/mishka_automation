@@ -364,12 +364,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         data-outcome={call.outcome}
         class="flex w-full cursor-pointer items-baseline gap-2.5 rounded-lg border-0 border-t border-[#f0efea] bg-transparent px-2 py-2 text-left font-[inherit] first:border-t-0 hover:bg-[#faf9f6]"
       >
-        <span class={[
-          "min-w-0 flex-auto truncate text-[12.5px] font-bold text-[#17161a]",
-          Components.mono_font()
-        ]}>
-          {call.tool}
-        </span>
+        <span class="min-w-0 flex-auto"><Cells.tool_name name={call.tool} /></span>
         <span class={["flex-none text-[11.5px] font-semibold", tone(call.outcome)]}>
           {Cells.outcome_text(call)}
         </span>

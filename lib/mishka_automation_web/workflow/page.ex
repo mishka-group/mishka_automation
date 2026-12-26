@@ -418,12 +418,12 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   from the live one (`MishkaAutomation.Builder.WhatChanged`); nil when the person may not read it.
   """
   @spec version(Workflow.t(), String.t(), map()) :: map() | nil
-  def version(workflow, "draft", _actor) do
+  def version(workflow, "draft", actor) do
     %{
       version: nil,
       changes:
         if(is_nil(workflow.live_version), do: VersionChanges.diff(nil, Readable.of(workflow))),
-      against_live: if(workflow.live_version, do: Publishing.changed_fields(workflow))
+      against_live: if(workflow.live_version, do: Publishing.changed_fields(workflow, actor))
     }
   end
 
@@ -435,7 +435,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         %{
           version: version,
           changes: version.changes,
-          against_live: against_live(workflow, version)
+          against_live: against_live(workflow, version, actor)
         }
 
       _other ->
@@ -443,15 +443,15 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     end
   end
 
-  defp against_live(%{live_version_id: id}, %{id: id}), do: :live
+  defp against_live(%{live_version_id: id}, %{id: id}, _actor), do: :live
 
-  defp against_live(%{live_version: %{definition: live}}, version),
+  defp against_live(%{live_version: %{definition: live}} = workflow, version, actor),
     do:
       Definition.today(live)
       |> VersionChanges.apart(Definition.today(version.definition))
-      |> WhatChanged.told()
+      |> WhatChanged.told(%{actor: actor, site_id: workflow.site_id})
 
-  defp against_live(_workflow, _version), do: nil
+  defp against_live(_workflow, _version, _actor), do: nil
 
   @doc "The steps the lane draws: the live version's, or the draft's before the first publish."
   @spec steps(Workflow.t()) :: [map()]
@@ -801,8 +801,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def lane_word(:paused), do: gettext("Paused")
   def lane_word(_todo), do: gettext("Not reached")
 
-  @doc ~s(The version chip: "v14 live", or "never published".)
+  @doc ~s(The version chip: "v14 live", "v14" of an archived workflow, which starts nothing, or "never published".)
   @spec version_chip(Workflow.t()) :: String.t()
+  def version_chip(%{state: :archived, live_version: %{number: number}}),
+    do: gettext("v{$n}", n: number)
+
   def version_chip(%{live_version: %{number: number}}), do: gettext("v{$n} live", n: number)
   def version_chip(_workflow), do: gettext("never published")
 

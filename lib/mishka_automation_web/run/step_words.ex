@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.Run.StepWords do
 
   def short(:kept), do: gettext("not run again")
   def short(:failed), do: gettext("stopped")
-  def short(:skipped), do: gettext("condition was false")
+  def short(:skipped), do: gettext("the run went another way")
   def short(_at), do: nil
 
   @doc "The sentence for a step that stands `at`; nil for one that ended, whose result says it."

@@ -114,9 +114,17 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             </span>
             <span :if={!@read?} class="mk-skel mk-late h-5 w-12 rounded-md"></span>
           </div>
-          <div class="truncate text-[11px] font-medium text-[#6f6d68]">
+          <div class={["text-[11px] font-medium text-[#6f6d68]", !tile[:fix] && "truncate"]}>
             {if @read?, do: tile.note}
           </div>
+          <.link
+            :if={tile[:fix]}
+            navigate={tile.fix}
+            class="text-[11px] font-bold text-[#4f4bcc] no-underline hover:underline"
+            data-testid={"knowledge-number-" <> tile.key <> "-fix"}
+          >
+            {gettext("Open its settings")}
+          </.link>
         </div>
       </div>
     </div>
@@ -146,6 +154,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         label: gettext("Pieces you can read"),
         value: number(pieces.count),
         note: embedded(pieces),
+        fix: pieces[:failure] && Routes.settings_path("knowledge"),
         icon: "grid",
         tone: :b
       },
@@ -187,7 +196,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         count: count
       )
 
-  @doc "The words under Pieces: \"full text only\" until an embedder is set, and that it stopped when its model cannot be asked."
+  @doc "The words under Pieces: \"full text only\" until an embedder is set, and what waits for its model when that cannot be asked."
   @spec embedded(map()) :: String.t()
   def embedded(%{embedded: nil}), do: gettext("full text only")
   def embedded(%{count: 0}), do: gettext("none embedded yet")
@@ -195,11 +204,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   def embedded(%{count: count, embedded: embedded, failure: why}) when is_binary(why) do
     case max(count - embedded, 0) do
       0 ->
-        gettext("all embedded, stopped")
+        gettext("all embedded; the embedding model can't be asked now")
 
       waiting ->
         gettext(
-          ".input {$n :number}\n.match $n\none {{1 waits, stopped}}\n* {{{$n} wait, stopped}}",
+          ".input {$n :number}\n.match $n\none {{1 waits for the embedding model, which can't be asked now}}\n* {{{$n} wait for the embedding model, which can't be asked now}}",
           n: waiting
         )
     end

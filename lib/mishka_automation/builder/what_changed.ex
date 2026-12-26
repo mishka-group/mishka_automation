@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   What differs between two definitions of a workflow, part by part and field by field, in the words a
   person reads: "Write the draft", its "Prompt", the text before and the text now.
 
-  `told/1` takes `MishkaAutomation.Resources.Calculations.VersionChanges.apart/2`. A setting has the
+  `told/2` takes `MishkaAutomation.Resources.Calculations.VersionChanges.apart/2` and who looks. An id is
+  said by the name of what it points at, or that it is gone (`MishkaAutomation.Builder.NamedIds`),
+  with one query a kind of thing, none when no id differs. A setting has the
   label its step type gives it (`c:MishkaAutomation.StepType.labels/0`). A value that is no text is said in
   words, a choice in the words its own form gives it, a long text is cut around the place where the two begin to differ, and a value under a name
   that reads like a secret is never shown (`MishkaAutomation.Engine.Lines.received/1`): the field is
@@ -16,11 +18,12 @@ defmodule MishkaAutomation.Builder.WhatChanged do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{GroupSetup, StepGuard, WorkflowInputs}
+  alias MishkaAutomation.Builder.{GroupSetup, NamedIds, StepGuard, WorkflowInputs}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Workflow.OwnWords
+  alias MishkaAutomation.Workflow.Page.MemoryLimitsForm
 
   @hidden "[hidden]"
   @most 240
@@ -43,22 +46,41 @@ defmodule MishkaAutomation.Builder.WhatChanged do
         }
 
   @doc "The parts that differ, in the order of `VersionChanges.named/2`."
-  @spec told([%{kind: atom(), items: [VersionChanges.item()]}]) :: [change()]
-  def told(apart) do
-    for %{kind: kind, items: items} <- apart, change <- of_kind(kind, items), do: change
+  @spec told([%{kind: atom(), items: [VersionChanges.item()]}], NamedIds.reader()) :: [change()]
+  def told(apart, reader) do
+    names = apart |> pointed_at() |> NamedIds.read(reader)
+
+    for %{kind: kind, items: items} <- apart,
+        change <- of_kind(kind, items, names),
+        do: change
   end
 
-  defp of_kind(kind, []), do: [%{kind: kind, how: :order, name: nil, fields: []}]
-  defp of_kind(kind, items), do: Enum.map(items, &change(kind, &1))
+  # The values that differ and may be an id, each with what its field points at.
+  defp pointed_at(apart) do
+    for %{kind: kind, items: items} <- apart,
+        kind != :ways_changed,
+        {%{} = before, %{} = now} <- items,
+        path <- differing(before, now),
+        of = pointed(path),
+        side <- [before, now],
+        value <- side |> at(path) |> List.wrap(),
+        do: {of, value}
+  end
 
-  defp change(kind, {nil, item}),
+  # A list of ids stands at its field, one of its rows at a place in it.
+  defp pointed(path), do: path |> Enum.reverse() |> Enum.find(&is_binary/1) |> NamedIds.kind()
+
+  defp of_kind(kind, [], _names), do: [%{kind: kind, how: :order, name: nil, fields: []}]
+  defp of_kind(kind, items, names), do: Enum.map(items, &change(kind, &1, names))
+
+  defp change(kind, {nil, item}, _names),
     do: %{kind: kind, how: :added, name: name(kind, item), fields: []}
 
-  defp change(kind, {item, nil}),
+  defp change(kind, {item, nil}, _names),
     do: %{kind: kind, how: :removed, name: name(kind, item), fields: []}
 
   # A label that led nowhere ended the run there.
-  defp change(:ways_changed, {before, now}) do
+  defp change(:ways_changed, {before, now}, _names) do
     {was, is} = {before["ways"] || %{}, now["ways"] || %{}}
 
     fields =
@@ -74,14 +96,14 @@ defmodule MishkaAutomation.Builder.WhatChanged do
     %{kind: :ways_changed, how: :changed, name: name(:ways_changed, now), fields: fields}
   end
 
-  defp change(kind, {before, now}) do
+  defp change(kind, {before, now}, names) do
     labels = labels(kind, now)
 
     %{
       kind: kind,
       how: :changed,
       name: name(kind, now),
-      fields: before |> differing(now) |> Enum.map(&field(&1, before, now, labels))
+      fields: before |> differing(now) |> Enum.map(&field(&1, before, now, {labels, names}))
     }
   end
 
@@ -135,13 +157,13 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp keyed(_value), do: nil
 
   # What a step says of itself, where nothing said means what its type says.
-  defp field([key], before, now, _labels) when key in ~w(effect publishes risk_class) do
+  defp field([key], before, now, _words) when key in ~w(effect publishes risk_class) do
     %{label: word(key), before: own(key, before[key]), now: own(key, now[key]), hidden?: false}
   end
 
-  defp field(path, before, now, labels) do
+  defp field(path, before, now, {labels, names}) do
     {was, is} = {before |> Lines.received() |> at(path), now |> Lines.received() |> at(path)}
-    {before, now} = {said(path, was), said(path, is)}
+    {before, now} = {said(path, was, names), said(path, is, names)}
     # Two texts that differ and are shown alike differ in a secret in the middle of them.
     hidden? =
       @hidden in [was, is] or
@@ -151,19 +173,38 @@ defmodule MishkaAutomation.Builder.WhatChanged do
     %{label: label(path, labels), before: before, now: now, hidden?: hidden?}
   end
 
-  # What was picked in a form, in that form's words.
-  defp said(path, value) when is_binary(value) do
+  # What was picked in a form, in that form's words, and what an id points at by its name.
+  defp said(path, value, names) when is_binary(value) do
     case path |> Enum.reverse() |> choices() |> List.keyfind(value, 1) do
       {words, _value} -> words
-      nil -> text(value)
+      nil -> named(pointed(path), value, names) || text(value)
     end
   end
 
-  defp said(_path, value), do: text(value)
+  defp said(path, [_one | _more] = values, names) do
+    case Enum.any?(values, &(named(pointed(path), &1, names) != nil)) do
+      true -> Enum.map_join(values, ", ", &(named(pointed(path), &1, names) || text(&1)))
+      false -> text(values)
+    end
+  end
+
+  defp said(_path, value, _names), do: text(value)
+
+  defp named(kind, value, names) when is_binary(value) do
+    case {kind, NamedIds.id(value)} do
+      {nil, nil} -> nil
+      {nil, _id} -> NamedIds.gone(nil)
+      {kind, _id} -> NamedIds.said(kind, value, names)
+    end
+  end
+
+  defp named(_kind, _value, _names), do: nil
 
   # By the end of the path, the last name first.
   defp choices(["run_mode" | _in]),
     do: [{gettext("Durable"), "durable"}, {gettext("In memory"), "memory"}]
+
+  defp choices(["on_full", "memory" | _in]), do: MemoryLimitsForm.full_options()
 
   defp choices(["type", at, "fields" | _in]) when is_integer(at), do: WorkflowInputs.types()
   defp choices(["mode", "sandbox"]), do: sandbox_modes()
@@ -281,6 +322,29 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp label(["settings", name | rest], labels) when is_binary(name),
     do: joined([labels[name] || humanized(name) | Enum.map(rest, &word/1)])
 
+  # What a workflow keeps beside its parts, each said by itself; what an import or an extension put
+  # there goes by its own name alone.
+  defp label(["metadata", "cards", "answered_by" | _at], _labels),
+    do: gettext("Who answers its cards")
+
+  defp label(["metadata", "sandbox_first"], _labels),
+    do: gettext("Try it in the sandbox first")
+
+  defp label(["metadata" | path], _labels) do
+    name = path |> Enum.reverse() |> Enum.find("", &is_binary/1)
+    joined([gettext("Kept with it"), humanized(name)])
+  end
+
+  # A limit says itself what it is a limit of.
+  defp label(["limits", "memory" | rest], _labels),
+    do: joined([gettext("In memory") | Enum.map(rest, &word/1)])
+
+  defp label(["limits", _one | _more] = path, _labels),
+    do: path |> tl() |> Enum.map(&word/1) |> joined()
+
+  defp label(["knowledge", _one | _more] = path, _labels),
+    do: path |> tl() |> Enum.map(&word/1) |> joined()
+
   defp label(path, _labels), do: path |> Enum.map(&word/1) |> joined()
 
   defp joined(words), do: Enum.join(words, " · ")
@@ -295,6 +359,23 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp word("settings"), do: gettext("Settings")
   defp word("timeout_seconds"), do: gettext("Time limit (seconds)")
   defp word("max_run_seconds"), do: gettext("Time limit of a run (seconds)")
+  defp word("max_steps"), do: gettext("Most step runs in one run")
+  defp word("max_cost"), do: gettext("Most one run may spend (US dollars)")
+  defp word("max_parallel"), do: gettext("Most branches at once")
+  defp word("max_items"), do: gettext("Longest list")
+  defp word("max_depth"), do: gettext("Most groups inside each other")
+  defp word("max_branches"), do: gettext("Most branches in one run")
+  defp word("step_seconds"), do: gettext("Time limit of a step (seconds)")
+  defp word("loop_default"), do: gettext("Most rounds of a new loop")
+  defp word("group_defaults"), do: gettext("Rules its groups start with")
+  defp word("memory"), do: gettext("In memory")
+  defp word("on_full"), do: gettext("When it is full")
+  defp word("keep_failures"), do: gettext("Failures each server keeps")
+  defp word("keep_failure_input"), do: gettext("A kept failure keeps the run's input")
+  defp word("sample_every"), do: gettext("Write down one run in")
+  defp word("step_events"), do: gettext("Each step sends its own event")
+  defp word("reads"), do: gettext("Knowledge it reads")
+  defp word("writes"), do: gettext("Knowledge it writes")
   defp word("run_mode"), do: gettext("How it runs")
   defp word("retry"), do: gettext("Tries")
   defp word("max_attempts"), do: gettext("Most tries")

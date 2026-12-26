@@ -433,6 +433,9 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-phone-status]", words("Archived"))
     assert has_element?(view, "[data-testid=workflow-phone-status]", "Nothing starts it")
     refute has_element?(view, "[data-testid=workflow-phone-status]", "On again")
+
+    assert has_element?(view, "[data-testid=workflow-version-chip]", words("v1"))
+    refute has_element?(view, "[data-testid=workflow-version-chip]", words("v1 live"))
   end
 
   test "healthy: Run now, Pause and Edit in the builder, and the green line", ctx do
