@@ -202,6 +202,8 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
 
     assert has_element?(view, line("[data-tone=bad]"), "not the platform's")
     refute has_element?(view, line("[data-tone=mute]"))
+    view |> element(line("[data-tone=bad]")) |> render_click()
+    assert has_element?(view, "[data-testid=channel-line]", "does not match the secret")
 
     press(view, "channel-log-view-waits")
     settled(view)

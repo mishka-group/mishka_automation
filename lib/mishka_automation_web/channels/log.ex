@@ -388,8 +388,19 @@ defmodule MishkaAutomationWeb.Channels.Log do
         "Nobody was answered yet: a person looks first. Why, and what it says, is on its card in Decisions."
       )
 
-  defp note(%ChannelEvent{state: :refused, note: note}),
-    do: note || gettext("It was refused, and nobody was told.")
+  # The door keeps the word of `MishkaAutomation.Channels.Proof`.
+  defp note(%ChannelEvent{state: :refused, note: "unsigned"}),
+    do: gettext("It came without the proof the platform sends with each one. Nobody was told.")
+
+  defp note(%ChannelEvent{state: :refused, note: "old"}),
+    do:
+      gettext("Its proof is too old, as when somebody sends a caught one again. Nobody was told.")
+
+  defp note(%ChannelEvent{state: :refused}),
+    do:
+      gettext(
+        "Its proof does not match the secret of this account, so it was not the platform, or the secret was changed there."
+      )
 
   defp note(%ChannelEvent{state: :waiting}),
     do: gettext("It is kept, and read when its account and its room are on.")
