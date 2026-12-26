@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Catalog, Group}
+  alias MishkaAutomation.Hub.{Catalog, Group, SignIns}
   alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomation.Run.List, as: RunList
@@ -54,6 +54,20 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def state_text(:idle), do: gettext("Not connected")
 
   @doc """
+  The words of `state` for `client`: `state_text/1`, and "Signed out by the agent" for a revoked
+  one whose agent ended its own sign-in (`MishkaAutomation.Hub.SignIns.by_agent?/1`).
+  """
+  @spec state_text(atom(), map()) :: String.t()
+  def state_text(:revoked, client) do
+    case SignIns.by_agent?(client) do
+      true -> gettext("Signed out by the agent")
+      false -> state_text(:revoked)
+    end
+  end
+
+  def state_text(state, _client), do: state_text(state)
+
+  @doc """
   How many seconds after its last call a client reads "Active now" on its own page:
   `config :mishka_automation, :hub_active_seconds`, 120 by default. The hub keeps no open line,
   so a call is the only sign an agent is there.
@@ -92,12 +106,15 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   defp newest(at, nil), do: at
   defp newest(one, other), do: if(DateTime.after?(one, other), do: one, else: other)
 
-  @doc ~s(The words of `status/3`: "Active now", "Last call 12 min ago", "Never called".)
-  @spec status_text(atom() | {:last, DateTime.t()}) :: String.t()
-  def status_text(:active), do: gettext("Active now")
-  def status_text(:never), do: gettext("Never called")
-  def status_text({:last, at}), do: gettext("Last call {$ago}", ago: Parts.ago(at))
-  def status_text(ended), do: state_text(ended)
+  @doc """
+  The words of `status/3` for `client`: "Active now", "Last call 12 min ago", "Never called", and
+  how one that no longer works ended (`state_text/2`).
+  """
+  @spec status_text(atom() | {:last, DateTime.t()}, map()) :: String.t()
+  def status_text(:active, _client), do: gettext("Active now")
+  def status_text(:never, _client), do: gettext("Never called")
+  def status_text({:last, at}, _client), do: gettext("Last call {$ago}", ago: Parts.ago(at))
+  def status_text(ended, client), do: state_text(ended, client)
 
   @doc "The states the Clients list is kept to, each as `{label, value}`: the choices of its State filter."
   @spec state_options() :: [{String.t(), String.t()}]

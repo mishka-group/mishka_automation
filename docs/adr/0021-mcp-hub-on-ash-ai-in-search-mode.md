@@ -137,6 +137,14 @@ permission, a "site users may write" switch, shorter write keys, a forced Ask fi
 page's promise was wrong ("asks you before a tool that changes something"): a change tool runs
 alone unless the site set it to Ask first, so it now says that.
 
+**The person picks what a sign-in may do (2026-12-26).** Claude Code asks for `mcp:<group>` alone,
+so its sign-ins only read, and an agent that asks for every scope got write without its person
+choosing it. The consent page now asks: "Only read" (picked) or "Also change things", shown only to
+a master or staff who hold a tool there that changes something. The answer's scope takes the place
+of the agent's in the sealed request, and the library then checks that request and issues the code
+as it ships (OAuth lets a server give another scope than the one asked for, and the token's answer
+names it). `write_for_staff/3` is asked again on the answer.
+
 **Full lists (#185), on Ash AI only.** `content`, `dev` and `read` are `mode: :full`
 (`Hub.Protocol.Full`); `all` and `account` stay on search. Full mode wraps search mode: Ash AI
 answers, a `register_before_send` adds the caller's tools (`Hub.Catalog.for/2`) to `tools/list`,

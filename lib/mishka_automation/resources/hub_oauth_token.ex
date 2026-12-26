@@ -11,8 +11,10 @@ defmodule MishkaAutomation.HubOAuthToken do
 
   A family is one sign-in: every access token it gives carries its `chain_id`, which is the
   `sign_in` of the agent's `MishkaAutomation.HubClient`. The hub refuses a token whose family has
-  no live row left (`MishkaAutomation.Hooks.HubOAuthSignIn`), so a family that ended, by reuse or
-  by revoking the agent, stops every token it gave on the next call.
+  no live row left (`MishkaAutomation.Hooks.HubOAuthSignIn`), so a family that ended, by reuse, by
+  revoking the agent or by the agent itself, stops every token it gave on the next call. A family
+  the OAuth server ends takes the agent's client with it
+  (`MishkaAutomation.Resources.Notifiers.EndAgent`).
 
   Only the OAuth server writes these rows, and the hub reads them for that check.
   """
@@ -23,6 +25,7 @@ defmodule MishkaAutomation.HubOAuthToken do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshAuthentication.Oauth2Server.RefreshTokenResource],
+    simple_notifiers: [MishkaAutomation.Resources.Notifiers.EndAgent],
     fragments: [MishkaAutomation.Resources.Fragments.HubOAuthLinks]
 
   postgres do
