@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.{HubCallRows, HubClientRows}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -934,13 +935,29 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     ]
   end
 
+  @doc "What the sign-in picked in the server form means for the people who use its tools."
+  @spec sign_in_text(map()) :: String.t()
+  def sign_in_text(state) do
+    case state |> FormState.value(:auth, "oauth") |> Servers.per_person?() do
+      true ->
+        gettext(
+          "A person signs in the first time they use a tool of this server. Until then they do not see its tools."
+        )
+
+      false ->
+        gettext(
+          "Nobody signs in: whoever may use this server sees its tools at once, as the rules of this site let them."
+        )
+    end
+  end
+
   @doc "Whether the server form's sign-in is a shared key."
   @spec key_sign_in?(map()) :: boolean()
-  def key_sign_in?(state), do: MishkaAutomationWeb.FormState.value(state, :auth, "oauth") == "key"
+  def key_sign_in?(state), do: FormState.value(state, :auth, "oauth") == "key"
 
   @doc "Whether the server form's kind is an API, which has the address of its description too."
   @spec api_kind?(map()) :: boolean()
-  def api_kind?(state), do: MishkaAutomationWeb.FormState.value(state, :kind, "mcp") == "openapi"
+  def api_kind?(state), do: FormState.value(state, :kind, "mcp") == "openapi"
 
   defp translated(nil), do: nil
   defp translated(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)

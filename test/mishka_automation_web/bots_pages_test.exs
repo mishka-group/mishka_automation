@@ -141,7 +141,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     settings = Routes.settings_path("connections")
 
     assert has_element?(bots, "[data-testid=bots-new-team]:not([disabled])", "New team")
-    assert has_element?(bots, "[data-testid=bots-evals][disabled]", "Evals")
+    refute has_element?(bots, "[data-testid=bots-new-team]", "Not built yet")
+    assert has_element?(bots, "[data-testid=bots-evals][disabled]", "Not built yet")
     assert has_element?(bots, "a[data-testid=channels-connect]", "Connect a platform")
     assert has_element?(bots, "[data-testid=channels-connections][href='#{settings}']")
 

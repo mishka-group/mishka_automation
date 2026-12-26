@@ -989,8 +989,7 @@ defmodule MishkaAutomation.Engine.Walk do
               is_map_key(answer, "gone") do
     with false <- person_step?(step),
          %{} = wait <- card_of(state, step, place, step_run) do
-      who = [wait.answered_by_id] |> People.by_id(nil) |> Map.get(wait.answered_by_id)
-      Lines.card_answered(state.run, step, step_run, wait, who && who.name)
+      Lines.card_answered(state.run, step, step_run, wait, name_of(wait.answered_by_id))
     else
       _own_or_gone -> :ok
     end
@@ -1520,16 +1519,34 @@ defmodule MishkaAutomation.Engine.Walk do
       )
 
   # How a person's step woke, as its journal line says it: a card nobody answered in time says
-  # what followed (its wait's card, read once, only then); an answer says the step's outcome.
+  # what followed (its wait's card, read once, only then); an answer says the step's outcome, and who
+  # gave it when the card was the step's own: any other card has a line of its own (`told_answer/4`).
   defp woke_by(%{resume: %{"timeout" => true}} = piece, _outcome, state) do
-    case opened(state, Piece.durable_id(Map.put(piece, :resume, nil))) do
+    case own_card(state, piece) do
       %{decision: decision} when is_map(decision) -> {:expired, Card.expired_text(decision)}
       _none -> {:expired, nil}
     end
   end
 
-  defp woke_by(%{resume: %{"answer" => _answer}}, outcome, _state), do: {:answered, outcome}
+  defp woke_by(%{resume: %{"answer" => _answer}, step: step} = piece, outcome, state) do
+    with true <- person_step?(step),
+         %{answered_by_id: "" <> id} <- own_card(state, piece) do
+      {:answered, outcome, {id, name_of(id)}}
+    else
+      _another_card -> {:answered, outcome}
+    end
+  end
+
   defp woke_by(_piece, _outcome, _state), do: nil
+
+  defp own_card(state, piece), do: opened(state, Piece.durable_id(Map.put(piece, :resume, nil)))
+
+  defp name_of(id) do
+    case People.by_id([id], nil) do
+      %{^id => %{name: name}} -> name
+      _nobody -> nil
+    end
+  end
 
   defp go_on(%{current: id} = state, "changes", %{"back_to" => to} = answer)
        when is_binary(to) and is_map_key(state.steps, to) do

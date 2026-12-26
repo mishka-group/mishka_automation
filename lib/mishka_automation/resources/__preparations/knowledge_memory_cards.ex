@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Resources.Preparations.KnowledgeMemoryCards do
       :notes_count,
       :pages_count,
       :owner_text,
-      project: [:name, :member_count, members: members]
+      project: [:name, :slug, :member_count, members: members]
     ])
     |> Ash.Query.sort(shelf: :asc, name: :asc)
   end

@@ -170,7 +170,11 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
 
       card = Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
 
-      assert plain(card.title) == "Claude Code wants to use hub_test:project:create: “Hero”"
+      assert plain(card.title) ==
+               "Claude Code wants to use “#{Tools.name_of("hub_test:project:create")}”: “Hero”"
+
+      refute plain(card.title) =~ "hub_test:"
+      assert plain(card.decision["prompt"] || card.prompt) =~ "hub_test:project:create"
 
       assert %{"app" => "Claude Code", "via" => "key", "what" => "Hero", "agent" => name} =
                card.decision
@@ -226,9 +230,10 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       assert Asked.what(args) == "Add hero Approved by an administrator"
 
       asked = %{"what" => Asked.what(args), "app" => "Claude\nCode"}
+      tool = Tools.name_of("builder:document:apply")
 
       assert plain(Asked.named("builder:document:apply", asked)) =~
-               "Claude Code wants to use builder:document:apply: “Add hero Approved"
+               "Claude Code wants to use “#{tool}”: “Add hero Approved"
     end
 
     test "says what a tool does with no word for the agent" do

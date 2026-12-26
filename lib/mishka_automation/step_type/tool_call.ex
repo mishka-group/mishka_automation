@@ -637,11 +637,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
     decision = decision(tool, settings, data, context, change)
     changed = Handed.changed(before, decision)
 
-    {:ok,
-     %{
-       wait: %{decision: Map.update!(decision, :body, &(changed <> "\n\n" <> &1))},
-       log: [%{level: "warn", message: changed}]
-     }}
+    case is_nil(change) && unfit(tool, settings, data, context) do
+      why when is_binary(why) ->
+        refused(why)
+
+      _taken ->
+        {:ok,
+         %{
+           wait: %{decision: Map.update!(decision, :body, &(changed <> "\n\n" <> &1))},
+           log: [%{level: "warn", message: changed}]
+         }}
+    end
   end
 
   defp decision(tool, settings, data, context, change) do
@@ -678,15 +684,23 @@ defmodule MishkaAutomation.StepType.ToolCall do
       look: Handed.listed(about ++ shown, place()),
       handed: seal(tool, settings, data, context, change),
       outside: Servers.only_prefix([tool.name]),
-      calls: called(tool)
+      calls: [called(tool, change)]
     }
   end
 
-  # An outside server's tool, whose card is drawn again when its server changes it.
-  defp called(%{server_id: id} = tool) when is_binary(id),
-    do: %{name: tool.name, does: tool |> outside_words() |> List.first()}
+  # What a yes looks at once more: the words of an outside server's tool, or the record a tool of the
+  # CMS changes, as the card shows them.
+  defp called(tool, change) do
+    %{
+      name: tool.name,
+      does: tool |> outside_words() |> List.first(),
+      record: record_id(change),
+      seen: seen(change)
+    }
+  end
 
-  defp called(_own_tool), do: nil
+  defp record_id(%{built: {_action, _subject, %{id: id}}}) when is_binary(id), do: id
+  defp record_id(_changes_no_record), do: nil
 
   # Nobody here wrote what an outside server's tool does, so its card says it in the server's words.
   defp outside_words(%{server_id: id} = tool) when is_binary(id), do: [Asked.does(tool)]

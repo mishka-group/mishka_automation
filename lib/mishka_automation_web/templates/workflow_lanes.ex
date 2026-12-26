@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   end
 
   alias MishkaAutomation.Resources.Validations.MayDelete
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Pickers}
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
   alias MishkaCmsCoreWeb.TableTemplate
@@ -319,7 +319,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             </.link>
             <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
               <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
-                {@record.project && @record.project.name}
+                {@record.project && Pickers.project_name(@record.project)}
               </span>
               <Components.site_label
                 :if={SiteCell.shown?(@state)}

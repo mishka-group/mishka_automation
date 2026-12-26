@@ -7,8 +7,9 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
   "How one step is put together" on the Library (#266): a real AI step of the site and its five
   parts, the model, the tools, the skills, the checks and the guard.
 
-  The step is the one with the most tools and skills in the workflow of the site (archived ones left
-  out) that was changed last and holds an AI step. A step type is one by its `kind`, so an
+  The step is the one with the most tools and skills in the workflow of the site that was changed last
+  and holds an AI step, among those the person may change in the builder: archived ones, the workflows bots
+  run as and template tries are left out, and so are the ones of a project they only watch. A step type is one by its `kind`, so an
   extension's counts. With none on the site the five parts say what each would hold.
 
   `read/1` makes one query for the workflow, and five more for the model of its step (the providers
@@ -22,7 +23,7 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
   alias MishkaAutomation.{Plugins, Shapes, Workflow}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.Readable
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{Pickers, Routes}
 
   @typedoc "One of the five parts, as `MishkaAutomationWeb.Library.Parts.anatomy/1` draws it."
   @type part :: %{
@@ -42,26 +43,27 @@ defmodule MishkaAutomationWeb.Library.Anatomy do
           parts: [part()]
         }
 
-  @doc "The AI step of `site_id` (nil: of any site), see the moduledoc."
-  @spec read(String.t() | nil) :: t()
-  def read(site_id) do
+  @doc "The AI step of `site_id` (nil: of any site) for `actor`, see the moduledoc."
+  @spec read(String.t() | nil, map() | nil) :: t()
+  def read(site_id, actor) do
     keys =
       for module <- Plugins.all(:step_types),
           Plugins.values(module).kind == :ai,
           do: Plugins.key(module)
 
-    case workflow(site_id, keys) do
+    case workflow(site_id, keys, actor) do
       nil -> any()
       workflow -> of(workflow, step(Readable.of(workflow), keys))
     end
   end
 
-  defp workflow(_site_id, []), do: nil
+  defp workflow(_site_id, [], _actor), do: nil
 
-  defp workflow(site_id, keys) do
+  defp workflow(site_id, keys, actor) do
     Workflow
     |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
     |> on_site(site_id)
+    |> Pickers.changeable_workflows(actor)
     |> Ash.Query.filter(state != :archived and fragment("? && ?::text[]", step_types, ^keys))
     |> Ash.Query.select([:id, :site_id, :level, :draft, :updated_at])
     |> Ash.Query.unset([:load, :sort])

@@ -125,18 +125,19 @@ defmodule MishkaAutomation.Knowledge.NoteForm do
 
   @doc """
   The memories the person of the form `state` may add a note to on the form's site, as choice
-  cards: each its name and what it is. One read.
+  cards: each its name and what it is.
   """
   @spec memory_options(map()) :: [keyword()]
   def memory_options(state) do
     state
     |> writable_memories()
-    |> Enum.map(&[label: &1.name, value: &1.id, description: kind_text(&1.kind)])
+    |> Enum.map(&[label: Pickers.memory_name(&1), value: &1.id, description: kind_text(&1.kind)])
   end
 
   @doc """
   The memories `actor` may add notes to on `site_id`, the site's first, then the projects', then
-  their own, by name; a memory of a linked system keeps no notes and is left out (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`). One read.
+  their own, by name; a memory of a linked system keeps no notes and is left out (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`). One read,
+  and one of their projects, which tells two of one name apart.
   """
   @spec writable(map() | nil, String.t() | nil) :: [KnowledgeMemory.t()]
   def writable(nil, _site_id), do: []
@@ -149,6 +150,7 @@ defmodule MishkaAutomation.Knowledge.NoteForm do
     |> Ash.Query.filter(^KnowledgeReach.writable(actor))
     |> Ash.Query.filter(system not in ^linked)
     |> Ash.Query.select([:id, :name, :kind, :project_id, :origin])
+    |> Ash.Query.load(project: [:slug])
     |> Ash.read!(actor: actor, tenant: site_id)
     |> Enum.sort_by(&{order(&1.kind), String.downcase(&1.name)})
   end

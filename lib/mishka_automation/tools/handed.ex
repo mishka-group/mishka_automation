@@ -276,7 +276,7 @@ defmodule MishkaAutomation.Tools.Handed do
     end
   end
 
-  defp changed(%{calls: %{does: words}}) when is_binary(words), do: tool_changed()
+  defp changed(%{calls: [%{does: words}]}) when is_binary(words), do: tool_changed()
 
   defp changed(_changes_a_record),
     do:

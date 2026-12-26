@@ -144,6 +144,7 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
 
   test "the Plugins part lists Automation's own and the installed plugins, never one to come",
        ctx do
+    :ok = plug_in("automation:run:before_start", Malformed, %{extension: :req})
     view = open(ctx.site_conn, "/admin/dashboard/automation/settings?section=plugins")
 
     names =
@@ -163,6 +164,11 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
             has_element?(view, "[data-testid=settings-plugin-mishka_automation_#{id}-switch]")
           )
 
+    assert "Req" in titles
+
+    # A package's short name is its title; what it says of itself stands below.
+    about = "[data-testid=settings-plugin-about]"
+    assert has_element?(view, about, to_string(Application.spec(:req, :description)))
     refute has_element?(view, "[data-testid=settings-plugins] [data-testid=sample-chip]")
 
     for id <- ~w(mishka_automation_ai mishka_automation_channels mishka_automation_teams),

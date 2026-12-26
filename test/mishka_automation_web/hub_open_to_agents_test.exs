@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.HubOpenToAgentsTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  alias MishkaAutomation.Hooks.BuilderAgentDocuments
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.{AgentAccess, OpenToAgents}
   alias MishkaCmsCore.Accounts.AdminSite
@@ -158,5 +159,30 @@ defmodule MishkaAutomationWeb.HubOpenToAgentsTest do
     assert_receive %Phoenix.Socket.Broadcast{topic: "builder_agent_access:" <> _off}
     refute AgentAccess.on(@kind, workflow.id, workflow.site_id)
     assert has_element?(builder, ~s(#pb-agents-switch[aria-checked="false"]))
+  end
+
+  test "an archived workflow keeps its name, says it is archived and is not offered; a deleted one takes its switch along",
+       %{editor: editor, editor_conn: conn, workflow: workflow} do
+    {:ok, _on} = AgentAccess.turn_on(@kind, workflow, editor)
+    MishkaAutomation.archive_workflow!(workflow, %{}, actor: editor, tenant: workflow.site_id)
+
+    ask = %{kind: "automation.workflow", actor: editor, ids: [workflow.id], search: nil}
+    name = workflow.name
+
+    assert [%{name: ^name, archived: true}] = BuilderAgentDocuments.workflows(ask)
+    assert [%{archived: true}] = BuilderAgentDocuments.workflows(%{ask | ids: nil, search: name})
+    refute workflow.id in Enum.map(OpenToAgents.candidates(@kind, editor), & &1.id)
+
+    {:ok, view, _html} = open_hub(conn)
+    assert section_text(view) =~ name
+
+    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, AgentAccess.topic(workflow.id))
+    Ash.destroy!(workflow, action: :master_destroy, authorize?: false)
+
+    assert_received %Phoenix.Socket.Broadcast{topic: "builder_agent_access:" <> _off}
+    refute AgentAccess.on(@kind, workflow.id, workflow.site_id)
+
+    render_async(view)
+    refute section_text(view) =~ name
   end
 end
