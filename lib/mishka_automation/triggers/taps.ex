@@ -123,6 +123,7 @@ defmodule MishkaAutomation.Triggers.Taps do
   require Logger
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.Follow
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Trigger
@@ -336,7 +337,7 @@ defmodule MishkaAutomation.Triggers.Taps do
 
       {:error, reason} ->
         Logger.warning(
-          "automation: #{event} on site #{site_id} was not followed: #{inspect(reason)}"
+          "automation: #{event} on site #{site_id} was not followed: #{Raised.kinds(reason)}"
         )
 
         :ok
@@ -388,7 +389,10 @@ defmodule MishkaAutomation.Triggers.Taps do
         :ok
 
       {:error, reason} ->
-        Logger.warning("automation: #{event} on site #{site_id} was dropped: #{inspect(reason)}")
+        Logger.warning(
+          "automation: #{event} on site #{site_id} was dropped: #{Raised.kinds(reason)}"
+        )
+
         told(event, site_id, :dropped, 0)
     end
   end
@@ -610,7 +614,7 @@ defmodule MishkaAutomation.Triggers.Taps do
       :ok
     else
       error ->
-        Logger.warning("automation: could not tap #{event}: #{inspect(error)}")
+        Logger.warning("automation: could not tap #{event}: #{Raised.kinds(error)}")
         :error
     end
   end

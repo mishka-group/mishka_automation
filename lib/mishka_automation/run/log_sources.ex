@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Run.LogSources do
   """
 
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaInstaller.Event.Hook
 
   require Logger
@@ -90,7 +91,7 @@ defmodule MishkaAutomation.Run.LogSources do
   defp text(_none, default), do: default
 
   defp dropped(source) do
-    Logger.warning("dropped a source of the Control room's log: #{inspect(source)}")
+    Logger.warning("dropped a source of the Control room's log: #{Raised.entry(source)}")
     []
   end
 end

@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Helpers.Chain do
         {:reply, next} -> {:cont, next}
         {:reply, :halt, next} -> {:halt, next}
         {:raised, ^module} = raised -> {:halt, raised}
-        other -> {:halt, refused(event, module, other)}
+        _other -> {:halt, refused(event, module)}
       end
     end)
   end
@@ -205,19 +205,12 @@ defmodule MishkaAutomation.Helpers.Chain do
     called(module, state)
   rescue
     exception ->
-      Logger.error(
-        "[mishka_automation] a plugin of event #{inspect(event)} raised (#{inspect(module)}): " <>
-          Exception.format(:error, exception, __STACKTRACE__)
-      )
-
+      failed(module, event, "raised #{inspect(exception.__struct__)}", __STACKTRACE__)
       {:raised, module}
   end
 
-  defp refused(event, module, reply) do
-    Logger.error(
-      "[mishka_automation] #{inspect(module)} on #{inspect(event)} answered #{inspect(reply, limit: 5)}, not {:reply, data}"
-    )
-
+  defp refused(event, module) do
+    failed(module, event, "answered something else than {:reply, data}", [])
     {:raised, module}
   end
 end

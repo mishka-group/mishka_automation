@@ -263,7 +263,8 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
 
       assert [line] = failing.()
       assert line =~ "[warning] [Knowledge] Space #{space.id}"
-      assert line =~ "does not embed: " <> why
+      assert line =~ "does not embed; the space says why"
+      refute line =~ "The provider answered"
 
       assert failing.() == [], "the same failure is no news"
 
@@ -281,7 +282,7 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       ref = watch_embed()
 
       assert [line] = told(space, fn -> assert %{success: 1, failure: 0} = embed!(ctx.site) end)
-      assert line =~ "does not embed: Its embedder does not offer this model now."
+      assert line =~ "does not embed; the space says why"
       assert space(space).failure == "Its embedder does not offer this model now."
 
       # No try waits, so nothing runs before the next wake, which looks once and says nothing new.

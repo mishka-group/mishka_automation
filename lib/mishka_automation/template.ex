@@ -217,6 +217,7 @@ defmodule MishkaAutomation.Template do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.Page.Entry
   alias MishkaAutomation.Template.Questions
@@ -340,7 +341,7 @@ defmodule MishkaAutomation.Template do
         Map.new(rows, &{&1.key, &1.featured_at})
 
       {:error, error} ->
-        Logger.warning("automation featured templates were not read: #{inspect(error)}")
+        Logger.warning("automation featured templates were not read: #{Raised.kinds(error)}")
         %{}
     end
   end

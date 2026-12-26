@@ -24,6 +24,8 @@ defmodule MishkaAutomation.Memory.Warm do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Memory.Plan
 
   @waiting [:mishka_cms, :automation_memory, :warm, :waiting]
@@ -72,7 +74,7 @@ defmodule MishkaAutomation.Memory.Warm do
       {:error, error} ->
         Logger.warning(fn ->
           "automation: memory plans were not warmed, each is built by its first call: " <>
-            Exception.message(Ash.Error.to_error_class(error))
+            Raised.kinds(error)
         end)
 
         stop(:failed, 0)

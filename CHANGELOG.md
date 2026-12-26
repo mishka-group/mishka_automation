@@ -5,6 +5,8 @@
 - Initial version
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
+- A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
+  error of a job stays in its own row.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
   version and what is still open, each with its button. A paused one stays paused.
 - In the builder's publish window the button waits while something above it comes first, and the checklist names a model

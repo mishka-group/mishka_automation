@@ -23,13 +23,15 @@ defmodule MishkaAutomation.Workflow.States do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias Ash.Error.Changes.StaleRecord
   alias AshStateMachine.Errors.NoMatchingTransition
 
   @doc "The sentence a person reads for `error`, an action's refusal on a workflow."
   @spec message(term()) :: String.t()
   def message(%Ash.Error.Unknown{} = error) do
-    Logger.error("Automation could not change a workflow: " <> Exception.message(error))
+    Logger.error("Automation could not change a workflow: " <> Raised.kinds(error))
     gettext("Something went wrong on the server, so it was not done. Try again in a moment.")
   end
 

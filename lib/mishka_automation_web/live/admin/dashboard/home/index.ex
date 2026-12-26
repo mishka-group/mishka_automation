@@ -90,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
@@ -268,7 +269,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   # A part the person waits for shows its error and "Try again"; a part read again behind a live
   # change keeps what is on the screen.
   defp failed(socket, part, reason) do
-    Logger.warning("The Overview could not read its #{part}: #{inspect(reason, limit: 8)}")
+    Logger.warning("The Overview could not read its #{part}: #{Raised.kinds(reason)}")
 
     :telemetry.execute(@failed_event, %{count: 1}, %{
       part: part,

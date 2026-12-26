@@ -144,7 +144,8 @@ defmodule MishkaAutomation.WorkflowToDoTest do
     keys = Enum.map(workflow.to_do, & &1.key)
 
     assert keys == ["steps", "set_up", "answers", "sandbox", "test_extension.seo"]
-    assert log =~ ~s(dropped a malformed to-do item of a workflow: %{label: "no key"})
+    assert log =~ "dropped a malformed to-do item of a workflow: (it has no key)"
+    refute log =~ "no key\""
 
     workflow_id = ctx.workflow.id
     assert_receive {:listed, %{total: 5, open: 4}, %{workflow_id: ^workflow_id}}

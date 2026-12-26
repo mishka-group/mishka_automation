@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Hub.Claims do
   require Logger
 
   alias MishkaAutomation.Hub.{Caller, Tool}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{HubCall, HubClaim}
   alias MishkaCmsCore.Settings
 
@@ -95,7 +96,7 @@ defmodule MishkaAutomation.Hub.Claims do
 
   defp claimed({:error, error}, _asked, tool) do
     Logger.warning(
-      "[MishkaAutomation.Hub] a call of #{tool.name} was not run: its key could not be claimed: #{Exception.message(error)}"
+      "[MishkaAutomation.Hub] a call of #{tool.name} was not run: its key could not be claimed: #{Raised.kinds(error)}"
     )
 
     :error
@@ -172,7 +173,7 @@ defmodule MishkaAutomation.Hub.Claims do
 
   defp settled({:error, error}, claim) do
     Logger.warning(
-      "[MishkaAutomation.Hub] the claim of a call of #{claim.tool} was not finished (site #{claim.site_id}, claim #{claim.id}): #{Exception.message(error)}"
+      "[MishkaAutomation.Hub] the claim of a call of #{claim.tool} was not finished (site #{claim.site_id}, claim #{claim.id}): #{Raised.kinds(error)}"
     )
 
     :ok

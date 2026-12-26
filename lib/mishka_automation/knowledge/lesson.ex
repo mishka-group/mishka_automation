@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
 
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Run}
   alias MishkaAutomation.Learning.Judged
@@ -255,6 +256,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
 
   defp there?(_error), do: false
 
-  defp why(sentence) when is_binary(sentence), do: sentence
-  defp why(%module{}), do: inspect(module)
+  # A sentence is for the person: a plugin's may quote the note.
+  defp why(sentence) when is_binary(sentence), do: "it was refused in words"
+  defp why(error), do: Raised.kinds(error)
 end

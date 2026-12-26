@@ -142,7 +142,7 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
     assert run.state == :failed
     assert run.error =~ "A plugin of this step failed"
     assert log =~ ~s(a plugin of event "automation:step:after_run" raised)
-    assert log =~ "boom"
+    refute log =~ "boom"
     assert_received {[:mishka_cms, :automation_step_hook, :stopped], ^ref, _, %{why: :raised}}
   end
 

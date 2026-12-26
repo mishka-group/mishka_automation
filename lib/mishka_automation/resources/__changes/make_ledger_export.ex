@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Run.LogFile
   alias MishkaAutomation.Trust.LedgerFile
@@ -79,7 +80,9 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
         Ash.Changeset.force_change_attribute(changeset, :count, count)
 
       {:error, error} ->
-        Logger.warning("The level history could not be counted for an export: #{inspect(error)}")
+        Logger.warning(
+          "The level history could not be counted for an export: #{Raised.kinds(error)}"
+        )
 
         Ash.Changeset.add_error(changeset,
           field: :kind,

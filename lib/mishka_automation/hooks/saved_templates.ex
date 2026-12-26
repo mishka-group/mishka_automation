@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Hooks.SavedTemplates do
 
   require Ash.Query
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Template.Page.Entry
 
@@ -78,7 +79,7 @@ defmodule MishkaAutomation.Hooks.SavedTemplates do
         []
 
       {:error, error} ->
-        Logger.warning("automation saved templates were not read: #{inspect(error)}")
+        Logger.warning("automation saved templates were not read: #{Raised.kinds(error)}")
         []
     end
   end

@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubMcp
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
@@ -168,7 +169,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
 
         {:error, error} ->
           Logger.warning(
-            "[MishkaAutomation.Hub] the MCPs of the site #{site_id} were not read: #{Exception.message(error)}"
+            "[MishkaAutomation.Hub] the MCPs of the site #{site_id} were not read: #{Raised.kinds(error)}"
           )
 
           []

@@ -108,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Logger
 
   alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
@@ -334,7 +335,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     do: fn -> numbers(person, site_id, user) end
 
   defp failed(socket, part, reason) do
-    Logger.warning("The Person page could not read its #{part}: #{inspect(reason, limit: 8)}")
+    Logger.warning("The Person page could not read its #{part}: #{Raised.kinds(reason)}")
 
     :telemetry.execute(@failed_event, %{count: 1}, %{
       part: part,
