@@ -22,6 +22,9 @@
   the numbers a record keeps for itself. A card about a change says what the record holds now each time it is opened.
 - "Reminders and end times" says before the save whose defaults it sets: one site's, or every site's for a master on
   All sites.
+- Giving a card to somebody else says they get it "in the admin and by email" when the site sends cards by email too.
+- The suite of an archived workflow is read only and says why: no case is added or changed until the workflow is
+  restored.
 - On the MCP hub an open MCP counts "by anyone, no key needed", "New access key" counts an MCP's tools as its own page
   does, and "last used" stays after the key that was used is revoked.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.

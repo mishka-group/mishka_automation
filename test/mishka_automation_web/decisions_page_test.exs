@@ -1286,6 +1286,38 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert given.given_to_id == mate.id
   end
 
+  test "the give window and the given card say where the person gets it, by email too when it is on",
+       ctx do
+    mate = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+    giver = log_in(build_conn_for_host(), ctx.admin)
+
+    for {channels, where} <- [
+          {["admin"], "in the admin."},
+          {["admin", "email"], "in the admin and by email."}
+        ] do
+      {:ok, _} =
+        MishkaCmsCore.Settings.put_as(
+          ctx.admin,
+          MishkaAutomation.Decisions.Settings.keys().channels,
+          channels,
+          site_id: ctx.site.id
+        )
+
+      {:ok, view, _html} = live(giver, @path)
+      render_async(view)
+      view |> element("[data-testid=chosen-give]") |> render_click()
+      assert has_element?(view, "#give-window-sub", "They get it " <> where)
+
+      card =
+        Ash.get!(MishkaAutomation.Wait, card_id(view), authorize?: false, tenant: ctx.site.id)
+
+      {:ok, _given} = MishkaAutomation.Scope.update(card, :give, %{to_id: mate.id}, ctx.admin)
+      render_async(view)
+      assert has_element?(view, "[data-testid=chosen-given]", "They were told " <> where)
+    end
+  end
+
   test "a given card tells its giver, its receiver and everybody else their own side of it",
        ctx do
     holder = fn email ->

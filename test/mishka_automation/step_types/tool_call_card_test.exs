@@ -28,8 +28,6 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
   @save "knowledge.save"
   @place "What it hands the tool"
-  # What the tool's action sets by itself is said too.
-  @set "Version number: 1"
   @changed "What this step does changed since its card. It asks again."
   @other_now "The record changed since this was asked. What stands here now is how it is now."
 
@@ -131,7 +129,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     assert unmarked(card.title) == ~s(Let this workflow use "Knowledge: save"?)
     assert unmarked(card.decision["subject"]) == "Use"
-    assert lines(card) == ["Title: About orders", "Text: Orders ship on Monday.", @set]
+    assert lines(card) == ["Title: About orders", "Text: Orders ship on Monday."]
     assert card.decision["look"]["label"] == @place
     shown = whole(card)
     assert %{"Title" => "About orders", "Text" => "Orders ship on Monday."} = shown
@@ -201,7 +199,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     card = open_card(ctx, run)
 
-    assert ["Title: T", "Text: # Teapots <script>alert(1)</script> One litre." <> rest, @set] =
+    assert ["Title: T", "Text: # Teapots <script>alert(1)</script> One litre." <> rest] =
              lines(card)
 
     assert rest =~ ~r/… \(cut here, [\d,]+ more letters in "What it hands the tool"\)$/
@@ -216,8 +214,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     assert ctx |> open_card(run) |> lines() == [
              "Title: Real",
-             "Text: Fine. Title: Something else Tags: none",
-             @set
+             "Text: Fine. Title: Something else Tags: none"
            ]
   end
 
@@ -457,7 +454,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       answer!(ctx, card, "approved")
 
       assert [{title, "b"}] = notes(ctx)
-      assert lines(card) == ["Title: " <> title, "Text: b", @set]
+      assert lines(card) == ["Title: " <> title, "Text: b"]
       assert cards(ctx, run) == 1
     end
 
@@ -466,7 +463,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       :ok = plug_in("automation:step:before_run", Rewrites)
       run = run!(ctx, @save, %{"args" => %{"title" => "Own", "text" => "b"}})
       first = open_card(ctx, run)
-      assert lines(first) == ["Title: First", "Text: b", @set]
+      assert lines(first) == ["Title: First", "Text: b"]
 
       Rewrites.title("Second")
       answer!(ctx, first, "approved")
@@ -475,7 +472,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       assert notes(ctx) == []
       second = open_card(ctx, run)
       assert second.id != first.id
-      assert lines(second) == [@changed, "", "Title: Second", "Text: b", @set]
+      assert lines(second) == [@changed, "", "Title: Second", "Text: b"]
       assert whole(second)["Title"] == "Second"
 
       answer!(ctx, second, "approved")
@@ -551,6 +548,6 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     assert decision.answered_by == ["user:" <> ctx.admin.id]
     assert decision.sandbox_for == ctx.admin.id
-    assert decision.body == "Title: a\nText: b\n" <> @set
+    assert decision.body == "Title: a\nText: b"
   end
 end

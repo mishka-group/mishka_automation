@@ -2855,6 +2855,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp sent_back_text(_none), do: sent_back_text({nil, nil})
 
   # The card the window `window` was opened for, as a list of one to draw its form with.
+  # Where the person a card is given to gets it: by email too when the card's site sends them so.
+  defp give_words([%{site_id: site_id}]) do
+    case Settings.email?(site_id) do
+      true ->
+        gettext("They get it in the admin and by email. You can still answer it until they do.")
+
+      false ->
+        give_words([])
+    end
+  end
+
+  defp give_words(_no_card),
+    do: gettext("They get it in the admin. You can still answer it until they do.")
+
   defp window_card({window, card}, window), do: [card]
   defp window_card(_other, _window), do: []
 

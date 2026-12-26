@@ -581,7 +581,7 @@ SPDX-License-Identifier: Apache-2.0
     id={window_ids().give}
     icon="users"
     title={gettext("Give this card to someone else")}
-    sub={gettext("They get it in the admin. You can still answer it until they do.")}
+    sub={give_words(window_card(@window_card, window_ids().give))}
     request_close={Windows.ask_close(window_ids().give)}
     class="sm:w-[min(600px,calc(100vw-48px))]"
   >
