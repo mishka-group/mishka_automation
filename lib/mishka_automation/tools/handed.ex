@@ -346,8 +346,14 @@ defmodule MishkaAutomation.Tools.Handed do
   defp order({name, _value}),
     do: {Enum.find_index(@first, &(&1 == name)) || length(@first), name}
 
-  # The name of a file stays as it is.
-  defp said_name(name) do
+  @doc """
+  The name of a value as a card says it. The name of a file stays as it is.
+
+      iex> MishkaAutomation.Tools.Handed.said_name("post_id")
+      "Post id"
+  """
+  @spec said_name(term()) :: String.t()
+  def said_name(name) do
     name = name |> to_string() |> clean() |> String.slice(0, 60)
 
     if String.contains?(name, "."),

@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Changes.EvalCaseFits do
 
   A suite of another site and one that does not exist are refused with the same words, so the
   answer does not tell which ids exist elsewhere; a subject refuses an id of another site the same
-  way. One read of the suite, and what the subject reads, when the input, the expectation or the
+  way. The suite of an archived workflow rests, so no example is added to it and none is changed
+  until the workflow is restored; the suite's own work (`rests?: true`) may. One read of the suite, and what the subject reads, when the input, the expectation or the
   suite changed.
   """
 
@@ -27,9 +28,9 @@ defmodule MishkaAutomation.Resources.Changes.EvalCaseFits do
   alias MishkaAutomation.EvalSuite
 
   @impl true
-  def change(changeset, _opts, _context) do
+  def change(changeset, opts, _context) do
     case Enum.any?([:suite_id, :input, :expect], &Changeset.changing_attribute?(changeset, &1)) do
-      true -> fits(changeset, site_id(changeset))
+      true -> fits(changeset, site_id(changeset), opts[:rests?] == true)
       false -> changeset
     end
   end
@@ -39,11 +40,12 @@ defmodule MishkaAutomation.Resources.Changes.EvalCaseFits do
       changeset.tenant || Changeset.get_attribute(changeset, :site_id) ||
         Map.get(changeset.data, :site_id)
 
-  defp fits(changeset, site_id) do
+  defp fits(changeset, site_id, rests?) do
     input = Changeset.get_attribute(changeset, :input) || %{}
     expect = changeset |> Changeset.get_attribute(:expect) |> List.wrap()
 
-    with {:ok, subject} <- subject(Changeset.get_attribute(changeset, :suite_id), site_id),
+    with {:ok, subject} <-
+           subject(Changeset.get_attribute(changeset, :suite_id), site_id, rests?),
          {:ok, fitting} <-
            Expectations.fit(subject, input, Enum.map(expect, &Expected.load/1), site_id) do
       Changeset.force_change_attributes(changeset, %{
@@ -62,16 +64,21 @@ defmodule MishkaAutomation.Resources.Changes.EvalCaseFits do
     end
   end
 
-  defp subject(id, site_id) when is_binary(id) and is_binary(site_id) do
+  defp subject(id, site_id, may_rest?) when is_binary(id) and is_binary(site_id) do
     EvalSuite
     |> Ash.Query.filter(id == ^id)
     |> Ash.Query.select([:subject])
+    |> Ash.Query.load(:rests?)
     |> Ash.read_one(tenant: site_id, authorize?: false)
     |> case do
+      {:ok, %{rests?: true}} when not may_rest? -> {:error, :suite_id, rests()}
       {:ok, %{subject: subject}} -> {:ok, subject}
       _none -> :error
     end
   end
 
-  defp subject(_id, _site_id), do: :error
+  defp subject(_id, _site_id, _may_rest?), do: :error
+
+  defp rests,
+    do: gettext("Its workflow is archived. Restore the workflow to add or change its cases.")
 end

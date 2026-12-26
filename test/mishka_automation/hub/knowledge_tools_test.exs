@@ -446,6 +446,13 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
                  "input" => %{"title" => "Asked, no memory", "text" => "Kept after a yes."}
                })
 
+      %{decision: asked} =
+        Ash.get!(MishkaAutomation.Wait, card_id, authorize?: false, tenant: ctx.site.id)
+
+      assert asked["body"] =~ "Title: Asked, no memory"
+      refute asked["body"] =~ "Version number"
+      refute "Version number" in Enum.map(asked["look"]["rows"], & &1["name"])
+
       {:ok, _answered} =
         MishkaAutomation.Wait
         |> Ash.get!(card_id, authorize?: false, tenant: ctx.site.id)

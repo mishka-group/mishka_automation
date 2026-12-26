@@ -256,7 +256,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
 
   test "the suite of an archived workflow rests, and comes back with it", ctx do
     without_shipped!()
-    {suite, _kase, _view} = mugs!(ctx)
+    {suite, kase, _view} = mugs!(ctx)
     opts = [actor: ctx.admin, tenant: ctx.site.id]
     row = ~s([data-testid=evals-row][data-suite="#{suite.id}"])
     assert has_element?(open(ctx.conn, Routes.evals_path()), row)
@@ -276,6 +276,21 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     assert page |> element("[data-testid=eval-suite-remedy]") |> render() =~
              Routes.workflow_path(ctx.workflow.id)
 
+    for button <- ["eval-suite-add", "eval-suite-read"],
+        do: refute(has_element?(page, "[data-testid=#{button}]"))
+
+    render_hook(page, "eval_add", %{})
+    refute has_element?(page, "#eval-case-window form")
+
+    given = %{suite_id: suite.id, name: "Late", input: kase.input, expect: kase.expect}
+
+    for actor <- [ctx.admin, create_user_with_permissions!(["*"])] do
+      assert {:error, refused} =
+               MishkaAutomation.Scope.create(EvalCase, :add, given, actor, ctx.site.id)
+
+      assert Exception.message(refused) =~ "Restore the workflow to add or change its cases."
+    end
+
     assert {:error, refused} = MishkaAutomation.ask_eval_run(suite, opts)
     assert Exception.message(refused) =~ "Its workflow is archived."
 
@@ -286,6 +301,11 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     refute has_element?(
              open(ctx.conn, Routes.eval_suite_path(suite.id)),
              "[data-testid=eval-suite-run][disabled]"
+           )
+
+    assert has_element?(
+             open(ctx.conn, Routes.eval_suite_path(suite.id)),
+             "[data-testid=eval-suite-add]"
            )
   end
 

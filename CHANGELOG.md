@@ -30,6 +30,15 @@
 - Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
   a draft was made (from which template, how it was started) is no change of it.
 - The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
+- A decision card names a record by its title, not only by its id, when the person who looks may read it, and leaves out
+  the numbers a record keeps for itself. A card about a change says what the record holds now each time it is opened.
+- "Reminders and end times" says before the save whose defaults it sets: one site's, or every site's for a master on
+  All sites.
+- Giving a card to somebody else says they get it "in the admin and by email" when the site sends cards by email too.
+- The suite of an archived workflow is read only and says why: no case is added or changed until the workflow is
+  restored.
+- On the MCP hub an open MCP counts "by anyone, no key needed", "New access key" counts an MCP's tools as its own page
+  does, and "last used" stays after the key that was used is revoked.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
   by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
