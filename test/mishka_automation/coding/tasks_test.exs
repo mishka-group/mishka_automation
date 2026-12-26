@@ -128,6 +128,13 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert refused(reads, "tasks.list", %{}) =~ "a key that may change things"
     end
 
+    test "say themselves that a task is found by their own list, never through the workflows" do
+      told = Map.new(MishkaAutomation.Hooks.CodingTools.tools(), &{&1.name, &1.summary})
+      assert told["tasks.list"] =~ "found here, by its title"
+      assert told["tasks.list"] =~ "Never look for it in the workflows"
+      assert told["tasks.claim"] =~ "of tasks.list"
+    end
+
     test "a key that is no machine any more reads one plain sentence", ctx do
       kept = %{why: "Sold", keep_key: true}
       {:ok, _gone} = CodingMachine.change(ctx.machine, :unpair, kept, ctx.admin)
@@ -154,6 +161,12 @@ defmodule MishkaAutomation.Coding.TasksTest do
 
       assert %{ready: [%{title: "Second"}]} =
                call!(ctx.agent, "tasks.list", %{"repository" => "mishka-group/blog"})
+
+      # A site with more ready tasks than one answer holds still gives the one a person named.
+      assert %{ready: [%{title: "Second"}]} =
+               call!(ctx.agent, "tasks.list", %{"title" => "sec"})
+
+      assert %{ready: []} = call!(ctx.agent, "tasks.list", %{"title" => "%"})
 
       assert %{branch: branch} = call!(ctx.agent, "tasks.claim", %{"task_id" => second.id})
       assert branch == second.branch
@@ -182,13 +195,13 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert {:error, said} = claim.(coder, task.id)
       assert said =~ "does not work for its project"
       refute said =~ "Commerce"
-      assert %{ready: [], why: listed} = Tasks.offered(ctx.machine, nil, coder)
+      assert %{ready: [], why: listed} = Tasks.offered(ctx.machine, %{}, coder)
       refute listed =~ "Commerce"
 
       # May read no task, so hears of none.
       nobody = create_user_with_permissions!(["admin:dashboard"], site_id: ctx.site.id)
       assert claim.(nobody, task.id) == claim.(ctx.admin, Ash.UUIDv7.generate())
-      assert %{ready: [], why: nil} = Tasks.offered(ctx.machine, nil, nobody)
+      assert %{ready: [], why: nil} = Tasks.offered(ctx.machine, %{}, nobody)
     end
 
     test "say that another has it, that it is over, or that they gave it back", ctx do
@@ -274,6 +287,12 @@ defmodule MishkaAutomation.Coding.TasksTest do
 
       assert %{body: "GET /blog lists drafts.", checks: ["tests"], attempt: 1} = context
       assert context.branch == task.branch
+    end
+
+    test "hands an empty value over as empty, never as a word", ctx do
+      task = claimed!(ctx, input: %{"title" => nil, "body" => ""})
+      context = call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
+      assert %{title: nil, body: ""} = context.input
     end
 
     test "writes one numbered line and one message for each word, with its keys hidden", ctx do

@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   end
 
   defp texts(blocks), do: blocks |> Enum.reject(& &1[:note]) |> Enum.map(& &1.text)
+  # An agent's own lines, without the one that sets the key.
+  defp own(blocks), do: blocks |> texts() |> Enum.reject(&(&1 == Connect.key_line()))
   defp all_text(blocks), do: Enum.map_join(blocks, "\n", & &1.text)
 
   defmodule ExtraAgent do
@@ -56,11 +58,11 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     keys = Enum.map(Connect.agents(), & &1.key)
     assert "zed_test" in keys
     refute Enum.any?(keys, &(&1 =~ "Bad"))
-    assert [%{text: "zed mcp add mishka-shop " <> @address}] = lines("zed_test", :key)
+    assert [%{text: "zed mcp add mishka-shop " <> @address}] = lines("zed_test", :browser)
   end
 
   test "Claude Code: a key names the variable, and its .mcp.json block parses" do
-    [add, json] = lines("claude_code", :key)
+    [_set, add, json] = lines("claude_code", :key)
 
     assert add.text =~ "claude mcp add --transport http mishka-shop #{@address}"
     assert add.text =~ ~s(Authorization: Bearer $MISHKA_MCP_KEY)
@@ -70,13 +72,14 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     assert server["headers"]["Authorization"] == "Bearer ${MISHKA_MCP_KEY}"
   end
 
-  test "the real key is written only when the shown-once drawer gives it" do
-    with_key = lines("claude_code", :key, %{token: "mk_live_secret"}) |> all_text()
-    assert with_key =~ "Bearer mk_live_secret"
-    refute with_key =~ "MISHKA_MCP_KEY"
+  test "with a key every agent's first block sets it, out of the shell's history, and no line asks for it" do
+    :ok = plug_in("hub:connect", ExtraAgent)
 
-    for key <- ~w(claude_code codex opencode cursor any) do
-      refute lines(key, :key) |> all_text() =~ "mk_live_secret"
+    for key <- ~w(claude_code codex opencode cursor any zed_test) do
+      [first | own] = lines(key, :key)
+      assert first.text == "read -rs MISHKA_MCP_KEY && export MISHKA_MCP_KEY"
+      assert first.sub =~ "no history"
+      refute all_text(own) =~ "export"
     end
   end
 
@@ -133,7 +136,7 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   end
 
   test "OpenCode: its opencode.json parses, oauth off with a key, absent for the browser" do
-    [key, %{note: true, text: note}] = lines("opencode", :key)
+    [_set, key, %{note: true, text: note}] = lines("opencode", :key)
     assert note =~ "opencode --standalone"
     {:ok, config} = JSON.decode(key.text)
     server = config["mcp"]["servers"]["mishka-shop"]
@@ -150,7 +153,7 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     remote_fields = ~w(type url headers oauth identity disabled codemode timeout protocol pool)
 
     for way <- [:key, :browser] do
-      {:ok, config} = lines("opencode", way) |> texts() |> List.first() |> JSON.decode()
+      {:ok, config} = lines("opencode", way) |> own() |> List.first() |> JSON.decode()
 
       assert Map.keys(config) |> Enum.sort() == ["$schema", "mcp"]
       assert Map.keys(config["mcp"]) == ["servers"]
@@ -161,7 +164,8 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   end
 
   test "Cursor: its mcp.json parses; it says to turn on registration when the site has it off" do
-    [key] = lines("cursor", :key)
+    [_set, key, %{note: true, text: note}] = lines("cursor", :key)
+    assert note =~ "same terminal"
     {:ok, %{"mcpServers" => %{"mishka-shop" => server}}} = JSON.decode(key.text)
     assert server["headers"]["Authorization"] == "Bearer ${env:MISHKA_MCP_KEY}"
 
@@ -172,19 +176,18 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   end
 
   test "Any client: a POST of tools/list with the MCP headers" do
-    [curl] = lines("any", :key)
+    [_set, curl] = lines("any", :key)
     assert curl.text =~ "curl #{@address}"
     assert curl.text =~ "Accept: application/json, text/event-stream"
     assert curl.text =~ ~s("method":"tools/list")
   end
 
   test "an agent whose lines fail shows none" do
-    agent = %Connect{key: "broken", label: "Broken", order: 1, lines: & &1.token}
-    setup = %{address: @address, name: "mishka-shop", way: :key, token: "the-shown-key"}
+    agent = %Connect{key: "broken", label: "Broken", order: 1, lines: & &1.name}
+    setup = %{address: @address, name: "mishka-shop", way: :key}
 
     log = capture_log(fn -> assert Connect.lines(agent, setup) == [] end)
 
     assert log =~ "agent broken answered no lines"
-    refute log =~ "the-shown-key"
   end
 end

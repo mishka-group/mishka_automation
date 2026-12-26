@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentKey do
   of `MishkaAutomation.Hub.Connect.agents/0`. The answer sets `result`:
 
     * `{:ok, %{id, name, prefix, read_only, ends_at, token, blocks}}`: the key, shown once, and the
-      agent's setup with the key written in (`MishkaAutomation.Hub.Connect.lines/2`, way `:key`);
+      agent's setup, which never holds the key (`MishkaAutomation.Hub.Connect.lines/2`, way `:key`);
     * `{:error, sentence}`: why no key was made, in the action's own words.
 
   The key is named after the agent in a key's own letters, `"claude-code-builder-a1b2"`, the four
@@ -77,8 +77,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentKey do
         Connect.lines(agent, %{
           address: address,
           name: Connect.client_name(path(client.group)),
-          way: :key,
-          token: token
+          way: :key
         })
     }
   end

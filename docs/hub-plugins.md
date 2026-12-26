@@ -544,8 +544,8 @@ a link and a button, and tells the test when its button runs.
 
 The hub page, an MCP's Connect tab and the shown-once key drawer draw one tab list of agents
 (`MishkaAutomationWeb.Hub.Connect`; a pick only changes the instructions shown, it never limits who may connect). A hook on `"hub:connect"` adds one: a key, a label, an order
-and a function of the setup (`address`, `name`, `way` `:browser` or `:key`, `token` only in the
-drawer, `registration?`) that answers its lines, each `%{title:, text:}` or a `%{note:, text:}`.
+and a function of the setup (`address`, `name`, `way` `:browser` or `:key`,
+`registration?`) that answers its lines, each `%{title:, text:}` or a `%{note:, text:}`.
 
 ```elixir
 defmodule MyEditor.HubConnect do
@@ -562,8 +562,9 @@ defmodule MyEditor.HubConnect do
 end
 ```
 
-A key's lines name the variable `MISHKA_MCP_KEY` (`Connect.key_variable/0`) unless `token` is
-given. An agent with a bad key is dropped with one warning; lines that are not a list show none.
+A key's lines name the variable `MISHKA_MCP_KEY` (`Connect.key_variable/0`), and the block that sets it
+(`Connect.key_line/0`, which the shell's history does not keep the key of) stands before them by itself: no
+line ever gets the key. An agent with a bad key is dropped with one warning; lines that are not a list show none.
 
 ## A script
 

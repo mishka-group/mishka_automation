@@ -821,6 +821,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
       # As a new key's window: where it goes, for the agent picked.
       connect = "#hub-key-drawer [data-testid=hub-connect-text]"
       assert has_element?(view, connect, "/mcp/read")
+      assert has_element?(view, connect, "read -rs MISHKA_MCP_KEY")
+      refute has_element?(view, connect, new)
 
       assert {:error, :unauthorized} = sign_in(ctx.site, old, "read")
       assert {:ok, %Caller{client_id: id}} = sign_in(ctx.site, new, "read")

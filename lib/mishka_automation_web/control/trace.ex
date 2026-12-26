@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   alias MishkaAutomation.Engine.{Errors, Needs, StepChecks}
   alias MishkaAutomation.Run.List, as: RunList
-  alias MishkaAutomation.Run.Log
+  alias MishkaAutomation.Run.{Log, SiteLines}
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Routes
@@ -418,7 +418,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   def tokens_in(meta),
     do: Enum.sum_by(["tokens_in", "cache_read", "cache_write"], fn name -> meta[name] || 0 end)
 
-  @doc "The cost a line of a model or a coding agent keeps, in dollars, or \"no price\"."
+  @doc "The cost a line of a model keeps, in dollars, or \"no price\"."
   @spec line_cost(number() | nil) :: String.t()
   def line_cost(nil), do: Words.none()
   def line_cost(cost), do: (cost / 1) |> Decimal.from_float() |> Words.cost(0, 4)
@@ -432,13 +432,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp session_note("agent_failed", _meta), do: gettext("failed")
   defp session_note("agent_stopped", _meta), do: gettext("stopped")
 
-  defp session_note(_finished, meta),
-    do:
-      gettext(
-        ".input {$turns :number}\n.match $turns\none {{1 turn, {$cost}}}\n* {{{$turns} turns, {$cost}}}",
-        turns: meta["turns"] || 0,
-        cost: line_cost(meta["cost"])
-      )
+  defp session_note(_finished, meta), do: SiteLines.told(meta["turns"], meta["cost"], 4)
 
   defp line_state(:error), do: :fail
   defp line_state(:warn), do: :warned

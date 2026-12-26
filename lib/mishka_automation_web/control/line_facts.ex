@@ -6,13 +6,13 @@ defmodule MishkaAutomationWeb.Control.LineFacts do
   @moduledoc """
   What a line of the Control room's log names beside its run (`MishkaAutomation.RunEvent`'s `meta`): the
   model it asked with its tokens and cost, the tool and its server, what the judges said, the card and its
-  person, the connection, the coding agent and its machine. `fields/1` are the fields an open line shows,
+  person, the connection, the coding agent, its machine and what it told of its turns and cost. `fields/1` are the fields an open line shows,
   `links/1` the page of each thing.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Run.Log
+  alias MishkaAutomation.Run.{Log, SiteLines}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Routes
@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Control.LineFacts do
     do: [
       {gettext("Coding agent"), agent},
       {gettext("Machine"), machine},
-      {gettext("Cost"), Trace.line_cost(meta["cost"])}
+      {gettext("It told"), SiteLines.told(meta["turns"], meta["cost"], 4)}
     ]
 
   defp agent(_meta), do: []
