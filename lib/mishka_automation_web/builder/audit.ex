@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`); such a tool holds the publish. An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
-  | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses: a publish is held and refused, a try is not (`MishkaAutomation.StepType.Net.Inside`) | warning | Steps | — |
+  | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses, so neither a publish nor a try starts with it (`MishkaAutomation.StepType.Net.Inside`) | error | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
   | `machine_off`: the machine a step names (`MishkaAutomation.Coding.Machines.Named`) takes no work of this project any more, where a publish is held unless an API model may do the step, or is off, paused, closed, busy or not ready now | warning | Steps | — |
@@ -1335,13 +1335,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     }
   end
 
-  # A step whose own address every run would refuse. It holds a publish and is no error, since an
-  # error would stop the try.
+  # A step whose own address every run would refuse, as the publish does.
   defp inside_address(draft, workflow) do
     for %{id: id, message: message} <- Inside.steps(draft) do
       %{
         rule: "inside_address",
-        level: :warning,
+        level: :error,
         holds: true,
         group: steps_group(),
         node: id,
