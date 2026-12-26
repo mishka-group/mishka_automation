@@ -46,6 +46,11 @@ It says where to send a call and which sign-in to use, and the hub holds the sit
    words stay, with a hash of all it takes under `x-not-listed`, so a confirmation and a card end when
    a part that is not shown changes. What is sent there is held to the kind. An operation that needs
    such an input is no tool: nobody could tell what they agree to.
+11. **A call is held to the schema before anybody is asked.** What is missing, not taken or of the wrong kind is
+   named to the caller at once, for an MCP server's tool too, and no card opens. JSV checks it: it is there already
+   with the AI library, makes no atom of outside words and fetches nothing. A schema it cannot read holds a call to
+   its names alone. A workflow's step hands text where a number is meant, so there a number written as text is left
+   to the service.
 
 ## What was looked at
 
@@ -58,5 +63,5 @@ It says where to send a call and which sign-in to use, and the hub holds the sit
 
 - A GET is a claim, as an MCP server's hint is: a person confirms each reading operation once.
 - Swagger 2.0, files, cookies and each person's own sign-in are not there.
-- Arguments are not checked against the schema before they are sent, but for the kind of a shortened input. The
-  service checks them, and its refusal is an answer the caller reads.
+- A schema that is stricter than its service refuses a call the service would have taken. The caller reads which
+  argument it was. What the schema does not say, the service checks, and its refusal is an answer the caller reads.

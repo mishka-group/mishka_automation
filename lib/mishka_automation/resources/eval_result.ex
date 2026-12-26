@@ -223,7 +223,8 @@ defmodule MishkaAutomation.EvalResult do
       allow_nil? false
       public? true
       default []
-      description "What each try gave: `outcome`, `cut`, `status`, `ms` and `cost`."
+
+      description "What each try gave: `outcome`, `cut`, `status`, `ms`, `cost` and `unpriced`, whether a call of it has no full price."
     end
 
     attribute :reused_id, :uuid do
@@ -257,6 +258,19 @@ defmodule MishkaAutomation.EvalResult do
   end
 
   calculations do
+    calculate :unpriced,
+              :boolean,
+              expr(
+                fragment(
+                  "EXISTS (SELECT 1 FROM unnest(?) AS t WHERE t @> '{\"unpriced\": true}'::jsonb)",
+                  tries
+                )
+              ) do
+      public? true
+
+      description "Whether a call of one of its tries has no full price, so `cost` is less than it cost."
+    end
+
     calculate :held, :boolean, expr(case.held) do
       public? true
       description "Whether its example is held back; nil once the example is gone."

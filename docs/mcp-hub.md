@@ -251,7 +251,7 @@ a time. Find one by its name or address, a tag, or whether it is a tool, tick it
 later waits to be picked. A picked operation that leaves the file is no tool, and is one again when it is back.
 
 When the file changes an operation, its confirmation as a read no longer holds, and a waiting card says the new
-words: a yes to the old ones is refused, so the person reads the card again. A live workflow whose operation left the file waits until it
+words, a workflow's card too: a yes to the old ones is refused, so the person reads the card again. A live workflow whose operation left the file waits until it
 is back.
 
 The server's Overview says what the file holds and why an operation cannot be a tool: it takes a file or a cookie, it is at another address, it asks for a
@@ -412,7 +412,8 @@ From the outside in; the strictest wins (ADR 0023):
 - **The rules** (Rules tabs, `HubRule` rows): per site, MCP, key or tool, each one Alone, Ask first
   or Never. Ask first opens a card a person answers. A call its action would refuse (a name over the
   longest, a missing field, a record not on the site, a workflow with no published version to run)
-  is told so at once, and no card opens. The card says every value the call writes, beside the one
+  is told so at once, and no card opens. The same holds for an outside server's tool, by the schema its
+  server gave: the answer names each argument that is missing, not taken or of the wrong kind. The card says every value the call writes, beside the one
   the record has now.
   An outside server's tool the site let run alone asks first again once its server changes it, until
   a person chooses again (ADR 0046); its page and the Library say what changed.

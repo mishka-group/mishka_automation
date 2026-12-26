@@ -179,7 +179,7 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
   defp value(%{name: name, schema: schema, needed?: needed?}, typed) do
     case {typed, needed?} do
       {%{^name => value}, _needed?} -> settled(name, value, schema)
-      {_empty, true} -> {:error, name, sentence(gettext_noop("{$label} is required."), name)}
+      {_empty, true} -> {:error, name, missing(name)}
       {_empty, false} -> :empty
     end
   end
@@ -233,37 +233,52 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
   defp kind?("object", value), do: is_map(value)
   defp kind?(_unknown, _value), do: true
 
+  @doc "What a number `name` out of its bounds is told; `side` is `:minimum` or `:maximum`."
+  @spec beyond(:minimum | :maximum, String.t(), number()) :: String.t()
+  def beyond(:minimum, name, least),
+    do: sentence(gettext_noop("{$label} is at least {$min}."), name, min: least)
+
+  def beyond(:maximum, name, most),
+    do: sentence(gettext_noop("{$label} is at most {$max}."), name, max: most)
+
+  @doc "What a needed argument `name` that is not there is told."
+  @spec missing(String.t()) :: String.t()
+  def missing(name), do: sentence(gettext_noop("{$label} is required."), name)
+
   defp bounded(name, value, %{"minimum" => least})
        when is_number(value) and is_number(least) and value < least,
-       do:
-         {:error, name, sentence(gettext_noop("{$label} is at least {$min}."), name, min: least)}
+       do: {:error, name, beyond(:minimum, name, least)}
 
   defp bounded(name, value, %{"maximum" => most})
        when is_number(value) and is_number(most) and value > most,
-       do: {:error, name, sentence(gettext_noop("{$label} is at most {$max}."), name, max: most)}
+       do: {:error, name, beyond(:maximum, name, most)}
 
   defp bounded(name, value, _schema), do: {:ok, name, value}
 
-  defp expected(["string"], name), do: sentence(gettext_noop("{$label} must be text."), name)
+  @doc "What an argument `name` that is none of the JSON `kinds` is told: that it must be text, a number, a list."
+  @spec expected([String.t()], String.t()) :: String.t()
+  def expected(kinds, name)
 
-  defp expected(["integer"], name),
+  def expected(["string"], name), do: sentence(gettext_noop("{$label} must be text."), name)
+
+  def expected(["integer"], name),
     do: sentence(gettext_noop("{$label} must be a whole number."), name)
 
-  defp expected(["number"], name), do: sentence(gettext_noop("{$label} must be a number."), name)
+  def expected(["number"], name), do: sentence(gettext_noop("{$label} must be a number."), name)
 
-  defp expected(["array"], name),
+  def expected(["array"], name),
     do:
       sentence(gettext_noop("{$label} must be a list, such as {$example}."), name,
         example: ~s(["a", "b"])
       )
 
-  defp expected(["object"], name),
+  def expected(["object"], name),
     do:
       sentence(gettext_noop("{$label} must be an object, such as {$example}."), name,
         example: ~s({"name": "value"})
       )
 
-  defp expected(_kinds, name),
+  def expected(_kinds, name),
     do: sentence(gettext_noop("{$label} is not a value this tool takes."), name)
 
   defp sentence(text, name, more \\ []), do: plain("default", text, [label: name] ++ more)

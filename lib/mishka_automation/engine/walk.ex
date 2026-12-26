@@ -640,7 +640,9 @@ defmodule MishkaAutomation.Engine.Walk do
           plain("default", gettext_noop("Let \"{$step}\" run?"), step: step_name(piece.step)),
         prompt: asked_why(review(piece.step), piece.step, state.run.started_by_kind)
       }
-      |> Map.merge(Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside]))
+      |> Map.merge(
+        Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside, :calls])
+      )
       |> Map.merge(look)
       |> once_more(state, piece.step)
       |> Map.merge(%{

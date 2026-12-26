@@ -405,6 +405,25 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       assert JSON.decode!(request.body) == %{"sku" => "a-1", "count" => 2}
     end
 
+    test "a call its schema refuses is refused at once, and no person is asked", ctx do
+      for {args, sentences} <- [
+            {%{"body" => %{"sku" => "a-1"}}, ["sku is required", "body is not taken here"]},
+            {%{"sku" => "a-1", "body" => %{}}, ["body is not taken here"]},
+            {%{"sku" => "a-1", "count" => "two"}, ["count must be a whole number"]}
+          ] do
+        assert {:refused, {:invalid, said, _table}} =
+                 Call.run(caller(ctx), "outside:shop:createorder", args)
+
+        for sentence <- sentences, do: assert(unmarked(said) =~ sentence)
+      end
+
+      assert Ash.count!(Wait, opts(ctx)) == 0
+      assert heard() == []
+
+      assert {:asked, _card} =
+               Call.run(caller(ctx), "outside:shop:createorder", %{"sku" => "a", "count" => nil})
+    end
+
     test "a read asks until a person of the site confirms it, then runs alone", ctx do
       name = "outside:shop:listorders"
       assert {:asked, _card} = Call.run(caller(ctx), name, %{"status" => "open"})
