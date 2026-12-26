@@ -662,6 +662,25 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     """
   end
 
+  @doc """
+  What stands in the place of the words of a card the reader may only know of
+  (`MishkaAutomation.Decisions.Card.veiled_text/1`). Nothing for a card they read whole.
+  """
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  def veiled(assigns) do
+    ~H"""
+    <p
+      :if={text = Card.veiled_text(@card)}
+      class={["m-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]", @class]}
+      data-testid="card-veiled"
+    >
+      {text}
+    </p>
+    """
+  end
+
   @doc "A pill with no dot, as the design draws a card's kind and an answer: words in a tone."
   attr(:entry, :map, required: true)
   attr(:testid, :string, default: nil)

@@ -1382,7 +1382,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       runner = person!(ctx, :runner, true)
       start_run!(%{workflow_id: ctx.workflow.id}, actor: runner, tenant: ctx.site.id)
 
-      assert %{entries: [entry]} = Page.activity(%{id: runner.id}, nil, "all", 0)
+      assert %{entries: [entry]} = Page.activity(%{id: runner.id}, nil, "all", 0, ctx.admin)
       assert entry.text =~ ctx.workflow.name
     end
 
@@ -1394,11 +1394,11 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       now = DateTime.utc_now()
       later = DateTime.add(now, 31, :day)
 
-      assert %{entries: [entry]} = Page.activity(person, ctx.site.id, "all", 0, now)
+      assert %{entries: [entry]} = Page.activity(person, ctx.site.id, "all", 0, ctx.admin, now)
       assert unmarked(entry.ref) == "Run ##{run.number}"
       assert Page.activity_counts(person, ctx.site.id, now)["all"] == 1
 
-      assert %{entries: []} = Page.activity(person, ctx.site.id, "all", 0, later)
+      assert %{entries: []} = Page.activity(person, ctx.site.id, "all", 0, ctx.admin, later)
       assert Page.activity_counts(person, ctx.site.id, later)["all"] == 0
     end
   end

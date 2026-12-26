@@ -70,44 +70,46 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp line(card, kind, nil), do: then_line(card, kind)
   defp line(card, kind, said), do: then_line(card, kind) <> ". " <> said
 
-  defp then_line(%{purpose: :level, decision: decision}, :approved),
+  @doc "What followed the answer `kind` of `card`, as its line says it, with no plugin's words."
+  @spec then_line(map(), atom()) :: String.t()
+  def then_line(%{purpose: :level, decision: decision}, :approved),
     do: plain("default", gettext_noop("Raised to level {$n}"), n: (decision || %{})["to"])
 
-  defp then_line(%{purpose: :alert}, _kind), do: gettext("The alert's card is closed")
+  def then_line(%{purpose: :alert}, _kind), do: gettext("The alert's card is closed")
 
-  defp then_line(%{purpose: :extension}, :rejected),
+  def then_line(%{purpose: :extension}, :rejected),
     do: gettext("The extension was told no, with the reason")
 
-  defp then_line(%{purpose: :extension}, _kind), do: gettext("The extension was told")
+  def then_line(%{purpose: :extension}, _kind), do: gettext("The extension was told")
 
-  defp then_line(%{purpose: :hub, decision: %{"tried_on" => page}}, :approved)
-       when is_binary(page),
-       do: gettext("The call runs once in the window that asked, while it is open")
+  def then_line(%{purpose: :hub, decision: %{"tried_on" => page}}, :approved)
+      when is_binary(page),
+      do: gettext("The call runs once in the window that asked, while it is open")
 
-  defp then_line(%{purpose: :hub, decision: %{"tried_on" => page}}, _kind) when is_binary(page),
+  def then_line(%{purpose: :hub, decision: %{"tried_on" => page}}, _kind) when is_binary(page),
     do: gettext("The tried call is refused")
 
-  defp then_line(%{purpose: :hub}, :approved),
+  def then_line(%{purpose: :hub}, :approved),
     do: gettext("The agent's call runs when it looks again")
 
-  defp then_line(%{purpose: :hub}, _kind), do: gettext("The agent's call is refused")
+  def then_line(%{purpose: :hub}, _kind), do: gettext("The agent's call is refused")
 
-  defp then_line(%{purpose: :share}, :approved),
+  def then_line(%{purpose: :share}, :approved),
     do: gettext("Shared. Runs can read the note from now on")
 
-  defp then_line(%{purpose: :share}, _kind),
+  def then_line(%{purpose: :share}, _kind),
     do: gettext("Kept narrow. The note stays where it is")
 
-  defp then_line(%{purpose: :cap}, :answered),
+  def then_line(%{purpose: :cap}, :answered),
     do: gettext("The cap was raised and model calls go on")
 
-  defp then_line(%{purpose: :cap}, _kind), do: gettext("The cap stays as it is")
+  def then_line(%{purpose: :cap}, _kind), do: gettext("The cap stays as it is")
 
-  defp then_line(%{purpose: :level}, :rejected),
+  def then_line(%{purpose: :level}, :rejected),
     do: gettext("Refused. The level stays and the reason is in the ledger")
 
-  defp then_line(%{decision: decision}, :approved), do: Card.then_text(decision, :approved)
+  def then_line(%{decision: decision}, :approved), do: Card.then_text(decision, :approved)
 
-  defp then_line(_wait, :answered), do: gettext("The run went on with the answer")
-  defp then_line(_wait, :changes), do: gettext("Went back with the words")
+  def then_line(_wait, :answered), do: gettext("The run went on with the answer")
+  def then_line(_wait, :changes), do: gettext("Went back with the words")
 end

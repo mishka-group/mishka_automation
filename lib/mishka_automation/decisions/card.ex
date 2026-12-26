@@ -1065,12 +1065,18 @@ defmodule MishkaAutomation.Decisions.Card do
 
   def taken_back_text(%{decision: decision}) do
     back = (decision || %{})["taken_back"] || %{}
+    took_back(agent_name(back["by"]), back["why"])
+  end
 
+  defp took_back(agent, "" <> why) do
     plain("default", gettext_noop("{$agent} took this question back: \"{$why}\""),
-      agent: agent_name(back["by"]),
-      why: String.trim_trailing(back["why"] || "", ".")
+      agent: agent,
+      why: String.trim_trailing(why, ".")
     )
   end
+
+  defp took_back(agent, nil),
+    do: plain("default", gettext_noop("{$agent} took this question back"), agent: agent)
 
   @doc """
   Why `card` can't be answered any more, without the last period: the outside server of its tool was
@@ -1090,6 +1096,16 @@ defmodule MishkaAutomation.Decisions.Card do
       server: get_in(decision || %{}, ["gone", "server"]) || "—"
     )
   end
+
+  @doc """
+  What stands in the place of the words of `card` for a reader who may not open its record
+  (`MishkaAutomation.Resources.Preparations.Veiled`); nil for a card they read whole.
+  """
+  @spec veiled_text(map() | nil) :: String.t() | nil
+  def veiled_text(%{decision: %{"veiled" => true}}),
+    do: gettext("This card is about a record you may not open, so its words are not shown.")
+
+  def veiled_text(_read_whole), do: nil
 
   @doc "The lines the agent that asked added under its request, oldest first, each with its writer and time."
   @spec added_lines(map() | nil) :: [%{text: String.t(), by: String.t(), at: DateTime.t() | nil}]

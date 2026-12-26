@@ -611,6 +611,12 @@ for each card, does it wait for this person) or person first (`waited_by/2`: fro
 person holds, which cards wait for them), two forms of the one rule a property test holds equal.
 _Avoid_: assignees, approvers list, recipients (a mail's are the notices')
 
+**Veiled card**:
+An MCP hub call's card as someone reads it who could not open its record themselves: which agent
+asks, for whom, with which tool, about what kind of record and who answers it, and none of the
+record's words (`MishkaAutomation.Resources.Preparations.Veiled`, ADR 0061 point 7).
+_Avoid_: hidden card, redacted card, locked card (that is who may answer it, `hub_lock`)
+
 **Held spell**:
 The stretch from a workflow's first held run until none of its runs is held; its owner hears once
 per spell, not once per held run.

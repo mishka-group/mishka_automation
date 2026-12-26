@@ -15,6 +15,10 @@ defmodule MishkaAutomation.Decisions.Notices do
     * `automation:card:reminder` to the same people, and the person it was given to, when it waited
       too long, see below.
 
+  The words of an MCP hub card are those of a record, so the person it acts as and the one it was
+  given to, who may open it, read its title; whoever only a permission reaches reads the title for
+  anyone (`MishkaAutomation.Hub.Asked.title_for_anyone/1`), in the bell and by email.
+
   Each waits for the person it tells, so each is a `:warn` notice, amber in the bell.
 
   Each is a switch on the CMS's Settings page, for the site and for each person
@@ -30,7 +34,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   hands the bell over, until the card's change commits; the emails go after that.
 
   Somebody more than one open card waits for reads "Decisions still wait for you" with the title of
-  the oldest, and it opens the deck; the others read of the card, which it opens. One read finds
+  the oldest they may read whole, and it opens the deck; the others read of the card, which it opens. One read finds
   this for all the people of a reminder.
 
   ## By email
@@ -61,6 +65,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
+  alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Wait
   alias MishkaCmsCore.Accounts.User
@@ -93,7 +98,7 @@ defmodule MishkaAutomation.Decisions.Notices do
     deliver(
       wait,
       "automation:card:given",
-      of_card(wait, gettext_noop("A card was given to you")),
+      of_card(wait, gettext_noop("A card was given to you"), wait.title),
       [users: [wait.given_to_id]],
       giver
     )
@@ -101,15 +106,16 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   @doc "Tells the people who may answer `wait` that it waits for them."
   @spec new_card(map()) :: :ok
-  def new_card(wait),
-    do:
-      deliver(
-        wait,
-        "automation:card:new",
-        of_card(wait, gettext_noop("A decision waits for you")),
-        card_audience(wait),
-        nil
-      )
+  def new_card(wait) do
+    title = gettext_noop("A decision waits for you")
+
+    wait
+    |> card_audience()
+    |> Enum.group_by(&title_for(wait, &1))
+    |> Enum.each(fn {body, audience} ->
+      deliver(wait, "automation:card:new", of_card(wait, title, body), audience, nil)
+    end)
+  end
 
   @doc """
   Reminds the people who may answer `wait` that it still waits, but who a card of the site reminded
@@ -198,12 +204,15 @@ defmodule MishkaAutomation.Decisions.Notices do
     oldest = oldest_of_more(people, wait)
 
     people
-    |> Enum.group_by(&Map.get(oldest, &1.id))
+    |> Enum.group_by(fn %{id: id} ->
+      own = title_for(wait, {:users, [id]})
+      if is_map_key(oldest, id), do: {:more, oldest[id] || own}, else: {:one, own}
+    end)
     |> Enum.map(fn
-      {nil, people} ->
-        {of_card(wait, gettext_noop("A decision still waits for you")), people}
+      {{:one, title}, people} ->
+        {of_card(wait, gettext_noop("A decision still waits for you"), title), people}
 
-      {title, people} ->
+      {{:more, title}, people} ->
         {%{
            title: gettext_noop("Decisions still wait for you"),
            body: gettext("{$title} and others", title: title),
@@ -213,7 +222,8 @@ defmodule MishkaAutomation.Decisions.Notices do
     end)
   end
 
-  # The title of the oldest open card for each of `people` more than `wait` waits for, by their id.
+  # Of `people`, those more than `wait` waits for, by their id, with the title of the oldest open
+  # card they may read whole, nil when they may read none so.
   defp oldest_of_more(people, %{id: wait_id, site_id: site_id}) do
     ids = Enum.map(people, & &1.id)
     open = Ash.Expr.expr(site_id == ^site_id and state == :open and kind == :decision)
@@ -232,7 +242,9 @@ defmodule MishkaAutomation.Decisions.Notices do
           field: :title,
           tenant: ^site_id,
           query: [
-            filter: ^open and ^Audience.waits_for(Audience.parent_person(), false, site),
+            filter:
+              ^open and ^Audience.waits_for(Audience.parent_person(), false, site) and
+                ^Audience.hub_lock(Audience.parent_person()) == :none,
             sort: [inserted_at: :asc]
           ]
         )
@@ -242,13 +254,26 @@ defmodule MishkaAutomation.Decisions.Notices do
     |> Map.new(&{&1.id, &1.calculations.oldest})
   end
 
-  defp of_card(wait, title),
+  defp of_card(wait, title, body),
     do: %{
       title: title,
-      body: wait.title,
+      body: body,
       link: card_path(wait),
       open: gettext_noop("Open the card")
     }
+
+  # The title of `wait` for a part of its audience: whole for people named one by one that it acts
+  # as or was given to, and for everyone when it is no MCP hub card.
+  defp title_for(%{purpose: :hub, decision: decision} = wait, {kind, ids}) do
+    whole = [decision["acts_as"], wait.given_to_id]
+
+    case kind == :users and Enum.all?(ids, &(&1 in whole)) do
+      true -> wait.title
+      false -> Asked.title_for_anyone(decision)
+    end
+  end
+
+  defp title_for(wait, _audience), do: wait.title
 
   defp deliver(_wait, _type, _said, [], _actor), do: :ok
 

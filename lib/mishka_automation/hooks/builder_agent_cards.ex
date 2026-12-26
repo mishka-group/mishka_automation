@@ -24,7 +24,8 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   `locked` nil, or the sentence that says the person may only read it: its call acts as someone
   with more rights, such as a master
   (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`); such a card is drawn with that
-  line and no answer, and its answer is refused with it. A reason is `%{key, label}`.
+  line and no answer, says none of its record's words
+  (`MishkaAutomation.Resources.Preparations.Veiled`), and its answer is refused with it. A reason is `%{key, label}`.
   `MishkaAutomation.Hooks.BuilderAgentAnswer` answers them.
   """
   use MishkaInstaller.Event.Hook, event: "builder:agent:cards", initial: %{priority: 50}
@@ -109,7 +110,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
       who: Asked.who(decision),
       agent: decision["agent"],
       tool: decision["tool"],
-      body: body(decision),
+      body: Card.veiled_text(wait) || body(decision),
       asked_at: wait.inserted_at,
       ends_at: wait.until,
       open: %{href: Routes.decisions_path(wait.id), label: gettext("Open in Decisions")},
@@ -117,7 +118,8 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
     }
   end
 
-  # The call's own arguments, then what its agent added while the card waits.
+  # What stands in the place of the words of a card the person may only know of
+  # (`Card.veiled_text/1`), else the call's own arguments, then what its agent added while the card waits.
   defp body(decision) do
     case Card.added_lines(decision) do
       [] ->

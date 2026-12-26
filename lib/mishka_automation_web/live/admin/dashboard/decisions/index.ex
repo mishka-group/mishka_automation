@@ -18,7 +18,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   nothing waits, and "See every card" opens the same tab with no pick. An MCP hub card whose call
   acts as someone with more rights than the reader, such as a master's card on a site admin's
   deck, is shown to be read only: the line of
-  `MishkaAutomation.Resources.Validations.MayAnswer.locks/2` stands where its answers would be.
+  `MishkaAutomation.Resources.Validations.MayAnswer.locks/2` stands where its answers would be, and
+  the card, open or ended, says none of its record's words
+  (`MishkaAutomation.Resources.Preparations.Veiled`).
 
   The page is thin. A card is its wait (ADR 0007); the deck reads only the cards the person may
   answer (`MishkaAutomation.Wait`'s `:deck_waiting`, `:deck_answered`, `:deck_expired`), counted
@@ -1784,6 +1786,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       class="flex flex-col gap-[18px]"
       data-testid={if(@card.state == :cancelled, do: "drawer-gone", else: "drawer-taken-back")}
     >
+      <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
           {lately_then(@card)}. {never_answered(@card,
@@ -1808,6 +1811,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-expired">
+      <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
           {gettext("Nobody answered in time: it ended {$ago}, after {$waited}.",
@@ -1832,6 +1836,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-answer">
+      <Parts.veiled card={@card} />
       <Components.drawer_section title={gettext("The answer")}>
         <Components.drawer_rows rows={[
           {gettext("Answer"), Parts.answer_entry(@card.answer_kind).label, nil},
@@ -2368,6 +2373,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-body"
               phx-no-format
             >{@d["body"]}</div>
+            <Parts.veiled card={@card} class="mt-2" />
             <Parts.handed_on card={@card} class="mt-3">
               <:all><.look_button card={@card} /></:all>
             </Parts.handed_on>

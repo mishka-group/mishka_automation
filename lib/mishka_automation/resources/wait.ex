@@ -38,7 +38,9 @@ defmodule MishkaAutomation.Wait do
   taken from each wait for its job), through a partial index on open waits' `until`. A wait's job
   queued for a later time never holds that sweep back: the trigger's jobs are one per wait only
   among those due or running, so a wait whose `until` moved earlier ends at its next look, and the
-  later job finds it closed and cancels itself. Reading follows the run's project role.
+  later job finds it closed and cancels itself. Reading follows the run's project role, and an MCP
+  hub call's card says its record's words only to who could open that record
+  (`MishkaAutomation.Resources.Preparations.Veiled`).
   """
 
   use Ash.Resource,
@@ -605,6 +607,23 @@ defmodule MishkaAutomation.Wait do
 
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
+  end
+
+  # A card says to each reader what they may open; what only the engine reads, and the reads of
+  # level cards alone, are left as they are.
+  preparations do
+    prepare {MishkaAutomation.Resources.Preparations.Veiled,
+             except: [
+               :engine_read,
+               :open_of_run,
+               :open_of_child,
+               :open_of_gate,
+               :stale_level_requests,
+               :level_requests,
+               :master_level_requests,
+               :request_rows,
+               :master_request_rows
+             ]}
   end
 
   multitenancy do
