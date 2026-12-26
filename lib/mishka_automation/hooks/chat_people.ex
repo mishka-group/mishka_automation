@@ -76,6 +76,7 @@ defmodule MishkaAutomation.Hooks.ChatPeople do
       text: sentence,
       only_for: heard.from.external_id,
       handle: heard.handle,
+      thread: heard.room.thread,
       reply_to: if(heard.room.kind == :direct, do: nil, else: heard.message_id)
     }
 

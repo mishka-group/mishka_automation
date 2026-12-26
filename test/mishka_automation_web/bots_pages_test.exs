@@ -153,7 +153,6 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert unbuilt(open(conn, Routes.team_path("desk"))) == unbuilt(team)
 
     for {key, label} <- [
-          {"slack", "Slack"},
           {"discord", "Discord"},
           {"github", "GitHub"},
           {"x", "X"}
@@ -196,7 +195,7 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     view = ctx |> as([@bots, @channels]) |> open(Routes.bots_path())
 
     refute has_element?(view, "[data-testid=channels-planned][data-platform=telegram]")
-    assert has_element?(view, "[data-testid=channels-planned][data-platform=slack]")
+    assert has_element?(view, "[data-testid=channels-planned][data-platform=discord]")
     assert has_element?(view, "[data-testid=channels-platform][data-platform='probe.telegram']")
   end
 

@@ -262,7 +262,13 @@ defmodule MishkaAutomation.StepType.SendMessage do
     meta = %{site_id: context[:site_id], run_id: context[:run_id], channel: settings.channel}
 
     with %{} = room <- Room.fetch(context[:site_id], settings.channel, data),
-         {:ok, delivery} <- Room.send(room, values(settings, data), context[:key]) do
+         {:ok, delivery} <-
+           Room.send(
+             room,
+             values(settings, data),
+             context[:key],
+             Room.thread(settings.channel, data)
+           ) do
       :telemetry.execute(@sent, %{}, Map.put(meta, :outcome, :sent))
 
       line =

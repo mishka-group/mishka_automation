@@ -19,6 +19,9 @@
 - Telegram: connect the bot of the site, hear private messages, commands and, when you choose so, every message of a
   group, and write there with buttons. "Send a Telegram message" is its own step. A site can switch it off under
   Settings, Plugins. In a development site the practice chat plays Telegram, so no account is needed to try it.
+- Slack: connect an app of the site from a manifest that is ready to paste, hear mentions, direct messages and buttons,
+  and answer in the thread that asked. "Send a Slack message" is its own step. A site can switch it off, and in a
+  development site the practice chat plays it.
 - A person of a chat links their account of the site with a code, made on the page of the platform for one person and
   one use. The rules there say who may start a workflow from a chat and who may answer a decision. "Unlink" ends it.
 - A room of a chat can show the decision cards of the site. A linked person approves or rejects one there, with the

@@ -194,6 +194,12 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "subject" => "Hello",
       "text" => "It is here."
     },
+    "slack.send_message" => %{
+      "room" => "room.gone",
+      "text" => "It is here.",
+      "button" => "Open it",
+      "button_url" => "https://example.com"
+    },
     "telegram.send_message" => %{
       "room" => "room.gone",
       "text" => "It is here.",
@@ -309,6 +315,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "cms.notify" => {"settings", {"title", "Another title"}},
     "cms.send_email" => {"subject", "Another title"},
     "cms.send_message" => {"settings", {"subject", "Another title"}},
+    "slack.send_message" => {"settings", {"text", "Another text"}},
     "telegram.send_message" => {"settings", {"text", "Another text"}},
     "signal" => {"settings", {"name", "order.sent"}},
     "flow.subflow" => {"settings", {"input", "{\"id\": 1}"}},

@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Channels.Practice.PortalForm do
+  @moduledoc """
+  What a person pastes in the settings of a chat platform, on the practice page that plays it
+  (`MishkaAutomation.Channels.Practice`): the manifest of an app in Slack
+  (`MishkaAutomation.Channels.Practice.Slack.make_app/2`). One gervaz form over a resource with no table;
+  the row it answers holds the number of the bot that was made, in `bot`.
+  """
+
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :practice_portal
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :pasted, :textarea do
+          required true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The manifest of the app") end
+            rows 6
+          end
+        end
+      end
+
+      submit do
+        create do
+          label fn -> dgettext("mishka_gervaz", "Make the app") end
+          loading_label fn -> dgettext("mishka_gervaz", "Making it…") end
+        end
+
+        cancel label: "Cancel", visible: false
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      description "Makes an app of the practice chat that plays Slack, from its manifest (the practice page)."
+      accept [:pasted]
+      manual MishkaAutomation.Channels.Practice.PortalForm.Save
+    end
+  end
+
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
+  attributes do
+    uuid_primary_key :id
+
+    attribute :pasted, :string,
+      public?: true,
+      allow_nil?: false,
+      constraints: [max_length: 20_000]
+
+    attribute :bot, :string
+  end
+end
+
+defmodule MishkaAutomation.Channels.Practice.PortalForm.Save do
+  @moduledoc """
+  Saves `MishkaAutomation.Channels.Practice.PortalForm`: the app is made on the practice page of the
+  person's own site.
+  """
+
+  use Ash.Resource.ManualCreate
+
+  alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Channels.Practice.{Slack, World}
+  alias MishkaAutomation.Helpers.FormSite
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+    with pid when is_pid(pid) <- Process.whereis(World),
+         {:ok, site_id} when is_binary(site_id) <- FormSite.of(changeset.tenant, actor),
+         {:ok, token} <-
+           changeset |> Changeset.get_attribute(:pasted) |> Slack.make_app(site_id),
+         {:ok, bot} <- World.bot(token) do
+      {:ok,
+       struct(changeset.resource, %{id: Changeset.get_attribute(changeset, :id), bot: bot.id})}
+    else
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, InvalidAttribute.exception(field: :pasted, message: sentence)}
+
+      _not_here ->
+        {:error, Ash.Error.Forbidden.exception([])}
+    end
+  end
+
+  def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+end

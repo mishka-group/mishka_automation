@@ -678,6 +678,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            @engine},
           {MishkaAutomation.Channels.Practice.SayForm, :all,
            "what a person plays in the practice chat of a development site"},
+          {MishkaAutomation.Channels.Practice.PortalForm, :all,
+           "what a person plays in the practice chat of a development site"},
           {Connection, [:master_get], @one_row},
           {Connection, [:pick], @pick},
           {Connection, [:engine_read, :sign, :remind, :try_again, :skipping, :working, :used],

@@ -156,13 +156,19 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
 
     assert "The engine" in titles
     assert "Autonomy levels" in titles
-    assert has_element?(view, "[data-testid=settings-plugin-mishka_automation_telegram-switch]")
+
+    for id <- ~w(telegram slack),
+        do:
+          assert(
+            has_element?(view, "[data-testid=settings-plugin-mishka_automation_#{id}-switch]")
+          )
+
     refute has_element?(view, "[data-testid=settings-plugins] [data-testid=sample-chip]")
 
-    for id <- ~w(mishka_automation_ai mishka_automation_channels mishka_automation_slack),
+    for id <- ~w(mishka_automation_ai mishka_automation_channels mishka_automation_teams),
         do: refute(has_element?(view, "[data-testid=settings-plugin-#{id}-switch]"))
 
-    assert MishkaAutomation.Settings.Installed.fetch("mishka_automation_slack", ctx.site.id) ==
+    assert MishkaAutomation.Settings.Installed.fetch("mishka_automation_teams", ctx.site.id) ==
              nil
   end
 

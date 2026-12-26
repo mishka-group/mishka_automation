@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Channels.Practice.SayForm do
   @moduledoc """
   What a person writes in the practice chat (`MishkaAutomation.Channels.Practice`): one gervaz form
   over a resource with no table. The page hands it the bot, the room and who writes in `defaults`;
-  saving it says the words there, and the row it answers holds how the site answered, in `answered`.
+  saving it says the words there, and the row it answers holds how the site answered, in `answered`, or
+  that the platform of the bot does not send such words, in `kept?`.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -79,6 +80,7 @@ defmodule MishkaAutomation.Channels.Practice.SayForm do
     attribute :person, :string, public?: true, allow_nil?: false
     attribute :text, :string, public?: true, allow_nil?: false, constraints: [max_length: 1_000]
     attribute :answered, :integer
+    attribute :kept?, :boolean, default: false
   end
 end
 
@@ -107,7 +109,11 @@ defmodule MishkaAutomation.Channels.Practice.SayForm.Save do
       {:ok,
        struct(
          changeset.resource,
-         Map.merge(said, %{id: Changeset.get_attribute(changeset, :id), answered: answered})
+         Map.merge(said, %{
+           id: Changeset.get_attribute(changeset, :id),
+           answered: answered,
+           kept?: status == :kept
+         })
        )}
     else
       _not_here -> {:error, Ash.Error.Forbidden.exception([])}

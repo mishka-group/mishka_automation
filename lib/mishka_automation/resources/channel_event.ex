@@ -171,8 +171,8 @@ defmodule MishkaAutomation.ChannelEvent do
     end
 
     update :told do
-      description "The job: how telling it ended."
-      accept [:state, :taken_by, :note, :room_id, :text]
+      description "The job: how telling it ended, and the names that were found for it."
+      accept [:state, :taken_by, :note, :room_id, :text, :room_name, :from_name]
       change set_attribute(:sealed_handle, nil)
     end
 

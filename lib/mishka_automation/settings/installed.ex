@@ -5,10 +5,10 @@
 defmodule MishkaAutomation.Settings.Installed do
   @moduledoc """
   The plugins Automation is built from, as the Settings page's Plugins part (#31) and a plugin's
-  page (#74) list them: Automation's own five, the engine (`mishka_automation`) and its Autonomy
+  page (#74) list them: Automation's own, the engine (`mishka_automation`) and its Autonomy
   levels (`MishkaAutomation.Workflow.Trust.plugin/0`, whose settings the engine reads), always on,
-  and Budget (`budget/0`), Coding agents (`MishkaAutomation.Coding`) and Telegram
-  (`MishkaAutomation.Channels.Telegram`), which a site may switch off; then every package that
+  and Budget (`budget/0`), Coding agents (`MishkaAutomation.Coding`) and each chat platform that
+  ships with it (Telegram, Slack), which a site may switch off; then every package that
   registers a hook on one of Automation's mishka_installer events
   (`automation:…`), read from the installer's own registry (`MishkaInstaller.Event.Event.get/0`),
   grouped by the package (`extension`) that holds each hook. Nothing is copied or cached: a
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   require Ash.Query
 
-  alias MishkaAutomation.Channels.Telegram
+  alias MishkaAutomation.Channels.{Slack, Telegram}
   alias MishkaAutomation.{Coding, Events, Plugins, StepFamily}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
@@ -69,7 +69,8 @@ defmodule MishkaAutomation.Settings.Installed do
   @core "mishka_automation"
   @budget "mishka_automation_budget"
   @coding Coding.plugin()
-  @telegram Telegram.plugin()
+  # The chat platforms that ship with Automation, each with the step type it brings.
+  @chats [{Telegram, Telegram.SendStep}, {Slack, Slack.SendStep}]
   @runs_on [
     "automation:step:before_run",
     "automation:step:after_run",
@@ -97,19 +98,15 @@ defmodule MishkaAutomation.Settings.Installed do
   def budget_on?(site_id), do: Map.get(Store.map(@off, site_id), @budget) != true
 
   @doc """
-  Every plugin: Automation's own five, then the installed ones (by package name). One read of the
-  installer's registry; a plugin that adds step types, Telegram among them, counts the workflows
+  Every plugin: Automation's own, then the installed ones (by package name). One read of the
+  installer's registry; a plugin that adds step types, a chat platform among them, counts the workflows
   that use them (one count each).
   """
   @spec list(String.t() | nil) :: [plugin()]
   def list(site_id),
-    do: [
-      engine(),
-      levels(),
-      budgets(site_id),
-      coding(),
-      telegram(site_id) | installed(site_id, nil)
-    ]
+    do:
+      [engine(), levels(), budgets(site_id), coding()] ++
+        chats(site_id) ++ installed(site_id, nil)
 
   @doc """
   The plugin `id` (its package name), or nil: one of Automation's own or an installed package. It
@@ -122,8 +119,14 @@ defmodule MishkaAutomation.Settings.Installed do
       {levels, levels} -> levels()
       {@budget, _levels} -> budgets(site_id)
       {@coding, _levels} -> coding()
-      {@telegram, _levels} -> telegram(site_id)
-      _installed -> List.first(installed(site_id, id))
+      _another -> of_a_chat(id, site_id) || List.first(installed(site_id, id))
+    end
+  end
+
+  defp of_a_chat(id, site_id) do
+    case Enum.find(@chats, fn {platform, _step} -> platform.plugin() == id end) do
+      nil -> nil
+      chat -> chat(chat, site_id)
     end
   end
 
@@ -450,19 +453,23 @@ defmodule MishkaAutomation.Settings.Installed do
     })
   end
 
-  defp telegram(site_id) do
-    step_types = [Plugins.key(Telegram.SendStep)]
+  defp chats(site_id), do: Enum.map(@chats, &chat(&1, site_id))
 
-    @telegram
-    |> own(gettext("Telegram"),
-      adds: gettext("Your bot in Telegram: its chats, its groups and your channel"),
+  defp chat({platform, step}, site_id) do
+    %{label: name, plugin: plugin} = platform.info()
+    step_types = [Plugins.key(step)]
+
+    plugin
+    |> own(name,
+      adds:
+        gettext("Your bot in {$name}: its rooms, its private chats and its buttons", name: name),
       events: [Events.channel_platforms(), Plugins.event(:step_types)],
       icon: "chat",
       tone: :b,
       page: :channels,
       gives: [
         {gettext("Step types"), Enum.join(step_types, ", ")},
-        {gettext("Chat platforms"), Telegram.info().label}
+        {gettext("Chat platforms"), name}
       ],
       settings: []
     )
@@ -470,10 +477,12 @@ defmodule MishkaAutomation.Settings.Installed do
       core?: false,
       step_types: step_types,
       used: used([], step_types, [], site_id),
-      off_text: gettext("Off: nothing is heard from Telegram and nothing is sent there."),
+      off_text:
+        gettext("Off: nothing is heard from {$name} and nothing is sent there.", name: name),
       off_ask:
         gettext(
-          "Nothing is heard from Telegram and nothing is sent there while it is off. Messages wait. A workflow with a Telegram step shows \"missing step type\" and cannot be published until it is back on. The accounts stay."
+          "Nothing is heard from {$name} and nothing is sent there while it is off. Messages wait. A workflow with a step of {$name} shows \"missing step type\" and cannot be published until it is back on. The accounts stay.",
+          name: name
         )
     })
   end

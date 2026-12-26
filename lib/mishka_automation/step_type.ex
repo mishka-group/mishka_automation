@@ -779,14 +779,20 @@ defmodule MishkaAutomation.StepType do
     end
   end
 
-  # The coding agents and Telegram are plugins of their own that ship with this one
-  # (`MishkaAutomation.Coding`, `MishkaAutomation.Channels.Telegram`).
+  # The coding agents and each chat platform are plugins of their own that ship with this one
+  # (`MishkaAutomation.Coding`, `MishkaAutomation.Channels.PostStep`).
   defp plugin_of(MishkaAutomation.Coding.Step.Session), do: MishkaAutomation.Coding.plugin()
 
-  defp plugin_of(MishkaAutomation.Channels.Telegram.SendStep),
-    do: MishkaAutomation.Channels.Telegram.plugin()
+  defp plugin_of(module) do
+    chat =
+      if Code.ensure_loaded?(module) and function_exported?(module, :chat_platform, 0),
+        do: module.chat_platform().info()
 
-  defp plugin_of(module), do: module |> Application.get_application() |> to_string()
+    case chat do
+      %{plugin: plugin} when is_binary(plugin) -> plugin
+      _its_package -> module |> Application.get_application() |> to_string()
+    end
+  end
 
   @doc """
   The outcomes of a step type that mean it did not go well: `"error"`, then its `:failures`.

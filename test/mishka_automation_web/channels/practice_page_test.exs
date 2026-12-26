@@ -12,8 +12,8 @@ defmodule MishkaAutomationWeb.Channels.PracticePageTest do
 
   import MishkaAutomation.Test.Chat
 
-  alias MishkaAutomation.ChannelEvent
-  alias MishkaAutomation.Channels.{Accounts, Message, Practice}
+  alias MishkaAutomation.{ChannelAccount, ChannelEvent, Scope}
+  alias MishkaAutomation.Channels.{Accounts, Message, Practice, Slack}
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomationWeb.Routes
 
@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Channels.PracticePageTest do
   end
 
   defp write(view, text) do
-    view |> form("[data-testid=practice-page] form", form: %{text: text}) |> render_submit()
+    view |> form("[data-testid=practice-say] form", form: %{text: text}) |> render_submit()
     render(view)
   end
 
@@ -100,6 +100,49 @@ defmodule MishkaAutomationWeb.Channels.PracticePageTest do
     view |> element("[data-testid=practice-answers][data-with=wait]") |> render_click()
     assert has_element?(view, "[data-testid=practice-answers][data-with=wait][aria-checked=true]")
     assert send_card(chat) == {:wait, 30}
+  end
+
+  test "an app of Slack's is made from the manifest of the first step, and its address is tested",
+       ctx do
+    by = writer(ctx.site)
+    conn = log_in(build_conn_for_host(), by)
+    {:ok, account} = Scope.create(ChannelAccount, :connect, %{platform: "slack"}, by, ctx.site.id)
+    guide = Accounts.guide(account, Slack, "localhost")
+    view = open(conn)
+
+    paste = fn text ->
+      view
+      |> form("[data-testid=practice-make-slack] form", form: %{pasted: text})
+      |> render_submit()
+
+      render(view)
+    end
+
+    assert paste.("not a manifest") =~ "This is not the manifest of an app."
+
+    paste.(hd(guide.steps).code)
+    assert has_element?(view, "[data-testid=practice-bot]", "not connected yet")
+    [{token, _bot}] = World.bots(ctx.site.id)
+    %{"signing" => signing} = Practice.Slack.keys(token)
+    for shown <- [token, signing], do: assert(render(view) =~ shown)
+
+    test_address = fn ->
+      view |> element("[data-testid=practice-test-address]") |> render_click()
+    end
+
+    # Nothing is believed before the site knows the signing secret.
+    test_address.()
+    assert has_element?(view, "[data-testid=practice-status]", "This site refused it")
+
+    {:ok, account} = Scope.update(account, :next, %{}, by)
+    {:ok, account} = Scope.update(account, :next, %{}, by)
+    {:ok, _known} = Scope.update(account, :check, %{values: Practice.Slack.keys(token)}, by)
+    test_address.()
+    assert has_element?(view, "[data-testid=practice-status]", "This site took it.")
+    assert has_element?(view, "[data-testid=practice-bot]", "connected")
+
+    write(view, "/help")
+    assert has_element?(view, "[data-testid=practice-status]", "Slack does not send this")
   end
 
   test "another site sees neither the bot nor what was written to it", ctx do
