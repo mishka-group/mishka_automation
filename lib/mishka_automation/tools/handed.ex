@@ -107,14 +107,30 @@ defmodule MishkaAutomation.Tools.Handed do
       "One 2. Two"
   """
   @spec clean(term()) :: String.t()
-  def clean(text), do: text |> to_string() |> String.replace(@unseen, " ") |> String.trim()
+  def clean(text) do
+    text = to_string(text)
+
+    if one_line?(text),
+      do: String.trim(text),
+      else: text |> String.replace(@unseen, " ") |> String.trim()
+  end
 
   @doc """
   `text` with a space for each letter nobody sees, its line breaks kept: for a value that is shown
   as it is and never has to be sent back letter by letter.
   """
   @spec visible(String.t()) :: String.t()
-  def visible(text), do: String.replace(text, @unseen_in_line, " ")
+  def visible(text),
+    do: if(seen?(text), do: text, else: String.replace(text, @unseen_in_line, " "))
+
+  # Most texts are plain ASCII with nothing to take out, and the catalogue asks for every text of
+  # every outside tool's inputs: walking the bytes costs a small part of the expression.
+  defp seen?(<<letter, rest::binary>>) when letter in 32..126 or letter == ?\n, do: seen?(rest)
+  defp seen?(rest), do: rest == ""
+
+  defp one_line?(<<"  ", _rest::binary>>), do: false
+  defp one_line?(<<letter, rest::binary>>) when letter in 32..126, do: one_line?(rest)
+  defp one_line?(rest), do: rest == ""
 
   @doc """
   Whether `text` holds a letter nobody sees or a line break, so it cannot be shown on one line as
