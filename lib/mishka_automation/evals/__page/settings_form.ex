@@ -130,6 +130,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
         end
 
         field :cap, :select do
+          default ""
           options &SettingsForm.cap_options/1
 
           ui do

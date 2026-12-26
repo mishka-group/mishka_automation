@@ -945,6 +945,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
                words("Same as the workflow (#{workflow.level})")
              )
 
+      refute has_element?(view, select <> " option", words("Select..."))
+
       assert has_element?(view, select <> " option[value='1']")
       refute has_element?(view, select <> " option[value='#{workflow.level + 1}']")
 
