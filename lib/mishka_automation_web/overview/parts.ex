@@ -170,7 +170,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   @doc """
   The dark band of six numbers, each a link to the list it counts. Below 640px it keeps the four
   of the phone design: running now, waiting for you, runs today and failed today, a tile's
-  `phone_label` and `phone_note` there in place of its label and note when it has them.
+  `phone_label` and `phone_note` there in place of its label and note when it has them. A tile's
+  `from` is a line under its note that says what its number counts.
   """
   attr(:tiles, :list, required: true)
 
@@ -232,6 +233,13 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           <span :if={tile[:phone_note]} class="hidden min-w-0 max-[640px]:inline">
             {tile.phone_note}
           </span>
+        </span>
+        <span
+          :if={tile[:from]}
+          class="mt-1 block text-[11px] leading-snug font-medium text-[#a8a5a0] max-[640px]:text-[10.5px]"
+          data-role="from"
+        >
+          {tile.from}
         </span>
       </.link>
     </div>

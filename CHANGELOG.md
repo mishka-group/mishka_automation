@@ -456,6 +456,12 @@
 - An update of Automation changes no workflow: one that was published before it is "Published" still, where its page
   said "Publish v2" and "v2 draft · v1 live" though nobody had changed it. The versions, Compare and the builder name
   only what a person changed, and a workflow's own level is no change of its draft.
+- "Cards waiting for you" on the Overview says from how many runs its cards come and how many were asked outside a run,
+  such as a call through the MCP hub, so it is told from "Runs waiting for a person" on Runs, whose tile has that name.
+- Settings, Chat channels says "No chat platform is installed." and that the channels of one's own work without one: the
+  menu counts these too.
+- A person's own switch for a notice of Automation stands on their Preferences only when they can get that notice: an
+  admin who holds another part of the CMS sees the ones about cards and new versions, which may ask anybody.
 - A workflow opened in the builder and saved as it was has no change: it said "Publish v2" with nothing listed.
   "Publish" and the list of changes always agree.
 - "Compare with live" names each step, start and setting that changed, and which field of it, with its value before
