@@ -115,8 +115,9 @@ defmodule MishkaAutomation.Bots.ChatTest do
       assert team_id == team.id
       assert {_bot, "Fourteen days."} = chat |> lines(in: group()) |> List.last()
 
+      answers(ctx, "The same.")
       say(chat, "And for a mug?", in: group())
-      give(chat)
+      give(chat, in: group())
       drain()
       assert [_first, %{state: :answered}] = items(ctx.site.id)
       assert %{message_id: given} = chat |> events() |> List.last()
