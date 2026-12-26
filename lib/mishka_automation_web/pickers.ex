@@ -58,6 +58,8 @@ defmodule MishkaAutomationWeb.Pickers do
   alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.{CodingMachine, People, ProjectMember}
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -373,6 +375,28 @@ defmodule MishkaAutomationWeb.Pickers do
     end
   end
 
+  @doc """
+  `query` of workflows kept to the ones `user` may change in the builder, as `:save_draft`'s policy says: every
+  one for a master or a holder of all of Automation, else those of the projects they are an editor of. No
+  workflow a bot runs as and no template try, which no page opens in the builder.
+  """
+  @spec changeable_workflows(Ash.Query.t(), map() | nil) :: Ash.Query.t()
+  def changeable_workflows(query, nil), do: Ash.Query.filter(query, false)
+
+  def changeable_workflows(query, user) do
+    query = Ash.Query.filter(query, listed)
+
+    case AdminSite.master?(user) or AccessPermissions.match?(user, %{}, permissions: @all) do
+      true ->
+        query
+
+      false ->
+        %{id: user_id, site_id: site_id} = user
+        roles = ProjectRole.at_least(:editor, site_id)
+        Ash.Query.filter(query, exists(project.members, user_id == ^user_id and role in ^roles))
+    end
+  end
+
   defp mine(query, %{site_id: nil}, _roles), do: query
 
   defp mine(query, user, roles) do
@@ -652,8 +676,8 @@ defmodule MishkaAutomationWeb.Pickers do
 
   @doc """
   What a project reads as in the picker of a form: its name, with its site's for a master (from the sites
-  the node keeps in memory, no query). A site may have two projects of one name, so the second reads
-  "General (2)", as its address does.
+  the node keeps in memory, no query). A site may have two projects of one name from before it refused
+  that, so the second reads "General (2)", as its address does.
   """
   @spec project_label(map(), map()) :: String.t()
   def project_label(%{site_id: site_id} = project, %{current_user: %{site_id: nil}})
@@ -665,6 +689,18 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   def project_label(project, _state), do: numbered(project)
+
+  @doc """
+  A project's name in a list of one site: its name, "General (2)" for the second of two that had the same
+  one before a site refused it (`MishkaAutomation.Resources.Validations.ProjectName`). Give it the `slug`.
+  """
+  @spec project_name(map()) :: String.t()
+  def project_name(project), do: numbered(project)
+
+  @doc "A memory's name in a list: a project's own memory is told apart as its project is (load `project: [:slug]`)."
+  @spec memory_name(map()) :: String.t()
+  def memory_name(%{name: name, project: %{slug: slug}}), do: numbered(%{name: name, slug: slug})
+  def memory_name(%{name: name}), do: to_string(name)
 
   # `MishkaSlug.Change` ends the slug of a name that is taken with a number.
   defp numbered(%{name: name, slug: slug}) when is_binary(slug) do

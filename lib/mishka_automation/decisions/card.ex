@@ -94,6 +94,7 @@ defmodule MishkaAutomation.Decisions.Card do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Engine.{Needs, StepChecks, Walk}
+  alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.StepType
@@ -145,12 +146,20 @@ defmodule MishkaAutomation.Decisions.Card do
       derives: "validate(optional=[string, max_len=80])",
       doc: "The prefix of the one outside server whose tools a yes runs."
 
-    sub_field :calls, struct() do
+    sub_field :calls, list(struct()), structs: true do
       field :name, String.t(), enforce: true, derives: "validate(string, max_len=200)"
 
       field :does, String.t(),
         derives: "validate(optional=[string, max_len=2000])",
         doc: "What an outside server says it does, as the card says it."
+
+      field :record, String.t(),
+        derives: "validate(optional=[string, max_len=80])",
+        doc: "The id of the record a tool of the CMS changes."
+
+      field :seen, map(),
+        derives: "validate(optional=[map])",
+        doc: "The marks of that record as the card shows it (`MishkaAutomation.Hub.Seen.of/2`)."
     end
 
     sub_field :next, list(struct()), structs: true do
@@ -896,29 +905,44 @@ defmodule MishkaAutomation.Decisions.Card do
       )
 
   def answered_text(%{decision: decision} = card, kind) do
-    case {answered(on_reject(decision), kind), kind == :approved and tool_waited_for(card)} do
-      {_goes_on, why} when is_binary(why) ->
-        plain("default", gettext_noop("Approved. The run waits for its tool: {$why}."), why: why)
+    case kind == :approved and step_tool(card) do
+      %{"name" => _tool} = tool ->
+        asked_of(tool, card.site_id) || answered(on_reject(decision), kind)
 
-      {said, _nothing_missing} ->
-        said
+      _no_tool_of_a_step ->
+        answered(on_reject(decision), kind)
     end
   end
 
   def answered_text(nil, kind), do: answered(on_reject(nil), kind)
 
-  # The tool of a step's card may be off, or gone from its server, while the card waited: the run then
-  # waits for it (`MishkaAutomation.Engine.Needs`). A group only counts the answer.
-  defp tool_waited_for(%{site_id: site_id, decision: %{"calls" => %{"name" => name}} = decision}) do
-    with false <- match?({"group", _to, _rule}, on_reject(decision)),
-         [{_need, state}] <- ["tool:" <> name] |> Needs.missing(site_id) |> Map.to_list() do
-      WaitReason.Tool.short(name, state)
-    else
-      _it_runs_or_is_counted -> nil
+  # The tool a step's card is about. A group only counts the answer, and an agent goes on without one.
+  defp step_tool(%{decision: %{"calls" => [tool]} = decision}) do
+    case {decision["card_class"], on_reject(decision)} do
+      {"tool_review", _told} -> nil
+      {_step, {"group", _to, _rule}} -> nil
+      {_step, _goes_on} -> tool
     end
   end
 
-  defp tool_waited_for(_card), do: nil
+  defp step_tool(_card), do: nil
+
+  # A yes may find the tool off, or gone from its server: the run then waits for it
+  # (`MishkaAutomation.Engine.Needs`). It may find the record changed: the step then asks again
+  # (`MishkaAutomation.StepType.ToolCall`). nil when the run goes on.
+  defp asked_of(%{"name" => name} = tool, site_id) do
+    case ["tool:" <> name] |> Needs.missing(site_id) |> Map.to_list() do
+      [{_need, state}] ->
+        plain("default", gettext_noop("Approved. The run waits for its tool: {$why}."),
+          why: WaitReason.Tool.short(name, state)
+        )
+
+      [] ->
+        if Seen.other?(tool, site_id),
+          do:
+            gettext("Approved. The record changed since this was asked, so the step asks again.")
+    end
+  end
 
   defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
 

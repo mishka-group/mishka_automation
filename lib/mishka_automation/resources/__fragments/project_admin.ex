@@ -77,7 +77,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
       columns do
         column :name do
           static true
-          requires [:id, :name, :description, :site_id, :site]
+          requires [:id, :name, :slug, :description, :site_id, :site]
           label fn -> dgettext("mishka_gervaz", "Project") end
           render &Cells.name/2
 

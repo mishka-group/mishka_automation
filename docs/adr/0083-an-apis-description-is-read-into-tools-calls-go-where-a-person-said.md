@@ -40,7 +40,8 @@ It says where to send a call and which sign-in to use, and the hub holds the sit
 
 9. **A waiting card says an operation's words of now.** All the service says of it stands on the card, as its own
    words. When a read finds other words, another shape or another address, the open cards are drawn again (ADR 0061)
-   and a yes to what one showed before is refused. One the service lists no more cannot have a yes. A change
+   and a yes to what one showed before is refused, an agent step's review card like the others. One the service
+   lists no more cannot have a yes. A change
    between the yes and the call still runs nothing, and an agent step's yes runs the card's other calls only.
 10. **An input too big for a tool's schema is shortened, when a call can do without it.** Its kind and
    words stay, with a hash of all it takes under `x-not-listed`, so a confirmation and a card end when

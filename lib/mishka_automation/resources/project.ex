@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Project do
   The person who makes a project is its first publisher, written in the same transaction through
   the `:members` relationship. Managing projects needs the project area
   (`admin:dashboard:automation:project`); changing one also needs to be its publisher. A project
-  with workflows cannot be deleted: move them first.
+  with workflows cannot be deleted: move them first. A site has one project of a name, letters big or
+  small alike (`MishkaAutomation.Resources.Validations.ProjectName`).
 
   A site has no project until Automation is first used there: its first workflow makes one, the
   one it names or `default_name/0` (`MishkaAutomation.Resources.Changes.NewProject`), with that
@@ -32,6 +33,7 @@ defmodule MishkaAutomation.Project do
     fragments: [MishkaAutomation.Resources.Fragments.ProjectAdmin]
 
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
+  alias MishkaAutomation.Resources.Validations.ProjectName
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -85,6 +87,7 @@ defmodule MishkaAutomation.Project do
       primary? true
       accept [:name, :description]
       validate {TenantContext, require_master: false}
+      validate ProjectName, before_action?: true
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change MishkaAutomation.Resources.Changes.FirstPublisher
 
@@ -98,6 +101,7 @@ defmodule MishkaAutomation.Project do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate ProjectName, before_action?: true
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change MishkaAutomation.Resources.Changes.FirstPublisher
 
@@ -111,6 +115,7 @@ defmodule MishkaAutomation.Project do
       require_atomic? false
       accept [:name, :description]
       validate {TenantContext, require_master: false}
+      validate ProjectName, before_action?: true
     end
 
     update :master_update do
@@ -120,6 +125,7 @@ defmodule MishkaAutomation.Project do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate ProjectName, before_action?: true
     end
 
     destroy :destroy do
