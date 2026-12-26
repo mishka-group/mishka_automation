@@ -80,11 +80,12 @@ defmodule MishkaAutomation.Coding.Tasks do
   @doc """
   What `machine` holds (`yours`), what it may take (`ready`, the oldest first, at most #{@page}, with
   `more` when there are others) and, when it may take nothing now, `why`. When nothing is ready for it, `why`
-  names the first task it is kept from by its projects alone, if `actor` may read that one. Two reads, up to
-  four when nothing is ready.
+  names the first task it is kept from by its projects alone, if `actor` may read that one. `only` narrows
+  what is ready to one `:repository`, and to the words of a `:title`. Two reads, up to four when nothing is
+  ready.
   """
-  @spec offered(CodingMachine.t(), String.t() | nil, map() | nil) :: map()
-  def offered(machine, repository, actor \\ nil) do
+  @spec offered(CodingMachine.t(), map(), map() | nil) :: map()
+  def offered(machine, only, actor \\ nil) do
     yours = machine |> holding() |> Ash.read!(tenant: machine.site_id, authorize?: false)
 
     case room(machine, length(yours)) do
@@ -92,12 +93,12 @@ defmodule MishkaAutomation.Coding.Tasks do
         ready =
           machine
           |> fitting()
-          |> in_repository(repository)
+          |> only(only)
           |> Ash.Query.sort(id: :asc)
           |> Ash.Query.limit(@page + 1)
           |> Ash.read!(tenant: machine.site_id, authorize?: false)
 
-        why = if ready == [] and yours == [], do: elsewhere(machine, repository, actor)
+        why = if ready == [] and yours == [], do: elsewhere(machine, only, actor)
         %{yours: yours, ready: Enum.take(ready, @page), more: length(ready) > @page, why: why}
 
       {:error, why} ->
@@ -105,13 +106,13 @@ defmodule MishkaAutomation.Coding.Tasks do
     end
   end
 
-  defp elsewhere(_machine, _repository, nil), do: nil
+  defp elsewhere(_machine, _only, nil), do: nil
 
-  defp elsewhere(machine, repository, actor) do
+  defp elsewhere(machine, only, actor) do
     machine
     |> fit(nil)
     |> Ash.Query.filter(project_id not in ^machine.project_ids)
-    |> in_repository(repository)
+    |> only(only)
     |> Ash.Query.sort(id: :asc)
     |> Ash.Query.limit(1)
     |> Ash.read_one(tenant: machine.site_id, actor: actor)
@@ -127,8 +128,21 @@ defmodule MishkaAutomation.Coding.Tasks do
     end
   end
 
+  defp only(query, only) do
+    query
+    |> in_repository(only[:repository])
+    |> titled(only[:title])
+  end
+
   defp in_repository(query, nil), do: query
   defp in_repository(query, name), do: Ash.Query.filter(query, repository == ^name)
+
+  defp titled(query, nil), do: query
+
+  defp titled(query, words) do
+    words = words |> String.trim() |> String.downcase()
+    Ash.Query.filter(query, contains(string_downcase(title), ^words))
+  end
 
   @doc """
   Whether a task waits that `machine` may take. `can` says what its runner has, when that starts the agent:

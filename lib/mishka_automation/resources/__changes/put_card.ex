@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.PutCard do
   @moduledoc """
   Makes a decision wait a card when it opens (#30, ADR 0007): reads its run and the definition
-  the run follows (`MishkaAutomation.Engine.Advance.definition/2`), and puts what the deck filters
+  the run follows (`MishkaAutomation.Engine.Advance.definition/2`), its branch too when it is in one, and puts what the deck filters
   and counts on (`card_class`, `risk_class`, `title`, `asked`), the card's own map
   (`MishkaAutomation.Decisions.Card`), its end time and its first reminder.
 
@@ -19,10 +19,13 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   (`MishkaAutomation.Hub.Call`), a share request's (`MishkaAutomation.Knowledge.ShareCard`) and a
   cap's (`MishkaAutomation.Spend.CapCard`). When the run or its
   definition cannot be read, the card keeps the step's words and is an Approval
-  (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open.
+  (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open, and the
+  log has a warning.
   """
 
   use Ash.Resource.Change
+
+  require Logger
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
@@ -45,6 +48,12 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
     end
   end
 
+  # A branch keeps what its own steps answered, which the run does not have before the group ends.
+  defp branch(%{attributes: %{branch_id: id}}, opts) when is_binary(id),
+    do: Ash.get(MishkaAutomation.Branch, id, opts)
+
+  defp branch(_changeset, _opts), do: {:ok, nil}
+
   defp put(changeset) do
     decision = Ash.Changeset.get_attribute(changeset, :decision) || %{}
     opts = [tenant: changeset.tenant, authorize?: false]
@@ -59,10 +68,16 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
              ),
            {:ok, definition} <- Advance.definition(run, opts),
            step_id = Ash.Changeset.get_attribute(changeset, :step_id),
-           {:ok, card, class} <- Card.build(decision, definition, step_id, run) do
+           {:ok, branch} <- branch(changeset, opts),
+           {:ok, card, class} <- Card.build(decision, definition, step_id, run, branch) do
         {card, class, run.workflow, run.site_id}
       else
-        _unread -> {plain(decision), CardClass.fallback(), nil, changeset.tenant}
+        unread ->
+          Logger.warning(
+            "[mishka_automation] the card of step #{Ash.Changeset.get_attribute(changeset, :step_id)} opened with its own words alone: #{inspect(unread, limit: 20)}"
+          )
+
+          {plain(decision), CardClass.fallback(), nil, changeset.tenant}
       end
 
     defaults = Settings.get(site_id, workflow)

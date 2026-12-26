@@ -150,7 +150,10 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
             end
 
             description fn ->
-              dgettext("mishka_gervaz", "The owner may unpair it and sees its tasks first.")
+              dgettext(
+                "mishka_gervaz",
+                "Only the owner's agent can pair it. The owner may unpair it and sees its tasks first."
+              )
             end
           end
         end

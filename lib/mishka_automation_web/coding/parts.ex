@@ -117,11 +117,15 @@ defmodule MishkaAutomationWeb.Coding.Parts do
       <Components.drawer_code
         id={@id}
         title={gettext("Values it works with")}
-        code={@task.input |> :json.format() |> IO.iodata_to_binary() |> String.trim()}
+        code={json(@task.input)}
       />
     </div>
     """
   end
+
+  @doc "The values of a task as they are handed over, in JSON, an empty one as `null`."
+  @spec json(map()) :: String.t()
+  def json(values), do: Jason.encode!(values, pretty: true)
 
   @doc "What a tab of a task says when the task has no repository, so nothing of it is there."
   def no_repository(assigns) do

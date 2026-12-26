@@ -126,7 +126,7 @@ defmodule MishkaAutomationWeb.Coding.WaysCard do
 
       <p class="mt-3 mb-0 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
         {gettext(
-          "Your agent works through the hub, so the tool policy and the log are the same as with an API model. If no machine takes the step in time, it uses the API model or stops, as the step says."
+          "Your agent works through the hub, so the tool policy and the log are the same as with an API model. If no machine takes the step in time, an AI step uses the API model or stops, as the step says, and a Coding agent step ends as late."
         )}
       </p>
     </Components.card>

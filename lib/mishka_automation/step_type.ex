@@ -530,17 +530,19 @@ defmodule MishkaAutomation.StepType do
                optional(String.t()) => %{
                  required(:text) => String.t(),
                  required(:path) => String.t() | nil,
+                 optional(:title) => String.t() | nil,
                  optional(:fix) =>
                    %{path: String.t(), label: String.t(), permissions: [String.t()]} | nil
                }
              },
              optional: true,
              doc: """
-             What the page of a run says of the answers from outside it waits for, by their `key`: `text`,
-             who has the work now, and `path`, the page that shows it. `fix`, when nobody can have it until a
-             person changes something, is where that is, for whoever has one of its `permissions`. Read it all at
-             once: a For each may wait for many. A reader of the run reads it, so `text` holds nothing of the work. A
-             message on the run's first topic (`MishkaAutomation.Topics.run/1`) has the page ask again.
+             What the page of a run says of the answers from outside it waits for, by their `key`: `text`, who
+             has the work now, `title`, what the work is called, and `path`, the page that shows it. `fix`,
+             when nobody can have it until a person changes something, is where that is, for whoever has one
+             of its `permissions`. Read it all at once: a For each may wait for many. A reader of the run
+             reads it, so `text` holds nothing of the work. A message on the run's first topic
+             (`MishkaAutomation.Topics.run/1`) has the page ask again.
              """
 
     callback :output, [], module(),
@@ -570,6 +572,15 @@ defmodule MishkaAutomation.StepType do
       What a note keeps of an answer of this type, from its `output` (string keys), when a step of it
       keeps its answer (`keep` of its settings, `MishkaAutomation.Knowledge.StepNotes`): the fields an
       Extract step read, a line each. Without it, the output's `text`; nil when there is none.
+      """
+
+    callback :card_values, [output :: map()], [{String.t(), term()}],
+      optional: true,
+      doc: """
+      What a card after a step of this type shows of its `output` (string keys), when the card's own words
+      name no value of the run (`MishkaAutomation.Decisions.Card`): each value by its name, the ones a person
+      judges by first. Without it, a type of the kind `:ai`, `:agent`, `:tool` or `:check` shows its whole
+      output but the engine's own notes, and any other type nothing, so the card looks at the step before it.
       """
 
     callback :timeout_outcome, [settings :: struct() | nil], String.t() | :error,
@@ -925,6 +936,34 @@ defmodule MishkaAutomation.StepType do
     case function_exported?(module, :note_text, 1) do
       true -> output |> module.note_text() |> said()
       false -> said(is_map(output) && output["text"])
+    end
+  end
+
+  @noted ~w(card made usage model fell_back files_read)
+
+  @doc "What a card after a step of the type `module` shows of its `output` (`c:card_values/1`), an empty value left out."
+  @spec card_values(module(), map() | nil) :: [{String.t(), term()}]
+  def card_values(module, %{} = output) do
+    module
+    |> handed_on(output, function_exported?(module, :card_values, 1))
+    |> filled()
+  end
+
+  def card_values(_module, _no_output), do: []
+
+  @doc "The `{name, value}` pairs that hold something."
+  @spec filled([{String.t(), term()}]) :: [{String.t(), term()}]
+  def filled(pairs), do: Enum.reject(pairs, fn {_name, value} -> value in [nil, "", [], %{}] end)
+
+  defp handed_on(module, output, true), do: module.card_values(output)
+
+  defp handed_on(module, output, false) do
+    case Plugins.values(module).kind do
+      kind when kind in [:ai, :agent, :tool, :check] ->
+        output |> Map.drop(@noted) |> Handed.ordered()
+
+      _it_makes_nothing ->
+        []
     end
   end
 

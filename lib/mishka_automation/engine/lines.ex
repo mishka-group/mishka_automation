@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_late` | a step ended after its run was stopped, or its group ended without it | "{step}: ended after the run had stopped it. Nothing followed." |
   | `card_answered` | a step goes on after a card that is not a person's step's own (the level's gate, an agent's tools) | "{step}: {who} approved the card", "{step}: {who} rejected the card: {their words}", "{step}: nobody answered the card in time" |
   | `tool_called`, `tool_slow`, `tool_refused`, `tool_failed` | a tool a step called has answered (`tool_called/3`), at once | "{tool} answered in {ms} ms through {server}", "{tool} failed: {why}" |
-  | `agent_session`, `agent_failed`, `agent_stopped` | the coding agent a step waits for is done (`MishkaAutomation.Run.SiteLines`) | "{agent} finished its session: 14 turns, $0.58" |
+  | `agent_session`, `agent_failed`, `agent_stopped` | the coding agent a step waits for is done (`MishkaAutomation.Run.SiteLines`) | "{agent} finished its session: 14 turns, $0.58", or that it told no turns and no cost |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}", with what the person said: "Sent back to {step}: {note}" |

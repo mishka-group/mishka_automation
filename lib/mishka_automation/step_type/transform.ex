@@ -64,6 +64,7 @@ defmodule MishkaAutomation.StepType.Transform do
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.Knowledge.Parser.Html
   alias MishkaAutomation.StepType.{Condition, Helpers}
+  alias MishkaAutomation.Tools.Handed
 
   @impl MishkaAutomation.StepType
   @doc "Other names people know it by."
@@ -176,6 +177,10 @@ defmodule MishkaAutomation.StepType.Transform do
   @impl MishkaAutomation.StepType
   @doc "What it makes is real in the sandbox too: the same values from the same data."
   def sample(settings, context), do: made(settings, context[:data] || %{})
+
+  @impl MishkaAutomation.StepType
+  @doc "Every value it sets."
+  def card_values(output), do: Handed.ordered(output)
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, _context),

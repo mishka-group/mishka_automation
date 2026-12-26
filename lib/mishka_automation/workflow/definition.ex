@@ -330,6 +330,17 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
+  @doc "The ids of the steps that lead to the step `id`, the nearest first."
+  @spec before(t(), String.t()) :: [String.t()]
+  def before(%__MODULE__{edges: edges}, id), do: before(edges, [id], MapSet.new([id]), [])
+
+  defp before(_edges, [], _seen, found), do: found
+
+  defp before(edges, [id | queue], seen, found) do
+    sources = Enum.uniq(for %{from: from, to: ^id} <- edges, from not in seen, do: from)
+    before(edges, queue ++ sources, Enum.into(sources, seen), found ++ sources)
+  end
+
   @doc """
   Everything reached from the ids `from` along `pairs` (`{from, to}`), `from` included: the walk
   `line/2`, a definition's reachability and `MishkaAutomation.Workflow.Draft.lines/1` share.

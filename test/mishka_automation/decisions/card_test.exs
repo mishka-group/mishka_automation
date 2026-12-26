@@ -228,6 +228,161 @@ defmodule MishkaAutomation.Decisions.CardTest do
              wait.decision["look"]
   end
 
+  test "the card before a coding task says its workflow, as every card does", ctx do
+    code = %{
+      "id" => "write",
+      "type" => "agent.session",
+      "name" => "Write it",
+      "settings" => %{"task" => "Say hello"}
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Cards"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [Map.put(code, "group", "main")]
+    }
+
+    by = opts(ctx, ctx.admin)
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft} |> published_workflow!(by) |> at_level!(1)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, by)
+    drain()
+    wait = Enum.find(MishkaAutomation.list_waits!(by), &(&1.run_id == run.id))
+
+    assert wait.decision["level_gate"]
+    assert wait.decision["workflow_name"] == "Cards"
+    assert [%{"text" => "Write it", "effect" => "agent"}] = wait.decision["next"]
+
+    wait = card!(ctx, [ask("ask"), code], [link("ask", "write")])
+    assert wait.decision["workflow_name"] == "Cards"
+    assert [%{"text" => "Write it", "effect" => "agent"}] = wait.decision["next"]
+    assert wait.decision["look"]["on_card"] == nil
+  end
+
+  describe "a card whose words name nothing of the run" do
+    defp set(id, values),
+      do: %{
+        "id" => id,
+        "type" => "data.transform",
+        "name" => "Write it",
+        "settings" => %{"set" => values}
+      }
+
+    defp link(from, to), do: %{"from" => from, "to" => to}
+    defp rows(wait), do: Enum.map(wait.decision["look"]["rows"], &{&1["name"], &1["value"]})
+
+    test "shows what the step before handed on, by name, with no empty value and no secret",
+         ctx do
+      long = String.duplicate("All about the kiln. ", 40) |> String.trim()
+
+      made = %{
+        "text" => long,
+        "subject" => "{{input.subject}}",
+        "api_key" => "k-12345",
+        "missing" => "{{input.nothing}}"
+      }
+
+      steps = [set("write", made), ask("ask", "approval", %{"prompt" => "May it be sent?"})]
+      wait = card!(ctx, steps, [link("write", "ask")], %{}, %{"subject" => "News of May"})
+
+      assert %{"on_card" => true, "title" => title, "label" => "Show all"} = wait.decision["look"]
+      assert MishkaCmsCore.Test.Text.unmarked(title) == ~s(From the step "Write it")
+
+      assert [{"Subject", "News of May"}, {"Text", ^long}, {"Api key", hidden}] = rows(wait)
+      assert hidden == "[hidden]"
+    end
+
+    test "looks past a step that hands nothing on, up to what started the run", ctx do
+      steps = [set("write", %{"title" => "Kiln"}), ask("first"), ask("second")]
+      paths = [link("write", "first"), link("first", "second")]
+      wait = card!(ctx, steps, paths)
+      assert rows(wait) == [{"Title", "Kiln"}]
+
+      wait = card!(ctx, [ask("ask")], [], %{}, %{"order" => 42, "note" => ""})
+      assert wait.decision["look"]["title"] == "What the run started with"
+      assert rows(wait) == [{"Order", "42"}]
+
+      wait = card!(ctx, [ask("ask", "approval", %{"prompt" => "Run {{run.number}}: go?"})], [])
+      assert wait.decision["look"] == nil
+    end
+
+    defp each!(ctx, inside, after_it, cities \\ ["Dubai", "Riyadh"]) do
+      groups = [
+        %{"key" => "before", "name" => "Before"},
+        %{
+          "key" => "each",
+          "name" => "Each city",
+          "mode" => "for_each",
+          "rules" => %{"items" => "input.cities"}
+        },
+        %{"key" => "after", "name" => "After"}
+      ]
+
+      steps =
+        [Map.put(set("first", %{"title" => "Before the cities"}), "group", "before")] ++
+          Enum.map(inside, &Map.put(&1, "group", "each")) ++
+          Enum.map(after_it, &Map.put(&1, "group", "after"))
+
+      draft = %{
+        "meta" => %{"name" => "Cities"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => groups,
+        "steps" => steps,
+        "pipes" => [link("before", "each"), link("each", "after")]
+      }
+
+      by = opts(ctx, ctx.admin)
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, by)
+      run = start_run!(%{workflow_id: workflow.id, input: %{"cities" => cities}}, by)
+      drain()
+
+      by
+      |> MishkaAutomation.list_waits!()
+      |> Enum.filter(&(&1.run_id == run.id and &1.state == :open))
+    end
+
+    test "inside a For each shows its own branch: the step before it there, else its item", ctx do
+      write = set("write", %{"text" => "All about {{item}}"})
+      last = [ask("last", "approval", %{"prompt" => "Go on?"})]
+
+      cards = each!(ctx, [write, ask("ask")], last)
+
+      assert cards |> Enum.map(&rows/1) |> Enum.sort() == [
+               [{"Text", "All about Dubai"}],
+               [{"Text", "All about Riyadh"}]
+             ]
+
+      cards = each!(ctx, [ask("ask")], last)
+
+      assert cards |> Enum.map(&rows/1) |> Enum.sort() == [
+               [{"Item", "Dubai"}],
+               [{"Item", "Riyadh"}]
+             ]
+    end
+
+    test "after a For each shows what each item came to", ctx do
+      write = set("write", %{"text" => "All about {{item}}"})
+      assert [card] = each!(ctx, [write], [ask("ask")])
+      assert rows(card) == [{"1", "text: All about Dubai"}, {"2", "text: All about Riyadh"}]
+    end
+
+    test "leaves a card that names a value as its author wrote it", ctx do
+      words = %{"prompt" => "Send {{steps.write.output.title}}?"}
+
+      steps = [
+        set("write", %{"title" => "Kiln", "text" => "Long"}),
+        ask("ask", "approval", words)
+      ]
+
+      wait = card!(ctx, steps, [link("write", "ask")])
+      assert wait.decision["prompt"] == "Send Kiln?"
+      assert wait.decision["look"] == nil
+    end
+  end
+
   test "an approval says its evidence and what a yes leads to, filled from the run", ctx do
     words = %{
       "evidence" => [

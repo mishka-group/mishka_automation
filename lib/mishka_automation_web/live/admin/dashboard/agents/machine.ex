@@ -164,9 +164,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     confirm = [
       title: gettext("Pause \"{$name}\"?", name: machine.name),
       body:
-        gettext(
-          "It takes no new task. A task it holds now goes on. Steps that are set to run here wait, then use the API model if you allowed that."
-        ),
+        gettext("It takes no new task. A task it holds now goes on.") <>
+          " " <> MachineWords.off(machine) <> ".",
       tone: :warn,
       confirm_label: gettext("Pause it")
     ]
@@ -371,7 +370,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
+    do: {:noreply, socket |> Pairing.heard(message) |> LivePage.heard_row(message, %{}, &load/1)}
 
   def handle_info(:coding_look_again, socket),
     do: {:noreply, socket |> load() |> with_steps() |> Parts.look_again()}
@@ -749,15 +748,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       event: "machine_code"
     }
 
-  defp says(%{state: :paused}),
+  defp says(%{state: :paused} = machine),
     do: %{
       tone: :mute,
       icon: "pause",
       title: gettext("Paused"),
-      text:
-        gettext(
-          "It takes no new task. Steps that are set to run here wait, then use the API model if you allowed that."
-        ),
+      text: gettext("It takes no new task.") <> " " <> MachineWords.off(machine) <> ".",
       act: gettext("Take work again"),
       event: "machine_resume"
     }
@@ -781,10 +777,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       tone: :mute,
       icon: "clock",
       title:
-        gettext("The agent is closed. It was last seen {$when}.",
+        gettext("The agent does not call. Its last call was {$when}.",
           when: MachineWords.seen(machine)
         ),
-      text: gettext("A task it claimed does not move until the agent opens again.")
+      text: gettext("A task it claimed does not move until the agent calls again.")
     }
 
   defp says(%{state: :idle} = machine),
@@ -881,10 +877,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   defp seen_note(%{state: :waiting} = machine), do: MachineWords.code_ends(machine)
   defp seen_note(%{state: :not_paired}), do: gettext("waiting for its first call")
 
+  # An agent that a person starts calls when it works and says nothing when it leaves, so only its last
+  # call is known.
   defp seen_note(%{kind: kind} = machine) do
     case {kind, MachineWords.open?(machine)} do
-      {:mcp, true} -> gettext("the agent is open")
-      {:mcp, false} -> gettext("the agent is closed")
+      {:mcp, true} -> gettext("its agent's last call")
+      {:mcp, false} -> gettext("its agent does not call")
       {_runner, true} -> gettext("the runner calls every 10 s")
       {_runner, false} -> gettext("the runner does not call")
     end

@@ -26,11 +26,15 @@ defmodule MishkaAutomation.Coding.Tasks.Agent do
 
   actions do
     action :read_ready, :map do
-      description "Lists the coding tasks this machine may take, the oldest first (ready), and the ones it has (yours). why says what keeps it from taking one now."
+      description "Lists the coding tasks this machine may take, the oldest first (ready), and the ones it has (yours). A task a person names is found here, by its title, whatever workflow made it: never look for it in the workflows. why says what keeps it from taking one now."
 
       argument :repository, :string,
         constraints: [max_length: 200],
         description: "Only the tasks of this repository."
+
+      argument :title, :string,
+        constraints: [max_length: 200],
+        description: "Only the tasks with these words in their title."
 
       run Tool
     end
