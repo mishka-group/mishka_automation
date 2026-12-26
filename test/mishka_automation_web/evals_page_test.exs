@@ -526,6 +526,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       view = open(admin)
       assert has_element?(view, "[data-testid=evals-when-night][data-how=on]")
       press(view, "evals-when-edit")
+      assert text(view, "#evals-when-window") =~ "From 0 to 1,000 US dollars. It stops when"
 
       view
       |> form("#evals-when-window form")

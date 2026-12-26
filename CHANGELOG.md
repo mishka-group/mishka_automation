@@ -3,6 +3,7 @@
 ## 0.0.1
 
 - Initial version
+- "Try a model" and the night of Evals say from what to what they may cost before a person types.
 - What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
   Safety, one whose type is turned off, and examples that stop the draft or did not check it yet. A model that failed
   Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
