@@ -216,7 +216,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    params = Map.take(params, @params)
+    params = Helpers.address(params, @params)
     trace = Helpers.uuid(params["trace"])
     receipt = receipt_param(params["receipt"])
 

@@ -191,11 +191,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @impl true
   def handle_params(params, _uri, socket) do
     tab = RecordPage.tab(socket.assigns.tabs, params)
-    card_id = params["card"]
+    card_id = Helpers.id(params["card"])
+
+    own =
+      params
+      |> Helpers.address(["tab"])
+      |> Map.merge(if(card_id, do: %{"card" => card_id}, else: %{}))
 
     new_socket =
       socket
-      |> assign(params: Map.take(params, ["tab", "card"]), tab: tab, card_id: card_id)
+      |> assign(params: own, tab: tab, card_id: card_id)
       |> assign(:picks, picks(socket.assigns, params))
       |> assign(from_card: if(is_nil(card_id), do: socket.assigns.card_id))
       |> assign(choice: if(card_id == socket.assigns.card_id, do: socket.assigns.choice))

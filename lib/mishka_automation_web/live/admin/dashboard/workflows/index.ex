@@ -85,6 +85,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -145,7 +146,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @impl true
   def handle_params(params, uri, socket) do
-    own = Map.take(params, @params)
+    own = Params.address(params, @params, ~w(project owner))
     url_state = UrlNames.decode(own, uri, Workflow, @names)
 
     new_socket =

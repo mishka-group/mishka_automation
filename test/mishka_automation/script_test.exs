@@ -72,6 +72,8 @@ defmodule MishkaAutomation.ScriptTest do
   # The telemetry handlers and a site's settings are read by every test.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
+
   alias MishkaAutomation.Script
   alias MishkaAutomation.Settings.{Defaults, Installed}
 
@@ -219,6 +221,17 @@ defmodule MishkaAutomation.ScriptTest do
              Script.run("return 1 # a note", site_id: site_id)
 
     assert hash =~ "The script does not compile"
+  end
+
+  test "a script's own words reach its run and never the server's log", ctx do
+    for code <- [~s|error("Ada owes 12")|, ~s|return nil, "Ada owes 12"|] do
+      {answered, log} = with_log(fn -> Script.run(code, site_id: ctx.site.id) end)
+
+      assert {:error, %{reason: :script, message: message}} = answered
+      assert message =~ "Ada owes 12"
+      assert log =~ "a Lua script"
+      refute log =~ "Ada"
+    end
   end
 
   test "the VM is readied once, before any script's clock starts" do
