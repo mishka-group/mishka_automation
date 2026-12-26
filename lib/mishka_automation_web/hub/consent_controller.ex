@@ -20,9 +20,9 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     * the person must be of this site, or a master;
     * the scope must name exactly one group of this site (`mcp:<group>`, a group in code or an MCP
       the site made, `MishkaAutomation.Hub.OAuth.groups_of/2`), and nothing else: any other word
-      is `invalid_scope`; `mcp:<group>:write` only for a
-      master or staff of this site (`MishkaAutomation.Hub.Caller.staff_of?/2`), never for a site
-      user; the agent then changes only what its person may change;
+      is `invalid_scope`. Asking for `mcp:<group>:write` is never refused: an agent asks for every
+      scope the document lists before anyone signs in, and the answer gives what its person may
+      give;
     * the person must be allowed the group on this site, as on every call
       (`MishkaAutomation.Hub.Auth.may_use?/2`).
 
@@ -32,8 +32,9 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
   ## Only read, or change things too
 
-  What the agent asked for is not what it gets: Claude Code asks for `mcp:<group>` alone, others
-  for both words. A person who may let an agent change something there (staff, and a tool of the
+  What the agent asked for is not what it gets: some ask for `mcp:<group>` alone, others, as Claude
+  Code does, for both words. A person who may let an agent change something there (a master or staff
+  of this site, `MishkaAutomation.Hub.Caller.staff_of?/2`, never a site user, and a tool of the
   group that they may run changes something) picks "Only read", picked already, or "Also change
   things"; for everyone else it only reads, and the page has no choice. The answer's `may` counts
   as `"change"` only while its person still has that choice, by the same function the page asks;
@@ -92,7 +93,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
          :ok <- bounded(conn, params),
          {:ok, validated} <- validated(conn, params, site_id),
          {:ok, user} <- signed_in(conn) do
-      case allowed(user, site_id, validated) do
+      case asked(user, site_id, validated.scope) do
         {:ok, group, _asked} ->
           ask(conn, validated, user, group)
 
@@ -268,10 +269,18 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     end
   end
 
+  # The answer's scope is what its person gives (`chosen/4`), so the write word there needs staff.
   defp allowed(user, site_id, validated) do
+    with {:ok, _group, given} = allowed <- asked(user, site_id, validated.scope),
+         :ok <- write_for_staff(user, site_id, given) do
+      allowed
+    end
+  end
+
+  # The one group the scope names, when this person may use it here, whichever words name it.
+  defp asked(user, site_id, scope) do
     with true <- is_nil(user.site_id) or user.site_id == site_id,
-         [{group, given}] <- one_group(validated.scope, site_id),
-         :ok <- write_for_staff(user, site_id, given),
+         [{group, given}] <- one_group(scope, site_id),
          {:ok, caller} <-
            Caller.builder(%{user: user, site_id: site_id, group: group.key}),
          true <- Auth.may_use?(caller, group) do
@@ -279,9 +288,6 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     else
       :many ->
         {:error, "invalid_scope", "name exactly one group of this site, as mcp:<group>"}
-
-      :write ->
-        {:error, "invalid_scope", "only staff of this site may let an agent change things"}
 
       _not_allowed ->
         {:error, "access_denied", "this person may not use this group on this site"}
@@ -297,8 +303,12 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
   defp write_for_staff(_user, _site_id, :read), do: :ok
 
-  defp write_for_staff(user, site_id, :write),
-    do: if(Caller.staff_of?(user, site_id), do: :ok, else: :write)
+  defp write_for_staff(user, site_id, :write) do
+    case Caller.staff_of?(user, site_id) do
+      true -> :ok
+      false -> {:error, "invalid_scope", "only staff of this site may let an agent change things"}
+    end
+  end
 
   defp ask(conn, validated, user, %Group{} = group) do
     caller = caller(user, site_id_of(conn), group)

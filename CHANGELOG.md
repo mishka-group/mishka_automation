@@ -569,3 +569,5 @@
 - The Audit offers "Fill the default" only where a field has a default.
 - An Otherwise pipe beside the pipe of a label says "Otherwise" on the canvas. The Publish window says when a step is held
   more strictly than before, and a step's Guard shows what the step says of itself.
+- A person who is not staff connects an agent that asks to change things too, as Claude Code does: the page asks them
+  for "only read" where it refused them. An MCP that only reads lists reading alone in its own document.

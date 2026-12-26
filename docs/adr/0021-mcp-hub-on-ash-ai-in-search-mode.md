@@ -131,20 +131,23 @@ when the person who makes, rescopes or approves it is a master or staff of that 
 (`write_for_staff/3`). This replaces "only a master": the door already runs every call as that
 person on that one site, re-read on every request, so the cap is the person's own permissions and
 nothing new; the master-only rule only kept a site admin from editing their own pages through an
-agent. Site users stay read only (`:issue_own`, the `account` group's `reads_only`, the consent
-page refuses their `:write`). Read only stays the default everywhere. Not built, on purpose: a new
-permission, a "site users may write" switch, shorter write keys, a forced Ask first. The consent
+agent. Site users stay read only (`:issue_own`, the `account` group's `reads_only`, and the consent
+page, which gives their agent reading alone, whatever it asks for). Read only stays the default
+everywhere. Not built, on purpose: a new permission, a "site users may write" switch, shorter write keys, a forced Ask first. The consent
 page's promise was wrong ("asks you before a tool that changes something"): a change tool runs
 alone unless the site set it to Ask first, so it now says that.
 
-**The person picks what a sign-in may do (2026-12-26).** Claude Code asks for `mcp:<group>` alone,
-so its sign-ins only read, and an agent that asks for every scope got write without its person
+**The person picks what a sign-in may do (2026-12-26).** An agent that asks for `mcp:<group>` alone
+got sign-ins that only read, and an agent that asks for every scope got write without its person
 choosing it. The consent page now asks: "Only read" (picked) or "Also change things", shown only to
 a master or staff who hold a tool there that changes something. The answer's scope takes the place
 of the agent's in the sealed request, and the library then checks that request and issues the code
 as it ships (OAuth lets a server give another scope than the one asked for, and the token's answer
 names it). The answer gives write only while its person still holds such a tool, by the function the
-page asks (`tools_of/1`), and `write_for_staff/3` is asked again on it.
+page asks (`tools_of/1`), and `write_for_staff/3` is asked again on it. A client also asks for every
+scope an MCP's own document lists, before it knows who signs in, so the page never refuses the write
+word: it asks the person for what they may give, and the token says what that is. The document
+of an MCP that only reads lists reading alone (`OAuth.scopes_of/1`).
 
 **Full lists (#185), on Ash AI only.** `content`, `dev` and `read` are `mode: :full`
 (`Hub.Protocol.Full`); `all` and `account` stay on search. Full mode wraps search mode: Ash AI

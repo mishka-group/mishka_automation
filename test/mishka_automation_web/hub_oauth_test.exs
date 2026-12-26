@@ -7,8 +7,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
   The MCP hub's OAuth sign-in (#175), as an agent and its person walk it: the agent registers,
   its person signs in and approves it on the consent page, the agent spends its code with its
   PKCE verifier for tokens and calls its group. Every way off that road is refused: no PKCE, an
-  address the agent never registered, a scope that names no group or more than one, a write scope
-  for anyone but a master or staff of the site, a person of another site or without the group, registration closed, a
+  address the agent never registered, a scope that names no group or more than one, a person of another site or without the group, registration closed, a
   token of another site, of another group, expired, revoked, or of a family a reused refresh token
   ended.
   """
@@ -482,7 +481,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
   describe "only read, or change things too" do
     setup :test_tools!
 
-    # Claude Code asks for `mcp:<group>` alone, whatever its person wants.
+    # An agent may ask for `mcp:<group>` alone, whatever its person wants.
     defp asks_to_read(ctx) do
       client = oauth_client!(ctx.site.id)
       {params, verifier} = authorize_params(client, ctx.site.id)
@@ -821,22 +820,28 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     client
   end
 
-  test "a site user's agent only ever reads: a write scope is refused, a read one is asked",
+  test "a site user is asked whichever scope the agent wants, and their agent only ever reads",
        ctx do
     :ok = open_to_site_users!(ctx.site.id)
     member = create_user_with_permissions!([], site_id: ctx.site.id)
     client = oauth_client!(ctx.site.id)
     signed_in = log_in(build_conn_for_host(), member)
 
+    for scope <- ["mcp:account", "mcp:account:write", "mcp:account mcp:account:write"],
+        may <- [%{}, @change] do
+      {params, _verifier} = authorize_params(client, ctx.site.id, %{"scope" => scope})
+      html = signed_in |> consent_page(params) |> html_response(200)
+      assert picked(html) == []
+      assert unmarked(html) =~ "only read"
+
+      assert %{"code" => code} = back_query(answered(member, params, "approve", may))
+      assert scope_of(code, ctx.site) == "mcp:account"
+    end
+
     {params, _verifier} =
-      authorize_params(client, ctx.site.id, %{"scope" => "mcp:account:write"})
+      authorize_params(client, ctx.site.id, %{"scope" => "mcp:account:write mcp:dev:write"})
 
     assert %{"error" => "invalid_scope"} = back_query(consent_page(signed_in, params))
-
-    {params, _verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:account"})
-    html = signed_in |> consent_page(params) |> html_response(200)
-    assert picked(html) == []
-    assert unmarked(html) =~ "only read"
   end
 
   test "a person without the group, or of another site, cannot approve it", ctx do
