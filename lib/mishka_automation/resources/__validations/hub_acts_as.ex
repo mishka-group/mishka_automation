@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
   for its person, or any for a master. One read of the person and their permissions, only for
   another person's.
   """
-  @spec may_give?(map(), %{user_id: String.t(), site_id: String.t()}) :: boolean()
+  @spec may_give?(map(), map()) :: boolean()
   def may_give?(%{site_id: nil}, _client), do: true
   def may_give?(%{id: id}, %{user_id: id}), do: true
 

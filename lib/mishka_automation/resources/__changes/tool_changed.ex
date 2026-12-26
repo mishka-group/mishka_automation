@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
   its line are kept together or not at all; a change the settings refuse adds the error and writes
   neither. A confirmation that an outside tool only reads (`:reads_confirmed`) is kept with the
   person, the time and the `mark` of the tool as they saw it, so one the server changed meanwhile
-  is not confirmed; "On its own" for an outside tool is kept with that mark as well. After the commit it refreshes the settings' memory and announces the setting
+  is not confirmed; "On its own" for an outside tool is kept with that mark as well. After the commit
+  it refreshes the settings' memory and announces the setting
   (`MishkaAutomation.Settings.Store.written/4`: the memory reads the saved row from its own
   process, which the open transaction would hold back), then tells the open activity logs of the
   site.
