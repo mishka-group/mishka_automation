@@ -67,6 +67,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "cms.notify" => {"settings", {"title", "Another title"}},
     "cms.send_email" => {"subject", "Another title"},
     "cms.send_message" => {"settings", {"subject", "Another title"}},
+    "discord.send_message" => {"settings", {"text", "Another text"}},
     "slack.send_message" => {"settings", {"text", "Another text"}},
     "telegram.send_message" => {"settings", {"text", "Another text"}},
     "signal" => {"settings", {"name", "order.sent"}},

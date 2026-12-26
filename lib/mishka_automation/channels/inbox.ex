@@ -157,6 +157,7 @@ defmodule MishkaAutomation.Channels.Inbox do
         },
         from: from(row),
         text: row.text || "",
+        alone?: row.alone?,
         command: row.command,
         press: press(row),
         message_id: row.message_id,

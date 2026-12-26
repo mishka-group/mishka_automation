@@ -106,6 +106,51 @@ defmodule MishkaAutomation.Bots.ChatTest do
       assert %{message: %{"thread" => "t9"}} = ctx.chat |> deliveries() |> List.last()
     end
 
+    test "on Discord by /ask and a given message, and never by what its writer alone sees", ctx do
+      chat = connect_chat!(ctx, plays: "discord")
+      say(chat, "/ask Hello", in: group())
+      drain()
+      [room] = rooms(chat)
+      team = team!(ctx)
+      lives!(room, %{team_id: team.id}, ctx.admin)
+      answers(ctx, "Fourteen days.")
+
+      say(chat, "/ask How long does a refund take?", in: group())
+      drain()
+      assert [%{state: :answered, team_id: team_id}] = items(ctx.site.id)
+      assert team_id == team.id
+      assert {_bot, answer} = chat |> lines(in: group()) |> List.last()
+      assert answer =~ "Fourteen days."
+      for command <- ["/person", "/forget"], do: assert(answer =~ command)
+
+      answers(ctx, "The same.")
+      say(chat, "And for a mug?", in: group())
+      give(chat, in: group())
+      drain()
+      assert [_first, %{state: :answered}] = items(ctx.site.id)
+      assert %{message_id: given} = chat |> events() |> List.last()
+      assert %{message: %{"reply_to" => ^given}} = chat |> deliveries() |> List.last()
+
+      say(chat, "/link not-a-code", in: group())
+      drain()
+      assert [_first, _second] = items(ctx.site.id)
+
+      say(chat, "/person", in: group())
+      drain()
+      assert [_first, _second, %{state: :person}] = items(ctx.site.id)
+
+      assert %{message: %{"text" => "A person takes over." <> _}} =
+               chat |> deliveries() |> List.last()
+
+      say(chat, "/forget", in: group())
+      drain()
+
+      assert %{message: %{"only_for" => "41", "text" => text}} =
+               chat |> deliveries() |> List.last()
+
+      assert text =~ "What you wrote to me is deleted"
+    end
+
     test "nobody: a room of nobody, an archived bot, and a command of a workflow", ctx do
       say(ctx.chat, "Anybody?")
       drain()

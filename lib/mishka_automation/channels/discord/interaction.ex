@@ -1,0 +1,279 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Channels.Discord.Interaction do
+  @moduledoc """
+  A request of Discord read into what every platform tells (`MishkaAutomation.Channels.Heard`), and
+  what Discord is told at once. Pure: it asks nobody anything.
+
+  | The interaction | What was heard | What is said at once |
+  |---|---|---|
+  | `/ask` | `:command` | the question, so the room sees what was asked |
+  | an `/ask` that holds what looks like a code | `:command`, `alone?` | that it arrived, to its writer alone |
+  | `/link` | `:command`, `alone?` | that an answer comes, to its writer alone |
+  | `/person` | `:command` | that it arrived, to its writer alone: a bot answers in the room, or nobody does |
+  | `/forget` | `:command`, `alone?` | that it arrived, to its writer alone |
+  | "Give to the team" on a message | `:mention`, with the words of that message | that it was given, to its giver alone |
+  | a button under one of the bot's messages | `:press` | nothing: the message is changed once it was answered |
+
+  Discord waits three seconds for that, and shows an error to the person without it. So it is said by
+  the door, and everything else is sent later (`c:MishkaAutomation.Channels.Platform.answer/2`). A
+  command in a channel the bot may not write in is told so to its writer, and is not heard: its answer
+  could not be shown.
+
+  ## The handle
+
+  The token of an interaction lets whoever holds it answer for a quarter of an hour, to its person
+  alone if they wish. The handle of what was heard keeps it with the time and with where the words go: in the place of
+  the first answer, which still waits for them, or in a message of their own (`handle/1`).
+
+  ## Rooms
+
+  A thread is a channel of its own in Discord. Here it is the `thread` of the channel it belongs to, so
+  a rule of that channel holds in its threads too.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import Bitwise
+
+  alias MishkaAutomation.Channels.Discord.{Commands, Words}
+  alias MishkaAutomation.Channels.{Heard, People}
+  alias MishkaAutomation.Channels.Platform.Account
+
+  @command 2
+  @button 3
+  @threads [10, 11, 12]
+  @announcements 5
+  @direct_kinds [1, 3]
+  # Discord counts its ids from the first second of 2015.
+  @epoch_ms 1_420_070_400_000
+
+  @see bsl(1, 10)
+  @write bsl(1, 11)
+  @write_in_threads bsl(1, 38)
+
+  @only_theirs 64
+  @no_previews 4
+  @quoted 1_800
+
+  @typedoc "What a handle says: where the words go, since when, and the token of the interaction."
+  @type handle :: {:first | :more, integer(), String.t()}
+
+  @doc "What the bot is allowed to do in a server, as the invite link asks for it."
+  @spec permissions() :: pos_integer()
+  def permissions, do: @see + @write + @write_in_threads
+
+  @doc "The interaction in `body`; an error for what is no request of Discord."
+  @spec read(String.t()) :: {:ok, map()} | {:error, :unreadable}
+  def read(body) do
+    case JSON.decode(body) do
+      {:ok, %{"type" => type} = interaction} when is_integer(type) -> {:ok, interaction}
+      _another -> {:error, :unreadable}
+    end
+  end
+
+  @doc "What `interaction`, which arrived `at`, tells `account`."
+  @spec heard(map(), Account.t(), DateTime.t()) :: {:ok, [Heard.t()]} | {:error, term()}
+  def heard(interaction, account, at) do
+    with true <- ours?(interaction, account) and writes?(interaction),
+         %{} = told <- told(interaction) do
+      told
+      |> Map.merge(%{
+        site_id: account.site_id,
+        account_id: account.id,
+        platform: account.platform,
+        event_id: interaction["id"],
+        room: room(interaction),
+        from: from(interaction),
+        at: time(interaction["id"], at),
+        handle: kept(interaction, at)
+      })
+      |> built()
+    else
+      _nothing -> {:ok, []}
+    end
+  end
+
+  defp built(told), do: with({:ok, heard} <- Heard.builder(told), do: {:ok, [heard]})
+
+  defp ours?(%{"application_id" => id}, %{settings: %{application: id}}), do: true
+  defp ours?(_another, _account), do: false
+
+  defp told(%{"type" => @command, "data" => %{"type" => 1, "name" => name} = data}) do
+    text = typed(data)
+
+    if name in Commands.bare() or (name in [Commands.ask(), Commands.link()] and text != ""),
+      do: %{kind: :command, command: name, text: text, alone?: private?(name, text)}
+  end
+
+  defp told(%{"type" => @command, "data" => %{"target_id" => id} = data}) do
+    case given(data) do
+      "" -> nil
+      text -> %{kind: :mention, text: text, message_id: id}
+    end
+  end
+
+  defp told(%{
+         "type" => @button,
+         "data" => %{"component_type" => 2, "custom_id" => action},
+         "message" => %{"id" => message}
+       })
+       when is_binary(action) and action != "",
+       do: %{kind: :press, press: %{action: action, message_id: message}}
+
+  defp told(_not_asked_for), do: nil
+
+  defp typed(%{"options" => [%{"value" => text} | _none]}) when is_binary(text),
+    do: String.trim(text)
+
+  defp typed(_nothing), do: ""
+
+  defp given(%{"target_id" => id, "resolved" => %{"messages" => messages}}),
+    do: messages |> get_in([id, "content"]) |> to_string() |> String.trim()
+
+  defp given(_nothing), do: ""
+
+  # What only its writer sees: nobody else reads a code in it.
+  defp private?(name, text),
+    do:
+      name in [Commands.link(), Commands.forget()] or
+        text |> String.split() |> Enum.any?(&People.code?/1)
+
+  defp room(%{"channel" => %{"type" => type, "parent_id" => parent, "id" => id}})
+       when type in @threads and is_binary(parent),
+       do: %{external_id: parent, kind: :group, thread: id}
+
+  defp room(%{"channel" => %{"type" => type, "id" => id}}) when type in @direct_kinds,
+    do: %{external_id: id, kind: :direct}
+
+  defp room(%{"channel" => %{"id" => id} = channel}),
+    do: %{
+      external_id: id,
+      name: name(channel["name"]),
+      kind: if(channel["type"] == @announcements, do: :channel, else: :group)
+    }
+
+  defp room(%{"channel_id" => id} = interaction),
+    do: %{external_id: id, kind: if(interaction["guild_id"], do: :group, else: :direct)}
+
+  defp name(name) when is_binary(name) and name != "", do: String.slice("#" <> name, 0, 200)
+  defp name(_unnamed), do: nil
+
+  # In a server a person has a name of that server; everywhere one they show, and one they sign in with.
+  defp from(%{"member" => %{"user" => user} = member}), do: person(user, member["nick"])
+  defp from(%{"user" => user}), do: person(user, nil)
+
+  defp person(%{"id" => id} = user, nick) do
+    name = Enum.find([nick, user["global_name"], user["username"]], &(is_binary(&1) and &1 != ""))
+    %{external_id: id, name: name && String.slice(name, 0, 200), bot?: user["bot"] == true}
+  end
+
+  @doc "When Discord made what has the id `id`; `at` when it is no id of Discord's."
+  @spec time(String.t(), DateTime.t()) :: DateTime.t()
+  def time(id, at) do
+    with {number, ""} <- Integer.parse(id),
+         {:ok, made} <- DateTime.from_unix(bsr(number, 22) + @epoch_ms, :millisecond) do
+      made
+    else
+      _another -> at
+    end
+  end
+
+  ## What is said at once
+
+  @doc "What Discord is answered at once: a map in the shape of its answers."
+  @spec answer(map(), Account.t()) :: map()
+  def answer(interaction, account) do
+    cond do
+      not ours?(interaction, account) ->
+        alone(gettext("This does not work any more."))
+
+      not writes?(interaction) ->
+        alone(gettext("I may not write here. Ask an admin of this server."))
+
+      true ->
+        said(interaction)
+    end
+  end
+
+  defp said(%{"type" => @button}), do: %{"type" => 6}
+
+  defp said(%{"type" => @command, "data" => %{"target_id" => _message} = data}) do
+    case given(data) do
+      "" -> alone(gettext("This message has no words I could give to the team."))
+      _words -> alone(gettext("The team has this message now."))
+    end
+  end
+
+  defp said(interaction) do
+    case told(interaction) do
+      nil ->
+        alone(gettext("This does not work any more."))
+
+      %{command: "link"} ->
+        %{"type" => 5, "data" => %{"flags" => @only_theirs}}
+
+      %{alone?: true} ->
+        alone(gettext("It arrived. Only you see this."))
+
+      %{command: "person"} ->
+        alone(gettext("It arrived. Only you see this."))
+
+      %{text: text} ->
+        message(%{"content" => quoted(text), "flags" => @no_previews})
+    end
+  end
+
+  defp alone(sentence), do: message(%{"content" => sentence, "flags" => @only_theirs})
+
+  defp message(data),
+    do: %{"type" => 4, "data" => Map.put(data, "allowed_mentions", %{"parse" => []})}
+
+  # The question as a quote, cut where one message ends.
+  defp quoted(text) do
+    text
+    |> String.split("\n")
+    |> Enum.map_join("\n", &("> " <> Words.escape(&1)))
+    |> cut()
+  end
+
+  defp cut(text),
+    do: if(String.length(text) > @quoted, do: String.slice(text, 0, @quoted) <> "…", else: text)
+
+  # Discord says with every interaction what the bot may do where it came from.
+  defp writes?(%{"guild_id" => guild, "app_permissions" => may} = interaction)
+       when is_binary(guild) and is_binary(may) do
+    needed = @see + if(thread?(interaction), do: @write_in_threads, else: @write)
+
+    case Integer.parse(may) do
+      {may, ""} -> band(may, needed) == needed
+      _unsaid -> true
+    end
+  end
+
+  defp writes?(_direct), do: true
+
+  defp thread?(%{"channel" => %{"type" => type}}), do: type in @threads
+  defp thread?(_channel), do: false
+
+  ## The handle
+
+  defp kept(interaction, at) do
+    where = if match?(%{"type" => 5}, said(interaction)), do: "first", else: "more"
+    Enum.join([where, DateTime.to_unix(at), interaction["token"]], ":")
+  end
+
+  @doc "What the handle of an event says, or nil when it is none of Discord's."
+  @spec handle(String.t() | nil) :: handle() | nil
+  def handle(handle) do
+    with [where, at, token] when where in ["first", "more"] <-
+           String.split(handle || "", ":", parts: 3),
+         {at, ""} <- Integer.parse(at) do
+      {if(where == "first", do: :first, else: :more), at, token}
+    else
+      _none -> nil
+    end
+  end
+end

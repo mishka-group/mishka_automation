@@ -61,6 +61,7 @@ defmodule MishkaAutomation.ChannelEvent do
     :from_name,
     :from_bot?,
     :text,
+    :alone?,
     :command,
     :press_action,
     :press_message_id,
@@ -293,6 +294,13 @@ defmodule MishkaAutomation.ChannelEvent do
       sensitive? true
       constraints max_length: 20_000, trim?: false, allow_empty?: true
       description "What the person wrote: untrusted, and kept as long as its account keeps texts."
+    end
+
+    attribute :alone?, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Whether nobody but the bot was shown its text, though the room has others."
     end
 
     attribute :command, :string, public?: true, constraints: [max_length: 64]

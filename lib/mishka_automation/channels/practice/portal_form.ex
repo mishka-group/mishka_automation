@@ -5,9 +5,11 @@
 defmodule MishkaAutomation.Channels.Practice.PortalForm do
   @moduledoc """
   What a person pastes in the settings of a chat platform, on the practice page that plays it
-  (`MishkaAutomation.Channels.Practice`): the manifest of an app in Slack
-  (`MishkaAutomation.Channels.Practice.Slack.make_app/2`). One gervaz form over a resource with no table;
-  the row it answers holds the number of the bot that was made, in `bot`.
+  (`MishkaAutomation.Channels.Practice`): the manifest of a new app in Slack
+  (`MishkaAutomation.Channels.Practice.Slack.make_app/2`), or, with the number of an application of
+  Discord's in `bot`, the address it calls
+  (`MishkaAutomation.Channels.Practice.Discord.save_address/2`). One gervaz form over a resource with no
+  table; the row it answers holds the number of the bot in `bot`.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -29,20 +31,22 @@ defmodule MishkaAutomation.Channels.Practice.PortalForm do
       end
 
       fields do
+        field :bot, :hidden
+
         field :pasted, :textarea do
           required true
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "The manifest of the app") end
-            rows 6
+            label fn -> dgettext("mishka_gervaz", "What you copied from the connect page") end
+            rows 4
           end
         end
       end
 
       submit do
         create do
-          label fn -> dgettext("mishka_gervaz", "Make the app") end
-          loading_label fn -> dgettext("mishka_gervaz", "Making it…") end
+          label fn -> dgettext("mishka_gervaz", "Save it there") end
+          loading_label fn -> dgettext("mishka_gervaz", "Saving it…") end
         end
 
         cancel label: "Cancel", visible: false
@@ -58,8 +62,8 @@ defmodule MishkaAutomation.Channels.Practice.PortalForm do
     defaults [:read]
 
     create :save do
-      description "Makes an app of the practice chat that plays Slack, from its manifest (the practice page)."
-      accept [:pasted]
+      description "Makes an app of the practice chat that plays Slack from its manifest, or gives one that plays Discord its address (the practice page)."
+      accept [:pasted, :bot]
       manual MishkaAutomation.Channels.Practice.PortalForm.Save
     end
   end
@@ -77,21 +81,20 @@ defmodule MishkaAutomation.Channels.Practice.PortalForm do
       allow_nil?: false,
       constraints: [max_length: 20_000]
 
-    attribute :bot, :string
+    attribute :bot, :string, public?: true, constraints: [max_length: 40]
   end
 end
 
 defmodule MishkaAutomation.Channels.Practice.PortalForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Channels.Practice.PortalForm`: the app is made on the practice page of the
-  person's own site.
+  Saves `MishkaAutomation.Channels.Practice.PortalForm` on the practice page of the person's own site.
   """
 
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.Channels.Practice.{Slack, World}
+  alias MishkaAutomation.Channels.Practice.{Cast, Discord, Slack, World}
   alias MishkaAutomation.Helpers.FormSite
 
   @impl true
@@ -99,7 +102,11 @@ defmodule MishkaAutomation.Channels.Practice.PortalForm.Save do
     with pid when is_pid(pid) <- Process.whereis(World),
          {:ok, site_id} when is_binary(site_id) <- FormSite.of(changeset.tenant, actor),
          {:ok, token} <-
-           changeset |> Changeset.get_attribute(:pasted) |> Slack.make_app(site_id),
+           pasted(
+             Changeset.get_attribute(changeset, :bot),
+             Changeset.get_attribute(changeset, :pasted),
+             site_id
+           ),
          {:ok, bot} <- World.bot(token) do
       {:ok,
        struct(changeset.resource, %{id: Changeset.get_attribute(changeset, :id), bot: bot.id})}
@@ -113,4 +120,12 @@ defmodule MishkaAutomation.Channels.Practice.PortalForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp pasted(nil, manifest, site_id), do: Slack.make_app(manifest, site_id)
+
+  defp pasted(number, address, site_id) do
+    with {token, %{plays: Discord}} <- Cast.bot(site_id, number),
+         :ok <- Discord.save_address(token, address),
+         do: {:ok, token}
+  end
 end

@@ -96,12 +96,16 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Chats
 
 - [ ] **The Evals pill on Bots is pale**, until a suite can ask a bot. Issue: [#335](https://github.com/mishka-group/mishka_automation/issues/335)
-- [ ] **Discord, GitHub and X** are pale cards on Bots that lead to empty pages, for the platform and for connecting it, until their extensions exist. Issues: [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `channels/parts.ex` `planned/0`
+- [ ] **GitHub and X** are pale cards on Bots that lead to empty pages, for the platform and for connecting it, until their extensions exist. Issues: [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `channels/parts.ex` `planned/0`
 - [ ] **A link code is for one person, and is handed over by hand:** a code for whoever has it, a code that is mailed, and a list of the codes that wait are not built. Issue: [#48](https://github.com/mishka-group/mishka_automation/issues/48). `resources/channel_link_code.ex`
 - [ ] **A question card is not answered in a chat**, nor is a card with a reason: they show a link to the admin. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `channels/cards.ex` `by_button?/1`
 - [ ] **Telegram was never asked for real:** it is written from the documentation, and its samples are not recorded. One bot of a test account answers it (#53). Issue: [#47](https://github.com/mishka-group/mishka_automation/issues/47). `channels/telegram/`
 - [ ] **Slack was never asked for real:** it is written from the documentation, and its samples are not recorded. One app in a test workspace answers it (#53), and shows whether Slack tells an app that it was itself added to a channel. Issue: [#49](https://github.com/mishka-group/mishka_automation/issues/49). `channels/slack/`
-- [ ] **Discord is not here.** Issue: [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/`
+- [ ] **Discord was never asked for real:** it is written from the documentation, and its samples are not recorded. One application on a test server answers it (#53), and shows whether a bot that never opened the gateway may write in a channel with its token. Issue: [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/discord/`
+- [ ] **A mention and a direct message on Discord are not heard:** they need one kept connection for each account, and the connect page shows commands as its only way. Issue: [#51](https://github.com/mishka-group/mishka_automation/issues/51). `channels/discord.ex` `guide/1`
+- [ ] **A role of a Discord server is no rule yet** ("A role there"): the rules know linked people and editors. Issues: [#50](https://github.com/mishka-group/mishka_automation/issues/50), [#60](https://github.com/mishka-group/mishka_automation/issues/60). `channels/rules.ex`
+- [ ] **How long a chat keeps its messages has no field** (`keep_days` of an account): it is 90 days, and the page of a chat only follows it. Issue: [#60](https://github.com/mishka-group/mishka_automation/issues/60). `resources/channel_account.ex`
+- [ ] **An answer to `/ask` stands below the question, not under it as a reply:** Discord tells the id of the message that shows the question only when it is asked for it. Issue: [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/discord/interaction.ex`
 
 ## Coding agents
 

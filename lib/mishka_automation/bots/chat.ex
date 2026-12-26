@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Bots.Chat do
   @doc "Gives `heard` to whoever lives in its room, and answers what the log of the chat says, or nil when nobody does."
   @spec hear(Heard.t()) :: Channels.outcome() | nil
   def hear(%{room: %{id: id}} = heard) when is_binary(id) do
-    with false <- Map.get(heard, :alone?, false),
+    with false <- heard.alone?,
          text when text != "" <- text(heard),
          room = Taking.room(heard),
          {:lives, bot_id} <- lives(room) do

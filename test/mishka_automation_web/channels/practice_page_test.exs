@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Channels.PracticePageTest do
   import MishkaAutomation.Test.Chat
 
   alias MishkaAutomation.{ChannelAccount, ChannelEvent, Scope}
-  alias MishkaAutomation.Channels.{Accounts, Message, Practice, Slack}
+  alias MishkaAutomation.Channels.{Accounts, Discord, Message, Practice, Slack}
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomationWeb.Routes
 
@@ -143,6 +143,50 @@ defmodule MishkaAutomationWeb.Channels.PracticePageTest do
 
     write(view, "/help")
     assert has_element?(view, "[data-testid=practice-status]", "Slack does not send this")
+  end
+
+  test "an application of Discord's is given its address, and a message is given to the team",
+       ctx do
+    by = writer(ctx.site)
+    conn = log_in(build_conn_for_host(), by)
+
+    {:ok, account} =
+      Scope.create(ChannelAccount, :connect, %{platform: "discord"}, by, ctx.site.id)
+
+    guide = Accounts.guide(account, Discord, "localhost")
+    view = open(conn)
+    view |> element("[data-testid=practice-make-discord]") |> render_click()
+    [{token, _bot}] = World.bots(ctx.site.id)
+    keys = Practice.Discord.keys(token)
+    for {_name, value} <- keys, do: assert(render(view) =~ value)
+
+    paste = fn text ->
+      view
+      |> form("[data-testid=practice-address] form", form: %{pasted: text})
+      |> render_submit()
+
+      render(view)
+    end
+
+    # Nothing is believed before the site knows the public key.
+    address = Enum.at(guide.steps, 2).code
+    assert paste.(address) =~ "This address did not pass the test"
+
+    {:ok, account} = Scope.update(account, :next, %{}, by)
+    {:ok, account} = Scope.update(account, :check, %{values: keys}, by)
+    {:ok, _waits} = Scope.update(account, :next, %{}, by)
+    paste.(address)
+    refute has_element?(view, "[data-testid=practice-bot]", "not connected yet")
+
+    write(view, "Hi there")
+    assert has_element?(view, "[data-testid=practice-status]", "Discord does not send this")
+
+    write(view, "/ask when?")
+    assert has_element?(view, "[data-testid=practice-line]", "> when?")
+    assert has_element?(view, "[data-testid=practice-status]", "This site took it.")
+
+    view |> element("li:first-child [data-testid=practice-give]") |> render_click()
+    assert has_element?(view, "[data-testid=practice-line]", "The team has this message now.")
   end
 
   test "another site sees neither the bot nor what was written to it", ctx do

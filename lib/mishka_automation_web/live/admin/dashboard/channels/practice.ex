@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   `practice-person`, `practice-line`, `practice-press`, `practice-add`, `practice-answers`,
   `practice-again`, `practice-status`, `practice-make-telegram`, `practice-privacy`,
   `practice-privacy-turn`, `practice-make-slack`, `practice-signing`, `practice-test-address`,
-  `practice-say`.
+  `practice-say`, `practice-make-discord`, `practice-public-key`, `practice-application`,
+  `practice-address`, `practice-give`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -33,7 +34,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Channels.Practice.{Cast, PortalForm, SayForm, Slack, Telegram, World}
+  alias MishkaAutomation.Channels.Practice.{
+    Cast,
+    Discord,
+    PortalForm,
+    SayForm,
+    Slack,
+    Telegram,
+    World
+  }
+
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaGervaz.Toast
@@ -111,6 +121,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
     {:noreply, push_patch(socket, to: Routes.practice_path() <> "?bot=" <> bot.id)}
   end
 
+  def handle_event(
+        "make_discord",
+        _params,
+        %{assigns: %{current_user: user, here?: true}} = socket
+      )
+      when is_binary(user.site_id) do
+    {:ok, bot} = "Shop helper" |> Discord.make_app(user.site_id) |> World.bot()
+    {:noreply, push_patch(socket, to: Routes.practice_path() <> "?bot=" <> bot.id)}
+  end
+
+  def handle_event("give", %{"id" => id}, %{assigns: %{bot: %{plays: Discord}} = at} = socket) do
+    {_event, status} = World.give(at.token, at.room, at.person, id)
+    {:noreply, assign(socket, :status, status)}
+  end
+
   def handle_event("privacy", _params, %{assigns: %{token: token, bot: bot}} = socket)
       when is_binary(token) do
     :ok = World.privacy(token, not bot.privacy?)
@@ -168,6 +193,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
 
   defp platform(%{plays: Telegram}), do: "telegram"
   defp platform(%{plays: Slack}), do: "slack"
+  defp platform(%{plays: Discord}), do: "discord"
   defp platform(_its_own), do: "practice"
 
   @impl true
@@ -248,6 +274,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
             >
               {gettext("Make a bot of Telegram's")}
             </Components.action_button>
+            <Components.action_button
+              phx-click="make_discord"
+              icon="plus"
+              data-testid="practice-make-discord"
+            >
+              {gettext("Make an application of Discord's")}
+            </Components.action_button>
             <details class="text-xs font-medium text-[#6f6d68]" data-testid="practice-make-slack">
               <summary class="cursor-pointer font-bold text-[#3a382f]">
                 {gettext("Make an app of Slack's")}
@@ -275,6 +308,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
             <Components.action_button phx-click="test_address" data-testid="practice-test-address">
               {gettext("Test its address")}
             </Components.action_button>
+          </div>
+          <div :if={@bot && @bot.plays == Discord} class="mt-3 flex flex-col gap-3">
+            <Components.drawer_code
+              id="practice-application"
+              title={gettext("Its application id")}
+              code={Discord.keys(@token)["application"]}
+            />
+            <Components.drawer_code
+              id="practice-public-key"
+              title={gettext("Its public key")}
+              code={@bot.public_key}
+            />
+            <div class="text-xs font-medium text-[#6f6d68]" data-testid="practice-address">
+              <p class="m-0 mb-2">
+                {gettext(
+                  "Paste the address that Connect Discord shows in its third step. It is tested at once."
+                )}
+              </p>
+              <.live_component
+                module={MishkaGervaz.Form.Web.Live}
+                id={"practice-address-#{@bot.id}"}
+                resource={PortalForm}
+                current_user={@current_user}
+                defaults={%{bot: @bot.id}}
+              />
+            </div>
           </div>
           <div
             :if={@bot && @bot.plays == Telegram}
@@ -395,6 +454,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
                   {button["label"]}
                 </button>
               </span>
+              <button
+                :if={@bot.plays == Discord}
+                type="button"
+                phx-click="give"
+                phx-value-id={line.id}
+                class="mt-1 block cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#4f4bcc] hover:underline"
+                data-testid="practice-give"
+              >
+                {gettext("Give to the team")}
+              </button>
             </li>
           </ul>
 
@@ -487,6 +556,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
     do:
       gettext(
         "Slack does not send this: in a channel the app gets a mention alone, and a text that begins with a slash is a command of Slack's own."
+      )
+
+  defp status(:kept, %{plays: Discord}),
+    do:
+      gettext(
+        "Discord does not send this: over HTTP the application gets its commands and its buttons alone. Write /ask and your question."
       )
 
   defp status(:kept, _bot),

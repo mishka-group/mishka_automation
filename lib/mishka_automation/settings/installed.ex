@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Settings.Installed do
   page (#74) list them: Automation's own, the engine (`mishka_automation`) and its Autonomy
   levels (`MishkaAutomation.Workflow.Trust.plugin/0`, whose settings the engine reads), always on,
   and Budget (`budget/0`), Coding agents (`MishkaAutomation.Coding`) and each chat platform that
-  ships with it (Telegram, Slack), which a site may switch off; then every package that
+  ships with it (Telegram, Slack, Discord), which a site may switch off; then every package that
   registers a hook on one of Automation's mishka_installer events
   (`automation:…`), read from the installer's own registry (`MishkaInstaller.Event.Event.get/0`),
   grouped by the package (`extension`) that holds each hook. Nothing is copied or cached: a
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   require Ash.Query
 
-  alias MishkaAutomation.Channels.{Slack, Telegram}
+  alias MishkaAutomation.Channels.{Discord, Slack, Telegram}
   alias MishkaAutomation.{Coding, Events, Plugins, StepFamily}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
@@ -71,7 +71,11 @@ defmodule MishkaAutomation.Settings.Installed do
   @budget "mishka_automation_budget"
   @coding Coding.plugin()
   # The chat platforms that ship with Automation, each with the step type it brings.
-  @chats [{Telegram, Telegram.SendStep}, {Slack, Slack.SendStep}]
+  @chats [
+    {Telegram, Telegram.SendStep},
+    {Slack, Slack.SendStep},
+    {Discord, Discord.SendStep}
+  ]
   @runs_on [
     "automation:step:before_run",
     "automation:step:after_run",

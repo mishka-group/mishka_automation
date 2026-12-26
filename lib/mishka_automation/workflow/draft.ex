@@ -23,14 +23,16 @@ defmodule MishkaAutomation.Workflow.Draft do
   `MishkaAutomation.Plugins`: the core's three below, or an extension's; an unknown key is refused
   on its group. The mode compiles the group (`MishkaAutomation.Workflow.Parts`).
 
-    * `in_order`: its steps in a chain, each going on with its step type's first outcome.
+    * `in_order`: its steps in a chain, each going on with its step type's first outcome, or with every
+      good outcome it has from its own settings, such as a Classify step's labels
+      (`MishkaAutomation.Workflow.Parts.goes_on/1`).
     * `together`: a `fan_out` step, every step after it at once, and a `join` step after them.
     * `for_each`: a `for_each` step reading the list at `rules.items` (or counting to `rules.times`), the steps in a chain, and a
       `join` step.
 
   A pipe leaves its group from the group's last step (the join, for the last two modes) on `on`,
-  or on that step's first outcome when `on` is empty, and enters the other group at its first
-  step. A pipe with a condition goes through a `condition` step first: the pipes of one group and
+  or when `on` is empty on every outcome that step goes on with which no other pipe of the group
+  names, and enters the other group at its first step. A pipe with a condition goes through a `condition` step first: the pipes of one group and
   one `on` are tried in order, each condition's `false` leading to the next, and a pipe without a
   condition is the one taken when none holds. A pipe with an expression (`script` in its
   `language`, a loop's that goes round while it is true) is a pipe with a condition whose step
@@ -259,7 +261,8 @@ defmodule MishkaAutomation.Workflow.Draft do
       field :on, String.t(),
         derives:
           "sanitize(trim, downcase) validate(optional=[string, max_len=40, regex=^[a-z][a-z0-9_]*$])",
-        doc: "The outcome of the group's last step it follows; its first outcome when empty."
+        doc:
+          "The outcome of the group's last step it follows; when empty, each one that step goes on with and no other pipe names."
 
       field :label, String.t(),
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=28])"
@@ -1769,7 +1772,8 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.flat_map(&followed(&1, piped, by_key, caught))
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
       |> Enum.sort_by(fn {_bucket, [{_pipe, n} | _]} -> n end)
-      |> Enum.map(fn {{_from, on}, pipes} -> pipe_chain(pipes, on, by_key, names) end)
+      |> open_ends(by_key)
+      |> Enum.map(fn {ons, pipes, rest} -> pipe_chain(pipes, ons, rest, by_key, names) end)
       |> Enum.unzip()
 
     steps =
@@ -1808,11 +1812,42 @@ defmodule MishkaAutomation.Workflow.Draft do
     named = for {%{from: ^from} = pipe, _n} <- piped, not conditional?(pipe), do: pipe.on
     group_own = if MapSet.member?(caught, from), do: ["error"], else: []
 
-    for on <- failures_of(by_key[from]) -- (named ++ group_own), do: {{from, on}, numbered}
+    for on <- failures_of(by_key[from]) -- (named ++ group_own), do: {{from, [on]}, numbered}
   end
 
-  defp followed({pipe, _n} = numbered, _piped, by_key, _caught),
-    do: [{{pipe.from, pipe.on || by_key[pipe.from].on}, numbered}]
+  defp followed({%{on: on, from: from}, _n} = numbered, _piped, _by_key, _caught)
+       when is_binary(on),
+       do: [{{from, [on]}, numbered}]
+
+  defp followed({%{from: from}, _n} = numbered, piped, by_key, _caught) do
+    named = for {%{from: ^from, on: on}, _n} when is_binary(on) <- piped, do: on
+
+    case Parts.ons(by_key[from]) do
+      [on] -> [{{from, [on]}, numbered}]
+      several -> [{{from, unnamed(several -- named, by_key[from])}, numbered}]
+    end
+  end
+
+  defp unnamed([], part), do: [part.on]
+  defp unnamed(ons, _part), do: ons
+
+  # Each chain of pipes with where it goes on when none of its conditions holds and it has no plain
+  # pipe: a chain on one of several outcomes a step goes on with goes on to the pipes that name none.
+  defp open_ends(chains, by_key) do
+    rest =
+      for {{from, _ons}, [{%{on: nil}, _n} | _more] = pipes} <- chains, into: %{} do
+        {from, pipes |> Enum.split_with(&checked?(&1, Parts.ons(by_key[from]))) |> opens(by_key)}
+      end
+
+    for {{from, ons}, [{%{on: named}, _n} | _more] = pipes} <- chains do
+      several = Parts.ons(by_key[from])
+      shared? = is_binary(named) and named in several and match?([_one, _two | _more], several)
+      {ons, pipes, if(shared?, do: rest[from])}
+    end
+  end
+
+  defp opens({[{_pipe, n} | _more], _plain}, _by_key), do: {check_id(n), n}
+  defp opens({[], [{pipe, n} | _more]}, by_key), do: {by_key[pipe.to].entry, n}
 
   defp failures_of(part) do
     with %{type: type} = step <- Enum.find(part.steps, &(&1.id == part.exit)),
@@ -2224,7 +2259,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     out = Enum.filter(piped, fn {pipe, _n} -> pipe.from == start end)
 
     case Enum.find(out, fn {pipe, _n} -> conditional?(pipe) end) do
-      {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n)
+      {_pipe, n} -> check_id(n)
       nil -> Enum.find_value(out, fn {pipe, _n} -> by_key[pipe.to].entry end)
     end
   end
@@ -2252,18 +2287,20 @@ defmodule MishkaAutomation.Workflow.Draft do
     first ++ rest
   end
 
-  defp pipe_chain(pipes, on, by_key, names) do
-    {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> conditional?(pipe) end)
+  defp pipe_chain(pipes, ons, rest, by_key, names) do
+    {checked, plain} = Enum.split_with(pipes, &checked?(&1, ons))
+    checked = Enum.sort_by(checked, fn {pipe, _n} -> not conditional?(pipe) end)
     [{first, _n} | _] = pipes
-    start = {by_key[first.from].exit, on}
-    nexts = next_pipes(conditional, plain, by_key)
+    exit = by_key[first.from].exit
+    starts = Enum.map(ons, &{exit, &1})
+    nexts = next_pipes(checked, plain, rest, by_key)
 
     {steps, edges, last} =
-      conditional
+      checked
       |> Enum.zip(nexts)
-      |> Enum.reduce({[], [], start}, fn {{pipe, n}, next}, {steps, edges, {from, from_on}} ->
-        check = condition_step(pipe, n, names)
-        into = entered(from, check.id, from_on, n)
+      |> Enum.reduce({[], [], starts}, fn {{pipe, n}, next}, {steps, edges, starts} ->
+        check = condition_step(pipe, n, names, exit)
+        into = Enum.flat_map(starts, &entered(&1, check.id, n))
 
         out =
           taken(
@@ -2272,40 +2309,49 @@ defmodule MishkaAutomation.Workflow.Draft do
             [pipe: n, max_visits: goes_back(pipe.max_visits)] ++ at_cap(pipe, next)
           )
 
-        {[check | steps], out ++ into ++ edges, {check.id, "false"}}
+        {[check | steps], out ++ into ++ edges, [{check.id, "false"}]}
       end)
 
-    {from, from_on} = last
-
     plain_edges =
-      for {pipe, n} <- plain, from != nil, by_key[pipe.to].entry != nil do
+      for {pipe, n} <- plain, {from, on} <- last, from != nil, by_key[pipe.to].entry != nil do
         origin = [pipe: n, max_visits: goes_back(pipe.max_visits)] ++ at_cap(pipe, nil)
-        Parts.edge(from, by_key[pipe.to].entry, from_on, origin)
+        Parts.edge(from, by_key[pipe.to].entry, on, origin)
       end
 
-    {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
+    {Enum.reverse(steps), Enum.reverse(edges, plain_edges ++ to_rest(plain, rest, last))}
   end
+
+  defp to_rest([], {to, n}, last) when is_binary(to), do: Enum.flat_map(last, &entered(&1, to, n))
+  defp to_rest(_plain, _none, _last), do: []
+
+  # A pipe that goes through a check of its own first: one with a condition, and a capped one on
+  # several outcomes, so that its rounds are counted at one place and not once for each.
+  defp checked?({pipe, _n}, ons),
+    do: conditional?(pipe) or (is_integer(pipe.max_visits) and match?([_one, _two | _], ons))
 
   # The edge a condition that holds takes; none into an empty group the run ends at.
   defp taken(_from, nil, _origin), do: []
   defp taken(from, to, origin), do: [Parts.edge(from, to, "true", origin)]
 
   # The edge into a pipe's condition step; none from a start group that holds no step.
-  defp entered(nil, _to, _on, _n), do: []
-  defp entered(from, to, on, n), do: [Parts.edge(from, to, on, pipe: n)]
+  defp entered({nil, _on}, _to, _n), do: []
+  defp entered({from, on}, to, n), do: [Parts.edge(from, to, on, pipe: n)]
 
-  # Where each conditional pipe's run goes when it is not taken: the next pipe's check, or the
-  # plain pipe's target, or nowhere.
-  defp next_pipes(conditional, plain, by_key) do
+  # Where each checked pipe's run goes when it is not taken: the next pipe's check, or the plain
+  # pipe's target, or the pipes that name no outcome (`rest`), or nowhere.
+  defp next_pipes(checked, plain, rest, by_key) do
     fallback =
-      case plain do
-        [{pipe, _n} | _] -> by_key[pipe.to].entry
-        [] -> nil
+      case {plain, rest} do
+        {[{pipe, _n} | _], _rest} -> by_key[pipe.to].entry
+        {[], {to, _n}} -> to
+        {[], nil} -> nil
       end
 
-    checks = Enum.map(conditional, fn {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n) end)
+    checks = Enum.map(checked, fn {_pipe, n} -> check_id(n) end)
     Enum.drop(checks, 1) ++ [fallback]
   end
+
+  defp check_id(n), do: "pipe" <> @made <> Integer.to_string(n)
 
   # A pipe's cap counts the runs of its group, the first one too; its edge counts the times a run
   # goes back, one fewer.
@@ -2324,9 +2370,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp conditional?(%{script: script}) when is_binary(script), do: true
   defp conditional?(pipe), do: pipe.condition != nil
 
-  defp condition_step(%{script: script} = pipe, n, names) when is_binary(script) do
+  defp condition_step(%{script: script} = pipe, n, names, _exit) when is_binary(script) do
     %{
-      id: "pipe" <> @made <> Integer.to_string(n),
+      id: check_id(n),
       type: "condition",
       name: check_name(pipe, n, names),
       pipe: n,
@@ -2335,21 +2381,21 @@ defmodule MishkaAutomation.Workflow.Draft do
     }
   end
 
-  defp condition_step(pipe, n, names) do
-    rule = %{
-      "path" => pipe.condition.value,
-      "op" => pipe.condition.is,
-      "value" => pipe.condition.compared_with
-    }
-
+  defp condition_step(pipe, n, names, exit) do
     %{
-      id: "pipe" <> @made <> Integer.to_string(n),
+      id: check_id(n),
       type: "condition",
       name: check_name(pipe, n, names),
       pipe: n,
-      settings: %{"match" => "all", "rules" => [rule]}
+      settings: %{"match" => "all", "rules" => [rule(pipe.condition, exit)]}
     }
   end
+
+  # A pipe with no condition holds each time the step before it has ended.
+  defp rule(nil, exit), do: %{"path" => "steps.#{exit}.outcome", "op" => "not_empty"}
+
+  defp rule(rule, _exit),
+    do: %{"path" => rule.value, "op" => rule.is, "value" => rule.compared_with}
 
   # The name of a pipe's check on the run page: the pipe's label (or "Pipe 2") and where the pipe
   # leads in the builder's words, "Score again (loop back to Score)" for a pipe back.

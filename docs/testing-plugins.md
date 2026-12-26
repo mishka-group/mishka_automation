@@ -761,7 +761,7 @@ and answered through its own `:answer`, as the person who answers it.
 
 ### A chat platform
 
-Automation brings no chat platform of its own: Telegram, Slack or any other is one plugin on
+Automation brings no channel of this kind of its own: one is a plugin on
 `"automation:channels"`. Run with `channel: nil`, its hook adds its platform to `channels`; the
 Settings page's Chat channels part lists it, opens the plugin's page (its package is the key
 before the dot), says "Connected" once the site has the connection named in `connection`, and the

@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Workflow.Step do
 
   A step may be stricter than its step type, never looser: `effect`, `publishes` and
   `risk_class` add to what its type says (`MishkaAutomation.Trust.Gate.facts/2`), so a step the
-  author knows reaches further waits for a person where its type alone would not.
+  author knows reaches further waits for a person where its type alone would not. The builder carries
+  them as they are (`MishkaAutomation.Workflow.OwnWords`).
   """
 
   use GuardedStruct

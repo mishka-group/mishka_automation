@@ -5,8 +5,9 @@ What a chat platform tells a site and what a site says in a chat pass one door
 **Built today:** the contract of a platform, the two shapes, the events, a site's accounts and the steps
 that connect one, the address a platform calls, the rows and the job that tells them, the rooms an
 account is seen in, the queue of each room, a workflow that starts from a chat message, a step and an
-alert that write to a room, linked people, decision cards in a chat, the page of a platform, Telegram,
-Slack, and the practice chat. **Not built yet:** bots that hear a room, and Discord (#50, #51).
+alert that write to a room, linked people, decision cards in a chat, bots that hear a room, the page of a
+platform, Telegram, Slack, Discord, and the practice chat. **Not built yet:** mentions and direct messages on
+Discord (#51).
 
 ```text
 platform ── request ──▶ verify ▶ handshake ▶ heard ──▶ a row ──▶ "automation:channel:heard" ──▶ who takes it
@@ -115,7 +116,7 @@ the first unfinished row of the room, then starts the next one (`MishkaAutomatio
 - **An alert goes to a room** (`MishkaAutomation.Hooks.ChatAlerts`), once for each time it is raised.
 
 Who takes a message is asked in this order on `"automation:channel:heard"`: 10 a link code or a card
-(`Hooks.ChatPeople`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
+(`Hooks.ChatPeople`), 20 who asks for a person or to be forgotten (`Hooks.BotWords`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
 
 ## An answer in the chat that asked
 
@@ -152,7 +153,8 @@ Everybody is a guest until they link their account of the site (`MishkaAutomatio
 1. "Make a link code" on the page of the platform makes a code for one person, for one use, and until
    15 minutes, an hour or a day later. It is shown once; the site keeps its hash.
 2. The person sends it to the bot in a private chat, as `/link CODE`, with Telegram's own link, or in
-   Slack alone, since Slack takes a text that begins with a slash for itself.
+   Slack alone, since Slack takes a text that begins with a slash for itself. On Discord `/link` works on
+   the server too: nobody else sees what is typed with it (`alone?` of `MishkaAutomation.Channels.Heard`).
 3. From then on `from.user_id` of what they write is their id, and what they ask is asked as them, with
    the rights they have at that moment. They hear of the link in the bell.
 
@@ -239,6 +241,38 @@ documentation of December 2026; its samples in the tests are from there, not rec
 - **With no account:** the practice chat plays Slack. "Make an app of Slack's" takes the manifest, and gives a
   token, a signing secret and the test of the address (`MishkaAutomation.Channels.Practice.Slack`).
 
+## Discord
+
+`MishkaAutomation.Channels.Discord` (#50) is a plugin of the same kind. **It is written from Discord's
+documentation of December 2026, version 10 of its HTTP API; its samples in the tests are from there, not
+recorded.**
+
+| | |
+|---|---|
+| Way in | the account's web address, for commands and buttons. Not the gateway: that keeps a connection open for each site, which one node of the site has to hold, and any host that serves a site can take a request. The gateway is what mentions and direct messages need, and comes with them (#51) |
+| Proof | `X-Signature-Ed25519` over the time and the raw body, with the public key of the application; older than 5 minutes is refused. Discord sends wrong signatures on purpose, and removes an address that takes one |
+| It hears | `/ask`, `/link`, `/person` and `/forget`, in a channel or in the direct chat with the bot, "Give to the team" in the menu of a message, a button. Discord sends nothing else over HTTP |
+| At once | Discord waits three seconds, so the door says something first (`answer/2`): the question of an `/ask` for the whole room, a word to its writer alone for the others, and nothing for a button |
+| It writes | Discord's Markdown from the five marks of a message, every other sign escaped, and `allowed_mentions` empty, so no text calls anybody; the buttons in the last part, five in a row |
+| Where it answers | in the channel or thread of the command; under the message that was given. A thread belongs to its channel, so the rules of the channel hold in it |
+| One person alone | by the token of what they did, for 15 minutes. After that, or with no such token, Discord has no way to show a message to one person: the first is not delivered, the second is a usual message |
+| Order | one message a second in a channel; a 429 waits what Discord says |
+| Refusals | a 401 is the token's, and three in a row stop the account. A 403 is one channel's, where the bot may not write, and stops that message alone |
+| Repeats | Discord tries an interaction once: what it told a site that was away is lost, and its writer sees that it failed |
+
+- **An application is made by hand** in the Developer Portal, and three values are pasted: its id, its public
+  key and the token of its bot. The first two are no secrets. The check says when they are of two applications,
+  and when it asks for a privileged intent it does not need.
+- **Its commands are written by this site** when the values are saved, all of them at once, so an application
+  that has commands of its own loses them: give the site one of its own. Disconnecting takes them away.
+- **The invite link asks for three rights:** to see channels, to send messages and to send them in threads.
+- **`/ask` with what looks like a link code is not repeated to the room.**
+- **An application that was connected before a command was added learns it when it is connected again.**
+- Its step is "Send a Discord message" (`discord.send_message`), and its plugin `mishka_automation_discord`.
+- **With no account:** the practice chat plays Discord. "Make an application of Discord's" gives the three
+  values, tests the address as Discord does, and has "Give to the team" under each message
+  (`MishkaAutomation.Channels.Practice.Discord`).
+
 **Mastodon needs no platform** (#87): the template "Share a published post on Mastodon" posts through a
 connection of the site, and Mastodon honours the step's key, so it is posted once.
 
@@ -263,4 +297,4 @@ requests and calls the site's own address, so everything meets the same door. A 
 They follow `MishkaAutomation.Topics.bots/1`. A part that is not built is drawn pale with what it waits
 for (`MishkaAutomationWeb.Components.later/1`), never left out in silence. A page nobody has begun is
 empty and says "Not built yet" (`MishkaAutomationWeb.Components.unbuilt_page/1`): a team, and
-Discord, GitHub and X until an extension brings one, whose own pages then stand in that place.
+GitHub and X until an extension brings one, whose own pages then stand in that place.

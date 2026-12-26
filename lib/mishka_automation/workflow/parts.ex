@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Workflow.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, StepType}
 
   @made "__"
 
@@ -36,16 +36,38 @@ defmodule MishkaAutomation.Workflow.Parts do
   def empty(group), do: %{key: group.key, steps: [], edges: [], entry: nil, exit: nil, on: "ok"}
 
   @doc """
-  A member as a link of a part: a step is entered and left at itself, on its first outcome; a
-  group sitting inside this one (its compiled part) is entered at its entry and left at its exit.
+  A member as a link of a part: a step is entered and left at itself, on the outcomes that go on
+  (`goes_on/1`); a group sitting inside this one (its compiled part) is entered at its entry and left
+  at its exit.
   """
   @spec link(map()) :: map()
   def link(%{entry: _entry, exit: _exit, steps: _steps} = part), do: part
 
-  def link(step),
-    do: %{entry: step.id, exit: step.id, on: first_outcome(step), steps: [step], edges: []}
+  def link(step) do
+    %{
+      entry: step.id,
+      exit: step.id,
+      on: first_outcome(step),
+      ons: goes_on(step),
+      steps: [step],
+      edges: []
+    }
+  end
 
-  @doc "The members one after the other, each going on with its first outcome."
+  @doc """
+  The edges from the link or part `from` to the step `to`, one for each outcome it goes on with
+  (`ons/1`), in the group `key`.
+  """
+  @spec onwards(map(), String.t(), String.t()) :: [map()]
+  def onwards(%{exit: exit} = from, to, key),
+    do: Enum.map(ons(from), &edge(exit, to, &1, group: key))
+
+  @doc "The outcomes a link or a part goes on with: its `ons`, or its `on` alone when it gives none."
+  @spec ons(map()) :: [String.t()]
+  def ons(%{ons: [_on | _more] = ons}), do: ons
+  def ons(%{on: on}), do: [on]
+
+  @doc "The members one after the other, each going on as `goes_on/1` says."
   @spec in_order(map(), [map()]) :: MishkaAutomation.GroupMode.part()
   def in_order(group, members) do
     links = Enum.map(members, &link/1)
@@ -57,7 +79,8 @@ defmodule MishkaAutomation.Workflow.Parts do
       edges: Enum.flat_map(links, & &1.edges) ++ link_chain(links, group.key),
       entry: hd(links).entry,
       exit: last.exit,
-      on: last.on
+      on: last.on,
+      ons: ons(last)
     }
   end
 
@@ -87,8 +110,8 @@ defmodule MishkaAutomation.Workflow.Parts do
     edges =
       Enum.flat_map(links, fn member ->
         [
-          edge(fan.id, member.entry, "ok", group: group.key),
-          edge(member.exit, join.id, member.on, group: group.key)
+          edge(fan.id, member.entry, "ok", group: group.key)
+          | onwards(member, join.id, group.key)
         ]
       end)
 
@@ -142,7 +165,7 @@ defmodule MishkaAutomation.Workflow.Parts do
   defp link_chain(links, key) do
     links
     |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.map(fn [from, to] -> edge(from.exit, to.entry, from.on, group: key) end)
+    |> Enum.flat_map(fn [from, to] -> onwards(from, to.entry, key) end)
   end
 
   # A join that waits for every branch says so; one with another join rule is named after the
@@ -196,12 +219,12 @@ defmodule MishkaAutomation.Workflow.Parts do
     %{steps: [step], edges: [], entry: step.id}
   end
 
-  @doc "Edges joining `steps` one after the other, each on its first outcome."
+  @doc "Edges joining `steps` one after the other, each going on as `goes_on/1` says."
   @spec chain([map()], String.t()) :: [map()]
   def chain(steps, key) do
     steps
     |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.map(fn [from, to] -> edge(from.id, to.id, first_outcome(from), group: key) end)
+    |> Enum.flat_map(fn [from, to] -> from |> link() |> onwards(to.id, key) end)
   end
 
   @doc "An edge, with where it came from (`group:` or `pipe:`, `max_visits:`)."
@@ -213,12 +236,31 @@ defmodule MishkaAutomation.Workflow.Parts do
     |> Map.merge(%{from: from, to: to, on: on})
   end
 
-  @doc "The first outcome of a step's type, `ok` for a type that is not registered."
+  @doc """
+  The outcomes of `step` the next step of its group runs after: for a type whose outcomes come from
+  the step's own settings (`c:MishkaAutomation.StepType.outcomes_of/1`), every good one, so a Classify
+  step goes on whichever label it picks; for any other, its type's first (a refusal, a false or
+  "nothing found" goes on only by a pipe of its own). `ok` for a type that is not registered.
+  """
+  @spec goes_on(map()) :: [String.t()]
+  def goes_on(step), do: step |> outcomes() |> elem(1)
+
+  @doc """
+  The outcome of `step` that stands for them all: its type's first when the step may end with it,
+  else the first it goes on with (`goes_on/1`).
+  """
   @spec first_outcome(map()) :: String.t()
-  def first_outcome(%{type: type}) do
-    case Plugins.fetch(:step_types, type) do
-      {:ok, module} -> hd(Plugins.values(module).outcomes)
-      :error -> "ok"
+  def first_outcome(step), do: step |> outcomes() |> elem(0)
+
+  defp outcomes(%{type: type} = step) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         [first | _more] <- Plugins.values(module).outcomes do
+      going(first, StepType.own_outcomes(module, Map.get(step, :settings)))
+    else
+      _unknown -> {"ok", ["ok"]}
     end
   end
+
+  defp going(first, []), do: {first, [first]}
+  defp going(first, own), do: {if(first in own, do: first, else: hd(own)), own}
 end

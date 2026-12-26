@@ -257,20 +257,20 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         do: {from, "{{" <> path <> "}}"}
   end
 
-  # How a step whose outcomes are its own (Sort with a model's labels) leads on: a group's pipes
-  # follow its last step, so its labels go nowhere from the middle of one.
+  # How a step whose outcomes are its own (Sort with a model's labels) leads on: the next step of its
+  # group follows every label, and a group's pipes follow the labels of its last step.
   defp leads(%{id: id, type: type, container: group, data: data}, document) do
     with {:ok, module} <- Plugins.fetch(:step_types, type),
          [_label | _rest] <- StepType.own_outcomes(module, (data || %{})["settings"]) do
       case Document.last_step(document, group) do
         %{id: ^id} ->
           gettext(
-            "Each label can lead to its own group: draw a pipe from this group to the next one, and pick the label in the menu that opens on it."
+            "Each label can lead to its own group: draw a pipe from this group to the next one, and pick the label in the menu that opens on it. A label with no pipe of its own takes the Otherwise pipe, or ends the run when there is none."
           )
 
         _other ->
           gettext(
-            "The labels lead on from the last step of a group. Make this step the last one to give each label its own pipe."
+            "Whichever label it picks, the next step of this group runs. To send one label elsewhere, make this step the last one of its group and draw a pipe for that label."
           )
       end
     else

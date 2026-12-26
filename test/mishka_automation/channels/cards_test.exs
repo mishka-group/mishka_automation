@@ -261,4 +261,22 @@ defmodule MishkaAutomation.Channels.CardsTest do
     assert card_line(ctx).buttons == []
     assert card_line(ctx).text =~ "Approved by"
   end
+
+  @tag plays: "discord"
+  test "on Discord too, and a refusal is shown to whoever pressed alone", ctx do
+    run = asks!(ctx, approval(ctx))
+    press!(ctx, "Approve", as: %{id: "77", name: "Somebody"})
+    a_second_later!()
+    {:ok, bot} = World.bot(ctx.chat.token)
+    assert %{only_for: "77", text: text} = List.last(bot.rooms[group().id].lines)
+    assert text =~ "is not linked"
+    assert card(ctx).state == :open
+
+    press!(ctx, "Approve")
+    assert card(ctx).state == :answered
+    assert run(ctx, run).state == :succeeded
+    a_second_later!()
+    assert card_line(ctx).buttons == []
+    assert card_line(ctx).text =~ "Approved by"
+  end
 end

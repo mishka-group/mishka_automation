@@ -388,7 +388,10 @@ defmodule MishkaAutomationWeb.Hub.Connect do
   def way_label(:open), do: gettext("With no key")
 
   defp way_text(:browser),
-    do: gettext("The person signs in to the site, and the agent acts as them.")
+    do:
+      gettext(
+        "The person signs in to the site, and the agent acts as them. It only reads unless they pick \"Also change things\" on that page."
+      )
 
   defp way_text(:open),
     do: gettext("Anyone may call it with no key and no sign-in, so the lines carry none.")

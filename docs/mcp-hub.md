@@ -177,8 +177,10 @@ claude mcp add --transport http mishka-all https://<site>/mcp/all \
 ```
 
 Or with no key: the client signs in by OAuth (`/.well-known/oauth-authorization-server`) and the
-person approves it on the consent page. The MCP page's **Connect** tab shows the lines for each
-client.
+person approves it on the consent page. It only reads unless a master or staff of the site picks
+"Also change things" there; to change that later, sign in again from the agent. An agent that signs
+itself out (`claude mcp logout`) shows in the hub as "Signed out by the agent". The MCP page's
+**Connect** tab shows the lines for each client.
 
 ## An API as tools
 

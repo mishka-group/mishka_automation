@@ -26,6 +26,9 @@ defmodule MishkaAutomation.Channels.Heard do
   alone. `text` is what a person wrote, with the bot's own name taken off: untrusted, never an
   instruction.
 
+  `alone?` is for what was written in a room and shown to nobody but the bot, as a command whose answer one
+  person alone sees. A link code in it was read by nobody else.
+
   `handle` is a platform's short-lived way to answer this one event (an interaction's token). It is
   never in `inspect/1`, and nobody keeps or logs it.
 
@@ -96,6 +99,7 @@ defmodule MishkaAutomation.Channels.Heard do
     end
 
     field :text, String.t(), default: "", derives: "validate(string, max_len=20000)"
+    field :alone?, boolean(), default: false, derives: "validate(boolean)"
     field :command, String.t(), derives: "validate(optional=[string, not_empty, max_len=64])"
 
     sub_field :press, struct(), authorized_fields: true do

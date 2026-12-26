@@ -464,7 +464,7 @@ A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a c
 site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A
 Send a message step names it by its key, `custom.<slug>`. A workflow **hears for** a channel when
 its webhook trigger names it: the trigger holds the address and the secret, the channel's window
-lists them. A **chat platform** is a plugin's (Telegram, Slack), with its own sign-in and steps;
+lists them. A **chat platform** is a plugin's (Telegram, Slack, Discord), with its own sign-in and steps;
 both are listed under Settings, Chat channels.
 _Avoid_: integration, webhook (an incoming address is a trigger), bot
 
@@ -1294,8 +1294,9 @@ _Avoid_: graph op (that is the builder's own, `MishkaCmsBuilder.Graph.Op`), comm
 **Agent sign-in**:
 A hub client of kind `agent`, made when a person signs an agent in through the browser with OAuth
 (`MishkaAutomation.Hub.OAuth`, #175): one site, one tool group (the scope `mcp:<group>`), the
-person's own permissions, at most 90 days; its tokens are the agent's, its row is the person's to
-revoke.
+person's own permissions, read only unless they picked "Also change things" on the consent page, at
+most 90 days; its tokens are the agent's, its row is the person's to revoke. The agent may end it
+too (`claude mcp logout`): the row then reads "Signed out by the agent".
 _Avoid_: OAuth client (that is the agent's registration, `MishkaAutomation.HubOAuthClient`), session
 
 **Key acting as a site user**:

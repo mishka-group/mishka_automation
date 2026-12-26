@@ -43,7 +43,8 @@ defmodule MishkaAutomation.Test.Chat do
   @plays %{
     "practice" => Practice,
     "telegram" => Practice.Telegram,
-    "slack" => Practice.Slack
+    "slack" => Practice.Slack,
+    "discord" => Practice.Discord
   }
   @lena %{id: "41", name: "Lena Fischer"}
   @private %{id: "p41", name: "Lena Fischer", kind: :direct}
@@ -63,9 +64,10 @@ defmodule MishkaAutomation.Test.Chat do
 
   @doc """
   An account of the context's site on the practice chat, connected by its admin (`by:` another
-  person) in all of its steps. `name:` is its bot's. `plays: "telegram"` or `"slack"` connects it on
-  that platform, which the practice chat then plays (`MishkaAutomation.Channels.Practice.Telegram`,
-  `MishkaAutomation.Channels.Practice.Slack`).
+  person) in all of its steps. `name:` is its bot's. `plays: "telegram"`, `"slack"` or `"discord"`
+  connects it on that platform, which the practice chat then plays
+  (`MishkaAutomation.Channels.Practice.Telegram`, `MishkaAutomation.Channels.Practice.Slack`,
+  `MishkaAutomation.Channels.Practice.Discord`).
   """
   @spec connect_chat!(map(), keyword()) :: t()
   def connect_chat!(%{site: site} = ctx, opts \\ []) do
@@ -91,11 +93,21 @@ defmodule MishkaAutomation.Test.Chat do
     token
   end
 
+  defp made("discord", _guide, name, site), do: Practice.Discord.make_app(name, site.id)
   defp made(platform, _guide, name, site), do: World.make_bot(name, site.id, @plays[platform])
 
   # What a person does at each kind of step (`MishkaAutomation.Channels.Platform.Guide`).
   defp done(chat, %{kind: :fields}, by), do: step(chat, :check, by, %{values: keys(chat)})
   defp done(chat, %{kind: :auto}, by), do: step(chat, :set_up, by)
+
+  defp done(
+         %{account: %{platform: "discord"}} = chat,
+         %{kind: :wait, waits_for: :handshake} = at,
+         _by
+       ) do
+    :ok = Practice.Discord.save_address(chat.token, at.code)
+    read(chat)
+  end
 
   defp done(chat, %{kind: :wait, waits_for: :handshake}, _by) do
     200 = Practice.Slack.test_address(chat.token)
@@ -113,6 +125,7 @@ defmodule MishkaAutomation.Test.Chat do
   defp next(chat, by), do: step(chat, :next, by)
 
   defp keys(%{account: %{platform: "slack"}, token: token}), do: Practice.Slack.keys(token)
+  defp keys(%{account: %{platform: "discord"}, token: token}), do: Practice.Discord.keys(token)
   defp keys(%{token: token}), do: %{"token" => token}
 
   @doc "Runs one action of the chat's account as `by`."
@@ -170,6 +183,7 @@ defmodule MishkaAutomation.Test.Chat do
 
   # In Slack a slash is Slack's own, so the code is sent alone.
   defp sent_as("slack", code), do: code
+  defp sent_as("discord", code), do: "/link " <> code
   defp sent_as(_platform, code), do: "/start " <> code
 
   @doc "A code for `user`, made by `by`, in the metadata `code` of its row."
@@ -198,6 +212,19 @@ defmodule MishkaAutomation.Test.Chat do
       end)
 
     {_event, status} = World.press(chat.token, room, opts[:as] || @lena, id, action)
+    status
+  end
+
+  @doc """
+  Gives the newest message of `in:` a room to the bot, `as:` a person, with the command in the menu of a
+  message, where the platform has one (Discord). Answers how the site answered.
+  """
+  @spec give(t(), keyword()) :: pos_integer() | :nowhere | :kept
+  def give(chat, opts \\ []) do
+    room = opts[:in] || @private
+    {:ok, bot} = World.bot(chat.token)
+    %{id: id} = bot.rooms |> get_in([room.id, :lines]) |> List.last()
+    {_event, status} = World.give(chat.token, room, opts[:as] || @lena, id)
     status
   end
 

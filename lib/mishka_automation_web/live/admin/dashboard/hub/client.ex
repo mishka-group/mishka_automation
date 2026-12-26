@@ -506,7 +506,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
             data-testid="hub-client-state"
             data-status={status_key(@status)}
           >
-            {Cells.status_text(@status)}
+            {Cells.status_text(@status, @client)}
           </span>
           <Components.chip testid="hub-client-group">
             {Facts.group_label(@client.group)}

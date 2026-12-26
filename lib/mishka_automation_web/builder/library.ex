@@ -306,7 +306,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
   `"settings"`, `"retry"`): `Missing step type: gone.step` when no installed extension runs its
   type (`installed?/1`), `new · not set up yet` while its settings are not all it needs
   (`set_up?/1`), then its type, and how often it is tried again when it fails only when the step
-  sets that itself (`http · 2 retries`); otherwise the workflow's "When a step fails" decides.
+  sets that itself (`http · 2 retries`); otherwise the workflow's "When a step fails" decides. A type
+  whose outcomes come from its settings says how many go on (`ai.classify · 3 answers go on`).
   """
   @spec line(map()) :: String.t()
   def line(step) do
@@ -318,15 +319,44 @@ defmodule MishkaAutomationWeb.Builder.Library do
         gettext("new · not set up yet")
 
       {true, true, attempts} when is_integer(attempts) and attempts > 1 ->
-        step["type"] <>
-          " · " <>
+        retries =
           gettext(
             ".input {$count :number}\n.match $count\none {{1 retry}}\n* {{{$count} retries}}",
             count: attempts - 1
           )
 
+        step |> named_line() |> Kernel.++([retries]) |> Enum.join(" · ")
+
       {true, true, _attempts} ->
-        step["type"]
+        step |> named_line() |> Enum.join(" · ")
+    end
+  end
+
+  defp named_line(step) do
+    case answers(step) do
+      [] ->
+        [step["type"]]
+
+      answers ->
+        [
+          step["type"],
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 answer goes on}}\n* {{{$count} answers go on}}",
+            count: length(answers)
+          )
+        ]
+    end
+  end
+
+  @doc """
+  The answers of `step` (as the draft holds it) that go on to what comes after it, for a type whose
+  outcomes come from its settings (`MishkaAutomation.StepType.own_outcomes/2`); none for any other.
+  """
+  @spec answers(map()) :: [String.t()]
+  def answers(%{"type" => type} = step) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> StepType.own_outcomes(module, step["settings"])
+      :error -> []
     end
   end
 

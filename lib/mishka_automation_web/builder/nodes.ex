@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   drag and the selection; these draw what is inside:
 
     * `step/1`: a step's icon tile in its family's colour, its name, its small line and its status
-      dot (grey until a run is shown over it); the trigger (`MishkaAutomationWeb.Builder.TriggerPart`)
+      dot (grey until a run is shown over it), and for a step with outcomes of its own (a Classify
+      step's labels) a title that says where they go; the trigger (`MishkaAutomationWeb.Builder.TriggerPart`)
       the same, in the Triggers colour, with what it starts on as its line. A line is read from the
       node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
       what the Step tab saves;
@@ -29,6 +30,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, PipeRail, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaCmsCore.Localized
 
   attr(:node, :map, required: true)
   attr(:selected?, :boolean, default: false)
@@ -55,6 +57,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         ink: ink,
         dot: dot(assigns.overlay, assigns.node.id),
         missing?: missing?(assigns.node),
+        ways: ways(assigns.node),
         ran?: match?(%{shown?: true, run: %{}}, assigns.overlay)
       )
 
@@ -63,6 +66,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       data-testid="automation-step"
       data-step={@face.id}
       data-missing={@missing?}
+      title={@ways}
       class={[
         "-mx-[5px] flex min-w-0 items-center gap-[9px] rounded-[9px]",
         @selected? && "bg-(--pb-focus-soft-4)"
@@ -92,6 +96,22 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     </span>
     """
   end
+
+  # Where the answers of a step with outcomes of its own go, and how one is sent elsewhere.
+  defp ways(%{type: type, data: data}) when is_binary(type) and type != "trigger" do
+    case Library.answers(%{"type" => type, "settings" => (data || %{})["settings"]}) do
+      [] ->
+        nil
+
+      answers ->
+        gettext(
+          "The next step of this group runs after each of these answers: {$answers}. To send one elsewhere, make this step the last one of its group and draw a pipe for that answer.",
+          answers: answers |> Enum.map(&PipeKind.name/1) |> Localized.list()
+        )
+    end
+  end
+
+  defp ways(_node), do: nil
 
   # The card of a step that runs another workflow says which (`MishkaAutomationWeb.Builder.Live`).
   defp naming(face, %{called: names}) do

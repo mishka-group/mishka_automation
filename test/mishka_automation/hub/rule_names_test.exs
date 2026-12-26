@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     "cms.notify" => "sends; a tool only reads or clears notifications",
     "cms.send_email" => "sends the workflow's email; a tool reads the record or sends a test",
     "cms.send_message" => "sends to a channel; no tool does",
+    "discord.send_message" => "sends to a chat; no tool does",
     "slack.send_message" => "sends to a chat; no tool does",
     "telegram.send_message" => "sends to a chat; no tool does",
     "ai.agent" => "asks a model, each tool of it ruled on by its own name",

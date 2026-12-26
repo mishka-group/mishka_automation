@@ -134,6 +134,10 @@
 - Slack: connect an app of the site from a manifest that is ready to paste, hear mentions, direct messages and buttons,
   and answer in the thread that asked. "Send a Slack message" is its own step. A site can switch it off, and in a
   development site the practice chat plays it.
+- Discord: connect an application of the site, hear `/ask`, `/link`, `/person`, `/forget`, "Give to the team" on a message and buttons, and
+  answer in the channel or under the message that was given. "Send a Discord message" is its own step. A code that is
+  sent with `/link` is seen by nobody else, so it links on the server too. A site can switch it off, and in a
+  development site the practice chat plays it.
 - A person of a chat links their account of the site with a code, made on the page of the platform for one person and
   one use. The rules there say who may start a workflow from a chat and who may answer a decision. "Unlink" ends it.
 - A room of a chat can show the decision cards of the site. A linked person approves or rejects one there, with the
@@ -579,6 +583,18 @@
 - What a trial cost counts a call that timed out or gave no answer, at the most it can have cost (ADR 0073).
 - Runs: a time range that has no effect, while "Running" or "Waiting for a person" is pressed, does not look pressed.
 - A run in memory checks its input against the start's shape, as a durable one does.
+- Settings, Models: "Save the jobs" stays in sight while a lower row is changed, and "Changes not saved" goes when
+  every job is as it was.
 - The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
   with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
   menu with the next release of the core.
+- The step after a Classify step runs whichever label it picks, with "May answer unsure" on or off: each label used to
+  end the run there, and with it off the workflow could not be published. An Otherwise pipe takes each label with no
+  pipe of its own. The card says how many answers go on, and "Compare with live" and the Publish window name the
+  ways a live version does not have yet (ADR 0092).
+- A step keeps its own effect, publishes and risk when the builder saves it, and in the Code view, where a text only
+  makes a step stricter. "Compare with live" and the Publish window say when a step is held less strictly than before.
+- An agent that signs itself out (`claude mcp logout`) says "Signed out by the agent" at once, in the hub's clients, on
+  its page and on its person's, where it still said "Active now". One whose token was used twice says that.
+- The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
+  master and staff of the site. It lists the tools of each. The connect box says so before.
