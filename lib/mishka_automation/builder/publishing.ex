@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   alias MishkaAutomation.Learning.Share
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.{Scope, Version, Workflow}
-  alias MishkaAutomation.Workflow.{Draft, Readable, ToDo}
+  alias MishkaAutomation.Workflow.{Definition, Draft, Readable, ToDo}
 
   @impl true
   def create(changeset, opts, %{actor: actor}) do
@@ -308,7 +308,10 @@ defmodule MishkaAutomation.Builder.Publishing do
   Where the workflow `ctx.id` stands: the live version's number (`nil` before the first
   publish), the number the next publish takes, and whether the draft differs from the live
   version: the draft is the live version while it builds to the very definition the version
-  keeps. Two reads: the workflow with its live version, and its newest number.
+  keeps, in the shape of today (`MishkaAutomation.Workflow.Definition.today/1`), so an update of
+  Automation changes no workflow. The level is left out: it is the workflow's own and changes without
+  a publish. A draft that does not build is compared with the one its version was made of. Two
+  reads: the workflow with its live version, and its newest number.
   """
   @spec stage(map()) :: %{live: pos_integer() | nil, next: pos_integer(), changed?: boolean()}
   def stage(%{stage: %{live: _live, next: _next, changed?: _changed} = read}),
@@ -363,7 +366,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   """
   @spec changes(Workflow.t() | nil) :: [%{kind: atom(), names: [String.t()]}]
   def changes(%Workflow{} = workflow) do
-    live = workflow.live_version && workflow.live_version.definition
+    live = workflow.live_version && Definition.today(workflow.live_version.definition)
 
     case definition(workflow) do
       {:ok, definition} -> VersionChanges.named(live, definition)
@@ -391,7 +394,7 @@ defmodule MishkaAutomation.Builder.Publishing do
     held = [step_retries: workflow.step_retries, run_mode: workflow.run_mode || :durable]
 
     case Draft.definition(workflow.draft, workflow.site_id, held) do
-      {:ok, definition} -> {:ok, MishkaAutomation.Workflow.Definition.dump(definition)}
+      {:ok, definition} -> {:ok, Definition.dump(definition)}
       {:error, _problems} -> :error
     end
   end
@@ -399,6 +402,16 @@ defmodule MishkaAutomation.Builder.Publishing do
   defp changed?(_workflow, nil), do: true
 
   defp changed?(workflow, %Version{definition: stored}) do
-    built(workflow) != stored
+    case definition(workflow) do
+      {:ok, built} -> unlike?(built, stored) and unlike?(built, Definition.today(stored))
+      :error -> unlike?(Readable.of(workflow), Readable.of(%{draft: Draft.of(stored)}))
+    end
   end
+
+  defp unlike?(one, other), do: unlevelled(one) != unlevelled(other)
+
+  defp unlevelled(%{"limits" => %{} = limits} = data),
+    do: %{data | "limits" => Map.delete(limits, "level")}
+
+  defp unlevelled(data), do: data
 end

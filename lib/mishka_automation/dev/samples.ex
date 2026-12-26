@@ -118,6 +118,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   alias MishkaAutomation.Test.Engine
   alias MishkaAutomation.Tools.Stopped
+  alias MishkaAutomation.Workflow.States
   alias MishkaCmsCore.Dev.Seeds
   alias MishkaCmsCore.Install.Extensions
 
@@ -232,33 +233,35 @@ defmodule MishkaAutomation.Dev.Samples do
 
   One a person changed is not touched: its draft holds something that is not live, or a version of it is
   not the seed's. An archived one is not read. No run, card or version there is changed, and a second
-  call finds nothing to do. Answers the names it `renewed` and the ones it `left` as a person made them.
+  call finds nothing to do. Answers how many it `renewed`, and the names of those it `left` under why.
 
       MishkaAutomation.Dev.Samples.renew(site_id)
       MishkaAutomation.Dev.Samples.renew(site_id, ["Order confirmation"])
   """
-  @spec renew(String.t(), [String.t()] | nil) :: %{renewed: [String.t()], left: [String.t()]}
+  @spec renew(String.t(), [String.t()] | nil) :: %{
+          renewed: non_neg_integer(),
+          left: %{String.t() => [String.t()]}
+        }
   def renew(site_id, names \\ nil) do
     specs = SampleWorkflows.all(%{}, many([]))
     inputs = Map.new(specs, &{&1.name, SampleWorkflows.first_input(&1)})
     notes = Enum.flat_map(specs, & &1.versions) ++ [@renewed]
     samples = Map.keys(inputs) ++ DesignSamples.names()
 
-    {old, changed} =
-      site_id
-      |> named(for(name <- names || samples, name in samples, do: name))
-      |> Enum.map(fn workflow ->
-        input = Map.get(inputs, workflow.name, @first_input)
-        {workflow, SampleWorkflows.renewed(workflow.draft, input)}
-      end)
-      |> Enum.reject(fn {workflow, draft} -> draft == workflow.draft end)
-      |> Enum.split_with(fn {workflow, _draft} -> seeded?(workflow, notes) end)
+    outcomes =
+      for workflow <- named(site_id, for(name <- names || samples, name in samples, do: name)),
+          input = Map.get(inputs, workflow.name, @first_input),
+          draft = SampleWorkflows.renewed(workflow.draft, input),
+          draft != workflow.draft,
+          do: {workflow.name, changed_by_hand(workflow, notes) || renewed(workflow, draft)}
 
-    Enum.each(old, &renewed/1)
-    %{renewed: names_of(old), left: names_of(changed)}
+    {renewed, left} = Enum.split_with(outcomes, &match?({_name, :renewed}, &1))
+
+    %{
+      renewed: length(renewed),
+      left: Enum.group_by(left, fn {_name, why} -> why end, fn {name, _why} -> name end)
+    }
   end
-
-  defp names_of(pairs), do: Enum.map(pairs, fn {workflow, _draft} -> workflow.name end)
 
   defp named(site_id, names) do
     Workflow
@@ -268,21 +271,44 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
   end
 
-  # Whether the seed alone wrote it: a person's save raises the stamp of a draft that was never
-  # published, and a person's publish has a note of its own, or none.
-  defp seeded?(%{live_version: nil} = workflow, _notes), do: workflow.draft_revision == 0
+  # What a person did to it, `nil` where the seed alone wrote it: a person's save raises the stamp of a
+  # draft that was never published, and a person's publish has a note of its own, or none.
+  defp changed_by_hand(%{live_version: nil, draft_revision: 0}, _notes), do: nil
+  defp changed_by_hand(%{live_version: nil}, _notes), do: "its draft was saved by a person"
 
-  defp seeded?(%{owner: owner, versions: versions} = workflow, notes),
-    do:
-      Enum.all?(versions, &(&1.note in notes)) and
-        not Publishing.read(%{id: workflow.id, actor: owner}).changed?
+  defp changed_by_hand(%{owner: owner, versions: versions} = workflow, notes) do
+    cond do
+      not Enum.all?(versions, &(&1.note in notes)) ->
+        "a person published a version of it"
 
-  defp renewed({%{owner: owner, live_version: live} = workflow, draft}) do
-    saved = workflow |> Generator.save_draft(draft: draft, actor: owner) |> Generator.generate()
+      Publishing.read(%{id: workflow.id, actor: owner}).changed? ->
+        "its draft is not what is live"
 
-    if live,
-      do: saved |> Generator.publish(note: @renewed, actor: owner) |> Generator.generate()
+      true ->
+        nil
+    end
   end
+
+  # Saved and published together, or not at all.
+  defp renewed(%{owner: owner, live_version: live, site_id: site_id} = workflow, draft) do
+    opts = [actor: owner, tenant: site_id]
+
+    saved =
+      Ash.transact(Workflow, fn ->
+        with {:ok, saved} <- MishkaAutomation.save_draft(workflow, draft, opts),
+             do: published(saved, live, opts)
+      end)
+
+    case saved do
+      {:ok, _renewed} -> :renewed
+      {:error, error} -> "refused: " <> States.message(error)
+    end
+  end
+
+  defp published(workflow, nil, _opts), do: {:ok, workflow}
+
+  defp published(workflow, _live, opts),
+    do: MishkaAutomation.publish_workflow(workflow, %{note: @renewed}, opts)
 
   defp cut(spec, nil), do: spec
   defp cut(%{trust: [_step | _steps]} = spec, _most), do: spec
