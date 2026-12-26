@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
   @moduledoc """
   "Compare two versions" in the builder's Versions tab: pick two published versions and read what
-  changed between them by name, for a master and for a site admin, and nothing for a person who
+  changed between them, field by field, for a master and for a site admin, and nothing for a person who
   may not read the workflow.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     view |> element("[data-testid=builder-versions-compared]") |> render()
   end
 
-  test "a master compares the version before the newest with the newest, by name",
+  test "a master compares the version before the newest with the newest, field by field",
        %{conn: conn, workflow: workflow} do
     view = open_versions(conn, workflow)
 
@@ -104,9 +104,13 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
 
     compared = compare(view)
     assert unmarked(compared) =~ "From v1 to v2"
-    assert unmarked(compared) =~ "Adds 1 step: Rest"
-    assert unmarked(compared) =~ "Changes 1 step: Wait"
-    refute unmarked(compared) =~ "Removes"
+    assert unmarked(compared) =~ "Step added: Rest"
+    refute unmarked(compared) =~ "removed"
+
+    # The changed step says its field in the words of its form, with the value on both versions.
+    changed = "[data-testid=builder-versions-compared] [data-testid=version-change]"
+    assert [wait] = for(li <- all(view, changed), li =~ "Step changed: Wait", do: li)
+    assert wait =~ "Wait for (seconds)v11v25"
   end
 
   test "a roll back from the tab moves the draft's stamp, and the open builder takes it and saves after",
@@ -170,7 +174,7 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     compared = compare(view)
 
     assert unmarked(compared) =~ "From v2 to v1"
-    assert unmarked(compared) =~ "Removes 1 step: Rest"
+    assert unmarked(compared) =~ "Step removed: Rest"
 
     assert has_element?(
              view,
@@ -185,6 +189,11 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     pick(view, "newer", newest, "v2 · Two")
     compare(view)
     refute has_element?(view, "[data-testid=builder-versions-backwards]")
+  end
+
+  defp all(view, selector) do
+    for li <- view |> render() |> LazyHTML.from_document() |> LazyHTML.query(selector),
+        do: li |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")
   end
 
   defp pick(view, field, id, label) do
@@ -210,7 +219,7 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     conn = log_in(build_conn_for_host(), admin)
     view = open_versions(conn, workflow)
 
-    assert unmarked(compare(view)) =~ "Adds 1 step: Rest"
+    assert unmarked(compare(view)) =~ "Step added: Rest"
 
     [newest | _older] = versions_of(workflow, admin, site)
 

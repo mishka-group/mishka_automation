@@ -1461,7 +1461,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         )
         |> Ash.create!()
 
-      assert compared.changes == [%{kind: :steps_changed, names: ["Fetch it"]}]
+      assert [%{kind: :steps_changed, name: "Fetch it", fields: [field]}] = compared.changes
+      assert %{label: "Name", before: "Fetch", now: "Fetch it"} = field
     end
 
     test "Compare with live opens the drawer; Roll back asks why and makes a new version", ctx do

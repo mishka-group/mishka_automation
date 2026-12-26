@@ -5,9 +5,9 @@
 defmodule MishkaAutomation.Builder.CompareVersions do
   @moduledoc """
   "Compare two versions" in the builder's Versions tab (#33): pick an older and a newer published
-  version of the workflow and see what changed between them, read-only: the steps added, removed
-  and changed by name, the groups, how it starts, the pipes, its limits and inputs, and its name
-  (`MishkaAutomation.Resources.Calculations.VersionChanges.named/2`).
+  version of the workflow and see what changed between them, read-only: each step, group, start and
+  pipe that was added, removed or changed, a changed one with its fields on both versions
+  (`MishkaAutomation.Builder.WhatChanged`), as "Compare with live" on the workflow's page.
 
   Nothing is written. The create reads the two versions as the person (`Compare`), so a person
   who may not read the workflow's versions reads nothing, and both must be versions of the
@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Builder.CompareVersions.Compare do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, WhatChanged}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow.Definition
@@ -140,10 +140,10 @@ defmodule MishkaAutomation.Builder.CompareVersions.Compare do
          older_number: from.number,
          newer_number: to.number,
          changes:
-           VersionChanges.named(
-             Definition.today(from.definition),
-             Definition.today(to.definition)
-           )
+           from.definition
+           |> Definition.today()
+           |> VersionChanges.apart(Definition.today(to.definition))
+           |> WhatChanged.told()
        )}
     else
       {:error, message} when is_binary(message) -> refused(message)
