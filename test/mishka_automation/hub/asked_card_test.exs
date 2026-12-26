@@ -112,13 +112,16 @@ defmodule MishkaAutomation.Hub.AskedCardTest do
       assert agent |> card(card_id) |> Map.get(:decision) |> Card.added_lines() |> length() == 5
     end
 
-    test "costs six queries: the call, its card, the locked card, one write, the menu's count, the log",
+    test "costs seven queries: the call, its card, the locked card, one write, the menu's count, the chats that show it, the log",
          %{agent: agent} do
       {call_id, _card_id} = ask!(agent)
       {{:ok, _added}, sources} = queries(fn -> AskedCard.add_line(agent, call_id, "Due.") end)
 
       assert sources |> Enum.reject(&is_nil/1) |> Enum.sort() ==
-               List.duplicate("mishka_automation_hub_calls", 2) ++
+               [
+                 "mishka_automation_channel_cards"
+                 | List.duplicate("mishka_automation_hub_calls", 2)
+               ] ++
                  List.duplicate("mishka_automation_waits", 4)
     end
 

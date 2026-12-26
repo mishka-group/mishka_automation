@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Templates.ChannelPeopleRows do
     features [:paginate]
   end
 
+  alias MishkaAutomationWeb.Bots.Parts, as: BotParts
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.Helpers
@@ -42,15 +43,7 @@ defmodule MishkaAutomationWeb.Templates.ChannelPeopleRows do
 
   @impl true
   def render(assigns) do
-    state = assigns.state
-    counts = Shared.table_counts(state)
-
-    assigns =
-      assigns
-      |> assign(:shown, counts.shown)
-      |> assign(:more?, counts.more?)
-      |> assign(:loading?, state.loading in [:initial, :loading] and state.loading_type != :more)
-      |> assign(:failed?, state.loading == :error and counts.shown == 0)
+    assigns = BotParts.rows_shown(assigns)
 
     ~H"""
     <div id={@static.id}>
