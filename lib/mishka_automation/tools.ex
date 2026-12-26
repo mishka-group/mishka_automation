@@ -569,7 +569,35 @@ defmodule MishkaAutomation.Tools do
       "blog, blog post"
   """
   @spec needs_words([String.t()]) :: String.t()
-  def needs_words(needs), do: needs |> Enum.map(&area_words/1) |> Enum.uniq() |> Enum.join(" / ")
+  def needs_words(needs), do: needs |> needs_named() |> Enum.map_join(" / ", &elem(&1, 0))
+
+  @doc """
+  The permissions a tool asks for as `needs_words/1` names them, each area with its own permissions
+  (the dashboard's and the API's), in their order.
+
+      iex> hub = "automation:hub:keys"
+      iex> MishkaAutomation.Tools.needs_named(["admin:dashboard:" <> hub, "admin:api:" <> hub])
+      [{"MCP access keys", ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"]}]
+  """
+  @spec needs_named([String.t()]) :: [{String.t(), [String.t()]}]
+  def needs_named(needs) do
+    by = Enum.group_by(needs, &area_words/1)
+    needs |> Enum.map(&area_words/1) |> Enum.uniq() |> Enum.map(&{&1, by[&1]})
+  end
+
+  @doc """
+  The name of an input as a person reads it; its own name is what a call sends.
+
+      iex> MishkaAutomation.Tools.input_words("blog_post_id")
+      "Blog post ID"
+  """
+  @spec input_words(String.t()) :: String.t()
+  def input_words(name) do
+    name
+    |> spaced()
+    |> String.replace(~r/\bids?\b/, &if(&1 == "id", do: "ID", else: "IDs"))
+    |> String.replace(~r/^\p{Ll}/u, &String.upcase/1)
+  end
 
   defp area_words(name) do
     case String.split(name, ":", trim: true) do
@@ -578,6 +606,7 @@ defmodule MishkaAutomation.Tools do
     end
   end
 
+  defp area_name(["automation"]), do: gettext("Open Automation")
   defp area_name(["automation", "*"]), do: gettext("All of Automation")
   defp area_name(["automation", "workflow"]), do: gettext("Workflows")
   defp area_name(["automation", "run"]), do: gettext("Runs")
@@ -591,6 +620,18 @@ defmodule MishkaAutomation.Tools do
   defp area_name(["automation", "hub", "manage"]), do: gettext("Manage the MCP hub")
   defp area_name(["automation", "knowledge"]), do: gettext("Knowledge")
   defp area_name(["automation", "knowledge", "write"]), do: gettext("Write notes in Knowledge")
+  defp area_name(["automation", "knowledge", "memory"]), do: gettext("Manage memories")
+  defp area_name(["automation", "knowledge", "share"]), do: gettext("Approve and share notes")
+  defp area_name(["automation", "script"]), do: gettext("Write scripts")
+  defp area_name(["automation", "evals"]), do: gettext("Evals")
+  defp area_name(["automation", "evals", "write"]), do: gettext("Change and run evals")
+  defp area_name(["automation", "checks"]), do: gettext("Checks and learning")
+  defp area_name(["automation", "bots"]), do: gettext("Bots")
+  defp area_name(["automation", "bots", "write"]), do: gettext("Manage bots")
+  defp area_name(["automation", "channels"]), do: gettext("Channels")
+  defp area_name(["automation", "channels", "write"]), do: gettext("Manage channels")
+  defp area_name(["automation", "agents"]), do: gettext("Coding agents")
+  defp area_name(["automation", "agents", "write"]), do: gettext("Manage coding agents")
 
   defp area_name(area) do
     area

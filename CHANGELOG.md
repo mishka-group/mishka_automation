@@ -10,6 +10,14 @@
   that its starts wait.
 - The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
 - The key of a step type in the Library wraps to a second line, and shows whole on hover.
+- "Rotate the key" shows the new key in the window a new key has: where it goes, for each agent, and how long the old one
+  still works.
+- A refused call through the MCP hub is kept under the tool's own name, as an answered one is.
+- A tool's page names each permission it needs and each input in words, the key small beside it, and "Where it is used"
+  lists the bots that may call it. "Asked a person" over its calls counts each call a person was asked about, however it
+  ended, and "Waiting" can be pressed.
+- "Who has ..." says each person's site to a master on All sites, and opens the rest of a long list, searched and by the
+  page. Who may not give the permission sees the people and who can give it. Taking somebody's last permission says so.
 - Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
   and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
   it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.

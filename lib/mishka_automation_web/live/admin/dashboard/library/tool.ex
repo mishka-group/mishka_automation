@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   A rule added or taken away anywhere reads it again in place (`MishkaAutomation.Topics.hub_rules/1`
   and the installer's broadcast for a plugin of `"hub:rules"`).
 
-  How many bots may call it is one count (`MishkaAutomation.Tools.Use.bots/2`).
+  The bots that may call it are one read more (`MishkaAutomation.Tools.Use.bots/4`), after them.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -93,6 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
+  alias MishkaAutomationWeb.Bots.Words, as: BotWords
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
@@ -102,6 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
   alias MishkaAutomationWeb.Needs, as: Story
+  alias MishkaAutomationWeb.People.Parts, as: PeopleParts
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.AdminSite
@@ -109,7 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview calls used policy)
-  @filters ~w(all answered asked refused)
+  @filters ~w(all answered asked waits refused)
   @drawer "tool-call-drawer"
   @way_cols "grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_120px]"
   @unused %{
@@ -119,7 +121,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     ai_steps: 0,
     agents: [],
     agents_count: 0,
-    bots: 0
+    bots: [],
+    bots_count: 0
   }
 
   @impl true
@@ -294,6 +297,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     with {:ok, numbers} <- Use.numbers(name, scope),
          {:ok, used} <- Use.used_by(name, site_id),
          {:ok, agents} <- Use.agents(name, site_id),
+         {:ok, bots} <- Use.bots(name, site_id, viewer),
          {:ok, calls} <- Use.calls(name, site_id, viewer),
          {:ok, hub_calls} <- Use.hub_calls(name, site_id, viewer) do
       %{
@@ -303,7 +307,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           Map.merge(used, %{
             agents: agents.agents,
             agents_count: agents.count,
-            bots: Use.bots(name, site_id)
+            bots: bots.bots,
+            bots_count: bots.count
           }),
         calls: Use.merged(calls, hub_calls)
       }
@@ -1270,7 +1275,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     assigns =
       assign(assigns,
         hub_where: hub_where(assigns.hub_groups, assigns.context, assigns.site_id),
-        bots: assigns.used.bots,
+        bots: assigns.used.bots_count,
         peak: max(Enum.max(assigns.use.bars), 1),
         way_cols: @way_cols,
         tool_step: @tool_step
@@ -1505,13 +1510,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp undo(nil), do: gettext("No")
   defp undo(name), do: Tools.name_of(name)
 
+  defp needs_text([]), do: gettext("Signed in")
+  defp needs_text(permissions), do: Tools.needs_words(permissions)
+
   defp needs([]), do: gettext("Signed in")
-  defp needs(permissions), do: Tools.needs_words(permissions)
+
+  # Any one of them is enough, so each stands on a line of its own.
+  defp needs(permissions) do
+    assigns = %{areas: Tools.needs_named(permissions)}
+
+    ~H"""
+    <span :if={match?([_one, _more | _], @areas)} class="block font-medium text-[#6f6d68]">
+      {gettext("Any one of these")}
+    </span>
+    <span :for={{name, keys} <- @areas} class="mt-1 block first:mt-0" data-testid="tool-need">
+      {name}<PeopleParts.permission_chip :for={key <- keys} key={key} />
+    </span>
+    """
+  end
 
   defp takes([]), do: gettext("nothing")
 
-  defp takes(inputs),
-    do: Enum.map_join(inputs, ", ", &if(&1.needed?, do: &1.name <> " *", else: &1.name))
+  defp takes(inputs) do
+    assigns = %{inputs: inputs}
+
+    ~H"""
+    <span :for={input <- @inputs} class="mt-1 block first:mt-0" data-testid="tool-input">
+      {Tools.input_words(input.name)}<span
+        :if={input.needed?}
+        class="font-medium text-[#6f6d68]"
+      >{" · "}{gettext("needed")}</span><PeopleParts.permission_chip key={input.name} />
+    </span>
+    """
+  end
 
   defp action(%{resource: nil}), do: "—"
   defp action(%{resource: resource, action: action}), do: "#{inspect(resource)}.#{action}"
@@ -1523,7 +1554,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   @call_cols "grid-cols-[92px_minmax(0,1.2fr)_minmax(0,1.2fr)_150px_80px]"
   @used_cols "grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_100px_110px_150px]"
+  @bot_cols "grid-cols-[minmax(0,1.6fr)_150px]"
   @agent_cols "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_110px_150px]"
+
+  # "Asked a person" is every call a person was asked about, however it ended, as the drawer and the
+  # tile say it.
+  defp under?(_call, "all"), do: true
+  defp under?(call, "asked"), do: call.asked?
+  defp under?(call, result), do: Atom.to_string(call.result) == result
 
   attr(:calls, :list, required: true)
   attr(:fresh, :list, default: [], doc: "the ids of the calls that came while the page is open")
@@ -1553,10 +1591,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     shown =
       Enum.filter(
         assigns.calls,
-        &(assigns.filter == "all" or Atom.to_string(&1.result) == assigns.filter)
+        &under?(&1, assigns.filter)
       )
 
-    count = fn result -> Enum.count(assigns.calls, &(&1.result == result)) end
+    count = fn filter -> Enum.count(assigns.calls, &under?(&1, filter)) end
 
     assigns =
       assign(assigns,
@@ -1564,10 +1602,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         cols: @call_cols,
         options: [
           %{value: "all", label: gettext("All"), count: length(assigns.calls)},
-          %{value: "answered", label: gettext("Answered"), count: count.(:answered)},
-          %{value: "asked", label: gettext("Asked a person"), count: count.(:asked)},
-          %{value: "waits", label: gettext("Waiting"), count: count.(:waits)},
-          %{value: "refused", label: gettext("Refused"), count: count.(:refused)}
+          %{value: "answered", label: gettext("Answered"), count: count.("answered")},
+          %{value: "asked", label: gettext("Asked a person"), count: count.("asked")},
+          %{value: "waits", label: gettext("Waiting"), count: count.("waits")},
+          %{value: "refused", label: gettext("Refused"), count: count.("refused")}
         ]
       )
 
@@ -1717,7 +1755,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         cols: @used_cols,
         agent_cols: @agent_cols,
         users: assigns.used.workflows,
-        agents: assigns.used.agents
+        agents: assigns.used.agents,
+        bots: assigns.used.bots,
+        bots_count: assigns.used.bots_count,
+        bot_cols: @bot_cols
       )
 
     ~H"""
@@ -1725,14 +1766,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       title={gettext("Where it is used")}
       sub={
         gettext(
-          "The workflows whose steps call it or give it to an AI agent, the busiest today first, then the agents that called it through the MCP hub in the last 30 days, the busiest first. Bots join this list once they exist."
+          "The workflows whose steps call it or give it to an AI agent, the busiest today first, then the agents that called it through the MCP hub in the last 30 days, the busiest first, and the bots that may call it, by name."
         )
       }
       flush
       flush_top={16}
       testid="tool-used"
     >
-      <div :if={@users != [] or @agents == []} class="overflow-x-auto">
+      <div :if={@users != [] or (@agents == [] and @bots_count == 0)} class="overflow-x-auto">
         <div class={["min-w-[620px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
           <Components.list_head cols={@cols} class={Components.card_mode(:head)}>
             <span>{gettext("Steps")}</span>
@@ -1797,14 +1838,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             </span>
           </div>
           <div
-            :if={@users == [] and @agents == []}
+            :if={@users == [] and @agents == [] and @bots_count == 0}
             class="px-5 py-8 text-center"
             data-testid="tool-used-empty"
           >
             <div class="text-sm font-bold text-[#17161a]">{gettext("Nothing uses it yet")}</div>
             <div class="mt-1 text-xs font-medium text-[#6f6d68]">
               {gettext(
-                ~s(No workflow on this site calls this tool, and no agent called it through the MCP hub in 30 days. Add a "Use a CMS tool" step to one in the builder.)
+                ~s(No workflow on this site calls this tool, no bot may, and no agent called it through the MCP hub in 30 days. Add a "Use a CMS tool" step to one in the builder.)
               )}
             </div>
           </div>
@@ -1863,9 +1904,59 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       <p :if={@agents != []} class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
         {gettext("Showing {$n} of {$count} agents.", n: length(@agents), count: @used.agents_count)}
       </p>
+      <div :if={@bots != []} class="overflow-x-auto" data-testid="tool-used-bots">
+        <div class={["min-w-[560px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
+          <Components.list_head cols={@bot_cols} class={Components.card_mode(:head)}>
+            <span>{gettext("Bot")}</span>
+            <span>{gettext("Now")}</span>
+          </Components.list_head>
+          <div
+            :for={bot <- @bots}
+            class={[
+              "grid items-center gap-3 border-b border-[#f0efea] px-5 py-2.5",
+              @bot_cols,
+              Components.card_mode(:row),
+              "max-[980px]:bg-white"
+            ]}
+            data-testid="tool-used-bot"
+          >
+            <span class={["min-w-0", Components.card_mode(:cell)]}>
+              <Components.card_label>{gettext("Bot")}</Components.card_label>
+              <.link
+                navigate={Routes.bot_path(bot.id)}
+                class="block max-w-full truncate text-xs font-semibold text-[#4f4bcc] no-underline"
+              >
+                {bot.name}
+              </.link>
+            </span>
+            <span class={Components.card_mode(:cell)}>
+              <Components.card_label>{gettext("Now")}</Components.card_label>
+              <Components.pill entry={BotWords.state(bot.state)} />
+            </span>
+          </div>
+        </div>
+      </div>
+      <p
+        :if={@bots_count > 0}
+        class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="tool-used-bots-count"
+      >
+        {bots_count_text(length(@bots), @bots_count)}
+      </p>
     </Frame.part>
     """
   end
+
+  # Who may not read bots is told how many, not which.
+  defp bots_count_text(0, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 bot may call it.}}\n* {{{$count} bots may call it.}}",
+        count: count
+      )
+
+  defp bots_count_text(n, count),
+    do: gettext("Showing {$n} of {$count} bots.", n: n, count: count)
 
   defp agent_kind(:agent), do: gettext("Agent sign-in")
   defp agent_kind(_key), do: gettext("Access key")
@@ -2079,7 +2170,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       >
         <div class="mt-3 flex flex-col">
           <.safe
-            title={gettext("The caller needs: {$needs}", needs: needs(@tool.needs))}
+            title={gettext("The caller needs: {$needs}", needs: needs_text(@tool.needs))}
             note={gettext("A caller without it does not even see the tool in its list")}
             tone={:ok}
           />

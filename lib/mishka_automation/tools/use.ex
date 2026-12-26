@@ -407,14 +407,36 @@ defmodule MishkaAutomation.Tools.Use do
     }
   end
 
-  @doc "How many bots of `site_id` may call the tool `name`, archived ones left out. One query."
-  @spec bots(String.t(), String.t() | nil) :: non_neg_integer()
-  def bots(_name, nil), do: 0
+  @doc """
+  The bots of `site_id` that may call the tool `name`, archived ones left out, by name, at most
+  `limit`: `%{bots: [%{id:, name:, state:}], count: n}`. A viewer who may not read bots is told how many,
+  not which. One query and its count.
+  """
+  @spec bots(String.t(), String.t() | nil, map(), pos_integer()) ::
+          {:ok, %{bots: [map()], count: non_neg_integer()}} | {:error, term()}
+  def bots(name, site_id, viewer, limit \\ 20)
+  def bots(_name, nil, _viewer, _limit), do: {:ok, %{bots: [], count: 0}}
 
-  def bots(name, site_id) do
-    Bot
-    |> Ash.Query.filter(is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
-    |> Ash.count!(tenant: site_id, authorize?: false)
+  def bots(name, site_id, viewer, limit) do
+    query =
+      Ash.Query.filter(Bot, is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
+
+    query
+    |> Ash.Query.select([:id, :name])
+    |> Ash.Query.load(:state)
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.read(page: [limit: limit, offset: 0, count: true], tenant: site_id, actor: viewer)
+    |> case do
+      {:ok, %{results: bots, count: count}} ->
+        {:ok, %{bots: Enum.map(bots, &Map.take(&1, [:id, :name, :state])), count: count}}
+
+      {:error, %Ash.Error.Forbidden{}} ->
+        with {:ok, count} <- Ash.count(query, tenant: site_id, authorize?: false),
+             do: {:ok, %{bots: [], count: count}}
+
+      {:error, error} ->
+        {:error, error}
+    end
   end
 
   @doc """
