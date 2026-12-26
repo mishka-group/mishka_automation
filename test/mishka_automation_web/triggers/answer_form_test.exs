@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Triggers.AnswerFormTest do
   test "tells a durable workflow why it cannot, and refuses to save it", ctx do
     ctx = live_workflow(%{"type" => "manual"}, site: ctx.site)
     view = open(ctx, ctx.admin)
-    assert shows?(view, "This workflow is durable, so it cannot")
+    assert shows?(view, "This workflow is durable (it writes every step down")
 
     save(view, %{})
     assert unmarked(render(view)) =~ "switch this workflow to memory on its Settings tab"

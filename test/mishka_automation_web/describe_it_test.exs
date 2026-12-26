@@ -164,6 +164,41 @@ defmodule MishkaAutomationWeb.DescribeItTest do
     end
   end
 
+  test "the sentence also says what the workflow does, until the person says it in their own words",
+       ctx do
+    view = new_form(ctx.admin)
+    does = "#{@form} textarea[name='form[description]']"
+
+    types = fn field, answers ->
+      view
+      |> form(@form)
+      |> render_change(%{"form" => answers, "_target" => ["form", field]})
+    end
+
+    answers = describes(ctx, "Follows", "When a post is published")
+    types.("wish", answers)
+    assert has_element?(view, does, "When a post is published")
+
+    types.("wish", %{answers | "wish" => "When a post is published,\n ask me first."})
+    assert has_element?(view, does, "When a post is published, ask me first.")
+
+    types.("description", Map.put(answers, "description", "Asks me."))
+    types.("wish", Map.merge(answers, %{"wish" => @wish, "description" => "Asks me."}))
+    assert has_element?(view, does, "Asks me.")
+    refute has_element?(view, does, "Every Monday")
+  end
+
+  test "a long sentence is cut at the field's limit after a word, and no key stays in it", ctx do
+    key = "sk-" <> String.duplicate("a1B2", 12)
+    long = "Tell #{key} " <> String.duplicate("all the readers ", 30)
+    ctx.admin |> new_form() |> typed(describes(ctx, "Long", long))
+
+    said = made(ctx, "Long").draft["meta"]["description"]
+    assert String.length(said) <= 200
+    assert said =~ ~r/ (all|the|readers)…$/
+    refute said =~ key
+  end
+
   test "an unclear sentence gets one question back, and the draft stays as it is", ctx do
     ctx.admin |> new_form() |> typed(describes(ctx, "Unclear", "Tell the team about it."))
     workflow = made(ctx, "Unclear")

@@ -111,10 +111,49 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert {:ok, %{kind: :before, answer: :changeset, label: label}} =
                Events.fetch("cms_core:page:before_create")
 
-      assert unmarked(label) == "Page: before create (waits for an answer)"
+      assert unmarked(label) == "Page: before create"
       assert "cms_core:page:before_create" in keys(site)
       assert "title" in Events.field_paths("cms_core:page:before_create")
       refute Events.answering?("cms_core:page:after_create")
+    end
+
+    test "tells after every other event of its group one that answers, and that it asks nobody" do
+      site = create_site!()
+
+      for {group, choices} <- Events.options(site.id) do
+        answers = Enum.map(choices, fn {_words, key} -> Events.answering?(key) end)
+        assert answers == Enum.sort(answers), "an answering event stands first in #{group}"
+
+        for {words, key} <- choices do
+          assert unmarked(words) =~ "Answers at once, so it cannot ask a person" ==
+                   Events.answering?(key),
+                 key
+        end
+      end
+
+      assert {words, _key} =
+               site.id |> Events.flat_options() |> List.keyfind("cms_core:page:before_create", 1)
+
+      assert unmarked(words) ==
+               "Page: before create. Answers at once, so it cannot ask a person · cms_core:page:before_create"
+    end
+
+    test "names the event that tells an answering one once it is done, where there is one" do
+      told = &(&1 |> Events.told_after() |> then(fn %{event: event} -> event.key end))
+      once = &(&1 |> Events.told_after() |> then(fn %{once: words} -> unmarked(words) end))
+
+      assert told.("cms_core:page:before_create") == "cms_core:page:after_create"
+      assert once.("cms_core:page:before_create") == "Start once the page is created instead"
+
+      for %{answer: :changeset, resource: resource, key: key} when resource != nil <- Events.all(),
+          %{event: event} <- [Events.told_after(key)] do
+        assert event.answer == nil and Events.known?(event.key), key
+      end
+
+      refute Events.told_after("cms_core:page:after_create")
+      refute Events.told_after("probe_shop:order:before_place")
+      refute Events.told_after("nobody:fires:before_this")
+      refute Events.told_after(nil)
     end
 
     test "keeps an event a trigger names that is no longer offered, under its key" do

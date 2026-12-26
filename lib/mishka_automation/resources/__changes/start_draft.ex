@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   keys; the rest is kept as given.
 
   A workflow started empty from the "New workflow" form also gets the form's answers: the
-  sentence of what it does (`meta.description`), its main trigger, the first of `triggers`
+  sentence of what it does (`meta.description`, the described wish when it is empty), its main trigger, the first of `triggers`
   (`trigger_type` and the answers of that type), its level (`limits.level`), who answers its cards (`metadata.cards`), kept until the
   steps that ask read them, how it was started (`metadata.started`), and `metadata.sandbox_first`
   `false` when "Try it in the sandbox first" was turned off (`MishkaAutomation.Workflow.ToDo`). How long a card waits
@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
 
   alias Ash.Changeset
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.Resources.Changes.{Draft, SaveDraft}
+  alias MishkaAutomation.Resources.Changes.{Draft, KeepWish, SaveDraft}
   alias MishkaAutomation.Triggers.HowOften
 
   @impl true
@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   defp answered(draft, _given, arguments) do
     draft
     |> put_in_draft(["triggers"], triggers(arguments))
-    |> put_in_draft(["meta", "description"], arguments[:description])
+    |> put_in_draft(["meta", "description"], description(arguments))
     |> put_in_draft(["limits", "level"], arguments[:level])
     |> put_in_draft(["metadata", "cards"], cards(arguments))
     |> put_in_draft(["metadata", "started"], arguments[:start_with])
@@ -76,6 +76,11 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
       if(arguments[:sandbox_first] == false, do: false)
     )
   end
+
+  # What a person described says what it does, until they say it in other words.
+  defp description(%{description: "" <> said}) when said != "", do: said
+  defp description(%{start_with: "describe", wish: wish}), do: KeepWish.sentence(wish)
+  defp description(_arguments), do: nil
 
   defp triggers(%{trigger_type: type} = arguments) when is_binary(type),
     do: [%{"type" => type} |> put_in_draft(["settings"], settings(type, arguments))]

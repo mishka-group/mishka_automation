@@ -59,6 +59,26 @@ defmodule MishkaAutomation.Triggers.OnlyWhen do
 
   defp all(rules), do: if(:error in rules, do: :error, else: {:ok, rules})
 
+  @doc """
+  The text with the first name of each condition's path read where `moved` says it is now, as
+  it is when no path moved or it cannot be read.
+
+      iex> MishkaAutomation.Triggers.OnlyWhen.moved(~s(title is "a" and slug is not "b"), %{"title" => "post.title"})
+      ~s(post.title is "a" and slug is not "b")
+  """
+  @spec moved(String.t() | nil, %{optional(String.t()) => String.t()}) :: String.t() | nil
+  def moved(text, moved) do
+    case parse(text) do
+      {:ok, [_one | _more]} ->
+        @joined
+        |> Regex.split(String.trim(text), include_captures: true)
+        |> Enum.map_join(&Regex.replace(~r/^[a-z0-9_]+/, &1, fn name -> moved[name] || name end))
+
+      _none ->
+        text
+    end
+  end
+
   @doc "Whether every condition of the text holds for `data`; an empty one always holds."
   @spec holds?(String.t() | nil, map()) :: boolean()
   def holds?(text, data) do
