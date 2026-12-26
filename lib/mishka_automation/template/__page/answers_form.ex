@@ -221,8 +221,12 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     end)
   end
 
-  defp said(question, range),
-    do: gettext("{$question} {$range}.", question: question, range: range)
+  defp said(question, range) do
+    case String.ends_with?(question, ["?", ".", ")"]) do
+      true -> gettext("{$question} {$range}.", question: question, range: range)
+      false -> gettext("{$question}. {$range}.", question: question, range: range)
+    end
+  end
 
   @doc """
   The form's `on_validate` hook: hands the answers typed so far (both fields as one map) and the

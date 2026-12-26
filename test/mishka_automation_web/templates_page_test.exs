@@ -916,6 +916,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   describe "a question that takes a number" do
     @month "How much may it spend each month? (US dollars) From 1 to 500."
     @day "And at most each day? (US dollars) From 1 to 500."
+    @wait "Hours the card waits for an answer. From 1 to 720."
 
     test "says from what to what before a person types, for a site admin and a master", ctx do
       MishkaAutomation.Test.BlogDesk.install!()
@@ -927,6 +928,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
         assert said =~ @month
         assert said =~ @day
+        if key == "url_to_draft", do: assert(said =~ @wait)
         refute said =~ "This must be from"
       end
     end

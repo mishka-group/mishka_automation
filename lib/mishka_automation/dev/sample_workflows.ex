@@ -419,9 +419,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   def renewed(%{"triggers" => [_start] = triggers} = draft, input) do
     {path, handed} = handed(triggers, 0)
 
-    names = Definition.input_names(draft)
-
-    case names == ["item"] and path != "input.item" do
+    case Definition.input_names(draft) == ["item"] and path != "input.item" do
       true -> draft |> reading("input.item", path) |> asking(handed)
       false -> asking(draft, input)
     end
@@ -1700,9 +1698,6 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     ]
   end
 
-  # A healthy workflow started by hand, then what `trust` says. One that asks to go up first ran
-  # just enough at its level for the rule of `MishkaAutomation.Workflow.Trust` (its last run is the
-  # one `now` starts); the others ran a few times.
   # The path a step reads and the input of a run: what the start hands, or the `item` a person is
   # asked for. A published post stands under `post`.
   defp handed([%{"type" => "event"} = start], index) do
@@ -1721,6 +1716,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   defp handed([%{"type" => "schedule"}], _index), do: {"input.scheduled_for", due()}
   defp handed(_triggers, index), do: {"input.item", %{"item" => "#{index}"}}
 
+  # A healthy workflow started by hand, then what `trust` says. One that asks to go up first ran
+  # just enough at its level for the rule of `MishkaAutomation.Workflow.Trust` (its last run is the
+  # one `now` starts); the others ran a few times.
   defp trusted(people, name, project, owner, level, thing, trust) do
     spec(
       name,
