@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
   has called a model, "If it fails" with the fallback, then the model, the effort and whether the
   cheaper model may answer near a budget. The fallback and the
   budget's word are the job's, set in Settings for every step, so they are read here with a link
-  there; a step that names a model has no fallback. A second model that did not pass Safety answers
+  there; a step that names a model has the one picked under it, else none. A second model that did not pass Safety answers
   nothing (`MishkaAutomation.Evals.Safety`), so it is no fallback here: the step stops, with why and the way
   to Safety. A model no price is known for says what cannot count it.
   """
@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
     {job, fails, rows} =
       case Offers.of(FormState.value(state, :model, "job:default")) do
         %{"job" => key} -> offers |> Offers.job(key) |> job_rows(effort)
-        %{"model_id" => id} -> {nil, gettext("the step stops"), model_rows(offers, id, effort)}
+        %{"model_id" => id} -> {nil, own_fallback(state, offers), model_rows(offers, id, effort)}
         nil -> {nil, nil, []}
       end
 
@@ -154,13 +154,23 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
      ]}
   end
 
+  defp own_fallback(state, offers) do
+    case FormState.value(state, :fallback_id, nil) do
+      none when none in [nil, ""] -> gettext("the step stops")
+      id -> model_name(offers, id)
+    end
+  end
+
+  defp model_name(offers, id) do
+    (offers || %{})[:labels][id] ||
+      Enum.find_value((offers || %{})[:models] || [], gettext("not on this site now"), fn
+        {label, ^id} -> label
+        _other -> nil
+      end)
+  end
+
   defp model_rows(offers, id, effort) do
-    name =
-      (offers || %{})[:labels][id] ||
-        Enum.find_value((offers || %{})[:models] || [], gettext("not on this site now"), fn
-          {label, ^id} -> label
-          _other -> nil
-        end)
+    name = model_name(offers, id)
 
     [
       {"model", gettext("Model"), name},

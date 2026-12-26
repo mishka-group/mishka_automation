@@ -99,19 +99,21 @@ defmodule MishkaAutomation.AI.Models do
 
   @doc """
   The model row `model_id` of `site_id` as `for_job/3` answers a job's, for a call that names a
-  model instead of a job: no fallback, the effort `:medium`. Two queries (the model with its
-  provider and key count; its keys). `{:error, why}` as `for_job/3` answers, `{:error,
+  model instead of a job, with the effort `:medium`. Its fallback is the model row `opts` name as `:fallback`, by the
+  same rule as a job's: one that did not pass Safety is left out, one that is gone or is the model itself is none. Two
+  queries (the models with their provider and key count; their keys). `{:error, why}` as `for_job/3` answers, `{:error,
   :no_model}` when the site has no such model.
   """
-  @spec for_model(String.t(), String.t(), keyword()) :: {:ok, answer()} | {:error, atom()}
+  @spec for_model(String.t(), String.t(), keyword()) :: {:ok, answer()} | {:error, why()}
   def for_model(site_id, model_id, opts \\ []) when is_binary(site_id) and is_binary(model_id) do
-    case models(site_id, [model_id]) do
-      {:ok, %{^model_id => model}} ->
-        answer(
-          %{job: nil, effort: :medium, model: model, fallback: nil},
-          Keyword.get(opts, :started_by, :person),
-          site_id
-        )
+    case models(site_id, [model_id, opts[:fallback]]) do
+      {:ok, %{^model_id => model} = models} ->
+        {fallback, left_out} =
+          models |> Map.delete(model_id) |> Map.get(opts[:fallback]) |> safe()
+
+        %{job: nil, effort: :medium, model: model, fallback: fallback}
+        |> answer(Keyword.get(opts, :started_by, :person), site_id)
+        |> leaving(left_out)
 
       _none ->
         {:error, :no_model}
@@ -120,7 +122,7 @@ defmodule MishkaAutomation.AI.Models do
 
   @doc """
   Which of `asks` no model answers on `site_id`, each `{ask, why, model}`: an ask is a job
-  (`%{"job" => key}`) or a model's row id (`%{"model_id" => id}`), as an AI step's settings name
+  (`%{"job" => key}`) or a model's row id (`%{"model_id" => id}`, with its `"fallback_id"` when it has one), as an AI step's settings name
   it. `why` is the reason `for_job/3` or `for_model/3` gives and `model` the row it is about, with
   its provider (nil for `:no_job` and `:no_model`). An ask a run of either kind (`started_by`)
   can use, on its model or its fallback, is not listed. At most four queries for all of them, none for
@@ -132,7 +134,13 @@ defmodule MishkaAutomation.AI.Models do
   def unanswered(site_id, asks) do
     rows = job_rows(site_id, for(%{"job" => job} <- asks, uniq: true, do: job))
     of_jobs = Enum.flat_map(rows, fn {_job, row} -> [row.model_id, row.fallback_id] end)
-    named = for %{"model_id" => id} <- asks, {:ok, id} <- [Ecto.UUID.cast(id)], do: id
+
+    named =
+      for %{"model_id" => id} = ask <- asks,
+          id <- [id, ask["fallback_id"]],
+          {:ok, id} <- [Ecto.UUID.cast(id)],
+          do: id
+
     {:ok, models} = models(site_id, named ++ of_jobs)
 
     for ask <- asks, {why, model} <- [silent(ask, rows, models)], do: {ask, why, model}
@@ -148,7 +156,8 @@ defmodule MishkaAutomation.AI.Models do
   end
 
   # Why nothing answers an ask, with the model the reason is about, or nil when something does.
-  defp silent(%{"model_id" => id}, _rows, models), do: unusable(models[id], nil, :no_model)
+  defp silent(%{"model_id" => id} = ask, _rows, models),
+    do: unusable(models[id], models[ask["fallback_id"]] |> safe() |> elem(0), :no_model)
 
   defp silent(%{"job" => job}, rows, models) do
     case rows[job] do

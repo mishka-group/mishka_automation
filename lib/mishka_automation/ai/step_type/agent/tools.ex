@@ -93,6 +93,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Tool}
+  alias MishkaAutomation.Knowledge.RunReaders
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Builder.WorkflowKind
@@ -107,6 +108,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @reads {__MODULE__, :reads}
   @answer "give_answer"
   @result_most 20_000
+  # The tools that look in Knowledge, by themselves or from a script.
+  @looks ["knowledge.search", "knowledge.ask", "lua_eval"]
 
   @typedoc "What one piece of an agent step knows of its tools."
   @type plan :: %{
@@ -149,6 +152,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
       {:ok, caller} ->
         calls = Enum.flat_map(turns, & &1.calls)
         {tools, missing, left_out} = offered(caller, context.actor, settings.tools)
+        caller = kept_to_memories(caller, tools, context)
 
         {:ok,
          %{
@@ -251,6 +255,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   end
 
   defp caller(_context), do: :error
+
+  # An agent looks where its workflow's searches look, whatever memories a call of its own names.
+  defp kept_to_memories(caller, tools, context) do
+    case Enum.any?(tools, fn {_wire, %{name: name}} -> name in @looks end) do
+      true -> %{caller | memories: RunReaders.named_reads(context)}
+      false -> caller
+    end
+  end
 
   # A run that a chat message started reads for whoever wrote it, a bot's wake for a guest for a visitor.
   defp asker(:chat, run_id, site_id) when is_binary(run_id), do: Asker.of_run(run_id, site_id)

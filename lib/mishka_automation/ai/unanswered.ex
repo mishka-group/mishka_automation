@@ -94,7 +94,12 @@ defmodule MishkaAutomation.AI.Unanswered do
 
   defp asked(settings), do: [named(settings)]
 
-  defp named(settings), do: settings |> Offers.named() |> Offers.of()
+  defp named(settings) do
+    case {settings |> Offers.named() |> Offers.of(), settings["fallback_id"]} do
+      {%{"model_id" => _id} = ask, id} when is_binary(id) -> Map.put(ask, "fallback_id", id)
+      {ask, _none} -> ask
+    end
+  end
 
   defp judge, do: %{"job" => Judge.job()}
 

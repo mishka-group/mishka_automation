@@ -137,6 +137,10 @@ defmodule MishkaAutomation.Triggers.Bridges do
   @spec detach(String.t()) :: :ok
   def detach(name), do: GenServer.call(__MODULE__, {:detach, name})
 
+  @doc "The names of the signals this node's bridges send."
+  @spec names() :: [String.t()]
+  def names, do: GenServer.call(__MODULE__, :names)
+
   @impl GenServer
   def init(:ok) do
     bridges =
@@ -168,6 +172,7 @@ defmodule MishkaAutomation.Triggers.Bridges do
   end
 
   def handle_call({:detach, name}, _from, state), do: {:reply, :ok, off(state, name)}
+  def handle_call(:names, _from, state), do: {:reply, Map.keys(state), state}
 
   @impl GenServer
   def handle_info(message, state) do

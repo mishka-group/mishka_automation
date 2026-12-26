@@ -722,7 +722,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     end
   end
 
-  defp line_tone(%{outcome: outcome}) when outcome in [:started, :queued], do: :ok
+  defp line_tone(%{outcome: outcome}) when outcome in [:started, :queued, :woke], do: :ok
   defp line_tone(%{outcome: outcome}) when outcome in [:refused, :failed], do: :danger
   defp line_tone(%{outcome: :skipped}), do: :warn
   defp line_tone(_line), do: :mute
@@ -751,6 +751,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       gettext(
         "It passed the four checks before a start: permission, level, budget and \"already running\"."
       )
+
+  defp line_note(:woke),
+    do: gettext("It is in the mailbox of the bot, whose limits say when it wakes.")
 
   defp line_note(outcome) when outcome in [:refused, :failed],
     do:

@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
 
   ## Test ids
 
-  `bot-overview`, `bot-words`, `bot-holds`, `bot-hold`, `bot-latest`, `bot-latest-wake`, `bot-account`,
+  `bot-overview`, `bot-signal` (with `data-signal`), `bot-words`, `bot-holds`, `bot-hold`, `bot-latest`, `bot-latest-wake`, `bot-account`,
   `bot-owner`, `bot-mail`, `bot-wakes`, `bot-wakes-<all|asked|stopped>`,
   `bot-settings`, `bot-settings-save`, `bot-settings-discard`, `bot-archive`, `bot-leads`; the items' own in `MishkaAutomationWeb.Templates.BotItems`.
   """
@@ -47,6 +47,10 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       |> assign(:woke, Enum.reject(latest, &is_nil(&1.taken_at)))
       # A room of a team is its lead's to hear.
       |> assign(:heard?, is_nil(assigns.record.team_id) or not is_nil(Page.leads(assigns.record)))
+      |> assign(
+        :may_write?,
+        Page.may_write?(assigns.context.actor) and is_nil(assigns.record.archived_at)
+      )
       |> assign(:runs?, Roster.owner?(assigns.context.actor))
       |> assign(:models?, SidebarMenu.opens?(assigns.context.actor, "automation.settings"))
       |> assign(:people?, SidebarMenu.opens?(assigns.context.actor, "automation.people"))
@@ -91,8 +95,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
               {Page.model_text(@record)}
             </Components.chip>
             <Components.chip testid="bot-fallback">
-              {(@record.model_id && gettext("if it is down: the wake ends without an answer")) ||
-                gettext("if it is down: the fallback of the site's default job")}
+              {Page.fallback_text(@record)}
             </Components.chip>
             <Components.chip :if={@record.persona}>
               {gettext("persona: {$persona}", persona: @record.persona)}
@@ -100,7 +103,16 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           </div>
         </div>
         <div>
-          <div class={@label}>{gettext("It wakes when")}</div>
+          <div class="flex items-center justify-between gap-2">
+            <div class={@label}>{gettext("It wakes when")}</div>
+            <Components.action_button
+              :if={@may_write? and length(@record.signals) < 10}
+              phx-click="give_signal"
+              data-testid="bot-give-signal"
+            >
+              {gettext("Add a signal")}
+            </Components.action_button>
+          </div>
           <ul class="m-0 mt-[7px] flex list-none flex-col gap-1.5 p-0 text-[12.5px] font-semibold text-[#3a382f]">
             <li class="flex items-center gap-2">
               <.why icon="chat" />
@@ -115,6 +127,28 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
             <li :if={@record.schedule} class="flex items-center gap-2" data-testid="bot-schedule">
               <.why icon="clock" />
               {Page.schedule_text(@record.schedule)}
+            </li>
+            <li
+              :for={name <- @record.signals}
+              class="flex items-center gap-2"
+              data-testid="bot-signal"
+              data-signal={name}
+            >
+              <.why icon="pulse" />
+              <span class="min-w-0 [overflow-wrap:anywhere]">
+                {gettext("the signal {$name} comes", name: name)}
+              </span>
+              <button
+                :if={@may_write?}
+                type="button"
+                phx-click="ask_drop_signal"
+                phx-value-signal={name}
+                aria-label={gettext("Stop waking it on {$signal}", signal: name)}
+                class="inline-flex h-5 w-5 flex-none cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-[#6f6d68]"
+                data-testid="bot-signal-drop"
+              >
+                <Components.glyph name="x" size={11} />
+              </button>
             </li>
             <li
               :if={@heard? and @context.rooms != []}

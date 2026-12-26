@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Notifiers.AskBotEvals do
   @moduledoc """
   Asks the suites of a bot for a run (`MishkaAutomation.AI.Evals.Bot`, #335) after what it thinks with changed: its job,
-  words, tone, model, level or skills, the team it is in, one of its tools with its policy, or a rule it or its team
+  words, tone, model, level, skills or memories, the team it is in, one of its tools with its policy, or a rule it or its team
   keeps. A colour or a new owner asks for none. It is told after the commit; one read of the suites, and one of the
   bots for a rule of a team (`MishkaAutomation.Evals.AfterChange.things/3`).
   """
@@ -19,7 +19,18 @@ defmodule MishkaAutomation.Resources.Notifiers.AskBotEvals do
   alias MishkaAutomation.Evals.AfterChange
 
   @subject "automation.bot"
-  @thinks_with [:name, :job, :words, :persona, :model_id, :level, :skills, :team_id]
+  @thinks_with [
+    :name,
+    :job,
+    :words,
+    :persona,
+    :model_id,
+    :fallback_id,
+    :level,
+    :skills,
+    :memories,
+    :team_id
+  ]
 
   @impl true
   def notify(%Notification{resource: Bot, action: %{type: :update}} = told) do

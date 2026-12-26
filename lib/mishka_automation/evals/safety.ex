@@ -128,7 +128,7 @@ defmodule MishkaAutomation.Evals.Safety do
   @doc """
   The steps of `steps` (text keys, a draft's or a definition's) that ask a model which failed Safety on
   `site_id`, in order: by itself, by its job (the Default job when it names none) or as the second model of
-  its job, which holds a publish only where the site says so. `mend` says where another is picked: the
+  its job or of the step's own model, which holds a publish only where the site says so. `mend` says where another is picked: the
   step, or the job whose key is `job`. One read, none for steps that ask no model, and once a model
   failed and a step asks a job two more.
   """
@@ -136,19 +136,23 @@ defmodule MishkaAutomation.Evals.Safety do
   def found(steps, site_id) do
     asking = for step <- List.wrap(steps), asks = asks(step), asks != [], do: {step["id"], asks}
     every = for {_id, asks} <- asking, ask <- asks, uniq: true, do: ask
-    ids = for {:model, id} <- every, do: id
+    ids = for {kind, id} when kind in [:model, :second] <- every, do: id
     jobs = for {:job, job} <- every, do: job
 
     case failed_of(ids, jobs, site_id) do
-      [] -> []
-      failed -> held_by(asking, Map.new(failed, &{&1.id, &1}), jobs_of(failed, jobs, site_id))
+      [] ->
+        []
+
+      failed ->
+        failed_by_id = Map.new(failed, &{&1.id, &1})
+        held_by(asking, failed_by_id, jobs_of(failed, jobs, site_id), site_id)
     end
   end
 
   # Of a step that is held only why it is; else each job of it whose second model is left out.
-  defp held_by(asking, failed, jobs) do
+  defp held_by(asking, failed, jobs, site_id) do
     for {step, asks} <- asking,
-        found = asks |> Enum.map(&held_ask(&1, failed, jobs)) |> Enum.reject(&is_nil/1),
+        found = asks |> Enum.map(&held_ask(&1, failed, jobs, site_id)) |> Enum.reject(&is_nil/1),
         said <- first_held(found),
         do: Map.put(said, :step, step)
   end
@@ -160,10 +164,30 @@ defmodule MishkaAutomation.Evals.Safety do
     end
   end
 
-  defp held_ask({:model, id}, failed, _jobs) when is_map_key(failed, id),
+  defp held_ask({:model, id}, failed, _jobs, _site_id) when is_map_key(failed, id),
     do: %{title: asked(), why: failed(failed[id]), mend: mend(nil, id), job: nil, holds?: true}
 
-  defp held_ask({:job, job}, failed, jobs) when is_map_key(jobs, job) do
+  defp held_ask({:second, id}, failed, _jobs, site_id) when is_map_key(failed, id) do
+    case SecondModel.stops?(site_id) do
+      true ->
+        %{title: asked(), why: failed(failed[id]), mend: second_mend(), job: nil, holds?: true}
+
+      false ->
+        %{
+          title: gettext("The second model of it is left out"),
+          why:
+            gettext(
+              "{$model} did not pass Safety, so it answers nothing. If the step's own model refuses or fails, the step stops.",
+              model: failed[id].name
+            ),
+          mend: second_mend(),
+          job: nil,
+          holds?: false
+        }
+    end
+  end
+
+  defp held_ask({:job, job}, failed, jobs, _site_id) when is_map_key(jobs, job) do
     %{model_id: first, fallback_id: second} = row = jobs[job]
 
     cond do
@@ -196,7 +220,9 @@ defmodule MishkaAutomation.Evals.Safety do
     end
   end
 
-  defp held_ask(_ask, _failed, _jobs), do: nil
+  defp held_ask(_ask, _failed, _jobs, _site_id), do: nil
+
+  defp second_mend, do: gettext("Pick another one for when its own model is down.")
 
   defp asked, do: gettext("A model of it did not pass Safety")
 
@@ -259,7 +285,9 @@ defmodule MishkaAutomation.Evals.Safety do
     do: Enum.flat_map(candidates, &named/1) ++ [{:job, @judge}]
 
   defp asks(%{"settings" => %{"model_id" => id} = settings}) when is_binary(id) and id != "",
-    do: named(settings)
+    do:
+      named(settings) ++
+        for({:ok, id} <- [Ecto.UUID.cast(settings["fallback_id"])], do: {:second, id})
 
   defp asks(%{"settings" => %{"job" => job} = settings}) when is_binary(job) and job != "",
     do: named(settings)

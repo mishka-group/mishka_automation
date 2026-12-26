@@ -90,6 +90,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
             :candidates,
             :judge,
             :model,
+            :fallback_id,
             :job_facts,
             :effort,
             :fields,
@@ -295,6 +296,19 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
                 "A job uses the model Settings gives it, so a change there reaches every step."
               )
             end
+          end
+        end
+
+        field :fallback_id, :select do
+          mode :search
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.own_model?/1
+          options &PromptSetup.fallbacks/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "When that model is down") end
+            placeholder fn -> dgettext("mishka_gervaz", "The step stops") end
+            empty_text fn -> dgettext("mishka_gervaz", "No other model matches") end
           end
         end
 
@@ -655,6 +669,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     attribute :candidates, {:array, :string}, public?: true
     attribute :judge, :string, public?: true
     attribute :model, :string, public?: true
+    attribute :fallback_id, :string, public?: true
     attribute :effort, :string, public?: true
     attribute :job_facts, :string, public?: true
     attribute :fields, {:array, :map}, public?: true, default: []
@@ -743,6 +758,28 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     do:
       holds?(state, :job) and
         not (by_agent?(state) and FormState.value(state, :if_off, "api") == "stop")
+
+  @doc "Whether the step names a model of its own, which has no fallback but the one picked here."
+  @spec own_model?(map()) :: boolean()
+  def own_model?(state),
+    do: model?(state) and match?("model:" <> _id, FormState.value(state, :model, "job:default"))
+
+  @doc "The models that may answer when the step's own is down: every other one, and the one it names."
+  @spec fallbacks(map()) :: [{String.t(), String.t()}]
+  def fallbacks(%{defaults: defaults} = state) do
+    own = FormState.value(state, :model, nil)
+    named = defaults[:fallback_id]
+
+    for {label, "model:" <> id = value} <-
+          Offers.choices(
+            defaults[:offers],
+            if(named in [nil, ""], do: [], else: ["model:" <> named])
+          ),
+        value != own,
+        do: {label, id}
+  end
+
+  def fallbacks(_state), do: []
 
   @most_rounds 20
 
@@ -878,6 +915,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
       work: settings["work"],
       if_off: settings["if_off"] || "api",
       model: Offers.named(settings),
+      fallback_id: settings["fallback_id"],
       candidates: settings["candidates"] |> List.wrap() |> Enum.map(&Offers.named/1),
       fields: settings["fields"] |> List.wrap() |> Enum.map(&kinded/1),
       labels: List.wrap(settings["labels"]),
@@ -988,10 +1026,14 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   defp setting({"model", value}, _defaults) do
     case Offers.of(value) do
-      %{} = named -> [{"job", named["job"]}, {"model_id", named["model_id"]}]
+      # A job has its own fallback in Settings.
+      %{"job" => job} -> [{"job", job}, {"model_id", nil}, {"fallback_id", nil}]
+      %{"model_id" => id} -> [{"job", nil}, {"model_id", id}]
       nil -> []
     end
   end
+
+  defp setting({"fallback_id", picked}, _defaults), do: [{"fallback_id", Choices.picked(picked)}]
 
   defp setting({"candidates", picked}, _defaults) do
     candidates = picked |> List.wrap() |> Enum.map(&Offers.of/1) |> Enum.reject(&is_nil/1)

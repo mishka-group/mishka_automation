@@ -13,14 +13,16 @@ defmodule MishkaAutomation.StepType.Signal do
   text is written in (`"Site {{input.address}} is down"`); a path the run does not have is empty.
   Paths read as a condition's rules do (`MishkaAutomation.StepType.Helpers.filled/2`).
 
+  A bot that wakes on the signal gets it in its mailbox (`MishkaAutomation.Bots.Signals`).
+
   Its output says which triggers heard it (`heard`, each with its trigger, title and workflow),
-  how many (`count`) and how deep in a chain of signals it was (`depth`). It starts something on
+  how many (`count`), how many bots it wakes (`bots`) and how deep in a chain of signals it was (`depth`). It starts something on
   the site, so its effect is `:undoable`: a sandbox run writes the signal down and sends nothing.
 
   The step itself queues nothing (`repeat: :ours`): it reads which triggers listen and answers one
   effect (`MishkaAutomation.Effect`), which the engine writes once with the step's settle and
   delivers once (`deliver/2`): each trigger's `:hear` job, with the step's key as the event id, and
-  `once`, so a step run again after a crash or a retry starts no workflow twice, whatever the
+  `once`, and each bot's item by the same id, so a step run again after a crash or a retry starts no workflow twice, whatever the
   trigger's own `dedupe`.
 
   A run keeps its place in a chain of workflows that start each other (`MishkaAutomation.Run`'s
@@ -40,7 +42,8 @@ defmodule MishkaAutomation.StepType.Signal do
   use MishkaAutomation.StepType,
     key: "signal",
     label: "Send a signal",
-    summary: "Sends a named signal, so the workflows that listen for it start.",
+    summary:
+      "Sends a named signal, so the workflows that listen for it start and the bots it wakes begin.",
     kind: :auto,
     effect: :undoable,
     repeat: :ours,
@@ -49,6 +52,8 @@ defmodule MishkaAutomation.StepType.Signal do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Bots.Signals
+  alias MishkaAutomation.Coding.Step.Job
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Helpers
@@ -88,6 +93,8 @@ defmodule MishkaAutomation.StepType.Signal do
       field :heard, list(),
         derives: "validate(list)",
         doc: "Each trigger that heard it: trigger_id, title, workflow_id."
+
+      field :bots, integer(), derives: "validate(integer)", doc: "How many bots it wakes."
 
       field :depth, integer(),
         derives: "validate(integer)",
@@ -132,10 +139,15 @@ defmodule MishkaAutomation.StepType.Signal do
          :ok <- deep_enough(run, settings.name, depth) do
       payload = Helpers.filled(settings.data, data)
 
-      heard =
-        SignalTriggers.listening(run.site_id, settings.name, payload, event_id: context[:key])
+      bots = Signals.listening(run.site_id, settings.name)
 
-      :telemetry.execute(@sent, %{count: length(heard)}, %{
+      heard =
+        SignalTriggers.listening(run.site_id, settings.name, payload,
+          event_id: context[:key],
+          bots: bots
+        )
+
+      :telemetry.execute(@sent, %{count: length(heard), bots: length(bots)}, %{
         site_id: run.site_id,
         run_id: run.id,
         name: settings.name,
@@ -148,33 +160,52 @@ defmodule MishkaAutomation.StepType.Signal do
          output: %{
            "name" => settings.name,
            "count" => length(heard),
+           "bots" => length(bots),
            "depth" => depth,
            "heard" => Enum.map(heard, &heard/1),
            "made" => [
              MishkaAutomation.StepType.Made.line(
                plain("default", gettext_noop("The signal {$name} was sent"), name: settings.name),
-               plain(
-                 "default",
-                 gettext_noop(
-                   ".input {$count :number}\n.match $count\none {{{$count} workflow heard it}}\n* {{{$count} workflows heard it}}"
-                 ),
-                 count: length(heard)
-               )
+               heard_by(length(heard), length(bots))
              )
            ]
          },
-         effects: effects(heard, payload, depth)
+         effects: effects(heard, bots, settings.name, payload, depth, context)
        }}
     end
   end
 
-  defp effects([], _payload, _depth), do: []
+  defp heard_by(workflows, 0),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{{$count} workflow heard it}}\n* {{{$count} workflows heard it}}"
+        ),
+        count: workflows
+      )
 
-  defp effects(heard, payload, depth),
+  defp heard_by(workflows, bots),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{{$heard}, and {$count} bot woke}}\n* {{{$heard}, and {$count} bots woke}}"
+        ),
+        count: bots,
+        heard: heard_by(workflows, 0)
+      )
+
+  defp effects([], [], _name, _payload, _depth, _context), do: []
+
+  defp effects(heard, bots, name, payload, depth, context),
     do: [
       %{
         payload: %{
           "trigger_ids" => Enum.map(heard, & &1.id),
+          "bot_ids" => Enum.map(bots, & &1.id),
+          "name" => name,
+          "outside" => bots != [] and Job.from_outside?(context),
           "data" => payload,
           "depth" => depth
         }
@@ -184,7 +215,8 @@ defmodule MishkaAutomation.StepType.Signal do
   @impl MishkaAutomation.StepType
   @doc """
   Delivers the signal a step answered (`MishkaAutomation.Effect`): queues the `:hear` job of each
-  trigger that heard it and still listens, with the step's key as the event id and `once`.
+  trigger that heard it and still listens, with the step's key as the event id and `once`, and hands it to each bot that
+  still wakes on it.
   """
   @spec deliver(map(), map()) :: :ok
   def deliver(%{"trigger_ids" => ids} = payload, %{site_id: site_id, key: key}) do
@@ -196,8 +228,25 @@ defmodule MishkaAutomation.StepType.Signal do
         once: true
       })
 
+    woken(payload, site_id, key)
+  end
+
+  defp woken(%{"bot_ids" => [_one | _more] = ids, "name" => name} = payload, site_id, key) do
+    bots = site_id |> Signals.listening(name) |> Enum.filter(&(&1.id in ids))
+
+    _woken =
+      Signals.wake(site_id, bots, %{
+        name: name,
+        payload: payload["data"] || %{},
+        event_id: key,
+        depth: payload["depth"],
+        outside: payload["outside"]
+      })
+
     :ok
   end
+
+  defp woken(_no_bot, _site_id, _key), do: :ok
 
   defp run_of(id) when is_binary(id) do
     case Ash.get(MishkaAutomation.Run, id, action: :read_any, authorize?: false) do

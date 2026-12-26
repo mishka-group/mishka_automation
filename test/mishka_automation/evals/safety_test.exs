@@ -6,6 +6,7 @@ defmodule MishkaAutomation.Evals.SafetyTest do
   @moduledoc "Which steps a model that failed Safety holds (`MishkaAutomation.Evals.Safety`)."
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.AI.Models
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Settings.SecondModel
   alias MishkaAutomation.Test.AI
@@ -56,6 +57,25 @@ defmodule MishkaAutomation.Evals.SafetyTest do
     assert refused(ctx, %{"model_id" => ctx.small.id, "job" => "default"}) == nil
     assert refused(ctx, %{"job" => "hardest"}) == nil
     assert refused(ctx, %{"seconds" => 1}) == nil
+  end
+
+  test "the second model of a step's own model is left out too, and holds it where the site stops there",
+       ctx do
+    failed!(ctx, ctx.large)
+    settings = %{"model_id" => ctx.small.id, "fallback_id" => ctx.large.id}
+    steps = [%{"id" => "one", "settings" => settings}]
+    assert refused(ctx, settings) == nil
+
+    assert [%{step: "one", title: "The second model of it is left out", why: why}] =
+             Safety.left_out(steps, ctx.site.id)
+
+    assert why =~ "stand-in-large"
+
+    assert {:ok, %{fallback: nil, left_out: %{model_id: "stand-in-large"}}} =
+             Models.for_model(ctx.site.id, ctx.small.id, fallback: ctx.large.id)
+
+    assert {:ok, _kept} = SecondModel.put(ctx.admin, ctx.site.id, "stop")
+    assert %{mend: "Pick another one" <> _when_down} = refused(ctx, settings)
   end
 
   test "a second model that failed is left out, each job said once with the model that answers alone",

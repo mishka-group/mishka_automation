@@ -40,6 +40,7 @@ defmodule MishkaAutomation.AI.Evals.Tried do
     changed(draft, mine, fn settings ->
       settings
       |> Map.put("model_id", id)
+      |> Map.delete("fallback_id")
       |> Map.update("effort", efforts[job(settings)], &(&1 || efforts[job(settings)]))
     end)
   end

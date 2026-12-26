@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Bots.Mail do
   | `guest`, `guest_name` | who wrote it, by the chat's own id, when they have no account of the site |
   | `from_id` | the person of the site who wrote it, when their account is linked |
   | `wake_key` | the reason, so the same one twice is one wake |
+  | `chain` | its place in a chain of workflows and bots that start each other |
+  | `outside` | whether a stranger may have started it, so a tool that changes something asks first |
   | `asks_first` | whether the answer waits until a person sends it |
   | `event_key`, `thread`, `message_id` | which message of a chat it was, and where its answer goes (`MishkaAutomation.Bots.Chat`) |
 

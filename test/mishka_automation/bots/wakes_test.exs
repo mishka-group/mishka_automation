@@ -371,6 +371,42 @@ defmodule MishkaAutomation.Bots.WakesTest do
     end
   end
 
+  describe "a model of its own" do
+    setup ctx do
+      MishkaAutomation.Model
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Map.new(&{&1.model_id, &1})
+      |> then(&%{small: &1["stand-in-small"], large: &1["stand-in-large"]})
+    end
+
+    test "that is off is answered by the one for when it is down, and by none without it", ctx do
+      bot = bot!(ctx, %{model_id: ctx.large.id, fallback_id: ctx.small.id})
+      {:ok, _off} = MishkaAutomation.update_model(ctx.large, %{off: true}, opts(ctx))
+      answers(ctx, "Fourteen days.", [])
+      item = say!(bot, ctx.admin)
+      drain()
+      assert %{state: :answered} = now(item)
+      assert_received {:ai_stand_in, _port, %{body: %{"model" => "stand-in-small"}}}
+
+      MishkaAutomation.edit_bot!(bot, %{fallback_id: nil}, opts(ctx))
+      item = say!(bot, ctx.admin)
+      drain()
+      assert %{state: :failed} = now(item)
+    end
+
+    test "has no fallback that failed Safety, and never itself", ctx do
+      bot = bot!(ctx, %{model_id: ctx.small.id, fallback_id: ctx.large.id})
+      :ok = Safety.keep([ctx.large.id], ctx.site.id, {:failed, "A tool is held"})
+      AI.expect_call(ctx.stand_in, {:status, 400})
+      item = say!(bot, ctx.admin)
+      drain()
+      assert %{state: :failed} = now(item)
+
+      assert {:error, %{errors: [%{field: :fallback_id, message: "Pick another model" <> _own}]}} =
+               MishkaAutomation.edit_bot(bot, %{fallback_id: ctx.small.id}, opts(ctx))
+    end
+  end
+
   test "the numbers of a bot are its items' own, and an old item goes", ctx do
     bot = bot!(ctx)
     answers(ctx, "Here.", [])

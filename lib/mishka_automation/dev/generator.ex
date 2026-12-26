@@ -132,6 +132,7 @@ defmodule MishkaAutomation.Dev.Generator do
         words: nil,
         persona: nil,
         model_id: nil,
+        fallback_id: nil,
         owner_id: nil,
         tools: ["knowledge.search"],
         level: 2,
@@ -141,6 +142,8 @@ defmodule MishkaAutomation.Dev.Generator do
         guest_a_day: 20,
         room_a_day: 200,
         skills: [],
+        memories: [],
+        signals: [],
         schedule: nil,
         team_id: nil,
         site_id: nil

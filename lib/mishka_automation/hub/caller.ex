@@ -33,6 +33,8 @@ defmodule MishkaAutomation.Hub.Caller do
       the loop guard holds (`MishkaAutomation.Resources.Changes.HubStart`);
     * `script`: the script a call comes from, when a code-mode script made it
       (`MishkaAutomation.Hub.Lua`): the mark its rows of the call log share;
+    * `memories`: the memories its searches of Knowledge are kept to, when the workflow of the run it comes from names
+      some (`MishkaAutomation.Workflow.Definition.Knowledge`); none is every one its user may read;
     * `rules`: the rules kept on its key or sign-in (`MishkaAutomation.Hub.Rule`, kept as
       `MishkaAutomation.HubRule` rows and read from memory, `MishkaAutomation.Hub.Rules.Kept.of_row/1`), which `MishkaAutomation.Hub.Rules.verdict/4` adds to the site's
       with the source `:key`.
@@ -58,6 +60,7 @@ defmodule MishkaAutomation.Hub.Caller do
     field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"
     field :origin, map(), derives: "validate(optional=[map])"
     field :script, String.t(), derives: "validate(optional=[string, uuid])"
+    field :memories, list(String.t()), default: [], derives: "validate(list, max_len=50)"
     field :rules, list(struct()), default: [], derives: "validate(list)"
   end
 

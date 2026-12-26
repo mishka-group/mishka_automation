@@ -7,6 +7,7 @@ defmodule MishkaAutomationWeb.Bots.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Bots.Signals
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Design
   alias MishkaCmsCore.Localized
@@ -195,7 +196,14 @@ defmodule MishkaAutomationWeb.Bots.Words do
     do: gettext("{$name}, a guest", name: name)
 
   def writer(%{guest: guest}, _reader) when is_binary(guest), do: gettext("A guest")
-  def writer(%{from_id: nil}, _reader), do: gettext("The site")
+
+  def writer(%{from_id: nil} = item, _reader) do
+    case Signals.named(item) do
+      nil -> gettext("The site")
+      name -> gettext("The signal {$name}", name: name)
+    end
+  end
+
   def writer(%{from_id: id}, %{id: id}), do: gettext("You")
   def writer(%{from_name: name}, _reader) when is_binary(name), do: name
   def writer(_item, _reader), do: gettext("A person")

@@ -422,6 +422,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Bots.Page.LevelAskForm, "Bot :ask_up or BotTeam :ask_up"},
     {MishkaAutomation.Bots.Page.ToolGiveForm, "BotTool :give"},
     {MishkaAutomation.Bots.Page.SkillGiveForm, "Bot :edit"},
+    {MishkaAutomation.Bots.Page.MemoryGiveForm, "Bot :edit"},
+    {MishkaAutomation.Bots.Page.SignalGiveForm, "Bot :edit"},
     {MishkaAutomation.Trust.RecordForm, "Wait :put_evidence"},
     {MishkaAutomation.Trust.ExpiryForm, "Wait :put_evidence"},
     {MishkaAutomation.Trust.BudgetForm, "Budget :set and :change"},

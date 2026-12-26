@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   use GenServer
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.Channels.Asker
@@ -152,6 +153,35 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
     do: in_run(context, caller, :owner)
 
   def to_keep(context, caller), do: for_step(context, caller)
+
+  @doc """
+  The memories the workflow of the run of a step's `context` names for its searches, none for every one its person may
+  read: an agent's own searches are kept to them (`MishkaAutomation.Hub.Caller`). One query, none in a memory run.
+  """
+  @spec named_reads(map()) :: [String.t()]
+  def named_reads(%{memory: true} = context), do: chosen(context[:knowledge]).reads
+
+  def named_reads(%{run_id: run_id, site_id: site_id}) when is_binary(run_id) do
+    Run
+    |> Ash.Query.filter(id == ^run_id)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.calculate(
+      :knowledge,
+      :map,
+      # A sandbox run has no version: it runs the workflow's draft.
+      Ash.Expr.expr(
+        if is_nil(version_id) do
+          fragment("(? -> 'knowledge')", workflow.draft)
+        else
+          fragment("(? -> 'knowledge')", version.definition)
+        end
+      )
+    )
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> then(&chosen(&1 && &1.calculations.knowledge).reads)
+  end
+
+  def named_reads(_context), do: []
 
   defp in_run(%{run_id: run_id, actor: %{id: actor_id} = actor} = context, caller, as) do
     job = Actor.lender(run_id, actor_id)

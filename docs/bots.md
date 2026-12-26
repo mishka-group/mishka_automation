@@ -59,7 +59,7 @@ archived one ends what waits, and its account holds nothing.
 
 A person writes with `say_to_bot`. A bot's own schedule (`schedule`, a cron line in the site's time zone) puts its one
 job in its mailbox each time it is due, and once while the last one still waits. A workflow gives a team one item with
-the step "Give to a team". A chat writes by itself ([below](#in-a-chat)). Your own code writes for a guest with
+the step "Give to a team". A signal the bot names in `signals` writes too ([below](#a-signal)). A chat writes by itself ([below](#in-a-chat)). Your own code writes for a guest with
 `Bots.Mail.hear/2`:
 
 ```elixir
@@ -146,6 +146,31 @@ Whoever wrote decides the rest, asked again at each call:
 
 An answer goes out at once, unless its item says `asks_first: true` or its room asks first: then it waits as
 "Reply ready" until a person sends it, changes it or drops it.
+
+A bot searches every memory shared with the whole site. With `memories` it searches those alone, whatever the model
+names in a call. Only a memory shared with its own site can be one: a bot answers people who may not read a project's
+notes.
+
+A bot with a model of its own (`model_id`) may name the one that answers when that model is down or refuses
+(`fallback_id`). One that did not pass Safety is left out, and the page of the bot says so.
+
+## A signal
+
+"Add a signal" under "It wakes when" takes the name of a signal: one the site's workflows start on or send, one a bridge
+sends, or a new one. In code it is `signals: ["order.paid"]`.
+
+What the signal brings stands in the bot's mailbox below its job, as data and not as an instruction, with every secret
+hidden. It is a wake like any other: the wakes of the day, the budget, a pause, a hold and the team's quiet hours are the
+same.
+
+| The signal | What happens |
+|---|---|
+| comes again with the same event id | nothing: one event is one wake |
+| comes without an id, with the same data, while the first waits | one wake, told twice |
+| comes more than 20 times while the bot cannot wake | what comes over 20 is one item with the newest data |
+| was sent by a step of a run a person or a schedule started | the bot's tools go by their policy |
+| came another way (a bridge, `MishkaAutomation.signal/4`) | a tool that changes something asks a person first |
+| is deeper in a chain of workflows and bots than the site allows | nobody wakes |
 
 ## A rule to keep
 

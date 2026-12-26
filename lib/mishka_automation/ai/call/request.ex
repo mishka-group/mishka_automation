@@ -9,7 +9,8 @@ defmodule MishkaAutomation.AI.Call.Request do
     * `site_id`: the site whose provider, key and budget the call uses;
     * `job` (a job key such as `"writing"`, `MishkaAutomation.AI.Job`) or `model_id` (the id of a
       `MishkaAutomation.Model` row of the site): which model answers. A job also names its effort
-      and its fallback; a model named by itself has neither unless `effort` is given;
+      and its fallback; a model named by itself has neither unless `effort` and `fallback_id` (another model of the site)
+      are given;
     * `system`: the stable part of the prompt, sent first and marked for the provider's prompt
       cache, so a second call with the same `system` reads it from the cache; `messages`: the
       changing part, last, each a `role` (`user` or `assistant`) and its `content`; or
@@ -52,6 +53,7 @@ defmodule MishkaAutomation.AI.Call.Request do
       derives: "sanitize(trim) validate(optional=[string, not_empty, max_len=80])"
 
     field :model_id, String.t(), derives: "validate(optional=[uuid])"
+    field :fallback_id, String.t(), derives: "validate(optional=[uuid])"
 
     field :effort, atom(), derives: "validate(optional=[enum=Atom[low::medium::high::max]])"
 

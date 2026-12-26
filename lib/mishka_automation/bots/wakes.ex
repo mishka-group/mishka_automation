@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Bots.Wakes do
     Mail,
     Quiet,
     Rules,
+    Signals,
     Sources,
     Teams,
     Tools
@@ -264,7 +265,13 @@ defmodule MishkaAutomation.Bots.Wakes do
     do: gettext("{$name}, a guest", name: name)
 
   defp writer(%{from_id: nil, guest: guest}) when is_binary(guest), do: gettext("A guest")
-  defp writer(%{from_id: nil}), do: gettext("The site")
+
+  defp writer(%{from_id: nil} = item) do
+    case Signals.named(item) do
+      nil -> gettext("The site")
+      name -> gettext("The signal {$name}", name: name)
+    end
+  end
 
   # A master's name is never told to a site, and the run is the site's.
   defp writer(%{from: %{site_id: site_id} = person}) when is_binary(site_id),

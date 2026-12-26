@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
 
   What a search embeds for an agent's step of a workflow is that run's: the call's origin
   (`MishkaAutomation.Engine.Origin`) names the run and its workflow on the usage row, so the
-  workflow's and its project's budgets count it.
+  workflow's and its project's budgets count it. It looks only in the memories that workflow names, when it names some
+  (`MishkaAutomation.Knowledge.StepMemories.reads/2`): a call narrows them, never widens.
 
   A search that is refused (a plugin's sentence, a plugin that failed, no site named) is an error on
   `query` whose message is the sentence, so the agent reads it.
@@ -29,13 +30,14 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.Reader
+  alias MishkaAutomation.Knowledge.{Reader, StepMemories}
   alias MishkaAutomationWeb.Routes
 
   @impl true
   def run(input, opts, context) do
     args = input.arguments
-    search = [limit: args.limit, memories: args[:memory_ids]]
+    memories = StepMemories.reads(args[:memory_ids], kept_to(input.context))
+    search = [limit: args.limit, memories: memories]
 
     with {:ok, reader} <-
            Reader.new(context.actor,
@@ -63,6 +65,9 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
   # A bot's wake for a guest of a chat (`MishkaAutomation.Bots.Guests`).
   defp visitor?(%{shared: %{hub: %{caller: %{visitor: true}}}}), do: true
   defp visitor?(_context), do: false
+
+  defp kept_to(%{shared: %{hub: %{caller: %{memories: ids}}}}), do: ids
+  defp kept_to(_context), do: []
 
   defp call(%{shared: %{automation_origin: origin}}),
     do: (Origin.from(origin) || %{}) |> Map.take([:run_id, :workflow_id])

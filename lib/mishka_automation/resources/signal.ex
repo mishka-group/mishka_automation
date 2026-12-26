@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Signal do
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @outcomes [:started, :queued, :repeated, :skipped, :refused, :failed]
+  @outcomes [:started, :queued, :woke, :repeated, :skipped, :refused, :failed]
 
   @doc "Every outcome a signal may have."
   @spec outcomes() :: [atom()]
@@ -109,14 +109,14 @@ defmodule MishkaAutomation.Signal do
     end
 
     read :log do
-      description "A site's signals, newest first: all, those that started (or queued) a run, or those that started nothing; of one kind when given."
+      description "A site's signals, newest first: all, those that started (or queued) a run or woke a bot, or those that started nothing; of one kind when given."
       argument :shown, :atom, default: :all, constraints: [one_of: [:all, :started, :nothing]]
       argument :kind, :string
 
       filter expr(
                (^arg(:shown) == :all or
-                  (^arg(:shown) == :started and outcome in [:started, :queued]) or
-                  (^arg(:shown) == :nothing and outcome not in [:started, :queued])) and
+                  (^arg(:shown) == :started and outcome in [:started, :queued, :woke]) or
+                  (^arg(:shown) == :nothing and outcome not in [:started, :queued, :woke])) and
                  (is_nil(^arg(:kind)) or kind == ^arg(:kind))
              )
 
@@ -189,7 +189,8 @@ defmodule MishkaAutomation.Signal do
     attribute :trigger_title, :string do
       public? true
       constraints max_length: 200
-      description "What the trigger was called when the event arrived; it may be edited since."
+
+      description "What the trigger was called when the event arrived; it may be edited since. The signal's own name when it woke a bot."
     end
 
     attribute :payload, :map, allow_nil?: false, default: %{}, public?: true

@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Bots.Body do
   | `name`, `job`, `words`, `persona` | the step's instructions |
   | `tools` | the step's tools, and no other: those that ask first are its `ask_before`, one that is never used is left out |
   | `skills` | the step's skills |
-  | `model` | the step's model, else the site's job `default` |
+  | `memories` | the memories its searches are kept to |
+  | `model`, `fallback` | the step's model and the one for when it is down, else the site's job `default` with its own |
   | `level` | its level |
   | `at_once` | `max_parallel_runs` |
   | `run_minutes` | the run's time limit |
@@ -259,6 +260,7 @@ defmodule MishkaAutomation.Bots.Body do
     %{
       "meta" => %{"name" => bot.name, "description" => bot.job},
       "triggers" => [%{"type" => "manual"}],
+      "knowledge" => %{"reads" => bot.memories},
       "groups" => [%{"key" => "main", "name" => bot.name, "x" => 0, "y" => 0}],
       "limits" => %{"max_run_seconds" => bot.run_minutes * 60, "level" => bot.level},
       "steps" => [
@@ -345,7 +347,7 @@ defmodule MishkaAutomation.Bots.Body do
   defp answered_by(%{owner_id: id}), do: ["user:" <> id | answered_by(%{owner_id: nil})]
 
   defp thinks_with(%{model_id: nil}), do: %{job: "default"}
-  defp thinks_with(%{model_id: id}), do: %{model_id: id}
+  defp thinks_with(%{model_id: id} = bot), do: %{model_id: id, fallback_id: bot.fallback_id}
 
   defp instructions(bot) do
     [

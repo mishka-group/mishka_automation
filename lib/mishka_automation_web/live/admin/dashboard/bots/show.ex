@@ -260,8 +260,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   def handle_event("do_take_tool", params, %{assigns: %{bot: %Bot{}}} = socket),
     do: {:noreply, Uses.take(socket, params, &load/1)}
 
-  def handle_event("do_drop_skill", params, %{assigns: %{bot: %Bot{}}} = socket),
-    do: {:noreply, Uses.drop(socket, params, &load/1)}
+  def handle_event("do_drop_" <> what, params, %{assigns: %{bot: %Bot{}}} = socket)
+      when what in ["skill", "memory", "signal"],
+      do: {:noreply, Uses.drop(socket, params, &load/1)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 

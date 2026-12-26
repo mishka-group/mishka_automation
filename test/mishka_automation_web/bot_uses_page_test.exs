@@ -151,6 +151,63 @@ defmodule MishkaAutomationWeb.BotUsesPageTest do
     end
   end
 
+  describe "the memories it may read" do
+    test "are picked one by one, and the last one taken away gives all of them back", ctx do
+      bot = bot!(ctx)
+
+      memory =
+        MishkaAutomation.Test.Knowledge.memory!(ctx.site, name: "Shop", actor: ctx.admin)
+
+      for conn <- [ctx.conn, ctx.master] do
+        view = open(conn, Routes.bot_path(bot.id, "uses"))
+        assert text(view, "bot-memories-all") =~ "Every memory shared with the site"
+        press(view, "bot-give-memory")
+
+        view
+        |> element("#bot-uses-window [id^=search-select-][id$=-memory_id]")
+        |> render_hook("relation_select", %{
+          "filter" => "memory_id",
+          "id" => memory.id,
+          "label" => memory.name
+        })
+
+        save(view, "bot-uses-window", %{})
+        assert now(bot).memories == [memory.id]
+        assert has_element?(view, "[data-testid=bot-memory][data-memory='#{memory.id}']", "Shop")
+
+        press(view, "bot-memory-drop")
+        assert render(view) =~ "It is the last one it is kept to."
+        confirm(view)
+        assert now(bot).memories == []
+        assert has_element?(view, "[data-testid=bot-memories-all]")
+      end
+    end
+  end
+
+  describe "a signal that wakes it" do
+    test "is named on the overview, refused when it is no name, and taken away", ctx do
+      bot = bot!(ctx)
+
+      for conn <- [ctx.conn, ctx.master] do
+        view = open(conn, Routes.bot_path(bot.id))
+        press(view, "bot-give-signal")
+        save(view, "bot-uses-window", %{"signals" => "Order paid!"})
+        assert now(bot).signals == []
+        assert has_element?(view, "#bot-uses-window form")
+        save(view, "bot-uses-window", %{"signals" => "Order.paid"})
+        assert now(bot).signals == ["order.paid"]
+        assert text(view, "bot-signal") =~ "the signal order.paid comes"
+
+        press(view, "bot-signal-drop")
+        confirm(view)
+        assert now(bot).signals == []
+      end
+
+      view = ctx |> reader() |> open(Routes.bot_path(bot.id))
+      refute has_element?(view, "[data-testid=bot-give-signal]")
+    end
+  end
+
   describe "a rule to keep" do
     test "is given with Talk to it, shown with who gave it, and taken away with Undo", ctx do
       bot = bot!(ctx)

@@ -42,7 +42,7 @@ defmodule MishkaAutomation.AI.Call do
        line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
        `fell_back: %{from:, why:, said:}`, for the step's log. A fallback that cannot be used
        leaves the call on its own model. The changed request is what is sent: when a plugin
-       changed what picks the model (`site_id`, `job`, `model_id`, `attended?` or `effort`), the
+       changed what picks the model (`site_id`, `job`, `model_id`, `fallback_id`, `attended?` or `effort`), the
        model, its provider and its keys are resolved again for it first. A plugin that raises,
        or plugins that cannot run, hold the call (`{:error, "Held: a plugin failed: …"}`, naming
        the plugin): it is never sent.
@@ -357,7 +357,10 @@ defmodule MishkaAutomation.AI.Call do
         Models.for_job(request.site_id, job, started_by: started_by)
 
       %{model_id: id} ->
-        Models.for_model(request.site_id, id, started_by: started_by)
+        Models.for_model(request.site_id, id,
+          started_by: started_by,
+          fallback: request.fallback_id
+        )
     end
     |> case do
       {:ok, chosen} -> {:ok, Map.update!(chosen, :effort, &(request.effort || &1))}
@@ -367,7 +370,7 @@ defmodule MishkaAutomation.AI.Call do
 
   # A plugin of `"automation:ai:before_call"` that changed what picks the model (the budget gate
   # moving a call to the job's fallback) is sent on the model it now names.
-  @picks [:site_id, :job, :model_id, :attended?, :effort]
+  @picks [:site_id, :job, :model_id, :fallback_id, :attended?, :effort]
 
   defp again(changed, asked, chosen) do
     case Map.take(changed, @picks) == Map.take(asked, @picks) do

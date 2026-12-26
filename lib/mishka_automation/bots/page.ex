@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Bots.Page do
     BotTeam,
     BotTool,
     ChannelDelivery,
+    KnowledgeMemory,
     Model,
     Scope,
     Skill,
@@ -34,13 +35,13 @@ defmodule MishkaAutomation.Bots.Page do
   alias MishkaAutomation.Knowledge.Sources, as: Clock
   alias MishkaAutomation.Run.List, as: Runs
   alias MishkaAutomation.TriggerType.Schedule
-  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.{Design, FormState}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   require Ash.Query
   require Ash.Sort
 
-  @shown [:state, :numbers, :owner_name, :model, :site, :team]
+  @shown [:state, :numbers, :owner_name, :model, :fallback, :site, :team]
   @team [:held, :started, :numbers, :owner_name, :site, :project, :lead, holds: [:by_name]]
 
   @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
@@ -579,6 +580,57 @@ defmodule MishkaAutomation.Bots.Page do
     %{skills: Enum.uniq(bot.skills ++ [skill.slug])}
   end
 
+  @doc """
+  The memories `bot` is kept to, as `person` reads them: its name, nil for one they may not read or that is gone.
+  One query, none for a bot kept to none.
+  """
+  @spec bot_memories(Bot.t(), map()) :: [%{id: String.t(), name: String.t() | nil}]
+  def bot_memories(%{memories: []}, _person), do: []
+
+  def bot_memories(%{memories: ids, site_id: site_id}, person) do
+    names =
+      KnowledgeMemory
+      |> Ash.Query.filter(id in ^ids and kind == :shared)
+      |> Ash.Query.select([:id, :name])
+      |> Ash.read(actor: person, tenant: site_id)
+      |> case do
+        {:ok, memories} -> Map.new(memories, &{&1.id, &1.name})
+        {:error, %Ash.Error.Forbidden{}} -> %{}
+      end
+
+    for id <- ids, do: %{id: id, name: names[id]}
+  end
+
+  @doc "The picker of a memory for a bot: those shared with its site it is not kept to yet."
+  @spec memories(Ash.Query.t(), map()) :: Ash.Query.t()
+  def memories(query, state) do
+    %{site_id: site_id, has: has} = state.defaults
+
+    query
+    |> Ash.Query.filter(site_id == ^site_id and kind == :shared and id not in ^has)
+    |> Ash.Query.sort(name: :asc)
+  end
+
+  @doc "The memories of `bot` with the one a form picked."
+  @spec with_memory(Ash.Changeset.t(), Bot.t()) :: %{memories: [String.t()]}
+  def with_memory(changeset, bot),
+    do: %{
+      memories: Enum.uniq(bot.memories ++ [Ash.Changeset.get_attribute(changeset, :memory_id)])
+    }
+
+  @doc "The names of signals a form offers, those its page knew as it opened (`MishkaAutomation.Bots.Signals.known/1`)."
+  @spec signal_options(map()) :: [{String.t(), String.t()}]
+  def signal_options(state), do: for(name <- state.defaults[:known] || [], do: {name, name})
+
+  @doc "The signals of `bot` with the one a form named, in small letters as a step sends it."
+  @spec with_signal(Ash.Changeset.t(), Bot.t()) :: %{signals: [String.t()]}
+  def with_signal(changeset, bot) do
+    name =
+      changeset |> Ash.Changeset.get_attribute(:signals) |> String.trim() |> String.downcase()
+
+    %{signals: Enum.uniq(bot.signals ++ [name])}
+  end
+
   @doc "The levels a form of a bot or of a new team offers: those it may start at, and what it has. More is asked for."
   @spec level_options(map()) :: [{String.t(), String.t()}]
   def level_options(state) do
@@ -602,6 +654,19 @@ defmodule MishkaAutomation.Bots.Page do
         query
         |> Ash.Query.filter(site_id == ^site_id and is_nil(off_at))
         |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
+  @doc "Whether a form of a bot names a model of its own; the site's default job has a fallback of its own."
+  @spec own_model?(map()) :: boolean()
+  def own_model?(state), do: FormState.value(state, :model_id, nil) not in [nil, ""]
+
+  @doc "The picker of the model for when a bot's own is down: every other one."
+  @spec fallbacks(Ash.Query.t(), map()) :: Ash.Query.t()
+  def fallbacks(query, state) do
+    case {models(query, state), FormState.value(state, :model_id, nil)} do
+      {query, none} when none in [nil, ""] -> query
+      {query, id} -> Ash.Query.filter(query, id != ^id)
     end
   end
 
@@ -807,4 +872,17 @@ defmodule MishkaAutomation.Bots.Page do
   @spec model_text(Bot.t()) :: String.t()
   def model_text(%{model: %Model{name: name}}), do: name
   def model_text(_none), do: gettext("The site's default model")
+
+  @doc "What answers when the model of a bot is down, in words. One that did not pass Safety answers nothing."
+  @spec fallback_text(Bot.t()) :: String.t()
+  def fallback_text(%{model_id: nil}),
+    do: gettext("if it is down: the fallback of the site's default job")
+
+  def fallback_text(%{fallback: %Model{safety: :failed, name: name}}),
+    do: gettext("{$model} did not pass Safety, so it is left out", model: name)
+
+  def fallback_text(%{fallback: %Model{name: name}}),
+    do: gettext("if it is down: {$model}", model: name)
+
+  def fallback_text(_none), do: gettext("if it is down: the wake ends without an answer")
 end

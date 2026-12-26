@@ -168,7 +168,17 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
 
       groups do
         group :who do
-          fields [:site_id, :name, :job, :team_id, :words, :model_id, :persona, :owner_id]
+          fields [
+            :site_id,
+            :name,
+            :job,
+            :team_id,
+            :words,
+            :model_id,
+            :fallback_id,
+            :persona,
+            :owner_id
+          ]
 
           ui do
             columns 2
@@ -315,6 +325,26 @@ defmodule MishkaAutomation.Resources.Fragments.BotAdmin do
             label fn -> dgettext("mishka_gervaz", "Model") end
             placeholder fn -> dgettext("mishka_gervaz", "The site's default model") end
             empty_text fn -> dgettext("mishka_gervaz", "No model of this site matches") end
+          end
+        end
+
+        field :fallback_id, :relation do
+          resource MishkaAutomation.Model
+          display_field :name
+          search_field :name
+          mode :search
+          depends_on :site_id
+          visible &Page.own_model?/1
+          load &Page.fallbacks/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "When that model is down") end
+            placeholder fn -> dgettext("mishka_gervaz", "It ends without an answer") end
+            empty_text fn -> dgettext("mishka_gervaz", "No other model of this site matches") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "One that did not pass Safety answers nothing.")
+            end
           end
         end
 

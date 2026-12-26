@@ -34,7 +34,9 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   and counted (`MishkaAutomation.Triggers.TurnedAway`), and nobody else is told, as an event has no
   caller to answer.
 
-  When no trigger took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
+  A named signal also wakes the bots that name it (`MishkaAutomation.Bots.Signals`), one more read; a CMS event wakes none.
+
+  When neither a trigger nor a bot took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
   and a `Logger.debug` line, and stores no signal.
   """
 
@@ -44,6 +46,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   require Logger
 
+  alias MishkaAutomation.Bots.Signals
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory.Fire, as: MemoryFire
   alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
@@ -55,8 +58,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @doc """
   Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
-  `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow. Answers how many
-  triggers were queued. An `:origin` (`MishkaAutomation.Engine.Origin`) makes what it starts the next
+  `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow, and every bot that wakes on it gets it
+  in its mailbox. Answers how many triggers and bots heard it. `outside: false` says that no stranger's words are in it. An `:origin` (`MishkaAutomation.Engine.Origin`) makes what it starts the next
   in that run's chain.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
@@ -69,7 +72,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         payload: payload,
         event_id: opts[:event_id],
         depth: opts[:depth] || (origin && Origin.next_depth(origin)),
-        origin: origin
+        origin: origin,
+        outside: opts[:outside] != false
       },
       tenant: site_id,
       context: @engine
@@ -79,7 +83,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   @doc """
   The triggers of `site_id` that would hear the named signal `name` with `payload` (they listen on
   it and their "Only when" holds), queueing nothing, for a step that says which ones will. `opts`:
-  `:event_id`.
+  `:event_id`, and `:bots`, the bots that hear it too.
   """
   @spec listening(String.t(), String.t(), map(), keyword()) :: [Trigger.t()]
   def listening(site_id, name, payload, opts),
@@ -88,7 +92,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         type: "signal",
         name: name,
         payload: payload,
-        event_id: opts[:event_id]
+        event_id: opts[:event_id],
+        bots: opts[:bots]
       })
       |> elem(0)
 
@@ -109,7 +114,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: arguments}, _opts, %{tenant: site_id}) do
-    {matching, unmatched} = listening(site_id, arguments)
+    bots = bots(arguments, site_id)
+    {matching, unmatched} = listening(site_id, Map.put(arguments, :bots, bots))
     Enum.each(unmatched, &TurnedAway.count(&1, :unmatched))
     {gathering, others} = Enum.split_with(matching, &Gather.gathers?/1)
 
@@ -119,8 +125,14 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
     Enum.each(gathering, &Gather.hear(&1, arguments))
 
     Enum.each(memory, &in_memory(&1, site_id, arguments))
-    {:ok, length(gathering) + length(memory) + (durable |> queue(arguments) |> length())}
+    triggers = length(gathering) + length(memory) + (durable |> queue(arguments) |> length())
+    {:ok, triggers + Signals.wake(site_id, bots, arguments)}
   end
+
+  defp bots(%{type: "signal", name: name}, site_id) when is_binary(site_id),
+    do: Signals.listening(site_id, name)
+
+  defp bots(_event, _site_id), do: []
 
   # A CMS event of a memory workflow starts a memory run from the node's cache and writes nothing
   # (`MishkaAutomation.Memory.Fire`); a named signal never starts one (Audit `memory_trigger`).
@@ -161,7 +173,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
       site_id: site_id,
       kind: type,
       name: name,
-      event_id: arguments[:event_id]
+      event_id: arguments[:event_id],
+      bots: length(arguments[:bots] || [])
     })
   end
 
@@ -191,7 +204,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
     room
   end
 
-  defp unmatched({[], _not_held} = none, listening, meta) do
+  defp unmatched({[], _not_held} = none, listening, %{bots: 0} = meta) do
+    meta = Map.delete(meta, :bots)
     :telemetry.execute(Fire.unmatched_event(), %{listening: listening}, meta)
 
     Logger.debug(fn ->

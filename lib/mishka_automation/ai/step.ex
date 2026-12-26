@@ -181,7 +181,9 @@ defmodule MishkaAutomation.AI.Step do
 
   defp scope(context), do: context[:scope]
 
-  defp model(%{model_id: id}) when is_binary(id), do: %{model_id: id}
+  defp model(%{model_id: id} = settings) when is_binary(id),
+    do: %{model_id: id, fallback_id: Map.get(settings, :fallback_id)}
+
   defp model(%{job: job}), do: %{job: job}
 
   defp workflow_id(%{workflow_id: id}), do: id
@@ -267,6 +269,7 @@ defmodule MishkaAutomation.AI.Step do
     do: %{
       job: gettext("Whose model answers"),
       model_id: gettext("Or this model"),
+      fallback_id: gettext("When that model is down"),
       effort: gettext("How hard it thinks"),
       instructions: gettext("Instructions"),
       prompt: gettext("What it asks"),

@@ -691,6 +691,22 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end
     end
 
+    test "a model of its own has the fallback picked under it, and a job has its own", ctx do
+      %{"stand-in-large" => large, "stand-in-small" => small} = ctx.models
+      workflow = workflow!(ctx, "ai.generate", %{"prompt" => "x", "model_id" => large.id})
+      view = open(ctx.conns.admin, workflow)
+      assert text(view, "[data-testid=ai-job-fallback]") == "the step stops"
+
+      pick(view, %{fallback_id: small.id})
+      assert %{"fallback_id" => id, "model_id" => own} = settings(view, workflow)
+      assert {id, own} == {small.id, large.id}
+      assert text(view, "[data-testid=ai-job-fallback]") == "stand-in-small"
+
+      pick(view, %{model: "job:default"})
+      assert %{"job" => "default"} = kept = settings(view, workflow)
+      refute kept["fallback_id"]
+    end
+
     test "a model the step names itself says that it did not pass Safety", ctx do
       large = ctx.models["stand-in-large"]
       workflow = workflow!(ctx, "ai.generate", %{"prompt" => "x", "model_id" => large.id})

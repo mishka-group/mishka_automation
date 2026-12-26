@@ -340,7 +340,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
   end
 
   defp on_model(%{"job" => _job} = settings, model) when is_binary(model),
-    do: settings |> Map.delete("job") |> Map.put("model_id", model)
+    do: settings |> Map.drop(["job", "fallback_id"]) |> Map.put("model_id", model)
 
   defp on_model(settings, _model), do: settings
 

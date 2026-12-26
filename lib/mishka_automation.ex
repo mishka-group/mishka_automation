@@ -731,6 +731,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Bots.Page.LevelAskForm
     resource MishkaAutomation.Bots.Page.MailSearch
     resource MishkaAutomation.Bots.Page.BotMoveForm
+    resource MishkaAutomation.Bots.Page.MemoryGiveForm
+    resource MishkaAutomation.Bots.Page.SignalGiveForm
     resource MishkaAutomation.Bots.Page.SkillGiveForm
     resource MishkaAutomation.Bots.Page.TeamEndForm
     resource MishkaAutomation.Bots.Page.TeamForm

@@ -28,12 +28,9 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ### Checks and evals tab
 
-
 ### Versions tab
 
-
 ### Draft checklist
-
 
 ## Editor
 
@@ -82,10 +79,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Bots
 
 - [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
-- [ ] **No signal wakes a bot** yet. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/mail.ex`
-- [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
-
-- [ ] **A bot with a model of its own has no fallback:** when that model is down, its wake ends without an answer, and its page says so. A bot on the site's default model has the fallback of that job. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `ai/models.ex` `for_model/3`
+- [ ] **The memory of a project cannot be given to a bot:** a bot may answer people who cannot read that project, so only memories shared with the site are offered. Real once an answer knows which memory it came from and who may read that. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `resources/__validations/bot_memories.ex`
 
 ## Chats
 

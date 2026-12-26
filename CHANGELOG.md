@@ -19,6 +19,12 @@
 - "Autonomy levels" counts the bots of each level beside the workflows.
 - "New suite" on Evals makes a suite of one bot: each case is a message, answered with the bot's own rules, tools, model
   and level, with nothing changed and nobody asked. It runs again once the bot, a tool or a rule of it changed.
+- A bot can be kept to memories you pick under "What it may use": its searches then look in those alone. An agent step's
+  own searches keep to the memories its workflow names too, as its Knowledge steps do.
+- A signal wakes a bot. "Add a signal" on its page takes one the site knows or a new name. What the signal brings is in
+  its mailbox as data, the same event wakes it once, and its limits, pause and quiet hours hold as for any wake.
+- A bot, and a step, with a model of its own can name the one that answers when that model is down. One that did not pass
+  Safety is left out and said so.
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
 - A room of a chat has the team of bots or the one bot that lives there. A message there wakes the bot, or the lead of
   the team, once, and the answer goes out under it as the room allows: by itself, after a person looked, or not at all.

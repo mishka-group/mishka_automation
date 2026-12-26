@@ -533,7 +533,7 @@ defmodule MishkaAutomation.Trigger do
     end
 
     action :signal, :integer do
-      description "Queues `:hear` on every trigger of the site listening on a named signal or a CMS event; answers how many."
+      description "Queues `:hear` on every trigger of the site listening on a named signal or a CMS event, and wakes the bots a named signal wakes; answers how many of both."
       argument :type, :string, default: "signal", constraints: [match: ~r/^(signal|event)$/]
       argument :name, :string, allow_nil?: false
       argument :payload, :map, allow_nil?: false, default: %{}
@@ -547,6 +547,12 @@ defmodule MishkaAutomation.Trigger do
 
       argument :origin, :map do
         description "The run whose change fired the CMS event (`MishkaAutomation.Engine.Origin`); nil for a person's own change and a \"Send a signal\" step's."
+      end
+
+      argument :outside, :boolean do
+        default true
+
+        description "Whether a stranger may have started it, so a bot it wakes asks a person before a tool that changes something."
       end
 
       run Actions.SignalTriggers

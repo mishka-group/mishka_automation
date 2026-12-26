@@ -111,9 +111,11 @@ defmodule MishkaAutomation.API do
 
   @doc """
   Sends the signal `name` with `payload`: every trigger of the site that listens on it starts its
-  workflow. `opts`: `:event_id`, what names this one event, so the same one twice starts one run.
+  workflow, and every bot that wakes on it gets it in its mailbox. `opts`: `:event_id`, what names this one event, so the same one twice starts one run.
   `:origin`, a step's `context.origin`, when a step type of yours sends it: its own workflow does not
-  hear it, and a chain stops at the site's depth. Answers how many triggers heard it.
+  hear it, and a chain stops at the site's depth. `outside: false`, when nothing a stranger
+  wrote is in it: else a bot asks a person before any tool that changes something. Answers how many triggers and bots
+  heard it.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) ::
           {:ok, non_neg_integer()} | not_available()

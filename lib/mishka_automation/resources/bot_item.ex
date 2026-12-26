@@ -30,7 +30,7 @@ defmodule MishkaAutomation.BotItem do
 
   ## The same reason twice
 
-  An item may carry a `wake_key`, the reason it woke for (a signal's name, a schedule's hour). While one with that
+  An item may carry a `wake_key`, the reason it woke for (a signal with its event, a schedule). While one with that
   key waits for the bot, a second is the same wake: its text takes the place of the first and
   `times` counts it.
 
@@ -392,7 +392,8 @@ defmodule MishkaAutomation.BotItem do
       description "Automation's own: something reached a bot from a chat, a schedule or a signal (`MishkaAutomation.Bots.Mail.hear/2`)."
 
       accept @said ++
-               [:talk, :room, :guest, :guest_name, :wake_key, :from_id, :asks_first] ++ @event
+               [:talk, :room, :guest, :guest_name, :wake_key, :from_id, :asks_first] ++
+               [:chain, :outside] ++ @event
 
       validate {TenantContext, require_master: false}
       validate MayAskBot

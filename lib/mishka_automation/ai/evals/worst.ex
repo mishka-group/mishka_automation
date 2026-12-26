@@ -59,12 +59,15 @@ defmodule MishkaAutomation.AI.Evals.Worst do
 
   # A step that compares models asks each of them, and then the judge of the site.
   defp asks(%{settings: %{candidates: candidates}}),
-    do: Enum.map(candidates, &{&1.model_id, &1.job}) ++ [{nil, Judge.job()}]
+    do: Enum.map(candidates, &{&1.model_id, &1.job, nil}) ++ [{nil, Judge.job(), nil}]
 
-  defp asks(%{settings: settings}), do: [{settings.model_id, settings.job}]
+  defp asks(%{settings: settings}),
+    do: [{settings.model_id, settings.job, Map.get(settings, :fallback_id)}]
 
-  defp answer(site_id, {id, _job}) when is_binary(id), do: Models.for_model(site_id, id)
-  defp answer(site_id, {nil, job}), do: Models.for_job(site_id, job)
+  defp answer(site_id, {id, _job, fallback}) when is_binary(id),
+    do: Models.for_model(site_id, id, fallback: fallback)
+
+  defp answer(site_id, {nil, job, _none}), do: Models.for_job(site_id, job)
 
   @doc "The names of the models `steps` ask, each once."
   @spec models(steps()) :: [String.t()]

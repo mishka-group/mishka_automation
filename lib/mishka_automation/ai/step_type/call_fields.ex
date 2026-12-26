@@ -9,7 +9,8 @@ defmodule MishkaAutomation.AI.StepType.CallFields do
   `MishkaAutomation.AI.StepType.PromptFields` beside it; `ai.answer`, whose words are its own, does not.
 
     * `job`: the job whose model answers (`MishkaAutomation.AI.Job`, `"default"` unless set), or
-      `model_id`: one model of the site, named by its row's id, which wins over the job;
+      `model_id`: one model of the site, named by its row's id, which wins over the job, and `fallback_id`: the model asked
+      when that one is down or refuses (nil: the step stops), left out when it did not pass Safety as a job's is;
     * `effort`: `low`, `medium`, `high` or `max`, over the job's own (nil: the job's);
     * `instructions`: the step's standing words to the model, sent first and as written, so two
       runs of the step send the same prefix and the provider's prompt cache reads it;
@@ -32,6 +33,10 @@ defmodule MishkaAutomation.AI.StepType.CallFields do
     field :model_id, String.t(),
       derives: "validate(optional=[uuid])",
       doc: "One model of the site, which wins over the job."
+
+    field :fallback_id, String.t(),
+      derives: "validate(optional=[uuid])",
+      doc: "The model asked when `model_id` is down or refuses; none: the step stops."
 
     field :effort, String.t(),
       derives:

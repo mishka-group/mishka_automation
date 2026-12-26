@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Bot do
   }
 
   alias MishkaAutomation.Resources.Notifiers.CountBots
-  alias MishkaAutomation.Resources.Validations.{BotNotLead, MasterNamed, OnSite}
+  alias MishkaAutomation.Resources.Validations.{BotMemories, BotNotLead, MasterNamed, OnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -81,12 +81,15 @@ defmodule MishkaAutomation.Bot do
     :words,
     :persona,
     :model_id,
+    :fallback_id,
     :owner_id,
     :level,
     :at_once,
     :wakes_a_day,
     :run_minutes,
     :skills,
+    :memories,
+    :signals,
     :guest_a_day,
     :room_a_day,
     :schedule
@@ -107,6 +110,7 @@ defmodule MishkaAutomation.Bot do
       reference :account, on_delete: :restrict
       reference :owner, on_delete: :nilify
       reference :model, on_delete: :nilify
+      reference :fallback, on_delete: :nilify
       reference :team, on_delete: :nilify
       reference :paused_by, on_delete: :nilify
       reference :archived_by, on_delete: :nilify
@@ -117,6 +121,7 @@ defmodule MishkaAutomation.Bot do
       index [:account_id], unique: true, all_tenants?: true
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
       index [:model_id], where: "model_id IS NOT NULL", all_tenants?: true
+      index [:fallback_id], where: "fallback_id IS NOT NULL", all_tenants?: true
       index [:team_id], where: "team_id IS NOT NULL", all_tenants?: true
       index [:paused_by_id], where: "paused_by_id IS NOT NULL", all_tenants?: true
       index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
@@ -224,6 +229,7 @@ defmodule MishkaAutomation.Bot do
       accept [:team_id | @told]
       argument :tools, {:array, :string}, default: [], constraints: @tools
       validate {TenantContext, require_master: false}
+      validate BotMemories
       change BotMade
       change BotSchedule
     end
@@ -235,6 +241,7 @@ defmodule MishkaAutomation.Bot do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate BotMemories
       change BotMade
       change BotSchedule
     end
@@ -246,6 +253,7 @@ defmodule MishkaAutomation.Bot do
       accept @told
       validate {TenantContext, require_master: false}
       validate attribute_equals(:archived_at, nil), message: @archived
+      validate BotMemories
       change BotIs
       change BotSchedule
     end
@@ -258,6 +266,7 @@ defmodule MishkaAutomation.Bot do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate attribute_equals(:archived_at, nil), message: @archived
+      validate BotMemories
       change BotIs
       change BotSchedule
     end
@@ -515,6 +524,15 @@ defmodule MishkaAutomation.Bot do
               field: :model_id,
               resource: MishkaAutomation.Model,
               message: gettext_noop("Pick a model of this site.")}
+
+    validate {OnSite,
+              field: :fallback_id,
+              resource: MishkaAutomation.Model,
+              message: gettext_noop("Pick a model of this site.")}
+
+    validate compare(:fallback_id, is_not_equal: :model_id),
+      where: [present([:fallback_id, :model_id])],
+      message: gettext_noop("Pick another model than its own.")
   end
 
   multitenancy do
@@ -558,6 +576,26 @@ defmodule MishkaAutomation.Bot do
       default []
       constraints max_length: 10, items: [max_length: 120]
       description "The skills of the site it loads when the work calls for them, by their names."
+    end
+
+    attribute :memories, {:array, :uuid} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 10
+
+      description "The memories shared with the site its searches are kept to; none is every one of them."
+    end
+
+    attribute :signals, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+
+      constraints max_length: 10,
+                  items: [max_length: 120, match: ~r/^[a-z0-9_]+(\.[a-z0-9_]+)*$/]
+
+      description "The named signals of the site that wake it, by their names (`MishkaAutomation.Bots.Signals`)."
     end
 
     attribute :level, :integer do
@@ -692,6 +730,12 @@ defmodule MishkaAutomation.Bot do
     belongs_to :model, MishkaAutomation.Model do
       public? true
       description "The model it thinks with; the one of the site's default job when empty."
+    end
+
+    belongs_to :fallback, MishkaAutomation.Model do
+      public? true
+
+      description "The model asked when its own one is down or refuses; without one the wake ends without an answer. The site's default job has its own."
     end
 
     belongs_to :paused_by, User do
