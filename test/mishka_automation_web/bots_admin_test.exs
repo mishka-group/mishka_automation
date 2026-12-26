@@ -112,6 +112,71 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       assert {1, :plain} = Counts.for_viewer(ctx.site.id)["automation.bots"]
     end
 
+    test "is answered for by who makes it when nobody is picked, a master on the site too", ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = AdminSite.keep(master, ctx.site.id)
+
+      for {maker, name} <- [{ctx.admin, "Desk bot"}, {master, "Night bot"}] do
+        view = maker |> then(&log_in(build_conn_for_host(), &1)) |> open(Routes.bots_path())
+        press(view, "bots-new")
+
+        view
+        |> form("#bot-window form", %{
+          "form" => %{"name" => name, "job" => "Answers how refunds work."}
+        })
+        |> render_submit()
+
+        settled(view)
+        assert [] = texts(view, "#bot-window div:has(> [data-invalid])")
+        assert %{owner_id: owner} = bot = Enum.find(Ash.read!(Bot, opts(ctx)), &(&1.name == name))
+        assert owner == maker.id
+        assert %{owner_id: ^owner} = Body.of(bot)
+
+        # Each of the two changes it, and who answers for it stays.
+        for {changer, job} <- [{maker, "Answers at once."}, {ctx.admin, "Answers at night."}] do
+          view =
+            changer |> then(&log_in(build_conn_for_host(), &1)) |> open(Routes.bot_path(bot.id))
+
+          press(view, "bot-head-edit")
+          view |> form("#bot-window form", %{"form" => %{"job" => job}}) |> render_submit()
+          settled(view)
+          assert %{job: ^job, owner_id: ^owner} = Ash.get!(Bot, bot.id, opts(ctx))
+        end
+      end
+
+      [night] = Enum.filter(Ash.read!(Bot, opts(ctx)), &(&1.name == "Night bot"))
+      assert ctx.conn |> open(Routes.bot_path(night.id)) |> text("bot-owner") =~ "A master"
+    end
+
+    test "is given to a master by a master alone", ctx do
+      master = create_user_with_permissions!(["*"])
+      other = create_user_with_permissions!(["*"])
+      stranger = create_user_with_permissions!(["*"], site_id: create_site!().id)
+      params = %{name: "Desk bot", job: "Answers.", tools: []}
+      here = AdminSite.acting(master, ctx.site.id)
+
+      for owner <- [master, stranger] do
+        assert {:error, error} =
+                 MishkaAutomation.make_bot(Map.put(params, :owner_id, owner.id), opts(ctx))
+
+        assert unmarked(Exception.message(error)) =~ "That person is not one this site can use."
+      end
+
+      assert {:error, _not_of_the_site} =
+               MishkaAutomation.make_bot(Map.put(params, :owner_id, stranger.id),
+                 actor: here,
+                 tenant: ctx.site.id
+               )
+
+      assert {:ok, %{owner_id: owner}} =
+               MishkaAutomation.make_bot(Map.put(params, :owner_id, other.id),
+                 actor: here,
+                 tenant: ctx.site.id
+               )
+
+      assert owner == other.id
+    end
+
     test "finds and narrows its list, and keeps both in the address", ctx do
       one = bot!(ctx)
       bot!(ctx, %{name: "Shop bot"})

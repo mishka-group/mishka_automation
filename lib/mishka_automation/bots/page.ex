@@ -92,15 +92,28 @@ defmodule MishkaAutomation.Bots.Page do
     end
   end
 
-  @doc "The first four teams `person` sees that are not archived, by name, each with its numbers and its bots' states."
-  @spec duty(map()) :: [BotTeam.t()]
+  # As many teams as fit where other pages show them.
+  @duty 4
+
+  @doc """
+  The first four teams `person` sees that are not archived, by name, each with its numbers and its bots' states, and how
+  many there are in all. The count is a query of its own only when there may be more.
+  """
+  @spec duty(map()) :: {[BotTeam.t()], non_neg_integer()}
   def duty(person) do
+    case working_teams(person) do
+      teams when length(teams) < @duty -> {teams, length(teams)}
+      teams -> {teams, of_teams(person).teams}
+    end
+  end
+
+  defp working_teams(person) do
     BotTeam
     |> every(person)
     |> Ash.Query.filter(is_nil(archived_at))
     |> Ash.Query.unset(:sort)
     |> Ash.Query.sort(name: :asc, id: :asc)
-    |> Ash.Query.limit(4)
+    |> Ash.Query.limit(@duty)
     |> Ash.Query.load([:held, :started, :numbers, bots: working_bots()])
     |> Ash.read!(actor: person, tenant: person.site_id)
   end
@@ -307,37 +320,13 @@ defmodule MishkaAutomation.Bots.Page do
   """
   @spec numbers(map()) :: %{atom() => non_neg_integer()}
   def numbers(%{site_id: site_id} = person) do
-    opts = [actor: person, tenant: site_id, authorize?: false]
-
-    {:ok, counted} =
-      Bot
-      |> every(person)
-      |> Ash.Query.filter(is_nil(archived_at))
-      |> Ash.aggregate(
-        [
-          Aggregate.new!(Bot, :bots, :count),
-          Aggregate.new!(Bot, :awake, :count, query: Ash.Query.filter(Bot, state == :awake))
-        ],
-        opts
-      )
+    opts = counting(person)
 
     mail =
       BotItem
       |> every(person)
       |> Ash.Query.filter(state in ^BotItem.open_states())
       |> Ash.count!(opts)
-
-    {:ok, teams} =
-      BotTeam
-      |> every(person)
-      |> Ash.Query.filter(is_nil(archived_at))
-      |> Ash.aggregate(
-        [
-          Aggregate.new!(BotTeam, :teams, :count),
-          Aggregate.new!(BotTeam, :held, :count, query: Ash.Query.filter(BotTeam, held == true))
-        ],
-        opts
-      )
 
     today = Clock.day_start(DateTime.utc_now(), Runs.zone(site_id))
 
@@ -348,8 +337,46 @@ defmodule MishkaAutomation.Bots.Page do
       |> Ash.Query.filter(exists(BotItem, run_id == parent(run_id)))
       |> Ash.count!(opts)
 
-    counted |> Map.merge(teams) |> Map.merge(%{mail: mail, asked: asked})
+    person |> of_bots() |> Map.merge(of_teams(person)) |> Map.merge(%{mail: mail, asked: asked})
   end
+
+  @doc "How many bots `person` sees (`:bots`), and how many of them are awake (`:awake`). One query."
+  @spec of_bots(map()) :: %{atom() => non_neg_integer()}
+  def of_bots(person) do
+    {:ok, counted} =
+      Bot
+      |> every(person)
+      |> Ash.Query.filter(is_nil(archived_at))
+      |> Ash.aggregate(
+        [
+          Aggregate.new!(Bot, :bots, :count),
+          Aggregate.new!(Bot, :awake, :count, query: Ash.Query.filter(Bot, state == :awake))
+        ],
+        counting(person)
+      )
+
+    counted
+  end
+
+  @doc "How many teams `person` sees (`:teams`), and how many of them a person holds (`:held`). One query."
+  @spec of_teams(map()) :: %{atom() => non_neg_integer()}
+  def of_teams(person) do
+    {:ok, counted} =
+      BotTeam
+      |> every(person)
+      |> Ash.Query.filter(is_nil(archived_at))
+      |> Ash.aggregate(
+        [
+          Aggregate.new!(BotTeam, :teams, :count),
+          Aggregate.new!(BotTeam, :held, :count, query: Ash.Query.filter(BotTeam, held == true))
+        ],
+        counting(person)
+      )
+
+    counted
+  end
+
+  defp counting(person), do: [actor: person, tenant: person.site_id, authorize?: false]
 
   defp every(resource, %{site_id: nil} = person),
     do: Ash.Query.for_read(resource, :master_list, %{}, actor: person)

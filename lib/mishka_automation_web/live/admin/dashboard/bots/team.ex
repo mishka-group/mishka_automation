@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
   @impl true
   def handle_params(params, uri, socket) do
     folder = Helpers.pick(params["folder"], BotItem.folders(), "inbox")
-    kind = Helpers.pick(params["kind"], ~w(all question work), "all")
+    kind = Helpers.pick(params["kind"], ~w(all question work rule), "all")
     result = Helpers.pick(params["result"], ~w(all asked stopped), "all")
     q = Helpers.search_text(params["q"])
     tab = RecordPage.tab(socket.assigns.tabs, params)

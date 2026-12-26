@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Bots.TeamsTest do
   alias MishkaAutomation.{Bot, BotHold, BotTeam, Budget, Run, Scope, Wait}
   alias MishkaAutomation.Bots.{Body, Page, Teams, Wakes}
   alias MishkaAutomation.Spend.Told
+  alias MishkaCmsCore.Accounts.AdminSite
 
   @writer ["admin:dashboard:automation:bots:write", "admin:dashboard:automation:knowledge"]
 
@@ -73,6 +74,17 @@ defmodule MishkaAutomation.Bots.TeamsTest do
       assert {lead.id, team_id} == {lead_id, team.id}
       assert Decimal.equal?(budget(team).cap, 30)
       assert %{period: :month, warn_at: 50, at_limit: :ask} = budget(team)
+    end
+
+    test "is answered for by the master who makes it on the site, and by none that the site names",
+         ctx do
+      master = create_user_with_permissions!(["*"])
+      made = team!(%{ctx | admin: AdminSite.acting(master, ctx.site.id)})
+      assert now(made).owner_id == master.id
+
+      params = %{name: "Night desk", job: "Answers.", lead_name: "Night", owner_id: master.id}
+      assert {:error, error} = Scope.create(BotTeam, :create, params, ctx.admin, ctx.site.id)
+      assert unmarked(Exception.message(error)) =~ "That person is not one this site can use."
     end
 
     test "is not there at all when its lead is not free", ctx do

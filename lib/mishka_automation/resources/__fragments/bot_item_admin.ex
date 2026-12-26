@@ -168,6 +168,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
           apply fn
             query, "question", _assigns -> Ash.Query.filter(query, kind == :question)
             query, "work", _assigns -> Ash.Query.filter(query, kind == :work)
+            query, "rule", _assigns -> Ash.Query.filter(query, kind == :rule)
             query, _every, _assigns -> query
           end
         end

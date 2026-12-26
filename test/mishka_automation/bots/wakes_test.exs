@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Bots.WakesTest do
   alias MishkaAutomation.Bots.{Body, Page, Wakes}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Routes
-  alias MishkaCmsCore.Accounts.User
+  alias MishkaCmsCore.Accounts.{AdminSite, User}
 
   @bots "admin:dashboard:automation:bots:write"
   @knowledge "admin:dashboard:automation:knowledge"
@@ -148,6 +148,22 @@ defmodule MishkaAutomation.Bots.WakesTest do
       MishkaAutomation.edit_bot!(bot, %{wakes_a_day: 5}, opts(ctx))
       drain()
       for item <- more, do: assert(%{state: :answered} = now(item))
+    end
+
+    test "are told to the master who answers for it, and it still runs as its own account", ctx do
+      master = create_user_with_permissions!(["*"])
+      maker = AdminSite.acting(master, ctx.site.id)
+      bot = bot!(%{ctx | admin: maker}, %{wakes_a_day: 1})
+
+      answers(ctx, "Here.", [])
+      item = say!(bot, ctx.admin)
+      drain()
+      assert %{state: :answered} = now(item)
+      assert run(item).started_by_id == bot.account_id
+
+      say!(bot, ctx.admin)
+      drain()
+      assert [%{type: "automation:bot:capped"}] = notices(master)
     end
 
     test "ends what waits when it is archived, and is asked nothing after it", ctx do

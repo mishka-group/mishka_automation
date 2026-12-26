@@ -51,7 +51,7 @@ defmodule MishkaAutomation.BotTeam do
 
   alias MishkaAutomation.Bots.Levels
   alias MishkaAutomation.Resources.Changes.{BotAsksUp, BotTeamEnds, BotTeamLowered, BotTeamMade}
-  alias MishkaAutomation.Resources.Validations.{BotTeamLead, OnSite}
+  alias MishkaAutomation.Resources.Validations.{BotTeamLead, MasterNamed, OnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -289,9 +289,11 @@ defmodule MishkaAutomation.BotTeam do
               field: :owner_id,
               resource: User,
               label: dgettext_noop("errors", "person"),
-              shared?: :master,
+              shared?: true,
               read_action: :related},
              before_action?: true
+
+    validate {MasterNamed, field: :owner_id}, before_action?: true
 
     validate {OnSite,
               field: :project_id,

@@ -153,7 +153,7 @@ defmodule MishkaAutomation.Settings.RolesTest do
 
     bot =
       MishkaAutomation.make_bot!(
-        %{name: "Site helper", job: "Answers from the notes.", tools: ["knowledge.search"]},
+        %{name: "Site helper", job: "Answers from the notes.", tools: []},
         actor: ctx.admin,
         tenant: ctx.site.id
       )

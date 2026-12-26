@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Tools.Use do
   A call is one step's visit: a call that waited for a person or was tried again goes on in a new
   row of the same piece (`MishkaAutomation.StepRun` `superseded?`), and only its last row counts.
   The day is UTC. `numbers/3` counts every site at once for a master on All sites; the others
-  read one site, and a site of nil has nothing to count there. Bots do not exist yet.
+  read one site, and a site of nil has nothing to count there.
 
   ## Telemetry
 
@@ -405,13 +405,13 @@ defmodule MishkaAutomation.Tools.Use do
     }
   end
 
-  @doc "How many bots of `site_id` may call the tool `name`, archived ones left out. One query."
+  @doc "How many bots of `site_id` may call the tool `name`, alone or after a person said yes; archived ones are left out. One query."
   @spec bots(String.t(), String.t() | nil) :: non_neg_integer()
   def bots(_name, nil), do: 0
 
   def bots(name, site_id) do
     Bot
-    |> Ash.Query.filter(is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
+    |> Ash.Query.filter(is_nil(archived_at) and exists(tools, name == ^name and policy != :never))
     |> Ash.count!(tenant: site_id, authorize?: false)
   end
 

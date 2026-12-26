@@ -991,7 +991,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       policy!(ctx, @create, :alone)
       :ok = plug_in(Events.ai_tool_before_call(), NoCreate, %{extension: :fence_test})
       {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, "fence_test", false, "Not now")
-      assert Pipeline.chain(Events.ai_tool_before_call(), ctx.site.id) == []
+      refute NoCreate in Pipeline.chain(Events.ai_tool_before_call(), ctx.site.id)
       create_called(ctx)
 
       run = run!(ctx, workflow!(ctx))

@@ -140,6 +140,7 @@ defmodule MishkaAutomation.Dev.Generator do
         run_minutes: 10,
         guest_a_day: 20,
         room_a_day: 200,
+        skills: [],
         team_id: nil,
         site_id: nil
       )

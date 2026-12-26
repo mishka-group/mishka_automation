@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Bots.ToolsTest do
   alias MishkaAutomation.Knowledge.Source
   alias MishkaAutomation.Test.{AI, HubBoard, KnowledgeShelf}
   alias MishkaAutomation.Test.Hooks.HubBoardTools
+  alias MishkaAutomation.Tools.Use
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.Redirect
@@ -109,6 +110,18 @@ defmodule MishkaAutomation.Bots.ToolsTest do
       :ok = MishkaAutomation.take_bot_tool!(tool, opts(ctx))
       assert Page.tool_names(bot) == [@search]
       assert @redirects not in holds(bot)
+    end
+
+    test "counts on the page of the tool, unless it may never be used", ctx do
+      bot = bot!(ctx)
+      assert Use.bots(@redirect, ctx.site.id) == 0
+
+      tool = give!(bot, @redirect, ctx.admin)
+      assert Use.bots(@redirect, ctx.site.id) == 1
+      assert Use.bots(@redirect, create_site!().id) == 0
+
+      MishkaAutomation.allow_bot_tool!(tool, %{policy: :never}, opts(ctx))
+      assert Use.bots(@redirect, ctx.site.id) == 0
     end
 
     test "comes only from a person who may use it, and only once", ctx do

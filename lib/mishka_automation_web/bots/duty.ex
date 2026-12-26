@@ -21,8 +21,10 @@ defmodule MishkaAutomationWeb.Bots.Duty do
   @doc "The first four teams `person` sees, those that work first, and the numbers of their bots; nil for whoever may not open Bots."
   @spec read(map()) :: t()
   def read(person) do
-    if SidebarMenu.opens?(person, "automation.bots") and Page.may_read?(person),
-      do: %{teams: Page.duty(person), numbers: Page.numbers(person)}
+    if SidebarMenu.opens?(person, "automation.bots") and Page.may_read?(person) do
+      {teams, all} = Page.duty(person)
+      %{teams: teams, numbers: person |> Page.of_bots() |> Map.put(:teams, all)}
+    end
   end
 
   @doc "The line under \"Bots on duty\"."

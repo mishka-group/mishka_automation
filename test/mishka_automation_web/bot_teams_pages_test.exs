@@ -228,6 +228,14 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
       lead = lead(team)
       one = say!(lead, ctx.admin, %{wake: false, text: "Where is order 12?"})
       say!(lead, ctx.admin, %{wake: false, text: "Write the note.", kind: :work})
+      say!(lead, ctx.admin, %{text: "Say please.", kind: :rule})
+
+      view = open(ctx.conn, Routes.team_path(team.id, "mail") <> "&folder=done&kind=rule")
+      assert [row] = texts(view, "[data-testid=team-mail-row]")
+      assert row =~ "Say please."
+
+      view = open(ctx.conn, Routes.team_path(team.id, "mail") <> "&folder=done&kind=work")
+      assert [] = texts(view, "[data-testid=team-mail-row]")
 
       view = open(ctx.conn, Routes.team_path(team.id, "mail"))
       assert text(view, "team-folder-inbox") =~ "2"

@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A master who looks at one site makes a bot or a team there with nobody picked under "Who answers for it", and answers
+  for it themselves; the site reads "A master". Somebody of the site still gives none to a master.
 - A bot has a policy for each of its tools: it runs alone, asks a person first, or is never used. A tool is given by a
   person who may use it, with why, and taken away with Undo. A bot may now be given tools that write.
 - A guest of a chat gets no tool that changes something, and reads only what a visitor of the site may. What a chat
