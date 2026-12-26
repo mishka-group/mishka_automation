@@ -10,8 +10,9 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
   `:list` reads the rooms of one site by name, one the account was taken out of last, `:master_list`
   those of every site for a master. The page names the platform in the filter `platform`.
 
-  The form runs `:arrange`: whether it hears only what is meant for it, and whether the room is held.
-  Which team lives there and who may give it work come with the teams.
+  The form runs `:arrange`: whether it hears only what is meant for it, whether it shows the decision
+  cards of the site, who may start a workflow from it, and whether the room is held. Which team
+  lives there comes with the teams.
 
   The table follows the site's chats (`automation:<site_id>:bots`), so a room appears with the first
   thing heard in it.
@@ -22,6 +23,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
 
   require Ash.Query
 
+  alias MishkaAutomation.Channels.Rules
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @sort [out_at: :asc_nils_first, name: :asc, id: :asc]
@@ -71,6 +73,8 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
             :seen_at,
             :out_at,
             :mentions_only?,
+            :cards?,
+            :work,
             :paused_at,
             :inserted_at
           ]
@@ -135,6 +139,38 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
 
             description fn ->
               dgettext("mishka_gervaz", "In a busy channel this keeps it quiet.")
+            end
+          end
+        end
+
+        field :cards?, :toggle do
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Show the decision cards of this site here") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Everybody in the room reads them. A linked person answers one there, a risky one only in the admin."
+              )
+            end
+          end
+        end
+
+        field :work, :select do
+          options fn _state ->
+            [
+              {dgettext("mishka_gervaz", "As its account says"), ""}
+              | Enum.map(Rules.people(), &{Rules.label(&1), &1})
+            ]
+          end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Who may start a workflow from here") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Never more people than its account lets.")
             end
           end
         end

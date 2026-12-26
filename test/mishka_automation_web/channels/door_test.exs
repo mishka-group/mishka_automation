@@ -56,9 +56,9 @@ defmodule MishkaAutomationWeb.Channels.DoorTest do
 
   test "a press carries its handle, which is sealed in the row and gone once it was told", ctx do
     {%{"handle" => handle}, 200} =
-      World.press(ctx.chat.token, room(), person(), "m1", "c:9f3a:yes")
+      World.press(ctx.chat.token, room(), person(), "m1", "x:9f3a:yes")
 
-    assert [%{press_action: "c:9f3a:yes", sealed_handle: sealed} = row] = said(ctx.chat)
+    assert [%{press_action: "x:9f3a:yes", sealed_handle: sealed} = row] = said(ctx.chat)
     assert is_binary(sealed) and sealed != handle
     refute inspect(row) =~ sealed
 

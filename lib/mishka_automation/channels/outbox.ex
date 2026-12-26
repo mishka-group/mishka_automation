@@ -60,14 +60,15 @@ defmodule MishkaAutomation.Channels.Outbox do
   Puts `message` in the queue of the room `room_id` of the site, once for one `key`, and answers its
   row, or a sentence when the site has no such room, or its account is not in it any more.
   """
-  @spec put(String.t(), String.t(), Message.t(), String.t()) ::
+  @spec put(String.t(), String.t(), Message.t(), String.t(), String.t() | nil) ::
           {:ok, ChannelDelivery.t()} | {:error, String.t()}
-  def put(site_id, room_id, message, key) do
+  def put(site_id, room_id, message, key, edits_id \\ nil) do
     with {:ok, room} <- room(site_id, room_id) do
       attrs = %{
         account_id: room.account_id,
         room_id: room.id,
         key: key,
+        edits_id: edits_id,
         message: Message.kept(message),
         sealed_handle: Secrets.seal_handle(message.handle)
       }
@@ -79,6 +80,24 @@ defmodule MishkaAutomation.Channels.Outbox do
 
       start(delivery)
       {:ok, delivery}
+    end
+  end
+
+  @doc """
+  Puts `message` in the queue as another text for the message with the key `of_key` in that room,
+  which is left as it is when it never arrived, or answers a sentence when it was never asked for.
+  """
+  @spec change(String.t(), String.t(), String.t(), Message.t(), String.t()) ::
+          {:ok, ChannelDelivery.t()} | {:error, String.t()}
+  def change(site_id, room_id, of_key, message, key) do
+    ChannelDelivery
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, context: @engine)
+    |> Ash.Query.filter(room_id == ^room_id and key == ^of_key)
+    |> Ash.Query.select([:id])
+    |> Ash.read_one!()
+    |> case do
+      nil -> {:error, gettext("This message is not kept any more.")}
+      %{id: id} -> put(site_id, room_id, message, key, id)
     end
   end
 
@@ -126,7 +145,7 @@ defmodule MishkaAutomation.Channels.Outbox do
   @spec send(ChannelDelivery.t()) :: answer()
   def send(delivery) do
     delivery =
-      Ash.load!(delivery, [:account, :room], tenant: delivery.site_id, authorize?: false)
+      Ash.load!(delivery, [:account, :room, :edits], tenant: delivery.site_id, authorize?: false)
 
     with {:ok, platform} <- Accounts.platform(delivery.account),
          true <- Accounts.on?(platform, delivery.site_id),
@@ -138,13 +157,33 @@ defmodule MishkaAutomation.Channels.Outbox do
       claimed.message
       |> Message.stored(Secrets.open_handle(claimed.sealed_handle))
       |> platform.render(account)
-      |> Enum.drop(length(claimed.message_ids))
-      |> parts(claimed, &platform.send(&1, delivery.room.external_id, account))
+      |> said(claimed, delivery.edits, platform, account)
     else
       :error -> down(delivery, gettext("This chat platform is not here."))
       false -> waits(delivery, :wait, @off_pause, %{note: gettext("Its plugin is off here.")})
       :not_its_turn -> {:ok, delivery}
       seconds when is_integer(seconds) -> {:wait, seconds}
+    end
+  end
+
+  defp said(rendered, %{edits_id: nil} = delivery, _none, platform, account) do
+    rendered
+    |> Enum.drop(length(delivery.message_ids))
+    |> parts(delivery, &platform.send(&1, delivery.room.external_id, account))
+  end
+
+  # Another text for a message: its last part, the one with the buttons.
+  defp said(rendered, delivery, edited, platform, account) do
+    case {edited && List.last(edited.message_ids), platform.info().edits?} do
+      {id, true} when is_binary(id) ->
+        parts(
+          [List.last(rendered)],
+          delivery,
+          &platform.edit(&1, delivery.room.external_id, id, account)
+        )
+
+      _never_arrived ->
+        ended(delivery, :sent, %{state: :sent, note: gettext("There was no message to change.")})
     end
   end
 

@@ -649,7 +649,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
         title: gettext("Link people with a code"),
         text: gettext("A person in a chat is a guest until they link their account."),
         icon: "link",
-        to: Routes.people_path()
+        to: Routes.channel_path(key)
       }
     ]
   end

@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
 
   Only what a person wrote starts anything: a private message, a mention, an answer, a command, or
   any message of a room that is opened for them. A press, being added to a room and what another
-  bot writes start nothing.
+  bot writes start nothing. Who may start one is a rule of the account and the room
+  (`MishkaAutomation.Channels.Rules`, `work`): who may not is told so once an hour, and the message is
+  taken, so no bot answers what was meant for a workflow.
 
   It fires inside the job that tells the event, so nothing of the chat is ever in a job's
   arguments, and once for one event of one account, whatever a trigger's own "once". One read when
@@ -21,10 +23,14 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
   use MishkaInstaller.Event.Hook, event: "automation:channel:heard", initial: %{priority: 30}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Channels.Rooms
-  alias MishkaAutomation.Trigger
+  require Ash.Query
+
+  alias MishkaAutomation.{ChannelRoom, Channels, Scope, Trigger}
+  alias MishkaAutomation.Channels.{People, Rooms, Rules}
+  alias MishkaCmsCore.Runtime.States.RateLimitState
 
   @engine %{private: %{ash_oban?: true}}
+  @an_hour 3_600_000
   @written [:direct, :mention, :reply, :command, :room]
 
   @impl true
@@ -37,11 +43,70 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
         {:reply, state}
 
       triggers ->
-        {:reply, %{state | outcome: triggers |> Enum.map(&fire(&1, heard, text)) |> outcome()}}
+        {:reply, %{state | outcome: triggers |> may_start(heard) |> begun(heard, text)}}
     end
   end
 
   def call(state), do: {:reply, state}
+
+  defp begun([], heard, _text) do
+    refused(heard)
+    %{by: "automation", note: "A workflow waits for it, and who wrote it may not start one."}
+  end
+
+  defp begun(triggers, heard, text),
+    do: triggers |> Enum.map(&fire(&1, heard, text)) |> outcome()
+
+  # The triggers this person may start, by the rule of the room and of its account.
+  defp may_start(triggers, heard) do
+    room =
+      ChannelRoom
+      |> Ash.Query.for_read(:engine_read, %{}, tenant: heard.site_id, context: @engine)
+      |> Ash.Query.filter(id == ^heard.room.id)
+      |> Ash.read_one!()
+      |> Ash.load!(:account, tenant: heard.site_id, authorize?: false)
+
+    may_start(triggers, heard, Rules.work(room.account, room))
+  end
+
+  defp may_start(triggers, _heard, "everyone"), do: triggers
+  defp may_start(_triggers, _heard, "admin"), do: []
+
+  defp may_start(triggers, heard, rule) do
+    case {People.person(heard.from.user_id, heard.site_id), rule} do
+      {nil, _rule} -> []
+      {_person, "linked"} -> triggers
+      {person, "editors"} -> Enum.filter(triggers, &Scope.may?(&1, :switch, person))
+    end
+  end
+
+  # A few words why, to one person once an hour, and never for talk that was not meant for it.
+  defp refused(%{kind: :room}), do: :ok
+
+  defp refused(%{room: room, from: from} = heard) do
+    key = Enum.join(["channel_refused", room.id, from.external_id], ":")
+
+    case RateLimitState.hit(key, @an_hour, 1) do
+      {:allow, _count} ->
+        message = %{text: why(from), only_for: from.external_id, reply_to: heard.message_id}
+        said = "refused:" <> hash(heard.account_id <> ":" <> heard.event_id)
+        Channels.deliver(heard.site_id, room.id, message, said)
+
+      {:deny, _wait} ->
+        :ok
+    end
+  end
+
+  defp why(%{user_id: nil}),
+    do:
+      gettext(
+        "Only people who linked their account may start this. Ask an admin of the site for a link code."
+      )
+
+  defp why(_linked), do: gettext("You may not start this from here.")
+
+  # A room nobody kept has no workflow that waits in it.
+  defp waiting(%{room: %{id: nil}}), do: []
 
   defp waiting(heard) do
     Trigger

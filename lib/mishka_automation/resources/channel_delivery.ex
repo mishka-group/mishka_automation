@@ -54,10 +54,12 @@ defmodule MishkaAutomation.ChannelDelivery do
       reference :site, on_delete: :delete
       reference :account, on_delete: :delete
       reference :room, on_delete: :delete
+      reference :edits, on_delete: :delete
     end
 
     custom_indexes do
       index [:account_id, :inserted_at], all_tenants?: true
+      index [:edits_id], where: "edits_id IS NOT NULL", all_tenants?: true
 
       index [:room_id, :inserted_at],
         where: "state IN ('queued', 'sending')",
@@ -136,7 +138,7 @@ defmodule MishkaAutomation.ChannelDelivery do
 
     create :put do
       description "The outbox: a message in its room's queue, once for one key."
-      accept [:account_id, :room_id, :key, :message, :sealed_handle]
+      accept [:account_id, :room_id, :key, :message, :sealed_handle, :edits_id]
       upsert? true
       upsert_identity :once
       upsert_fields []
@@ -321,6 +323,11 @@ defmodule MishkaAutomation.ChannelDelivery do
 
     belongs_to :account, MishkaAutomation.ChannelAccount, allow_nil?: false, public?: true
     belongs_to :room, MishkaAutomation.ChannelRoom, allow_nil?: false, public?: true
+
+    belongs_to :edits, MishkaAutomation.ChannelDelivery do
+      public? true
+      description "The message it is another text for; nil for a message of its own."
+    end
   end
 
   calculations do

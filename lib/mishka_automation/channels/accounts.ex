@@ -48,6 +48,20 @@ defmodule MishkaAutomation.Channels.Accounts do
   end
 
   @doc """
+  The full address of `path` on the site `site_id`, for a button in a chat, which opens `https` alone:
+  nil for a site with no host or on plain http.
+  """
+  @spec page_url(String.t(), String.t()) :: String.t() | nil
+  def page_url(site_id, path) do
+    with host when is_binary(host) <- host(site_id),
+         "https://" <> _rest = url <- MishkaCmsCore.Helpers.site_url(host, path) do
+      url
+    else
+      _none -> nil
+    end
+  end
+
+  @doc """
   `account` as the callbacks of `platform` are handed it, its secrets opened: for one call, never to
   be kept.
   """

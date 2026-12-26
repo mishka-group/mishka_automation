@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Channels.Passed do
 
   alias MishkaAutomation.{ChannelAccount, ChannelDelivery, ChannelEvent, ChannelRoom, Scope}
 
-  @numbers [:rooms_in, :heard_today, :sent_today, :failed, :uncertain, :last_failure]
+  @numbers [:rooms_in, :linked, :heard_today, :sent_today, :failed, :uncertain, :last_failure]
   @views ~w(all waits refused)
   @page 30
   @at_once 200
@@ -46,21 +46,23 @@ defmodule MishkaAutomation.Channels.Passed do
   end
 
   @doc """
-  The numbers of `accounts` (`accounts/2`) together: the rooms, what passed today, what was not
+  The numbers of `accounts` (`accounts/2`) together: the rooms, the linked people, what passed today, what was not
   delivered and why the newest was not, and what may have arrived. No query.
   """
   @spec numbers([ChannelAccount.t()]) :: %{
           rooms: non_neg_integer(),
+          linked: non_neg_integer(),
           today: non_neg_integer(),
           failed: non_neg_integer(),
           uncertain: non_neg_integer(),
           why: String.t() | nil
         }
   def numbers(accounts) do
-    sum = fn key -> accounts |> Enum.map(&Map.fetch!(&1, key)) |> Enum.sum() end
+    sum = fn key -> Enum.sum_by(accounts, &Map.fetch!(&1, key)) end
 
     %{
       rooms: sum.(:rooms_in),
+      linked: sum.(:linked),
       today: sum.(:heard_today) + sum.(:sent_today),
       failed: sum.(:failed),
       uncertain: sum.(:uncertain),

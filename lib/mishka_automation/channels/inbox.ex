@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Channels.Inbox do
   """
 
   alias MishkaAutomation.{ChannelAccount, ChannelEvent, ChannelRoom, Channels}
-  alias MishkaAutomation.Channels.{Heard, Secrets}
+  alias MishkaAutomation.Channels.{Heard, People, Secrets}
 
   @told [:mishka_cms, :automation_channel, :told]
   @engine %{private: %{ash_oban?: true}}
@@ -81,11 +81,13 @@ defmodule MishkaAutomation.Channels.Inbox do
   defp told(room, event, account, _on) do
     outcome = event |> heard(account, room) |> Channels.heard()
 
-    ended(event, account, room, %{
+    attrs = %{
       state: :told,
       taken_by: outcome && outcome.by,
       note: outcome && String.slice(outcome.note, 0, 500)
-    })
+    }
+
+    ended(event, account, room, if(outcome[:hide], do: Map.put(attrs, :text, nil), else: attrs))
   end
 
   # The step of connecting that waits for the first message ends with it.
@@ -153,7 +155,12 @@ defmodule MishkaAutomation.Channels.Inbox do
   defp from(%{from_external_id: nil}), do: nil
 
   defp from(row),
-    do: %{external_id: row.from_external_id, name: row.from_name, bot?: row.from_bot?}
+    do: %{
+      external_id: row.from_external_id,
+      name: row.from_name,
+      bot?: row.from_bot?,
+      user_id: People.user_id(row.site_id, row.account_id, row.from_external_id)
+    }
 
   defp press(%{press_action: nil}), do: nil
   defp press(row), do: %{action: row.press_action, message_id: row.press_message_id}

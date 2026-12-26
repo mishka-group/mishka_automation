@@ -14,8 +14,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   Under them: the numbers, what was not delivered with "Send them again", the facts of each account,
   its rooms (`MishkaAutomation.Resources.Fragments.ChannelRoomAdmin`) with the form of one, and the
-  messages as they pass (`MishkaAutomationWeb.Channels.Log`). The rules and the linked people are
-  pale until they are built, and so are the teams.
+  messages as they pass (`MishkaAutomationWeb.Channels.Log`), who of the chat may do what, the people
+  who linked their account and the code that does it (`MishkaAutomationWeb.Channels.PeopleParts`,
+  `MishkaAutomation.Resources.Fragments.ChannelIdentityAdmin`). The teams are pale until they are built.
 
   A platform that is only planned draws the empty page (`Parts.unbuilt/1`), any other that is not
   installed is not here; a master picks a site first, since an account is one site's.
@@ -29,8 +30,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   `automation-channel-page`, `channel-platforms-<key>`, `channel-connect`, `channel-add`,
   `channel-account`, `channel-go-on`, `channel-pause`, `channel-resume`, `channel-disconnect`,
   `channel-again`, `channel-practice`, `channel-paused`, `channel-paused-resume`,
-  `channel-later-rules`, `channel-later-people`; the rest in `MishkaAutomationWeb.Channels.Parts`,
-  `MishkaAutomationWeb.Channels.Log` and `MishkaAutomationWeb.Templates.ChannelRoomRows`.
+  `channel-head-code`, `channel-people`; the rest in `MishkaAutomationWeb.Channels.Parts`,
+  `MishkaAutomationWeb.Channels.PeopleParts`, `MishkaAutomationWeb.Channels.Log`,
+  `MishkaAutomationWeb.Templates.ChannelRoomRows` and
+  `MishkaAutomationWeb.Templates.ChannelPeopleRows`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -42,12 +45,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{ChannelDelivery, ChannelRoom, Plugins, Scope, Topics}
-  alias MishkaAutomation.Channels.{Accounts, Passed}
+  alias MishkaAutomation.{
+    ChannelDelivery,
+    ChannelIdentity,
+    ChannelLinkCode,
+    ChannelRoom,
+    Plugins,
+    Scope,
+    Topics
+  }
+
+  alias MishkaAutomation.Channels.{Accounts, Passed, Rules}
   alias MishkaAutomation.Channels.Platform.Guide
-  alias MishkaAutomationWeb.Channels.{Log, Parts}
+  alias MishkaAutomationWeb.Channels.{Log, Parts, PeopleParts}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
@@ -64,6 +77,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     :ended_at,
     :connected_at,
     :heard_at,
+    :rules,
     :updated_at
   ]
   @most_lines 300
@@ -76,8 +90,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
       socket
       |> assign(:may_connect?, AccessPermissions.match?(user, %{}, permissions: writes))
       |> assign(all: [], accounts: [], numbers: nil, view: "all", line: nil)
-      |> assign(room: nil, room_round: 0)
-      |> Windows.attach(start_over: :room_round)
+      |> assign(room: nil, round: 0, code?: false, made: nil)
+      |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> stream_configure(:log, dom_id: &("channel-line-" <> Passed.id(&1)))
       |> stream(:log, [])
@@ -209,7 +223,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         new_socket =
           socket
           |> assign(:room, room)
-          |> update(:room_round, &(&1 + 1))
+          |> update(:round, &(&1 + 1))
           |> Windows.open(Parts.room_window_id())
 
         {:noreply, new_socket}
@@ -223,6 +237,71 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     do:
       {:noreply,
        Toast.push(socket, :info, gettext("You may look at the rooms, not change them."))}
+
+  def handle_event("code", _params, %{assigns: %{accounts: accounts}} = socket) do
+    case live(accounts) do
+      [] ->
+        {:noreply, socket}
+
+      _some ->
+        new_socket =
+          socket
+          |> assign(code?: true, made: nil)
+          |> update(:round, &(&1 + 1))
+          |> Windows.open(PeopleParts.window_id())
+
+        {:noreply, new_socket}
+    end
+  end
+
+  def handle_event("rule", %{"account" => id} = params, socket) do
+    case Enum.find(socket.assigns.accounts, &(&1.id == id)) do
+      nil -> {:noreply, socket}
+      account -> {:noreply, ruled(socket, account, Map.take(params, ["work", "answer"]))}
+    end
+  end
+
+  def handle_event("people_retry", _params, socket) do
+    send_update(Table, id: people_table(socket.assigns.key), gervaz_refresh: true)
+    {:noreply, socket}
+  end
+
+  def handle_event("unlink", %{"id" => id}, socket) do
+    case identity(socket, id) do
+      nil ->
+        {:noreply, Toast.push(socket, :warn, gettext("This person is not linked any more."))}
+
+      %{user_id: id}
+      when not socket.assigns.may_connect? and id != socket.assigns.current_user.id ->
+        {:noreply,
+         Toast.push(socket, :info, gettext("You may end your own link here, not another's."))}
+
+      person ->
+        confirm = [
+          title: gettext("Unlink {$name}?", name: person.name || person.external_id),
+          body:
+            gettext(
+              "They are a guest there again, and what they ask is not asked as anybody of this site. A new code links them again. This cannot be taken back."
+            ),
+          tone: :danger,
+          confirm_label: gettext("Unlink"),
+          cancel_label: gettext("Keep it")
+        ]
+
+        {:noreply, Ask.ask(socket, confirm, person, "do_unlink", %{"id" => person.id})}
+    end
+  end
+
+  def handle_event("do_unlink", %{"id" => id}, socket) do
+    with %ChannelIdentity{} = person <- identity(socket, id),
+         :ok <- Scope.destroy(person, :unlink, socket.assigns.current_user) do
+      said = gettext("{$name} is a guest there again.", name: person.name || person.external_id)
+      {:noreply, socket |> Toast.push(:ok, said) |> read()}
+    else
+      nil -> {:noreply, Toast.push(socket, :warn, gettext("This person is not linked any more."))}
+      {:error, refused} -> {:noreply, Toast.push(socket, :warn, Parts.refusal(refused))}
+    end
+  end
 
   def handle_event(event, %{"id" => id} = params, %{assigns: %{accounts: accounts}} = socket) do
     case Enum.find(accounts, &(&1.id == id)) do
@@ -311,6 +390,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   defp pressed(_unknown, _account, _params, socket), do: socket
 
+  defp ruled(socket, account, rule) do
+    rules = Rules.of(account)
+
+    act(
+      socket,
+      account,
+      :rule,
+      rule,
+      gettext("The rule is saved. It holds from now on."),
+      undo: {:rules, account.id, Rules.kept(rules)}
+    )
+  end
+
   defp resume(socket, account),
     do:
       act(
@@ -345,6 +437,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     end
   end
 
+  defp identity(%{assigns: %{current_user: user}}, id) do
+    case Ash.get(ChannelIdentity, id, tenant: user.site_id, actor: user, error?: false) do
+      {:ok, %ChannelIdentity{} = person} -> person
+      _not_here -> nil
+    end
+  end
+
   defp put(%{assigns: %{all: all}} = socket, %{id: id} = changed) do
     changes = Map.take(changed, @changes)
     held(socket, Enum.map(all, &if(&1.id == id, do: struct(&1, changes), else: &1)))
@@ -367,6 +466,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   def handle_info({:form_cancelled, ChannelRoom}, socket),
     do: {:noreply, socket |> Windows.close(Parts.room_window_id()) |> assign(:room, nil)}
+
+  # The code is on this one answer alone, and is drawn in its window.
+  def handle_info({:form_saved, :create, %ChannelLinkCode{} = row}, socket) do
+    account = Enum.find(socket.assigns.accounts, &(&1.id == row.account_id))
+    %{text: text, url: url} = hint(account, row.__metadata__.code)
+    # The text is copied into a chat, so it holds no mark of the language.
+    made = %{
+      code: row.__metadata__.code,
+      until: row.until,
+      text: Localized.unmark(text),
+      url: url
+    }
+
+    {:noreply, assign(socket, :made, made)}
+  end
+
+  def handle_info({:form_cancelled, ChannelLinkCode}, socket),
+    do: {:noreply, socket |> Windows.close(PeopleParts.window_id()) |> assign(code?: false)}
+
+  def handle_info({:toast_undo, {:rules, id, rules}}, %{assigns: assigns} = socket) do
+    case Enum.find(assigns.accounts, &(&1.id == id)) do
+      nil ->
+        {:noreply, socket}
+
+      account ->
+        {:noreply, act(socket, account, :rule, rules, gettext("The rule is as it was."))}
+    end
+  end
 
   def handle_info({:toast_undo, {:resume, id}}, %{assigns: %{accounts: accounts}} = socket) do
     case Enum.find(accounts, &(&1.id == id and &1.state == :paused)) do
@@ -428,18 +555,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
             "A site's own account on this platform: its rooms, the people who linked theirs, and what was said."
           )}
         </:sub>
-        <:actions :if={@may_connect? and not @all_sites}>
+        <:actions :if={not @all_sites}>
           <Components.action_button
             :if={live(@accounts) != []}
             icon="link"
-            disabled
-            title={gettext("Linking a person to their chat account is not built yet.")}
+            phx-click="code"
             data-testid="channel-head-code"
           >
             {gettext("Make a link code")}
           </Components.action_button>
           <Components.action_button
-            :if={match?([%{state: state}] when state in [:connected, :failing], live(@accounts))}
+            :if={
+              @may_connect? and
+                match?([%{state: state}] when state in [:connected, :failing], live(@accounts))
+            }
             icon="pause"
             phx-click="pause"
             phx-value-id={hd(live(@accounts)).id}
@@ -448,7 +577,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
             {gettext("Pause here")}
           </Components.action_button>
           <Components.action_button
-            :if={match?([_only], live(@accounts))}
+            :if={@may_connect? and match?([_only], live(@accounts))}
             variant={:danger_outline}
             phx-click="disconnect"
             phx-value-id={hd(live(@accounts)).id}
@@ -457,7 +586,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
             {gettext("Disconnect")}
           </Components.action_button>
           <Components.action_button
-            :if={shown(@accounts) != []}
+            :if={@may_connect? and shown(@accounts) != []}
             variant={:primary}
             navigate={Routes.channel_connect_path(@key) <> "?new=1"}
             icon="plus"
@@ -466,7 +595,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
             {gettext("Add an account")}
           </Components.action_button>
           <Components.action_button
-            :if={@key == "practice"}
+            :if={@may_connect? and @key == "practice"}
             navigate={Routes.practice_path()}
             icon="chat"
             data-testid="channel-practice"
@@ -656,32 +785,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
           live?={Enum.any?(@accounts, &(&1.state == :connected))}
         />
         <div class="flex flex-col gap-4">
-          <Components.later
-            icon="shield"
-            title={gettext("Who can do what here")}
-            text={
-              gettext(
-                "Who may talk to a bot, give it work and answer a decision, and what the bots may do by themselves."
-              )
-            }
-            why={gettext("Not built yet. Today every step a chat starts asks a person here first.")}
-            testid="channel-later-rules"
+          <PeopleParts.rules
+            :if={live(@accounts) != []}
+            accounts={live(@accounts)}
+            may_write?={@may_connect?}
           />
-          <Components.later
-            icon="users"
-            title={gettext("Linked people")}
-            text={
-              gettext(
-                "The people of the chat who linked their account of this site, and the codes that do it."
-              )
-            }
-            why={gettext("Not built yet. Everybody in a chat is a guest today.")}
-            testid="channel-later-people"
-          />
+          <Components.card class="overflow-hidden" body_class="p-0" testid="channel-people">
+            <div class="px-5 pt-[18px] pb-3">
+              <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                {gettext("Linked people")}
+              </h2>
+              <p class="mt-[3px] mb-0 text-xs font-medium text-[#6f6d68]">
+                {gettext("What they ask in the chat is asked as them, with the rights they have now.")}
+              </p>
+            </div>
+            <.live_component
+              module={Table}
+              id={people_table(@key)}
+              resource={ChannelIdentity}
+              current_user={@current_user}
+              fixed_filters={%{platform: @key}}
+            />
+          </Components.card>
         </div>
       </div>
 
-      <Parts.room_window :if={@room} room={@room} user={@current_user} round={@room_round} />
+      <Parts.room_window :if={@room} room={@room} user={@current_user} round={@round} />
+      <PeopleParts.code_window
+        :if={@code? and live(@accounts) != []}
+        accounts={live(@accounts)}
+        user={@current_user}
+        round={@round}
+        made={@made}
+      />
       <Log.drawer line={@line} accounts={@accounts} may_write?={@may_connect?} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
@@ -694,7 +830,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     Accounts.on?(module, user.site_id)
   end
 
+  defp hint(account, code) do
+    {:ok, platform} = Accounts.platform(account)
+    platform.link_hint(code, Accounts.value(account, platform, nil))
+  end
+
   defp rooms_table(key), do: "channel-rooms-" <> key
+  defp people_table(key), do: "channel-people-" <> key
 
   # The platforms this site has an account on, and the one of the page.
   defp platforms(all, key) do

@@ -454,6 +454,9 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.ChannelRoom
     resource MishkaAutomation.ChannelEvent
     resource MishkaAutomation.ChannelDelivery
+    resource MishkaAutomation.ChannelIdentity
+    resource MishkaAutomation.ChannelLinkCode
+    resource MishkaAutomation.ChannelCard
     resource MishkaAutomation.Channels.Page.KeysForm
     resource MishkaAutomation.Channels.Practice.SayForm
 

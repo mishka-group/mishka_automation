@@ -115,6 +115,7 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   # Rows only the engine or the hub's door reads, on its own path: a person, a master too, reads none.
   @engine_read [
+    MishkaAutomation.ChannelCard,
     MishkaAutomation.RefusedStreak,
     MishkaAutomation.AnswerChange,
     MishkaAutomation.StartCount,
@@ -399,6 +400,26 @@ defmodule MishkaAutomation.CrossSiteTest do
     {:ok, _sent} =
       MishkaAutomation.Channels.deliver(site.id, room.id, %{text: "At nine."}, "answer:1")
 
+    # A person of the chat who linked their account, and a code that waits.
+    Ash.Seed.update!(chat, %{state: :connected}, tenant: site.id)
+    linked = %{account_id: chat.id, external_id: "41", name: "Lena", user_id: admin.id}
+
+    {:ok, _linked} =
+      Ash.create(MishkaAutomation.ChannelIdentity, linked,
+        action: :link,
+        tenant: site.id,
+        context: @engine
+      )
+
+    {:ok, _code} =
+      Scope.create(
+        MishkaAutomation.ChannelLinkCode,
+        :make,
+        %{account_id: chat.id, user_id: admin.id},
+        admin,
+        site.id
+      )
+
     # A model provider with its key (a connection of its own), two conformed models and a job.
     %{provider: provider, models: %{"claude-opus-5-5" => opus, "claude-sonnet-5-5" => sonnet}} =
       model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
@@ -441,6 +462,15 @@ defmodule MishkaAutomation.CrossSiteTest do
         authorize?: false
       )
       |> Ash.create!()
+
+    {:ok, _shown} =
+      Ash.create(
+        MishkaAutomation.ChannelCard,
+        %{wait_id: level_card.id, room_id: room.id, code_hash: "none"},
+        action: :put,
+        tenant: site.id,
+        context: @engine
+      )
 
     MishkaAutomation.create_alert!(
       %{name: "Errors", source: "step", level: "error", more_than: 2, within: 5},
@@ -1291,8 +1321,22 @@ defmodule MishkaAutomation.CrossSiteTest do
   # The writes a person makes that name another row by its id. Each is tried by site B's admin,
   # and by a master on site B, naming a row of site A (refused) and the same row of site B (made),
   # so a refusal is known to be about the site and not about the input.
+  defp linked(world), do: hd(world.rows[MishkaAutomation.ChannelIdentity])
+
   defp references do
     [
+      {MishkaAutomation.ChannelLinkCode, [:make, :master_make],
+       "makes a code for a chat account of another site",
+       fn actor, home, there ->
+         told = %{account_id: linked(there).account_id, user_id: home.admin.id}
+         Scope.create(MishkaAutomation.ChannelLinkCode, :make, told, actor, home.site.id)
+       end},
+      {MishkaAutomation.ChannelLinkCode, [:make, :master_make],
+       "makes a code for a person of another site",
+       fn actor, home, there ->
+         told = %{account_id: linked(home).account_id, user_id: there.admin.id}
+         Scope.create(MishkaAutomation.ChannelLinkCode, :make, told, actor, home.site.id)
+       end},
       {Bot, [:create, :master_create], "makes a bot a person of another site answers for",
        fn actor, home, there ->
          told = %{name: "Theirs", job: "Answers.", owner_id: there.admin.id}
@@ -2256,6 +2300,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.Version, :create_candidate},
     {MishkaAutomation.Version, :go_live},
     {MishkaAutomation.ChannelRoom, :see},
+    {MishkaAutomation.ChannelIdentity, :link},
+    {MishkaAutomation.ChannelCard, :put},
     {MishkaAutomation.ChannelEvent, :keep},
     {MishkaAutomation.ChannelDelivery, :put},
     {MishkaAutomation.ChannelEvent, :refuse},

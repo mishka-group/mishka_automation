@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Channels.ChatStartsTest do
   setup :automation_site
 
   setup ctx do
-    chat = connect_chat!(ctx)
+    chat = ctx |> connect_chat!() |> step(:rule, ctx.admin, %{work: "everyone"})
     [room] = rooms(chat)
     %{chat: chat, room: room, before: length(lines(chat))}
   end

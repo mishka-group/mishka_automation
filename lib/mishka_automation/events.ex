@@ -65,6 +65,7 @@ defmodule MishkaAutomation.Events do
   | `event_write/0` | `"automation:event:write"` | `MishkaAutomation.Run.LogSources`: the sources an extension adds to the Control room's log for the kinds it writes |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
   | `decision_answered/0` | `"automation:decision:answered"` | `MishkaAutomation.Decisions.Answered`: a person answered a card; react, and say on it what you did, never change the answer |
+  | `decision_changed/0` | `"automation:decision:changed"` | `MishkaAutomation.Resources.Notifiers.CountCards`: a card waits, ended, or waits again, after the commit; show it elsewhere, never answer it here |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
   | `drafter/0` | `"automation:drafter"` | `MishkaAutomation.Drafter`: the module that drafts a workflow from a person's words |
   | `ask/0` | `"automation:ask"` | `MishkaAutomation.Ask`: the module that answers `MishkaAutomation.ask/1` |
@@ -632,6 +633,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:platforms` kind: `"automation:channel:platforms"`.)
   @spec channel_platforms() :: String.t()
   def channel_platforms, do: "automation:channel:platforms"
+
+  @doc ~s(A decision card was asked, ended or asked again: `"automation:decision:changed"`.)
+  @spec decision_changed() :: String.t()
+  def decision_changed, do: "automation:decision:changed"
 
   @doc ~s(What a chat platform told a site, for whoever takes it: `"automation:channel:heard"`.)
   @spec channel_heard() :: String.t()

@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
 
   alias MishkaAutomation.{ChannelRoom, Channels, Scope}
   alias MishkaAutomation.Channels.Practice.World
-  alias MishkaAutomation.Channels.Rooms
+  alias MishkaAutomation.Channels.{Rooms, Rules}
   alias MishkaAutomationWeb.Routes
 
   @channel Routes.channel_path("practice")
@@ -162,6 +162,71 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     render_click(view, "send_again", %{})
     assert [%{state: :failed}] = deliveries(ctx.chat)
     assert {:error, _refused} = Scope.update(ctx.room, :arrange, %{paused: true}, reader)
+  end
+
+  describe "the people of the chat" do
+    defp make_code!(view, person) do
+      press(view, "channel-head-code")
+      settled(view)
+      form = "#channel-code-form-1-form"
+      view |> form(form) |> render_submit(%{"form" => %{"user_id" => person.id}})
+      settled(view)
+
+      view
+      |> element("[data-testid=channel-code-copy]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("data-copy")
+      |> hd()
+    end
+
+    test "a code is shown once, its person appears by themselves, and is unlinked", ctx do
+      view = open(ctx)
+      assert has_element?(view, "[data-testid=channel-people-none]")
+      assert has_element?(view, "[data-testid=channel-number-people]", "0")
+
+      code = make_code!(view, ctx.writer)
+      assert has_element?(view, "[data-testid=channel-code]", "/link " <> code)
+      refute render(open(ctx)) =~ code
+
+      say(ctx.chat, "/link " <> code)
+      drain()
+      settled(view)
+      person = "[data-testid=channel-person][data-person='#{ctx.writer.id}']"
+      assert has_element?(view, person, "Lena Fischer")
+      assert has_element?(view, "[data-testid=channel-number-people]", "1")
+      refute view |> element("[data-testid=channel-log]") |> render() =~ code
+
+      press(view, "channel-person-unlink")
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+      refute has_element?(view, person)
+    end
+
+    test "who may only look links themselves and nobody else, and changes no rule", ctx do
+      link!(ctx.chat, ctx.writer)
+      reader = create_user_with_permissions!([@read], site_id: ctx.site.id)
+      view = open(ctx, reader)
+      press(view, "channel-person-unlink")
+      refute has_element?(view, "[data-testid=channel-people-none]")
+      assert has_element?(view, "[data-testid=channel-rule-work] select[disabled]")
+
+      render_click(view, "rule", %{"account" => ctx.chat.account.id, "work" => "everyone"})
+      assert %{work: "editors"} = Rules.of(read(ctx.chat).account)
+      assert make_code!(view, reader) =~ ~r/^[\w-]{32}$/
+    end
+
+    test "a rule is saved as it is picked, and Undo brings the old one back", ctx do
+      view = open(ctx)
+      rule = "#channel-rule-work-#{ctx.chat.account.id}"
+      view |> form(rule) |> render_change(%{"work" => "linked"})
+      assert %{work: "linked", answer: "linked"} = Rules.of(read(ctx.chat).account)
+      assert has_element?(view, rule <> " option[value=linked][selected]")
+
+      view |> element("button", "Undo") |> render_click()
+      settled(view)
+      assert %{work: "editors"} = Rules.of(read(ctx.chat).account)
+    end
   end
 
   test "another site reads none of it", ctx do

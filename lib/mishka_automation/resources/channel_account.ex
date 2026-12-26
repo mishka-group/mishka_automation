@@ -43,7 +43,7 @@ defmodule MishkaAutomation.ChannelAccount do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
-  alias MishkaAutomation.Resources.Changes.ChannelAccountStep
+  alias MishkaAutomation.Resources.Changes.{ChannelAccountRule, ChannelAccountStep}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -204,6 +204,28 @@ defmodule MishkaAutomation.ChannelAccount do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change {ChannelAccountStep, step: :listen}
+    end
+
+    update :rule do
+      description "Changes what the people of the chat may do with the site."
+      require_atomic? false
+      accept []
+      argument :work, :string, constraints: [max_length: 20]
+      argument :answer, :string, constraints: [max_length: 20]
+      validate {TenantContext, require_master: false}
+      change ChannelAccountRule
+    end
+
+    update :master_rule do
+      description "Changes what the people of any site's chat may do with it: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      argument :work, :string, constraints: [max_length: 20]
+      argument :answer, :string, constraints: [max_length: 20]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change ChannelAccountRule
     end
 
     update :start_over do
@@ -423,6 +445,14 @@ defmodule MishkaAutomation.ChannelAccount do
       description "For how many days what it heard is kept."
     end
 
+    attribute :rules, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "What the people of the chat may do with the site (`MishkaAutomation.Channels.Rules`)."
+    end
+
     attribute :failure, :string, public?: true, constraints: [max_length: 500]
 
     attribute :refusals, :integer do
@@ -488,6 +518,11 @@ defmodule MishkaAutomation.ChannelAccount do
       public? true
     end
 
+    has_many :identities, MishkaAutomation.ChannelIdentity do
+      destination_attribute :account_id
+      public? true
+    end
+
     has_many :deliveries, MishkaAutomation.ChannelDelivery do
       destination_attribute :account_id
       public? true
@@ -507,6 +542,10 @@ defmodule MishkaAutomation.ChannelAccount do
     count :rooms_in, :rooms do
       filter expr(is_nil(out_at))
       description "How many rooms it is in."
+    end
+
+    count :linked, :identities do
+      description "How many people linked their account of the site there."
     end
 
     count :heard_today, :events do

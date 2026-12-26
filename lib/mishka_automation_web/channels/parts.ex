@@ -409,7 +409,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
     doc: "`MishkaAutomation.Channels.Passed.numbers/1`, nil while it is read"
   )
 
-  @doc "The four numbers of a platform. Teams and linked people are pale until they are built."
+  @doc "The four numbers of a platform. The teams are pale until they are built."
   def numbers(assigns) do
     ~H"""
     <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2" data-testid="channel-numbers">
@@ -427,17 +427,12 @@ defmodule MishkaAutomationWeb.Channels.Parts do
           testid="channel-number-teams"
         />
       </div>
-      <div
-        class="opacity-60"
-        title={gettext("Linking a person to their chat account is not built yet.")}
-      >
-        <Components.stat_tile
-          label={gettext("Linked people")}
-          value="-"
-          note={gettext("not built yet")}
-          testid="channel-number-people"
-        />
-      </div>
+      <Components.stat_tile
+        label={gettext("Linked people")}
+        value={(@numbers && @numbers.linked) || "-"}
+        note={gettext("everybody else is a guest")}
+        testid="channel-number-people"
+      />
       <Components.stat_tile
         label={gettext("Messages today")}
         value={(@numbers && @numbers.today) || "-"}
@@ -507,8 +502,8 @@ defmodule MishkaAutomationWeb.Channels.Parts do
     >
       <Components.later
         icon="users"
-        title={gettext("The team that lives here, and who may give it work")}
-        text={gettext("One team for a room, and the people of the room it takes work from.")}
+        title={gettext("The team that lives here")}
+        text={gettext("One team for a room, which takes its work from the people there.")}
         why={gettext("Not built yet. A workflow can wait for a message of this room today.")}
         testid="channel-room-later"
       />

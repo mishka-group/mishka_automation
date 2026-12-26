@@ -96,7 +96,7 @@ defmodule MishkaAutomation.ChannelRoom do
     update :arrange do
       description "How the site is there: whether it hears only what is meant for it, and whether the room is held."
       require_atomic? false
-      accept [:mentions_only?]
+      accept [:mentions_only?, :work, :cards?]
       argument :paused, :boolean
       validate {TenantContext, require_master: false}
       change ChannelRoomArrange
@@ -105,7 +105,7 @@ defmodule MishkaAutomation.ChannelRoom do
     update :master_arrange do
       description "How any site is in one of its rooms: a master."
       require_atomic? false
-      accept [:mentions_only?]
+      accept [:mentions_only?, :work, :cards?]
       multitenancy :bypass
       argument :paused, :boolean
       validate {TenantContext, require_master: true}
@@ -143,6 +143,10 @@ defmodule MishkaAutomation.ChannelRoom do
 
     publish_all :create, [:site_id, "bots"], event: "room"
     publish_all :update, [:site_id, "bots"], event: "room"
+  end
+
+  validations do
+    validate one_of(:work, MishkaAutomation.Channels.Rules.people()), where: [present(:work)]
   end
 
   multitenancy do
@@ -191,6 +195,20 @@ defmodule MishkaAutomation.ChannelRoom do
       default false
 
       description "Whether only what is meant for the account is heard there, where it hears every message."
+    end
+
+    attribute :work, :string do
+      public? true
+      constraints max_length: 20
+
+      description "Who may start a workflow from it, when that is stricter than its account's rule (`MishkaAutomation.Channels.Rules`)."
+    end
+
+    attribute :cards?, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Whether the decision cards of the site are shown there."
     end
 
     attribute :paused_at, :utc_datetime_usec do

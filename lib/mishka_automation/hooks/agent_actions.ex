@@ -178,7 +178,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       monthly cap. An agent that read a hidden instruction must not send either elsewhere.
     * `:person`: a chat account of the site (`ChannelAccount`): connecting it takes secrets a
       person pastes, and how much it hears, that it goes on after a pause and that it ends are
-      theirs too, and so is what it hears in one room (`ChannelRoom :arrange`). Pausing one asks,
+      theirs too, and so is what it hears in one room (`ChannelRoom :arrange`), who of the chat may
+      do what (`ChannelAccount :rule`), and who is whom there (`ChannelLinkCode :make`, whose code
+      lets its holder act as its person, `ChannelIdentity :unlink`). Pausing one asks,
       and so does sending a message once more that was not delivered (`ChannelDelivery :again`).
     * `:person`: deleting for good: a workflow, a project, a named draft, an alert, a saved
       template, a connection, a chat channel. A removal with no undo is permanent in the Library
@@ -230,8 +232,11 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     BulkWork,
     Channel,
     ChannelAccount,
+    ChannelCard,
     ChannelDelivery,
     ChannelEvent,
+    ChannelIdentity,
+    ChannelLinkCode,
     ChannelRoom,
     CheckPack,
     CodingFile,
@@ -666,6 +671,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {ChannelDelivery,
            [:engine_read, :put, :send, :claim, :part, :ended, :go_on, :lost, :trimmed], @engine},
           {ChannelRoom, [:engine_read, :see, :left, :trimmed], @engine},
+          {ChannelCard, [:engine_read, :put], @engine},
+          {ChannelIdentity, [:engine_read, :link, :trimmed], @engine},
+          {ChannelLinkCode, [:engine_read, :use, :trimmed], @engine},
           {ChannelEvent, [:engine_read, :keep, :refuse, :tell, :told, :give_up, :trim, :trimmed],
            @engine},
           {MishkaAutomation.Channels.Practice.SayForm, :all,
@@ -1032,8 +1040,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.ModelProviderKey, [:add, :update]},
     {Channel, [:destroy]},
     {ChannelAccount,
-     [:connect, :check, :set_up, :next, :back, :listen, :start_over, :resume, :disconnect]},
+     [:connect, :check, :set_up, :next, :back, :listen, :start_over, :resume, :rule, :disconnect]},
     {ChannelRoom, [:arrange]},
+    {ChannelIdentity, [:unlink]},
+    {ChannelLinkCode, [:make]},
     {Trigger, [:new_secret]},
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
