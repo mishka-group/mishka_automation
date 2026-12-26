@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   end
 
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.SignIns
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Templates.Helpers
@@ -203,7 +204,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
             "absolute -right-[3px] -bottom-[3px] box-border h-[9px] w-[9px] rounded-full border-2 border-[#faf9f6]",
             @dot
           ]}
-          title={Cells.state_text(@client_state)}
+          title={Cells.state_text(@client_state, @record)}
         ></span>
       </span>
       <span class="min-w-0 flex-auto">
@@ -217,13 +218,13 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
           class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
           data-testid="hub-client-as"
         >
-          {(@client_state in [:revoked, :ended] && Cells.state_text(@client_state)) ||
+          {(@client_state in [:revoked, :ended] && Cells.state_text(@client_state, @record)) ||
             Cells.kind_text(@record)} · {gettext("as {$who}", who: Cells.who(@record))} · {Cells.used_text(
             @record
           )}
         </span>
         <span
-          :if={@client_state == :revoked && @record.revoked_why}
+          :if={@client_state == :revoked && @record.revoked_why && !SignIns.by_agent?(@record)}
           class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
           title={@record.revoked_why}
           data-testid="hub-client-why"

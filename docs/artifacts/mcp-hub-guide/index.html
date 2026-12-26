@@ -289,15 +289,15 @@ SPDX-License-Identifier: Apache-2.0
 <p class="meta">In an editor you can do the same without leaving it: the page builder's "Connect an agent" dialog walks the four steps, and can make the key for you (section 15).</p>
 <h3>Way one: sign in with the browser</h3>
 <p>No key is stored. The agent opens your browser, you sign in to this site, and the agent acts as you. For Claude Code the box shows two commands, each with a <strong>Copy</strong> button:</p>
-<pre><code>claude mcp add --transport http mishka-all http://localhost:4030/mcp/all
+<pre><code>claude mcp add --transport http mishka-my-site-all http://localhost:4030/mcp/all
 
 # inside Claude Code, run /mcp
 # or in the terminal:
-claude mcp login mishka-all</code></pre>
-<p>The first adds the address. The second opens a browser where you sign in. A consent page then asks "Allow &lt;the agent&gt; to act as you?" and shows who you are, your group, and "It may" read and change things, or only read. Press <strong>Allow</strong>. The agent can then call only what you may call.</p>
+claude mcp login mishka-my-site-all</code></pre>
+<p>The name holds your site's name (here "My site"), so an agent that uses two sites keeps both. The first command adds the address. The second opens a browser where you sign in. A consent page then asks "Allow &lt;the agent&gt; to act as you?" and shows who you are, your group and the tools you can use there. With no tool for you it says why, and has no Allow button. Under "It may", <strong>Only read</strong> is picked. Staff of the site can pick <strong>Also change things</strong> instead. Press <strong>Allow</strong>. The agent can then call only what you may call. To change your choice later, sign in again from the agent.</p>
 <h3>Way two: with a key</h3>
 <p>A key is for a script, a server, or an agent that cannot open a browser. Choose <strong>With a key</strong>. The commands now carry a header, and the key itself is read from an environment variable on your machine, so it is never pasted into a file:</p>
-<pre><code>claude mcp add --transport http mishka-all http://localhost:4030/mcp/all \
+<pre><code>claude mcp add --transport http mishka-my-site-all http://localhost:4030/mcp/all \
   --header "Authorization: Bearer $MISHKA_MCP_KEY"</code></pre>
 <p>The same box also shows the <code>.mcp.json</code> form, which uses <code>${MISHKA_MCP_KEY}</code>. You make the key itself in section 5.</p>
 <figure>
@@ -307,8 +307,8 @@ claude mcp login mishka-all</code></pre>
 <h3>The other agents</h3>
 <table>
   <tr><th>Agent</th><th>Browser sign-in</th><th>With a key</th></tr>
-  <tr><td>Codex</td><td><code>codex mcp add mishka-all --url ...</code>, then <code>codex mcp login mishka-all</code></td><td>In <code>~/.codex/config.toml</code>: <code>bearer_token_env_var = "MISHKA_MCP_KEY"</code></td></tr>
-  <tr><td>OpenCode</td><td>An <code>opencode.json</code> entry with <code>type: remote</code>, then <code>opencode mcp auth mishka-all</code></td><td>The same entry with <code>"oauth": false</code> and <code>{env:MISHKA_MCP_KEY}</code></td></tr>
+  <tr><td>Codex</td><td><code>codex mcp add mishka-my-site-all --url ...</code>, then <code>codex mcp login mishka-my-site-all</code></td><td>In <code>~/.codex/config.toml</code>: <code>bearer_token_env_var = "MISHKA_MCP_KEY"</code></td></tr>
+  <tr><td>OpenCode</td><td>An <code>opencode.json</code> entry with <code>type: remote</code>, then <code>opencode mcp auth mishka-my-site-all</code></td><td>The same entry with <code>"oauth": false</code> and <code>{env:MISHKA_MCP_KEY}</code></td></tr>
   <tr><td>Cursor</td><td><code>.cursor/mcp.json</code> with the <code>url</code></td><td>The same, with <code>${env:MISHKA_MCP_KEY}</code> in the header</td></tr>
   <tr><td>Any client</td><td colspan="2">A plain POST. The hub speaks Streamable HTTP, so a GET answers 405. The box shows a ready <code>curl</code> command for <code>tools/list</code>.</td></tr>
 </table>
@@ -674,7 +674,7 @@ claude mcp login mishka-all</code></pre>
   <figcaption>Calls of this MCP.</figcaption>
 </figure>
 <h4>Connect</h4>
-<p>The same box as on the hub page, with this MCP's address, its own agent tabs and the ready commands. For a made MCP the client is named <code>mishka-guide-demo</code>.</p>
+<p>The same box as on the hub page, with this MCP's address, its own agent tabs and the ready commands. For a made MCP the client is named <code>mishka-my-site-guide-demo</code>.</p>
 <figure>
   <img src="images/74-mcp-connect.webp" loading="lazy" alt="Connect: the address, the agent, the way in.">
   <figcaption>Connect: the address, the agent, the way in.</figcaption>
@@ -754,8 +754,9 @@ claude mcp login mishka-all</code></pre>
   <img src="images/122-clients-page.webp" loading="lazy" alt="The clients page.">
   <figcaption>The clients page.</figcaption>
 </figure>
+<p>An agent can end its own sign-in, for example with <code>claude mcp logout mishka-my-site-all</code>. Its row then says <strong>Signed out by the agent</strong> and counts as revoked.</p>
 <h3>One client's page</h3>
-<p>Press a client. Its page shows its name, its state, the MCP and the person it acts as. Buttons: <strong>Change its access</strong>, <strong>Rotate the key</strong> and <strong>Revoke</strong>. A revoked client has <strong>Let it connect again</strong> instead. Five numbers: <strong>Calls today</strong>, <strong>Answered</strong>, <strong>Asked a person</strong>, <strong>Refused</strong> and <strong>Tools it sees</strong>. Five tabs follow.</p>
+<p>Press a client. Its page shows its name, its state, the MCP and the person it acts as. Buttons: <strong>Change its access</strong>, <strong>Rotate the key</strong> and <strong>Revoke</strong>. A revoked key has <strong>Let it connect again</strong> instead. An agent's ended sign-in has no such button: sign in again from the agent. Five numbers: <strong>Calls today</strong>, <strong>Answered</strong>, <strong>Asked a person</strong>, <strong>Refused</strong> and <strong>Tools it sees</strong>. Five tabs follow.</p>
 <figure>
   <img src="images/80-client-overview.webp" loading="lazy" alt="A client&#x27;s Overview: who it is, and what the hub does for it.">
   <figcaption>A client's Overview: who it is, and what the hub does for it.</figcaption>

@@ -40,7 +40,8 @@ address of their own, choose its tools, or say who may use it.
    lives on one site. So `enforce_scopes?: false`, and the consent page is the one check:
    `OAuth.groups_of/2` resolves every word of the scope on the request's site, and an unknown word
    (`mcp:nope`, another site's MCP, any other scope) is `invalid_scope`. `scopes_supported` in
-   both metadata documents is written from the site's groups.
+   both metadata documents is written from the site's groups (since 2026-12-26, its groups in code;
+   a made MCP's scope stands in the document of its own address).
 5. **Who may use it.** `access`: `staff` (default; a master, or anyone who holds something under
    `admin:dashboard`), `people` (rows of `MishkaAutomation.HubMcpPerson`, and a master) or
    `everyone` (every signed-in person of the site). A person who is not staff stays under the

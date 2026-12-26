@@ -450,7 +450,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       assert has_element?(
                view,
                "[data-testid=hub-connect-text]",
-               "claude mcp add --transport http mishka-shop #{hub_address(ctx.site, "shop")}"
+               "claude mcp add --transport http #{MishkaAutomation.Hub.Connect.client_name(ctx.site.id, "shop")} #{hub_address(ctx.site, "shop")}"
              )
 
       view |> element("[data-testid=hub-connect-agent-cursor]") |> render_click()

@@ -354,11 +354,13 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
     origin = assigns.context[:origin] || ""
     known? = origin != ""
     address = Facts.address(origin, view.path)
+    name = MishkaAutomation.Hub.Connect.client_name(view.site_id, view.path)
     shown = if known?, do: address, else: gettext("Pick a site to see its address")
 
     assigns =
       assigns
       |> assign(:address, address)
+      |> assign(:name, name)
       |> assign(:known?, known?)
       |> assign(:ways, if(view.access == :open, do: [:open], else: [:browser, :key]))
       |> assign(
@@ -366,8 +368,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         Enum.reject(
           [
             {"address", gettext("Address"), shown},
-            {"name", gettext("Name in a client"),
-             MishkaAutomation.Hub.Connect.client_name(view.path)},
+            {"name", gettext("Name in a client"), name},
             {"scope", gettext("Sign-in scope"), "mcp:" <> view.key},
             {"access", gettext("Who may use it"), access_words(view)},
             {"sees", gettext("The agent sees"), sees(view)},
@@ -424,7 +425,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         module={Connect}
         id="hub-mcp-connect-lines"
         address={@address}
-        path={@record.path}
+        name={@name}
         ways={@ways}
         registration?={@context[:registration?] != false}
       />

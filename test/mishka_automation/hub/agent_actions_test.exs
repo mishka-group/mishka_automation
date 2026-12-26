@@ -159,7 +159,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
   end
 
   describe "triggers and decisions" do
-    test "a workflow's triggers are read on its own site, none by a stranger or an outsider",
+    test "a workflow's triggers are read on its own site, none by a stranger; an outsider does not find them",
          ctx do
       args = %{"workflow_id" => ctx.runnable.id}
 
@@ -177,12 +177,11 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
                |> assert_allowed()
                |> record_ids()
 
-      assert [] =
-               ctx.outsider
-               |> hub(ctx.site)
-               |> call_tool("automation:trigger:of_workflow", args)
-               |> assert_allowed()
-               |> record_ids()
+      # Who may not open Workflows does not find the tool.
+      ctx.outsider
+      |> hub(ctx.site)
+      |> call_tool("automation:trigger:of_workflow", args)
+      |> assert_denied()
 
       ctx.outsider
       |> hub(ctx.site)

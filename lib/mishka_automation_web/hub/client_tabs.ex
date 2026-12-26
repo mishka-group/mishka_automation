@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
 
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.SignIns
   alias MishkaAutomation.{HubCall, People}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts
@@ -61,15 +62,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     ~H"""
     <ServerTabs.band
       tone={:revoked}
-      title={gettext("Revoked")}
+      title={Cells.state_text(:revoked, @client)}
       text={cut_off_text(@client)}
-      why={
-        (@client.revoked_why &&
-           gettext("Revoked {$when}: {$why}",
-             when: day(@client.revoked_at),
-             why: @client.revoked_why
-           )) || gettext("Revoked {$when}", when: day(@client.revoked_at))
-      }
+      why={revoked_text(@client, SignIns.by_agent?(@client))}
       testid="hub-client-revoked"
     />
     """
@@ -108,6 +103,15 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     """
   end
 
+  defp revoked_text(client, true),
+    do: gettext("It ended its own sign-in on {$when}.", when: day(client.revoked_at))
+
+  defp revoked_text(%{revoked_why: why} = client, false) when is_binary(why),
+    do: gettext("Revoked {$when}: {$why}", when: day(client.revoked_at), why: why)
+
+  defp revoked_text(client, false),
+    do: gettext("Revoked {$when}", when: day(client.revoked_at))
+
   defp maker(client) do
     case made_by(client) do
       "—" -> gettext("somebody who is gone")
@@ -124,7 +128,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   defp cut_off_text(_agent),
     do:
       gettext(
-        "It is cut off from the hub. Every call from it is refused. Its calls stay in the log."
+        "It is cut off from the hub. Every call from it is refused. Its calls stay in the log. To connect it again, sign in again from the agent."
       )
 
   @doc """
@@ -517,7 +521,13 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     ]
   end
 
-  defp ends_label(%{revoked_at: %DateTime{}}), do: gettext("Revoked on")
+  defp ends_label(%{revoked_at: %DateTime{}} = client) do
+    case SignIns.by_agent?(client) do
+      true -> gettext("Signed out on")
+      false -> gettext("Revoked on")
+    end
+  end
+
   defp ends_label(_client), do: gettext("Ends on")
 
   defp key_rules,

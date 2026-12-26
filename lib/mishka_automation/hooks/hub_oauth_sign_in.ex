@@ -15,11 +15,11 @@ defmodule MishkaAutomation.Hooks.HubOAuthSignIn do
     * its scope names the address's group (`mcp:<group>`, `MishkaAutomation.Hub.OAuth.grants/2`); a
       token whose scope only reads makes its calls read only, whatever the sign-in's first one held.
 
-  Then the agent's `MishkaAutomation.HubClient` is its sign-in's row (`:by_sign_in`, one read
-  with its person and their permissions), made on its first call (`:sign_in`, named after the
-  agent). A token of a refresh-token family (`chain_id`) is asked one more read: whether the
-  family still has a token the OAuth server has not ended (`MishkaAutomation.HubOAuthToken`), so
-  a family ended by a reused refresh token stops at once. A revoked row is refused by
+  Then a token of a refresh-token family (`chain_id`) is asked one read: whether the family still
+  has a token the OAuth server has not ended (`MishkaAutomation.HubOAuthToken`), so a family the
+  agent or a reused refresh token ended stops at once, and makes no row. The agent's
+  `MishkaAutomation.HubClient` is its sign-in's row (`:by_sign_in`, one read with its person and
+  their permissions), made on its first call (`:sign_in`, named after the agent). A revoked row is refused by
   `MishkaAutomation.Hub.Auth`, whose checks of the person are the same as for a key.
   """
 
@@ -52,8 +52,8 @@ defmodule MishkaAutomation.Hooks.HubOAuthSignIn do
     with {:ok, %{"tenant" => ^site_id}} <- Joken.peek_claims(token),
          {:ok, claims} <- Jwt.verify(OAuth, token),
          given when given in [:read, :write] <- OAuth.grants(claims["scope"], group),
-         {:ok, client} <- found(claims, site_id, group, given),
-         true <- family_live?(claims, site_id) do
+         true <- family_live?(claims, site_id),
+         {:ok, client} <- found(claims, site_id, group, given) do
       client
     else
       _refused -> nil

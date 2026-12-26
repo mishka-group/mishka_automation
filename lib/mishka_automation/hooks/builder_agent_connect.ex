@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentConnect do
 
       setup = %{
         address: address,
-        name: Connect.client_name(path),
+        name: Connect.client_name(site_id, path),
         way: :browser,
         registration?: Settings.registration?(site_id)
       }
@@ -172,7 +172,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentConnect do
 
     %{
       address: Facts.address(origin, path),
-      name: Connect.client_name(path),
+      name: Connect.client_name(site_id, path),
       way: :browser,
       registration?: Settings.registration?(site_id)
     }

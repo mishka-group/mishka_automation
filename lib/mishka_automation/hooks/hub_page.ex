@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
       `rotate_now` (21, a live key on a site whose rotate keeps the old key a while: rotate and
       stop the old one at once),
       `revoke` (30, a live key), `end_sign_in` (30, a live agent) and `connect_again` (40, a
-      revoked client), each shown only when it can run.
+      revoked key), each shown only when it can run.
 
   One person of People (`automation.person`, `MishkaAutomation.Events.person_page/0`, #176, #182):
 
@@ -343,7 +343,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
         label: gettext_noop("Let it connect again"),
         order: 40,
         icon: "refresh",
-        shown?: {__MODULE__, :revoked?},
+        shown?: {__MODULE__, :revoked_key?},
         handle: {Actions, :connect_again}
       }
     ]
@@ -608,8 +608,11 @@ defmodule MishkaAutomation.Hooks.HubPage do
   def live_agent?(%{record: %{kind: :agent, revoked_at: nil}}), do: true
   def live_agent?(_context), do: false
 
-  @doc "Whether the page's client is revoked: it may connect again as a new client."
-  @spec revoked?(map()) :: boolean()
-  def revoked?(%{record: %{revoked_at: %DateTime{}}}), do: true
-  def revoked?(_context), do: false
+  @doc """
+  Whether the page's client is a revoked key: a new key may be made from it. An agent's ended
+  sign-in connects again only when its person signs in again from the agent, as its page says.
+  """
+  @spec revoked_key?(map()) :: boolean()
+  def revoked_key?(%{record: %{kind: :key, revoked_at: %DateTime{}}}), do: true
+  def revoked_key?(_context), do: false
 end

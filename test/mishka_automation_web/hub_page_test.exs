@@ -174,7 +174,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
         assert html =~ hub_address(ctx.site, "all")
 
         assert html =~
-                 "claude mcp add --transport http mishka-all #{hub_address(ctx.site, "all")}"
+                 "claude mcp add --transport http #{MishkaAutomation.Hub.Connect.client_name(ctx.site.id, "all")} #{hub_address(ctx.site, "all")}"
 
         assert has_element?(view, "[data-testid=hub-number-tools]", to_string(tools))
         assert has_element?(view, "[data-testid=hub-number-calls]", "0")

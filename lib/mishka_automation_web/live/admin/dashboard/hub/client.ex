@@ -23,9 +23,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       is refused, its calls stay in the log.
     * End the sign-in (an agent) asks first, then ends it the same way: its OAuth tokens are
       revoked (`MishkaAutomation.Resources.Changes.HubEndSignIn`), and the agent signs in again to connect.
-    * Let it connect again (a revoked client): a revoked client is never brought back, so a key
-      opens the New access key window filled from it (`MishkaAutomationWeb.Hub.KeyWindow`) and,
-      once the new key is shown and saved, its page; an agent is told its person signs in again.
+    * Let it connect again (a revoked key): a revoked client is never brought back, so it opens
+      the New access key window filled from it (`MishkaAutomationWeb.Hub.KeyWindow`) and, once the
+      new key is shown and saved, its page. An agent has no such button: its page says to sign in
+      again from the agent.
 
   A site admin opens their site's clients (a person who holds only the keys area, their own); a
   master any site's. Another site's client, a wrong id or one removed reads as "not here".
@@ -506,7 +507,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
             data-testid="hub-client-state"
             data-status={status_key(@status)}
           >
-            {Cells.status_text(@status)}
+            {Cells.status_text(@status, @client)}
           </span>
           <Components.chip testid="hub-client-group">
             {Facts.group_label(@client.group)}

@@ -521,6 +521,18 @@
   ways a live version does not have yet (ADR 0092).
 - A step keeps its own effect, publishes and risk when the builder saves it, and in the Code view, where a text only
   makes a step stricter. "Compare with live" and the Publish window say when a step is held less strictly than before.
+- An agent that signs itself out (`claude mcp logout`) says "Signed out by the agent" at once, in the hub's clients, on
+  its page and on its person's, where it still said "Active now". One whose token was used twice says that.
+- The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
+  master and staff of the site. It lists the tools of each. The connect box says so before.
+- The page that allows an agent, and each list of what a person's agent may call, leave out the tools that person can't
+  use, such as the list of people for who may not open Accounts. With no tool left the page says why and has no Allow
+  button.
+- "Let it connect again" shows on a revoked key only. An agent's ended sign-in says to sign in again from the agent.
+- The hub's public sign-in documents name the MCPs in code. An MCP a site made is named at its own address alone.
+- The connect lines name the MCP after its site (`mishka-green-shop-all`), so an agent that uses two sites keeps both.
+- The clients of the hub and an MCP's page open with an address value that is no text, which is read as not given.
+- A condition pipe out of a group that ends with a Classify step is asked of each label, and the assistant is told so.
 - A step that reads a value its start never hands, such as a schedule's `input.post`, holds the publish and is named in
   the Audit, with what the start does hand. A webhook or a signal whose values the workflow's inputs do not name is a
   warning. The try says which of its values no run of the start has. What is live runs on.
@@ -537,6 +549,5 @@
 - The sample of a try shows a record of the site field by field, its JSON behind a press.
 - An outside server's Calls list says why a call failed.
 - The Audit offers "Fill the default" only where a field has a default.
-- A condition pipe out of a group that ends with a Classify step is asked of each label, and the assistant is told so.
 - An Otherwise pipe beside the pipe of a label says "Otherwise" on the canvas. The Publish window says when a step is held
   more strictly than before, and a step's Guard shows what the step says of itself.

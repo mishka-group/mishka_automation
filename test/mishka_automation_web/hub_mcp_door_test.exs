@@ -294,7 +294,8 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
       assert document["scopes_supported"] == ["mcp:content", "mcp:content:write"]
     end
 
-    test "both documents' scopes are the site's own groups", _ctx do
+    test "both documents name the groups in code; a made MCP's own address names its scope",
+         _ctx do
       {other, _admin} = other_site!()
 
       for path <- [
@@ -304,12 +305,21 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
         here = build_conn_for_host() |> get(path) |> json_response(200)
         there = other.host |> build_conn_for_host() |> get(path) |> json_response(200)
 
-        assert "mcp:shop" in here["scopes_supported"] and
-                 "mcp:content" in here["scopes_supported"]
-
-        refute "mcp:shop" in there["scopes_supported"]
-        assert "mcp:content" in there["scopes_supported"]
+        assert "mcp:content" in here["scopes_supported"]
+        assert here["scopes_supported"] == there["scopes_supported"]
+        refute Enum.any?(here["scopes_supported"], &(&1 =~ "shop"))
       end
+
+      own =
+        build_conn_for_host()
+        |> get("/.well-known/oauth-protected-resource/mcp/shop")
+        |> json_response(200)
+
+      assert "mcp:shop" in own["scopes_supported"]
+      door = build_conn_for_host() |> post("/mcp/shop", %{})
+      assert door.status == 401
+      assert [asks] = get_resp_header(door, "www-authenticate")
+      assert asks =~ "mcp:shop"
     end
   end
 

@@ -12,8 +12,8 @@ defmodule MishkaAutomationWeb.Hub.Connect do
 
   Its attributes:
 
-    * `address`: the full address (`https://<site>/mcp/shop`), and `path` its last part (`shop`),
-      which names it in the agent (`mishka-shop`);
+    * `address`: the full address (`https://<site>/mcp/shop`), and `name` the one the agent keeps it
+      under (`MishkaAutomation.Hub.Connect.client_name/2`);
     * `ways`: the ways in it offers, `[:browser, :key]` unless told, `[:open]` for an MCP open
       to anyone (#188 stage 7), whose lines carry no key; one way shows no picker;
     * `registration?`: whether the site lets agents register themselves, which Cursor's browser
@@ -123,7 +123,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
         agent ->
           Connect.lines(agent, %{
             address: assigns.address,
-            name: Connect.client_name(assigns.path),
+            name: assigns.name,
             way: assigns.way,
             registration?: assigns.registration?
           })
@@ -388,7 +388,10 @@ defmodule MishkaAutomationWeb.Hub.Connect do
   def way_label(:open), do: gettext("With no key")
 
   defp way_text(:browser),
-    do: gettext("The person signs in to the site, and the agent acts as them.")
+    do:
+      gettext(
+        "The person signs in to the site, and the agent acts as them. It only reads unless they pick \"Also change things\" on that page."
+      )
 
   defp way_text(:open),
     do: gettext("Anyone may call it with no key and no sign-in, so the lines carry none.")
