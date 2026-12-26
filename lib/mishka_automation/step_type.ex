@@ -574,6 +574,15 @@ defmodule MishkaAutomation.StepType do
       Extract step read, a line each. Without it, the output's `text`; nil when there is none.
       """
 
+    callback :card_values, [output :: map()], [{String.t(), term()}],
+      optional: true,
+      doc: """
+      What a card after a step of this type shows of its `output` (string keys), when the card's own words
+      name no value of the run (`MishkaAutomation.Decisions.Card`): each value by its name, the ones a person
+      judges by first. Without it, a type of the kind `:ai`, `:agent`, `:tool` or `:check` shows its whole
+      output but the engine's own notes, and any other type nothing, so the card looks at the step before it.
+      """
+
     callback :timeout_outcome, [settings :: struct() | nil], String.t() | :error,
       optional: true,
       doc: """
@@ -927,6 +936,30 @@ defmodule MishkaAutomation.StepType do
     case function_exported?(module, :note_text, 1) do
       true -> output |> module.note_text() |> said()
       false -> said(is_map(output) && output["text"])
+    end
+  end
+
+  @noted ~w(card made usage model fell_back files_read)
+
+  @doc "What a card after a step of the type `module` shows of its `output` (`c:card_values/1`), an empty value left out."
+  @spec card_values(module(), map() | nil) :: [{String.t(), term()}]
+  def card_values(module, %{} = output) do
+    module
+    |> handed_on(output, function_exported?(module, :card_values, 1))
+    |> Enum.reject(fn {_name, value} -> value in [nil, "", [], %{}] end)
+  end
+
+  def card_values(_module, _no_output), do: []
+
+  defp handed_on(module, output, true), do: module.card_values(output)
+
+  defp handed_on(module, output, false) do
+    case Plugins.values(module).kind do
+      kind when kind in [:ai, :agent, :tool, :check] ->
+        output |> Map.drop(@noted) |> Handed.ordered()
+
+      _it_makes_nothing ->
+        []
     end
   end
 

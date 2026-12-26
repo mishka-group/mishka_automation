@@ -30,6 +30,7 @@ defmodule MishkaAutomation.StepType.Question do
 
   alias MishkaAutomation.Schema
   alias MishkaAutomation.StepType.Human
+  alias MishkaAutomation.Tools.Handed
 
   # The kind of a form field's answer; every other type of field answers a text.
   @impl MishkaAutomation.StepType
@@ -103,6 +104,11 @@ defmodule MishkaAutomation.StepType.Question do
   end
 
   def outputs_of(_settings), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "What the person answered, never who refused or why."
+  def card_values(output),
+    do: output |> Map.drop(["note", "reason_kind", "by", "timeout"]) |> Handed.ordered()
 
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: %{"answer" => answer}}) when is_map(answer) do

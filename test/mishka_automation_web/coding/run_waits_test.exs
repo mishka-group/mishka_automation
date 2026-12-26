@@ -146,7 +146,13 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
             "type" => "agent.session",
             "name" => "Write it",
             "group" => "main",
-            "settings" => %{"task" => "Say hello"}
+            "settings" => %{
+              "task" => "Say hello",
+              "fields" => [
+                %{"name" => "subject", "kind" => "text", "needed" => true},
+                %{"name" => "excerpt", "kind" => "text", "needed" => false}
+              ]
+            }
           },
           %{
             "id" => "ask",
@@ -163,11 +169,36 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
       _run = start_run!(%{workflow_id: workflow.id}, opts)
       drain()
       %{task_id: id} = take!(ctx.agent)
-      hand_in!(ctx.agent, id)
+
+      hand_in!(ctx.agent, id, %{
+        "answer" => "Written.",
+        "output" => %{"subject" => "News of May"},
+        "files" => [%{"name" => "letter.md", "text" => String.duplicate("The kiln is hot. ", 30)}]
+      })
+
       drain()
 
       assert [card] = cards!(ctx)
       view = card_page(ctx, card)
+
+      # Nobody says yes to words they did not see: the card holds what the agent handed in.
+      handed = view |> element("[data-testid=card-handed-on]") |> render() |> Text.unmarked()
+      assert handed =~ "From the step &quot;Write it&quot;"
+
+      for words <- ["News of May", "letter.md", "The kiln is hot", "Written."],
+          do: assert(handed =~ words)
+
+      refute handed =~ id
+      view |> element("[data-testid=chosen-look]", "Show all") |> render_click()
+      assert has_element?(view, "[data-testid=drawer-look-row]", "The kiln is hot")
+
+      run_page = open(ctx, %{id: card.run_id})
+
+      assert has_element?(
+               run_page,
+               "[data-testid=run-card] ~ [data-testid=card-handed-on]",
+               "News of May"
+             )
 
       assert has_element?(
                view,
@@ -190,6 +221,12 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
       path = Routes.coding_job_path(id)
       assert has_element?(view, "[data-testid=chosen-job][href^='#{path}']")
       refute has_element?(view, "[data-testid=chosen-extension-page]")
+
+      # Under "Answered lately" it stands by its workflow, as every card does.
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      page = card_page(ctx, %{id: nil})
+      page |> element("[data-testid=deck-tabs-answered]") |> render_click()
+      assert has_element?(page, "[data-testid=lately-row]", "Cities")
     end
   end
 
@@ -207,9 +244,3 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     assert Text.unmarked(message) =~ "Write it as JSON, such as"
   end
 end
-
-      # Under "Answered lately" it stands by its workflow, as every card does.
-      view |> element("[data-testid=chosen-approve]") |> render_click()
-      page = card_page(ctx, %{id: nil})
-      page |> element("[data-testid=deck-tabs-answered]") |> render_click()
-      assert has_element?(page, "[data-testid=lately-row]", "Cities")

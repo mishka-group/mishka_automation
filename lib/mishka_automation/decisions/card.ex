@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Decisions.Card do
 
     * `subject`, `body`, `chips` and `look`: what it wants to do, from the step type, else the
       prompt, or on a card the level gate opened the step's name and what its type does; the whole behind the card's button (`look`) is a `text`, `code`, or `rows`, a list of
-      names and values;
+      names and values. A card of a person's step whose words name no value of the run has as `look` what
+      the step before it handed on, else what the run started with, and shows it itself (`on_card`);
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
       `tone` (`ok`, `warn` or `bad`; none for a fact nobody judged);
     * `next`: what happens after an approval, each step (its `id`, its group and name) with the word of its
@@ -96,8 +97,11 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.Engine.{Needs, StepChecks, Walk}
   alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.StepType
+  alias MishkaAutomation.StepType.Human
+  alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.WaitReason
   alias MishkaAutomation.Workflow.Draft
@@ -135,6 +139,10 @@ defmodule MishkaAutomation.Decisions.Card do
         field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
         field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
       end
+
+      field :on_card, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "Whether the card shows the rows itself, not only behind its button."
     end
 
     field :handed, String.t(),
@@ -267,6 +275,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
       )
+      |> Map.merge(asked_about(given, input, step, definition, run))
       |> Map.merge(input)
       |> Map.update("chips", passed(run.data, step_id), &(passed(run.data, step_id) ++ &1))
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
@@ -334,8 +343,8 @@ defmodule MishkaAutomation.Decisions.Card do
   @refusals ["rejected", "timed_out", "changes"]
 
   defp refusals(%{type: type}) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> @refusals ++ StepType.failures(MishkaAutomation.Plugins.values(module))
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> @refusals ++ StepType.failures(Plugins.values(module))
       :error -> ["error" | @refusals]
     end
   end
@@ -363,6 +372,62 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp card_words(card),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+  # What a person's step asks about, when neither its words nor a card before it shows any of it.
+  defp asked_about(%{"level_gate" => true}, _input, _step, _definition, _run), do: %{}
+  defp asked_about(%{"review" => _look}, _input, _step, _definition, _run), do: %{}
+  defp asked_about(_given, %{"look" => _own}, _step, _definition, _run), do: %{}
+  defp asked_about(_given, %{"body" => _own}, _step, _definition, _run), do: %{}
+
+  defp asked_about(_given, _input, %{id: id, settings: %Human{} = settings}, definition, run) do
+    with false <- Human.shows_run?(settings),
+         {title, [_one | _more] = values} <- before(definition, id, run) do
+      look =
+        values
+        |> Handed.listed(gettext("Show all"))
+        |> Map.merge(%{"title" => String.slice(title, 0, 160), "on_card" => true})
+
+      %{"look" => look}
+    else
+      _shown_or_nothing -> %{}
+    end
+  end
+
+  defp asked_about(_given, _input, _step, _definition, _run), do: %{}
+
+  # What the nearest step before `step_id` that has something to show handed on, else what started the run.
+  defp before(definition, step_id, run) do
+    done = get_in(run.data || %{}, ["steps"]) || %{}
+    by_id = Map.new(definition.steps, &{&1.id, &1})
+
+    definition.edges
+    |> ancestors([step_id], MapSet.new([step_id]), [])
+    |> Enum.find_value(&handed_on(by_id[&1], get_in(done, [&1, "output"])))
+    |> case do
+      nil -> {gettext("What the run started with"), started_with(run)}
+      found -> found
+    end
+  end
+
+  defp handed_on(%{type: type, name: name}, output) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         [_one | _more] = values <- StepType.card_values(module, output) do
+      {plain("default", gettext_noop("From the step \"{$step}\""), step: name), values}
+    else
+      _nothing -> nil
+    end
+  end
+
+  defp handed_on(nil, _output), do: nil
+
+  defp started_with(%{input: %{} = input}),
+    do:
+      input
+      |> Map.delete("card")
+      |> Enum.reject(fn {_name, value} -> value in [nil, "", [], %{}] end)
+      |> Handed.ordered()
+
+  defp started_with(_run), do: []
 
   defp class_of(step, after_steps, named, site_id) do
     facts = %{
@@ -444,7 +509,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp info(nil, _site_id), do: nil
 
   defp info(%{type: type} = step, site_id) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         module.info() |> Map.from_struct() |> Map.merge(Gate.of(step, site_id))
 
@@ -536,8 +601,8 @@ defmodule MishkaAutomation.Decisions.Card do
   end
 
   defp human?(%{type: type}) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> MishkaAutomation.Plugins.values(module).kind == :human
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end
   end
@@ -659,7 +724,7 @@ defmodule MishkaAutomation.Decisions.Card do
   # The outcome a step's card ends with when nobody answered: its step type says
   # (`timeout_outcome/1`), else it is a rejection.
   defp timeout_outcome(%{type: type, settings: settings}) do
-    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
          true <- function_exported?(module, :timeout_outcome, 1) do
       module.timeout_outcome(settings)
     else
@@ -1199,7 +1264,7 @@ defmodule MishkaAutomation.Decisions.Card do
   def look_name(_decision), do: nil
 
   defp rule_label(key) do
-    case MishkaAutomation.Plugins.fetch(:join_rules, key || "all") do
+    case Plugins.fetch(:join_rules, key || "all") do
       {:ok, module} -> module.info().label
       :error -> key
     end

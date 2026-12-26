@@ -3,6 +3,17 @@
 ## 0.0.1
 
 - Initial version
+- A card whose own words name nothing of the run shows what it asks about: what the step before it handed on, by name,
+  with "Show all" for a long text. The page of the run shows it too.
+- A pairing code that is refused says every reason it can have, and that the key must act as the person the machine
+  belongs to. The window names that person before, and changes to "Paired" by itself once the code is used.
+- The connect lines of a new hub key never hold the key: one line sets it without the shell's history.
+- An agent finds the coding task a person names by its title, on a site with any number of tasks and workflows.
+- A machine that a person's agent serves says when it last called, not that the agent is open, and its page says the
+  same as its settings of what happens when it is off.
+- An agent that told no turns and no cost is said to have told none, not "0 turns, $0.00", and an empty value of a
+  coding task shows as `null`.
+- A run that waits for a coding agent names the task, and "Answered lately" names the workflow of a coding task's card.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
   publishes a workflow whose step asks that job until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two

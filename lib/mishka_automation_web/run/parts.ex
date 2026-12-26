@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Needs
+  alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords, Words}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -152,6 +153,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
             />
           </div>
         </div>
+        <MishkaAutomationWeb.Decisions.Parts.handed_on :if={@card} card={@card} class="mt-2.5">
+          <:all>
+            <.link
+              navigate={Routes.decisions_path(@card.id)}
+              class="text-[12px] font-bold text-[#4f4bcc] no-underline"
+            >
+              {gettext("Show all")}
+            </.link>
+          </:all>
+        </MishkaAutomationWeb.Decisions.Parts.handed_on>
         <p :if={!@card} class="m-0 mt-1 text-[12.5px] font-medium">
           {gettext(
             "The run is parked and costs nothing while it waits. It goes on when one of the people who may answer says yes."

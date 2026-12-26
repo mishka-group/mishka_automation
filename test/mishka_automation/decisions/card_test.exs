@@ -228,6 +228,67 @@ defmodule MishkaAutomation.Decisions.CardTest do
              wait.decision["look"]
   end
 
+  describe "a card whose words name nothing of the run" do
+    defp set(id, values),
+      do: %{
+        "id" => id,
+        "type" => "data.transform",
+        "name" => "Write it",
+        "settings" => %{"set" => values}
+      }
+
+    defp link(from, to), do: %{"from" => from, "to" => to}
+    defp rows(wait), do: Enum.map(wait.decision["look"]["rows"], &{&1["name"], &1["value"]})
+
+    test "shows what the step before handed on, by name, with no empty value and no secret",
+         ctx do
+      long = String.duplicate("All about the kiln. ", 40) |> String.trim()
+
+      made = %{
+        "text" => long,
+        "subject" => "{{input.subject}}",
+        "api_key" => "k-12345",
+        "missing" => "{{input.nothing}}"
+      }
+
+      steps = [set("write", made), ask("ask", "approval", %{"prompt" => "May it be sent?"})]
+      wait = card!(ctx, steps, [link("write", "ask")], %{}, %{"subject" => "News of May"})
+
+      assert %{"on_card" => true, "title" => title, "label" => "Show all"} = wait.decision["look"]
+      assert MishkaCmsCore.Test.Text.unmarked(title) == ~s(From the step "Write it")
+
+      assert [{"Subject", "News of May"}, {"Text", ^long}, {"Api key", hidden}] = rows(wait)
+      assert hidden == "[hidden]"
+    end
+
+    test "looks past a step that hands nothing on, up to what started the run", ctx do
+      steps = [set("write", %{"title" => "Kiln"}), ask("first"), ask("second")]
+      paths = [link("write", "first"), link("first", "second")]
+      wait = card!(ctx, steps, paths)
+      assert rows(wait) == [{"Title", "Kiln"}]
+
+      wait = card!(ctx, [ask("ask")], [], %{}, %{"order" => 42, "note" => ""})
+      assert wait.decision["look"]["title"] == "What the run started with"
+      assert rows(wait) == [{"Order", "42"}]
+
+      wait = card!(ctx, [ask("ask", "approval", %{"prompt" => "Run {{run.number}}: go?"})], [])
+      assert wait.decision["look"] == nil
+    end
+
+    test "leaves a card that names a value as its author wrote it", ctx do
+      words = %{"prompt" => "Send {{steps.write.output.title}}?"}
+
+      steps = [
+        set("write", %{"title" => "Kiln", "text" => "Long"}),
+        ask("ask", "approval", words)
+      ]
+
+      wait = card!(ctx, steps, [link("write", "ask")])
+      assert wait.decision["prompt"] == "Send Kiln?"
+      assert wait.decision["look"] == nil
+    end
+  end
+
   test "an approval says its evidence and what a yes leads to, filled from the run", ctx do
     words = %{
       "evidence" => [
