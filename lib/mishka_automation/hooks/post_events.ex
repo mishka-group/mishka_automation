@@ -15,7 +15,10 @@ defmodule MishkaAutomation.Hooks.PostEvents do
       sentence (`MishkaAutomation.Triggers.Answer`), and reads the post as it would be saved, its
       fields right under `input` (`{{input.title}}`).
 
-  The fields are those of the resource the blog's own post events name. Neither is told while no
+  Both stand first among the events of a post, and the blog's own two for its Publish button
+  (`after_publish`, `before_publish`) say that they hear the button alone.
+
+  The fields are those of the resource the blog's own post events name. None is told while no
   code fires it.
   """
 
@@ -28,11 +31,18 @@ defmodule MishkaAutomation.Hooks.PostEvents do
 
   @published "blog:post:published"
   @before "blog:post:before_publish"
+  @button "blog:blog_post:after_publish"
+  @before_button "blog:blog_post:before_publish"
   @post "blog:blog_post:after_save"
+  @resource "blog:blog_post"
 
   @impl true
   def call(%{events: events} = data) do
-    told = for key <- [@published, @before], match?({:ok, _}, Discovery.fetch(key)), do: told(key)
+    told =
+      for key <- [@published, @before, @button, @before_button],
+          match?({:ok, _}, Discovery.fetch(key)),
+          do: told(key)
+
     {:reply, %{data | events: events ++ told}}
   end
 
@@ -40,6 +50,7 @@ defmodule MishkaAutomation.Hooks.PostEvents do
     do: %{
       key: @published,
       label: gettext_noop("A blog post is published (any way)"),
+      among: @resource,
       fields: published_fields(post_fields()) ++ ["site_id", "actor"],
       id: [:post]
     }
@@ -48,8 +59,26 @@ defmodule MishkaAutomation.Hooks.PostEvents do
     do: %{
       key: @before,
       label: gettext_noop("Before a blog post is published (any way, waits for an answer)"),
+      among: @resource,
       fields: post_fields(),
       answer: :changeset
+    }
+
+  defp told(@button),
+    do: %{
+      key: @button,
+      label: gettext_noop("Blog post: its Publish button is pressed (the button alone)"),
+      fields: post_fields()
+    }
+
+  defp told(@before_button),
+    do: %{
+      key: @before_button,
+      label:
+        gettext_noop(
+          "Blog post: before its Publish button (the button alone, waits for an answer)"
+        ),
+      fields: post_fields()
     }
 
   defp published_fields([]), do: ["post"]

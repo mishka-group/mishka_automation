@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter, Undo}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
   alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
@@ -641,7 +641,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
                )}
 
         opts = if undo?, do: [undo: {:tool_on, own_on(before)}], else: []
-        Toast.push(read, tone, text, opts)
+
+        read
+        |> Undo.forget(&match?({:tool_on, _on?}, &1))
+        |> Toast.push(tone, text, opts)
 
       {:error, _refused} ->
         refused(socket)

@@ -204,6 +204,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
 
     case Installed.set(context.actor, context.site_id, id, on?, reason) do
       {:ok, _off} when on? ->
+        send(self(), {:settings_forget, &(&1 == {:plugin_on, id})})
         Toast.send_toast(:ok, on_toast(context.site_id, plugin))
         fresh(socket)
 

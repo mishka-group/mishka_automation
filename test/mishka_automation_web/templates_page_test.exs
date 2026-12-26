@@ -145,6 +145,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?template=watch_site&use=1")
     view |> element("[data-testid=template-use-step-by-step]") |> render_click()
     assert_patch(view, @root <> "?step=1&template=watch_site")
+
+    # On a narrow page the panel is below the gallery, so the focus goes to its head.
+    assert has_element?(view, "#template-setup-title", words("Watch"))
+
+    assert [["focus", %{"to" => "#template-setup-title"}]] =
+             after_submit(view, "template-setup-title")
+
     assert has_element?(view, "[data-testid=template-card-watch_site]", words("In setup →"))
     assert has_element?(view, "[data-testid=template-steps]", words("Check the address"))
     assert has_element?(view, "[data-testid=template-steps]", words("A person decides"))
