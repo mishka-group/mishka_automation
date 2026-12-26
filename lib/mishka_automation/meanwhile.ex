@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Meanwhile do
     end
   end
 
-  @doc "Who changed a value that was `before`, is `mine` in the form and `now` in the record, as `who/4` says it."
+  @doc "Who changed a value that was `before`, is `mine` in the form and `now` in the record, as `who/1` says it."
   @spec who(term(), term(), term()) :: :mine | :theirs | :both | :nobody
   def who(before, before, before), do: :nobody
   def who(before, before, _now), do: :theirs
