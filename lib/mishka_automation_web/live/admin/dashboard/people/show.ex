@@ -325,11 +325,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp part_read(:made_more, person, _site_id, user, %{made_shown: shown}),
     do: fn -> Page.made(user, person, shown) end
 
-  defp part_read(:acts, person, site_id, _user, %{act: act}),
-    do: fn -> Page.activity(person, site_id, act, 0) end
+  defp part_read(:acts, person, site_id, user, %{act: act}),
+    do: fn -> Page.activity(person, site_id, act, 0, user) end
 
-  defp part_read(:acts_more, person, site_id, _user, %{act: act, acts_shown: shown}),
-    do: fn -> Page.activity(person, site_id, act, shown) end
+  defp part_read(:acts_more, person, site_id, user, %{act: act, acts_shown: shown}),
+    do: fn -> Page.activity(person, site_id, act, shown, user) end
 
   defp part_read(:numbers, person, site_id, user, _assigns),
     do: fn -> numbers(person, site_id, user) end

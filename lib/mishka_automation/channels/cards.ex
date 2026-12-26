@@ -15,6 +15,10 @@ defmodule MishkaAutomation.Channels.Cards do
   What it says is `MishkaAutomation.Channels.CardWords`, which buttons it has is
   `MishkaAutomation.Channels.CardButtons`, and what a press does is `MishkaAutomation.Channels.CardPress`.
 
+  The card of a call through the MCP hub is about a record, so only the own chat of the person it acts as, or was
+  given to, says the record's words (`MishkaAutomation.Decisions.Notices.whole_for?/2`). Any other chat says which
+  agent asks, and about what kind of record (`MishkaAutomation.Resources.Preparations.Veiled.for_anyone/1`).
+
   A sandbox try's card, a note that asks to be shared and an alert's own are in no chat. A room or an account whose
   rule says "Only in the admin" (`MishkaAutomation.Channels.Rules`) shows each with the link to the admin alone.
 
@@ -33,6 +37,7 @@ defmodule MishkaAutomation.Channels.Cards do
   alias MishkaAutomation.{ChannelCard, ChannelDelivery, ChannelIdentity, ChannelRoom, Channels}
   alias MishkaAutomation.Channels.{Accounts, CardButtons, CardWords, People, Rules}
   alias MishkaAutomation.Decisions.{Notices, Settings}
+  alias MishkaAutomation.Resources.Preparations.Veiled
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaCmsCore.{Localized, Notify}
 
@@ -173,7 +178,7 @@ defmodule MishkaAutomation.Channels.Cards do
     Channels.deliver(
       wait.site_id,
       room.id,
-      message(wait, code, choices(room, wait)),
+      message(wait, person_id, code, choices(room, wait)),
       ChannelCard.delivery_key(card)
     )
   end
@@ -191,11 +196,19 @@ defmodule MishkaAutomation.Channels.Cards do
   def choices(%{account: account}, wait),
     do: if(Rules.of(account).answer == "linked", do: CardButtons.choices(wait), else: [])
 
-  defp message(wait, code, choices, last \\ []) do
+  # What the card says to the person whose own chat it is, or in a room, where `person_id` is nil.
+  defp words(wait, person_id, last) do
+    case Notices.whole_for?(wait, person_id) do
+      true -> CardWords.text(wait, last)
+      false -> wait |> Veiled.for_anyone() |> CardWords.text(last)
+    end
+  end
+
+  defp message(wait, person_id, code, choices, last \\ []) do
     only = if choices == [], do: [admin_only()], else: []
 
     %{
-      text: CardWords.text(wait, only ++ last),
+      text: words(wait, person_id, only ++ last),
       buttons: Enum.map(choices, &button(&1, code)) ++ open(wait)
     }
   end
@@ -289,7 +302,7 @@ defmodule MishkaAutomation.Channels.Cards do
 
     last = ["**" <> gettext("It changed. This is how it is now.") <> "**"]
     key = ChannelCard.delivery_key(card)
-    message = message(wait, code, choices(card.room, wait), last)
+    message = message(wait, card.person_id, code, choices(card.room, wait), last)
     Channels.change(card.site_id, card.room_id, key, message, "#{key}:#{version}")
     :ok
   end
@@ -302,7 +315,7 @@ defmodule MishkaAutomation.Channels.Cards do
   end
 
   defp change(card, wait) do
-    text = CardWords.text(wait, ["", "**" <> how(wait) <> "**"])
+    text = words(wait, card.person_id, ["", "**" <> how(wait) <> "**"])
     buttons = if wait.state == :open, do: open(wait), else: []
     key = ChannelCard.delivery_key(card)
     new = "#{key}:#{wait.state}:#{moment(wait)}"

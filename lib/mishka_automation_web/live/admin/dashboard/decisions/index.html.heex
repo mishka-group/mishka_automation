@@ -157,6 +157,15 @@ SPDX-License-Identifier: Apache-2.0
           />
         <% else %>
           <Panel.panel :let={deck} async={@deck} key={:deck} rows={3} class="flex flex-col gap-2">
+            <p
+              :if={@tab && @tab.key == "waiting" && match?([_one, _more | _rest], deck.cards)}
+              class="m-0 px-1 text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]"
+              data-testid="deck-order"
+            >
+              {gettext(
+                "Yours first, then what somebody waits for, then what ends soonest, then the oldest."
+              )}
+            </p>
             <Parts.deck_card
               :for={card <- list_cards(deck.cards, @settling)}
               card={card}

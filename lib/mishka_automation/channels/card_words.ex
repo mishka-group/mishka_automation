@@ -34,7 +34,9 @@ defmodule MishkaAutomation.Channels.CardWords do
       kept,
       what_then(wait),
       from(decision, site_id),
-      if(Enum.any?(parts, &less?(&1, site_id)), do: gettext("The rest of it is in the admin.")),
+      if(decision["veiled"] == true or Enum.any?(parts, &less?(&1, site_id)),
+        do: gettext("The rest of it is in the admin.")
+      ),
       last
     ]
     |> List.flatten()

@@ -31,7 +31,9 @@ defmodule MishkaAutomation.Decisions.Audience do
   as (`acts_as`) who does not reach that person (a master; or a user of the card's site when the
   card acts as one of them) or lacks one of their permissions: `:master_only` when only a master
   may answer it, `:rights` when someone with at least that person's rights may, `:none` when
-  nothing locks it.
+  nothing locks it. Their rights are those they had when the card was asked (`acts_with` of the
+  Wait), whatever they hold since. A card that kept none (one older than the list) is held to what
+  they hold now, and to `:rights` for anyone but a master when that is nothing.
 
   ## The person
 
@@ -521,6 +523,37 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   # A permission of the person the hub card acts as that nothing `person` holds covers.
   defp uncovered(person) do
+    expr(
+      if is_nil(acts_with) do
+        ^uncovered_now(person) or (not (^person.master) and not (^acting_holds_any()))
+      else
+        ^uncovered_then(person)
+      end
+    )
+  end
+
+  # The names the card kept when it was asked; `n` is one of them, inside the database.
+  defp uncovered_then(person) do
+    expr(
+      fragment(
+        "EXISTS (SELECT 1 FROM unnest(?) AS kept(n) WHERE NOT ?)",
+        acts_with,
+        exists(
+          UserPermission,
+          user_id == ^person.in and
+            exists(
+              Permission,
+              id == parent(permission_id) and ^covers(expr(name), expr(fragment("kept.n")))
+            )
+        )
+      )
+    )
+  end
+
+  defp acting_holds_any,
+    do: expr(exists(UserPermission, user_id == ^acting_id(expr(parent(decision)))))
+
+  defp uncovered_now(person) do
     expr(
       exists(
         UserPermission,

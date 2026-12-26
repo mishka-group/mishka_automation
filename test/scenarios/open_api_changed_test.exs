@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
     file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders and pays at once"))
     now = card!(ctx, id)
     assert unmarked(now.decision["subject"]) =~ "Orders and pays at once"
-    assert now.decision["body"] =~ "The tool changed after this was asked"
+    assert now.decision["since"] =~ "The tool changed after this was asked"
 
     assert {:error, error} = yes(old, ctx)
     assert Exception.message(error) =~ "The tool changed after this was asked"
@@ -174,7 +174,7 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
     file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders and pays at once"))
     now = card!(ctx, old.id)
     body = unmarked(now.decision["body"])
-    assert body =~ "The tool changed after this was asked"
+    assert now.decision["since"] =~ "The tool changed after this was asked"
     assert body =~ "POST /orders. Orders and pays at once"
     refute body =~ "Creates an order"
     assert body =~ "Sku: b-1"
@@ -186,7 +186,7 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
     # Changed once more, it says so once.
     file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders for free"))
     again = card!(ctx, old.id)
-    assert again.decision["body"] |> String.split("The tool changed") |> length() == 2
+    refute again.decision["body"] =~ "The tool changed"
     assert unmarked(again.decision["body"]) =~ "POST /orders. Orders for free"
 
     assert {:ok, answered} = yes(again, ctx)

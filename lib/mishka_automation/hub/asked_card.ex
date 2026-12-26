@@ -21,12 +21,19 @@ defmodule MishkaAutomation.Hub.AskedCard do
   the server's name, nobody answers it, and the agent reads why (`server_removed`). The card of a
   run's step that asks about such tools ends the same way, and its run goes on without them.
 
+  `person_gone/2` ends every open card of a person who may use the hub no more: they left the site,
+  lost what let them in, or their account was removed. Their keys stop at the same moment, so the call
+  can't happen any more, and nobody answers for them. The agent of a person who is let in again reads
+  why (`person_gone`) and asks anew.
+
   `tools_changed/1` draws the open cards of an outside server's tools again once the server says other
   words for them, the card of a workflow's step or of its agent that calls one too.
 
   `look_again/1` is asked when a person opens the card of a change (`changes_record?/1`) and by
   their yes (`MishkaAutomation.Resources.Changes.AsShown`): when the record changed since the card was
-  drawn, the card is drawn again with the values of now.
+  drawn, the card is drawn again with the values of now, and says so while it is open
+  (`MishkaAutomation.Decisions.Card.since/1`). An ended card is never looked at again: it is what was
+  asked and what was answered.
 
   Only the agent that asked adds a line or takes its question back: the same key or sign-in of the
   same person (`MishkaAutomation.Hub.Call.own/2`), on the site the call acts on; another's call is not
@@ -42,9 +49,10 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Asked, Call, Caller, Servers}
+  alias MishkaAutomation.Hub.{Asked, Auth, Call, Caller, Servers}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Resources.Changes.AgentOnCard
+  alias MishkaAutomation.ToolChange
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Wait
@@ -102,6 +110,87 @@ defmodule MishkaAutomation.Hub.AskedCard do
     |> Ash.Query.lock(:for_update)
     |> Ash.read!(authorize?: false, tenant: server.site_id)
     |> Enum.each(&end_card(&1, calls[&1.id], server))
+  end
+
+  @doc """
+  Ends the open cards that act as the person `user_id`, on every site, when the hub's door would
+  refuse that person for the call now (`MishkaAutomation.Hub.Auth.may_act?/3`), with their calls and
+  one line a site in the activity log, whose actor is `by`, who changed the account. One read for a
+  person no card acts as. An answer given before stands.
+  """
+  @spec person_gone(String.t(), map() | nil) :: :ok
+  def person_gone(user_id, by \\ nil) when is_binary(user_id) do
+    Wait
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(
+      purpose == :hub and state == :open and
+        fragment("(? ->> 'acts_as') = ?", decision, ^user_id)
+    )
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.read!(authorize?: false)
+    |> case do
+      [] -> :ok
+      cards -> cards |> cannot_act(user_id) |> Enum.each(&end_all(&1, by))
+    end
+  end
+
+  # The cards whose call its person may make no more, with the call, by site.
+  defp cannot_act(cards, user_id) do
+    person =
+      Ash.get!(User, user_id,
+        load: [permissions: [:name]],
+        authorize?: false,
+        not_found_error?: false
+      )
+
+    calls =
+      HubCall
+      |> Ash.Query.for_read(:engine_read)
+      |> Ash.Query.filter(
+        card_id in ^Enum.map(cards, & &1.id) and outcome == :asked and is_nil(ran_at)
+      )
+      |> Ash.read!(authorize?: false)
+
+    calls
+    |> Enum.reject(fn call ->
+      Auth.may_act?(person, call.site_id, call.group) and
+        Auth.may_act?(person, call.pending["asked_on"] || call.site_id, call.group)
+    end)
+    |> Enum.group_by(& &1.site_id, &{&1.card_id, &1})
+  end
+
+  defp end_all({site_id, calls}, by) do
+    calls = Map.new(calls)
+
+    {:ok, _ended} =
+      Ash.transact([Wait, HubCall, ToolChange], fn ->
+        Wait
+        |> Ash.Query.filter(id in ^Map.keys(calls) and state == :open)
+        |> Ash.Query.lock(:for_update)
+        |> Ash.read!(authorize?: false, tenant: site_id)
+        |> Enum.map(fn card ->
+          card
+          |> Ash.Changeset.for_update(:person_gone, %{}, tenant: site_id, authorize?: false)
+          |> Ash.update!()
+
+          Call.ended(calls[card.id], :person_gone)
+        end)
+        |> told(site_id, by)
+      end)
+
+    :ok
+  end
+
+  defp told([], _site_id, _by), do: :none
+
+  defp told(ended, site_id, by) do
+    ToolChange
+    |> Ash.Changeset.for_create(:cards_ended, %{to: to_string(length(ended))},
+      tenant: site_id,
+      actor: by,
+      authorize?: false
+    )
+    |> Ash.create!()
   end
 
   @doc """
@@ -196,6 +285,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
       {:changed,
        %{
          shown: %{
+           "since" => Handed.tool_changed(),
            "body" =>
              reworded(decision["body"], calls |> Enum.map(& &1["does"]) |> Enum.zip(said)),
            "calls" => Enum.zip_with(calls, said, &Map.put(&1, "does", &2)),
@@ -212,7 +302,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
     with {:ok, %HubCall{} = call} <- waiting_call(card),
          {:ok, caller} <- asker(call, card),
          {:changed, told, shown, seen} <- Call.look_again(caller, call),
-         do: {:changed, %{shown: again(shown, told), call: call, seen: seen}}
+         do: {:changed, %{shown: Map.put(shown, "since", told), call: call, seen: seen}}
   end
 
   defp marks_now(%{"card_class" => "tool_review"}, tools),
@@ -224,16 +314,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
   defp reworded(body, words) do
     now = Map.new(words)
 
-    lines =
-      body
-      |> String.replace_prefix(Handed.tool_changed() <> "\n\n", "")
-      |> String.split("\n")
-      |> Enum.map_join("\n", &Map.get(now, &1, &1))
-
-    Handed.tool_changed() <> "\n\n" <> lines
+    body
+    |> String.replace_prefix(Handed.tool_changed() <> "\n\n", "")
+    |> String.split("\n")
+    |> Enum.map_join("\n", &Map.get(now, &1, &1))
   end
-
-  defp again(shown, told), do: Map.update!(shown, "body", &(told <> "\n" <> &1))
 
   defp read_again(%{decision: %{"calls" => [_outside | _more]}}), do: tool_read_again()
   defp read_again(%{decision: %{"tool" => "outside:" <> _tool}}), do: tool_read_again()

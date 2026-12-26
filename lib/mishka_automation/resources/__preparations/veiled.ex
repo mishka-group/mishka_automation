@@ -1,0 +1,151 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Preparations.Veiled do
+  @moduledoc """
+  A card says to each reader what they may open: the one place, on every read of a
+  `MishkaAutomation.Wait` that carries a reader, whichever page, tool or relationship reads it.
+
+  The words of an MCP hub card (`purpose: :hub`) are those of the record its call is about, written
+  as the person it acts as reads it. Someone its `hub_lock` calculation lets answer it
+  (`MishkaAutomation.Decisions.Audience.hub_lock/1`) could open that record themselves, and reads
+  the whole card. Anyone else who reads the card, open or ended, learns that it waits, which agent
+  asks, for whom, with which tool and who answers it:
+
+    * `title` is the sentence with no record in it
+      (`MishkaAutomation.Hub.Asked.title_for_anyone/1`);
+    * `decision` keeps only what is no record's (`kept/0`), the kind of record among them, and says
+      `"veiled" => true`, which the pages draw as
+      `MishkaAutomation.Decisions.Card.veiled_text/1`;
+    * `answer` keeps the answer without its words, `then_text` what follows such an answer, and
+      `given_note` is left out.
+
+  Any other card is as it is: a run's card shows its run, to whom its project lets read that run
+  (ADR 0045).
+
+  A read that filters or sorts by one of these fields finds only the cards the reader reads whole,
+  so what it finds, or how many, says nothing of the others.
+
+  The reader is the read's actor, or the `:card_reader` of its context where a page reads as
+  someone else, or as nobody, for the person who looks (`for_reader/2`). A read with neither is the
+  engine's, and is untouched; so are the actions named in `except`, which only the engine runs, for
+  whoever started the run, or which read no such card. The lock is a calculation of the same query: no query more.
+  """
+
+  use Ash.Resource.Preparation
+
+  require Ash.Query
+
+  alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Resources.Changes.KeepAnswer
+
+  @words [:title, :decision, :answer, :then_text, :given_note]
+
+  @kept ~w(kind card_class prompt tool subject agent app via chips acts_as answered_by expires_at
+    next back_to may_send_back tried_on window_closed gone drawn)
+
+  @doc "The fields that hold a card's words."
+  @spec words() :: [atom()]
+  def words, do: @words
+
+  @doc "What a card's `decision` keeps for a reader who may not open its record."
+  @spec kept() :: [String.t()]
+  def kept, do: @kept
+
+  @doc "`query` for the person who looks at what it reads, whoever its actor is."
+  @spec for_reader(Ash.Query.t() | module(), map()) :: Ash.Query.t()
+  def for_reader(query, %{id: _id} = reader),
+    do: Ash.Query.set_context(query, %{card_reader: reader})
+
+  @doc """
+  `card`, read by the engine, as whoever may not open its record reads it: an MCP hub card without its
+  record's words, any other as it is. For what tells of a card outside its reads, such as a chat.
+  """
+  @spec for_anyone(MishkaAutomation.Wait.t()) :: MishkaAutomation.Wait.t()
+  def for_anyone(%{purpose: :hub} = card), do: cut_card(card)
+  def for_anyone(card), do: card
+
+  @impl true
+  def prepare(%{action: %{name: action}} = query, opts, context) do
+    reader = query.context[:card_reader] || context.actor
+
+    case {action in Keyword.get(opts, :except, []), reader} do
+      {false, %{id: id, site_id: _site}} when is_binary(id) ->
+        args = Audience.args(reader)
+        query |> found_whole(args) |> as_read_by(args)
+
+      _the_engine ->
+        query
+    end
+  end
+
+  # What a filter or a sort by a card's words finds tells those words.
+  defp found_whole(query, %{person_id: id, person_site_id: site_id}) do
+    case Enum.any?(asked_of(query), &(&1 in @words)) do
+      true ->
+        Ash.Query.filter(query, hub_lock(person_id: ^id, person_site_id: ^site_id) == :none)
+
+      false ->
+        query
+    end
+  end
+
+  defp asked_of(%{filter: filter, sort: sort}) do
+    filtered = for %{relationship_path: [], attribute: field} <- refs(filter), do: name(field)
+    sorted = for {field, _direction} <- sort || [], do: name(field)
+    filtered ++ sorted
+  end
+
+  defp refs(nil), do: []
+  defp refs(filter), do: Ash.Filter.list_refs(filter)
+
+  defp name(%{name: name}), do: name
+  defp name(name), do: name
+
+  defp as_read_by(%{select: [_ | _] = select} = query, args) do
+    case Enum.any?(select, &(&1 in @words)) do
+      true -> query |> Ash.Query.ensure_selected([:decision]) |> veiling(args)
+      false -> query
+    end
+  end
+
+  defp as_read_by(query, args), do: veiling(query, args)
+
+  defp veiling(query, args) do
+    query
+    |> Ash.Query.load(hub_lock: args)
+    |> Ash.Query.after_action(fn _query, cards -> {:ok, Enum.map(cards, &veiled/1)} end)
+  end
+
+  defp veiled(%{hub_lock: lock} = card) when lock in [:rights, :master_only], do: cut_card(card)
+  defp veiled(card), do: card
+
+  defp cut_card(card), do: Enum.reduce(@words, card, &said(&2, &1, Map.fetch!(&2, &1)))
+
+  # The decision comes after the title, which is made of it.
+  defp said(card, _field, value) when is_nil(value) or is_struct(value, Ash.NotLoaded), do: card
+
+  defp said(card, :title, _title), do: %{card | title: Asked.title_for_anyone(card.decision)}
+  defp said(card, :decision, decision), do: %{card | decision: cut(decision)}
+  defp said(card, :answer, answer), do: %{card | answer: Map.take(answer, ["answer"])}
+  defp said(card, :given_note, _note), do: %{card | given_note: nil}
+
+  defp said(card, :then_text, _text),
+    do: %{card | then_text: KeepAnswer.then_line(card, card.answer_kind)}
+
+  defp cut(decision) do
+    decision
+    |> Map.take(@kept)
+    |> Map.merge(%{
+      "veiled" => true,
+      "title" => Asked.title_for_anyone(decision),
+      "about" => Asked.kind_only(decision["about"])
+    })
+    |> taken_back(decision["taken_back"])
+  end
+
+  defp taken_back(cut, %{} = back), do: Map.put(cut, "taken_back", Map.take(back, ["by"]))
+  defp taken_back(cut, _not_taken_back), do: cut
+end

@@ -37,6 +37,28 @@ query on the id, with no way to add a condition), and `after_transaction` hooks 
 6. **A card of a workflow keeps what it had** (ADR 0045): its step holds the values themselves, says
    them, and asks again when they are no longer the same.
 
+7. **A card says to each reader what they may open** (2026-12-26). Its words are the record's, so
+   whoever could answer it (`Decisions.Audience.hub_lock/1` is `:none`) reads all of it. Everyone
+   else who reads the card, open or ended, learns that it waits, which agent asks, for whom, with
+   which tool, what kind of record it is about and who answers. One preparation of `Wait` says so to
+   every read that has a reader (`Resources.Preparations.Veiled`), from the lock the read loads with
+   the card: no query more. A filter or a sort by those words finds only the cards read whole, and the
+   hub answers no aggregate of them. The bell and the emails follow it: the person the card acts as,
+   or was given to, reads its title, and whoever a permission reaches reads one that names no record.
+   A workflow's card stays its run's, for whom its project lets read the run (ADR 0045). An ended
+   card is what was asked and what was answered: it is never compared with the record again, and what changed
+   since is told only while it is open (`Decisions.Card.since/1`).
+8. **A card is held to the rights its person had when it asked** (2026-12-26), whatever they are given
+   or give up since. `Wait` keeps the names of those permissions in a column of its own
+   (`acts_with`), not public and selected by no read, which the lock compares inside the database. A
+   card older than the column is held to the rights of now, and is a master's when there are none.
+   **When its person may use the hub no more** (`Hub.Auth.may_act?/3`: they left the site, are staff no
+   more, or their account is gone), the open card ends by itself as `cancelled` with
+   `"gone" => %{"person" => true}` and its call as `person_gone`, as their keys stop: a yes could run
+   nothing, and nobody answers for somebody who left. No bell rings; the activity log has one line.
+   The core's events of an account written or removed ask for it: one read by an index, and nothing
+   more for a person whom no open card acts as.
+
 A call that makes a new record, and an action of its own, name no record of theirs, so they are held
 to their arguments, their hours and the checks of the door, which all run again.
 

@@ -134,6 +134,24 @@ defmodule MishkaAutomation.Hub.Asked do
   def title(tool, decision), do: tool |> named(decision) |> String.slice(0, 160)
 
   @doc """
+  The title of a card for whoever may not open its record: `title/2` with the kind of the record in
+  place of its name, and without the name the call gives its change, "Claude Code wants to change a
+  page". Made of the card's `decision` as it stands, so a card of any age has one.
+  """
+  @spec title_for_anyone(map() | nil) :: String.t()
+  def title_for_anyone(%{"tool" => "" <> tool} = decision),
+    do:
+      title(tool, Map.merge(decision, %{"about" => kind_only(decision["about"]), "what" => nil}))
+
+  def title_for_anyone(_decision),
+    do: plain("default", gettext_noop("An agent asks to use a tool"), [])
+
+  @doc "The kind of the record a card is `about`, with nothing that says which one."
+  @spec kind_only(map() | nil) :: map() | nil
+  def kind_only(%{"section" => section}), do: %{"section" => section}
+  def kind_only(_no_record), do: nil
+
+  @doc """
   The sentence a card opens with in the editor open on its record, in the person's language:
   "Claude Code wants to change this draft: “Add hero”".
   """

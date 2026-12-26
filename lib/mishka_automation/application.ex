@@ -173,7 +173,12 @@ defmodule MishkaAutomation.Application do
 
   # People hear an account of their site written, its CMS permissions included
   # (`cms_core:user:after_save`).
-  @people [MishkaAutomation.Hooks.PeoplePermissions]
+  @people [
+    MishkaAutomation.Hooks.PeoplePermissions,
+    MishkaAutomation.Hooks.AccountRemoved,
+    MishkaAutomation.Hooks.AccountRemovedOnSite,
+    MishkaAutomation.Hooks.AccountRemovedInList
+  ]
 
   # What the admin top bar's search finds in Automation (`topbar:search`), the "Master view" band
   # under it (`topbar:bands`) and the workflows on each row of the site switcher (`topbar:sites`).

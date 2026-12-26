@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Decisions.HubCardAnswerTest do
   # A card as `MishkaAutomation.Hub.Call` opens it for a call that acts as `person`.
   defp card!(site, person, asked \\ nil) do
     asked = asked || ["user:" <> person.id]
+    held = Ash.load!(person, [permissions: [:name]], authorize?: false).permissions
 
     decision = %{
       "kind" => "approval",
@@ -54,6 +55,7 @@ defmodule MishkaAutomation.Decisions.HubCardAnswerTest do
         decision: decision,
         title: decision["title"],
         asked: asked,
+        acts_with: Enum.map(held, & &1.name),
         until: DateTime.add(DateTime.utc_now(), 3600, :second)
       },
       tenant: site.id,

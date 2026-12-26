@@ -207,6 +207,15 @@ defmodule MishkaAutomation.Channels.CardsTest do
     refute line.text =~ "Not yet"
   end
 
+  test "an agent's call about a record says none of its words in a room, whomever it acts as",
+       ctx do
+    hub_card!(ctx, ctx.admin)
+    drain()
+    assert said(ctx) =~ "Claude Code wants to change a page"
+    assert said(ctx) =~ "The rest of it is in the admin."
+    refute said(ctx) =~ ~r/mug/i
+  end
+
   test "who does not read every card of the site shows none in a room", ctx do
     write = "admin:dashboard:automation:channels:write"
     writer = create_user_with_permissions!([write], site_id: ctx.site.id)

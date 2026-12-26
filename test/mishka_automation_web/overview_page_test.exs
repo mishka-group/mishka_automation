@@ -652,12 +652,12 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       now = DateTime.utc_now()
       soonest = DateTime.add(now, 54 * 60 + 30)
 
-      # The one with no end stands last in the deck, so neither it nor the soonest is shown.
+      # Three were given to the reader and stand first, so neither the soonest nor the one with no end is shown.
       [endless, second, third, fourth, last] = waits(ctx)
       Ash.Seed.update!(endless, %{until: nil})
-      Ash.Seed.update!(second, %{until: DateTime.add(now, 2, :hour)})
-      Ash.Seed.update!(third, %{until: DateTime.add(now, 3, :hour)})
-      Ash.Seed.update!(fourth, %{until: DateTime.add(now, 4, :hour)})
+      Ash.Seed.update!(second, %{until: DateTime.add(now, 2, :hour), given_to_id: ctx.admin.id})
+      Ash.Seed.update!(third, %{until: DateTime.add(now, 3, :hour), given_to_id: ctx.admin.id})
+      Ash.Seed.update!(fourth, %{until: DateTime.add(now, 4, :hour), given_to_id: ctx.admin.id})
       Ash.Seed.update!(last, %{until: soonest})
 
       read = Page.read(ctx.admin)

@@ -254,6 +254,37 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
     end
   end
 
+  describe "an agent's call about a record" do
+    test "says its words to the person it acts as", ctx do
+      hub_card!(ctx, ctx.admin)
+      drain()
+      assert %{text: text} = line = card_line(ctx)
+      assert text =~ "Blue mugs"
+      assert text =~ "answered in the admin only"
+      assert labels(line) -- ["Open it in the admin"] == []
+    end
+
+    test "says to anybody else it asks which agent wants what, open and ended", ctx do
+      writer = create_user_with_permissions!([], site_id: ctx.site.id)
+      card = hub_card!(ctx, writer, ctx.admin)
+      drain()
+      assert said(ctx) =~ "Claude Code wants to change a page"
+      assert said(ctx) =~ "The rest of it is in the admin."
+      refute said(ctx) =~ ~r/mug/i
+
+      card
+      |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+
+      drain()
+      a_second_later!()
+      {:ok, bot} = World.bot(ctx.chat.token)
+      lines = for %{from: %{bot?: true}, text: text} <- bot.rooms[room().id].lines, do: text
+      assert Enum.any?(lines, &(&1 =~ "Nobody answered in time."))
+      refute Enum.any?(lines, &(&1 =~ ~r/mug/i))
+    end
+  end
+
   describe "an answer that wants words" do
     test "a reason is asked for, and the answer to that message is it", ctx do
       run = asks!(ctx, ask(ctx))

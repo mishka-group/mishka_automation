@@ -285,6 +285,41 @@ defmodule MishkaAutomation.Test.Chat do
   @spec answer_with(t(), World.answers()) :: :ok
   def answer_with(chat, answers), do: World.answer_with(chat.token, answers)
 
+  @doc "The card of an agent's call that changes the page “The mug” and acts as `person`, who is asked, or `asks` is."
+  @spec hub_card!(map(), MishkaCmsCore.Accounts.User.t(), MishkaCmsCore.Accounts.User.t() | nil) ::
+          MishkaAutomation.Wait.t()
+  def hub_card!(ctx, person, asks \\ nil) do
+    asked = ["user:" <> (asks || person).id]
+
+    decision = %{
+      "kind" => "approval",
+      "title" => "Claude Code wants to change the page “The mug”",
+      "body" => "title: Blue mugs",
+      "tool" => "runtime:page:update",
+      "agent" => "claude-code",
+      "app" => "Claude Code",
+      "card_class" => "hub",
+      "about" => %{"section" => "page", "title" => "The mug"},
+      "acts_as" => person.id,
+      "answered_by" => asked
+    }
+
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open_hub,
+      %{
+        decision: decision,
+        title: decision["title"],
+        asked: asked,
+        acts_with: ["admin:dashboard:*"],
+        until: DateTime.add(DateTime.utc_now(), 3600, :second)
+      },
+      tenant: ctx.site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
   defp rows(resource, %{account: account}) do
     resource
     |> Ash.Query.filter_input(%{account_id: %{eq: account.id}})
