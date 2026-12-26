@@ -388,6 +388,80 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     assert Enum.map(kase.expect, & &1["check"]) == ["rule.holds", "rule.length"]
   end
 
+  test "a verifier opens the links of what a step wrote, decides, and comes back to be edited",
+       ctx do
+    suite = workflow_suite!(ctx.workflow, ctx.admin)
+    view = open(ctx.conn, Routes.eval_suite_path(suite.id))
+    press(view, "eval-suite-add")
+    form = "#eval-case-window form"
+
+    links = fn rows ->
+      %{
+        "name" => "The mugs",
+        "input" => %{"url" => @url},
+        "grader" => "verifier",
+        "verified" => rows
+      }
+    end
+
+    refute has_element?(view, "#{form} [name^='form[verified]']")
+    view |> element(form) |> render_change(%{"form" => %{"grader" => "verifier"}})
+    assert has_element?(view, "#{form} [name^='form[verified]']")
+
+    # What verifies a receipt has nothing to read in a try, so it is not one of the choices.
+    assert text(view, form) =~ "Links resolve"
+    refute text(view, form) =~ "Receipt"
+
+    view
+    |> element(form)
+    |> render_submit(%{"form" => links.(%{"0" => %{"check" => "text.links"}})})
+
+    assert text(view, form) =~ "Verifier 1: say what it looks at."
+
+    rows = %{"0" => %{"check" => "text.links", "path" => "steps.write.output.text"}}
+    view |> element(form) |> render_submit(%{"form" => links.(rows)})
+    [kase] = MishkaAutomation.Test.Evals.examples(suite)
+    options = %{"path" => "steps.write.output.text"}
+    assert [%{"check" => "text.links", "must" => true, "options" => ^options}] = kase.expect
+
+    # It is tried: the link of the draft is opened, and the case fails when it leads nowhere.
+    MishkaAutomation.Test.Case.stub_net(fn conn ->
+      if conn.request_path == "/gone",
+        do: Plug.Conn.send_resp(conn, 404, ""),
+        else: Plug.Conn.send_resp(conn, 200, @page)
+    end)
+
+    for _call <- 1..6 do
+      AI.expect_call(
+        ctx.stand_in,
+        {:by,
+         fn body ->
+           if String.contains?(JSON.encode!(body), "last_draft"),
+             do:
+               {:text,
+                JSON.encode!(%{
+                  title: "Blue mugs are back",
+                  text: ~s(<p>See <a href="http://93.184.215.14/gone">them</a>.</p>)
+                })},
+             else: {:text, JSON.encode!(%{title: "Mugs", points: ["In stock"], language: "en"})}
+         end}
+      )
+    end
+
+    render_async(view)
+    press(view, "eval-suite-run")
+    tried!(suite)
+    view = open(ctx.conn, Routes.eval_suite_path(suite.id) <> "?case=" <> kase.id)
+    assert text(view, "[data-testid=eval-case-drawer-body]") =~ "1 link leads nowhere."
+    assert text(view, "[data-testid=eval-case-drawer-body]") =~ "Verifier"
+
+    press(view, "eval-case-edit")
+    assert has_element?(view, "#{form} [name='form[verified][0][check]']")
+    view |> element(form) |> render_submit(%{"form" => %{"grader" => "rule", "rules" => @rules}})
+    [kase] = MishkaAutomation.Test.Evals.examples(suite)
+    assert Enum.map(kase.expect, & &1["check"]) == ["rule.holds", "rule.length"]
+  end
+
   test "the cases go out as a file and come back in another workflow's suite", ctx do
     from = workflow_suite!(ctx.workflow, ctx.admin)
     view = open(ctx.conn, Routes.eval_suite_path(from.id))

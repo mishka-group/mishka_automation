@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a
+  step wrote, and decides whether the case passed.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
   version and what is still open, each with its button. A paused one stays paused.
 - In the builder's publish window the button waits while something above it comes first, and the checklist names a model

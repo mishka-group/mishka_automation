@@ -68,7 +68,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Checks and learning
 
-- [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#25](https://github.com/mishka-group/mishka_automation/issues/25)). `evals/__page/pack_form.ex` `runners/0`
+- [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#377](https://github.com/mishka-group/mishka_automation/issues/377)). `evals/__page/pack_form.ex` `runners/0`
 
 ## Autonomy levels
 
@@ -191,10 +191,10 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **Embeddings: the hand checks** against a real provider and a local model (Ollama or LM Studio), with their numbers in the handoff; the code and its stubbed tests are in. Issue: [#236](https://github.com/mishka-group/mishka_automation/issues/236). `lib/mishka_automation/knowledge/embedder/req_llm.ex`
 - [ ] **The hub's Knowledge tools checked from Claude Code itself:** checked over plain MCP HTTP with a site admin's key; Claude Code with a key made in the admin searching and saving a note that waits waits for a signed-in Claude Code (`docs/handoffs/2026-12-20-knowledge-hub.md`). Issue: [#36](https://github.com/mishka-group/mishka_automation/issues/36). `lib/mishka_automation/hooks/hub_tools.ex`
 - [ ] **A chat room as a source that captures by itself:** "Add a source" offers a chat room only once a channel plugin registers a source with `entries/2` for its rooms; none does yet. Issue: [#46](https://github.com/mishka-group/mishka_automation/issues/46). `lib/mishka_automation/knowledge/source_form.ex`
-- [ ] **Pale on the Evals page, each with its reason:** in "New suite" a bot ([#335](https://github.com/mishka-group/mishka_automation/issues/335)); on a workflow's case, a verifier that decides ([#25](https://github.com/mishka-group/mishka_automation/issues/25)). `lib/mishka_automation_web/evals/parts.ex`, `lib/mishka_automation/evals/__page/suite_form.ex`, `evals/__page/workflow_case_form.ex`
+- [ ] **Pale on the Evals page, with its reason:** in "New suite" a bot ([#335](https://github.com/mishka-group/mishka_automation/issues/335)). `lib/mishka_automation_web/evals/parts.ex`, `lib/mishka_automation/evals/__page/suite_form.ex`
 - [ ] **A PDF has one reader** (the core `pdftotext`, and a failure ends the capture). Optional reader plugins, each in its own package (paper_forge, pdf_elixide, ex_pdfium, kreuzberg for OCR, extractous_ex), tried in a site-set order with a fallback. Issue: [#254](https://github.com/mishka-group/mishka_automation/issues/254). `lib/mishka_automation/knowledge/parser.ex` (`for_media_type/1`)
 - [ ] **A store a plugin adds keeps its own vectors:** Knowledge hands it the question's vector, but does not embed a store's pieces, and the built-in drawer's numbers count Postgres only. Issue: [#249](https://github.com/mishka-group/mishka_automation/issues/249). `lib/mishka_automation/knowledge/system.ex`
-- [ ] **What needs a model** (a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247).
+- [ ] **For a later version: a line of context for each piece, and a `Jido.Memory.Provider`** once `jido_memory` runs on Jido 3. Issue: [#372](https://github.com/mishka-group/mishka_automation/issues/372).
 - [ ] **A recording is checked by hand with a real provider**, with its minutes and cost in the handoff: it needs a provider that writes out speech (an OpenAI or Groq key, or an own Whisper server). Issue: [#316](https://github.com/mishka-group/mishka_automation/issues/316). `lib/mishka_automation/ai/parser/recording.ex`
 
 ## Later version
