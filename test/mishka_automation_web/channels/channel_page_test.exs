@@ -552,8 +552,60 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
       press(view, "channel-people-code")
       settled(view)
       assert has_element?(view, "#channel-code-form-1-form")
-      assert has_element?(view, "[data-testid=channel-code-later]", "for more than one use")
-      refute has_element?(view, "[data-testid=channel-code-later] :is(button, input, select)")
+    end
+
+    test "a code for whoever has it is an address to hand out, waits in the list, and is ended there",
+         ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = AdminSite.keep(master, ctx.site.id)
+
+      for user <- [ctx.writer, master] do
+        view = open(ctx, user)
+        assert has_element?(view, "[data-testid=channel-codes-none]")
+        press(view, "channel-head-code")
+        settled(view)
+        form = "#channel-code-form-1-form"
+        view |> form(form, %{"form" => %{"whom" => "any"}}) |> render_change()
+        refute has_element?(view, form <> " [name='form[email]']")
+
+        view
+        |> form(form, %{"form" => %{"whom" => "any", "uses" => "20"}})
+        |> render_submit()
+
+        settled(view)
+        assert has_element?(view, "[data-testid=channel-code]", "/automation/link?code=")
+        settled(view)
+        row = "[data-testid=channel-code-row][data-for=any]"
+        assert has_element?(view, row, "Whoever has the code")
+
+        assert view |> element("[data-testid=channel-code-uses]") |> render() |> unmarked() =~
+                 "0 of 20 used"
+
+        press(view, "channel-code-end")
+        render_submit(view, "question_confirm", %{})
+        settled(view)
+        refute has_element?(view, row)
+      end
+    end
+
+    test "a code may go by email too, and the form says why when the site sends none", ctx do
+      view = open(ctx)
+      press(view, "channel-head-code")
+      settled(view)
+
+      view
+      |> form("#channel-code-form-1-form", %{"form" => %{"email" => "true"}})
+      |> render_submit()
+
+      settled(view)
+      assert has_element?(view, "[data-testid=channel-code-mailed]", to_string(ctx.writer.email))
+      assert has_element?(view, "[data-testid=channel-code-row][data-for='#{ctx.writer.id}']")
+
+      {:ok, _none} = MishkaCmsCore.Settings.put("mailer.provider", "none", site_id: ctx.site.id)
+      view = open(ctx)
+      press(view, "channel-head-code")
+      settled(view)
+      assert has_element?(view, "#channel-code-form-1-form", "This site can send no email now.")
     end
 
     test "a rule is saved as it is picked, and Undo brings the old one back", ctx do

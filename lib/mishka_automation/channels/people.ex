@@ -23,18 +23,29 @@ defmodule MishkaAutomation.Channels.People do
   holds every permission of that person (`may_link?/2`). The person is told once it was used
   (`"automation:channel:linked"`).
 
+  ## A code for whoever has it
+
+  It is made for a group somebody invites by hand, and links nobody: sent to the bot, it is answered with the
+  address of the site's page (`MishkaAutomationWeb.Channels.LinkController`). Whoever signs in there gets a code of
+  their own for it (`claim/3`), of 15 minutes, and sends that to the bot. So a person is tied to the chat account
+  that sends *their* code, and an address that is sent around ties nobody to its sender. Each person is one of its
+  uses. Wrong codes on that page are counted like those in the chat, five an hour for one person.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_channel, :code]` for each code sent to an account, with `:count`, and
-      `:site_id`, `:account_id` and `:outcome`: `:linked`, `:wrong`, `:burned` or `:too_many`.
+      `:site_id`, `:account_id` and `:outcome`: `:linked`, `:wrong`, `:burned`, `:too_many`, `:shared` (one for whoever has it, sent to the bot)
+      or `:claimed` (a person got their own on the page; there a wrong code has no `:account_id`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
-  alias MishkaAutomation.{ChannelIdentity, ChannelLinkCode, Plugins}
+  alias MishkaAutomation.{ChannelAccount, ChannelIdentity, ChannelLinkCode, Plugins}
+  alias MishkaAutomation.Channels.Accounts
   alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Notify
@@ -45,6 +56,7 @@ defmodule MishkaAutomation.Channels.People do
   @bytes 24
   @tries 5
   @an_hour 3_600_000
+  @own_minutes 15
 
   @doc "The telemetry event of a code that was sent, see the moduledoc."
   @spec code_event() :: [atom()]
@@ -130,6 +142,70 @@ defmodule MishkaAutomation.Channels.People do
     AccessPermissions.beyond(AccessPermissions.with_permissions(actor), names) == []
   end
 
+  ## A code for whoever has it
+
+  @doc """
+  A code of their own for `user`, who is signed in on the site and has the `code` that was made for whoever has it:
+  its row, with the code in the metadata, and the chat account it is for. Asked again, the same person takes no
+  second use.
+  """
+  @spec claim(String.t(), String.t(), User.t()) ::
+          {:ok, ChannelLinkCode.t(), ChannelAccount.t()} | {:error, :wrong | :too_many}
+  def claim(site_id, code, user) do
+    key = Enum.join(["channel_code_page", site_id, user.id], ":")
+
+    result =
+      case RateLimitState.get(key, @an_hour) >= @tries do
+        true -> {:error, :too_many}
+        false -> code |> open(site_id) |> Ash.Query.load(:account) |> Ash.read_one!() |> own(user)
+      end
+
+    if result == {:error, :wrong}, do: RateLimitState.hit(key, @an_hour, @tries)
+    claimed(result, site_id)
+    result
+  end
+
+  defp own(nil, _user), do: {:error, :wrong}
+
+  defp own(%{site_id: site_id} = shared, user) do
+    soon = DateTime.add(DateTime.utc_now(), @own_minutes, :minute)
+
+    params = %{
+      account_id: shared.account_id,
+      user_id: user.id,
+      through_id: shared.id,
+      until: Enum.min([soon, shared.until], DateTime)
+    }
+
+    with true <- a_place?(shared, user),
+         {:ok, row} <-
+           ChannelLinkCode
+           |> Ash.Changeset.for_create(:through, params, [actor: user] ++ call(site_id))
+           |> Ash.create() do
+      {:ok, row, shared.account}
+    else
+      _none_left_or_not_connected -> {:error, :wrong}
+    end
+  end
+
+  defp a_place?(%{id: id, site_id: site_id}, %{id: user_id}) do
+    codes = Ash.Query.for_read(ChannelLinkCode, :engine_read, %{}, call(site_id))
+
+    codes |> Ash.Query.filter(through_id == ^id and user_id == ^user_id) |> Ash.exists?() or
+      codes |> Ash.Query.filter(id == ^id) |> spent(:took, site_id) != []
+  end
+
+  defp claimed(result, site_id) do
+    {outcome, account_id} =
+      case result do
+        {:ok, _row, account} -> {:claimed, account.id}
+        {:error, why} -> {why, nil}
+      end
+
+    told = %{site_id: site_id, account_id: account_id, outcome: outcome}
+    :telemetry.execute(@code, %{count: 1}, told)
+  end
+
   ## A code that was sent
 
   @doc """
@@ -147,7 +223,7 @@ defmodule MishkaAutomation.Channels.People do
           {:too_many, gettext("Too many codes. Try again in an hour.")}
 
         _tries ->
-          code |> taken(heard) |> used(heard)
+          taken_or_shared(code, heard)
       end
 
     told = %{site_id: heard.site_id, account_id: heard.account_id, outcome: outcome}
@@ -155,16 +231,61 @@ defmodule MishkaAutomation.Channels.People do
     {outcome, sentence}
   end
 
+  defp taken_or_shared(code, heard) do
+    case taken(code, heard) do
+      [] -> if code |> shared(heard) |> Ash.exists?(), do: to_the_page(heard), else: wrong()
+      codes -> used(codes, heard)
+    end
+  end
+
+  # Without the code in it, since what is sent to a chat is kept.
+  defp to_the_page(%{site_id: site_id}) do
+    address = MishkaCmsCore.Helpers.site_url(Accounts.host(site_id), Routes.link_path(nil))
+
+    {:shared,
+     gettext(
+       "This code is for everybody who has it. Open {$address}, sign in and enter it there. Then send me the code you get, in a private chat.",
+       address: address
+     )}
+  end
+
   # The code is spent in one statement, so of two people who send it one is linked.
   defp taken(code, %{site_id: site_id} = heard) do
     code
     |> live(heard)
+    |> Ash.Query.filter(not is_nil(user_id))
+    |> spent(:use, site_id)
+  end
+
+  defp spent(codes, action, site_id) do
+    codes
     |> Ash.bulk_update!(
-      :use,
+      action,
       %{},
-      Keyword.merge(call(site_id), strategy: :atomic, return_records?: true, return_errors?: true)
+      Keyword.merge(call(site_id),
+        strategy: :atomic,
+        return_records?: true,
+        return_errors?: true,
+        notify?: true
+      )
     )
     |> Map.fetch!(:records)
+  end
+
+  defp shared(code, %{account_id: account_id} = heard),
+    do:
+      code
+      |> open(heard.site_id)
+      |> Ash.Query.filter(account_id == ^account_id and used < uses)
+
+  # A code for whoever has it that did not end, on any account of the site.
+  defp open(code, site_id) do
+    now = DateTime.utc_now()
+    hash = hash(code)
+
+    ChannelLinkCode
+    |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
+    |> Ash.Query.filter(code_hash == ^hash and is_nil(user_id) and until > ^now)
   end
 
   defp live(code, %{account_id: account_id, site_id: site_id}) do
@@ -178,7 +299,7 @@ defmodule MishkaAutomation.Channels.People do
     )
   end
 
-  defp used([], _heard), do: {:wrong, gettext("This code does not work.")}
+  defp wrong, do: {:wrong, gettext("This code does not work.")}
 
   defp used([_code], %{room: %{kind: kind}, alone?: false}) when kind != :direct,
     do:
@@ -257,7 +378,7 @@ defmodule MishkaAutomation.Channels.People do
           ),
         icon: "hero-link",
         severity: :info,
-        link: MishkaAutomationWeb.Routes.channel_path(heard.platform),
+        link: Routes.channel_path(heard.platform),
         source: "mishka_automation"
       },
       user: code.user_id,

@@ -12,10 +12,10 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
   ## Test ids
 
   `channel-rules`, one `channel-rule-<name>` for each of `MishkaAutomation.Channels.Rules.names/0` (with
-  `data-account`), `channel-rule-fixed`, `channel-code-later`, `channel-rule-roles` and `channel-rule-keep_days`, `channel-roles-pick`, `channel-roles-window`,
+  `data-account`), `channel-rule-fixed`, `channel-rule-roles` and `channel-rule-keep_days`, `channel-roles-pick`, `channel-roles-window`,
   `channel-roles-reading`, `channel-roles-failed`, `channel-roles-again`, `channel-roles-save`,
   `channel-code-window`, `channel-code-save`, `channel-code`, `channel-code-copy`, `channel-code-open`,
-  `channel-code-done`.
+  `channel-code-mailed`, `channel-code-done`.
   """
 
   use Phoenix.Component
@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
   alias MishkaAutomation.Channels.Platform.Guide
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, UIAdapter}
-  alias MishkaCmsCore.Localized
+  alias MishkaCmsCore.{Localized, Mail}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @window "channel-code-window"
@@ -405,9 +405,12 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
   attr(:user, :map, required: true)
   attr(:round, :integer, required: true)
 
+  attr(:share?, :boolean, required: true, doc: "whether they may make one for whoever has it")
+
   attr(:made, :any,
     required: true,
-    doc: "nil, or the code that was made: its text, its link and its end"
+    doc:
+      "nil, or the code that was made: its text, its link and its end, the `address` and the `uses` of one for whoever has it, and where it was `mailed` (false when it could not go)"
   )
 
   @doc ~s(The window "Make a link code": its form, then the code, once.)
@@ -416,7 +419,7 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
       assigns
       |> assign(:form_id, "channel-code-form-#{assigns.round}")
       |> assign(:resource, ChannelLinkCode)
-      |> assign(:defaults, defaults(assigns.accounts, assigns.user))
+      |> assign(:defaults, defaults(assigns.accounts, assigns.user, assigns.share?))
 
     ~H"""
     <UIAdapter.window
@@ -437,26 +440,33 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
         submit={:external}
         notify_dirty
       />
-      <Components.soft :if={is_nil(@made)} class="mt-3.5 px-3 py-2.5" testid="channel-code-later">
-        <span class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[12.5px] font-bold text-[#6f6d68]">
-            {gettext("For whoever has the code, for more than one use, or sent by email")}
-          </span>
-          <Parts.unbuilt_pill />
-        </span>
-        <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext(
-            "A code is for one person and one use, and you hand it over yourself: whoever sends it is taken for them."
-          )}
-        </span>
-      </Components.soft>
       <div :if={@made} class="flex flex-col gap-3.5" data-testid="channel-code">
         <p class="m-0 text-[13px] font-medium text-[#3a382f]">{@made.text}</p>
         <Components.drawer_code
           id="channel-code-copy"
-          title={gettext("The code")}
+          title={(@made.uses && gettext("The address to hand out")) || gettext("The code")}
+          code={@made.address || @made.code}
+        />
+        <Components.drawer_code
+          :if={@made.address}
+          id="channel-code-plain"
+          title={gettext("The code in it, for who types it")}
           code={@made.code}
         />
+        <p
+          :if={@made.mailed}
+          class="m-0 text-[12.5px] font-medium text-[#177a53]"
+          data-testid="channel-code-mailed"
+        >
+          {gettext("It is on its way to {$email} too.", email: @made.mailed)}
+        </p>
+        <p
+          :if={@made.mailed == false}
+          class="m-0 text-[12.5px] font-medium text-[#a23a52]"
+          data-testid="channel-code-mailed"
+        >
+          {gettext("The email could not be sent. Hand the code over yourself.")}
+        </p>
         <a
           :if={@made.url}
           href={@made.url}
@@ -467,7 +477,14 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
         >
           {gettext("Open the chat with the code")}
         </a>
-        <Components.drawer_note tone={:warn}>
+        <Components.drawer_note :if={@made.uses} tone={:warn}>
+          {gettext(
+            ".input {$uses :number}\n.match $uses\none {{Shown once. It serves one person, until {$until}. They sign in on this site and link only themselves.}}\n* {{Shown once. It serves {$uses} people, until {$until}. Each signs in on this site and links only themselves.}}",
+            uses: @made.uses,
+            until: Localized.datetime(@made.until)
+          )}
+        </Components.drawer_note>
+        <Components.drawer_note :if={is_nil(@made.uses)} tone={:warn}>
           {gettext(
             "Shown once. It works for one person, until {$until}. Whoever sends it is taken for them, so hand it to nobody else. Typed in a group, it stops working.",
             until: Localized.datetime(@made.until)
@@ -504,12 +521,14 @@ defmodule MishkaAutomationWeb.Channels.PeopleParts do
     """
   end
 
-  defp defaults([first | _more] = accounts, user) do
+  defp defaults([first | _more] = accounts, user, share?) do
     %{
       account_id: first.id,
       accounts: Enum.map(accounts, &{Parts.account_name(&1), &1.id}),
       site_id: first.site_id,
-      user_id: user.id
+      user_id: user.id,
+      share?: share?,
+      no_mail: Mail.not_sending(first.site_id)
     }
   end
 end

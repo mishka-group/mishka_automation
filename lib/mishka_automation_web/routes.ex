@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Routes do
   @oauth MishkaAutomationWeb.Hub.OAuthController
   @runner MishkaAutomationWeb.Coding.RunnerController
   @consent MishkaAutomationWeb.Hub.ConsentController
+  @link MishkaAutomationWeb.Channels.LinkController
 
   def routes(:admin) do
     [
@@ -180,11 +181,14 @@ defmodule MishkaAutomationWeb.Routes do
 
   # The consent page of the MCP hub's OAuth sign-in (#175), in the host's page scope: the site's
   # own address, the person signed in there, CSRF on its form
-  # (`MishkaAutomationWeb.Hub.ConsentController`).
+  # (`MishkaAutomationWeb.Hub.ConsentController`). So is the page where a person gets a link code of
+  # their own (#48), which is for people who may not enter the admin too.
   def routes(:public) do
     [
       {:get, "/oauth/authorize", @consent, :show},
-      {:post, "/oauth/authorize", @consent, :answer}
+      {:post, "/oauth/authorize", @consent, :answer},
+      {:get, "/automation/link", @link, :show, log: false},
+      {:post, "/automation/link", @link, :claim, log: false}
     ]
   end
 
@@ -419,6 +423,11 @@ defmodule MishkaAutomationWeb.Routes do
   @spec channel_path(String.t(), String.t() | nil) :: String.t()
   def channel_path(platform, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/bots/channels/#{URI.encode(platform)}", tab)
+
+  @doc "The page of the site where a person gets a link code of their own, with the code they were given (#48)."
+  @spec link_path(String.t() | nil) :: String.t()
+  def link_path(code) when code in [nil, ""], do: "/automation/link"
+  def link_path(code), do: "/automation/link?" <> URI.encode_query(%{"code" => code})
 
   @doc "Where a site connects its account on one chat platform (#61)."
   @spec channel_connect_path(String.t()) :: String.t()

@@ -188,8 +188,14 @@ defmodule MishkaAutomation.Test.Chat do
 
   @doc "A code for `user`, made by `by`, in the metadata `code` of its row."
   @spec make_code(t(), map(), map()) :: {:ok, ChannelLinkCode.t()} | {:error, term()}
-  def make_code(%{account: account}, user, by) do
-    params = %{account_id: account.id, user_id: user.id}
+  def make_code(chat, user, by), do: make_code(chat, user, by, %{})
+
+  @doc "`make_code/3` with more `params` of `:make`; no `user` makes one for whoever has it."
+  @spec make_code(t(), map() | nil, map(), map()) ::
+          {:ok, ChannelLinkCode.t()} | {:error, term()}
+  def make_code(%{account: account}, user, by, more) do
+    whom = if user, do: %{user_id: user.id}, else: %{whom: :any}
+    params = %{account_id: account.id} |> Map.merge(whom) |> Map.merge(more)
     Scope.create(ChannelLinkCode, :make, params, by, account.site_id)
   end
 

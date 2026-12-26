@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Channels.PeopleTest do
   alias MishkaAutomation.{ChannelIdentity, ChannelLinkCode, Run, Scope}
   alias MishkaAutomation.Channels.{People, Rooms, Rules}
   alias MishkaAutomation.Engine.Origin
+  alias MishkaCmsCore.Mail.Delivery
+  alias MishkaCmsCore.Settings
 
   @write "admin:dashboard:automation:channels:write"
   @wrong String.duplicate("a", 32)
@@ -124,6 +126,113 @@ defmodule MishkaAutomation.Channels.PeopleTest do
       assert [%{user_id: user_id}] = linked(ctx)
       assert user_id == another.id
     end
+  end
+
+  describe "a code for whoever has it" do
+    defp shared!(ctx, more \\ %{}) do
+      {:ok, row} = make_code(ctx.chat, nil, ctx.admin, more)
+      {row, row.__metadata__.code}
+    end
+
+    defp site_person!(ctx), do: create_user_with_permissions!([], site_id: ctx.site.id)
+
+    test "links nobody in the chat, says where to sign in without itself, and gives each person one of their own",
+         ctx do
+      {row, code} = shared!(ctx, %{uses: 2})
+      assert %{user_id: nil, uses: 2, used: 0} = row
+
+      told = send!(ctx, "/link " <> code)
+      assert told =~ "/automation/link,"
+      refute told =~ code
+      assert linked(ctx) == []
+      assert (ctx.chat |> events() |> List.last()).text == nil
+
+      ref = watch_telemetry([People.code_event()])
+      assert {:ok, own, %{platform: "practice"}} = People.claim(ctx.site.id, code, ctx.person)
+      assert_receive {[:mishka_cms, :automation_channel, :code], ^ref, _one, %{outcome: :claimed}}
+      assert own.user_id == ctx.person.id
+      assert send!(ctx, "/link " <> own.__metadata__.code) =~ "Your account is linked"
+      assert [%{user_id: user_id}] = linked(ctx)
+      assert user_id == ctx.person.id
+    end
+
+    test "serves as many people as it says, and a person who asks again is no second one", ctx do
+      {row, code} = shared!(ctx)
+      assert {:ok, first, _chat} = People.claim(ctx.site.id, code, ctx.person)
+      assert {:ok, again, _chat} = People.claim(ctx.site.id, code, ctx.person)
+      assert first.id != again.id
+      assert %{used: 1} = Ash.reload!(row, tenant: ctx.site.id, authorize?: false)
+
+      assert People.claim(ctx.site.id, code, site_person!(ctx)) == {:error, :wrong}
+      assert send!(ctx, "/link " <> code) == "This code does not work."
+    end
+
+    test "that was ended ends the ones people got with it", ctx do
+      {row, code} = shared!(ctx)
+      {:ok, own, _chat} = People.claim(ctx.site.id, code, ctx.person)
+      assert :ok = Scope.destroy(row, :take_back, ctx.admin)
+      assert send!(ctx, "/link " <> own.__metadata__.code) == "This code does not work."
+      assert People.claim(ctx.site.id, code, ctx.person) == {:error, :wrong}
+    end
+
+    test "is of one site, and wrong ones are tried five times an hour by one person", ctx do
+      {_row, code} = shared!(ctx, %{uses: 5})
+      other = create_site!()
+      theirs = create_user_with_permissions!([], site_id: other.id)
+      assert People.claim(other.id, code, theirs) == {:error, :wrong}
+
+      # A code for one person is none for this page.
+      own = code!(ctx, ctx.person)
+
+      for wrong <- [own, @wrong, @wrong, "", @wrong],
+          do: assert(People.claim(ctx.site.id, wrong, ctx.person) == {:error, :wrong})
+
+      assert People.claim(ctx.site.id, code, ctx.person) == {:error, :too_many}
+      assert {:ok, _own, _chat} = People.claim(ctx.site.id, code, site_person!(ctx))
+    end
+
+    test "is made by who may change the site's chats alone, also by who names themselves", ctx do
+      assert {:error, _forbidden} = make_code(ctx.chat, nil, ctx.person)
+
+      assert {:error, _forbidden} =
+               make_code(ctx.chat, nil, ctx.person, %{user_id: ctx.person.id})
+
+      writer = create_user_with_permissions!([@write], site_id: ctx.site.id)
+      assert {:ok, %{user_id: nil}} = make_code(ctx.chat, nil, writer, %{user_id: writer.id})
+    end
+  end
+
+  describe "a code by email" do
+    test "goes to the person's own address, and its row there holds no code", ctx do
+      {:ok, row} = make_code(ctx.chat, ctx.person, ctx.admin, %{email: true})
+      assert row.__metadata__.mailed == "lena@shop.test"
+
+      assert [email] = Ash.read!(Delivery, tenant: ctx.site.id, authorize?: false)
+      assert {email.purpose, email.recipient} == {"automation_link_code", "lena@shop.test"}
+      refute inspect(Map.from_struct(email)) =~ row.__metadata__.code
+    end
+
+    test "is refused while the site can send none, and no code is made then", ctx do
+      {:ok, _none} = Settings.put("mailer.provider", "none", site_id: ctx.site.id)
+
+      assert refusal(make_code(ctx.chat, ctx.person, ctx.admin, %{email: true})) ==
+               "This site can send no email now."
+
+      assert Ash.read!(ChannelLinkCode, tenant: ctx.site.id, authorize?: false) == []
+    end
+  end
+
+  test "a code that waits is ended by its person or by who may change the chats, never by another site",
+       ctx do
+    {:ok, row} = make_code(ctx.chat, ctx.person, ctx.admin)
+    stranger = create_user_with_permissions!([], site_id: ctx.site.id)
+    assert {:error, _forbidden} = Scope.destroy(row, :take_back, stranger)
+
+    far = create_user_with_permissions!([@write], site_id: create_site!().id)
+    assert {:error, _not_theirs} = Scope.destroy(row, :take_back, far)
+
+    assert :ok = Scope.destroy(row, :take_back, ctx.person)
+    assert send!(ctx, "/link " <> row.__metadata__.code) == "This code does not work."
   end
 
   describe "who makes a code" do

@@ -139,6 +139,7 @@ defmodule MishkaAutomation.Hooks.ChatPeople do
   end
 
   defp note(:linked), do: "A person linked their account."
+  defp note(:shared), do: "A code for whoever has it: they were told where to sign in."
   defp note(:wrong), do: "A link code that does not work."
   defp note(:burned), do: "A link code was typed where others read it, so it was burned."
   defp note(:too_many), do: "Too many link codes from one person."

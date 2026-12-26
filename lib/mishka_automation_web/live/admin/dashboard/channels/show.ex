@@ -30,9 +30,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   `automation-channel-page`, `channel-platforms-<key>`, `channel-connect`, `channel-add`,
   `channel-account`, `channel-go-on`, `channel-pause`, `channel-resume`, `channel-disconnect`,
   `channel-again`, `channel-practice`, `channel-paused`, `channel-paused-resume`,
-  `channel-head-code`, `channel-people`; the rest in `MishkaAutomationWeb.Channels.Parts`,
+  `channel-head-code`, `channel-people`, `channel-codes`; the rest in `MishkaAutomationWeb.Channels.Parts`,
   `MishkaAutomationWeb.Channels.PeopleParts`, `MishkaAutomationWeb.Channels.Log`,
-  `MishkaAutomationWeb.Templates.ChannelRoomRows` and
+  `MishkaAutomationWeb.Templates.ChannelRoomRows`, `MishkaAutomationWeb.Templates.ChannelCodeRows` and
   `MishkaAutomationWeb.Templates.ChannelPeopleRows`.
   """
 
@@ -306,6 +306,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     {:noreply, socket}
   end
 
+  def handle_event("codes_retry", _params, socket) do
+    send_update(Table, id: codes_table(socket.assigns.key), gervaz_refresh: true)
+    {:noreply, socket}
+  end
+
+  def handle_event("end_code", %{"id" => id}, socket) do
+    case row(socket, ChannelLinkCode, id) do
+      nil ->
+        {:noreply, Toast.push(socket, :warn, gettext("This code does not wait any more."))}
+
+      code ->
+        confirm = [
+          title: gettext("End this code?"),
+          body:
+            gettext(
+              "Nobody can link an account with it any more. Who is linked already stays linked. This cannot be taken back, but you can make a new code at any time."
+            ),
+          tone: :danger,
+          confirm_label: gettext("End it"),
+          cancel_label: gettext("Keep it")
+        ]
+
+        {:noreply, Ask.ask(socket, confirm, code, "do_end_code", %{"id" => code.id})}
+    end
+  end
+
+  def handle_event("do_end_code", %{"id" => id}, socket) do
+    with %ChannelLinkCode{} = code <- row(socket, ChannelLinkCode, id),
+         :ok <- Scope.destroy(code, :take_back, socket.assigns.current_user) do
+      {:noreply, Toast.push(socket, :ok, gettext("The code does not work any more."))}
+    else
+      nil -> {:noreply, Toast.push(socket, :warn, gettext("This code does not wait any more."))}
+      {:error, refused} -> {:noreply, Toast.push(socket, :warn, Parts.refusal(refused))}
+    end
+  end
+
   def handle_event("unlink", %{"id" => id}, socket) do
     case identity(socket, id) do
       nil ->
@@ -509,9 +545,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   defp stale?({:rules, id, _rules}, step, id), do: step == :rule
   defp stale?(_another, _step, _id), do: false
 
-  defp identity(%{assigns: %{current_user: user}}, id) do
-    case Ash.get(ChannelIdentity, id, tenant: user.site_id, actor: user, error?: false) do
-      {:ok, %ChannelIdentity{} = person} -> person
+  defp identity(socket, id), do: row(socket, ChannelIdentity, id)
+
+  defp row(%{assigns: %{current_user: user}}, resource, id) do
+    case Ash.get(resource, id, tenant: user.site_id, actor: user, error?: false) do
+      {:ok, %{id: _id} = found} -> found
       _not_here -> nil
     end
   end
@@ -542,10 +580,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   # The code is on this one answer alone, and is drawn in its window.
   def handle_info({:form_saved, :create, %ChannelLinkCode{} = row}, socket) do
     account = Enum.find(socket.assigns.accounts, &(&1.id == row.account_id))
-    %{text: text, url: url} = hint(account, row.__metadata__.code)
+    %{text: text, url: url} = told(account, row)
     # The text is copied into a chat, so it holds no mark of the language.
     made = %{
       code: row.__metadata__.code,
+      address: if(is_nil(row.user_id), do: page_address(row)),
+      uses: if(is_nil(row.user_id), do: row.uses),
+      mailed: mailed(row.__metadata__),
       until: row.until,
       text: Localized.unmark(text),
       url: url
@@ -920,6 +961,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
               fixed_filters={%{platform: @key}}
             />
           </Components.card>
+          <Components.card
+            :if={live(@accounts) != []}
+            class="overflow-hidden"
+            body_class="p-0"
+            testid="channel-codes"
+          >
+            <div class="px-5 pt-[18px] pb-3">
+              <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                {gettext("Codes that wait")}
+              </h2>
+              <p class="mt-[3px] mb-0 text-xs font-medium text-[#6f6d68]">
+                {gettext("Made, not used yet, and not ended. End one that went to the wrong person.")}
+              </p>
+            </div>
+            <.live_component
+              module={Table}
+              id={codes_table(@key)}
+              resource={ChannelLinkCode}
+              current_user={@current_user}
+              fixed_filters={%{platform: @key}}
+            />
+          </Components.card>
         </div>
       </div>
 
@@ -940,6 +1003,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
       <PeopleParts.code_window
         :if={@code? and live(@accounts) != []}
         accounts={live(@accounts)}
+        share?={@may_connect?}
         user={@current_user}
         round={@round}
         made={@made}
@@ -962,6 +1026,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     Accounts.on?(module, user.site_id)
   end
 
+  defp told(_account, %{user_id: nil}),
+    do: %{
+      text:
+        gettext(
+          "Give this address to the people you invite. They sign in there and get a code of their own, which they send to the bot."
+        ),
+      url: nil
+    }
+
+  defp told(account, row), do: hint(account, row.__metadata__.code)
+
+  defp page_address(row),
+    do:
+      MishkaCmsCore.Helpers.site_url(
+        Accounts.host(row.site_id),
+        Routes.link_path(row.__metadata__.code)
+      )
+
+  # Where the email went, false when it could not go, nil when none was asked for.
+  defp mailed(%{mailed: nil}), do: false
+  defp mailed(%{mailed: email}), do: email
+  defp mailed(_not_asked), do: nil
+
   defp hint(account, code) do
     {:ok, platform} = Accounts.platform(account)
     platform.link_hint(code, Accounts.value(account, platform, nil))
@@ -969,6 +1056,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   defp rooms_table(key), do: "channel-rooms-" <> key
   defp people_table(key), do: "channel-people-" <> key
+  defp codes_table(key), do: "channel-codes-" <> key
 
   # The platforms this site has an account on, and the one of the page.
   defp platforms(all, key) do

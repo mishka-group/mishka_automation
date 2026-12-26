@@ -222,7 +222,7 @@ defmodule MishkaAutomation.Bots.Signals do
     |> Ash.Query.filter(state == :active and not is_nil(live_version_id))
     |> Ash.Query.filter(
       fragment(
-        ~S|(? -> 'steps') @> '[{"type": "signal"}]'::jsonb|,
+        "(? -> 'steps') @> jsonb_build_array(jsonb_build_object('type', 'signal'))",
         live_version.definition
       )
     )
