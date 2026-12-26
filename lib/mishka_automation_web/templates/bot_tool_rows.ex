@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Templates.BotToolRows do
   end
 
   alias MishkaAutomation.Bots.Page
+  alias MishkaAutomationWeb.Bots.Parts
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -47,16 +48,7 @@ defmodule MishkaAutomationWeb.Templates.BotToolRows do
 
   @impl true
   def render(assigns) do
-    state = assigns.state
-    counts = Shared.table_counts(state)
-
-    assigns =
-      assigns
-      |> assign(:grid, @grid)
-      |> assign(:shown, counts.shown)
-      |> assign(:more?, counts.more?)
-      |> assign(:loading?, state.loading in [:initial, :loading] and state.loading_type != :more)
-      |> assign(:failed?, state.loading == :error and counts.shown == 0)
+    assigns = assigns |> Parts.rows_shown() |> assign(:grid, @grid)
 
     ~H"""
     <div id={@static.id}>

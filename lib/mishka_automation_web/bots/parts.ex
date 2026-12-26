@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaGervaz.Table.Templates.Shared
   alias MishkaGervaz.Toast
 
   @doc "The page with the window that is open closed (its assign `window` names one of `windows`), if one is."
@@ -32,6 +33,19 @@ defmodule MishkaAutomationWeb.Bots.Parts do
 
   def closed(%{assigns: %{window: which}} = socket, windows),
     do: socket |> Windows.close(windows[which]) |> assign(:window, nil)
+
+  @doc "The assigns of a table's template with where its rows stand: `:shown`, `:more?`, `:loading?` at first, and `:failed?`."
+  @spec rows_shown(map()) :: map()
+  def rows_shown(%{state: state} = assigns) do
+    counts = Shared.table_counts(state)
+
+    assign(assigns,
+      shown: counts.shown,
+      more?: counts.more?,
+      loading?: state.loading in [:initial, :loading] and state.loading_type != :more,
+      failed?: state.loading == :error and counts.shown == 0
+    )
+  end
 
   @doc """
   What a page does as a form in one of its windows is saved or left: the window `:window` closes, the assign `:act`

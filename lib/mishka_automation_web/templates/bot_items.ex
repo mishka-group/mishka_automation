@@ -57,19 +57,15 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
   @impl true
   def render(assigns) do
     state = assigns.state
-    counts = Shared.table_counts(state)
 
     assigns =
       assigns
+      |> Parts.rows_shown()
       |> assign(:team?, team?(state))
       |> assign(:grid, grid(state))
       |> assign(:view, view(state))
       |> assign(:wakes?, view(state) == :wakes)
-      |> assign(:shown, counts.shown)
-      |> assign(:more?, counts.more?)
       |> assign(:result, Helpers.filter_value(state, :result))
-      |> assign(:loading?, state.loading in [:initial, :loading] and state.loading_type != :more)
-      |> assign(:failed?, state.loading == :error and counts.shown == 0)
 
     ~H"""
     <div id={@static.id}>
