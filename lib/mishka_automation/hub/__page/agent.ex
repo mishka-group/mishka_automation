@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Hub.Page.Agent do
   alias MishkaAutomation.Hub.{Rule, Rules}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools.AsksWhen
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Sidebar
 
@@ -35,7 +36,8 @@ defmodule MishkaAutomation.Hub.Page.Agent do
           name: String.t(),
           summary: String.t() | nil,
           source: String.t(),
-          asks?: boolean()
+          asks?: boolean(),
+          asks_when: String.t() | nil
         }
 
   @doc "The card's facts for `site_id` (nil: All sites) over `tools`, the hub tools the site has."
@@ -67,7 +69,8 @@ defmodule MishkaAutomation.Hub.Page.Agent do
       name: tool.name,
       summary: tool.summary,
       source: source(tool),
-      asks?: verdict.cap == :ask
+      asks?: verdict.cap == :ask,
+      asks_when: if(verdict.cap == :alone, do: AsksWhen.text(tool))
     }
 
   defp person(site_id, kept) do

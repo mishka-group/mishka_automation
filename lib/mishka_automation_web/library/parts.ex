@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.PlainWords
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.Use
+  alias MishkaAutomation.Tools.{AsksWhen, Use}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.{Page, Shelves, ToolChanges}
   alias Phoenix.LiveView.JS
@@ -893,6 +893,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
           data-testid="library-tool-changed-alone"
         >
           {ToolChanges.alone_text()}
+        </span>
+        <span
+          :if={asks_when = effective(@tool) == :alone && AsksWhen.text(@tool)}
+          class="mt-1 block text-[11px] font-medium leading-[1.35] text-[#8a5a00]"
+          data-testid="library-tool-asks-when"
+        >
+          {asks_when}
         </span>
       </span>
       <span

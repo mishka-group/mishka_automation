@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`); such a tool holds the publish. An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
-  | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
+  | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it or the tool's own rule holds for the record the step changes. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
   | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses, so neither a publish nor a try starts with it (`MishkaAutomation.StepType.Net.Inside`) | error | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
@@ -1656,6 +1656,32 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           values: values_said(rule)
         ),
       suggestion: who_answers()
+    }
+
+  defp value_finding({:record, %{cap: :ask} = rule}, tool),
+    do: %{
+      level: :note,
+      message: gettext("Its tool may ask a person first"),
+      detail:
+        gettext(
+          "A rule on {$tool} looks at the record the step changes too, and asks first, at every level: {$values}.",
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: who_answers()
+    }
+
+  defp value_finding({:record, rule}, tool),
+    do: %{
+      level: :warning,
+      message: gettext("A rule may stop its tool"),
+      detail:
+        gettext(
+          "A rule on {$tool} looks at the record the step changes too, and the run fails at this step when it stops it: {$values}.",
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: gettext("Hand the tool another record, or take the step out.")
     }
 
   defp value_finding({:now, rule}, tool),

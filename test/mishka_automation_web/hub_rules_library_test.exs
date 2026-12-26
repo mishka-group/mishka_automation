@@ -17,10 +17,10 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.PlainWords
-  alias MishkaAutomation.Test.Hooks.{HubOperations, HubRules, HubTools}
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations, HubRules, HubTools}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
 
   @update "hub_test:project:update"
@@ -181,6 +181,27 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
 
     other = policy_tab(ctx.master_conn, @read)
     refute has_element?(other, "[data-testid=tool-policy]", "other names of the same act")
+  end
+
+  test "a tool that runs alone but for some records says which, until the site asks for all of them",
+       ctx do
+    :ok = plug_in(Actions.event(), HubLedgerActions)
+    tool = "hub_ledger:entry:update"
+    said = "Asks first for one that is final"
+    line = row(tool) <> " [data-testid=library-tool-asks-when]"
+
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      view = policy_tab(conn, tool)
+      assert has_element?(view, "[data-testid=tool-rule][data-cap=ask]")
+
+      for part <- ["tool-rule][data-source=plugin", "tool-rules", "tool-levels"],
+          do: assert(view |> element("[data-testid=#{part}]") |> render() |> unmarked() =~ said)
+
+      assert conn |> library(tool) |> element(line) |> render() |> unmarked() =~ said
+    end
+
+    {:ok, _rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: tool, cap: :ask})
+    refute has_element?(library(ctx.site_admin_conn, tool), line)
   end
 
   test "a rule added and taken away shows on an open tool page and Library", ctx do

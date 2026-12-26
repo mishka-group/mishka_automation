@@ -1,0 +1,25 @@
+<!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# An extension's rule about input holds for the record too
+
+## Where things are
+
+- `hub/rules.ex` `called/6`: the one question for a call, now with the record it names (its id and
+  the call's Ash options). `on_record/2` is the tool's own rule when a record could still make the
+  verdict stricter; the Audit asks it before a run (`ToolCall.by_input/4` answers `{:record, rule}`).
+- `hub/rules/on_record.ex`: the one read, and what each answer of it means.
+- `tools/asks_when.ex`: the rule in words, on the Library's list and tool page, the hub's card of
+  what an agent may do, an MCP's tools and the decision card's reason.
+- Tests: `hub/record_rules_test.exs`, and `hub/input_rules_contract_test.exs` holds every way in.
+
+## Good to know
+
+- Only a rule an extension declares (`rule_when`) looks at the record. A plugin's rule on
+  `"hub:rules"` with `when` is about the input alone, and no page makes one.
+- A call that asks for a record reads it once more than before; a tool with no such rule, a create
+  and a call whose input already matches read nothing for it.
+- The hands-on look at a real Blog post is still a line in `TODO.md`.
