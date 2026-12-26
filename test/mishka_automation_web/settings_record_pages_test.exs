@@ -197,6 +197,28 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute saved.sealed_secret == kept.sealed_secret
     end
 
+    test "a key two people both gave, and nothing else, is asked about before the second is kept",
+         ctx do
+      [first, second] = for _tab <- 1..2, do: settings(ctx.site_conn, ctx.connection)
+      second |> settings_form(%{"secret" => "wh-second-new-secret"}) |> render_change()
+      first |> settings_form(%{"secret" => "wh-first-new-secret"}) |> render_submit()
+      settled(first)
+      settled(second)
+      kept = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      refute kept.sealed_secret == ctx.connection.sealed_secret
+
+      mine = %{"secret" => "wh-second-new-secret"}
+      html = second |> settings_form(mine) |> render_submit() |> unmarked()
+      assert html =~ "Somebody saved another key meanwhile. Save again to keep yours."
+      refute html =~ "wh-first-new-secret"
+      asked = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      assert asked.sealed_secret == kept.sealed_secret
+
+      second |> settings_form(mine) |> render_submit()
+      saved = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      refute saved.sealed_secret == kept.sealed_secret
+    end
+
     test "Replace the secret needs a secret and why, seals only it and keeps why in What changed",
          ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))

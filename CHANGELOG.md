@@ -6,7 +6,8 @@
 - A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
   the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
-  decides may read it.
+  decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
+  asks again.
 - What it costs to embed a site counts the titles and headings that are sent too, and says about how much and at most.
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.

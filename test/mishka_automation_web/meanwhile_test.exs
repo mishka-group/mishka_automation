@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Coding.MachineTabs
   alias MishkaAutomationWeb.Trust.Budgets
+  alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Settings
 
   defmodule Page do
@@ -132,6 +133,9 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
       assert Settings.get(CardSettings.keys().on_end, nil, site_id) == nil
       assert Settings.get(CardSettings.keys().ends_after, nil, site_id) == 1
 
+      # A master's save is every site's, which the node's cache would keep after the test.
+      snapshot = SettingsState.snapshot()
+      on_exit(fn -> SettingsState.restore(snapshot) end)
       master = create_user_with_permissions!(["*"], site_id: nil)
       ceilings = OpenLimits.ceilings(nil)
 
