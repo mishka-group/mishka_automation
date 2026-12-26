@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Tools.RightsTest do
 
   import ExUnit.CaptureLog
 
-  alias MishkaAutomation.{Template, Tools.Rights}
+  alias MishkaAutomation.{HubServer, HubSignIn, Template, Tools.Rights}
   alias MishkaAutomation.Test.BlogDesk
   alias MishkaAutomationWeb.Builder.{Audit, Document}
   alias MishkaCmsBuilder.Graph
@@ -131,6 +131,41 @@ defmodule MishkaAutomation.Tools.RightsTest do
 
     own = published!(ctx, draft, ctx.with)
     assert findings(ctx, draft, ctx.without, own.id) == []
+  end
+
+  test "a tool of a server each person signs in to asks for its owner's own sign-in", ctx do
+    server =
+      Ash.Seed.seed!(HubServer, %{
+        site_id: ctx.site.id,
+        name: "Issues",
+        prefix: "issues",
+        kind: "mcp",
+        url: "https://issues.example.com/mcp",
+        auth: "oauth",
+        health: :healthy,
+        tools: [%{"name" => "list_issues"}]
+      })
+
+    calls = draft([step("read", "g", "cms.tool_call", %{"tool" => "outside:issues:list_issues"})])
+
+    for person <- [ctx.with, ctx.master] do
+      assert [%{node: "read", message: message, suggestion: suggestion}] =
+               findings(ctx, calls, person)
+
+      assert unmarked(message) ==
+               ~s(Each person signs in to "Issues" by themselves, and the person this runs as has not.)
+
+      assert suggestion =~ "presses Sign in"
+
+      Ash.Seed.seed!(HubSignIn, %{
+        site_id: ctx.site.id,
+        server_id: server.id,
+        user_id: person.id,
+        sealed_token: "sealed"
+      })
+
+      assert findings(ctx, calls, person) == []
+    end
   end
 
   test "a run is refused at its start with that sentence, and one line in the server log", ctx do

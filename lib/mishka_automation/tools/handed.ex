@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Tools.Handed do
   @unseen ~r/[\p{Cc}\p{Zs}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]+/u
   @line_end ~r/\r\n?|[\x{85}\x{2028}\x{2029}]/u
   @unseen_in_line ~r/(?!\n)[\p{Cc}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]/u
+  @hidden ~r/[\p{Cc}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]/u
   @salt "mishka automation handed "
 
   @doc """
@@ -107,6 +108,25 @@ defmodule MishkaAutomation.Tools.Handed do
   """
   @spec clean(term()) :: String.t()
   def clean(text), do: text |> to_string() |> String.replace(@unseen, " ") |> String.trim()
+
+  @doc """
+  `text` with a space for each letter nobody sees, its line breaks kept: for a value that is shown
+  as it is and never has to be sent back letter by letter.
+  """
+  @spec visible(String.t()) :: String.t()
+  def visible(text), do: String.replace(text, @unseen_in_line, " ")
+
+  @doc """
+  Whether `text` holds a letter nobody sees or a line break, so it cannot be shown on one line as
+  it is. A space of any kind is seen.
+
+      iex> MishkaAutomation.Tools.Handed.hidden_letters?("city\u200B")
+      true
+      iex> MishkaAutomation.Tools.Handed.hidden_letters?("Straße 5")
+      false
+  """
+  @spec hidden_letters?(String.t()) :: boolean()
+  def hidden_letters?(text), do: String.match?(text, @hidden)
 
   @doc """
   The card's `look` with the whole of `arguments` as a list of names and values: its button says

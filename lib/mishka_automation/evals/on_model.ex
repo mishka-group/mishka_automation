@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Evals.OnModel do
     * `MishkaAutomation.Evals.UseModel` puts one to use.
 
   Only a suite whose subject says how is tried on another model: a workflow's with
-  `c:MishkaAutomation.Evals.Subject.with_tried/3`, one with no workflow with its `tries_models`. A search asks none.
+  `c:MishkaAutomation.Evals.Subject.with_tried/3`, one with no workflow with its `tries_models`. A search asks none. A model
+  that does its steps already is not tried again: the suite's own run says how it does.
 
   A suite is tried only on a model that passed "Safety" (`MishkaAutomation.Evals.Safety`), which is itself
   tried on any, always whole: some of its examples say nothing of a model.
@@ -30,7 +31,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalRun, Evals, EvalSuite, Plugins, Workflow}
+  alias MishkaAutomation.{EvalRun, Evals, EvalSuite, ModelJob, Plugins, Workflow}
   alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Safety, SafetyWord, Trial}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.{Definition, Draft}
@@ -94,6 +95,33 @@ defmodule MishkaAutomation.Evals.OnModel do
         do: model
   end
 
+  @doc """
+  Those of `safe_models/1` that are another model for `suite`: one that does all of its steps already is
+  left out. Only one that the suite asks now is looked at closer.
+  """
+  @spec other_models(EvalSuite.t()) :: [{String.t(), String.t()}]
+  def other_models(%{kind: :workflow} = suite) do
+    used = in_use(suite)
+
+    asked =
+      for provider <- Providers.connected(suite.site_id),
+          model <- provider.models,
+          model.id in used,
+          do: model.key
+
+    suite.site_id
+    |> safe_models()
+    |> Enum.reject(fn {_name, id} ->
+      id in asked and match?({:error, _why}, asking(suite, id))
+    end)
+  end
+
+  def other_models(suite) do
+    suite.site_id
+    |> safe_models()
+    |> Enum.reject(fn {_name, id} -> does_it?(suite, id) end)
+  end
+
   @doc "Whether one case of `suite` can be tried alone on another model: Safety is only ever tried whole."
   @spec tries_case?(EvalSuite.t()) :: boolean()
   def tries_case?(%{subject: @safety}), do: false
@@ -110,9 +138,10 @@ defmodule MishkaAutomation.Evals.OnModel do
   def asking(suite, id, opts \\ [])
 
   def asking(%{kind: kind} = suite, id, opts) when kind != :workflow do
-    with true <- tries?(suite), :ok <- known(suite, id) do
+    with true <- tries?(suite), :ok <- known(suite, id), false <- does_it?(suite, id) do
       {:ok, only(%{"model" => id}, suite, opts[:case_id] || opts[:share])}
     else
+      true -> {:error, nothing(nil)}
       false -> {:error, gettext("Only the suite of a workflow is tried this way.")}
       {:error, sentence} -> {:error, sentence}
     end
@@ -125,7 +154,7 @@ defmodule MishkaAutomation.Evals.OnModel do
          {:ok, asked, _changed} <- asked(suite, tried) do
       {:ok, only(asked, suite, opts[:case_id] || opts[:share])}
     else
-      :same -> {:error, gettext("Its steps use this model already.")}
+      :same -> {:error, nothing(nil)}
       :none -> {:error, nothing(opts[:job])}
       {:error, sentence} -> {:error, sentence}
     end
@@ -167,11 +196,33 @@ defmodule MishkaAutomation.Evals.OnModel do
     |> Ash.read_one!(actor: actor, tenant: suite.site_id)
   end
 
-  defp nothing(nil), do: gettext("Its steps use this model already.")
+  defp nothing(nil), do: gettext("The steps use this model already.")
   defp nothing(_job), do: gettext("None of its steps does this job.")
 
   defp with_job(tried, nil), do: tried
   defp with_job(tried, job), do: Map.put(tried, "job", job)
+
+  # A suite with no workflow asks jobs: when each of them has the model, its own run is that trial.
+  defp does_it?(suite, id) do
+    with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
+         true <- function_exported?(subject, :jobs, 1),
+         [_one | _more] = jobs <- subject.jobs(suite) do
+      have?(jobs, id, suite.site_id)
+    else
+      _no_jobs -> false
+    end
+  end
+
+  @doc "Whether each of `jobs` of `site_id` has the model `id` now. One query."
+  @spec have?([String.t()], String.t(), String.t()) :: boolean()
+  def have?(jobs, id, site_id) do
+    having =
+      ModelJob
+      |> Ash.Query.filter(job in ^jobs and model_id == ^id)
+      |> Ash.count!(tenant: site_id, authorize?: false)
+
+    having == length(jobs)
+  end
 
   # Tried on it, `suite` wants Safety's word first; Safety itself does not.
   defp known(%{site_id: site_id, subject: subject}, id) do
@@ -347,7 +398,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   defp row(model, provider, trial, suite, {used, now}) do
     in_use? = model.id in used
-    run = if(in_use? and model.id in used(now), do: now, else: trial)
+    run = if(in_use? and model.id in used(now), do: own(now, trial, suite.last_run), else: trial)
 
     %{
       id: model.key,
@@ -359,6 +410,18 @@ defmodule MishkaAutomation.Evals.OnModel do
       pale?: pale?(run, Evals.bar(suite)),
       old?: not in_use? and old?(run, suite.last_run)
     }
+  end
+
+  # What is said of a model in use: the newest run of what runs now, unless the model alone answered the
+  # same work later, or beside other models there.
+  defp own(now, nil, _last), do: now
+
+  defp own(now, trial, last) do
+    alone? = match?([_only], used(now))
+
+    if not old?(trial, last) and (tried_at(trial) > tried_at(now) or not alone?),
+      do: trial,
+      else: now
   end
 
   @doc "Where `run` stands at the bar of its `suite`; where every case must pass, one that does not is proof enough."
@@ -498,7 +561,7 @@ defmodule MishkaAutomation.Evals.OnModel do
       for {id, name} <- by_name,
           Enum.any?(used, &names?(name, &1)),
           into: %{},
-          do: {id, cell(now, suite, true)}
+          do: {id, cell(own(now, trials[{suite.id, id}], suite.last_run), suite, true)}
 
     tried =
       for {{suite_id, model}, run} <- trials,

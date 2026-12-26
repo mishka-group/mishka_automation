@@ -72,9 +72,14 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc """
   What `tool` does, for the person who decides: the first sentence of its summary, with no field's
-  name in brackets. What follows tells an agent which inputs to send.
+  name in brackets. What follows tells an agent which inputs to send. Of an outside server's tool it is
+  all the server says, as its words, since nobody here chose what comes first.
   """
   @spec does(map()) :: String.t()
+  def does(%{server_id: id, summary: summary})
+      when is_binary(id) and is_binary(summary) and summary != "",
+      do: Handed.clean(summary)
+
   def does(%{summary: summary}) when is_binary(summary) and summary != "" do
     summary
     |> String.split(~r/[.!?]\s/, parts: 2)
@@ -83,6 +88,11 @@ defmodule MishkaAutomation.Hub.Asked do
   end
 
   def does(%{name: name}), do: name
+
+  @doc "What a yes to an outside server's `tool` holds to: its server's address, its words and what it takes."
+  @spec mark(map()) :: String.t()
+  def mark(%{claim: %{place: place}, summary: summary, input_schema: schema}),
+    do: Handed.seal([place, summary, schema])
 
   @doc "The name a call gives its change: its `label`, else its `name` argument; nil for none."
   @spec what(map()) :: String.t() | nil

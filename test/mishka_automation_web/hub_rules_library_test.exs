@@ -103,8 +103,37 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
       assert has_element?(view, "[data-testid=tool-state]", label)
       assert has_element?(view, "[data-testid=tool-rules]", said)
       assert levels(view) == List.duplicate(label, 4)
-      assert has_element?(view, "[data-testid=tool-policy-alone][aria-pressed=true]")
+
+      # What is in force is the picked one, and what a rule holds back is named as such.
+      in_force = "[data-testid=tool-policy-in-force]"
+      assert has_element?(view, in_force, label)
+      assert view |> element(in_force) |> render() |> unmarked() =~ "Without that rule"
+      refute has_element?(view, "[data-testid=tool-policy-alone][aria-pressed=true]")
+      assert has_element?(view, "[data-testid=tool-policy-alone]", "Its default, not in force")
+
+      assert has_element?(view, "[data-testid=tool-policy-#{cap}][aria-pressed=true]") ==
+               (cap != :person)
     end
+  end
+
+  test "a choice made on the site that a rule holds back is told apart from what is in force",
+       ctx do
+    tool = MishkaAutomation.Tools.of(@update, ctx.site.id)
+
+    {:ok, _set} =
+      MishkaAutomation.Settings.StandIns.set_tool_policy(ctx.master, ctx.site.id, tool, :alone)
+
+    view = policy_tab(ctx.site_admin_conn, @update)
+    assert has_element?(view, "[data-testid=tool-policy-alone][aria-pressed=true]")
+    refute has_element?(view, "[data-testid=tool-policy-in-force]")
+
+    {:ok, _rule} = Rules.add(ctx.master, nil, %{tool: @update, cap: :ask})
+    view = policy_tab(ctx.site_admin_conn, @update)
+    assert has_element?(view, "[data-testid=tool-policy-ask][aria-pressed=true]")
+    assert has_element?(view, "[data-testid=tool-policy-alone][aria-pressed=false][disabled]")
+    assert has_element?(view, "[data-testid=tool-policy-chosen]", "not in force")
+    assert view |> element("[data-testid=tool-policy-chosen]") |> render() =~ "Chosen on"
+    assert has_element?(view, "[data-testid=tool-policy-in-force]", "Asks first")
   end
 
   test "a tool nothing takes back is asked for up to level 3 where it runs alone, and says why",

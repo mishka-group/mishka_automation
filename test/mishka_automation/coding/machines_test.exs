@@ -263,6 +263,25 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       assert state(machine) == :connected
     end
 
+    test "whose key was revoked on the hub, or ended, is connected no more", ctx do
+      machine = paired!(ctx)
+      ends_at = client(ctx).ends_at
+      past = DateTime.add(DateTime.utc_now(), -1, :minute)
+      Ash.Seed.update!(client(ctx), %{ends_at: past})
+      assert state(machine) == :key_ended
+
+      Ash.Seed.update!(client(ctx), %{ends_at: ends_at})
+      assert state(machine) == :connected
+
+      ctx
+      |> client()
+      |> Ash.Changeset.for_update(:revoke, %{why: "Lost"}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      assert state(machine) == :key_ended
+      assert %{connected: 0} = Machines.counts(ctx.site.id)
+    end
+
     test "unpaired ends the agent's sign-in at once, and Undo gives it its time back", ctx do
       ends_at = client(ctx).ends_at
       machine = paired!(ctx)

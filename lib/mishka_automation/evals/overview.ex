@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Evals.Overview do
 
   @worse 20
   @template MishkaAutomation.Evals.FromTemplate.source()
-  @suite [:id, :site_id, :subject, :part, :kind, :name, :stops, :workflow_id]
+  @suite [:id, :site_id, :subject, :part, :kind, :name, :stops, :bar, :workflow_id]
   @run [:id, :site_id, :suite_id, :state, :why, :cases, :done, :passing, :no_result, :worse, :bar] ++
          [:passed, :finished_at, :ms, :failure]
 
@@ -242,7 +242,7 @@ defmodule MishkaAutomation.Evals.Overview do
   @doc """
   The newest trial of a model on the suites of the person's site (`MishkaAutomation.EvalFullRun
   :try_model`): its `model` by name, and once it is over `tried`, each of its runs the person may read with
-  its suite and where it stands at the bar (`MishkaAutomation.Evals.OnModel.standing/2`). Nil on All sites
+  its suite and where it stands at the bar (`MishkaAutomation.Evals.OnModel.stands/2`). Nil on All sites
   and without Evals.
   """
   @spec trial(map()) :: map() | nil
@@ -268,7 +268,7 @@ defmodule MishkaAutomation.Evals.Overview do
   defp tried(trial, user) do
     for run <- full_run(user, trial.id),
         run.why == "model",
-        do: Map.put(run, :standing, OnModel.standing(run, run.bar))
+        do: Map.put(run, :standing, OnModel.stands(run, run.suite))
   end
 
   @doc "The runs of the full run `id` the person may read, in the order they ended, with their suites."

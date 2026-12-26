@@ -378,8 +378,14 @@ defmodule MishkaAutomation.Tools do
 
       iex> MishkaAutomation.Tools.readable("knowledge.save", nil)
       "Knowledge: save"
+
+      iex> MishkaAutomation.Tools.readable("outside:shop:createorder", MishkaAutomation.HubServer)
+      "Createorder: shop"
   """
   @spec readable(String.t(), module() | nil) :: String.t()
+  def readable("outside:" <> _tool = name, resource) when not is_nil(resource),
+    do: readable(name, nil)
+
   def readable(name, resource) do
     case String.split(name, ":") do
       [_app, thing, action] ->

@@ -103,7 +103,20 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DryRun, Error, Rule, Rules, Seen, Servers}
+
+  alias MishkaAutomation.Hub.{
+    Asked,
+    Call,
+    Caller,
+    Catalog,
+    DryRun,
+    Error,
+    Rule,
+    Rules,
+    Seen,
+    Servers
+  }
+
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
@@ -619,6 +632,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       body:
         about
         |> Enum.map(fn {name, value} -> Handed.line(name, value, place(), 1_000) end)
+        |> then(&(outside_words(tool) ++ &1))
         |> Kernel.++(Handed.lines(shown, place()))
         |> Kernel.++(bounds_said(tool, settings, data, context))
         |> Enum.join("\n"),
@@ -627,6 +641,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
       outside: Servers.only_prefix([tool.name])
     }
   end
+
+  # Nobody here wrote what an outside server's tool does, so its card says it in the server's words.
+  defp outside_words(%{server_id: id} = tool) when is_binary(id), do: [Asked.does(tool)]
+  defp outside_words(_own), do: []
 
   defp about(text, _data) when text in [nil, ""], do: []
 

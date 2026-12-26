@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Evals may spend at most a month | `automation.evals.month_cap` | US dollars, 1 to 1,000 | each run that pays a model, before it asks (`MishkaAutomation.Evals.Month`) |
   | Keep a removed eval case for | `automation.evals.case_keep_days` | days, 7 to 365 | the same nightly purge: until then Undo brings the case back (`MishkaAutomation.EvalCase :bring_back`) |
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | a hub call as it passes the door (`MishkaAutomation.Hub.Call`); a key's own limit may be lower |
+  | Hub messages each minute, per caller | `automation.hub.messages_per_minute` | messages | every message of a signed-in agent at the hub's door (`MishkaAutomation.Hub.Call.message_room/3`); never under twice the calls above |
   | Questions of one access key that wait | `automation.hub.waiting_per_key` | cards | a hub call that asks a person first, before its card opens |
   | Questions of one person's agents that wait | `automation.hub.waiting_per_person` | cards | the same |
   | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
@@ -112,6 +113,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @eval_month_shipped 5
   @hub_calls "automation.hub.calls_per_minute"
   @hub_calls_shipped 120
+  @hub_messages "automation.hub.messages_per_minute"
+  @hub_messages_shipped 1200
   @hub_waiting %{
     key: "automation.hub.waiting_per_key",
     person: "automation.hub.waiting_per_person"
@@ -268,6 +271,22 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       calls when is_integer(calls) and calls > 0 -> calls
       _unset -> @hub_calls_shipped
     end
+  end
+
+  @doc """
+  How many messages a minute one signed-in caller of `site_id`'s MCP hub may send, of any kind: a
+  list of tools or a connect counts as a call does (`MishkaAutomation.Hub.Call.message_room/3`).
+  Never under twice `hub_calls/1`, so a site that lets an agent call more needs no second setting.
+  """
+  @spec hub_messages(String.t() | nil) :: pos_integer()
+  def hub_messages(site_id) do
+    set =
+      case Settings.get(@hub_messages, nil, site_id) do
+        messages when is_integer(messages) and messages > 0 -> messages
+        _unset -> @hub_messages_shipped
+      end
+
+    max(set, 2 * hub_calls(site_id))
   end
 
   @doc """
@@ -662,6 +681,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         order: 100
       },
       %Row{
+        name: "hub_messages",
+        key: @hub_messages,
+        type: :integer,
+        label: gettext_noop("Hub messages each minute, per caller"),
+        note:
+          gettext_noop(
+            "calls, lists of tools and the rest together; never under twice the calls above"
+          ),
+        unit: gettext_noop("messages"),
+        min: 60,
+        max: 60_000,
+        default: @hub_messages_shipped,
+        order: 101
+      },
+      %Row{
         name: "hub_waiting_key",
         key: @hub_waiting.key,
         type: :integer,
@@ -885,6 +919,17 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @doc "What each row holds for `site_id`, by name, in its unit: the set value, else its default."
   @spec values([Row.t()], String.t() | nil) :: %{String.t() => term()}
   def values(rows, site_id), do: Map.new(rows, &{&1.name, value(&1, site_id)})
+
+  @doc """
+  What `reset/3` leaves in force, by row name in each row's unit: every site's values for a site,
+  the ones the engine ships with for every site (`nil`).
+  """
+  @spec back([Row.t()], String.t() | nil) :: map()
+  def back(rows, nil), do: Map.new(rows, &{&1.name, shipped(&1)})
+  def back(rows, _site_id), do: values(rows, nil)
+
+  defp shipped(%Row{type: :boolean, default: default}), do: default == true
+  defp shipped(%Row{default: default}), do: default
 
   defp value(%Row{type: :boolean} = row, site_id) do
     case Settings.get(row.key, nil, site_id) do

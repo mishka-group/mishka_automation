@@ -135,12 +135,54 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
       assert unmarked(sentence) == "The answer is larger than 1 MB, the most a step reads."
     end
 
+    test "an answer sent a letter at a time has the same time in all as any other" do
+      port = drip!(100)
+      assert {:error, said} = get("http://shop.example:#{port}/", %{timeout_ms: 150})
+      assert unmarked(said) == "The server shop.example did not answer in time."
+      assert_receive {:dripped, sent} when sent < 100
+    end
+
     test "a server that is not there is a sentence" do
       {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
       {:ok, port} = :inet.port(socket)
       :gen_tcp.close(socket)
       assert {:error, said} = get("http://shop.example:#{port}/")
       assert unmarked(said) == "The server shop.example takes no connection at this address."
+    end
+  end
+
+  # A server that promises `letters` letters and sends one each 10 ms, until the caller hangs up.
+  defp drip!(letters) do
+    test = self()
+    {:ok, listen} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}, active: false])
+    {:ok, port} = :inet.port(listen)
+
+    start_supervised!(
+      {Task,
+       fn ->
+         {:ok, socket} = :gen_tcp.accept(listen)
+         {:ok, _request} = :gen_tcp.recv(socket, 0)
+
+         :ok =
+           :gen_tcp.send(
+             socket,
+             "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: #{letters}\r\n\r\n"
+           )
+
+         send(test, {:dripped, dripped(socket, letters, 0)})
+       end}
+    )
+
+    port
+  end
+
+  defp dripped(_socket, letters, letters), do: letters
+
+  defp dripped(socket, letters, sent) do
+    # Nothing is sent to this process: the wait is the server's pace.
+    case {:gen_tcp.recv(socket, 0, 10), :gen_tcp.send(socket, "a")} do
+      {{:error, :timeout}, :ok} -> dripped(socket, letters, sent + 1)
+      _hung_up -> sent
     end
   end
 

@@ -336,6 +336,7 @@ answer, and wrong ones are counted (`Coding.Machines`).
 | `:waiting`, `:not_paired` | its code still works, or ended before it was used |
 | `:connected`, `:idle` | it called in the last five minutes, or not |
 | `:paused` | a person paused it: it takes no new work |
+| `:key_ended` | the hub key its agent signs in with was revoked or ended: it cannot call until it gets a new key |
 | `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good |
 
 "New key" ends the old key at once and shows a new code. A machine whose code was never used goes after a day.

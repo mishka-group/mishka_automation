@@ -56,6 +56,13 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> LazyHTML.text()
   end
 
+  # The builder again, as a person who sees "Saved" opens it: a page opened in the middle of a save has
+  # read the draft from before it.
+  defp reopened(conn, workflow, step) do
+    :ok = written!(workflow)
+    live(conn, Routes.builder_path(workflow.id, step: step))
+  end
+
   defp saved_step(workflow, id) do
     :ok = written!(workflow)
 
@@ -94,7 +101,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       refute step_line(view, type) =~ "not set up yet"
 
-      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: type))
+      {:ok, view, _html} = reopened(conn, workflow, type)
 
       assert saved_step(workflow, type)["settings"]
              |> Map.take(Map.keys(unquote(Macro.escape(saved)))) ==
@@ -225,7 +232,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> form("#step-setup-lua-form", %{"form" => %{"code" => code, "time_limit_ms" => "300"}})
     |> render_change()
 
-    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "lua"))
+    {:ok, view, _html} = reopened(conn, workflow, "lua")
 
     assert saved_step(workflow, "lua")["settings"] == %{"code" => code, "time_limit_ms" => 300}
     assert has_element?(view, "#step-setup-lua-form [name='form[time_limit_ms]'][value='300']")
@@ -256,7 +263,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> render_hook("graph_drop", %{"entry" => "steps:health_check", "container" => "main"})
 
     for {typed, kept} <- [{"200", [200]}, {"200, 201", [200, 201]}, {"[204]", [204]}] do
-      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "health_check"))
+      {:ok, view, _html} = reopened(conn, workflow, "health_check")
 
       view
       |> form("#step-setup-health_check-form", %{
@@ -264,7 +271,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       })
       |> render_change()
 
-      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "health_check"))
+      {:ok, _view, _html} = reopened(conn, workflow, "health_check")
       settings = saved_step(workflow, "health_check")["settings"]
       assert settings["expect_status"] == kept
 
@@ -303,7 +310,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
         "label" => "Mate One"
       })
 
-      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: type))
+      {:ok, view, _html} = reopened(conn, workflow, type)
       assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
       assert has_element?(view, "#step-setup-#{type}-form", "mate.one@site.test")
@@ -367,7 +374,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     refute step_line(view, "notify") =~ "not set up yet"
 
-    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "notify"))
+    {:ok, view, _html} = reopened(conn, workflow, "notify")
 
     assert saved_step(workflow, "notify")["settings"] == %{
              "to" => ["user:" <> mate.id],
@@ -411,7 +418,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert saved_step(workflow, "send_email")["settings"] == Map.put(written, "to", to)
 
     view |> form(form, %{"form" => %{"to" => "shop@example.org, role:editor"}}) |> render_change()
-    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send_email"))
+    {:ok, view, _html} = reopened(conn, workflow, "send_email")
     to = to <> ", shop@example.org, role:editor"
     assert saved_step(workflow, "send_email")["settings"] == Map.put(written, "to", to)
     assert has_element?(view, form, "Mate One")
@@ -703,7 +710,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> form(form, %{"form" => %{"settings" => %{"join" => "count", "count" => "2"}}})
     |> render_change()
 
-    {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "join"))
+    {:ok, _view, _html} = reopened(conn, workflow, "join")
     assert %{"join" => "count", "count" => 2} = saved_step(workflow, "join")["settings"]
   end
 
@@ -736,7 +743,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     refute unmarked(step_line(view, "condition")) =~ "not set up yet"
 
-    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
+    {:ok, view, _html} = reopened(conn, workflow, "condition")
 
     assert %{
              "match" => "any",
@@ -749,7 +756,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> element("#{form} [phx-click=remove_nested][phx-value-field=rules][phx-value-index='0']")
     |> render_click()
 
-    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
+    {:ok, view, _html} = reopened(conn, workflow, "condition")
     assert saved_step(workflow, "condition")["settings"]["rules"] in [nil, []]
     assert unmarked(step_line(view, "condition")) =~ "not set up yet"
   end

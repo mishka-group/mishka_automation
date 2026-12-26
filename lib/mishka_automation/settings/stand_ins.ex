@@ -16,14 +16,17 @@ defmodule MishkaAutomation.Settings.StandIns do
   | `automation.tools.policy` | what each tool may do alone (`alone`, `ask`, `never`) | the AI steps, bots and the MCP hub |
   | `automation.tools.off` | the tools turned off (`true`) | the AI steps, bots and the MCP hub |
   | `automation.tools.reads` | the outside tools a person confirmed as only reading, each with who, when and a mark of the tool they saw | `MishkaAutomation.Hub.Servers` |
+  | `automation.tools.alone` | the mark of each outside tool the site let run alone, as it was then | `MishkaAutomation.Hub.Servers` |
 
   Each is kept through `MishkaAutomation.Settings.Store`, as the person, so a person without the
   settings area is refused, and announced on the site's own topic (`topics/1`), which the Library
   and a tool's page follow.
 
   The first two tool keys are read key by key: a site's own value for a tool wins, and All sites'
-  value holds for every tool the site did not set (`tool_policies/1`, `tools_off/1`). The third is
-  only ever a site's own, as an outside server is (`tool_reads/1`).
+  value holds for every tool the site did not set (`tool_policies/1`, `tools_off/1`). The others are
+  only ever a site's own, as an outside server is (`tool_reads/1`, `tools_alone/1`). What a tool may do
+  now is `policy_of/2`'s to say: an outside tool its server changed since the site let it run alone asks
+  first (ADR 0046).
 
   A save emits `MishkaAutomation.Settings.Store.saved_event/0`.
   """
@@ -36,6 +39,7 @@ defmodule MishkaAutomation.Settings.StandIns do
   @tool_policy "automation.tools.policy"
   @tools_off "automation.tools.off"
   @tool_reads "automation.tools.reads"
+  @tools_alone "automation.tools.alone"
   @policies ~w(alone ask never)
 
   @doc """
@@ -141,10 +145,34 @@ defmodule MishkaAutomation.Settings.StandIns do
   end
 
   @doc """
-  What `site_id` itself set for the tool `name`, or nil when it follows All sites (or, for All
-  sites, the tool's default): the value an Undo puts back.
+  What `tool` may do alone on a site whose choices are `policies` (`tool_policies/1`): a locked tool's
+  own, the choice for it, else its default. An outside tool its server changed since the site let it run
+  alone asks first until a person chooses again (`MishkaAutomation.Hub.Servers.ReadClaim`,
+  `alone_changed`). No query.
   """
-  @spec own_tool_policy(String.t() | nil, String.t()) :: atom() | nil
+  @spec policy_of(map(), %{String.t() => atom()}) :: atom()
+  def policy_of(%{locked?: true, default: default}, _policies), do: default
+
+  def policy_of(%{name: name, default: default} = tool, policies) do
+    case Map.fetch(policies, name) do
+      {:ok, policy} -> held(policy, tool)
+      :error -> default
+    end
+  end
+
+  defp held(:alone, %{claim: %{alone_changed: [_one | _more]}}), do: :ask
+  defp held(policy, _tool), do: policy
+
+  @doc """
+  What `site_id` itself set for the tool `tool` (its name, or the tool itself), or nil when it follows
+  All sites (or, for All sites, the tool's default): the value an Undo puts back. Asked with the tool,
+  a choice that no longer holds (`policy_of/2`) is `:ask`, so an Undo never lets a changed tool run
+  alone.
+  """
+  @spec own_tool_policy(String.t() | nil, String.t() | map()) :: atom() | nil
+  def own_tool_policy(site_id, %{name: name} = tool),
+    do: site_id |> own_tool_policy(name) |> held(tool)
+
   def own_tool_policy(site_id, name) do
     case Map.get(own(@tool_policy, site_id), name) do
       policy when policy in @policies -> String.to_existing_atom(policy)
@@ -190,6 +218,26 @@ defmodule MishkaAutomation.Settings.StandIns do
   def tool_reads(_all_sites), do: %{}
 
   @doc """
+  The marks of the outside tools `site_id` let run alone, by name, each of the tool as it was then
+  (`MishkaAutomation.Hub.Servers.ReadClaim.mark/2`). The site's own only; none for All sites.
+  """
+  @spec tools_alone(String.t() | nil) :: %{String.t() => map()}
+  def tools_alone(site_id) when is_binary(site_id), do: own(@tools_alone, site_id)
+  def tools_alone(_all_sites), do: %{}
+
+  @doc """
+  Keeps `marks` for tools of `site_id` that already run alone and have none, as the system
+  (`MishkaAutomation.Resources.Changes.ToolsRunAlone`). A mark that is kept stays.
+  """
+  @spec mark_alone(String.t(), %{String.t() => map()}) :: :ok
+  def mark_alone(_site_id, marks) when marks == %{}, do: :ok
+
+  def mark_alone(site_id, marks) do
+    {:ok, _kept} = Store.keep(@tools_alone, Map.merge(marks, tools_alone(site_id)), site_id)
+    :ok
+  end
+
+  @doc """
   Sets what the tool `tool` (a `MishkaAutomation.Tools` entry) may do alone on `site_id`, as
   `actor`; nil takes the site's own value away, so it follows All sites again. A locked tool
   stays as it is. The choice is the act's, so it is kept for every name of it
@@ -210,44 +258,67 @@ defmodule MishkaAutomation.Settings.StandIns do
   def set_tool(actor, site_id, tool, on?),
     do: put_tool(actor, site_id, tool_setting(site_id, tool, {:switch, on?}))
 
-  defp put_tool(actor, site_id, {:ok, key, own}), do: put(actor, site_id, key, own)
+  defp put_tool(actor, site_id, {:ok, settings}) do
+    Enum.reduce_while(settings, {:ok, %{}}, fn {key, own}, _before ->
+      case put(actor, site_id, key, own) do
+        {:ok, _own} = kept -> {:cont, kept}
+        {:error, _why} = error -> {:halt, error}
+      end
+    end)
+  end
+
   defp put_tool(_actor, _site_id, {:error, _why} = error), do: error
 
   @doc """
-  The setting a change of the tool `tool` on `site_id` writes, without writing it:
-  `{:ok, key, own}`, the key and the site's own map after the change, for
-  `MishkaAutomation.Settings.Store.write/4`. `change` is `{:policy, policy}` (as
+  The settings a change of the tool `tool` on `site_id` writes, without writing them:
+  `{:ok, [{key, own}]}`, each key and the site's own map after the change, for
+  `MishkaAutomation.Settings.Store.write/4`, the mark of an outside tool before the choice that
+  stands on it. `change` is `{:policy, policy}` (as
   `set_tool_policy/4`), `{:switch, on?}` (as `set_tool/4`) or `{:reads, kept}`, a confirmation that
   a site's outside tool only reads (`tool_reads/1`), nil to take it back. A locked tool's policy
-  answers `{:error, :locked}`; a tool not installed, or a value it cannot take, `{:error, :refused}`.
+  answers `{:error, :locked}`; a tool not installed, a value it cannot take, or an outside tool let run
+  alone with no `mark` of what the person saw, `{:error, :refused}`.
   """
   @spec tool_setting(
           String.t() | nil,
           map(),
           {:policy, atom() | nil} | {:switch, boolean() | nil} | {:reads, map() | nil}
         ) ::
-          {:ok, String.t(), map()} | {:error, :locked | :refused}
+          {:ok, [{String.t(), map()}]} | {:error, :locked | :refused}
   def tool_setting(_site_id, %{locked?: true}, {:policy, _policy}), do: {:error, :locked}
 
-  def tool_setting(site_id, %{name: name, missing?: false}, {:policy, policy})
-      when policy in [:alone, :ask, :never, nil],
-      do:
-        {:ok, @tool_policy,
-         own_after(@tool_policy, site_id, name, policy && Atom.to_string(policy))}
+  def tool_setting(site_id, %{name: name, missing?: false} = tool, {:policy, policy})
+      when policy in [:alone, :ask, :never, nil] do
+    chosen =
+      {@tool_policy, own_after(@tool_policy, site_id, name, policy && Atom.to_string(policy))}
+
+    case alone_mark(tool, policy) do
+      :none -> {:ok, [chosen]}
+      {:ok, mark} -> {:ok, [{@tools_alone, own_after(@tools_alone, site_id, name, mark)}, chosen]}
+      :unseen -> {:error, :refused}
+    end
+  end
 
   def tool_setting(site_id, %{name: name, missing?: false}, {:switch, on?})
       when is_boolean(on?),
-      do: {:ok, @tools_off, own_after(@tools_off, site_id, name, not on?)}
+      do: {:ok, [{@tools_off, own_after(@tools_off, site_id, name, not on?)}]}
 
   def tool_setting(site_id, %{name: name, missing?: false}, {:switch, nil}),
-    do: {:ok, @tools_off, own_after(@tools_off, site_id, name, nil)}
+    do: {:ok, [{@tools_off, own_after(@tools_off, site_id, name, nil)}]}
 
   def tool_setting(site_id, %{name: name, server_id: server_id, claim: claim}, {:reads, kept})
       when is_binary(site_id) and is_binary(server_id) and
              (is_nil(kept) or (claim.says == :reads and is_map(:erlang.map_get("mark", kept)))),
-      do: {:ok, @tool_reads, own_after(@tool_reads, site_id, name, kept)}
+      do: {:ok, [{@tool_reads, own_after(@tool_reads, site_id, name, kept)}]}
 
   def tool_setting(_site_id, _tool, _change), do: {:error, :refused}
+
+  # What an outside tool keeps with its choice: the mark of what the person saw while it runs alone,
+  # and none otherwise.
+  defp alone_mark(%{claim: %{}, mark: %{} = mark}, :alone), do: {:ok, mark}
+  defp alone_mark(%{claim: %{}}, :alone), do: :unseen
+  defp alone_mark(%{claim: %{}}, _stricter), do: {:ok, nil}
+  defp alone_mark(_the_sites_own, _policy), do: :none
 
   defp own_after(key, site_id, name, nil), do: Map.drop(own(key, site_id), Names.of(name))
 
@@ -258,9 +329,9 @@ defmodule MishkaAutomation.Settings.StandIns do
   defp merged(key, nil), do: own(key, nil)
   defp merged(key, site_id), do: Map.merge(own(key, nil), own(key, site_id))
 
-  @doc "The settings keys that say which tools run: what each may do alone, the ones turned off, and the outside ones a person confirmed as reads."
+  @doc "The settings keys that say which tools run: what each may do alone, the ones turned off, and what a person kept of the outside ones."
   @spec tool_keys() :: [String.t()]
-  def tool_keys, do: [@tool_policy, @tools_off, @tool_reads]
+  def tool_keys, do: [@tool_policy, @tools_off, @tool_reads, @tools_alone]
 
   @doc "The topics a page of `site_id` follows to hear what is saved here (`MishkaAutomation.Settings.Store.topics/1`)."
   @spec topics(String.t() | nil) :: [String.t()]

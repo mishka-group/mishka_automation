@@ -358,10 +358,9 @@ defmodule MishkaAutomationWeb.Library.Page do
     end
   end
 
-  @doc "What `tool` may do on a site whose choices are `policies`: a locked tool keeps its own."
+  @doc "What `tool` may do on a site whose choices are `policies`: a locked tool keeps its own, and an outside one its server changed since it was let run alone asks first."
   @spec policy(Tools.t(), map()) :: atom()
-  def policy(%Tools{locked?: true, default: default}, _policies), do: default
-  def policy(%Tools{name: name, default: default}, policies), do: Map.get(policies, name, default)
+  def policy(%Tools{} = tool, policies), do: StandIns.policy_of(tool, policies)
 
   @doc """
   The tools that pass the default filter `pol` (`"all"`, `"ask"`, `"never"`, `"person"`: a

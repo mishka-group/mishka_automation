@@ -121,9 +121,28 @@ defmodule MishkaAutomationWeb.Evals.Using do
     |> Enum.join(" ")
   end
 
-  @doc "The parts that keep their model, each reason once; nil for none."
+  @doc "The parts that keep their model, each reason once, then those that have none to change; nil for none."
   @spec kept_text([UseModel.part()]) :: String.t() | nil
-  def kept_text(parts), do: parts |> Enum.map(&{&1, UseModel.kept(&1)}) |> stay()
+  def kept_text([]), do: nil
+
+  def kept_text(parts) do
+    {none, keeps} = Enum.split_with(parts, &is_nil(&1.does))
+
+    [keeps |> Enum.map(&{&1, UseModel.kept(&1)}) |> stay(), nothing_to_change(none)]
+    |> Enum.filter(& &1)
+    |> Enum.join(" ")
+  end
+
+  # Safety's cases judge a model and are no part that one is given to.
+  defp nothing_to_change([]), do: nil
+
+  defp nothing_to_change(parts),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$suites} has no model to change.}}\n* {{{$suites} have no model to change.}}",
+        count: length(parts),
+        suites: names(parts)
+      )
 
   @doc "What came of `done`, each part with its answer, as a toast on `socket`."
   @spec told_all(Phoenix.LiveView.Socket.t(), [{UseModel.part(), UseModel.done()}], String.t()) ::
@@ -157,7 +176,12 @@ defmodule MishkaAutomationWeb.Evals.Using do
     kept
     |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
     |> Enum.map_join(" ", fn {why, parts} ->
-      gettext("{$suites} keeps its model: {$why}", suites: names(parts), why: why)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$suites} keeps its model. {$why}}}\n* {{{$suites} keep their model. {$why}}}",
+        count: length(parts),
+        suites: names(parts),
+        why: why
+      )
     end)
   end
 

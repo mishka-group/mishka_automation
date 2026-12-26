@@ -1369,8 +1369,5 @@ config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 3
 Each has its line in `TODO.md` too.
 
 - **A package to release:** rows that move wait for mishka_gervaz 0.0.17 (#289).
-- **Skills:** the eval suites of a skill
-  before it goes live (#43).
-- **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is refused until teams of bots have rows (#58).

@@ -21,6 +21,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
   the server's name, nobody answers it, and the agent reads why (`server_removed`). The card of a
   run's step that asks about such tools ends the same way, and its run goes on without them.
 
+  `tools_changed/1` draws the open cards of an outside server's tools again once the server says other
+  words for them.
+
   `look_again/1` is asked by a person's yes (`MishkaAutomation.Resources.Changes.AsShown`): when the
   record changed since the card was drawn, the card is drawn again with the values of now.
 
@@ -98,6 +101,31 @@ defmodule MishkaAutomation.Hub.AskedCard do
     |> Enum.each(&end_card(&1, calls[&1.id], server))
   end
 
+  @doc """
+  Draws the open cards of the hub's calls again that ask about a tool of `server` which is not as they
+  show it, once the server lists other tools, so a person reads its words of now before they answer.
+  """
+  @spec tools_changed(struct()) :: :ok
+  def tools_changed(server) do
+    named = Servers.tools_start(server.prefix)
+
+    calls =
+      HubCall
+      |> Ash.Query.filter(
+        outcome == :asked and is_nil(ran_at) and string_starts_with(tool, ^named)
+      )
+      |> Ash.Query.select([:card_id])
+      |> Ash.read!(authorize?: false, tenant: server.site_id)
+
+    for %{card_id: id} when is_binary(id) <- calls,
+        {:ok, %Wait{state: :open} = card} <- [
+          Ash.get(Wait, id, authorize?: false, tenant: server.site_id)
+        ],
+        do: look_again(card)
+
+    :ok
+  end
+
   @doc "How many times `card` was drawn: once when it opened, once more each time its record had changed."
   @spec drawn(struct()) :: pos_integer()
   def drawn(%{decision: %{"drawn" => drawn}}) when is_integer(drawn), do: drawn
@@ -126,9 +154,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
       )
       |> Ash.update()
 
-      {:changed, read_again()}
+      {:changed, read_again(card)}
     else
-      {:drawn, false} -> {:changed, read_again()}
+      {:drawn, false} -> {:changed, read_again(card)}
       {:refused, why} -> {:changed, not_any_more(why)}
       _as_shown_or_ended -> :as_shown
     end
@@ -136,7 +164,13 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   defp again(shown, told), do: Map.update!(shown, "body", &(told <> "\n" <> &1))
 
-  defp read_again,
+  defp read_again(%{decision: %{"tool" => "outside:" <> _tool}}),
+    do:
+      gettext(
+        "The tool changed after this was asked, so nothing was approved. The card says what it does now: read it again, then answer."
+      )
+
+  defp read_again(_card),
     do:
       gettext(
         "The record changed after this was asked, so nothing was approved. The card shows it as it is now: read it again, then answer."

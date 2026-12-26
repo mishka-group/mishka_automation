@@ -61,16 +61,40 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
   """
   @spec percent_decoded(String.t()) :: binary()
   def percent_decoded(text) do
+    if String.contains?(text, "%"), do: decoded(text), else: text
+  end
+
+  defp decoded(text) do
     Regex.replace(~r/%([0-9A-Fa-f]{2})/, text, fn _whole, hex ->
       Base.decode16!(hex, case: :mixed)
     end)
   end
 
   @doc """
+  The names the query of the address `url` gives a value to, as `query_name/1` has them.
+
+      iex> query_names("https://api.shop.example/v2?api-version=2&filter%5Bshop%5D=1")
+      ["api-version", "filter"]
+      iex> query_names(nil)
+      []
+  """
+  @spec query_names(String.t() | nil) :: [String.t()]
+  def query_names(url) do
+    for pair <- String.split(URI.parse(url || "").query || "", "&", trim: true) do
+      [name | _value] = String.split(pair, "=", parts: 2)
+      name |> String.replace("+", " ") |> percent_decoded() |> query_name()
+    end
+  end
+
+  @doc "The name of a query's value without the field it is of: `filter[shop]` is `filter`."
+  @spec query_name(String.t()) :: String.t()
+  def query_name(name), do: name |> String.split("[", parts: 2) |> hd()
+
+  @doc """
   A text of the description, trimmed and cut to `most` letters, or nil for none. A number is
   written as text: a version may be one in YAML. It is cut to #{@bytes_a_letter} bytes for each
   letter before anything else: many operations may share one long text, and one letter may carry any
-  number of marks.
+  number of marks. What is kept holds no part of the longer text in memory.
 
       iex> text(" Shop\0 ", 3)
       "Sho"
@@ -87,7 +111,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
          |> String.trim()
          |> String.slice(0, most) do
       "" -> nil
-      text -> text
+      text -> :binary.copy(text)
     end
   end
 
