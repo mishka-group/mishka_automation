@@ -57,6 +57,11 @@ defmodule MishkaAutomation.Branch do
         name: "mishka_automation_branches_live_id_index",
         where: "state IN ('ready', 'running')",
         all_tenants?: true
+
+      index [:id],
+        name: "mishka_automation_branches_waiting_id_index",
+        where: "state = 'waiting'",
+        all_tenants?: true
     end
   end
 
@@ -78,6 +83,23 @@ defmodule MishkaAutomation.Branch do
         worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
         worker_module_name(MishkaAutomation.Engine.Workers.Branch)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Branch)
+      end
+
+      # as `MishkaAutomation.Run`'s: a branch something else than the engine left behind
+      trigger :left_waiting do
+        action :left_waiting
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(left_waiting)
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
+        worker_module_name(MishkaAutomation.Engine.Workers.BranchLeftWaiting)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.BranchLeftWaiting)
       end
     end
   end
@@ -220,6 +242,18 @@ defmodule MishkaAutomation.Branch do
       change {Changes.EnqueueBranch, successor: true}
     end
 
+    update :left_waiting do
+      description "It waits and nothing it could wait for is open (`left_waiting`): it fails, and its gate counts it in this transaction."
+      require_atomic? false
+      change Changes.LockGate
+      change filter(expr(left_waiting))
+      change set_attribute(:state, :failed)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      change Changes.LeftWaiting
+      emit Signals, :branch_ended, dynamic?: true
+      change Changes.EmitBranchEnded
+    end
+
     update :release do
       description "A slot of its gate's window is free (`:slot_freed`): the branch may start."
       require_atomic? false
@@ -241,7 +275,7 @@ defmodule MishkaAutomation.Branch do
     end
 
     bypass [
-      action([:open, :advance, :start, :progress, :park, :finish]),
+      action([:open, :advance, :start, :progress, :park, :finish, :left_waiting]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -279,6 +313,7 @@ defmodule MishkaAutomation.Branch do
              :progress,
              :park,
              :finish,
+             :left_waiting,
              :release,
              :wake,
              :skip
@@ -410,6 +445,21 @@ defmodule MishkaAutomation.Branch do
   end
 
   calculations do
+    calculate :left_waiting,
+              :boolean,
+              expr(
+                state == :waiting and
+                  not exists(MishkaAutomation.Wait, branch_id == parent(id) and state == :open) and
+                  not exists(
+                    MishkaAutomation.StepRun,
+                    branch_id == parent(id) and not is_nil(join_step_id) and is_nil(closed_at)
+                  )
+              ) do
+      public? false
+
+      description "Whether it waits while nothing it could wait for is open: no wait and no group inside it."
+    end
+
     calculate :ended_on, :map, expr(data["branch_ended_on"]) do
       description "What of it ended on an outcome nothing follows (`MishkaAutomation.Engine.EndedOn`)."
     end

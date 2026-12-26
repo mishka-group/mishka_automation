@@ -10,6 +10,24 @@
   They were taken and dropped with "saved" before.
 - A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
   bot's account is shown nowhere.
+- A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
+  publishes a workflow whose step asks that job until the model passes or another one is picked.
+- A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
+  from before are told apart in every list and picker, "General (2)", and so are their memories.
+- A card about a tool says the tool's name in its title, as the Library does; the key stands below.
+- "Open to agents" on the hub keeps the name of an archived workflow, marked Archived. One deleted for good leaves the
+  list, with what agents were given of it.
+- After a yes to a card, the toast says when the run waits because one of Automation's own tools was turned off, and
+  when the step asks again because the record changed. The review card of an agent's step says an outside tool's new
+  words too, once they change while it waits.
+- "New team" and "Evals" on the Bots page say "Not built yet" on the button.
+- The log says who answered a card on its step's line, and "Done by: A person" keeps that line. A card that ended with
+  no answer stays the engine's.
+- "How one step is put together" in the Library shows a step of a workflow the person may change in the builder.
+- An installed plugin has a short name in Settings, with its own description below. The step pipeline
+  names a hook's plugin the same way, and no word of it breaks in the middle.
+- A master who looks at one site makes a bot there with nobody picked under "Who answers for it", and answers for it
+  themselves; the site reads "A master". Somebody of the site still gives no bot to a master.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
@@ -28,7 +46,7 @@
   and nobody is asked about it. A workflow's step that hands a tool what it refuses fails with why, and asks nobody.
 - A workflow's card about an outside server's tool says the server's new words too, once they change while it waits.
   After a yes to a tool that its server lists no more, the toast says what the run waits for.
-- "Add a server" starts an API on a sign-in that an API can have.
+- "Add a server" starts an API on a sign-in that an API can have, and says under the sign-in what the picked one means.
 - Whoever let an outside server's tool run on its own is told when it asks first again, a master too.
 - Turning a thing on again takes away the toast that said it is off, with its Undo: a tool, a step type, a skill, a
   workflow, a connection, a provider, a model, a plugin, a pack of checks, a server or an MCP of
@@ -422,4 +440,13 @@
   before anyone types. The amount of a budget always says it too, and 0 for a person's.
 - The samples of a development site work when they are started as their start says: a step reads what the start hands,
   or asks for it with a value to go on with. `MishkaAutomation.Dev.Samples.renew/2` brings the samples a site has to
-  it, and leaves the ones a person changed.
+  it, leaves the ones a person changed, and says how many it renewed and why it left each other one.
+- A run that comes to wait for a person's look at a result always has its card, also when its server was lost in that
+  moment: it waited for ever with nothing to answer. A run or a branch that waits while nothing it could wait for is
+  open ends with that reason within five minutes, and can be run again from its step.
+- "Running now" says the same on the Overview, the Control room and Runs, and a press on it shows the runs it counted:
+  Runs counts and lists what is running or waits for a person now whatever the time range, as it goes on whenever it
+  began.
+- An update of Automation changes no workflow: one that was published before it is "Published" still, where its page
+  said "Publish v2" and "v2 draft · v1 live" though nobody had changed it. The versions, Compare and the builder name
+  only what a person changed, and a workflow's own level is no change of its draft.

@@ -40,8 +40,10 @@ archived one ends what waits, and its account holds nothing.
 | `automation:bots` with `automation:knowledge` | read every item |
 | `automation:bots:write` | make, change, pause and archive a bot, and write to one whose every tool they may use |
 
-A site's people read "A master" for a master who wrote. An item goes 90 days after it ended, and with the
-account of the person who wrote it.
+Whoever makes a bot answers for it unless they pick another: they hear when it fails or used its wakes of the day,
+and lend it no right, as it acts under its own account. A master may answer for one, picked by a master alone
+(`MasterNamed`). A site's people read "A master" for a master who answers or wrote. An item goes 90 days after it
+ended, and with the account of the person who wrote it.
 
 ## Live, and what is measured
 

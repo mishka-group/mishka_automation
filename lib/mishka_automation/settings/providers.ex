@@ -426,7 +426,9 @@ defmodule MishkaAutomation.Settings.Providers do
   provider's id of it), `effort` (1 low to 4 max) and `fallback` (a model's row id, or `"stop"`);
   its calls today are the usage rows' (`MishkaAutomation.Spend.Page.models/4`). `labels` names its model and its fallback as their selects draw them
   (`%{row_id => label}`), marked "(off)" or "(not tested)" when one may no longer take a job, so
-  a select still shows what the job uses. `providers` are `list/1`'s, so no model is read twice:
+  a select still shows what the job uses. `unsafe` says why of the one of them that did not pass Safety
+  (`%{row_id => why}`, `MishkaAutomation.Evals.Safety.failed/1`): no workflow with a step on that job is
+  published. `providers` are `list/1`'s, so no model is read twice:
   one query.
   """
   @spec jobs(String.t() | nil, [provider()]) :: [map()]
@@ -437,7 +439,7 @@ defmodule MishkaAutomation.Settings.Providers do
       for provider <- providers,
           model <- provider.models,
           into: %{},
-          do: {model.key, {model.id, job_label(provider, model)}}
+          do: {model.key, {model.id, job_label(provider, model), model.unsafe}}
 
     for module <- Plugins.all(:model_jobs) do
       key = Plugins.key(module)
@@ -458,22 +460,19 @@ defmodule MishkaAutomation.Settings.Providers do
 
   # What a job's row sets, over the job's own default effort; nothing set while it has no row.
   defp row_values(nil, _names),
-    do: %{model: nil, model_name: nil, fallback: "stop", labels: %{}, row: nil}
+    do: %{model: nil, model_name: nil, fallback: "stop", labels: %{}, unsafe: %{}, row: nil}
 
   defp row_values(%ModelJob{} = row, names) do
-    {model_name, _label} = Map.get(names, row.model_id, {nil, nil})
+    own = Map.take(names, [row.model_id, row.fallback_id])
+    {model_name, _label, _unsafe} = Map.get(own, row.model_id, {nil, nil, nil})
 
     %{
       model: row.model_id,
       model_name: model_name,
       effort: effort_level(row.effort),
       fallback: row.fallback_id || "stop",
-      labels:
-        for(
-          {id, {_name, label}} <- Map.take(names, [row.model_id, row.fallback_id]),
-          into: %{},
-          do: {id, label}
-        ),
+      labels: Map.new(own, fn {id, {_name, label, _unsafe}} -> {id, label} end),
+      unsafe: for({id, {_name, _label, why}} when why != nil <- own, into: %{}, do: {id, why}),
       row: row
     }
   end

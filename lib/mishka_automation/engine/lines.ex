@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Engine.Lines do
   |---|---|---|
   | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
   | `step_started` | a piece is about to run | "{step}: started" ("try {n}" from the second attempt) |
-  | `step_done` | a step answered | "{step}: done", or "{step}: ended: no tools" on an outcome that did not go well; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
+  | `step_done` | a step answered | "{step}: done", or "{step}: ended: no tools" on an outcome that did not go well; a person's step says who answered and how ("{step}: {who} approved", "rejected", "answered", "asked for changes") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
   | `step_done` | a step's checks kept it | "{step}: held by its checks, it is asked to fix this, round {n}", or "a person decides" |
   | `check_known` | a person marked what a check found as known | "{step}: {who} marked "{finding}" as known: {why}" |
   | `check_info`, `check_warn` | the checks of a step answered | "{step}: 2 checks passed", "{step}: {what one found}" |
@@ -258,13 +258,16 @@ defmodule MishkaAutomation.Engine.Lines do
   defp said_why(_call), do: gettext("it did not say why")
 
   @typedoc """
-  How a person's step woke: `{:answered, outcome}` after a person's answer, `{:expired, then}`
+  How a person's step woke: `{:answered, outcome, {id, name}}` after a person's answer to its own card
+  (`name` nil when it is not known), so the line is that person's act, `{:answered, outcome}` after the
+  answer to another card, which has a line of its own, `{:expired, then}`
   when nobody answered its card in time (`then`, what followed, or nil). `{:held, round}` for a
   step its checks kept (`MishkaAutomation.Engine.StepChecks`): it is asked to fix what they found in
   that round, or a person decides (nil). nil for any other step.
   """
   @type answer ::
           {:answered, String.t()}
+          | {:answered, String.t(), {String.t(), String.t() | nil}}
           | {:expired, String.t() | nil}
           | {:held, pos_integer() | nil}
           | nil
@@ -319,6 +322,7 @@ defmodule MishkaAutomation.Engine.Lines do
       |> at()
       |> Map.merge(%{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
       |> Map.merge(warned(short?, answer))
+      |> Map.merge(if recorded?, do: %{}, else: answered_by(answer))
 
     done = line("step_done", message, step_run, meta, once("step_done", step_run))
     write_lines(run, log_lines(step, step_run, log) ++ [done])
@@ -355,6 +359,21 @@ defmodule MishkaAutomation.Engine.Lines do
       plain("default", gettext_noop("{$step}: the card ended with no answer"),
         step: step_name(step)
       )
+
+  defp done_sentence(step, {:answered, outcome, {_id, who}})
+       when outcome in ["approved", "rejected", "answered", "changes"],
+       do:
+         plain(
+           "default",
+           case outcome do
+             "approved" -> gettext_noop("{$step}: {$who} approved")
+             "rejected" -> gettext_noop("{$step}: {$who} rejected")
+             "answered" -> gettext_noop("{$step}: {$who} answered")
+             "changes" -> gettext_noop("{$step}: {$who} asked for changes")
+           end,
+           step: step_name(step),
+           who: person(who)
+         )
 
   defp done_sentence(step, {:answered, "approved"}),
     do: plain("default", gettext_noop("{$step}: approved"), step: step_name(step))
@@ -515,21 +534,27 @@ defmodule MishkaAutomation.Engine.Lines do
   """
   @spec card_answered(map(), map(), map(), map(), String.t() | nil) :: :ok
   def card_answered(run, step, step_run, wait, who) do
-    who = who || plain("default", gettext_noop("A person"), [])
-    message = answered_sentence(wait, step_name(step), who)
+    message = answered_sentence(wait, step_name(step), person(who))
 
     meta =
       step_run
       |> at()
-      |> Map.merge(%{
-        "wait_id" => wait.id,
-        "answered_by" => wait.answered_by_id,
-        "person" => who
-      })
-      |> Map.merge(unnamed(who, People.a_master()))
+      |> Map.put("wait_id", wait.id)
+      |> Map.merge(answered_by({:answered, nil, {wait.answered_by_id, who}}))
 
     write(run, "card_answered", message, step_run, meta, "card_answered:#{wait.id}")
   end
+
+  defp person(nil), do: plain("default", gettext_noop("A person"), [])
+  defp person(name), do: name
+
+  # Whose act a line is, for "Done by" and for the links of the line.
+  defp answered_by({:answered, _outcome, {id, who}}) do
+    who = person(who)
+    Map.merge(%{"answered_by" => id, "person" => who}, unnamed(who, People.a_master()))
+  end
+
+  defp answered_by(_by_nobody), do: %{}
 
   # The words that stand for a master, which `MishkaAutomation.People.named_lines/2` reads.
   defp unnamed(who, who), do: %{"unnamed" => who}

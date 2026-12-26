@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Scenarios.AINotesWorkflowTest do
     opts = [actor: person, tenant: site.id]
 
     %{
-      project_id: more[:project_id] || create_project!(%{name: "Shop"}, opts).id,
+      project_id: more[:project_id] || create_project!(opts).id,
       draft: %{
         "meta" => %{"name" => "Answer the shop's questions"},
         "triggers" => [%{"type" => "manual"}],

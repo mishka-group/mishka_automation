@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.ProjectTest do
   use MishkaAutomation.Test.Case, async: true
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -75,8 +77,40 @@ defmodule MishkaAutomation.ProjectTest do
     assert project.slug == "content"
     assert Enum.any?(project.members, &(&1.user_id == ctx.manager.id and &1.role == :publisher))
 
-    again = MishkaAutomation.create_project!(%{name: "Content"}, opts(ctx, ctx.manager))
-    assert again.slug != "content"
+    again = MishkaAutomation.create_project!(%{name: "Content!"}, opts(ctx, ctx.manager))
+    assert again.slug == "content-2"
+  end
+
+  test "a name the site has is refused, made or renamed, letters big or small; another site may have it",
+       ctx do
+    taken = fn {:error, %{errors: [%{field: :name} = error]}} ->
+      unmarked(Exception.message(error)) =~ ~s(This site has a project "content" already.)
+    end
+
+    assert taken.(MishkaAutomation.create_project(%{name: " content "}, opts(ctx, ctx.manager)))
+
+    assert taken.(
+             MishkaAutomation.update_project(
+               ctx.support,
+               %{name: "content"},
+               opts(ctx, ctx.manager)
+             )
+           )
+
+    assert {:ok, %{name: "CONTENT"}} =
+             MishkaAutomation.update_project(
+               ctx.content,
+               %{name: "CONTENT", description: "Its own name, in capitals"},
+               opts(ctx, ctx.manager)
+             )
+
+    neighbour = create_user_with_permissions!([@project], site_id: ctx.other.id)
+
+    assert {:ok, _made} =
+             MishkaAutomation.create_project(%{name: "Content"},
+               actor: neighbour,
+               tenant: ctx.other.id
+             )
   end
 
   test "each role includes the ones before it" do

@@ -19,7 +19,9 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   job with no model yet offers "Pick a model" first, one that has a model "No model", and says under
   its row that its steps stop once it is saved so; a job whose model or fallback may no longer
   take a job (turned off, or not tested) still shows it as chosen, marked "(off)" or "(not
-  tested)", so the row says what it uses and a save of another job posts it unchanged. The effort
+  tested)", so the row says what it uses and a save of another job posts it unchanged. One that did not
+  pass Safety says under its row why, that no workflow with a step on this job is published, and the way
+  there: Safety, to try it again, or another pick. The effort
   bars are radios, so a press is a change of the form like any other; a row that differs from
   what is saved has the amber edge. A job with no model holds neither an effort nor a fallback
   (`MishkaAutomation.ModelJob` is one row with its model, and a step of a job without one stops), so both
@@ -36,6 +38,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.{Frame, ModelPick}
@@ -68,6 +71,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           held?: is_binary(model),
           errors: Map.get(key_errors, job.id, []),
           cleared?: is_nil(model) and is_binary(job.model),
+          unsafe: job |> Map.get(:unsafe, %{}) |> Map.take([model, fallback]) |> Map.values(),
           models: with_own(models, job, job.model),
           fallbacks: with_own(models, job, job.fallback)
         }
@@ -210,6 +214,21 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
               {gettext("Try it first")}
             </.link>
           </p>
+          <div
+            :for={why <- row.unsafe}
+            class="col-span-full text-[11.5px] font-semibold text-[#a5294a] [overflow-wrap:anywhere]"
+            data-testid={"settings-job-" <> row.job.id <> "-unsafe"}
+          >
+            {why} {Safety.stops()}
+            <.link
+              href={Routes.eval_suite_path("safety", "models")}
+              target="_blank"
+              class="font-bold text-[#4f4bcc] no-underline"
+              data-testid={"settings-job-" <> row.job.id <> "-safety"}
+            >
+              {gettext("Open Safety")}
+            </.link>
+          </div>
           <p
             :if={row.cleared?}
             class="col-span-full m-0 text-[11.5px] font-semibold text-[#8a5a00]"

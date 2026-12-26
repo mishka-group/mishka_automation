@@ -17,11 +17,13 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.Builder.{AskSetup, KnowledgeSetup, Typed}
   alias MishkaAutomation.Knowledge.Systems
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
+  alias MishkaAutomationWeb.Pickers
 
   mishka_gervaz do
     form do
@@ -121,11 +123,15 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   defp read_named(query, site_id, actor) do
     query
     |> Ash.Query.select([:id, :name, :system])
+    |> Ash.Query.calculate(:slug, :string, Ash.Expr.expr(project.slug))
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.read(tenant: site_id, actor: actor, page: false)
     |> case do
       {:ok, memories} ->
-        Enum.map(memories, &%{id: &1.id, name: to_string(&1.name), system: &1.system})
+        Enum.map(memories, fn memory ->
+          named = %{name: to_string(memory.name), project: memory.calculations}
+          %{id: memory.id, name: Pickers.memory_name(named), system: memory.system}
+        end)
 
       {:error, _not_allowed} ->
         []

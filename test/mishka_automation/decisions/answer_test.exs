@@ -6,6 +6,12 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
   # The engine runs: its Jido processes share the sandbox.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
+  require Ash.Query
+
+  alias MishkaAutomation.{People, RunEvent, Scope}
+
   @workflow "admin:dashboard:automation:workflow"
 
   setup :automation_site
@@ -70,6 +76,55 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
              MishkaAutomation.answer_wait(ctx.card, %{"answer" => "approved"}, opts(ctx, member))
 
     assert answered_by == member.id
+  end
+
+  # The step's own line of the run's log, and whether "Done by: A person" keeps it.
+  defp done_line(ctx) do
+    [line] =
+      RunEvent
+      |> Ash.Query.for_read(:log, %{run_id: ctx.run.id}, opts(ctx, ctx.admin))
+      |> Ash.Query.filter(kind == "step_done")
+      |> Ash.Query.load(:by_person)
+      |> Ash.read!()
+
+    {unmarked(line.message), line.by_person}
+  end
+
+  test "the line of an approved step is done by who approved it, a master unnamed", ctx do
+    publisher = ctx.people.publisher
+    MishkaAutomation.answer_wait!(ctx.card, %{"answer" => "approved"}, opts(ctx, publisher))
+    drain()
+
+    assert done_line(ctx) == {"Ask: #{People.display(publisher)} approved", true}
+  end
+
+  test "the line of a card a master answered says a master to the site, and names them to themselves",
+       ctx do
+    master = create_user_with_permissions!(["*"])
+
+    {:ok, _answered} =
+      Scope.update(ctx.card, :answer, %{answer: %{"answer" => "approved"}}, master)
+
+    drain()
+
+    assert {"Ask: A master approved", true} = done_line(ctx)
+
+    lines =
+      RunEvent
+      |> Ash.Query.filter(run_id == ^ctx.run.id and kind == "step_done")
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert [%{message: named}] = People.named_lines(lines, master)
+    assert unmarked(named) == "Ask: #{People.display(master)} approved"
+  end
+
+  test "a card nobody answered in time is the engine's line", ctx do
+    ctx.card
+    |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.update!()
+
+    drain()
+    assert {"Ask: the card ended with no answer" <> _then, false} = done_line(ctx)
   end
 
   test "a refusal without words is refused with the page's sentence", ctx do

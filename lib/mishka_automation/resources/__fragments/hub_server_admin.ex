@@ -267,12 +267,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
             span 2
             label fn -> dgettext("mishka_gervaz", "How callers sign in") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A person signs in the first time they use a tool of this server. Until then they do not see its tools."
-              )
-            end
+            description &Facts.sign_in_text/1
           end
         end
 

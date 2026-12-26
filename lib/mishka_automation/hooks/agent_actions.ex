@@ -582,7 +582,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :forget_pieces,
              :forget_again,
              :drop_with_workflow,
-             :fail
+             :fail,
+             :left_waiting
            ], @engine},
           {Run, [:try_example],
            "one safe try of an example, made and removed only by its suite's run"},

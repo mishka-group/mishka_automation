@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
   import ExUnit.CaptureLog
 
+  alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.People
   alias MishkaAutomation.People.Holders
   alias MishkaAutomation.Settings.Defaults
@@ -362,6 +363,35 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     jobs = MishkaAutomation.list_model_jobs!(opts) |> Map.new(&{&1.job, &1})
     assert {jobs["default"].model_id, jobs["default"].fallback_id} == {sonnet.id, opus.id}
     assert {jobs["judge"].model_id, jobs["judge"].effort} == {haiku.id, :high}
+  end
+
+  test "a job left on a model that did not pass Safety says what that stops, with the way there, until another is picked",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus, "claude-haiku-5-5" => haiku}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-haiku-5-5), opts)
+
+    {:ok, 2} =
+      MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => %{"model" => haiku.id, "effort" => "2", "fallback" => opus.id},
+        "judge" => %{"model" => haiku.id, "effort" => "2", "fallback" => "stop"}
+      })
+
+    :ok = Safety.keep([opus.id], ctx.site.id, {:failed, "A tool is held"})
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+    said = "[data-testid=settings-job-default-unsafe]"
+
+    line = view |> element(said) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+    assert unmarked(line) =~ ~s(did not pass Safety: the example "A tool is held" failed.)
+    assert has_element?(view, said, "Nobody publishes a workflow whose step asks this job until")
+    assert has_element?(view, said <> " a[href*='safety']", "Open Safety")
+    refute has_element?(view, "[data-testid=settings-job-judge-unsafe]")
+
+    typed = %{"form" => %{"jobs" => %{"default" => %{"fallback" => "stop"}}}}
+    view |> form("#site-jobs-0-form", typed) |> render_change()
+    refute has_element?(view, said)
   end
 
   test "a job is cleared with No model, which says that its steps stop until then", ctx do
@@ -826,6 +856,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
         assert has_element?(plugins, card)
         assert has_element?(pipeline, hook, name)
         assert has_element?(pipeline, hook <> ":has(" <> dot <> ")", name)
+        assert has_element?(pipeline, hook, "Live Hook Test")
 
         {:ok, _off} =
           MishkaAutomation.Settings.Installed.set(

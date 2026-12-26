@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Projects.Cells do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Pickers}
   alias MishkaCmsCoreWeb.Templates.SiteCell
 
   @doc "The name cell: the folder mark, the name, what it is for and, across sites, its site."
@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Projects.Cells do
   def name(record, state) do
     assigns = %{
       id: record.id,
-      name: to_string(record.name),
+      name: Pickers.project_name(record),
       description: record.description,
       site: site(SiteCell.shown?(state), record)
     }

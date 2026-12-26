@@ -446,7 +446,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp against_live(%{live_version_id: id}, %{id: id}), do: :live
 
   defp against_live(%{live_version: %{definition: live}}, version),
-    do: VersionChanges.diff(live, version.definition)
+    do: VersionChanges.between(live, version.definition)
 
   defp against_live(_workflow, _version), do: nil
 

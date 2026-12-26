@@ -71,7 +71,9 @@ defmodule MishkaAutomation.Knowledge.SourceForm do
     state
     |> Map.get(:current_user)
     |> NoteForm.writable(Pickers.site_id(state))
-    |> Enum.map(&{&1.name <> " · " <> String.downcase(NoteForm.kind_text(&1.kind)), &1.id})
+    |> Enum.map(
+      &{Pickers.memory_name(&1) <> " · " <> String.downcase(NoteForm.kind_text(&1.kind)), &1.id}
+    )
   end
 
   @doc "What a schedule is called on the page."

@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
   end
 
   alias MishkaAutomation.Knowledge.Systems
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Pickers}
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -149,7 +149,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
             ]}
             data-testid="knowledge-memory-name"
           >
-            {@record.name}
+            {Pickers.memory_name(@record)}
           </span>
           <span class="block text-[11px] font-medium text-[#6f6d68]">
             {Systems.label(@system)}
@@ -202,8 +202,8 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
 
   defp used(%{kind: :shared}), do: gettext("Read by every workflow and bot of the site")
 
-  defp used(%{kind: :project, project: %{name: name}}),
-    do: gettext("Read by the workflows of {$project}", project: name)
+  defp used(%{kind: :project, project: %{name: _name} = project}),
+    do: gettext("Read by the workflows of {$project}", project: Pickers.project_name(project))
 
   defp used(%{kind: :project}), do: gettext("Read by the workflows of its project")
   defp used(%{kind: :personal}), do: gettext("Found only in your own searches, never by a run")

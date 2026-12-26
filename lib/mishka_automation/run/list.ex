@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Run.List do
       search (`q`), the state (`state`, the words of #29's State select), the project
       (`project_id`), what started the run (`by`, its `started_by_kind`), how it ran (`mode`,
       `durable` or `memory`, a memory run kept as a sample, #142), the time range (`range`:
-      today, the last 24 hours, the last 7 or 30 days)
+      today, the last 24 hours, the last 7 or 30 days, which a state that goes on now, such as
+      `running` or `waiting`, does not ask)
       and the workflow (`workflow_id`). They add up. What another extension filters on is
       `extra`, handed to the `"automation:runs:filters"` event (see `extra/2`).
     * `loads/1`, what one row loads: its shown state, the person who started it (for
@@ -74,6 +75,10 @@ defmodule MishkaAutomation.Run.List do
   # How a run ended. A sandbox run that ended is kept by the Sandbox filter alone, so the rest say how
   # the runs outside the sandbox went.
   @ended ~w(failed finished stopped skipped well asked warned)
+
+  # What goes on now: its runs are kept whatever the time range, since one begun yesterday goes on as well.
+  @now ~w(running waiting needs budget)
+  @going [:held, :queued, :running, :waiting]
 
   @state_order ~w(running waiting budget failed finished warned stopped skipped sandbox)
 
@@ -232,7 +237,7 @@ defmodule MishkaAutomation.Run.List do
     |> project(args[:project_id])
     |> starter(args[:by])
     |> mode(args[:mode])
-    |> in_range(args[:range])
+    |> in_range(args[:range], args[:state])
     |> workflow(args[:workflow_id])
     |> extra(args[:extra])
   end
@@ -255,6 +260,10 @@ defmodule MishkaAutomation.Run.List do
       number -> Ash.Query.filter(query, number == ^number or ^text)
     end
   end
+
+  # The states of the row are named too, for the index of the runs that go on (`Run`'s going index).
+  defp state(query, word) when word in @now,
+    do: Ash.Query.filter(query, state in ^@going and shown_state in ^shown_states(word))
 
   defp state(query, "sandbox"), do: Ash.Query.filter(query, sandbox == true)
 
@@ -291,12 +300,15 @@ defmodule MishkaAutomation.Run.List do
 
   defp mode(query, _word), do: query
 
-  defp in_range(query, range) when range in @ranges do
-    since = since(range, DateTime.utc_now(), zone(query.tenant))
-    Ash.Query.filter(query, inserted_at >= ^since)
-  end
+  defp in_range(query, _range, state) when state in @now, do: query
 
-  defp in_range(query, _range), do: query
+  defp in_range(query, range, _state) when range in @ranges,
+    do: begun(query, since(range, DateTime.utc_now(), zone(query.tenant)))
+
+  defp in_range(query, _range, _state), do: query
+
+  defp begun(query, nil), do: query
+  defp begun(query, since), do: Ash.Query.filter(query, inserted_at >= ^since)
 
   defp workflow(query, id) when is_binary(id) and id != "",
     do: Ash.Query.filter(query, workflow_id == ^id)
@@ -351,7 +363,7 @@ defmodule MishkaAutomation.Run.List do
   `opts[:range]` (`ranges/0`), of one workflow with `opts[:workflow_id]`: the Runs table's State
   counts (`state_counts/2`) read with the list's own read, as atoms. Runs going now (running, or
   waiting for their own time, as the Workflows list counts them; see `Run.shown_state`), waiting
-  for a person and the soonest end of their open cards, failed and the workflows they failed in,
+  for a person and the soonest end of their open cards, both whatever the range, failed and the workflows they failed in,
   finished well (`:well`, a person asked or not) and of those the ones that asked (`:asked`), the
   sandbox runs, all runs (`:total`) and the share that finished well, and the workflows in view.
   A card with no run (a request to raise a workflow's level) is on Decisions, not here.
@@ -405,7 +417,8 @@ defmodule MishkaAutomation.Run.List do
   @doc """
   The counts of the Runs table's State filter (its `counts`, gervaz's `filter_counts[:state]`),
   read from the table's own read `query`: its other filters, search, project, range and workflow,
-  never the State itself, so each tile says how many rows pressing it shows. Each word of the
+  never the State itself, so each tile says how many rows pressing it shows: what goes on now
+  (`"running"`, `"waiting"`) whatever the range, the rest within it. Each word of the
   filter by itself (`"running"`, `"waiting"`, `"failed"`, `"finished"`, `"stopped"`, `"sandbox"`,
   `"well"`, `"asked"`, `"warned"`) and every run (`""`), with `"failed_workflows"` (the workflows the failed
   ones are of) and `"soonest_until"` (when the soonest open decision card of the runs waiting for
@@ -421,18 +434,19 @@ defmodule MishkaAutomation.Run.List do
     range = range(values[:range])
     workflow_id = values[:workflow]
 
+    since = since_of(query)
+    failed = Run |> Ash.Query.new() |> state("failed") |> begun(since)
+
     aggregates = [
-      {:all, :count},
+      {:all, :count, query: begun(Ash.Query.new(Run), since)},
       {:soonest_until, :min, query: state(Ash.Query.new(Run), "waiting"), field: :card_until},
-      {:failed_workflows, :count,
-       query: state(Ash.Query.new(Run), "failed"), field: :workflow_id, uniq?: true}
-      | Enum.map(@counted, fn {name, word} ->
-          {name, :count, query: state(Ash.Query.new(Run), word)}
-        end)
+      {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true}
+      | Enum.map(@counted, fn {name, word} -> {name, :count, query: counted(word, since)} end)
     ]
 
     counted =
       query
+      |> with_going(since, user)
       |> Ash.Query.unset([:sort, :load])
       |> Ash.aggregate(aggregates, Reads.reader(user))
       |> Reads.counted()
@@ -463,10 +477,32 @@ defmodule MishkaAutomation.Run.List do
     counts
   end
 
+  defp since_of(%{arguments: %{range: range}, tenant: tenant}) when range in @ranges,
+    do: since(range, DateTime.utc_now(), zone(tenant))
+
+  defp since_of(_every_time), do: nil
+
+  defp counted(word, _since) when word in @now, do: state(Ash.Query.new(Run), word)
+  defp counted(word, since), do: Run |> Ash.Query.new() |> state(word) |> begun(since)
+
+  # The list's read `query` with every filter but its range, for the runs of the range and those
+  # that go on: one read counts both.
+  defp with_going(query, nil, _user), do: query
+
+  defp with_going(query, since, user) do
+    Run
+    |> Ash.Query.for_read(
+      query.action.name,
+      Map.delete(query.arguments, :range),
+      Reads.reader(user)
+    )
+    |> Ash.Query.filter(inserted_at >= ^since or state in ^@going)
+  end
+
   @doc """
   The run counts of the tiles, for the runs `user` reads (every site's for a master on All sites)
-  in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` (now, whatever
-  the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed` and `:failed_workflows` (sandbox runs aside, as in every way a run ended), `:well` (finished with no warning, a person asked or not,
+  in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` and `:waiting` (for
+  a person) now, whatever the range, `:total`, `:failed` and `:failed_workflows` (sandbox runs aside, as in every way a run ended), `:well` (finished with no warning, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
   `:asked`), `:sandbox` (every sandbox run, however it ended, as the Sandbox filter keeps them), and `:well_share` (`:well` of `:total`, nil with none). One aggregate
   read of the runs of the range and those still going, never the whole history (the runs'
@@ -482,10 +518,8 @@ defmodule MishkaAutomation.Run.List do
     well = Ash.Query.filter(real, state == :succeeded and not warned)
 
     aggregates = [
-      {:running, :count,
-       query:
-         Run |> Ash.Query.filter(shown_state in [:run, :timer, :budget]) |> workflow(workflow_id)},
-      {:waiting, :count, query: Ash.Query.filter(in_range, shown_state == :wait)},
+      {:running, :count, query: Run |> state("running") |> workflow(workflow_id)},
+      {:waiting, :count, query: Run |> state("waiting") |> workflow(workflow_id)},
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
@@ -498,7 +532,7 @@ defmodule MishkaAutomation.Run.List do
       Run
       |> Ash.Query.for_read(read(user, :list), %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort, :load])
-      |> Ash.Query.filter(inserted_at >= ^since or state in [:queued, :running, :waiting])
+      |> Ash.Query.filter(inserted_at >= ^since or state in ^@going)
       |> Ash.aggregate(aggregates, Reads.reader(user))
       |> Reads.counted()
 
