@@ -334,8 +334,13 @@ The agent's hub key must be one that may change things: a key that only reads fi
 nor `tasks.claim`, and `tasks.list` tells it so.
 
 A code works once, for ten minutes, on its site and for its kind; a person's machine is paired only by that
-person's own agent. Only a hash is kept, of the code and of a runner's key. A wrong, used or late code gets one
-answer, and wrong ones are counted (`Coding.Machines`).
+person's own agent. Only a hash is kept, of the code and of a runner's key. A code that is wrong, used, late or
+another person's gets one answer, which names all of these and tells nobody whether a code exists; wrong ones are
+counted (`Coding.Machines`). So the window says before it as whom the agent must act, by name.
+
+The window's connect lines never hold a key: they read `MISHKA_MCP_KEY`, and `read -rs` sets it without the shell's
+history (`Hub.Connect.key_line/0`, the same line on the hub's own page). Once the code is used the window changes by
+itself: "Paired", with the way to the machine and the sentence that gives an agent the work.
 
 | State | When |
 |---|---|
@@ -357,6 +362,8 @@ A master changes any site's machine on that site; its owner may unpair it withou
 | When it may work | outside these hours it is given no task, and no time a step waits is lost |
 | When it is off, a step waits | the hours a step waits for it, from when its task was ready, or from when the machine opens again. 0: none at all for a machine that is off |
 | Then | whether the site's model may do an AI step no machine took. A Coding agent step ends as `late` |
+
+The machine's page says the same of these two in its facts, its pause and its banner (`Coding.MachineWords.off/1`).
 
 The hours a step's author gave come first. A task any machine may take waits as long as the most patient one. A
 machine that is on and busy is waited for at least as long as the site says. A step looks again when its task is
@@ -429,13 +436,16 @@ In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.A
 
 | Tool | Does |
 |---|---|
-| `tasks.list` | the tasks it may take, those it has, and why it may take none now |
+| `tasks.list` | the tasks it may take, the 20 oldest, those it has, and why it may take none now. `title` and `repository` narrow it |
 | `tasks.claim` | takes the one it names, or the oldest it may take; a second claim is refused. `problem` says what keeps its work from passing |
 | `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem` |
 | `tasks.progress` | writes one numbered line to the log of the task |
 | `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
 | `tasks.release` | gives a task it cannot do back, with `why`: it is ready for another machine, and not offered to this one again until a person gives it, frees it or runs it again |
 | `tasks.submit` | hands the work in: `summary`, `answer`, `output`, `files` |
+
+A task a person names is found by `tasks.list` and its title, and the tools say so: a site may have a thousand
+workflows, and an agent that looks there for the task reads them page by page.
 
 Each call notes the time and brings what people wrote to the agent since the last one (`CodingMessage`). After
 Stop, every call about the task answers who stopped it and why. What an agent writes is kept with its keys
@@ -624,8 +634,18 @@ moves no task that is made. The rules of the section above hold for a group's ma
 ### Who answers `tasks.ask`
 
 Whoever holds `automation:agents:write` and whoever made the task, by the one rule of Decisions. The card is
-the plugin's, so being the person of the agent gives nobody a say. A task that waits for a person keeps its
+the plugin's, so being the person of the agent gives nobody a say. It carries the name of the workflow whose step
+made the task, which "Answered lately" shows. A task that waits for a person keeps its
 machine, however long that takes.
+
+### A person's step after a coding step
+
+An approval or a question whose words name no value of the run (`{{path}}`) shows on its card what the nearest step
+before it handed on, else what the run started with (`Decisions.AskedAbout`). In a For each it is the branch's own step
+or item, and after one it is what each item came to. After a coding step that is the values it was asked for, its
+files, what its commits change and its agent's words (`c:MishkaAutomation.StepType.card_values/1`; a step type of
+yours says its own there). A long value is cut, "Show all" opens the whole, and a secret is never shown. A card that
+names a value stays as its author wrote it.
 
 ### Keeping
 

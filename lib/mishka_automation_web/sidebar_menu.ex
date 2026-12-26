@@ -22,6 +22,10 @@ defmodule MishkaAutomationWeb.SidebarMenu do
       **Evals** under it (`MishkaAutomation.Settings.Features` takes either out);
     * **Coding agents**, **People** and **Settings**, last.
 
+  A number is the whole site's, so only who reads all it counts is shown it (`counts?/2`): a master and
+  who holds all of Automation, for Bots whoever reads the bots. The page of anybody else lists what they
+  may read, and their entry has no number.
+
   Each is gated by its own area and most by the workflow area too. A person who may open an entry and
   not the one above it finds it in that one's place, where the core's sidebar moves it up.
 
@@ -47,6 +51,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
 
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsCore.Sidebar.Item
@@ -84,6 +89,14 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     "admin:dashboard:automation:checks",
     {:under, "admin:dashboard:automation:checks"}
   ]
+
+  # Who reads the number of an entry: it is the whole site's, so only who reads all of what it counts,
+  # as the policies of `MishkaAutomation.Workflow`, `Wait` and `Bot` say. A master always does.
+  @count_permissions %{
+    "automation.workflows" => ["admin:dashboard:automation:*"],
+    "automation.decisions" => ["admin:dashboard:automation:*"],
+    "automation.bots" => @bots_area
+  }
 
   # The design's own icon of an entry a phone shows one for, and of Automation itself. `icon` is the
   # nearest heroicon, for a core that draws no path.
@@ -584,7 +597,14 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     }
   ]
 
-  @items entries |> Enum.map(drawn) |> Sidebar.items!()
+  counted = fn %{key: key} = entry ->
+    case @count_permissions do
+      %{^key => permissions} -> Map.put(entry, :count_permissions, permissions)
+      _no_number -> entry
+    end
+  end
+
+  @items entries |> Enum.map(&(&1 |> drawn.() |> counted.())) |> Sidebar.items!()
 
   @doc "This extension's sidebar entry plus every admin page it owns; one switched off is not in the menu."
   @spec items() :: [Item.t()]
@@ -615,6 +635,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     crumb = %{label: Gettext.gettext(MishkaCmsCore.Gettext, item.label)}
     if opens?(user, key), do: Map.put(crumb, :navigate, item.path), else: crumb
   end
+
+  @doc """
+  Whether `user` reads the number beside the entry `key`: a master, or who holds one of its
+  `count_permissions`. Everybody else sees the entry with no number, since the number is the whole
+  site's and the page lists them fewer.
+  """
+  @spec counts?(map() | nil, String.t()) :: boolean()
+  def counts?(user, key),
+    do:
+      AdminSite.master?(user) or
+        AccessPermissions.match?(user, %{}, permissions: Map.fetch!(@count_permissions, key))
 
   @doc "The entries of the menu under Automation that `user` may open, the Overview aside, in its order."
   @spec opened(map() | nil) :: [Item.t()]

@@ -337,7 +337,12 @@ defmodule MishkaAutomation.Coding.Step.Job do
   (`c:MishkaAutomation.StepType.outside_told/2`). Two queries, and one more when a project has no machine.
   """
   @spec told([String.t()], String.t()) :: %{
-          String.t() => %{text: String.t(), path: String.t(), fix: map() | nil}
+          String.t() => %{
+            text: String.t(),
+            title: String.t(),
+            path: String.t(),
+            fix: map() | nil
+          }
         }
   def told(ids, site_id) do
     tasks =
@@ -347,6 +352,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
         :id,
         :site_id,
         :project_id,
+        :title,
         :state,
         :agent,
         :runs_on,
@@ -364,6 +370,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
       {id,
        %{
          text: MachineWords.held(held[id], site_id) || who(task),
+         title: task.title,
          path: Routes.coding_job_path(id),
          fix: MachineWords.fix(held[id])
        }}

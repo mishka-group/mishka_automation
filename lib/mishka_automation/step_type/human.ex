@@ -22,7 +22,9 @@ defmodule MishkaAutomation.StepType.Human do
   (`MishkaAutomation.StepType.Helpers.written/2`, as a notify step fills its words); a word left
   empty, or filled to nothing, is left out and the card reads it as before
   (`MishkaAutomation.Decisions.Card`). A row of evidence whose value the run does not hold stays, and
-  says so: the person who answers sees that what should back the request is not there.
+  says so: the person who answers sees that what should back the request is not there. When no word names
+  a value of the run, the card shows what the step before it handed on (`shows_run?/1`,
+  `c:MishkaAutomation.StepType.card_values/1`), so nobody says yes to what they did not see.
   """
 
   use GuardedStruct
@@ -141,6 +143,20 @@ defmodule MishkaAutomation.StepType.Human do
     }
     |> Map.merge(words(settings, data))
     |> asking(context)
+  end
+
+  @doc """
+  Whether a word of the card names a value of the run (`{{path}}`), so the card shows what it asks about. The
+  run's own facts (`{{run.number}}`) are none.
+  """
+  @spec shows_run?(t()) :: boolean()
+  def shows_run?(%__MODULE__{} = settings) do
+    evidence = settings.evidence |> List.wrap() |> Enum.map(& &1.value)
+    words = [settings.prompt, settings.look_text, settings.look_code | evidence]
+
+    (words ++ Enum.map(@words, fn {name, _max} -> Map.get(settings, name) end))
+    |> Enum.flat_map(&Helpers.placeholders/1)
+    |> Enum.any?(&(not String.starts_with?(&1, "run.")))
   end
 
   # The card's own words, filled; one filled to nothing is left out.

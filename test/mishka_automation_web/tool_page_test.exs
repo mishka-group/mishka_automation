@@ -18,12 +18,14 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.{HubCall, Provision}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -53,7 +55,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     refute has_element?(view, "[data-testid=tool-locked]")
 
     for {label, value} <- [
-          {"Takes", "name *"},
+          {"Takes", "Name · needed"},
           {"Can be undone", Tools.name_of(@destroy)},
           {"Its action", "MishkaAutomation.Project.create"},
           {"Its receipt checks", "action committed"}
@@ -83,15 +85,15 @@ defmodule MishkaAutomationWeb.ToolPageTest do
        ctx do
     for name <- ["automation_test:project:publish", @destroy] do
       {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(name))
-      assert has_element?(view, "[data-testid=tool-facts]", "id *")
-      refute has_element?(view, "[data-testid=tool-facts]", "name *")
+      assert has_element?(view, "[data-testid=tool-input]", "ID · needed")
+      refute has_element?(view, "[data-testid=tool-input]", "Name")
     end
   end
 
   test "a call that asked a person says so in its result and beside it, its card gone or not",
        ctx do
     seeded = %{site_id: ctx.site.id, group: "all", tool: @create, outcome: :asked}
-    call = Ash.Seed.seed!(MishkaAutomation.HubCall, seeded)
+    call = Ash.Seed.seed!(HubCall, seeded)
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
     render_async(view)
@@ -107,6 +109,41 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     assert drawer =~ ~r/Result\s*Asked a person/
     assert drawer =~ ~r/Asked a person\s*Yes/
+  end
+
+  test "a call that asked a person and was refused is under both filters, as its drawer says",
+       ctx do
+    seeded = %{site_id: ctx.site.id, group: "all", tool: @create}
+    asked = Ash.Seed.seed!(HubCall, Map.merge(seeded, %{outcome: :refused, asked_first: true}))
+    alone = Ash.Seed.seed!(HubCall, Map.merge(seeded, %{outcome: :refused}))
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(view)
+
+    press =
+      &(view
+        |> element("[data-testid=tool-calls-filter] [phx-value-filter=#{&1}]")
+        |> render_click())
+
+    assert unmarked(press.("asked")) =~ ~r/Asked a person\s*(<[^>]*>\s*)*1\D/
+    assert lines(view) == [asked.id]
+    press.("refused")
+    assert Enum.sort(lines(view)) == Enum.sort([asked.id, alone.id])
+    press.("waits")
+    assert lines(view) == []
+    assert has_element?(view, "[data-testid=tool-calls-empty]", "No call of this kind")
+  end
+
+  test "Needs names each permission once with its keys small, Takes each input in words", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("knowledge.search"))
+    facts = view |> element("[data-testid=tool-facts]") |> render() |> LazyHTML.from_fragment()
+    needs = for need <- LazyHTML.query(facts, "[data-testid=tool-need]"), do: LazyHTML.text(need)
+
+    assert Enum.any?(needs, &(&1 =~ "Approve and share notes"))
+    assert Enum.any?(needs, &(&1 =~ "admin:dashboard:automation:knowledge:share"))
+    assert needs == Enum.uniq(needs)
+    refute LazyHTML.text(facts) =~ "automation, knowledge"
+    assert has_element?(view, "[data-testid=tool-input] code", "query")
   end
 
   test "a tool a block rule refuses says so at its head and on its Used by rows", ctx do
@@ -466,7 +503,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
           {:refused, nil, nil, false},
           {:ok, 90, step_run.run_id, true}
         ] do
-      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+      Ash.Seed.seed!(HubCall, %{
         site_id: ctx.site.id,
         group: "all",
         tool: @create,
@@ -513,7 +550,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       tenant: ctx.site.id
     )
 
-    Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+    Ash.Seed.seed!(HubCall, %{
       site_id: ctx.site.id,
       group: "all",
       tool: @create,
@@ -556,7 +593,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     for {client, at} <- [{desk, nil}, {desk, nil}, {coder, nil}, {agent!(ctx, "Gone quiet"), old}] do
       Ash.Seed.seed!(
-        MishkaAutomation.HubCall,
+        HubCall,
         %{site_id: ctx.site.id, group: "all", tool: @read, outcome: :ok, client_id: client.id}
         |> then(&if(at, do: Map.put(&1, :inserted_at, at), else: &1))
       )
@@ -603,6 +640,48 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     render_async(view)
     assert has_element?(view, "[data-testid=tool-used-empty]", "Nothing uses it yet")
     refute has_element?(view, "[data-testid=tool-used-agent]")
+  end
+
+  test "Used by lists the bots that may call it; who may not read bots is told how many", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    Provision.install(ctx.site.id, ctx.admin)
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+    bot =
+      &MishkaAutomation.make_bot!(
+        %{name: &1, job: "Answers from the notes.", tools: ["knowledge.search"]},
+        opts
+      )
+
+    desk = bot.("Desk bot")
+    ended = bot.("Old bot")
+    ended |> Ash.Changeset.for_update(:archive, %{archive_note: "Done"}, opts) |> Ash.update!()
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("knowledge.search", "used"))
+    render_async(view)
+
+    assert has_element?(
+             view,
+             ~s([data-testid=tool-used-bot] a[href="#{Routes.bot_path(desk.id)}"]),
+             "Desk bot"
+           )
+
+    refute has_element?(view, "[data-testid=tool-used-bot]", "Old bot")
+    refute has_element?(view, "[data-testid=tool-used-empty]")
+    refute has_element?(view, "[data-testid=tool-used]", "once they exist")
+
+    reader =
+      create_user_with_permissions!(["admin:dashboard:automation:library"], site_id: ctx.site.id)
+
+    {:ok, view, _html} =
+      build_conn_for_host()
+      |> log_in(reader)
+      |> live(Routes.tool_path("knowledge.search", "used"))
+
+    render_async(view)
+    refute has_element?(view, "[data-testid=tool-used-bot]")
+    assert has_element?(view, "[data-testid=tool-used-bots-count]", words("1 bot may call it."))
+    refute has_element?(view, "[data-testid=tool-used-empty]")
   end
 
   test "a master on All sites is asked to pick a site to see who uses it, as the Library row says",
@@ -714,7 +793,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   test "a tool that may never be called counts each call refused", ctx do
     never!(ctx, @destroy)
 
-    Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+    Ash.Seed.seed!(HubCall, %{
       site_id: ctx.site.id,
       group: "all",
       tool: @destroy,
@@ -757,7 +836,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     |> Ash.Seed.update!(%{name: nil})
 
     for user_id <- [ctx.admin.id, bot.account_id, nameless.account_id] do
-      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+      Ash.Seed.seed!(HubCall, %{
         site_id: ctx.site.id,
         group: "all",
         tool: @create,
@@ -1049,7 +1128,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   defp hub_calls(ctx) do
-    MishkaAutomation.HubCall
+    HubCall
     |> Ash.Query.filter(tool == ^@create)
     |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end

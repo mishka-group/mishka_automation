@@ -213,7 +213,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
 
   # The real name of an own tool by its wire name; any other name goes on as it came.
   defp real_name(caller, wire) when is_binary(wire),
-    do: caller |> Catalog.for(caller.group) |> Full.real_name(String.slice(wire, 0, 200))
+    do: Full.real_name(caller, String.slice(wire, 0, 200))
 
   defp real_name(_caller, _wire), do: ""
 

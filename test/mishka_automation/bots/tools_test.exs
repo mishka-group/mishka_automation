@@ -114,14 +114,14 @@ defmodule MishkaAutomation.Bots.ToolsTest do
 
     test "counts on the page of the tool, unless it may never be used", ctx do
       bot = bot!(ctx)
-      assert Use.bots(@redirect, ctx.site.id) == 0
+      assert {:ok, %{count: 0}} = Use.bots(@redirect, ctx.site.id, ctx.admin)
 
       tool = give!(bot, @redirect, ctx.admin)
-      assert Use.bots(@redirect, ctx.site.id) == 1
-      assert Use.bots(@redirect, create_site!().id) == 0
+      assert {:ok, %{count: 1}} = Use.bots(@redirect, ctx.site.id, ctx.admin)
+      assert {:ok, %{count: 0}} = Use.bots(@redirect, create_site!().id, ctx.admin)
 
       MishkaAutomation.allow_bot_tool!(tool, %{policy: :never}, opts(ctx))
-      assert Use.bots(@redirect, ctx.site.id) == 0
+      assert {:ok, %{count: 0}} = Use.bots(@redirect, ctx.site.id, ctx.admin)
     end
 
     test "comes only from a person who may use it, and only once", ctx do

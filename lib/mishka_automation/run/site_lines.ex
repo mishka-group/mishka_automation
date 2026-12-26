@@ -206,8 +206,8 @@ defmodule MishkaAutomation.Run.SiteLines do
         "agent" => agent,
         "machine_id" => task.machine_id,
         "machine" => to_string(task.machine.name),
-        "turns" => task.turn,
-        "cost" => cost(task.cost),
+        "turns" => if(task.turn > 0, do: task.turn),
+        "cost" => if(Decimal.gt?(task.cost, 0), do: Decimal.to_float(task.cost)),
         "ms" => worked(task),
         "step_id" => task.step_id
       }
@@ -220,14 +220,9 @@ defmodule MishkaAutomation.Run.SiteLines do
 
   defp session_said(%{state: :done} = task, agent),
     do:
-      plain(
-        "default",
-        gettext_noop(
-          ".input {$turns :number}\n.match $turns\none {{{$agent} finished its session: 1 turn, {$cost}}}\n* {{{$agent} finished its session: {$turns} turns, {$cost}}}"
-        ),
+      plain("default", gettext_noop("{$agent} finished its session: {$told}"),
         agent: agent,
-        turns: task.turn,
-        cost: Words.cost(task.cost, 0)
+        told: told(task.turn, task.cost)
       )
 
   defp session_said(%{state: :failed, stopped_why: why}, agent) when is_binary(why),
@@ -243,15 +238,55 @@ defmodule MishkaAutomation.Run.SiteLines do
   defp session_said(%{state: :stopped}, agent),
     do: plain("default", gettext_noop("The session of {$agent} was stopped"), agent: agent)
 
+  @doc """
+  What a coding agent told of its session, its `turns` and its `cost` in dollars, the cost with `places`
+  digits. An agent on somebody's machine may tell neither, which is not the same as none.
+
+      iex> MishkaAutomation.Run.SiteLines.told(14, Decimal.new("0.58"))
+      "14 turns, $0.58"
+      iex> MishkaAutomation.Run.SiteLines.told(0, 0)
+      "it told no turns and no cost"
+  """
+  @spec told(non_neg_integer() | nil, Decimal.t() | number() | nil, pos_integer()) :: String.t()
+  def told(turns, cost, places \\ 2) do
+    turns = turns || 0
+    cost = decimal(cost)
+
+    case {turns > 0, Decimal.gt?(cost, 0)} do
+      {true, true} ->
+        turns(turns) <> ", " <> Words.cost(cost, 0, places)
+
+      {true, false} ->
+        turns(turns) <> ", " <> gettext("it told no cost")
+
+      {false, true} ->
+        Words.cost(cost, 0, places) <> ", " <> gettext("it told no turns")
+
+      {false, false} ->
+        gettext("it told no turns and no cost")
+    end
+  end
+
+  defp turns(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 turn}}\n* {{{$count} turns}}"
+        ),
+        count: count
+      )
+
+  defp decimal(nil), do: Decimal.new(0)
+  defp decimal(cost) when is_float(cost), do: Decimal.from_float(cost)
+  defp decimal(cost), do: Decimal.new(cost)
+
   defp agent(key) do
     case Plugins.fetch(:coding_agents, key) do
       {:ok, module} -> module.info().label
       :error -> gettext("A coding agent")
     end
   end
-
-  defp cost(%Decimal{} = cost), do: Decimal.to_float(cost)
-  defp cost(_none), do: nil
 
   defp worked(%{claimed_at: %DateTime{} = from, ended_at: %DateTime{} = to}),
     do: max(DateTime.diff(to, from, :millisecond), 0)

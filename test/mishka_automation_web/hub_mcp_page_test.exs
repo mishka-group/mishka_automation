@@ -400,6 +400,14 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
                "/mcp/shop"
              )
 
+      # What is copied into a terminal never holds the key itself.
+      drawer = view |> element("#hub-key-drawer") |> render() |> LazyHTML.from_fragment()
+      key = drawer |> LazyHTML.query("[data-testid=hub-key-token]") |> LazyHTML.text()
+      lines = drawer |> LazyHTML.query("[data-testid=hub-connect-text]") |> LazyHTML.text()
+      assert String.trim(key) != ""
+      refute lines =~ String.trim(key)
+      assert lines =~ "read -rs MISHKA_MCP_KEY"
+
       assert %HubClient{group: "shop"} =
                Ash.read_one!(HubClient |> Ash.Query.filter(name == "shop-ci"),
                  tenant: ctx.site.id,

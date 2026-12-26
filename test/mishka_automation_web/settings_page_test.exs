@@ -1492,7 +1492,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(
                view,
                "[data-testid=settings-holders-why]",
-               "needs the permission area of the CMS"
+               "the permission area of the CMS"
              )
 
       refute has_element?(view, "#stand-in-1-form")
@@ -1503,23 +1503,101 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert held(cara) == [@workflow]
     end
 
-    test "Who has it: a reader who does not hold it takes it away but gives it to nobody", ctx do
+    test "Who has it: a reader who may not give it sees who has it and who can give it, no form",
+         ctx do
       cara = person!(ctx, ["admin:api:automation:workflow"])
-      dan = person!(ctx, [])
       view = ctx |> granter!() |> as() |> open(@path <> "?section=who")
 
-      open_holders(view, "api")
-      assert has_element?(view, "#settings-role-window", words("Use the API and the hub"))
-      assert has_element?(view, "[data-testid=settings-holders-takes-only]", "hold yourself")
-      assert offered(view, dan) == []
-      assert offered(view, cara) == [cara.id]
+      assert has_element?(
+               view,
+               "[data-testid=settings-permission-open-change]",
+               "Change who has it"
+             )
 
+      assert has_element?(view, "[data-testid=settings-permission-api-change]", "See who has it")
+
+      open_holders(view, "api")
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-holders-why]",
+               "A master gives and takes it"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-holders-shown]",
+               words(People.display(cara))
+             )
+
+      refute has_element?(view, "#stand-in-1-form")
+      refute has_element?(view, "[data-testid=settings-role-window-save]")
+
+      reader = person!(ctx, ["admin:dashboard:automation:*", "admin:dashboard:permission"])
+      assert {:error, _why} = Holders.change("api", [], [cara.id], reader)
+      assert permissions(cara) == ["admin:api:automation:workflow"]
+    end
+
+    test "Who has it: taking the last permission of a person says so beside Undo", ctx do
+      cara = person!(ctx, [@workflow])
+      dan = person!(ctx, [@workflow, "admin:api:automation:workflow"])
+      view = ctx |> granter!() |> as() |> open(@path <> "?section=who")
+      open_holders(view, "open")
       toggle(view, cara)
+      toggle(view, dan)
       view |> form("#stand-in-1-form") |> render_submit()
+
+      said = unmarked(settled(view))
+      assert said =~ "#{unmarked(People.display(cara))} has no permission of Automation now."
+      refute said =~ "#{unmarked(People.display(dan))} has no permission"
+      refute said =~ "2 people have no permission"
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       settled(view)
-      assert permissions(cara) == []
-      # They could not give it back, so no Undo is offered.
-      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+      assert held(cara) == [@workflow]
+    end
+
+    test "Who has it: on All sites each name has its site, the rest opens, searched and by the page",
+         ctx do
+      other = create_site!()
+
+      named = fn site, n ->
+        [@workflow]
+        |> create_user_with_permissions!(site_id: site.id)
+        |> Ash.Seed.update!(%{name: "Ben #{String.pad_leading(to_string(n), 2, "0")}"})
+      end
+
+      for n <- 1..45, do: named.(ctx.site, n)
+      named.(other, 46)
+
+      every = open(ctx.conn, @path <> "?section=who")
+      open_holders(every, "open")
+      shown = "[data-testid=settings-holders-shown]"
+      search = "#settings-holders-search-free-form"
+      refute has_element?(every, search)
+      every |> element("#{shown} [data-testid=settings-holders-more]") |> render_click()
+
+      every |> form(search, form: %{q: "ben 46"}) |> render_change()
+      assert has_element?(every, "#{shown} [data-testid=settings-holder]", "Ben 46")
+      assert has_element?(every, "#{shown} [data-testid=settings-holder]", other.name)
+      refute has_element?(every, "#{shown} [data-testid=settings-holder]", "Ben 01")
+      refute has_element?(every, "[data-testid=settings-holders-pager]")
+
+      every |> form(search, form: %{q: ctx.site.name}) |> render_change()
+
+      every
+      |> element(
+        "[data-testid=settings-holders-pager-button][phx-value-page='3']:not([data-role])"
+      )
+      |> render_click()
+
+      refute has_element?(every, "#{shown} [data-testid=settings-holder]", "Ben 46")
+      every |> form(search, form: %{q: "nobody of this name"}) |> render_change()
+      assert has_element?(every, shown, "Nobody of them matches.")
+
+      # A person of one site is told no site: all of them are of it.
+      view = open(ctx.site_conn, @path <> "?section=who")
+      open_holders(view, "open")
+      refute has_element?(view, "[data-testid=settings-holder]", ctx.site.name)
     end
 
     test "Who has it: a master on a site changes it and reads masters by name; on All sites it is read",

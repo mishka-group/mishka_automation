@@ -197,6 +197,20 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
       assert message =~ "only the fixed tools"
     end
 
+    test "its call is kept under the tool's own name, as an answered one is; a made-up name as it came",
+         ctx do
+      refusal(ctx.theirs, "trio", "hub_test__project__create")
+      refusal(ctx.theirs, "trio", "hub_test__nothing__here")
+
+      kept =
+        MishkaAutomation.HubCall
+        |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+        |> Enum.map(&{&1.tool, &1.outcome})
+
+      assert {"hub_test:project:create", :refused} in kept
+      assert {"hub_test__nothing__here", :refused} in kept
+    end
+
     test "in search mode the refusal points to find_tools", ctx do
       all = hub_key!(group: "all", actor: ctx.admin, tenant: ctx.site.id)
 

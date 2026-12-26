@@ -74,6 +74,10 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     assert words =~ "Any machine may take it."
     refute words =~ "until its time"
 
+    # Two waits of one step are told apart by what each asks.
+    assert has_element?(view, "[data-testid=run-outside-title]", "Say Dubai")
+    assert has_element?(view, "[data-testid=run-outside-title]", "Say Riyadh")
+
     assert has_element?(
              view,
              "[data-testid=run-outside-open][href='#{Routes.coding_job_path(id)}']"
@@ -142,7 +146,13 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
             "type" => "agent.session",
             "name" => "Write it",
             "group" => "main",
-            "settings" => %{"task" => "Say hello"}
+            "settings" => %{
+              "task" => "Say hello",
+              "fields" => [
+                %{"name" => "subject", "kind" => "text", "needed" => true},
+                %{"name" => "excerpt", "kind" => "text", "needed" => false}
+              ]
+            }
           },
           %{
             "id" => "ask",
@@ -159,11 +169,54 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
       _run = start_run!(%{workflow_id: workflow.id}, opts)
       drain()
       %{task_id: id} = take!(ctx.agent)
-      hand_in!(ctx.agent, id)
+
+      # The agent is a stranger to whoever approves: nothing of its page may run or load in the admin.
+      hostile =
+        ~s|<p onclick="x()">Open</p><script>stolen()</script><a href="javascript:x()">Read</a>| <>
+          ~s|<form action="/admin"><input name="q"></form><img src="https://evil.test/seen.png">|
+
+      hand_in!(ctx.agent, id, %{
+        "answer" => "Written.",
+        "output" => %{"subject" => "News of May"},
+        "files" => [
+          %{
+            "name" => "letter.md",
+            "text" => String.duplicate("<p>The kiln is hot. </p>", 30) <> hostile
+          }
+        ]
+      })
+
       drain()
 
       assert [card] = cards!(ctx)
       view = card_page(ctx, card)
+
+      # Nobody says yes to words they did not see: the card holds what the agent handed in.
+      handed = view |> element("[data-testid=card-handed-on]") |> render() |> Text.unmarked()
+      assert handed =~ "From the step &quot;Write it&quot;"
+
+      for words <- ["News of May", "letter.md", "The kiln is hot", "Written."],
+          do: assert(handed =~ words)
+
+      refute handed =~ id
+      view |> element("[data-testid=chosen-look]", "Show all") |> render_click()
+      assert has_element?(view, "[data-testid=drawer-look-row] p", "The kiln is hot")
+      assert has_element?(view, "[data-testid=drawer-look-row] p", "Open")
+
+      for bad <- ~w([onclick] script [href] form input img),
+          do: refute(has_element?(view, "[data-testid=drawer-look-row] #{bad}"), bad)
+
+      # What is approved is the text as it was written, and it can be read so.
+      assert has_element?(view, "[data-testid=drawer-look-source] pre", hostile)
+
+      run_page = open(ctx, %{id: card.run_id})
+      assert has_element?(run_page, "[data-testid=run-card-question]", "Is it good?")
+
+      assert has_element?(
+               run_page,
+               "[data-testid=run-card] ~ [data-testid=card-handed-on]",
+               "News of May"
+             )
 
       assert has_element?(
                view,
@@ -186,6 +239,12 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
       path = Routes.coding_job_path(id)
       assert has_element?(view, "[data-testid=chosen-job][href^='#{path}']")
       refute has_element?(view, "[data-testid=chosen-extension-page]")
+
+      # Under "Answered lately" it stands by its workflow, as every card does.
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      page = card_page(ctx, %{id: nil})
+      page |> element("[data-testid=deck-tabs-answered]") |> render_click()
+      assert has_element?(page, "[data-testid=lately-row]", "Cities")
     end
   end
 

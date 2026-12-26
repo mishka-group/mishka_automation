@@ -23,9 +23,9 @@ defmodule MishkaAutomation.Hooks.CodingTools do
 
   @tasks [
     {"tasks.list", :read_ready,
-     "Lists the coding tasks this machine may take, and the ones it has."},
+     "Lists the coding tasks this machine may take, and the ones it has. A task a person names is found here, by its title. Never look for it in the workflows: you need nothing of them."},
     {"tasks.claim", :claim_task,
-     "Takes one coding task, the next one when none is named. Only one agent can hold a task: a second claim is refused."},
+     "Takes one coding task of tasks.list, the next one when none is named. Only one agent can hold a task: a second claim is refused."},
     {"tasks.context", :read_context,
      "Gives what you need for a task you claimed: what is wrong, the repository, the branch and how to work."},
     {"tasks.progress", :add_progress,
