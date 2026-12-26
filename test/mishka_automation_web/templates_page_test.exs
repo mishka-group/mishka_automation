@@ -594,6 +594,15 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       render(view)
     end
 
+    # The panel is sticky, so whatever is drawn in it stays under the admin's top bar.
+    test "the window stands beside the panel that asks for it, not in it", ctx do
+      view = connect(ctx)
+
+      assert has_element?(view, "#template-connect-window")
+      assert has_element?(view, "[data-testid=template-setup]")
+      refute has_element?(view, "[data-testid=template-setup] #template-connect-window")
+    end
+
     test "a refused check keeps the form open with the reason, and saves nothing", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
       view = connect(ctx)
