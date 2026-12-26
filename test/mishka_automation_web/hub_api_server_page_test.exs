@@ -93,6 +93,13 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
       assert has_element?(view, "[name='form[auth]'][value=oauth][disabled]")
       assert has_element?(view, "[name='form[auth]'][value=key]:not([disabled])")
       assert view |> render() |> unmarked() =~ "Not yet for an API."
+      assert has_element?(view, "[name='form[auth]'][value=key][checked]")
+      refute has_element?(view, "[name='form[auth]'][value=oauth][checked]")
+      assert has_element?(view, "[name='form[key]']")
+
+      view |> form(@form, form: %{auth: "none"}) |> render_change()
+      view |> form(@form, form: %{kind: "openapi"}) |> render_change()
+      assert has_element?(view, "[name='form[auth]'][value=none][checked]")
 
       view |> form(@form, form: %{kind: "mcp"}) |> render_change()
       refute has_element?(view, "[name='form[spec]']")
