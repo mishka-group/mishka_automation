@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomation.Hub.ToolVectors
   alias MishkaAutomation.People
   alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.AsksWhen
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
@@ -218,6 +219,13 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
               data-cap={policy(tool, @policies)}
             >
               {policy_text(policy(tool, @policies))}
+            </span>
+            <span
+              :if={asks_when = policy(tool, @policies) == :alone && AsksWhen.text(tool)}
+              class="mt-1 block text-[11px] font-medium leading-[1.35] text-[#8a5a00]"
+              data-testid="hub-mcp-tool-asks-when"
+            >
+              {asks_when}
             </span>
           </span>
           <span

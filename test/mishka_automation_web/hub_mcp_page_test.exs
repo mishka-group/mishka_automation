@@ -28,8 +28,9 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     {actor, attrs} = Keyword.pop(attrs, :actor, ctx.site_admin)
 
     Hub.hub_mcp!(
-      [key: "shop", name: "Shop helper", tools: [@tool]] ++
-        attrs ++ [actor: actor, tenant: ctx.site.id]
+      [key: "shop", name: "Shop helper", tools: [@tool]]
+      |> Keyword.merge(attrs)
+      |> Keyword.merge(actor: actor, tenant: ctx.site.id)
     )
   end
 
@@ -237,6 +238,23 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       render(view)
       render_async(view)
       assert has_element?(view, cap <> "[data-cap=never]")
+    end
+
+    test "a tool that runs alone but for some records says which", ctx do
+      :ok =
+        plug_in(MishkaCmsCore.Agent.Actions.event(), MishkaAutomation.Test.Hooks.HubLedgerActions)
+
+      tool = "hub_ledger:entry:update"
+      mcp = mcp!(ctx, tools: [tool], reads_only: false)
+
+      line =
+        "[data-testid=hub-mcp-tool][data-tool='#{tool}'] [data-testid=hub-mcp-tool-asks-when]"
+
+      for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+        {:ok, view, _html} = open_hub(conn, :mcp, mcp)
+        said = view |> element(line) |> render() |> unmarked()
+        assert said =~ "Asks first for one that is final"
+      end
     end
 
     test "Edit changes its name and tools, never its address", ctx do
