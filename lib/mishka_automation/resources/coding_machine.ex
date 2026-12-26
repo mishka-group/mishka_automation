@@ -389,7 +389,7 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     action :pair_agent, :map do
-      description "Pairs the machine this agent runs on with the code shown on the page Coding agents. Do it once; then read the tasks."
+      description "Pairs this machine, the computer you run on, with this site: call it when a person says \"Pair this machine with the code 7K2-94Q\". The code is made on the page Coding agents. Do it once; then read the tasks."
 
       argument :pairing_token, :string,
         allow_nil?: false,
