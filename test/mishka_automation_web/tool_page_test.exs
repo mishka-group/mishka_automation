@@ -319,6 +319,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
     assert has_element?(view, "[data-testid=tool-band]")
     assert has_element?(view, "[data-testid=tool-state]", words("Turned off"))
+    assert has_element?(view, "#gervaz-toasts", words("is off on"))
 
     view |> element("[data-testid=tool-band-on]") |> render_click()
     render_submit(view, "question_confirm", %{"reason" => ""})
@@ -327,6 +328,10 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     render_submit(view, "question_confirm", %{"reason" => "Fixed the mail template"})
     refute MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
     refute has_element?(view, "[data-testid=tool-band]")
+
+    # The Undo of "is off" would do nothing now, so its toast went.
+    assert has_element?(view, "#gervaz-toasts", words("is on again."))
+    refute has_element?(view, "#gervaz-toasts", words("is off on"))
 
     assert [on, off] = activity(ctx.site.id)
     assert {on.action, off.action} == {:tool_on, :tool_off}

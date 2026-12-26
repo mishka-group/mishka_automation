@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   }
 
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Undo
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -120,8 +121,13 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   def resume(socket, id) do
     with_workflow(socket, id, fn workflow ->
       case Scope.update(workflow, :resume, actor(socket)) do
-        {:ok, on} -> toast(socket, :ok, gettext("\"{$name}\" is on again.", name: on.name))
-        {:error, error} -> refused(socket, error)
+        {:ok, on} ->
+          socket
+          |> Undo.forget(&(&1 == {:resume, [id]}))
+          |> toast(:ok, gettext("\"{$name}\" is on again.", name: on.name))
+
+        {:error, error} ->
+          refused(socket, error)
       end
     end)
   end
@@ -198,8 +204,13 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   def restore(socket, id) do
     with_workflow(socket, id, fn workflow ->
       case Scope.update(workflow, :unarchive, actor(socket)) do
-        {:ok, back} -> toast(socket, :ok, restored_words(back))
-        {:error, error} -> refused(socket, error)
+        {:ok, back} ->
+          socket
+          |> Undo.forget(&(&1 == {:unarchive, [id]}))
+          |> toast(:ok, restored_words(back))
+
+        {:error, error} ->
+          refused(socket, error)
       end
     end)
   end
