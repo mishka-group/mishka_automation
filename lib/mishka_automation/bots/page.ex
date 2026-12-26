@@ -340,7 +340,7 @@ defmodule MishkaAutomation.Bots.Page do
   end
 
   @doc """
-  The numbers over the list of bots `person` sees: `:bots`, `:awake`, and `:mail`, the items no bot
+  The numbers over the list of bots `person` sees: `:bots`, `:awake` and `:archived` (`of_bots/1`), and `:mail`, the items no bot
   finished yet, `:asked`, `:teams` and `:held`, the teams a person holds. Four queries, of the site alone, or of every site for a master on All sites.
   """
   @spec numbers(map()) :: %{atom() => non_neg_integer()}
@@ -365,17 +365,19 @@ defmodule MishkaAutomation.Bots.Page do
     person |> of_bots() |> Map.merge(of_teams(person)) |> Map.merge(%{mail: mail, asked: asked})
   end
 
-  @doc "How many bots `person` sees (`:bots`), and how many of them are awake (`:awake`). One query."
+  @doc "How many bots `person` sees that are not archived (`:bots`), how many of them are awake (`:awake`), and how many are archived (`:archived`). One query."
   @spec of_bots(map()) :: %{atom() => non_neg_integer()}
   def of_bots(person) do
     {:ok, counted} =
       Bot
       |> every(person)
-      |> Ash.Query.filter(is_nil(archived_at))
       |> Ash.aggregate(
         [
-          Aggregate.new!(Bot, :bots, :count),
-          Aggregate.new!(Bot, :awake, :count, query: Ash.Query.filter(Bot, state == :awake))
+          Aggregate.new!(Bot, :bots, :count, query: Ash.Query.filter(Bot, is_nil(archived_at))),
+          Aggregate.new!(Bot, :awake, :count, query: Ash.Query.filter(Bot, state == :awake)),
+          Aggregate.new!(Bot, :archived, :count,
+            query: Ash.Query.filter(Bot, not is_nil(archived_at))
+          )
         ],
         counting(person)
       )

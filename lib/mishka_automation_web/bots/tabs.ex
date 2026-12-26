@@ -45,6 +45,8 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       assigns
       |> assign(:holding, Enum.filter(latest, &(&1.state in BotItem.open_states())))
       |> assign(:woke, Enum.reject(latest, &is_nil(&1.taken_at)))
+      # A room of a team is its lead's to hear.
+      |> assign(:heard?, is_nil(assigns.record.team_id) or not is_nil(Page.leads(assigns.record)))
       |> assign(:runs?, Roster.owner?(assigns.context.actor))
       |> assign(:people?, SidebarMenu.opens?(assigns.context.actor, "automation.people"))
 
@@ -91,9 +93,13 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
               <Components.glyph name="clock" size={14} class="text-[#4f4bcc]" />
               {Page.schedule_text(@record.schedule)}
             </li>
-            <li class="flex items-center gap-2 text-[#8a877f]" data-role="later">
-              <Components.glyph name="chat" size={14} />
-              {gettext("a chat reaches it: not built yet")}
+            <li
+              :if={@heard? and @context.rooms != []}
+              class="flex items-center gap-2"
+              data-testid="bot-chat"
+            >
+              <Components.glyph name="hash" size={14} class="text-[#4f4bcc]" />
+              {gettext("somebody writes to it in a room of a chat")}
             </li>
           </ul>
           <div class="mt-[9px] flex flex-wrap gap-1.5">

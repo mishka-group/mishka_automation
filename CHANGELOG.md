@@ -10,7 +10,11 @@
 - A run that a chat message started reads for whoever wrote it: a guest gets what a visitor of the site may read, a linked
   person in a private chat what they may read themselves. It had read as the workflow's owner.
 - One person and one room of a chat start only so much in a day. Over it nothing runs, and the chat hears so once.
-- A room of a chat has the team of bots or the one bot that lives there. Bots do not hear it yet.
+- A room of a chat has the team of bots or the one bot that lives there. A message there wakes the bot, or the lead of
+  the team, once, and the answer goes out under it as the room allows: by itself, after a person looked, or not at all.
+- "Rooms" on the page of a team shows who may do what on each chat platform. A rule set there is set for all rooms of
+  the team on it, with Undo, and the team can rest on one platform alone.
+- The tile "Bots" says how many archived bots it leaves out.
 - A master who looks at one site makes a bot or a team there with nobody picked under "Who answers for it", and answers
   for it themselves; the site reads "A master". Somebody of the site still gives none to a master.
 - A bot of a team hands parts of an item to others of it and answers once they are back. The team says how deep a part

@@ -88,15 +88,16 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Bots
 
 - [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
-- [ ] **The rooms of a team are pale** until a chat wakes a bot. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
-- [ ] **No chat and no signal wakes a bot** yet, so single rooms are pale on What it may use. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
+- [ ] **No signal wakes a bot** yet. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/mail.ex`
+- [ ] **A wake reads one message:** what was said earlier in the talk is not in it, so "and for shoes?" is asked alone. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/wakes.ex`
+- [ ] **A guest of a chat cannot ask for a person there**, is not told first that a bot answers, and cannot have what they wrote forgotten. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/chat.ex`
+- [ ] **An answer of a bot that waits for a person** stands in the mailbox, and not in the log of the chat. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `channels/held.ex`
 - [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
 ## Chats
 
 - [ ] **The Evals pill on Bots is pale**, until a suite can ask a bot. Issue: [#335](https://github.com/mishka-group/mishka_automation/issues/335)
 - [ ] **GitHub and X** are pale cards on Bots that lead to empty pages, for the platform and for connecting it, until their extensions exist. Issues: [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `channels/parts.ex` `planned/0`
-- [ ] **Who lives in a room does nothing yet:** the team or the bot of a room is kept, and no bot hears it. Issues: [#47](https://github.com/mishka-group/mishka_automation/issues/47), [#58](https://github.com/mishka-group/mishka_automation/issues/58). `resources/channel_room.ex`
 - [ ] **A link code is for one person, and is handed over by hand:** a code for whoever has it, a code that is mailed, and a list of the codes that wait are not built. Issue: [#48](https://github.com/mishka-group/mishka_automation/issues/48). `resources/channel_link_code.ex`
 - [ ] **A question card is not answered in a chat**, nor is a card with a reason: they show a link to the admin. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `channels/cards.ex` `by_button?/1`
 - [ ] **Telegram was never asked for real:** it is written from the documentation, and its samples are not recorded. One bot of a test account answers it (#53). Issue: [#47](https://github.com/mishka-group/mishka_automation/issues/47). `channels/telegram/`

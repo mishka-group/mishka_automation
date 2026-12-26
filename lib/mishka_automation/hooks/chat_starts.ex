@@ -24,15 +24,11 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
   use MishkaInstaller.Event.Hook, event: "automation:channel:heard", initial: %{priority: 30}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
-  alias MishkaAutomation.{ChannelRoom, Channels, Scope, Trigger}
-  alias MishkaAutomation.Channels.{People, Rooms, Rules}
-  alias MishkaCmsCore.Runtime.States.RateLimitState
+  alias MishkaAutomation.Channels.{People, Rooms, Rules, Taking}
+  alias MishkaAutomation.{Scope, Trigger}
 
   @engine %{private: %{ash_oban?: true}}
   @an_hour 3_600_000
-  @a_day 86_400_000
   @written [:direct, :mention, :reply, :command, :room]
 
   @impl true
@@ -45,7 +41,7 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
         {:reply, state}
 
       triggers ->
-        {:reply, %{state | outcome: heard |> room() |> begun(triggers, heard, text)}}
+        {:reply, %{state | outcome: heard |> Taking.room() |> begun(triggers, heard, text)}}
     end
   end
 
@@ -54,44 +50,20 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
   defp begun(%{account: account} = room, triggers, heard, text) do
     case may_start(triggers, heard, Rules.work(account, room)) do
       [] ->
-        told_once(heard, why(heard.from), {:refused, @an_hour})
+        Taking.told_once(heard, why(heard.from), {:refused, @an_hour})
         %{by: "automation", note: "A workflow waits for it, and who wrote it may not start one."}
 
       startable ->
-        case over(heard, Rules.of(account)) do
+        case Taking.over(heard, Rules.of(account)) do
           nil ->
             startable |> Enum.map(&fire(&1, heard, text)) |> outcome()
 
           whose ->
-            told_once(heard, enough(), {whose, @a_day})
+            Taking.told_enough(heard, whose)
             %{by: "automation", note: "A workflow waits for it, and today's limit is reached."}
         end
     end
   end
-
-  defp room(heard) do
-    ChannelRoom
-    |> Ash.Query.for_read(:engine_read, %{}, tenant: heard.site_id, context: @engine)
-    |> Ash.Query.filter(id == ^heard.room.id)
-    |> Ash.read_one!()
-    |> Ash.load!(:account, tenant: heard.site_id, authorize?: false)
-  end
-
-  # What one person, and one room, starts in a day (`MishkaAutomation.Channels.Rules`), counted before
-  # anything runs, so a flood of messages asks no model. Who is over their own count uses none of the room's.
-  defp over(%{room: room, from: from} = heard, rules) do
-    writer = Enum.join(["channel_writer", heard.account_id, from.external_id], ":")
-
-    cond do
-      over?(writer, rules.a_writer) -> :writer
-      over?("channel_room:" <> room.id, rules.a_room) -> :room
-      true -> nil
-    end
-  end
-
-  defp over?(key, most), do: match?({:deny, _wait}, RateLimitState.hit(key, @a_day, most))
-
-  defp enough, do: gettext("That is all I can answer today. Try again tomorrow.")
 
   defp may_start(triggers, _heard, "everyone"), do: triggers
   defp may_start(_triggers, _heard, "admin"), do: []
@@ -101,31 +73,6 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
       {nil, _rule} -> []
       {_person, "linked"} -> triggers
       {person, "editors"} -> Enum.filter(triggers, &Scope.may?(&1, :switch, person))
-    end
-  end
-
-  # A few words why, once in a while to one person, or to the room for what is the room's, and never for talk
-  # that was not meant for it.
-  defp told_once(%{kind: :room}, _text, _once), do: :ok
-
-  defp told_once(%{room: room, from: from} = heard, text, {what, every_ms}) do
-    key = Enum.join(["channel_told", what, room.id, if(what != :room, do: from.external_id)], ":")
-
-    case RateLimitState.hit(key, every_ms, 1) do
-      {:allow, _count} ->
-        message = %{
-          text: text,
-          only_for: if(what != :room, do: from.external_id),
-          handle: heard.handle,
-          reply_to: heard.message_id,
-          thread: room.thread
-        }
-
-        said = "refused:" <> hash(heard.account_id <> ":" <> heard.event_id)
-        Channels.deliver(heard.site_id, room.id, message, said)
-
-      {:deny, _wait} ->
-        :ok
     end
   end
 
@@ -164,7 +111,7 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
 
   defp fire(trigger, heard, text) do
     given = %{
-      event_id: heard.account_id <> ":" <> hash(heard.event_id),
+      event_id: Taking.event_key(heard),
       once: true,
       label: said_by(heard),
       payload: %{
@@ -191,10 +138,6 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
   # Whom the run may read for: a room others read hears a guest (`MishkaAutomation.Channels.Asker`).
   defp person(%{room: %{kind: :direct}, from: %{user_id: id}}), do: id
   defp person(_others_read_it), do: nil
-
-  # An event's id is the platform's, of any length up to 200; the start keeps one of its own.
-  defp hash(event_id),
-    do: :sha256 |> :crypto.hash(event_id) |> Base.encode16(case: :lower) |> String.slice(0, 32)
 
   defp said_by(%{from: from, room: room}),
     do:

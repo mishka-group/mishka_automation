@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   alias MishkaAutomation.{Bot, BotItem, BotTeam}
   alias MishkaAutomation.Bots.Page.TeamForm
   alias MishkaAutomation.Bots.{Templates, Tools}
+  alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomationWeb.Bots.Words
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCore.Localized
@@ -92,7 +93,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
       <Components.stat_tile
         label={gettext("Bots")}
         value={(@numbers && @numbers.bots) || "-"}
-        note={gettext("{$count} awake now", count: (@numbers && @numbers.awake) || "-")}
+        note={bots_note(@numbers)}
         testid="bots-tile-bots"
       />
       <Components.stat_tile
@@ -111,10 +112,37 @@ defmodule MishkaAutomationWeb.Bots.Parts do
     """
   end
 
+  # The list under the tile has them too, last, so the number says that it leaves them out.
+  defp bots_note(%{archived: archived, awake: awake}) when archived > 0,
+    do: gettext("{$awake} awake now · {$archived} archived", awake: awake, archived: archived)
+
+  defp bots_note(numbers),
+    do: gettext("{$count} awake now", count: (numbers && numbers.awake) || "-")
+
   defp held_note(%{held: count}) when count > 0,
     do: gettext("{$count} on hold", count: count)
 
   defp held_note(_none), do: gettext("none on hold")
+
+  attr(:rooms, :list, required: true)
+
+  @doc "The rooms of a chat where people reach a team or a bot, each a link to its channel. Nothing for none."
+  def reached(assigns) do
+    ~H"""
+    <div :if={@rooms != []} class="mt-2 flex flex-wrap gap-1.5" data-testid="bot-rooms">
+      <.link
+        :for={room <- @rooms}
+        navigate={Routes.channel_path(room.account.platform)}
+        class="no-underline"
+      >
+        <Components.chip>
+          <Components.glyph name="hash" size={11} />
+          {Rooms.label(room, room.account)}
+        </Components.chip>
+      </.link>
+    </div>
+    """
+  end
 
   attr(:user, :map, required: true)
   attr(:holds, :list, required: true)

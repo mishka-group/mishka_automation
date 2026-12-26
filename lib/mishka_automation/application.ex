@@ -206,12 +206,14 @@ defmodule MishkaAutomation.Application do
   ]
 
   # Nobody signs in as a bot, its account keeps no password, and no email goes to it. A tool runs in its
-  # wake only for whoever may use it. The tabs and buttons of its page and of a team's.
+  # wake only for whoever may use it. The tabs and buttons of its page and of a team's. What is said in its
+  # room of a chat reaches it (`automation:channel:heard`).
   @bots [
     MishkaAutomation.Hooks.BotSignIn,
     MishkaAutomation.Hooks.BotPassword,
     MishkaAutomation.Hooks.BotMail,
     MishkaAutomation.Hooks.BotGuest,
+    MishkaAutomation.Hooks.BotHears,
     MishkaAutomation.Hooks.BotAllowance,
     MishkaAutomation.Hooks.BotPage,
     MishkaAutomation.Hooks.BotTeamPage,

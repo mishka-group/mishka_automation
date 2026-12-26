@@ -39,11 +39,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Bot, BotHold, BotItem, BotTeam, Scope, Topics}
-  alias MishkaAutomation.Bots.Page
+  alias MishkaAutomation.{Bot, BotHold, BotItem, BotTeam, ChannelRoom, Scope, Topics}
+  alias MishkaAutomation.Bots.{Page, Rooms}
   alias MishkaAutomation.Bots.Page.{AddForm, LeadForm, TeamEndForm}
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.{Holds, ItemActs, Levels, Parts, Rules, TeamTabs, Words}
+
+  alias MishkaAutomationWeb.Bots.{
+    Holds,
+    ItemActs,
+    Levels,
+    Parts,
+    Rules,
+    TeamRooms,
+    TeamTabs,
+    Words
+  }
+
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -77,6 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       |> ItemActs.attach(&load/1)
       |> Levels.attach(&load/1)
       |> Rules.attach(&load/1)
+      |> TeamRooms.attach(&load/1)
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
 
@@ -111,7 +123,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
     facts =
       case tab do
         %{key: "overview"} ->
-          %{members: Page.members(team, user)}
+          %{members: Page.members(team, user), rooms: Rooms.of(team, user)}
+
+        %{key: "rooms"} ->
+          TeamRooms.facts(team, user, assigns.params["chan"])
 
         %{key: "mail"} ->
           %{folders: Page.folders(team, user)}
@@ -165,7 +180,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
 
     new_socket =
       socket
-      |> assign(params: Map.take(params, ["tab", "item"]), tab: tab)
+      |> assign(params: Map.take(params, ["tab", "item", "chan"]), tab: tab)
       |> assign(folder: folder, kind: kind, q: q, result: result)
       |> assign(url_state: UrlNames.decode(kept, uri, BotItem, @names))
       |> read_tab()
@@ -268,6 +283,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
     {:noreply, new_socket}
   end
 
+  def handle_event("do_rest", _params, socket),
+    do: {:noreply, TeamRooms.pause(socket, &load/1)}
+
   def handle_event("do_lift", params, socket),
     do: {:noreply, Holds.lift(socket, params, &load/1)}
 
@@ -347,6 +365,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       %BotTeam{id: ^id} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       %{team_id: ^id} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       %Bot{} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
+      # A room that moved to another team says nothing of this one.
+      %ChannelRoom{} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       _another -> {:noreply, socket}
     end
   end

@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Hooks.BotTeamPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Bots.Page
-  alias MishkaAutomationWeb.Bots.TeamTabs
+  alias MishkaAutomationWeb.Bots.{TeamRooms, TeamTabs}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team
 
   @page MishkaAutomation.Events.bot_team_page()
@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Hooks.BotTeamPage do
       tab(:overview, gettext_noop("Overview"), 10),
       :mail |> tab(gettext_noop("Mailbox"), 20) |> Map.put(:count, {TeamTabs, :open_items}),
       tab(:budget, gettext_noop("Budget and level"), 30),
-      tab(:rooms, gettext_noop("Rooms"), 40),
+      :rooms |> tab(gettext_noop("Rooms"), 40) |> Map.put(:render, {TeamRooms, :rooms}),
       tab(:activity, gettext_noop("Activity"), 50),
       :settings |> tab(gettext_noop("Settings"), 60) |> Map.put(:permissions, Page.writers())
     ]

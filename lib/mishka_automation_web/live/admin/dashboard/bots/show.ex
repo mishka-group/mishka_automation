@@ -39,8 +39,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Bot, BotItem, BotRule, Scope, Topics}
-  alias MishkaAutomation.Bots.Page
+  alias MishkaAutomation.{Bot, BotItem, BotRule, ChannelRoom, Scope, Topics}
+  alias MishkaAutomation.Bots.{Page, Rooms}
   alias MishkaAutomation.Bots.Page.BotMoveForm
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Uses, Words}
@@ -100,17 +100,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
             header_parts: PageParts.all(@page, :header_action, context)
           )
 
-        read_level(new_socket)
+        read_tab(new_socket)
     end
   end
 
-  # Where it stands and what moved it: read only for the tab that says it.
-  defp read_level(
-         %{assigns: %{bot: %Bot{} = bot, tab: %{key: "settings"}, reader: user}} = socket
-       ),
-       do: assign(socket, :level, Levels.facts(bot, [bot], user))
+  # What the open tab alone shows: where it stands and what moved it, or the rooms people reach it in.
+  defp read_tab(%{assigns: %{bot: %Bot{} = bot, tab: %{key: key}, reader: user}} = socket) do
+    assign(socket,
+      level: if(key == "settings", do: Levels.facts(bot, [bot], user)),
+      rooms: if(key in ["overview", "uses"], do: Rooms.of(bot, user), else: [])
+    )
+  end
 
-  defp read_level(socket), do: assign(socket, :level, nil)
+  defp read_tab(socket), do: assign(socket, level: nil, rooms: [])
 
   @impl true
   def handle_params(params, uri, socket) do
@@ -127,7 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       socket
       |> assign(params: Map.take(params, ["tab"]), tab: tab, result: result)
       |> assign(url_state: UrlNames.decode(kept, uri, BotItem, @names))
-      |> read_level()
+      |> read_tab()
 
     {:noreply, new_socket}
   end
@@ -321,6 +323,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       %Bot{id: ^id} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       %BotItem{bot_id: ^id} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       %BotRule{} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
+      %ChannelRoom{} -> {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
       _another -> {:noreply, socket}
     end
   end
@@ -362,6 +365,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         record: bot,
         latest: assigns.latest,
         level: assigns.level,
+        rooms: assigns.rooms,
         may_write?: assigns.may_write?,
         result: assigns.result,
         url_state: assigns.url_state,
