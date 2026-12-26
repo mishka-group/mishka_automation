@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A job's second model that did not pass Safety is left out: no run asks it, in what is live too, and the run's line
+  says so when the first one refuses or fails. The publish goes on with a warning in its window and the Audit; only a
+  step's own model or a job's first one stops it. A site that wants it stopped picks "Stop publishing until it is
+  replaced" under its jobs in Settings, Models and providers.
 - What a failure stops is read whole in the list of suites, over two lines where its column is narrow.
 - "Try a model" and the night of Evals say from what to what they may cost before a person types.
 - What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
@@ -29,7 +33,7 @@
   themselves; the site reads "A master". Somebody of the site still gives no bot to a master.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
-- A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
+- A bot whose model did not pass Safety, its own or the first of its job, is refused with the reason under
   its Model field. A change of a bot's level reaches the workflow it runs as.
 - "Which event" puts "A blog post is published (any way)" first among a post's events, and the event of its Publish
   button says that it hears the button alone.

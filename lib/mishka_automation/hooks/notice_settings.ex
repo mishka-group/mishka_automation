@@ -210,7 +210,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       label: gettext_noop("Tell people when a model does not pass Safety"),
       description:
         gettext_noop(
-          "Once, until it passes again: those who set up the models. It takes no new job, and no workflow that uses it is published."
+          "Once, until it passes again: those who set up the models. It takes no new job, is left out as a job's second model, and stops the publish of a workflow that asks it first."
         ),
       own: gettext_noop("Models that did not pass Safety")
     },

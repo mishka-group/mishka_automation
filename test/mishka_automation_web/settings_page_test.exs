@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   import ExUnit.CaptureLog
 
   alias MishkaAutomation.Evals.Safety
-  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Settings.{Defaults, SecondModel}
 
   alias MishkaAutomation.Settings.SiteLimits
 
@@ -382,14 +382,59 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     said = "[data-testid=settings-job-default-unsafe]"
 
     line = view |> element(said) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+    assert unmarked(line) =~ "Left out: did not pass Safety."
     assert unmarked(line) =~ ~s(did not pass Safety: the example "A tool is held" failed.)
-    assert has_element?(view, said, "Nobody publishes a workflow whose step asks this job until")
-    assert has_element?(view, said <> " a[href*='safety']", "Open Safety")
+    assert unmarked(line) =~ "The job has no second model until it passes"
+    assert has_element?(view, said <> " a[href*='safety']", "Try Safety again")
     refute has_element?(view, "[data-testid=settings-job-judge-unsafe]")
+
+    # The model of a job that is asked first stops the publish instead.
+    :ok = Safety.keep([haiku.id], ctx.site.id, {:failed, "A tool is held"})
+    judge = "[data-testid=settings-job-judge-unsafe]"
+    view = open(ctx.site_conn, @path <> "?section=models")
+    assert has_element?(view, judge, "Nobody publishes a workflow whose step asks this job until")
+    assert has_element?(view, judge <> " a[href*='safety']", "Open Safety")
+    :ok = Safety.keep([haiku.id], ctx.site.id, :passed)
+    view = open(ctx.site_conn, @path <> "?section=models")
 
     typed = %{"form" => %{"jobs" => %{"default" => %{"fallback" => "stop"}}}}
     view |> form("#site-jobs-0-form", typed) |> render_change()
     refute has_element?(view, said)
+  end
+
+  test "a site says under its jobs what a second model that failed Safety stops, kept with Save the jobs",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus, "claude-haiku-5-5" => haiku}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-haiku-5-5), opts)
+
+    {:ok, 1} =
+      MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => %{"model" => haiku.id, "effort" => "2", "fallback" => opus.id}
+      })
+
+    :ok = Safety.keep([opus.id], ctx.site.id, {:failed, "A tool is held"})
+    view = open(ctx.site_conn, @path <> "?section=models")
+    form = "#site-jobs-0-form"
+    assert has_element?(view, form, "When a job's second model did not pass Safety")
+    assert has_element?(view, form <> " option[selected]", "Leave it out and tell me")
+
+    view |> form(form, %{"form" => %{"second" => "stop"}}) |> render_change()
+    view |> form(form) |> render_submit()
+    render_async(view)
+
+    assert SecondModel.stops?(ctx.site.id)
+    refute SecondModel.stops?(create_site!().id)
+    said = "[data-testid=settings-job-default-unsafe]"
+    view = open(ctx.site_conn, @path <> "?section=models")
+    assert has_element?(view, said, "No workflow whose step asks this job is published until")
+
+    assert has_element?(
+             view,
+             form <> " option[selected]",
+             "Stop publishing until it is replaced"
+           )
   end
 
   test "a job is cleared with No model, which says that its steps stop until then", ctx do
@@ -444,7 +489,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view = ctx |> conn_of(unquote(person)) |> open(@path <> "?section=models")
       pick = "[data-testid=settings-job-default-model"
-      refute has_element?(view, "#site-jobs-0-form-wrapper select")
+      refute has_element?(view, "#site-jobs-0-form-wrapper select[name^='form[jobs]']")
       assert has_element?(view, pick <> "]", "Pick a model")
 
       view |> element(pick <> "]") |> render_click()

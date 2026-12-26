@@ -427,8 +427,8 @@ defmodule MishkaAutomation.Settings.Providers do
   its calls today are the usage rows' (`MishkaAutomation.Spend.Page.models/4`). `labels` names its model and its fallback as their selects draw them
   (`%{row_id => label}`), marked "(off)" or "(not tested)" when one may no longer take a job, so
   a select still shows what the job uses. `unsafe` says why of the one of them that did not pass Safety
-  (`%{row_id => why}`, `MishkaAutomation.Evals.Safety.failed/1`): no workflow with a step on that job is
-  published. `providers` are `list/1`'s, so no model is read twice:
+  (`%{row_id => why}`, `MishkaAutomation.Evals.Safety.failed/1`): as the job's first model no workflow with
+  a step on it is published, as its second one it is left out. `providers` are `list/1`'s, so no model is read twice:
   one query.
   """
   @spec jobs(String.t() | nil, [provider()]) :: [map()]
