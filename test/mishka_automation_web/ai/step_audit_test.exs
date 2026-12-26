@@ -445,12 +445,14 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     log = step("flow.log", %{"message" => "x"})
     assert {[], []} = queries(fn -> found([log], ctx) end)
 
-    assert {[], []} = queries(fn -> found([step("ai.generate", %{"prompt" => "x"})], ctx) end)
+    # What Safety said of the models it asks.
+    assert {[], [_safety]} =
+             queries(fn -> found([step("ai.generate", %{"prompt" => "x"})], ctx) end)
 
     one = [agent(%{})]
     three = for n <- 1..3, do: Map.put(hd(one), "id", "ask#{n}")
     {[], asked} = queries(fn -> found(one, ctx) end)
-    assert [_, _, _, _, _] = asked
+    assert length(asked) == 6
     assert {[], ^asked} = queries(fn -> found(three, ctx) end)
   end
 
@@ -471,6 +473,6 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     assert Enum.frequencies_by(found, & &1.rule) ==
              %{"ai_not_for_owner" => 3, "ai_outside_changes" => 3, "ai_no_budget" => 1}
 
-    assert length(asked) == 8
+    assert length(asked) == 9
   end
 end

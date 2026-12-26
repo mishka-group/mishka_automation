@@ -53,7 +53,7 @@ A step names a job. `MishkaAutomation.AI.Models.for_job(site_id, job, started_by
 answers, in four queries:
 
 ```elixir
-{:ok, %{provider: provider, model: model, effort: :medium, key: key, fallback: nil, fell_back: nil}}
+{:ok, %{provider: provider, model: model, effort: :medium, key: key, fallback: nil, left_out: nil, fell_back: nil}}
 ```
 
 It uses the fallback, and says why in `fell_back` (and telemetry
@@ -61,6 +61,12 @@ It uses the fallback, and says why in `fell_back` (and telemetry
 not connected, has no key for this run, or may not run with nobody watching (`unattended: false`
 and `started_by: :itself`). With neither usable it answers `{:error, why}`; with no row for the
 job, `{:error, :no_job}`.
+
+A fallback that did not pass Safety is no fallback in any run, live workflows included (ADR 0091): it stands in
+`left_out`, an error is `{:error, {why, left_out}}`, and a call that ends with nothing to fall back to says "No
+second model answered: … did not pass Safety." Everything that asks a job's models goes through `for_job/3`, so it
+holds for steps, agents, the assistant, the judge, the evals of a workflow and its night on the second models. A model
+Safety did not try yet still answers.
 
 ## The rules a job row keeps
 
@@ -905,9 +911,12 @@ another extension's step type may name one too):
   (`AI.Hooks.ToDo` on `"automation:workflow:to_do"`, `AI.Unanswered`) names the job or the provider
   and links to Settings; in the Audit it is `ai_no_key` on the step, a warning, so the sandbox still
   tries the draft. A comparison that goes on without one of its models only warns.
-- A step whose model failed Safety, by itself, by its job or as its job's second model, holds the publish the
+- A step whose model failed Safety, by itself or as the first model of its job, holds the publish the
   same way: the to-do item "Its models passed Safety", listed only then (`Evals.Safety.held/2`), in the Audit
-  `model_unsafe` on each such step, with where another model is picked.
+  `model_unsafe` on each such step, with where another model is picked. A job's second model that failed is left out
+  and holds nothing: the publish window and the Audit (`model_left_out`) say so (`Evals.Safety.left_out/2`). A site
+  that wants it stopped says so under its jobs, "When a job's second model did not pass Safety"
+  (`Settings.SecondModel`).
 - "+ Value from a step" and "Gives to later steps" list what a step's own settings name beside its
   type's values: the fields of Extract and of an agent's answer, `winner.text` of Compare models
   (`c:StepType.outputs_of/1`, `StepType.Output.entries/2`). The Audit warns about a path no step

@@ -515,7 +515,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
-  def banner(%{banner: %{kind: kind}} = assigns) when kind in [:healthy, :warned, :stopped] do
+  def banner(%{banner: %{kind: kind}} = assigns)
+      when kind in [:healthy, :last_run, :warned, :stopped] do
     assigns = styled(assigns)
 
     ~H"""
@@ -648,11 +649,11 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   def banner(assigns), do: ~H""
 
   defp calm_class(:warned), do: "border-[#f0e1b8] bg-[#fffdf6]"
-  defp calm_class(:stopped), do: "border-[#e4e2dc] bg-[#f7f6f3]"
+  defp calm_class(kind) when kind in [:last_run, :stopped], do: "border-[#e4e2dc] bg-[#f7f6f3]"
   defp calm_class(:healthy), do: "border-[#cfe9dc] bg-[#f3f8f4]"
 
   defp calm_tone(:warned), do: :warn
-  defp calm_tone(:stopped), do: :mute
+  defp calm_tone(kind) when kind in [:last_run, :stopped], do: :mute
   defp calm_tone(:healthy), do: :ok
 
   defp styled(assigns), do: assign(assigns, b2: @b2, rose: @rose, title_class: @title)
