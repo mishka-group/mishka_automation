@@ -10,6 +10,8 @@ defmodule MishkaAutomationWeb.HubClientEndTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.Test.Hub
+
   require Ash.Query
 
   alias MishkaAutomation.HubClient
@@ -58,6 +60,60 @@ defmodule MishkaAutomationWeb.HubClientEndTest do
 
       assert has_element?(view, "[data-testid=hub-client-head-revoke]")
       refute has_element?(view, "[data-testid=hub-client-head-end_sign_in]")
+    end
+  end
+
+  describe "an agent that signs itself out" do
+    test "is said on its page, the clients and its person, at once; an admin sees no more to end",
+         ctx do
+      %{access_token: token, refresh_token: refresh, client: client} =
+        oauth_sign_in!(ctx.site_admin, ctx.site.id, "read")
+
+      called = build_conn_for_host() |> call_hub(token, "read", "tools/list")
+      assert called.status == 200
+      agent = agent_of!(ctx, client)
+
+      views =
+        for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+          {:ok, view, _html} = open_hub(conn, :client, agent)
+          assert has_element?(view, "[data-testid=hub-client-state]", "Active now")
+          view
+        end
+
+      settled(views, fn -> give_back!(ctx, refresh, client) end)
+
+      for view <- views do
+        assert has_element?(view, "[data-testid=hub-client-state]", "Signed out by the agent")
+        assert has_element?(view, "[data-testid=hub-client-revoked]", "It ended its own sign-in")
+        refute has_element?(view, "[data-testid=hub-client-revoked]", "Revoked")
+        refute has_element?(view, "[data-testid=hub-client-head-end_sign_in]")
+      end
+
+      for {page, subject, opts} <- [
+            {:clients, nil, []},
+            {:person, ctx.site_admin, [tab: "automation.person.agent_access"]}
+          ],
+          conn <- [ctx.site_admin_conn, ctx.master_conn] do
+        {:ok, view, _html} = open_hub(conn, page, subject, opts)
+        row = "[data-testid=hub-client-row][data-state=revoked]"
+
+        assert has_element?(view, row, "Signed out by the agent")
+        refute has_element?(view, row <> " [data-testid=hub-client-why]")
+      end
+    end
+
+    defp agent_of!(ctx, client) do
+      HubClient
+      |> Ash.Query.filter(oauth_client == ^client.id)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    defp give_back!(_ctx, refresh, client) do
+      answer =
+        build_conn_for_host()
+        |> post("/oauth/revoke", %{"token" => refresh, "client_id" => client.id})
+
+      assert answer.status == 200
     end
   end
 

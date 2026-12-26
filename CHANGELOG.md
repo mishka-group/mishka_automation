@@ -515,3 +515,5 @@
 - The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
   with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
   menu with the next release of the core.
+- An agent that signs itself out (`claude mcp logout`) says "Signed out by the agent" at once, in the hub's clients, on
+  its page and on its person's, where it still said "Active now". One whose token was used twice says that.

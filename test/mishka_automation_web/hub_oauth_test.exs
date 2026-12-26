@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias AshAuthentication.Oauth2Server.{Jwt, PKCE}
-  alias MishkaAutomation.Hub.{OAuth, Rules, Settings}
+  alias MishkaAutomation.Hub.{OAuth, Rules, Settings, SignIns}
   alias MishkaAutomation.Hub.OAuth.Request
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubClient
@@ -453,6 +453,87 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     assert %{read_only: true} = signed_in_as(narrow, ctx.site)
   end
 
+  describe "an agent that signs itself out" do
+    defp give_back(token, client, host \\ "localhost"),
+      do:
+        host
+        |> build_conn_for_host()
+        |> post("/oauth/revoke", %{"token" => token, "client_id" => client_id(client)})
+
+    test "is ended in the hub too, says who ended it, and a new sign-in is another client",
+         ctx do
+      %{access_token: access, refresh_token: refresh_token, client: client} =
+        oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+      %{access_token: other} = oauth_sign_in!(ctx.staff, ctx.site.id, "dev", client: client)
+      assert {200, _tools} = list(access)
+      assert {200, _tools} = list(other)
+      assert [_one, _two] = agents(ctx.site.id)
+
+      assert response(give_back(refresh_token, client), 200)
+
+      assert [ended] = Enum.filter(agents(ctx.site.id), & &1.revoked_at)
+      assert SignIns.by_agent?(ended)
+      assert unmarked(ended.revoked_why) == "Signed out by the agent"
+
+      assert {401, _refused} = list(access)
+      assert refresh(refresh_token, client).status == 400
+
+      assert %{revoked_at: %DateTime{}} =
+               Ash.reload!(ended, tenant: ctx.site.id, authorize?: false)
+
+      assert {200, _tools} = list(other)
+
+      %{access_token: again} = oauth_sign_in!(ctx.staff, ctx.site.id, "dev", client: client)
+      assert {200, _tools} = list(again)
+      assert [_ended] = Enum.filter(agents(ctx.site.id), & &1.revoked_at)
+      assert length(agents(ctx.site.id)) == 3
+    end
+
+    test "before its first call leaves no client, and its token makes none", ctx do
+      %{access_token: access, refresh_token: refresh_token, client: client} =
+        oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+      assert response(give_back(refresh_token, client), 200)
+      assert {401, _refused} = list(access)
+      assert agents(ctx.site.id) == []
+    end
+
+    test "a token sent to another site's address ends nothing", ctx do
+      %{access_token: access, refresh_token: refresh_token, client: client} =
+        oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+      assert {200, _tools} = list(access)
+
+      other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+      cache_site(other)
+      :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      give_back(refresh_token, client, other.host)
+      assert {200, _tools} = list(access)
+      assert [%{revoked_at: nil}] = agents(ctx.site.id)
+    end
+
+    test "one an admin ended keeps the admin's reason", ctx do
+      %{access_token: access, refresh_token: refresh_token, client: client} =
+        oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+      assert {200, _tools} = list(access)
+      [agent] = agents(ctx.site.id)
+
+      agent
+      |> Ash.Changeset.for_update(:revoke, %{why: "lost laptop"},
+        actor: ctx.staff,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      give_back(refresh_token, client)
+      assert [%{revoked_why: "lost laptop"} = ended] = agents(ctx.site.id)
+      refute SignIns.by_agent?(ended)
+    end
+  end
+
   defp signed_in_as(token, site) do
     group = MishkaAutomation.Hub.Catalog.group(site.id, "dev")
     data = %{token: token, site_id: site.id, group: group, client: nil}
@@ -594,7 +675,9 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
 
     assert refresh(refresh_token, client).status == 400
     assert {401, _refused} = list(second)
-    assert [_one_agent] = agents(ctx.site.id)
+    assert [%{revoked_at: %DateTime{}} = ended] = agents(ctx.site.id)
+    assert unmarked(ended.revoked_why) =~ "used twice"
+    refute SignIns.by_agent?(ended)
   end
 
   test "an agent of a person who is gone is refused, and no row is made for them again", ctx do
