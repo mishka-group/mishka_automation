@@ -192,7 +192,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         field :project_id, :relation do
           visible &Choices.alone?/1
           resource MishkaAutomation.Project
-          display_field :name
+          display_field &Pickers.project_label/2
           search_field :name
           mode :search
           load_action :pick
@@ -520,7 +520,9 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       end
 
       hooks do
-        on_validate fn params, _state -> WorkRows.started(params) end
+        on_validate fn params, state ->
+          params |> WorkRows.started() |> Choices.agent_picked(state)
+        end
       end
 
       data_loader do

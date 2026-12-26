@@ -154,7 +154,7 @@ END
 ```
 
 **4. Pair it.** On the site open Automation, Coding agents, and press "Pair a machine". Give it a name, pick
-"A runner takes signed tasks" and its agent, and on the tab "Limits" pick **every project whose workflows may use
+"A runner takes signed tasks" and its agent, and pick **every project whose workflows may use
 it**: a task of another project never reaches it. Press "Make the pairing code": the window shows a command with a code
 that works for ten minutes. Run it:
 
@@ -323,6 +323,12 @@ starts the agent and it takes work through the hub; `:runner`, the runner on tha
 Pair a machine ▶ a code, shown once ▶ the agent calls machines.pair   ▶ paired: its hub client is the machine
                                     ▶ the runner posts it to its door ▶ paired: the answer holds its own key
 ```
+
+The window writes the sentence for the agent, "Pair this machine with the code … on the mishka server.", where
+`mishka` is the site's name in the agent's own settings. Without the name of the server an agent may not look for the
+tool. When no machine takes a ready task, the page of its run and its own page say why, with the way to the machine's
+settings for whoever may change them (`Coding.Machines.Open.held/2`). The agent hears why too, and the name of a project
+only when the person it works for may see it.
 
 The agent's hub key must be one that may change things: a key that only reads finds neither `machines.pair`
 nor `tasks.claim`, and `tasks.list` tells it so.

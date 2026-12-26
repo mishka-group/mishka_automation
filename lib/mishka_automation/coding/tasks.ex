@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Coding.Tasks do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.{Coding, CodingMachine, CodingMessage, CodingTask, Plugins}
+  alias MishkaAutomation.{Coding, CodingMachine, CodingMessage, CodingTask, Plugins, Project}
   alias MishkaAutomation.Coding.{HandIn, Machines}
   alias MishkaAutomation.Coding.Tasks.Stage
 
@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Coding.Tasks do
       nil ->
         {:error,
          gettext(
-           "You are not a machine of this site yet. Ask a person for a code of the page Coding agents, then call machines.pair."
+           "This machine is not paired with this site yet. Ask a person for a code of the page Coding agents, then call machines.pair with it."
          )}
     end
   end
@@ -79,10 +79,12 @@ defmodule MishkaAutomation.Coding.Tasks do
 
   @doc """
   What `machine` holds (`yours`), what it may take (`ready`, the oldest first, at most #{@page}, with
-  `more` when there are others) and, when it may take nothing now, `why`. Two reads.
+  `more` when there are others) and, when it may take nothing now, `why`. When nothing is ready for it, `why`
+  names the first task it is kept from by its projects alone, if `actor` may read that one. Two reads, up to
+  four when nothing is ready.
   """
-  @spec offered(CodingMachine.t(), String.t() | nil) :: map()
-  def offered(machine, repository) do
+  @spec offered(CodingMachine.t(), String.t() | nil, map() | nil) :: map()
+  def offered(machine, repository, actor \\ nil) do
     yours = machine |> holding() |> Ash.read!(tenant: machine.site_id, authorize?: false)
 
     case room(machine, length(yours)) do
@@ -95,10 +97,33 @@ defmodule MishkaAutomation.Coding.Tasks do
           |> Ash.Query.limit(@page + 1)
           |> Ash.read!(tenant: machine.site_id, authorize?: false)
 
-        %{yours: yours, ready: Enum.take(ready, @page), more: length(ready) > @page, why: nil}
+        why = if ready == [] and yours == [], do: elsewhere(machine, repository, actor)
+        %{yours: yours, ready: Enum.take(ready, @page), more: length(ready) > @page, why: why}
 
       {:error, why} ->
         %{yours: yours, ready: [], more: false, why: why}
+    end
+  end
+
+  defp elsewhere(_machine, _repository, nil), do: nil
+
+  defp elsewhere(machine, repository, actor) do
+    machine
+    |> fit(nil)
+    |> Ash.Query.filter(project_id not in ^machine.project_ids)
+    |> in_repository(repository)
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(tenant: machine.site_id, actor: actor)
+    |> case do
+      {:ok, %CodingTask{} = task} ->
+        gettext("The task \"{$title}\" waits: {$why}",
+          title: task.title,
+          why: other_project(task, actor)
+        )
+
+      _none_or_may_not ->
+        nil
     end
   end
 
@@ -114,25 +139,31 @@ defmodule MishkaAutomation.Coding.Tasks do
     do: machine |> fitting(can) |> Ash.exists?(tenant: machine.site_id, authorize?: false)
 
   @doc """
-  Gives the ready task `id` to `machine`, the oldest it may take for nil, or says why not. `can` as for
-  `waiting?/2`; without it the sandboxes of the machine count.
+  Gives the ready task `id` to `machine`, the oldest it may take for nil, or says why not.
+
+    * `:can`: as for `waiting?/2`; without it the sandboxes of the machine count;
+    * `:actor`: the person the agent works for. The reason names what they may read and nothing else, so a
+      task or a project that is not theirs is not told.
   """
-  @spec claim(CodingMachine.t(), String.t() | nil, map() | nil) ::
+  @spec claim(CodingMachine.t(), String.t() | nil, keyword()) ::
           {:ok, CodingTask.t()} | {:error, String.t()}
-  def claim(%{site_id: site_id} = machine, id, can \\ nil) do
+  def claim(%{site_id: site_id} = machine, id, opts \\ []) do
     [CodingMachine, CodingTask]
-    |> Ash.transact(fn -> {:claim, take(machine, id, can)} end)
+    |> Ash.transact(fn -> {:claim, take(machine, id, opts[:can])} end)
     |> case do
       {:ok, {:claim, {:ok, task}}} ->
         meta = %{site_id: site_id, task_id: task.id, machine_id: machine.id}
         :telemetry.execute(@claimed, %{count: 1}, meta)
         {:ok, task}
 
+      {:ok, {:claim, :not_ready}} ->
+        {:error, why_not(machine, id, opts[:actor])}
+
       {:ok, {:claim, refused}} ->
         refused
 
       {:error, _error} ->
-        taken()
+        {:error, not_ready()}
     end
   end
 
@@ -147,7 +178,7 @@ defmodule MishkaAutomation.Coding.Tasks do
       act(task, :claim, %{machine_id: machine.id, machine: to_string(machine.name)})
     else
       nil when is_nil(id) -> none()
-      nil -> taken()
+      nil -> :not_ready
       {:error, _sentence} = refused -> refused
     end
   end
@@ -169,8 +200,59 @@ defmodule MishkaAutomation.Coding.Tasks do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
-  defp taken,
-    do: {:error, gettext("This task is not ready for you. Call tasks.list to see what is.")}
+  defp not_ready, do: gettext("This task is not ready for you. Call tasks.list to see what is.")
+
+  defp why_not(_machine, _id, nil), do: not_ready()
+
+  defp why_not(%{site_id: site_id} = machine, id, actor) do
+    case CodingTask.of(id, actor) do
+      {:ok, %{site_id: ^site_id} = task} -> refusal(machine, task, actor) || not_ready()
+      _none_or_may_not -> not_ready()
+    end
+  end
+
+  defp refusal(%{id: id}, %{state: state, machine_id: holder}, _actor) when state != :ready do
+    cond do
+      state in CodingTask.ended() ->
+        gettext("This task is over. Call tasks.list for another.")
+
+      holder == id ->
+        gettext("This task is yours already. Call tasks.context to go on with it.")
+
+      true ->
+        gettext("Another machine has this task. Call tasks.list for another.")
+    end
+  end
+
+  defp refusal(%{id: id}, %{machine_id: other}, _actor) when is_binary(other) and other != id,
+    do: gettext("This task waits for another machine. Call tasks.list for another.")
+
+  defp refusal(machine, task, actor) do
+    case fits(machine, %{task | outside: task.outside and task.vouched_machine_id != machine.id}) do
+      :ok ->
+        if machine.id in task.given_back_by,
+          do: gettext("You gave this task back. A person has to give it to you again.")
+
+      {:error, why} ->
+        if task.project_id in machine.project_ids, do: why, else: other_project(task, actor)
+    end
+  end
+
+  # A person may read a task and not its project.
+  defp other_project(%{project_id: id, site_id: site_id}, actor) do
+    case Ash.get(Project, id, actor: actor, tenant: site_id) do
+      {:ok, %{name: name}} ->
+        gettext(
+          "This machine does not work for the project \"{$project}\". A person can change that in the settings of the machine, on the page Coding agents.",
+          project: to_string(name)
+        )
+
+      {:error, _may_not} ->
+        gettext(
+          "This machine does not work for its project. A person can change that in the settings of the machine, on the page Coding agents."
+        )
+    end
+  end
 
   defp none,
     do:
@@ -179,11 +261,15 @@ defmodule MishkaAutomation.Coding.Tasks do
   defp holding(machine),
     do: Ash.Query.filter(CodingTask, machine_id == ^machine.id and state in ^CodingTask.held())
 
-  defp fitting(machine, can \\ nil) do
+  defp fitting(machine, can \\ nil),
+    do: machine |> fit(can) |> Ash.Query.filter(project_id in ^machine.project_ids)
+
+  # What it may take but for its projects.
+  defp fit(machine, can) do
     strict? = if can, do: can.strict?, else: strict?(machine)
 
     CodingTask
-    |> Ash.Query.filter(state == :ready and project_id in ^machine.project_ids)
+    |> Ash.Query.filter(state == :ready)
     |> Ash.Query.filter(
       (is_nil(machine_id) and ^machine.id not in given_back_by) or machine_id == ^machine.id
     )

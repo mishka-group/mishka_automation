@@ -114,6 +114,10 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm do
         end
       end
 
+      hooks do
+        on_validate &Choices.agent_picked/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
