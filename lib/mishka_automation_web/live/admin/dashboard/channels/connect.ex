@@ -226,7 +226,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       title: gettext("Start over with {$name}?", name: label(socket)),
       body:
         gettext(
-          "What you pasted here is removed and the steps begin again. An account that is already connected is not touched."
+          "What you pasted here is removed and the steps begin again. An account that is already connected is not touched. This cannot be taken back."
         ),
       tone: :warn,
       confirm_label: gettext("Start over"),

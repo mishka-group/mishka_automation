@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.Triggers.OwnAddressTest do
       draft = calls("http://localhost:8767/orders")
 
       assert [found] = found(ctx, draft)
-      assert %{rule: "inside_address", holds: true, field: "url"} = found
+      assert %{rule: "inside_address", level: :error, holds: true, field: "url"} = found
       assert unmarked(found.message) =~ "The address points inside this network"
 
       assert [%{rule: "inside_address"}] =

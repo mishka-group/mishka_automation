@@ -5,9 +5,9 @@
 defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
   @moduledoc """
   The OpenAPI file of a service on the hub changes (ADR 0083). A waiting card says an
-  operation's words of now, and a yes to the ones it showed before runs nothing. A live
-  workflow whose operation left the file waits and goes on when it is back. The eval suite of a
-  workflow whose agent may call one is asked.
+  operation's words of now, and a yes to the ones it showed before runs nothing. One let run alone
+  asks first once the file sends it to another address. A live workflow whose operation left the file
+  waits and goes on when it is back. The eval suite of a workflow whose agent may call one is asked.
   """
   # The site's tool policies and the job queue are every test's.
   use MishkaAutomation.Test.Case, async: false
@@ -150,6 +150,21 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
              "In the words of the outside server Shop: POST /orders. Creates an order"
 
     assert orders() == []
+  end
+
+  test "an operation let run alone asks first once the file sends it elsewhere, until chosen again",
+       ctx do
+    policy!(ctx, :alone)
+    agent = HubLua.caller(ctx.admin, ctx.site.id, read_only: false)
+    order = fn -> Call.run(agent, @tool, %{"sku" => "a-1"}) end
+    assert {:ok, _answer} = order.()
+
+    file!(ctx, Map.put(without_orders(), "/orders/paid", Map.take(shop()["/orders"], ["post"])))
+    assert {:asked, _card} = order.()
+    assert [_the_first] = orders()
+
+    policy!(ctx, :alone)
+    assert {:ok, _answer} = order.()
   end
 
   test "a live workflow waits while its operation is not in the file, and goes on when it is",

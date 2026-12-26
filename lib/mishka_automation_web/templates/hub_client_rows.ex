@@ -222,6 +222,14 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
             @record
           )}
         </span>
+        <span
+          :if={@client_state == :revoked && @record.revoked_why}
+          class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
+          title={@record.revoked_why}
+          data-testid="hub-client-why"
+        >
+          {@record.revoked_why}
+        </span>
       </span>
       <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
       <span

@@ -61,6 +61,17 @@ nobody has written its fence below.
    hides, names people and permissions by their words, and quotes what an agent wrote
    (`tools/handed_test.exs`, `hub/card_values_test.exs`, `hub/readable_cards_test.exs`).
 
+6. **Fixed 2026-12-26: a second reader's list.** A key's rule follows the rule of making the key
+   (`Validations.HubActsAs.may_give?/2`, `hub_row_rules_test.exs`), and so does raising its calls a
+   minute (`hub_client_test.exs`). Every message of a signed-in caller is counted
+   (`Hub.Call.message_room/3`, `hub_strict_door_test.exs`). An agent's sign-in ends with its
+   person's other sessions (`Hub.SignIns`, `hub/sign_ins_test.exs`). Rotates of one key at the same
+   moment leave one (`hub/rotate_race_test.exs`). An outside tool whose name, input or choice
+   cannot be shown as it is stays out, and its other words are shown without hidden letters
+   (`Hub.Servers.Definition`, `hub/servers_test.exs`). A request has one time limit for its whole
+   answer (`StepType.Net`, `step_type/net_request_test.exs`). A warning about something that could
+   not be built or written names the kinds of its errors (`Hub.Error.Raised.kinds/1`).
+
 ## The wider surface, read on 2026-12-19
 
 The doors around the tools, read in the code on local `master` (`3d1f300e`). No new finding;

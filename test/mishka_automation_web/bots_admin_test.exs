@@ -206,8 +206,94 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       assert has_element?(wakes, "[data-testid=bot-item-run][href='#{Routes.run_path(run_id)}']")
       assert text(wakes, "bot-number-wakes") =~ "1"
 
+      overview = open(ctx.conn, Routes.bot_path(bot.id))
+      latest = "[data-testid=bot-latest-wake]"
+      assert has_element?(overview, "#{latest}[href='#{Routes.run_path(run_id)}']")
+
+      # Who may not read runs is led to the bot's own wakes.
+      reader = ctx |> as([@bots, @knowledge]) |> open(Routes.bot_path(bot.id))
+      assert has_element?(reader, "#{latest}[href='#{Routes.bot_path(bot.id, "wakes")}']")
+
       run = open(ctx.conn, Routes.run_path(run_id))
       assert render(run) =~ "asked it a question"
+    end
+
+    test "at level 1 waits for a person, and leads whoever may answer to the card", ctx do
+      ctx = stand_in(ctx)
+      bot = bot!(ctx, %{level: 1, tools: []})
+      say!(ctx, bot, "May I look?")
+      drain()
+
+      [%{run_id: run_id}] = Ash.read!(BotItem, opts(ctx))
+
+      [card] =
+        MishkaAutomation.Wait
+        |> Ash.Query.for_read(:engine_read)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.filter(&(&1.run_id == run_id and &1.kind == :decision))
+
+      link = "[data-testid=bot-item-card][href='#{Routes.decisions_path(card.id)}']"
+      master = log_in(build_conn_for_host(), create_user_with_permissions!(["*"]))
+
+      for conn <- [ctx.conn, master] do
+        view = open(conn, Routes.bot_path(bot.id, "mail"))
+        assert text(view, "bot-item") =~ "Waits for a person"
+        assert has_element?(view, link)
+      end
+
+      reader = ctx |> as([@bots, @knowledge]) |> open(Routes.bot_path(bot.id, "mail"))
+      assert text(reader, "bot-item") =~ "Waits for a person"
+      refute has_element?(reader, "[data-testid=bot-item-card]")
+    end
+
+    test "says why it has no answer on a site without a model", ctx do
+      bot = bot!(ctx, %{tools: []})
+      say!(ctx, bot, "Hello?")
+      drain()
+
+      view = open(ctx.conn, Routes.bot_path(bot.id, "mail"))
+      assert text(view, "bot-item") =~ "No answer"
+      assert text(view, "bot-item-note") =~ "No model"
+    end
+
+    test "leads from its numbers and its owner to what they are about", ctx do
+      bot = bot!(ctx)
+      view = open(ctx.conn, Routes.bot_path(bot.id))
+
+      for {testid, path} <- [
+            {"bot-number-wakes", Routes.bot_path(bot.id, "wakes")},
+            {"bot-number-asked", Routes.bot_path(bot.id, "wakes") <> "&result=asked"},
+            {"bot-number-holds", Routes.bot_path(bot.id, "mail")},
+            {"bot-number-level", Routes.trust_path()},
+            {"bot-owner", Routes.person_path(ctx.admin.id)}
+          ],
+          do: assert(has_element?(view, "[data-testid=#{testid}][href='#{path}']"))
+
+      reader = ctx |> as([@bots]) |> open(Routes.bot_path(bot.id))
+      refute has_element?(reader, "[data-testid=bot-number-level][href]")
+      refute has_element?(reader, "[data-testid=bot-owner][href]")
+    end
+
+    test "is changed on its Settings tab, and what was not saved is dropped", ctx do
+      bot = bot!(ctx)
+      view = open(ctx.conn, Routes.bot_path(bot.id, "settings"))
+      typed = %{"form" => %{"name" => "Help bot"}}
+
+      view |> form("[data-testid=bot-settings] form", typed) |> render_change()
+      press(view, "bot-settings-discard")
+      settled(view)
+      assert has_element?(view, "[data-testid=bot-settings] input[value='Desk bot']")
+
+      view |> form("[data-testid=bot-settings] form", typed) |> render_submit()
+      settled(view)
+
+      assert %{name: "Help bot", tools: ["knowledge.search"]} = Ash.get!(Bot, bot.id, opts(ctx))
+      assert has_element?(view, "[data-testid=bot-settings] input[value='Help bot']")
+
+      MishkaAutomation.archive_bot!(bot, %{archive_note: "Done"}, opts(ctx))
+      archived = open(ctx.conn, Routes.bot_path(bot.id, "settings"))
+      assert has_element?(archived, "[data-testid=bot-settings-archived]")
+      refute has_element?(archived, "[data-testid=bot-settings] form")
     end
 
     test "is paused with why, put on again, archived with why and brought back", ctx do

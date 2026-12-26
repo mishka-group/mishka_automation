@@ -112,7 +112,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
       title: gettext("Disconnect {$name}?", name: name(account)),
       body:
         gettext(
-          "Its secrets are removed at once and nothing is heard or sent any more. What waits to be read is not read. To use it again you connect it again."
+          "Its secrets are removed at once and nothing is heard or sent any more. What waits to be read is not read. To use it again you connect it again. This cannot be taken back."
         ),
       tone: :danger,
       confirm_label: gettext("Disconnect"),

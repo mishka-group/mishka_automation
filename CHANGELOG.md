@@ -3,6 +3,16 @@
 ## 0.0.1
 
 - Initial version
+- A page with a Save bar asks "Discard your changes?" before a link leaves it, not only before another tab of it.
+- A workflow whose web step calls an address inside this network has an error in the Audit, since every run of it would
+  fail; it was a warning.
+- A machine whose hub key was revoked says so at once, on its page and in the list, with the way to a new key.
+- "Try a model" says one thing in its line, its cell and its button. "Run it on another model" offers only other models,
+  opens beside the case and says how the case ended. A model that does a suite's work already is not tried on it.
+- The Policy tab of a tool shows what is in force. A choice of the site that a rule holds back is named beside it.
+- The Audit tells a workflow's owner to sign in to a server of the MCP hub where each person signs in by themselves.
+- "Back to the defaults" of the limits names each value that changes, the old one and the new one. Turning a tool off
+  asks why, as turning a skill off does. A question about something that has no Undo says that it cannot be taken back.
 - "Run it in memory" in the Audit of a workflow that is to answer a CMS event, but is durable: a window says what a
   run in memory gives up, sets how the workflow runs, and takes it back with "Undo". The help of "How it runs" on the
   Settings tab names this case too.
@@ -35,6 +45,11 @@
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- An agent's sign-in to the MCP hub ends when its person gets a new password or is signed out everywhere, and says so.
+  Access keys stay. A rule of a key is loosened or taken away by the key's person, whoever may make such a key, or a
+  master. A caller's messages a minute have a limit in Settings, Limits.
+- A tool of an outside server that runs on its own asks first again once its server changes it, until somebody
+  chooses again. Its page and the Library say what changed, and the bell does when a live workflow uses it.
 - "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
   tick them and make them tools, up to 200.
 - An operation of an API whose filter or other optional input is too big to list is a tool too. The tool's page and an

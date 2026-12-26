@@ -13,8 +13,11 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
 
   A new key of a client (`MishkaAutomation.HubClient :rotate`) comes back in clear to whoever asks
   for it, so the same holds for them: their own client's, one they could have made for that person,
-  or any for a master. So it does for whoever gives a client another group or lets it change things
-  (`:change_scope`).
+  or any for a master. So it does for whoever gives a client another group, more calls a minute or
+  lets it change things (`:change_scope`), and for whoever takes one of its own rules away or
+  loosens one (`may_give?/2`, `MishkaAutomation.Resources.Changes.HubRuleChanged`).
+
+  With `raised: field` it asks only when the change makes that number bigger.
   """
 
   use Ash.Resource.Validation
@@ -25,7 +28,12 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
   alias MishkaCmsCore.Accounts.User
 
   @impl true
-  def validate(%{action_type: :update}, _opts, %{actor: %{site_id: nil}}), do: :ok
+  def validate(%{action_type: :update} = changeset, opts, %{actor: %{} = actor}) do
+    case raised?(changeset, opts[:raised]) and not may_give?(actor, changeset.data) do
+      true -> refused()
+      false -> :ok
+    end
+  end
 
   def validate(changeset, _opts, %{actor: %{id: actor_id} = actor}) do
     case Ash.Changeset.get_attribute(changeset, :user_id) do
@@ -44,22 +52,42 @@ defmodule MishkaAutomation.Resources.Validations.HubActsAs do
 
   def validate(_changeset, _opts, _context), do: refused()
 
+  @doc """
+  Whether `actor` may give `client` more than it has: their own client, one they could have made
+  for its person, or any for a master. One read of the person and their permissions, only for
+  another person's.
+  """
+  @spec may_give?(map(), map()) :: boolean()
+  def may_give?(%{site_id: nil}, _client), do: true
+  def may_give?(%{id: id}, %{user_id: id}), do: true
+
+  def may_give?(actor, %{user_id: user_id, site_id: site_id}),
+    do: match?({:ok, _person}, person(actor, user_id, site_id))
+
+  defp raised?(_changeset, nil), do: true
+
+  defp raised?(%{data: data} = changeset, field),
+    do: Ash.Changeset.get_attribute(changeset, field) > Map.fetch!(data, field)
+
   defp another(changeset, actor, user_id, site_id) do
+    case person(actor, user_id, site_id) do
+      {:ok, person} -> HubWrites.acting_person(changeset, person, site_id)
+      :refused -> refused()
+    end
+  end
+
+  # The person of the site a client of `actor` may act as, with their permissions.
+  defp person(actor, user_id, site_id) do
     with true <-
            AccessPermissions.match?(actor, %{}, permissions: MishkaAutomation.HubClient.manage()),
          {:ok, %{site_id: ^site_id} = person} when is_binary(site_id) <-
            Ash.get(User, user_id, load: [permissions: [:name]], authorize?: false),
          [] <- AccessPermissions.beyond(actor, Enum.map(person.permissions, & &1.name)) do
-      may_hold(changeset, person, site_id)
+      {:ok, person}
     else
-      _refused -> refused()
+      _refused -> :refused
     end
   end
-
-  defp may_hold(%{action_type: :update}, _person, _site_id), do: :ok
-
-  defp may_hold(changeset, person, site_id),
-    do: HubWrites.acting_person(changeset, person, site_id)
 
   defp refused,
     do:

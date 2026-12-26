@@ -403,12 +403,21 @@ From the outside in; the strictest wins (ADR 0023):
 - **The person it acts as**: their permissions and each resource's own policies, on their own site
   only. A master acts through the master twin and names a site with the `site` option; a call from
   inside a run stays on the run's site, whoever the run acts for (ADR 0027).
-- **The key**: live or not, read only, calls a minute, its MCP's tools.
+- **The key**: live or not, read only, calls a minute, its MCP's tools. Each caller's messages of any
+  kind, a list of tools too, are counted as well: 1200 a minute unless Settings, Limits says otherwise,
+  and never under twice the calls. Over it the address answers `429` with the seconds to wait.
+- **The sign-in**: an agent's sign-in is a session of its person, so it ends when they change, set or
+  reset their password, or when their site signs them out everywhere. Its page, the clients list and
+  the person's Agent access say why. Access keys stay until somebody revokes them.
 - **The rules** (Rules tabs, `HubRule` rows): per site, MCP, key or tool, each one Alone, Ask first
   or Never. Ask first opens a card a person answers. A call its action would refuse (a name over the
   longest, a missing field, a record not on the site, a workflow with no published version to run)
   is told so at once, and no card opens. The card says every value the call writes, beside the one
   the record has now.
+  An outside server's tool the site let run alone asks first again once its server changes it, until
+  a person chooses again (ADR 0046); its page and the Library say what changed.
+  A rule of one key follows the rule of making that key: its own person, whoever could have made it
+  for them, or a master may take it away or loosen it, and any manager of the hub may add or tighten one.
 - **What is never an agent's**: passwords, tokens and secrets are no tool; a person's own actions
   (such as turning on agents in an editor) stay a person's.
 - **Open MCPs** run as nobody, only on the tools ticked, with calls counted per address.

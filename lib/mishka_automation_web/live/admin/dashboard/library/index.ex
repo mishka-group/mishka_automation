@@ -89,6 +89,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(skills: @no_skills, anatomy: nil)
       |> assign(writer?: Skills.Page.writer?(user), round: 0)
       |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
+      |> assign(choosing: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
@@ -382,11 +383,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       ]
     ]
 
-    Ask.ask(socket, confirm, tool, "set_policy", %{
+    socket
+    |> assign(:choosing, seen(tool.tool, socket.assigns.site_id))
+    |> Ask.ask(confirm, tool, "set_policy", %{
       "name" => tool.name,
       "policy" => Atom.to_string(policy)
     })
   end
+
+  # What the person lets run alone is the tool as it stands when they are asked: an outside one is
+  # read with its mark, one query.
+  defp seen(%{claim: %{}, name: name}, site_id), do: Tools.of(name, site_id)
+  defp seen(tool, _site_id), do: tool
 
   # The workflows whose new starts will wait for it, asked only when it stops running here.
   defp waits(:never, %{name: name}, %{assigns: %{site_id: site_id}}) do
@@ -405,10 +413,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))
 
   defp set_policy(socket, tool, policy, reason, undo?) do
-    %{current_user: user, site_id: site_id, site: site} = socket.assigns
-    before = StandIns.own_tool_policy(site_id, tool.name)
+    %{current_user: user, site_id: site_id, site: site, choosing: choosing} = socket.assigns
+    before = StandIns.own_tool_policy(site_id, tool.tool)
 
-    case ToolChanges.policy(user, site_id, tool.tool, tool.policy, policy, reason) do
+    chosen =
+      if match?(%{name: name} when name == tool.name, choosing), do: choosing, else: tool.tool
+
+    case ToolChanges.policy(user, site_id, chosen, tool.policy, policy, reason) do
       :ok ->
         text =
           gettext(~s("{$name}" is set to "{$policy}" on {$site}.),

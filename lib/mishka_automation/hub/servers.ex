@@ -69,9 +69,11 @@ defmodule MishkaAutomation.Hub.Servers do
 
   alias MishkaAutomation.{Events, HubServer, HubSignIn, Tools}
   alias MishkaAutomation.Hub.{Caller, ServerAuth, ServerKind, Strict, Tool}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.Hub.Servers.{Definition, ReadClaim}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools.Handed
   alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
@@ -163,7 +165,7 @@ defmodule MishkaAutomation.Hub.Servers do
 
         {:error, errors} ->
           Logger.warning(
-            "[MishkaAutomation.Hub] a hub:server_kinds entry was dropped: #{inspect(errors)}"
+            "[MishkaAutomation.Hub] a hub:server_kinds entry was dropped: #{Raised.kinds(errors)}"
           )
 
           []
@@ -285,15 +287,17 @@ defmodule MishkaAutomation.Hub.Servers do
   @spec hub_tools(struct()) :: [Tool.t()]
   def hub_tools(server) do
     confirmed = StandIns.tool_reads(server.site_id)
+    alone = StandIns.tools_alone(server.site_id)
 
     server.tools
-    |> Enum.flat_map(&hub_tool(server, &1, confirmed))
+    |> Enum.flat_map(&hub_tool(server, &1, confirmed, alone))
     |> Enum.uniq_by(& &1.name)
   end
 
-  defp hub_tool(server, %{"name" => remote} = definition, confirmed) when is_binary(remote) do
+  defp hub_tool(server, %{"name" => remote} = definition, confirmed, alone)
+       when is_binary(remote) do
     name = tool_name(server.prefix, remote)
-    claim = ReadClaim.of(server, definition, confirmed[name])
+    claim = ReadClaim.of(server, definition, confirmed[name], alone[name])
     risk = ReadClaim.risk(claim)
 
     case Tool.builder(%{
@@ -316,7 +320,7 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp hub_tool(_server, _definition, _confirmed), do: []
+  defp hub_tool(_server, _definition, _confirmed, _alone), do: []
 
   @doc """
   The Library's tools of `site_id`'s outside servers (`MishkaAutomation.Tools`), one source per
@@ -519,16 +523,18 @@ defmodule MishkaAutomation.Hub.Servers do
     do:
       plain("default", gettext_noop("In the words of the outside server {$name}: {$text}"),
         name: server.name,
-        text: text
+        text: Handed.clean(text)
       )
 
   defp schema(server, %{"inputSchema" => %{} = schema}), do: led(schema, server)
   defp schema(_server, _definition), do: %{"type" => "object", "properties" => %{}}
 
   # What a schema says of its inputs is the server's text too, so each says whose words they are. The
-  # inputs' own names, and the values a schema gives, stay as they came.
+  # inputs' own names, and the values a call must send as they are, stay as they came: a tool with one
+  # that cannot be shown was left out when it was read (`Definition`). Any other text is shown
+  # without the letters nobody sees.
   @by_name ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]
-  @values ["default", "const", "enum", "examples"]
+  @values ["const", "enum"]
 
   @not_listed "x-not-listed"
 
@@ -559,6 +565,7 @@ defmodule MishkaAutomation.Hub.Servers do
   end
 
   defp led(schemas, server) when is_list(schemas), do: Enum.map(schemas, &led(&1, server))
+  defp led(value, _server) when is_binary(value), do: Handed.visible(value)
   defp led(value, _server), do: value
 
   defp words(nil, %{@not_listed => _hash}, _server),

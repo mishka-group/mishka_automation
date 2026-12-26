@@ -60,8 +60,8 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
     %{assigns: %{saved: saved}} = new_socket = fresh(socket)
 
     case SitePipeline.redrafted(saved, draft) do
-      ^saved -> assign(new_socket, :draft, nil)
-      next -> assign(new_socket, :draft, next)
+      ^saved -> put_draft(new_socket, nil)
+      next -> put_draft(new_socket, next)
     end
   end
 
@@ -95,7 +95,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
 
   def handle_event("discard", _params, socket) do
     Toast.send_toast(:info, gettext("The pipeline is as it was saved."))
-    {:noreply, assign(socket, :draft, nil)}
+    {:noreply, put_draft(socket, nil)}
   end
 
   def handle_event("save", _params, %{assigns: %{draft: nil}} = socket) do
@@ -114,7 +114,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
             gettext("The pipeline is saved. It applies from the next step of every run.")
           )
 
-          socket |> assign(:draft, nil) |> fresh()
+          socket |> put_draft(nil) |> fresh()
 
         {:error, _refused} ->
           Toast.send_toast(:error, gettext("You may not change the pipeline of this site."))
@@ -220,9 +220,15 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
     next = Map.put(lists(socket.assigns), place, list)
 
     case next == socket.assigns.saved do
-      true -> assign(socket, :draft, nil)
-      false -> assign(socket, :draft, next)
+      true -> put_draft(socket, nil)
+      false -> put_draft(socket, next)
     end
+  end
+
+  # The page counts an order not saved as it counts a form's changes, so leaving asks first.
+  defp put_draft(socket, draft) do
+    send(self(), {:form_dirty, "settings-pipeline", draft != nil})
+    assign(socket, :draft, draft)
   end
 
   @impl true

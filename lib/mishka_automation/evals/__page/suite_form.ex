@@ -151,7 +151,17 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Which one?") end
             placeholder fn -> dgettext("mishka_gervaz", "Search by name") end
-            empty_text fn -> dgettext("mishka_gervaz", "Nothing on this site has this name.") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "This site has nothing of this kind yet that a suite could test."
+              )
+            end
+
+            no_match_text fn ->
+              dgettext("mishka_gervaz", "Nothing on this site has this name.")
+            end
           end
         end
 
