@@ -426,6 +426,8 @@ defmodule MishkaAutomation.Dev.Generator do
         level: nil,
         trigger_type: nil,
         how_often: nil,
+        weekday: nil,
+        at: nil,
         timezone: nil,
         cron: nil,
         event: nil,

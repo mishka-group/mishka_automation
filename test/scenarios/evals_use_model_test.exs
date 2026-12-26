@@ -78,13 +78,13 @@ defmodule MishkaAutomation.Scenarios.EvalsUseModelTest do
     assert %{number: 1} = workflow(ctx).live_version
 
     trial!(ctx)
-    draft = put_in(ctx.workflow.draft, ["meta", "name"], "Titles of mugs")
+    draft = put_in(ctx.workflow.draft, ["steps", Access.at(0), "title"], "Write of mugs")
     {:ok, _saved} = Scope.update(workflow(ctx), :save_draft, %{draft: draft}, ctx.admin)
 
     assert {:draft, why} = ctx |> part() |> UseModel.put(ctx.admin)
     assert why =~ "other changes"
     assert %{live_version: %{number: 1}, draft: kept} = workflow(ctx)
-    assert %{"meta" => %{"name" => "Titles of mugs"}, "steps" => [step]} = kept
+    assert %{"steps" => [%{"title" => "Write of mugs"} = step]} = kept
     assert step["settings"]["model_id"] == ctx.large
   end
 

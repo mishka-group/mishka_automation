@@ -111,6 +111,7 @@ defmodule MishkaAutomation.StepType.Human do
   @spec labels() :: %{atom() => String.t()}
   def labels,
     do: %{
+      answered_by: gettext("Who answers its cards"),
       prompt: gettext("Prompt"),
       title: gettext("Card title"),
       subject: gettext("What it wants to do"),

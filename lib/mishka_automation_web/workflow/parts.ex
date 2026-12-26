@@ -763,6 +763,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       data-testid={"workflow-to-do-#{@item.key}-why"}
     >
       {@item.detail}
+      <.link
+        :if={is_binary(Map.get(@item, :see_href)) and is_binary(@item.see_verb)}
+        navigate={@item.see_href}
+        class="font-bold whitespace-nowrap text-[#4f4bcc] no-underline hover:underline"
+        data-testid={"workflow-to-do-#{@item.key}-see"}
+      >
+        {Gettext.dgettext(MishkaCmsCore.Gettext, "default", @item.see_verb)}
+      </.link>
     </span>
     """
   end

@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Settings.LimitsForm do
   its `defaults`. Saving it saves every row at once for the actor's site, or for every site when a
   master looks at All sites (`MishkaAutomation.Settings.SiteLimits.save/4`); a value out of its range,
   or a number row left empty, refuses the save with one sentence under that row, and nothing is
-  saved. A `clearable` row left empty is saved as unset.
+  saved. A `clearable` row left empty is saved as unset. With `opened`, what the rows held when the form
+  opened, a row somebody else saved meanwhile stays, and one both changed asks first
+  (`MishkaAutomation.Meanwhile`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -35,7 +37,15 @@ defmodule MishkaAutomation.Settings.LimitsForm do
         access :update, false
       end
 
+      groups do
+        group :rows do
+          fields [:opened, :limits]
+        end
+      end
+
       fields do
+        field :opened, :hidden
+
         field :limits, MishkaAutomationWeb.FieldTypes.LimitRows do
           live_errors true
           options fn state -> MishkaAutomation.Settings.LimitsForm.keys(state.defaults[:rows]) end
@@ -44,6 +54,10 @@ defmodule MishkaAutomation.Settings.LimitsForm do
             label fn -> dgettext("mishka_gervaz", "Limits") end
           end
         end
+      end
+
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
       end
 
       presentation do
@@ -57,7 +71,7 @@ defmodule MishkaAutomation.Settings.LimitsForm do
 
     create :save do
       description "Saves every limit row of the site at once, or every site's when it is called with no site; a value out of its range saves nothing."
-      accept [:limits]
+      accept [:opened, :limits]
       manual MishkaAutomation.Settings.LimitsForm.Save
     end
   end
@@ -69,6 +83,13 @@ defmodule MishkaAutomation.Settings.LimitsForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 20_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :limits, :map, public?: true
   end
 
@@ -106,6 +127,7 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.FormSite
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.SiteLimits
 
   @impl true
@@ -122,13 +144,17 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
   defp saved(changeset, actor, site_id) do
     rows = SiteLimits.rows(site_id)
     typed = Ash.Changeset.get_attribute(changeset, :limits) || %{}
+    opened = Ash.Changeset.get_attribute(changeset, :opened)
 
     left = for %{type: type, name: name} <- rows, into: %{}, do: {name, left_value(type)}
+    mine = Meanwhile.rows(:limits, Map.merge(left, typed))
+    now = Meanwhile.rows(:limits, SiteLimits.values(rows, site_id))
 
-    case SiteLimits.save(actor, site_id, rows, Map.merge(left, typed)) do
-      {:ok, values} ->
-        {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), limits: values})}
-
+    with {:ok, mine} <- Meanwhile.mine(opened, mine, now),
+         mine = Map.new(Meanwhile.of_rows(mine, :limits), &emptied/1),
+         {:ok, values} <- SiteLimits.save(actor, site_id, rows, mine) do
+      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), limits: values})}
+    else
       {:error, %{} = refused} when not is_struct(refused) ->
         {:error, Ash.Error.to_error_class(said(rows, refused))}
 
@@ -136,6 +162,10 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
         {:error, error}
     end
   end
+
+  # A row somebody else emptied is saved as empty too.
+  defp emptied({name, nil}), do: {name, ""}
+  defp emptied(row), do: row
 
   defp left_value(:boolean), do: false
   defp left_value(_number), do: ""

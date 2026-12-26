@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Triggers.HowOften do
   @moduledoc """
   A schedule's cron line asked in words, in the builder's Setup of a schedule
-  (`MishkaAutomation.Builder.ScheduleSetup`): how often, with the day and the time
-  where the choice has them, or a cron line of one's own.
+  (`MishkaAutomation.Builder.ScheduleSetup`), in the "New workflow" form and in the trigger form:
+  how often, with the day and the time where the choice has them, or a cron line of one's own.
 
   | How often | Asks | Cron line |
   |---|---|---|
@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Triggers.HowOften do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Triggers.Clock
   alias MishkaAutomation.TriggerType.Schedule
+  alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Localized
 
   @asks ~w(how_often weekday at)
@@ -142,6 +143,44 @@ defmodule MishkaAutomation.Triggers.HowOften do
   end
 
   defp line(settings), do: settings["cron"]
+
+  @doc """
+  The cron line of a form's `answers` (`how_often`, `weekday`, `at`, `cron`, by atom or string):
+  every night at 02:00 when they name none.
+
+      iex> MishkaAutomation.Triggers.HowOften.cron(%{how_often: "week", weekday: "5", at: "09:30"})
+      "30 9 * * 5"
+      iex> MishkaAutomation.Triggers.HowOften.cron(%{})
+      "0 2 * * *"
+  """
+  @spec cron(map()) :: String.t()
+  def cron(answers) do
+    chosen =
+      for {key, value} <- answers,
+          key = to_string(key),
+          key in ["cron" | @asks] and filled?(value),
+          into: %{"how_often" => "day"},
+          do: {key, value}
+
+    case kept(chosen)["cron"] do
+      line when is_binary(line) and line != "" -> line
+      _none -> "0 2 * * *"
+    end
+  end
+
+  @doc """
+  The settings of a schedule as the form of `state` has them now, for `note/1`; `often` is what "How
+  often" stands on until it is changed.
+  """
+  @spec chosen(map(), String.t()) :: map()
+  def chosen(state, often \\ "") do
+    for key <- @asks ++ ~w(cron timezone missed),
+        default = if(key == "how_often", do: often, else: ""),
+        value = FormState.value(state, String.to_existing_atom(key), default),
+        filled?(value),
+        into: %{},
+        do: {key, value}
+  end
 
   @doc "Every quarter of an hour, `09:30`, with the time `now` when it is another one."
   @spec times(String.t() | nil) :: [String.t()]

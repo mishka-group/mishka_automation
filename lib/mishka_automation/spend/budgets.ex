@@ -431,6 +431,21 @@ defmodule MishkaAutomation.Spend.Budgets do
     }
   end
 
+  @doc """
+  The last day Knowledge had an answer from `model` on `site_id`, nil when it never had one: since
+  when a model that cannot be called now is silent. One query.
+  """
+  @spec knowledge_last(String.t(), map() | nil, String.t()) :: Date.t() | nil
+  def knowledge_last(site_id, actor, model) do
+    UsageDay
+    |> reader(site_id, actor)
+    |> Ash.Query.filter(model == ^model)
+    |> of_part(:knowledge)
+    |> Ash.aggregate([{:last, :max, field: :day}], Spend.as_system(site_id, actor))
+    |> Reads.counted()
+    |> Map.get(:last)
+  end
+
   # The jobs of each `{provider, model}` of `pairs`, by their keys, in one query. On All sites a job
   # many sites give one model is one.
   defp jobs_of([], _site_id, _actor), do: %{}

@@ -305,9 +305,10 @@ defmodule MishkaAutomationWeb.Builder.Library do
   The small line under a step's name, read from the step as the draft holds it (`"type"`,
   `"settings"`, `"retry"`): `Missing step type: gone.step` when no installed extension runs its
   type (`installed?/1`), `new · not set up yet` while its settings are not all it needs
-  (`set_up?/1`), then its type, and how often it is tried again when it fails only when the step
-  sets that itself (`http · 2 retries`); otherwise the workflow's "When a step fails" decides. A type
-  whose outcomes come from its settings says how many go on (`ai.classify · 3 answers go on`).
+  (`set_up?/1`), then its type's name, and how often it is tried again when it fails only when the
+  step sets that itself (`Wait · 2 retries`); otherwise the workflow's "When a step fails" decides. A
+  type whose outcomes come from its settings says how many go on (`Classify · 3 answers go on`). A step
+  still named as its type says what the type does instead.
   """
   @spec line(map()) :: String.t()
   def line(step) do
@@ -335,11 +336,11 @@ defmodule MishkaAutomationWeb.Builder.Library do
   defp named_line(step) do
     case answers(step) do
       [] ->
-        [step["type"]]
+        [kind_words(step)]
 
       answers ->
         [
-          step["type"],
+          kind_words(step),
           gettext(
             ".input {$count :number}\n.match $count\none {{1 answer goes on}}\n* {{{$count} answers go on}}",
             count: length(answers)
@@ -347,6 +348,16 @@ defmodule MishkaAutomationWeb.Builder.Library do
         ]
     end
   end
+
+  defp kind_words(%{"type" => type} = step) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> beside(module.info(), step["name"])
+      :error -> type
+    end
+  end
+
+  defp beside(%{label: name, summary: summary}, name), do: summary
+  defp beside(%{label: label}, _name), do: label
 
   @doc """
   The answers of `step` (as the draft holds it) that go on to what comes after it, for a type whose

@@ -5,9 +5,10 @@
 defmodule MishkaAutomation.Hub.InputRulesContractTest do
   @moduledoc """
   A rule about what a tool is handed holds whichever way the call comes
-  (`MishkaAutomation.Hub.Rules.called/5`). Every file that calls a tool is here with a case that calls
+  (`MishkaAutomation.Hub.Rules.called/6`). Every file that calls a tool is here with a case that calls
   it: a value the rules ask about, keep for a person or never allow changes nothing with nobody
-  asked, and any other value does its work. A new file that calls a tool fails here until it has one.
+  asked, and any other value does its work. The same value the record already has asks too, whatever
+  the call sends. A new file that calls a tool fails here until it has one.
   """
   # The test's tools and rules are plugins on global events.
   use MishkaAutomation.Test.Case, async: false
@@ -93,6 +94,10 @@ defmodule MishkaAutomation.Hub.InputRulesContractTest do
       entry = entry!(ctx)
       by(unquote(way), ctx, %{"id" => entry.id, "input" => %{"status" => "open"}})
       assert stored(entry) == "open"
+
+      finished = entry!(ctx, "final")
+      by(unquote(way), ctx, %{"id" => finished.id, "input" => %{"status" => "open"}})
+      assert stored(finished) == "final"
     end
   end
 
@@ -146,10 +151,10 @@ defmodule MishkaAutomation.Hub.InputRulesContractTest do
 
   defp hub(ctx), do: caller(ctx.admin, ctx.site.id, read_only: false)
 
-  defp entry!(ctx),
+  defp entry!(ctx, status \\ "draft"),
     do:
       Entry
-      |> Ash.Changeset.for_create(:create, %{title: "Mine"},
+      |> Ash.Changeset.for_create(:create, %{title: "Mine", status: status},
         tenant: ctx.site.id,
         authorize?: false
       )

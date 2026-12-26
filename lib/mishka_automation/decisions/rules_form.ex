@@ -8,12 +8,14 @@ defmodule MishkaAutomation.Decisions.RulesForm do
   table, the site's defaults for every card (`MishkaAutomation.Decisions.Settings`).
 
   The page opens it with the site's values (`MishkaAutomation.Decisions.Settings.get/1`) in its
-  `defaults`. Saving writes each one as the person (`MishkaCmsCore.Settings.put_as/4`), for their
+  `defaults`. Saving writes each one that changed as the person (`MishkaCmsCore.Settings.put_as/4`), for their
   own site, or for every site when a master saves; a form that names no place to send cards to is
   refused under that field and nothing is saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Meanwhile
 
   mishka_gervaz do
     form do
@@ -32,7 +34,15 @@ defmodule MishkaAutomation.Decisions.RulesForm do
 
       groups do
         group :rules do
-          fields [:remind_after, :remind_most, :ends_after, :on_end, :channels, :quiet_hours]
+          fields [
+            :opened,
+            :remind_after,
+            :remind_most,
+            :ends_after,
+            :on_end,
+            :channels,
+            :quiet_hours
+          ]
 
           ui do
             columns 2
@@ -41,6 +51,8 @@ defmodule MishkaAutomation.Decisions.RulesForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :remind_after, :select do
           options fn ->
             [
@@ -149,6 +161,10 @@ defmodule MishkaAutomation.Decisions.RulesForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -160,7 +176,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
 
     create :save do
       description "Saves the site's defaults for every decision card: when a reminder goes and how many times at most, when a card ends and what then, where cards are sent and the quiet hours. Without `remind_most` the number of times stays as it is."
-      accept [:remind_after, :remind_most, :ends_after, :on_end, :channels, :quiet_hours]
+      accept [:opened, :remind_after, :remind_most, :ends_after, :on_end, :channels, :quiet_hours]
       manual MishkaAutomation.Decisions.RulesForm.Save
     end
   end
@@ -172,6 +188,13 @@ defmodule MishkaAutomation.Decisions.RulesForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :remind_after, :integer, public?: true
     attribute :remind_most, :integer, public?: true, constraints: [min: 1]
     attribute :ends_after, :integer, public?: true
@@ -183,6 +206,13 @@ defmodule MishkaAutomation.Decisions.RulesForm do
   @doc "What the form opens with: `rules` (`MishkaAutomation.Decisions.Settings.get/1`) as it draws them."
   @spec defaults(MishkaAutomation.Decisions.Settings.t()) :: map()
   def defaults(rules) do
+    kept = kept(rules)
+    Map.put(kept, :opened, Meanwhile.opened(kept))
+  end
+
+  @doc "The site's `rules` by the fields of the form."
+  @spec kept(MishkaAutomation.Decisions.Settings.t()) :: map()
+  def kept(rules) do
     %{
       remind_after: to_string(rules.remind_after),
       remind_most: to_string(rules.remind_most),
@@ -196,7 +226,7 @@ end
 
 defmodule MishkaAutomation.Decisions.RulesForm.Save do
   @moduledoc """
-  Writes the values of `MishkaAutomation.Decisions.RulesForm`, each as the person, for its site
+  Writes the values of `MishkaAutomation.Decisions.RulesForm` that changed, each as the person, for its site
   (`MishkaAutomation.Helpers.FormSite`: their own, every site for a master on All sites); with no channel it writes nothing and says so under Send cards
   to. A switch left off is not posted, so Quiet hours is saved as off when the form does not name
   it.
@@ -206,6 +236,7 @@ defmodule MishkaAutomation.Decisions.RulesForm.Save do
 
   alias MishkaAutomation.Decisions.{RulesForm, Settings}
   alias MishkaAutomation.Helpers.FormSite
+  alias MishkaAutomation.Meanwhile
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
@@ -220,7 +251,10 @@ defmodule MishkaAutomation.Decisions.RulesForm.Save do
 
     with :ok <- some_channel(values.channels),
          {:ok, site_id} <- site(changeset.tenant, actor),
-         :ok <- save(actor, site_id, values) do
+         now = site_id |> Settings.get() |> RulesForm.kept(),
+         {:ok, mine} <-
+           Meanwhile.mine(Ash.Changeset.get_attribute(changeset, :opened), values, now),
+         :ok <- save(actor, site_id, Meanwhile.changed(mine, now)) do
       {:ok, struct(RulesForm, Map.put(values, :id, Ash.UUID.generate()))}
     end
   end

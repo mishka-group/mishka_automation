@@ -34,7 +34,6 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   require Ash.Query
 
   alias MishkaAutomation.{Plugins, Signal, Topics, Trigger}
-  alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomation.Triggers.DefaultsForm
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
@@ -338,22 +337,6 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   defp what(%{"from" => from}) when is_binary(from), do: from
   defp what(_payload), do: nil
 
-  defp defaults_values(site_id) do
-    values = Defaults.all(site_id)
-
-    %{
-      site_id: site_id,
-      timezone: values["timezone"],
-      missed: values["missed"],
-      signed: values["signed"],
-      dedupe_hours: to_string(values["dedupe_hours"]),
-      per_minute: to_string(values["per_minute"]),
-      starts_wait_most: to_string(values["starts_wait_most"]),
-      starts_wait_hours: to_string(values["starts_wait_hours"]),
-      signal_days: to_string(values["signal_days"])
-    }
-  end
-
   @impl true
   def render(assigns) do
     assigns =
@@ -554,7 +537,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
             current_user={@context.actor}
             submit={:external}
             notify_dirty
-            defaults={defaults_values(@context[:site_id])}
+            defaults={DefaultsForm.defaults(@context[:site_id])}
           />
         </div>
         <:footer>

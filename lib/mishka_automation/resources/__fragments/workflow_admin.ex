@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Triggers.HowOften
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.FormState
@@ -570,6 +571,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           show_when fn state -> FormState.value(state, :start_with, "template") == "describe" end
         end
 
+        notice :next_starts do
+          position {:after_group, :trigger}
+          type :neutral
+          content fn state -> state |> HowOften.chosen("day") |> HowOften.note() end
+          show_when fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
+        end
+
         notice :event_fields do
           position {:after_group, :trigger}
           type :neutral
@@ -592,7 +600,18 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         group :trigger do
-          fields [:trigger_type, :how_often, :timezone, :cron, :event, :verify, :channel, :signal]
+          fields [
+            :trigger_type,
+            :how_often,
+            :weekday,
+            :at,
+            :timezone,
+            :cron,
+            :event,
+            :verify,
+            :channel,
+            :signal
+          ]
 
           ui do
             columns 2
@@ -790,8 +809,32 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
+        field :weekday, :select do
+          virtual true
+          default "1"
+          options &HowOften.weekdays/0
+          visible &WorkflowParts.scheduled?(&1, ["week"])
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "On") end
+          end
+        end
+
+        field :at, :select do
+          virtual true
+          default "02:00"
+          mode :search
+          options &HowOften.times/0
+          visible &WorkflowParts.scheduled?(&1, ["day", "week"])
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "At") end
+          end
+        end
+
         field :timezone, :select do
           virtual true
+          mode :search
           default "Etc/UTC"
           options &WorkflowParts.timezone_options/0
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
@@ -813,13 +856,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Cron line") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Five fields: minute, hour, day, month, weekday. \"0 2 * * *\" is every night at 02:00."
-              )
-            end
+            placeholder "0 9 * * 1"
           end
         end
 

@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Settings.JobsForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Meanwhile
+
   mishka_gervaz do
     form do
       identity do
@@ -38,7 +40,15 @@ defmodule MishkaAutomation.Settings.JobsForm do
         access :update, false
       end
 
+      groups do
+        group :jobs do
+          fields [:opened, :jobs, :second]
+        end
+      end
+
       fields do
+        field :opened, :hidden
+
         field :jobs, MishkaAutomationWeb.FieldTypes.JobRows do
           live_errors true
 
@@ -80,7 +90,7 @@ defmodule MishkaAutomation.Settings.JobsForm do
 
     create :save do
       description "Saves which model does each job of the site, with its effort and what it falls back to; a job that falls back to its own model saves nothing. `second` says what a publish does when a job's second model did not pass Safety: `leave_out` or `stop`."
-      accept [:jobs, :second]
+      accept [:opened, :jobs, :second]
       manual MishkaAutomation.Settings.JobsForm.Save
     end
   end
@@ -92,6 +102,13 @@ defmodule MishkaAutomation.Settings.JobsForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 20_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :jobs, :map, public?: true
 
     attribute :second, :string do
@@ -99,6 +116,24 @@ defmodule MishkaAutomation.Settings.JobsForm do
       constraints match: ~r/^(leave_out|stop)$/
     end
   end
+
+  @doc "The `jobs` of a site (`MishkaAutomation.Settings.Providers.jobs/2`) as the form holds each."
+  @spec kept([map()]) :: %{String.t() => %{String.t() => String.t()}}
+  def kept(jobs) do
+    Map.new(jobs, fn job ->
+      {job.id,
+       %{
+         "model" => job.model || "",
+         "effort" => to_string(job.effort),
+         "fallback" => job.fallback
+       }}
+    end)
+  end
+
+  @doc "What the form keeps in `opened`: each of `jobs`, and `second`."
+  @spec opened([map()], String.t()) :: String.t()
+  def opened(jobs, second),
+    do: :jobs |> Meanwhile.rows(kept(jobs)) |> Map.put(:second, second) |> Meanwhile.opened()
 end
 
 defmodule MishkaAutomation.Settings.JobsForm.Save do
@@ -106,18 +141,26 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
   use Ash.Resource.ManualCreate
 
   alias MishkaAutomation.Helpers.FormSite
-  alias MishkaAutomation.Settings.{Providers, SecondModel}
+  alias MishkaAutomation.Meanwhile
+  alias MishkaAutomation.Settings.{JobsForm, Providers, SecondModel}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     typed = Ash.Changeset.get_attribute(changeset, :jobs) || %{}
     second = Ash.Changeset.get_attribute(changeset, :second)
+    opened = Ash.Changeset.get_attribute(changeset, :opened)
 
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
-         {:ok, _count} <- Providers.save_jobs(actor, site_id, typed),
-         {:ok, _kept} <- SecondModel.put(actor, site_id, second) do
-      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed, second: second})}
+         {:ok, mine} <- mine(opened, typed, second, site_id),
+         jobs = mine |> Meanwhile.of_rows(:jobs) |> Map.take(Map.keys(typed)),
+         {:ok, _count} <- Providers.save_jobs(actor, site_id, jobs),
+         {:ok, _kept} <- SecondModel.put(actor, site_id, mine[:second]) do
+      {:ok,
+       struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: jobs, second: mine[:second]})}
     else
+      {:error, [_crossed | _more] = errors} ->
+        {:error, errors}
+
       {:error, %{job: job, model_id: model_id, sentence: sentence}} ->
         {:error,
          Ash.Error.Changes.InvalidAttribute.exception(
@@ -136,4 +179,22 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  # A job the form does not post, and what is not said of one it does, stays as it is.
+  defp mine(opened, typed, second, site_id) do
+    jobs = site_id |> Providers.jobs([]) |> JobsForm.kept()
+
+    given =
+      Map.new(typed, fn {job, values} ->
+        {job, Map.merge(jobs[job] || %{}, Map.reject(values, &is_nil(elem(&1, 1))))}
+      end)
+
+    kept_second = SecondModel.of(site_id)
+
+    Meanwhile.mine(
+      opened,
+      :jobs |> Meanwhile.rows(Map.merge(jobs, given)) |> Map.put(:second, second || kept_second),
+      :jobs |> Meanwhile.rows(Map.merge(given, jobs)) |> Map.put(:second, kept_second)
+    )
+  end
 end

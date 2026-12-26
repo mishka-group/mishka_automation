@@ -51,7 +51,10 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Test.AnswerDesk
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Workflow.ToDo
@@ -1741,6 +1744,36 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert ruled(found, "script") == []
     end
 
+    test "a setting left empty goes by the words over its field, for every step type", ctx do
+      words = Map.new(MishkaAutomation.StepType.Human.labels())
+      assert words.answered_by == "Who answers its cards"
+
+      for module <- Plugins.all(:step_types),
+          settings = Plugins.values(module).settings,
+          Code.ensure_loaded?(module) and function_exported?(module, :labels, 0),
+          {:error, errors} <- [settings.builder(%{})],
+          error <- errors |> List.wrap() |> Fields.plain(settings, module),
+          error[:action] in [:required_fields, :not_empty],
+          label = module.labels()[error[:field]] do
+        assert [%{"message" => message}] = DraftChange.listed([error])
+        assert unmarked(message) == "#{label} is required."
+      end
+
+      found =
+        with_steps([
+          %{
+            "id" => "ask",
+            "type" => "approval",
+            "name" => "Ask",
+            "settings" => %{"prompt" => "Go?"}
+          }
+        ])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      refute Enum.any?(found, &(&1.message =~ "Answered by"))
+    end
+
     test "a script with no code is its setting's finding alone, with nothing about its calls",
          ctx do
       found =
@@ -2252,6 +2285,29 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert [%{level: :warning, message: "A rule may stop its tool"}] =
                value_findings(ctx, "{{input.status}}", ctx.admin)
+    end
+
+    test "says that a change may ask for the record it finds, whatever it writes", ctx do
+      call = %{
+        "id" => "make",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Change the post",
+        "settings" => %{
+          "tool" => "blog:blog_post:update",
+          "args" => %{"id" => "{{input.id}}", "title" => "Mugs"}
+        }
+      }
+
+      assert [%{level: :note, message: "Its tool may ask a person first"} = found] =
+               [call, Enum.at(@draft["steps"], 1)]
+               |> with_steps()
+               |> document()
+               |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+               |> ruled("tool_values")
+
+      assert unmarked(found.detail) =~ "looks at the record the step changes too"
+      assert unmarked(found.detail) =~ "status is published, scheduled"
     end
   end
 

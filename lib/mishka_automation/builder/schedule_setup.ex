@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Builder.ScheduleSetup do
   """
   @spec changed(map(), map()) :: map()
   def changed(%{"form" => %{} = typed} = params, state),
-    do: Typed.changed(%{params | "form" => HowOften.filled(typed, held(state))}, state)
+    do: Typed.changed(%{params | "form" => HowOften.filled(typed, HowOften.chosen(state))}, state)
 
   def changed(params, state), do: Typed.changed(params, state)
 
@@ -161,15 +161,7 @@ defmodule MishkaAutomation.Builder.ScheduleSetup do
 
   @doc "The line under the fields (`MishkaAutomation.Triggers.HowOften.note/1`)."
   @spec note(map()) :: String.t()
-  def note(state), do: state |> held() |> HowOften.note()
-
-  defp held(state) do
-    for key <- @asked,
-        value = FormState.value(state, String.to_existing_atom(key), nil),
-        value not in [nil, ""],
-        into: %{},
-        do: {key, value}
-  end
+  def note(state), do: state |> HowOften.chosen() |> HowOften.note()
 
   actions do
     defaults [:read]

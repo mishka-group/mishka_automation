@@ -116,7 +116,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       line = step_line(view, type)
       refute line =~ "not set up yet"
-      assert line =~ type
+      {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, type)
+      assert line =~ module.info().summary
     end
   end
 

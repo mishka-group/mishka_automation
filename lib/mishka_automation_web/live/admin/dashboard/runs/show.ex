@@ -82,6 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     Workflow
   }
 
+  alias MishkaAutomation.Builder.NamedIds
   alias MishkaAutomation.Decisions.{Card, RejectForm}
   alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Resources.Checks.ReceiptReader
@@ -91,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
-  alias MishkaAutomationWeb.Run.{Page, Parts, StepVerdicts, Words}
+  alias MishkaAutomationWeb.Run.{InputOutput, Page, Parts, StepVerdicts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
@@ -265,22 +266,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp read_verdicts(socket, _run, _step), do: assign(socket, verdicts: [], verdicts_of: nil)
 
-  # The names of the people the step's settings ask, read while its Config tab is open, once for
-  # the same people.
+  # The names of the people the step's settings ask, or that what it received and handed on names,
+  # read while its Config or its Input and output tab is open, once for the same people.
   defp read_named(
-         %{assigns: %{tab: %{key: "config"}, named: {before, _names}}} = socket,
+         %{assigns: %{tab: %{key: "config"}}} = socket,
          run,
          %{id: _id} = step
        ) do
     settings = definition(run, step)["settings"] || %{}
-
-    case Answerers.named_ids(%{asked: settings["answered_by"]}) do
-      ^before -> socket
-      ids -> assign(socket, :named, {ids, People.by_id(ids, socket.assigns.current_user)})
-    end
+    named(socket, Answerers.named_ids(%{asked: settings["answered_by"]}), false)
   end
 
+  defp read_named(%{assigns: %{tab: %{key: "io"}}} = socket, _run, %{step_run: step_run}),
+    do: named(socket, InputOutput.people(step_run), true)
+
   defp read_named(socket, _run, _step), do: socket
+
+  defp named(%{assigns: %{named: {ids, _names}}} = socket, ids, _gone?), do: socket
+
+  defp named(socket, ids, gone?) do
+    gone = if gone?, do: Map.new(ids, &{&1, %{id: &1, name: NamedIds.gone(:person)}}), else: %{}
+    names = Map.merge(gone, People.by_id(ids, socket.assigns.current_user))
+    assign(socket, :named, {ids, names})
+  end
 
   defp definition(run, step), do: Enum.find(Page.steps(run), &(&1["id"] == step.id))
 

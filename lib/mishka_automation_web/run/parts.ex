@@ -40,7 +40,6 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
-  @cut 1200
   @outside_shown 5
 
   ## The panel under the lane
@@ -1013,81 +1012,6 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   defp would(%{name: name}),
     do: gettext("\"{$step}\" would have run: recorded, not done", step: name)
-
-  @doc "The Input and output tab: what the attempt received and what it handed on, cut when long."
-  attr(:part, :any, default: nil)
-  attr(:record, :map, required: true)
-  attr(:context, :map, default: %{})
-
-  def io(assigns) do
-    step_run = assigns.record.step.step_run
-
-    assigns =
-      assigns
-      |> assign(:input, step_run && step_run.input)
-      |> assign(:output, step_run && output(step_run))
-      |> assign(:all, Map.get(assigns.record, :all, false))
-
-    ~H"""
-    <div class="grid gap-3 md:grid-cols-2" data-testid="run-io">
-      <.box
-        title={gettext("What it received")}
-        testid="run-io-input"
-        all={@all}
-        text={json(@input) || gettext("It has not received anything yet.")}
-      />
-      <.box
-        title={gettext("What it handed on")}
-        testid="run-io-output"
-        all={@all}
-        text={@output || gettext("Nothing yet.")}
-      />
-    </div>
-    """
-  end
-
-  defp output(%{state: :failed}),
-    do: gettext("Nothing. The step failed before it could hand anything on.")
-
-  defp output(%{output: output}), do: json(output)
-
-  attr(:title, :string, required: true)
-  attr(:testid, :string, required: true)
-  attr(:all, :boolean, default: false)
-  attr(:text, :string, required: true)
-
-  defp box(assigns) do
-    long? = String.length(assigns.text) > @cut
-
-    shown =
-      if long? and not assigns.all,
-        do: String.slice(assigns.text, 0, @cut) <> "…",
-        else: assigns.text
-
-    assigns = assign(assigns, long?: long?, shown: shown)
-
-    ~H"""
-    <div data-testid={@testid}>
-      <div class="mb-1.5 text-[10.5px] font-bold text-[#6f6d68]">
-        {@title}
-      </div>
-      <pre class={[
-        Components.dark_block_class(),
-        "m-0 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-xl p-3 text-[11.5px] leading-[1.55] text-[#e9e7f5]",
-        Components.mono_font()
-      ]}>{@shown}</pre>
-      <button
-        :if={@long? and not @all}
-        type="button"
-        phx-click="show_all"
-        class="mt-1.5 cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#4f4bcc]"
-        data-testid={@testid <> "-all"}
-      >
-        {gettext("show all")}
-      </button>
-    </div>
-    """
-  end
 
   @doc """
   A step's data as indented JSON, or nil for none. A value under a name that reads like a secret

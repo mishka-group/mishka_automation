@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Builder.Guard do
   @doc "The box at the top of the Guard chip."
   def level_box(assigns) do
     {way, reason} = held(assigns.level, assigns.info, assigns.facts)
-    assigns = assign(assigns, way: way, reason: reason, own: WhatChanged.own_words(assigns.step))
+    assigns = assign(assigns, way: way, reason: reason)
 
     ~H"""
     <div
@@ -87,19 +87,31 @@ defmodule MishkaAutomationWeb.Builder.Guard do
         {gettext("At level {$level} this step: {$way}", level: @level, way: way_words(@way))}
       </p>
       <p class="m-0 mt-0.5 text-[11.5px] font-medium text-(--pb-text-3)">{@reason}</p>
-      <p
-        :if={@own != []}
-        data-testid="step-own-words"
-        class="m-0 mt-1 text-[11.5px] font-medium text-(--pb-text-3)"
-      >
-        {gettext("This step says of itself: {$words}. The Code view changes it.",
-          words: Enum.join(@own, ", ")
-        )}
-      </p>
+      <.own_words step={@step} class="mt-1" />
       <p class="m-0 mt-1 text-[11px] font-semibold text-(--pb-text-hint)">
         {gettext("A step can be stricter than the level, never looser.")}
       </p>
     </div>
+    """
+  end
+
+  attr(:step, :map, default: %{}, doc: "The step's own map.")
+  attr(:class, :string, default: nil)
+
+  @doc "What a step says of itself, so why it is held more strictly than its type; nothing without."
+  def own_words(assigns) do
+    assigns = assign(assigns, :own, WhatChanged.own_words(assigns.step))
+
+    ~H"""
+    <p
+      :if={@own != []}
+      data-testid="step-own-words"
+      class={["m-0 text-[11.5px] font-medium text-(--pb-text-3)", @class]}
+    >
+      {gettext("This step says of itself: {$words}. The Code view changes it.",
+        words: Enum.join(@own, ", ")
+      )}
+    </p>
     """
   end
 
