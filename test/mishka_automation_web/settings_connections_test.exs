@@ -57,6 +57,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
 
   test "a new connection is saved, sealed, and its secret is never drawn", ctx do
     {:ok, view, _html} = live(ctx.site_conn, @path)
+    render_async(view)
 
     assert has_element?(view, "[data-testid=settings-connections]")
     assert has_element?(view, "[data-testid=settings-menu-connections-count]", words("0"))
@@ -295,6 +296,32 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
       assert has_element?(view, "[data-testid=settings-connections]", "Shop API")
       assert has_element?(view, "[data-testid=connection-site]", "shop")
       assert has_element?(view, ~s(a[href$="/connections/shop-api?site=#{ctx.shop.id}"]))
+    end
+
+    # A browser alone measures it: this keeps the two facts the fit hangs on, a table whose columns
+    # follow its own width, and the health never among what a narrow one leaves out.
+    test "reads a table that leaves out the secret, then the last use, before it cuts the health",
+         ctx do
+      for conn <- [ctx.conn, ctx.site_conn] do
+        {:ok, view, _html} = live(conn, @path)
+        render_async(view)
+        assert has_element?(view, "[data-testid=connections-table].\\@container")
+        refute has_element?(view, "[data-testid=connection-row][style]")
+
+        {_row, _attrs, cells} =
+          view
+          |> element("[data-testid=connection-row]:has([href*='home-api'])")
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.to_tree()
+          |> hd()
+
+        left_out =
+          for {"span", attrs, _inside} <- cells, do: attrs |> Map.new() |> Map.get("class", "")
+
+        assert [false, false, false, true, true, false] ==
+                 Enum.map(left_out, &(&1 =~ ~r/@max-\[\d+px\]:hidden/))
+      end
     end
 
     test "makes a connection on the site picked in the form's Site field", ctx do

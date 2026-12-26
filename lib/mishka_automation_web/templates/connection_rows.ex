@@ -36,7 +36,15 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "minmax(0,1.5fr) 122px 100px 104px 88px 142px"
+  # The columns follow the width of the card, not the screen: the sidebar and the settings' own menu
+  # take their share. Under 860px the Secret goes, which says the same on every row, and under 700px
+  # Last used goes too, so the health is never cut and the table never scrolls sideways. A phone's
+  # and a tablet's cards, under 981px of screen, show each in its line.
+  @grid "grid-cols-[minmax(0,1.5fr)_122px_100px_104px_88px_168px] " <>
+          "@max-[859px]:grid-cols-[minmax(0,1.5fr)_122px_100px_88px_168px] " <>
+          "@max-[699px]:grid-cols-[minmax(0,1.5fr)_122px_92px_168px]"
+  @secret_hidden "min-[981px]:@max-[859px]:hidden"
+  @used_hidden "min-[981px]:@max-[699px]:hidden"
   @skeleton ["62%", "48%", "70%", "54%"]
   @segments [{"all", "All"}, {"look", "Needs a look"}, {"paused", "Paused"}]
 
@@ -67,7 +75,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       |> assign(:segments, @segments)
 
     ~H"""
-    <div id={@static.id} data-testid="connections-table">
+    <div id={@static.id} class="@container" data-testid="connections-table">
       <form
         id={"#{@static.id}-filter"}
         phx-change="filter"
@@ -121,19 +129,17 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       </form>
 
       <div class="overflow-x-auto">
-        <div class={["min-w-[760px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
-          <div
-            class={[
-              "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
-              Components.card_mode(:head)
-            ]}
-            style={"grid-template-columns: #{@grid}"}
-          >
+        <div class={["max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
+          <div class={[
+            "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+            @grid,
+            Components.card_mode(:head)
+          ]}>
             <span>{gettext("Name")}</span>
             <span>{gettext("Kind")}</span>
             <span>{gettext("Used by")}</span>
-            <span>{gettext("Secret")}</span>
-            <span>{gettext("Last used")}</span>
+            <span class={secret_hidden()}>{gettext("Secret")}</span>
+            <span class={used_hidden()}>{gettext("Last used")}</span>
             <span>{gettext("Health")}</span>
           </div>
 
@@ -230,27 +236,30 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       data-health={@record.health}
       class={[
         "mk-row relative grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]",
+        @grid,
         Components.card_mode(:row),
         "max-[980px]:bg-white",
         @new? && "mk-new"
       ]}
-      style={"grid-template-columns: #{@grid}"}
     >
       <span class="flex min-w-0 items-center gap-2.5 min-[641px]:max-[980px]:col-span-full">
         <Frame.tile tone={@look.tone} icon={@look.icon} size={30} />
-        <.link
-          navigate={@path}
-          title={@record.health == :failed && @record.failed_why}
-          class="truncate text-[13px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
-          data-testid={"connection-#{@record.id}"}
-        >
-          {@record.name}
-        </.link>
-        <Components.site_label
-          :if={@site not in [nil, false, ""]}
-          name={@site}
-          testid="connection-site"
-        />
+        <span class="flex min-w-0 flex-col">
+          <.link
+            navigate={@path}
+            title={@record.health == :failed && @record.failed_why}
+            class="truncate text-[13px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
+            data-testid={"connection-#{@record.id}"}
+          >
+            {@record.name}
+          </.link>
+          <Components.site_label
+            :if={@site not in [nil, false, ""]}
+            name={@site}
+            testid="connection-site"
+            class="max-w-full overflow-hidden"
+          />
+        </span>
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Kind")}</Components.card_label>
@@ -271,7 +280,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
           count: @used
         )}
       </span>
-      <span class={Components.card_mode(:cell)}>
+      <span class={[Components.card_mode(:cell), secret_hidden()]}>
         <Components.card_label>{gettext("Secret")}</Components.card_label>
         <span class={[
           "flex items-center gap-2 text-[11px] whitespace-nowrap text-[#5c5a54]",
@@ -281,7 +290,12 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
         </span>
       </span>
       <span
-        class={["text-[11px] text-[#5c5a54]", Components.mono_font(), Components.card_mode(:cell)]}
+        class={[
+          "text-[11px] text-[#5c5a54]",
+          Components.mono_font(),
+          Components.card_mode(:cell),
+          used_hidden()
+        ]}
         data-testid="connection-last-used"
       >
         <Components.card_label>{gettext("Last used")}</Components.card_label>
@@ -304,19 +318,17 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
 
   defp skeleton_row(assigns) do
     ~H"""
-    <div
-      class={[
-        "grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]",
-        Components.card_mode(:row),
-        "max-[980px]:bg-white"
-      ]}
-      style={"grid-template-columns: #{@grid}"}
-    >
+    <div class={[
+      "grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]",
+      @grid,
+      Components.card_mode(:row),
+      "max-[980px]:bg-white"
+    ]}>
       <span class="mk-skel h-7 rounded-[7px]" style={"width: #{@width}"}></span>
       <span class="mk-skel h-5 rounded-[7px]"></span>
       <span class="mk-skel h-3.5 rounded-[7px]"></span>
-      <span class="mk-skel h-3.5 rounded-[7px]"></span>
-      <span class="mk-skel h-3.5 rounded-[7px]"></span>
+      <span class={["mk-skel h-3.5 rounded-[7px]", secret_hidden()]}></span>
+      <span class={["mk-skel h-3.5 rounded-[7px]", used_hidden()]}></span>
       <span class="mk-skel h-[22px] rounded-[20px]"></span>
     </div>
     """
@@ -330,11 +342,14 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       |> assign(:skeleton, @skeleton)
 
     ~H"""
-    <div class="mk-late" data-testid="connections-skeleton">
+    <div class="mk-late @container" data-testid="connections-skeleton">
       <.skeleton_row :for={width <- @skeleton} grid={@grid} width={width} />
     </div>
     """
   end
+
+  defp secret_hidden, do: @secret_hidden
+  defp used_hidden, do: @used_hidden
 
   defp filtered?(q, look), do: not is_nil(q) or look != "all"
 
