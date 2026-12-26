@@ -410,7 +410,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Durable keeps a journal of every run and goes on after a restart. In memory runs thousands at once and can answer a webhook with its result, but keeps no journal, never waits for a person, and a run in flight is lost if the server stops. It holds from the next publish."
+                "Durable keeps a journal of every run and goes on after a restart. In memory runs thousands at once and can answer a webhook with its result, or a CMS event that waits for an answer, but keeps no journal, never waits for a person, and a run in flight is lost if the server stops. It holds from the next publish."
               )
             end
           end

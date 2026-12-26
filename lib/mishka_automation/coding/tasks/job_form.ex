@@ -62,7 +62,6 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm do
           mode :search
           load_action :pick
           load &Choices.machines/2
-          depends_on :agent
           visible &Choices.giving?/1
 
           ui do

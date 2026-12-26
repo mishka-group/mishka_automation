@@ -5,7 +5,7 @@
 defmodule MishkaRunner.Door.WiresTest do
   use ExUnit.Case, async: true
 
-  alias MishkaRunner.Door.Wire
+  alias MishkaRunner.Door.{Sums, Wire}
   alias MishkaRunner.Door.Wires.{Anthropic, Chat, Responses}
 
   # The tokens known after `events`, and whether the last of them was the end.
@@ -40,6 +40,20 @@ defmodule MishkaRunner.Door.WiresTest do
 
       assert used(Anthropic, [start, text, delta, %{"type" => "message_stop"}]) ==
                {%{in: 12, cache_read: 900, cache_write: 40, out: 77}, true}
+    end
+
+    test "what is written for an hour is told beside all that was written" do
+      usage = %{
+        "output_tokens" => 5,
+        "cache_creation_input_tokens" => 40,
+        "cache_creation" => %{
+          "ephemeral_5m_input_tokens" => 10,
+          "ephemeral_1h_input_tokens" => 30
+        }
+      }
+
+      assert used(Anthropic, [%{"type" => "message", "usage" => usage}]) ==
+               {%{out: 5, cache_write: 40, cache_write_hour: 30}, true}
     end
 
     test "an answer of several rounds counts all of them" do
@@ -177,6 +191,34 @@ defmodule MishkaRunner.Door.WiresTest do
       # DeepSeek names what was cached in its own way.
       own = %{"prompt_tokens" => 50, "completion_tokens" => 9, "prompt_cache_hit_tokens" => 20}
       assert used(Chat, [%{"usage" => own}]) == {known, false}
+    end
+
+    # The last lines of two real streams of a gateway that says what each cost by its list, 2026-12-26.
+    test "what a real stream used costs what its gateway says" do
+      price = %{model: "deepseek", in: 0.15, out: 0.6, cache_read: 0.003, cache_write: nil}
+
+      for {cached, written, list_cost} <- [{0, 102, 0.00029325}, {1_280, 120, 0.00011589}] do
+        usage = %{
+          "prompt_tokens" => 1_547,
+          "completion_tokens" => written,
+          "total_tokens" => 1_547 + written,
+          "prompt_tokens_details" => %{"cached_tokens" => cached},
+          "cost" => 0,
+          "opencode" => %{"list_cost" => list_cost}
+        }
+
+        last = %{"object" => "chat.completion.chunk", "choices" => [], "usage" => usage}
+        assert {known, false} = used(Chat, [last])
+        assert known == %{in: 1_547 - cached, cache_read: cached, out: written}
+
+        most = Sums.most(9_000, 120)
+        used = Map.merge(%{cache_read: 0, cache_write: 0}, known)
+
+        sums =
+          [price] |> Sums.new() |> Sums.open(:one, "deepseek", most) |> Sums.close(:one, used)
+
+        assert_in_delta Sums.spent(sums), list_cost, 0.000001
+      end
     end
 
     test "only the words that are known go on" do

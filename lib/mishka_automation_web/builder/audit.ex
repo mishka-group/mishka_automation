@@ -76,7 +76,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a Done when or a loop in a script language a master has not turned on for the site (`MishkaAutomation.ScriptLanguages.on?/2`), which the save refuses too | error | Groups and pipes | — |
   | `memory_off`: the workflow runs in memory (its `run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
   | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
-  | `answer_durable`, `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused. Of a draft that does not build only the two about the start itself are told, since the others follow the built line | error | Answer the caller | — |
+  | `answer_durable`: a start answers a CMS event, and the workflow is durable, whose runs begin only after the action is done; a publish is refused. Told of a draft that does not build too | error | Answer the caller | "Run it in memory", on a site whose memory runs a master turned on: a window that sets how the workflow runs (`MishkaAutomationWeb.Builder.FormWindow.RunInMemory`) |
+  | `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused. Of a draft that does not build only `answer_time` is told, since the others follow the built line | error | Answer the caller | — |
   | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
@@ -1142,7 +1143,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           {starts, Answering.start_findings(starts, to_string(mode), site_id)}
       end
 
-    Enum.map(found ++ answered_already(starts, site_id, workflow, ctx), &answering_row/1)
+    Enum.map(
+      found ++ answered_already(starts, site_id, workflow, ctx),
+      &answering_row(&1, site_id)
+    )
   end
 
   defp answered_already([], _site_id, _workflow, _ctx), do: []
@@ -1160,26 +1164,46 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         do: Map.put(found, :trigger, key)
   end
 
-  defp answering_row(found) do
+  defp answering_row(found, site_id) do
+    memory? = MishkaAutomation.Memory.on?(site_id)
+
     %{
       rule: found.rule,
       level: found.level,
       group: gettext("Answer the caller"),
       message: answering_words(found.rule),
       detail: found.message,
-      suggestion: answering_advice(found.rule),
-      fixes: []
+      suggestion: answering_advice(found.rule, memory?),
+      fixes: answering_fixes(found.rule, memory?)
     }
     |> memory_target(found)
   end
 
-  defp answering_advice("answer_twice"),
+  # How it runs is the workflow's own, never its draft's, so the fix is a window, which asks first.
+  defp answering_fixes("answer_durable", true),
+    do: [%{fix: "memory", label: gettext("Run it in memory")}]
+
+  defp answering_fixes(_rule, _memory?), do: []
+
+  defp answering_advice("answer_durable", true),
+    do:
+      gettext(
+        "A run in memory answers at once. It keeps no journal and never waits for a person."
+      )
+
+  defp answering_advice("answer_durable", false),
+    do:
+      gettext(
+        "Memory runs are off for this site: a master turns them on first, in Automation's Settings, Memory runs."
+      )
+
+  defp answering_advice("answer_twice", _memory?),
     do:
       gettext(
         "An action waits for one workflow, so this one cannot be published while the other answers."
       )
 
-  defp answering_advice(_line),
+  defp answering_advice(_line, _memory?),
     do:
       gettext(
         "The action waits for this workflow, so everything up to its answer only reads, and is quick."
@@ -2211,7 +2235,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   Runs the fix `fix` of the finding kind `rule` on `targets` (`fix/5` of
   `MishkaCmsCore.Builder.Kind.Document`): the ops that clear it, as one History row, for every
   target whose finding still stands and still offers that fix; a sentence when none does, or when
-  the fix is not one this Audit offers. "Try it now" opens the Preview window.
+  the fix is not one this Audit offers. "Try it now" opens the Preview window, "Run it in memory" the
+  one that sets how the workflow runs.
   """
   @spec fix(String.t(), String.t(), [MishkaCmsCore.Builder.Kind.Document.target()], map(), map()) ::
           {:ops, [map()], String.t()} | {:window, module()} | {:error, String.t()}
@@ -2378,6 +2403,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end)
     |> connected()
   end
+
+  defp fixed("answer_durable", "memory", _found, _document, _ctx),
+    do: {:window, MishkaAutomationWeb.Builder.FormWindow.RunInMemory}
 
   defp fixed(_rule, _fix, _found, _document, _ctx),
     do: {:error, gettext("This fix is not offered here.")}

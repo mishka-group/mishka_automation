@@ -11,7 +11,8 @@
       "in": 2100,
       "out": 3400,
       "cache_read": 81000,
-      "cache_write": 12000
+      "cache_write": 12000,
+      "cache_write_hour": 2000
     }
   ],
   "spent": 0.0422,
