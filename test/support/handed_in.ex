@@ -47,10 +47,14 @@ defmodule MishkaAutomation.Test.HandedIn do
   @doc "The commit the work starts from."
   def base(dir), do: dir |> Path.join(".git/base") |> File.read!()
 
-  @doc "What the agent sends: everything after the base."
+  @doc """
+  What the agent sends: everything after the base. Only what git writes to its output, as the agent's
+  pipe sends it: a line git warns with would stand between two changes and make the patch another one.
+  """
   def patch!(dir) do
     ["git" | args] = dir |> base() |> Patch.command() |> String.split(" ")
-    git!(dir, args)
+    {bytes, 0} = System.cmd("git", @who ++ args, cd: dir)
+    bytes
   end
 
   @doc "The commit `dir` is at."

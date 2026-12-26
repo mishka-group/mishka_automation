@@ -16,16 +16,22 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1, hub_mcp!: 1]
 
   alias MishkaAutomation.Coding.Machines.EditForm
-  alias MishkaAutomation.Evals.Page.{SettingsForm, WorkflowCaseForm}
-  alias MishkaAutomation.Hub.Page.{ScopeForm, ServerLimitsForm}
+  alias MishkaAutomation.Decisions.RulesForm
+  alias MishkaAutomation.Decisions.Settings, as: CardSettings
+  alias MishkaAutomation.Evals.JudgeRules
+  alias MishkaAutomation.Evals.Page.{JudgeForm, SettingsForm, WorkflowCaseForm}
+  alias MishkaAutomation.Hub.OpenLimits
+  alias MishkaAutomation.Hub.Page.{LongResultsForm, ScopeForm, ServerLimitsForm}
   alias MishkaAutomation.{HubServer, Meanwhile, Trigger}
   alias MishkaAutomation.Knowledge.Eval.CaseForm
-  alias MishkaAutomation.Test.{Evals, Knowledge, KnowledgeEval, Spend}
+  alias MishkaAutomation.Settings.{JobsForm, OpenLimitsForm, ProviderLimitsForm, Providers}
+  alias MishkaAutomation.Test.{AI, Evals, Knowledge, KnowledgeEval, Spend}
   alias MishkaAutomation.Test.StandInRunner
-  alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.Triggers.{DefaultsForm, TriggerForm}
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Coding.MachineTabs
   alias MishkaAutomationWeb.Trust.Budgets
+  alias MishkaCmsCore.Settings
 
   defmodule Page do
     @moduledoc "A page with one form on it, as the pages of Automation draw theirs."
@@ -90,23 +96,86 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
          %{question: "Hers?"}, %{within: 5}, %{question: "His?"}}
       ]
 
-      for {form, defaults, hers, his, his_same} <- forms do
-        assert drawn?(form, defaults, ctx.admin), inspect(form)
-        assert {:ok, _saved} = save(form, defaults, hers, ctx.other)
-        assert {:ok, _saved} = save(form, defaults, his, ctx.admin)
+      for forms <- forms, do: crossed!(forms, ctx.other, ctx.admin)
+    end
 
-        # His first save did not write over hers: her value is what the third save meets.
-        [{field, her_value}] = hers |> Map.delete(:why) |> Map.to_list()
-        assert {:error, %{errors: [error]}} = save(form, defaults, his_same, ctx.admin)
-        assert error.field == field
-        assert {:ok, now} = Meanwhile.now(error)
-        assert Meanwhile.text(now[field]) == Meanwhile.text(her_value), inspect(form)
-        [{other_field, his_value}] = his |> Map.delete(:why) |> Map.to_list()
-        assert Meanwhile.text(now[other_field]) == Meanwhile.text(his_value), inspect(form)
+    test "the settings of a site: only what a person changed is written", ctx do
+      site_id = ctx.site.id
 
-        seen = %{defaults | opened: Meanwhile.opened(now)}
-        assert {:ok, _saved} = save(form, seen, his_same, ctx.admin)
-      end
+      %{models: models} =
+        AI.provider!(AI.stand_in!(), ctx.opts ++ [models: ["writer", "careful", "spare"]])
+
+      provider =
+        MishkaAutomation.ModelProvider |> Ash.read!(tenant: site_id, authorize?: false) |> hd()
+
+      judge =
+        JudgeForm.kept(models["careful"].id, "stop", JudgeRules.of(site_id))
+
+      {:ok, _judge} = save(JudgeForm, judge, %{}, ctx.admin)
+
+      forms = [
+        {RulesForm, RulesForm.defaults(CardSettings.get(site_id)), %{remind_after: 15},
+         %{ends_after: 1}, %{remind_after: 120}},
+        {DefaultsForm, DefaultsForm.defaults(site_id), %{per_minute: "30"}, %{signal_days: "9"},
+         %{per_minute: "40"}},
+        {LongResultsForm, LongResultsForm.defaults(site_id), %{max: 900}, %{how: :ends},
+         %{max: 1200}},
+        {ProviderLimitsForm, provider_limits(provider), %{rpm: "33"}, %{tries: "4"},
+         %{rpm: "44"}},
+        {JudgeForm, Map.put(judge, :opened, Meanwhile.opened(judge)), %{mark: 90},
+         %{stops_from: 90}, %{mark: 70}}
+      ]
+
+      for forms <- forms, do: crossed!(forms, ctx.other, ctx.admin)
+
+      # Nobody touched it, so it goes on following every site's.
+      assert Settings.get(CardSettings.keys().on_end, nil, site_id) == nil
+      assert Settings.get(CardSettings.keys().ends_after, nil, site_id) == 1
+
+      master = create_user_with_permissions!(["*"], site_id: nil)
+      ceilings = OpenLimits.ceilings(nil)
+
+      crossed!(
+        {OpenLimitsForm, Map.put(ceilings, :opened, Meanwhile.opened(ceilings)), %{each_most: 30},
+         %{mcp_most: 900}, %{each_most: 40}},
+        master,
+        master
+      )
+    end
+
+    test "a field of rows is asked row by row", ctx do
+      %{models: models} =
+        AI.provider!(AI.stand_in!(), ctx.opts ++ [models: ["writer", "careful"], job: "default"])
+
+      [writer, careful] = Enum.map(["writer", "careful"], &models[&1].id)
+      job = &%{"model" => &1, "effort" => &2, "fallback" => "stop"}
+      jobs = Providers.jobs(ctx.site.id, [])
+
+      defaults = %{
+        jobs: JobsForm.kept(jobs),
+        second: "leave_out",
+        opened: JobsForm.opened(jobs, "leave_out")
+      }
+
+      put = fn rows -> %{jobs: Map.merge(defaults.jobs, rows)} end
+
+      assert {:ok, _saved} =
+               save(JobsForm, defaults, put.(%{"writing" => job.(writer, "3")}), ctx.other)
+
+      assert {:ok, _saved} =
+               save(JobsForm, defaults, put.(%{"hardest" => job.(careful, "2")}), ctx.admin)
+
+      held = JobsForm.kept(Providers.jobs(ctx.site.id, []))
+      assert %{"model" => ^writer, "effort" => "3"} = held["writing"]
+      assert %{"model" => ^careful} = held["hardest"]
+
+      mine = put.(%{"writing" => job.(careful, "4")})
+      assert {:error, %{errors: [error]}} = save(JobsForm, defaults, mine, ctx.admin)
+      assert {error.path, error.field} == {[:jobs], "writing"}
+
+      assert {:ok, now} = Meanwhile.now(error)
+      seen = %{defaults | opened: Meanwhile.opened(now)}
+      assert {:ok, _saved} = save(JobsForm, seen, mine, ctx.admin)
     end
 
     test "a trigger and a workflow's example are one thing each: the second save is refused whole",
@@ -193,6 +262,25 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
     |> Ash.update()
   end
 
+  # She saves, he saves another field, then he changes what she did.
+  defp crossed!({form, defaults, hers, his, his_same}, her_name, his_name) do
+    assert drawn?(form, defaults, his_name), inspect(form)
+    assert {:ok, _saved} = save(form, defaults, hers, her_name)
+    assert {:ok, _saved} = save(form, defaults, his, his_name)
+
+    # His first save did not write over hers: her value is what the third save meets.
+    [{field, her_value}] = hers |> Map.delete(:why) |> Map.to_list()
+    assert {:error, %{errors: [error]}} = save(form, defaults, his_same, his_name)
+    assert error.field == field
+    assert {:ok, now} = Meanwhile.now(error)
+    assert Meanwhile.text(now[field]) == Meanwhile.text(her_value), inspect(form)
+    [{other_field, his_value}] = his |> Map.delete(:why) |> Map.to_list()
+    assert Meanwhile.text(now[other_field]) == Meanwhile.text(his_value), inspect(form)
+
+    seen = %{defaults | opened: Meanwhile.opened(now)}
+    assert {:ok, _saved} = save(form, seen, Map.merge(his, his_same), his_name)
+  end
+
   # As the page's form sends it: every field it opened with, and what was typed over them.
   defp save(form, defaults, typed, actor) do
     accepted = Ash.Resource.Info.action(form, :save).accept
@@ -218,6 +306,14 @@ defmodule MishkaAutomationWeb.MeanwhileTest do
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("input[type=hidden][name='form[opened]']")
     |> LazyHTML.attribute("value") == [opened]
+  end
+
+  defp provider_limits(provider) do
+    limits = MishkaAutomation.ModelProvider.limits(provider)
+
+    limits
+    |> Map.new(fn {name, value} -> {String.to_existing_atom(name), to_string(value)} end)
+    |> Map.merge(%{provider: provider.slug, opened: Meanwhile.opened(limits)})
   end
 
   defp suite_defaults(suite) do

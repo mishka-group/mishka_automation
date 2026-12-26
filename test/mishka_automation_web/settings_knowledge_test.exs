@@ -682,6 +682,9 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       ]
     )
 
+    usage!(ctx.site, kind: :knowledge, model: "openai:text-embedding-3-small", cost: "0.01")
+    today = Calendar.strftime(Date.utc_today(), "%-d %b %Y")
+
     for conn <- [ctx.master_conn, ctx.keeper_conn] do
       view = open(conn)
 
@@ -695,8 +698,10 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       assert live =~ "openai:text-embedding-3-small"
 
       assert text(view, "[data-testid=settings-knowledge-pick]") == [
-               "No model provider of this site is picked for it yet. Pick one, and its model, under \"Model for embeddings\"."
+               "No model provider is picked for this model, so it embeds nothing now and search goes by words. Pick one under \"Change the model\", or turn it off. It last answered on #{today}."
              ]
+
+      assert has_element?(view, "[data-testid=settings-knowledge-pick-another]")
 
       assert has_element?(view, "[data-testid=settings-knowledge-see-cost][disabled]")
     end

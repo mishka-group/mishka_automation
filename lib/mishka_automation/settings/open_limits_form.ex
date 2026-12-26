@@ -30,7 +30,15 @@ defmodule MishkaAutomation.Settings.OpenLimitsForm do
         access :update, false
       end
 
+      groups do
+        group :ceilings do
+          fields [:opened, :node_address, :node, :site, :each_most, :mcp_most, :reason]
+        end
+      end
+
       fields do
+        field :opened, :hidden
+
         field :node_address, :number do
           ui do
             label fn -> dgettext("mishka_gervaz", "One address on a server") end
@@ -73,6 +81,10 @@ defmodule MishkaAutomation.Settings.OpenLimitsForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -83,13 +95,20 @@ defmodule MishkaAutomation.Settings.OpenLimitsForm do
     defaults [:read]
 
     create :save do
-      accept [:node_address, :node, :site, :each_most, :mcp_most, :reason]
+      accept [:opened, :node_address, :node, :site, :each_most, :mcp_most, :reason]
       manual MishkaAutomation.Settings.OpenLimitsForm.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :node_address, :integer, public?: true, constraints: [min: 1, max: 10_000]
     attribute :node, :integer, public?: true, constraints: [min: 1, max: 100_000]
     attribute :site, :integer, public?: true, constraints: [min: 1, max: 50_000]
@@ -106,19 +125,20 @@ defmodule MishkaAutomation.Settings.OpenLimitsForm.Save do
   """
   use Ash.Resource.ManualCreate
 
+  alias MishkaAutomation.Hub.OpenLimits
+  alias MishkaAutomation.Meanwhile
+
   @names [:node_address, :node, :site, :each_most, :mcp_most]
 
   @impl true
   def create(changeset, _opts, %{actor: %{site_id: nil} = actor}) do
-    limits = Map.new(@names, &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+    typed = Map.new(@names, &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+    opened = Ash.Changeset.get_attribute(changeset, :opened)
     reason = Ash.Changeset.get_attribute(changeset, :reason)
 
-    case MishkaAutomation.set_hub_open_limits(limits, reason, actor: actor) do
-      {:ok, _line} ->
-        {:ok, struct(changeset.resource, Map.merge(limits, %{id: Ash.UUID.generate()}))}
-
-      {:error, error} ->
-        {:error, error}
+    with {:ok, limits} <- Meanwhile.mine(opened, typed, OpenLimits.ceilings(nil)),
+         {:ok, _line} <- MishkaAutomation.set_hub_open_limits(limits, reason, actor: actor) do
+      {:ok, struct(changeset.resource, Map.merge(limits, %{id: Ash.UUID.generate()}))}
     end
   end
 

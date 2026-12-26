@@ -31,31 +31,26 @@ defmodule MishkaAutomationWeb.Meanwhile do
   def on_error(%{source: source} = form, state) do
     errors = AshPhoenix.Form.raw_errors(source)
 
-    case Enum.find_value(errors, &now/1) do
+    case Enum.find(errors, &(Meanwhile.now(&1) != :error)) do
       nil ->
         state
 
-      :stale ->
-        stale(source, state)
+      error ->
+        case Meanwhile.now(error) do
+          {:ok, :stale} ->
+            stale(source, state)
 
-      now ->
-        merged(form, form, now, &own(source, &1, now), state, &Map.merge(&1, posted(&2)))
+          {:ok, now} ->
+            who = Meanwhile.who(error)
+            merged(form, form, now, &Map.get(who, &1, :nobody), state, &posted/2)
+        end
     end
   end
 
-  defp now(error) do
-    case Meanwhile.now(error) do
-      {:ok, now} -> now
-      :error -> nil
-    end
-  end
-
-  # A form of its own keeps what the record was: `opened` says who changed a field.
-  defp own(source, name, now) do
-    opened = Ash.Changeset.get_attribute(source.source, :opened)
-    mine = Ash.Changeset.get_attribute(source.source, name)
-    Meanwhile.who(opened, name, mine, Map.get(now, name))
-  end
+  @doc "Whether a refused save of `form` was refused since somebody else saved meanwhile."
+  @spec crossed?(Phoenix.HTML.Form.t()) :: boolean()
+  def crossed?(%{source: source}),
+    do: source |> AshPhoenix.Form.raw_errors() |> Enum.any?(&(Meanwhile.now(&1) != :error))
 
   # A form of the record is built again on the record as it is, so the next save is held to that.
   defp stale(%{data: %{id: id}, source: %{tenant: tenant}} = source, state) do
@@ -89,24 +84,42 @@ defmodule MishkaAutomationWeb.Meanwhile do
     changes =
       for %{name: name, type: type} = field <- state.static.fields,
           type != :hidden,
-          Map.has_key?(now, name),
-          do: {field, who.(name)}
+          key <- keys(now, name),
+          do: {field, key, who.(key)}
 
-    theirs = for {%{name: name}, :theirs} <- changes, into: %{}, do: {name, Map.get(now, name)}
-    both = for {field, :both} <- changes, do: field
+    theirs = for {_field, key, :theirs} <- changes, into: %{}, do: {key, Map.get(now, key)}
+
+    errors =
+      for {field, key, :both} <- changes do
+        sentence = said(field, key, Map.get(now, key), state)
+        if is_tuple(key), do: {field.name, {elem(key, 1), sentence}}, else: {field.name, sentence}
+      end
 
     params = submitted |> AshPhoenix.Form.params() |> take_in.(theirs) |> reopened(now)
 
     State.update(state,
       form: AshPhoenix.Form.validate(form, params, errors: false),
       field_values: Map.merge(state.field_values, Map.take(theirs, Map.keys(state.field_values))),
-      errors: Map.new(both, &{&1.name, [said(&1, Map.get(now, &1.name), state)]}),
+      errors: Enum.group_by(errors, &elem(&1, 0), &elem(&1, 1)),
       form_errors: [line()]
     )
   end
 
-  defp posted(theirs),
-    do: Map.new(theirs, fn {name, value} -> {to_string(name), Meanwhile.text(value)} end)
+  # A field, or each row of one that holds a value a row (`MishkaAutomation.Meanwhile.rows/2`).
+  defp keys(now, name) do
+    for key <- Map.keys(now), key == name or match?({^name, _row}, key), do: key
+  end
+
+  defp posted(params, theirs) do
+    Enum.reduce(theirs, params, fn
+      {{field, row}, value}, params ->
+        rows = params[to_string(field)] || %{}
+        Map.put(params, to_string(field), Map.put(rows, row, Meanwhile.text(value)))
+
+      {name, value}, params ->
+        Map.put(params, to_string(name), Meanwhile.text(value))
+    end)
+  end
 
   defp names(theirs), do: Enum.map(theirs, fn {name, _value} -> to_string(name) end)
 
@@ -121,11 +134,11 @@ defmodule MishkaAutomationWeb.Meanwhile do
     )
   end
 
-  defp said(_field, value, _state) when value in [nil, "", []],
+  defp said(_field, _key, value, _state) when value in [nil, "", []],
     do: gettext("Somebody emptied this meanwhile. Save again to keep yours.")
 
-  defp said(field, value, state) do
-    case words(field, value, state) do
+  defp said(field, key, value, state) do
+    case words(field, key, value, state) do
       nil ->
         gettext("Somebody changed this meanwhile. Save again to keep yours.")
 
@@ -137,17 +150,18 @@ defmodule MishkaAutomationWeb.Meanwhile do
   end
 
   # What a picker or a list holds are ids and names of the program, so its value is not said.
-  defp words(%{type: :select} = field, value, state) do
+  defp words(_field, _key, value, _state) when is_number(value) or is_struct(value, Decimal),
+    do: Localized.number(value)
+
+  defp words(%{type: :select} = field, _key, value, state) do
     field |> choices(state) |> Enum.find_value(&(&1.value == to_string(value) && &1.label))
   end
 
-  defp words(%{type: type}, value, _state) when type in [:text, :textarea] and is_binary(value),
-    do: value
+  defp words(%{type: type}, key, value, _state)
+       when type in [:text, :textarea, :number] and is_atom(key) and is_binary(value),
+       do: value
 
-  defp words(_field, value, _state) when is_number(value) or is_struct(value, Decimal),
-    do: Localized.number(value)
-
-  defp words(_field, _value, _state), do: nil
+  defp words(_field, _key, _value, _state), do: nil
 
   defp choices(%{options: read}, state) when is_function(read, 1),
     do: state |> read.() |> Helpers.choice_options()

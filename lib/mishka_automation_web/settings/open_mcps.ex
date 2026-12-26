@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Open, OpenLimits}
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.{OpenLimitsForm, SitesForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
@@ -221,7 +222,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
                 resource={OpenLimitsForm}
                 current_user={@master}
                 submit={:external}
-                defaults={@ceilings}
+                defaults={Map.put(@ceilings, :opened, Meanwhile.opened(@ceilings))}
               />
             </div>
 
