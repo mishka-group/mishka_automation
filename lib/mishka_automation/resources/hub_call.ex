@@ -10,7 +10,8 @@ defmodule MishkaAutomation.HubCall do
 
     * `outcome`: `:ok` (it ran), `:asked` (a person decides first, `card_id` names the card, and
       `reason` what made it ask: `library` (the tool's default), `policy:site` or `policy:all`
-      (the Library choice of the site or of All sites), `rule:<source>` (a rule's source, such
+      (the Library choice of the site or of All sites), `policy:changed` (the site let it run alone and
+      its server changed it since), `rule:<source>` (a rule's source, such
       as `rule:site` or `rule:plugin`), `check` (a `"hub:checks"` plugin), or `waiting` for the
       same call again while its card waits),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,

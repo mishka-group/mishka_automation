@@ -337,6 +337,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "eval_days",
                "case_days",
                "hub_calls",
+               "hub_messages",
                "hub_waiting_key",
                "hub_waiting_person",
                "starts",

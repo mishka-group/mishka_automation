@@ -492,7 +492,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   defp rotate_body(0),
     do:
       gettext(
-        "It gets a new key, shown once. The old key stops at once: whatever uses it must take the new one."
+        "It gets a new key, shown once. The old key stops at once and cannot be taken back: whatever uses it must take the new one."
       )
 
   defp rotate_body(minutes),

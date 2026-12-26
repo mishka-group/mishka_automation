@@ -25,12 +25,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`); such a tool holds the publish. An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
   | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
-  | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses: a publish is held and refused, a try is not (`MishkaAutomation.StepType.Net.Inside`) | warning | Steps | — |
+  | `inside_address`: a step calls `localhost` or an IP address inside this network, which every real run refuses, so neither a publish nor a try starts with it (`MishkaAutomation.StepType.Net.Inside`) | error | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `called_stopped`: a "Run another workflow" step runs one that starts nothing (`MishkaAutomation.Workflow.Called`): archived, never published or gone, where a publish is held and refused, or paused, where what starts waits for it | warning | Steps | — |
   | `machine_off`: the machine a step names (`MishkaAutomation.Coding.Machines.Named`) takes no work of this project any more, where a publish is held unless an API model may do the step, or is off, paused, closed, busy or not ready now | warning | Steps | — |
   | `called_circle`: a "Run another workflow" step runs this workflow itself, or one whose live version leads back to it (`MishkaAutomation.Workflow.Circle`), so it starts itself until a condition or the site's limit ends it | warning | Steps | — |
-  | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
+  | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, or one of an outside server each person signs in to while the owner has not, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`) or one no record of a read has (`c:MishkaAutomation.StepType.lists/1`); a step whose values are not known in advance is left alone | warning | Steps | — |
@@ -1393,13 +1393,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     }
   end
 
-  # A step whose own address every run would refuse. It holds a publish and is no error, since an
-  # error would stop the try.
+  # A step whose own address every run would refuse, as the publish does.
   defp inside_address(draft, workflow) do
     for %{id: id, message: message} <- Inside.steps(draft) do
       %{
         rule: "inside_address",
-        level: :warning,
+        level: :error,
         holds: true,
         group: steps_group(),
         node: id,
@@ -1640,9 +1639,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp no_right(calls, site_id, owner) do
-    lacking = calls |> Enum.map(&elem(&1, 1)) |> Rights.lacking(owner, site_id)
+    gaps = calls |> Enum.map(&elem(&1, 1)) |> Rights.gaps(owner, site_id)
 
-    for {id, tool} <- calls, sentence = lacking[tool] do
+    for {id, tool} <- calls, {gap, sentence} <- List.wrap(gaps[tool]) do
       %{
         rule: "no_right",
         level: :warning,
@@ -1653,11 +1652,20 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext(
             "A schedule, an event or a webhook runs it as the workflow's owner. A run that will surely come to this step does not start; one that may take another way fails here. A run another person starts has that person's rights."
           ),
-        suggestion: gettext("Give the owner the right to use the tool, or take the step out."),
+        suggestion: gap_closed(gap),
         fixes: []
       }
     end
   end
+
+  defp gap_closed(:right),
+    do: gettext("Give the owner the right to use the tool, or take the step out.")
+
+  defp gap_closed(:sign_in),
+    do:
+      gettext(
+        "Its owner opens the server's page in the MCP hub and presses Sign in. Or take the step out."
+      )
 
   # A record holds some values no other may have. One written with nothing of the run in it works once.
   defp same_again(draft, document, site_id) do

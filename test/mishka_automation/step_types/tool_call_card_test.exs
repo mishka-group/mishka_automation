@@ -333,6 +333,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       card = open_card(ctx, run)
 
       assert [
+               "In the words of the outside server Issues: The tool Close Issue",
                "Issue number: 7",
                "Note: Signed [hidden]",
                "Token: [hidden]",

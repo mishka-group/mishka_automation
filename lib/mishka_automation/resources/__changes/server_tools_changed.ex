@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Resources.Changes.ServerToolsChanged do
   @moduledoc """
   An outside server was added, or lists other tools than before: once that is committed a workflow that waited
-  for one of them goes on (`MishkaAutomation.Engine.Needs.changed/0`), and the eval suites whose work may call
-  one are asked (`MishkaAutomation.Evals.AfterChange`).
+  for one of them goes on (`MishkaAutomation.Engine.Needs.changed/0`), the waiting cards that ask about one
+  say its words of now (`MishkaAutomation.Hub.AskedCard.tools_changed/1`), and the eval suites whose work may
+  call one are asked (`MishkaAutomation.Evals.AfterChange`).
 
   A read puts the tools on the row as it is written, so whether they are others is asked of the row it wrote.
   """
@@ -15,7 +16,7 @@ defmodule MishkaAutomation.Resources.Changes.ServerToolsChanged do
 
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Evals.AfterChange
-  alias MishkaAutomation.Hub.Servers
+  alias MishkaAutomation.Hub.{AskedCard, Servers}
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -37,6 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.ServerToolsChanged do
   defp others?(%{data: data}, server), do: (Map.get(data, :tools) || []) != server.tools
 
   defp asked(server) do
+    :ok = AskedCard.tools_changed(server)
     start = Servers.tools_start(server.prefix)
     AfterChange.tool(server.site_id, &String.starts_with?(&1, start))
   end

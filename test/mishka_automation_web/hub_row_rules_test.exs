@@ -263,6 +263,54 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
              Row.add(ctx.admin, {:key, key.id}, [%{tool: "*", cap: :never}])
   end
 
+  test "a rule of a key is loosened by whoever could make that key, and tightened by any manager",
+       ctx do
+    wider =
+      create_user_with_permissions!([@manage, @keys, @area, "admin:dashboard:blog"],
+        site_id: ctx.site.id
+      )
+
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    theirs = {:key, key!(%{ctx | admin: wider}).id}
+
+    change = fn actor, row, rule, cap ->
+      Row.run(actor, row, %{kind: :rule_changed, rule_id: rule.id, cap: cap, reason: "Less"})
+    end
+
+    refused = fn {:error, %Ash.Error.Invalid{errors: [error | _rest]}} ->
+      assert error.field == :rule
+      assert unmarked(error.message) =~ "acts as someone who may do more than you"
+    end
+
+    {:ok, [rule]} = Row.add(ctx.admin, theirs, [%{tool: "*", cap: :read_only}])
+
+    refused.(Row.remove(ctx.admin, theirs, rule.id, "Free again"))
+    refused.(change.(ctx.admin, theirs, rule, :ask))
+    # A tool that changes something was Never under Read only.
+    refused.(
+      Row.run(ctx.admin, theirs, %{
+        kind: :rule_changed,
+        rule_id: rule.id,
+        cap: :person,
+        line: "Asks",
+        reason: "Less"
+      })
+    )
+
+    assert [%{cap: :read_only}] = Kept.of_row(theirs)
+
+    assert {:ok, _line} = change.(ctx.admin, theirs, rule, :never)
+    assert {:ok, _line} = change.(master, theirs, rule, :ask)
+    assert :ok = Row.remove(wider, theirs, rule.id, "Mine")
+    assert :ok = Row.restore(ctx.admin, theirs, rule.id)
+    assert :ok = Row.remove(master, theirs, rule.id, "Done")
+
+    own = {:key, key!(ctx).id}
+    {:ok, [rule]} = Row.add(ctx.admin, own, [%{tool: "*", cap: :never}])
+    assert {:ok, _line} = change.(wider, own, rule, :ask)
+    assert :ok = Row.remove(ctx.admin, own, rule.id, "Mine")
+  end
+
   test "an MCP removed for good takes its rules with it", ctx do
     {:ok, [rule]} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :ask}])
 

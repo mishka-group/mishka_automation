@@ -109,12 +109,14 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       live
     end
 
+    # A pick is a value the browser keeps in a hidden box.
     defp fill(view, values) do
+      {picked, typed} = Map.split(values, ["repository"])
       press(view, "agents-new-task")
 
       view
-      |> form("#coding-task-window form", %{"form" => values})
-      |> render_submit()
+      |> form("#coding-task-window form", %{"form" => typed})
+      |> render_submit(%{"form" => picked})
       |> tap(fn _html -> render_async(view) end)
     end
 
@@ -157,9 +159,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
 
       pick = fn from ->
         view
-        |> form("#coding-task-window form", %{
-          "form" => %{"repository" => "mishka-group/shop", "from" => from}
-        })
+        |> form("#coding-task-window form", %{"form" => %{"from" => from}})
         |> render_change()
       end
 
@@ -228,6 +228,67 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       # The same work, in the hands of an agent.
       {:ok, held} = Tasks.claim(paired!(ctx), task.id)
       assert %{state: :claimed, input: %{"rows" => "tea;4.20"}, branch: nil} = held
+    end
+
+    test "takes a repository of the connection its project has", ctx do
+      Req.Test.set_req_test_to_shared(ctx)
+      CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+
+      CodeShelf.stand!(%{
+        "GET /user/repos" => [CodeShelf.repository("octo-org/shop"), CodeShelf.repository()]
+      })
+
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      picker = "#coding-task-window [id^=search-select-][id$=-repository]"
+
+      ask = fn event, params ->
+        view |> element(picker) |> render_hook(event, Map.put(params, "filter", "repository"))
+        render_async(view)
+      end
+
+      ask.("relation_search", %{"value" => "shop"})
+      assert has_element?(view, picker <> " [role=option]", "octo-org/shop")
+      refute has_element?(view, picker <> " [role=option]", CodeShelf.key())
+      ask.("relation_select", %{"id" => "octo-org/shop", "label" => "octo-org/shop"})
+
+      view
+      |> form("#coding-task-window form", %{"form" => %{"issue" => "7"}})
+      |> render_submit()
+
+      _read = render_async(view)
+      assert [%{repository: "octo-org/shop", number: 7}] = tasks(ctx)
+    end
+
+    test "says why it has no repositories to pick from", ctx do
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      picker = "#coding-task-window [id^=search-select-][id$=-repository]"
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "repository"})
+      _read = render_async(view)
+      assert says?(view, picker, "This site has no connection to the place its code is kept.")
+    end
+
+    test "offers the machines of the agent that is picked", ctx do
+      _mine = paired!(ctx, name: "Desk", agent: "claude_code")
+      _other = paired!(ctx, name: "Shelf", agent: "opencode")
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      picker = "#coding-task-window [id^=search-select-][id$=-machine_id]"
+
+      for {agent, offered, not_offered} <- [
+            {"claude_code", "Desk", "Shelf"},
+            {"opencode", "Shelf", "Desk"}
+          ] do
+        view
+        |> form("#coding-task-window form", %{"form" => %{"agent" => agent}})
+        |> render_change()
+
+        view |> element(picker) |> render_hook("relation_focus", %{"filter" => "machine_id"})
+        _read = render_async(view)
+        assert has_element?(view, picker <> " [role=option]", offered)
+        refute has_element?(view, picker <> " [role=option]", not_offered)
+      end
     end
 
     test "keeps the connection that was picked", ctx do

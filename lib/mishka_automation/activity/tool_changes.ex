@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   @behaviour MishkaCmsCore.Activity.Behaviours.UnionSource
 
   alias AshPostgres.DataLayer.Info
+  alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.{HubClient, HubMcp, ToolChange, Tools}
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
@@ -147,7 +148,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp looser?(:tool_rule_removed, _from, _to), do: true
 
   defp looser?(:tool_rule_changed, from, to) when is_binary(from) and is_binary(to),
-    do: strictness(to) < strictness(from)
+    do: Rule.looser?(from, to)
 
   defp looser?(:tool_mcp_opened, _from, _to), do: true
   defp looser?(:tool_group_on, _from, _to), do: true
@@ -158,11 +159,6 @@ defmodule MishkaAutomation.Activity.ToolChanges do
     do: rank(to) < rank(from)
 
   defp looser?(_action, _from, _to), do: false
-
-  defp strictness("never"), do: 3
-  defp strictness("person"), do: 2
-  defp strictness("read_only"), do: 1
-  defp strictness(_ask), do: 0
 
   defp rank("alone"), do: 0
   defp rank("ask"), do: 1

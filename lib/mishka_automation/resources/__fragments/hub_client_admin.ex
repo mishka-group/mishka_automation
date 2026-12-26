@@ -409,6 +409,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
             :group,
             :read_only,
             :revoked_at,
+            :revoked_why,
             :last_used_at,
             :connected_now,
             :calls_today,

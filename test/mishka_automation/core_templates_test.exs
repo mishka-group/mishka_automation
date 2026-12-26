@@ -24,6 +24,8 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   setup do
     site = create_site!()
+    # A template that translates has nothing to offer on a site of one language.
+    {:ok, _} = MishkaCmsCore.Settings.put("site.languages", ["en", "de"], site_id: site.id)
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
 
     _project =

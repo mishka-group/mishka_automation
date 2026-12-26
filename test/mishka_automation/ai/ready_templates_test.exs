@@ -64,6 +64,9 @@ defmodule MishkaAutomation.AI.ReadyTemplatesTest do
   test "each needs a model key, and one saved from it needs what it needs to be set up", ctx do
     opts = opts(ctx)
     setups = fn entry -> for %{kind: :setup, name: name} <- entry.needs, do: name end
+
+    # A saved one holds the languages picked, so it asks for no second one.
+    asked = ["A second language of the site"]
     read = %{site_id: ctx.site.id, actor: ctx.admin}
 
     for module <- Templates.templates() do
@@ -81,7 +84,7 @@ defmodule MishkaAutomation.AI.ReadyTemplatesTest do
         |> Ash.create!()
 
       {:ok, saved} = Template.fetch("saved." <> row.id, read)
-      assert {key, setups.(saved)} == {key, setups.(entry)}
+      assert {key, setups.(saved)} == {key, setups.(entry) -- asked}
     end
   end
 

@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Hub.Seen do
       :checked_at,
       :last_ms,
       :last_error,
+      :refused_at,
       :checks,
       :tools_read_at,
       :protocol_version,

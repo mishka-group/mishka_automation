@@ -15,7 +15,7 @@ defmodule MishkaAutomation.AI.BudgetStartTest do
   import MishkaAutomation.Test.Spend
 
   alias MishkaAutomation.{Repo, Signal, Trigger}
-  alias MishkaAutomation.Spend.Told
+  alias MishkaAutomation.Spend.{Cut, Told}
   alias MishkaCmsCore.Notify.Notification
 
   require Ash.Query
@@ -60,7 +60,7 @@ defmodule MishkaAutomation.AI.BudgetStartTest do
 
   # The tasks that tell are over.
   defp quiet_tasks do
-    for pid <- Task.Supervisor.children(MishkaCmsCore.Runtime.TaskSupervisor) do
+    for pid <- Task.Supervisor.children(Cut.tasks()) do
       ref = Process.monitor(pid)
       assert_receive {:DOWN, ^ref, :process, _pid, _why}
     end

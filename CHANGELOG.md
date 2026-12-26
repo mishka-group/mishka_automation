@@ -16,6 +16,16 @@
   group, and write there with buttons. "Send a Telegram message" is its own step. A site can switch it off under
   Settings, Plugins. In a development site the practice chat plays Telegram, so no account is needed to try it.
 - The template "Share a published post on Mastodon": one approval, then one post, through a connection of the site.
+- A page with a Save bar asks "Discard your changes?" before a link leaves it, not only before another tab of it.
+- A workflow whose web step calls an address inside this network has an error in the Audit, since every run of it would
+  fail; it was a warning.
+- A machine whose hub key was revoked says so at once, on its page and in the list, with the way to a new key.
+- "Try a model" says one thing in its line, its cell and its button. "Run it on another model" offers only other models,
+  opens beside the case and says how the case ended. A model that does a suite's work already is not tried on it.
+- The Policy tab of a tool shows what is in force. A choice of the site that a rule holds back is named beside it.
+- The Audit tells a workflow's owner to sign in to a server of the MCP hub where each person signs in by themselves.
+- "Back to the defaults" of the limits names each value that changes, the old one and the new one. Turning a tool off
+  asks why, as turning a skill off does. A question about something that has no Undo says that it cannot be taken back.
 - "Run it in memory" in the Audit of a workflow that is to answer a CMS event, but is durable: a window says what a
   run in memory gives up, sets how the workflow runs, and takes it back with "Undo". The help of "How it runs" on the
   Settings tab names this case too.
@@ -26,11 +36,18 @@
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
   a name inside them is wrapped in invisible direction marks.
+- The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
 - An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
   site gives tasks to runner 0.3.0 and later.
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
   that has them, and a round without a result names the check that said nothing and why.
 - A machine without Docker or without its image says that it has no sandbox to start.
+- A coding task goes on when the site was away while its agent worked. Before, it failed.
+- What a prompt kept in the cache for an hour costs is counted at its own price.
+- "New task" on Coding agents searches the repository in its connection, and the machine can be picked. The page of
+  a task names the addresses its sandbox may not reach.
+- A build that Codex starts on a machine reaches the addresses on the task's list, as with the other agents.
+- `docs/coding.md` says how to get from an empty computer to a machine that works.
 - A value of the wrong kind in a workflow (`"sandbox": "run"`), or one that is not allowed (`"max_cost": -1`), is
   refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
   template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,
@@ -42,8 +59,25 @@
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- An agent's sign-in to the MCP hub ends when its person gets a new password or is signed out everywhere, and says so.
+  Access keys stay. A rule of a key is loosened or taken away by the key's person, whoever may make such a key, or a
+  master. A caller's messages a minute have a limit in Settings, Limits.
+- A tool of an outside server that runs on its own asks first again once its server changes it, until somebody
+  chooses again. Its page and the Library say what changed, and the bell does when a live workflow uses it.
 - "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
   tick them and make them tools, up to 200.
+- A deploy loses no counts and no receipts. What a server holds in memory is written as it stops: calls turned away, chains
+  stopped for their depth, agent receipts, and the counts, samples and connection uses of memory runs, which end first.
+  A CMS that starts Oban before its caches is told so in its log: start them first, or a step that ends during a deploy fails.
+- An operation of an API whose filter or other optional input is too big to list is a tool too. The tool's page and an
+  agent read that its fields are not listed, and a change of one of them asks again. OpenAPI files in JSON may have
+  16 MiB, and one that would fill the server's memory is stopped with a sentence. An input the service's address already
+  says, such as `?api-version=2`, is no input of its tools.
+- A card that asks about an outside server's tool says all the server says of it, also in a workflow's card, and names
+  the tool as the Library does. When the server changes its words while a card waits, the card says the new ones and a
+  yes to the old ones is refused.
+- A server's Calls name the workflow that made a call. A refused key has a line on the server's page. A workflow that
+  waits for a tool its server lists no more says so.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
   about 31 minutes. Now it is cut in time, the next server takes the run on, and its log says that the server
   stopped. `docs/when-a-step-runs-twice.md` says how long a host should wait before it kills the server.

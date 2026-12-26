@@ -61,6 +61,17 @@ defmodule MishkaAutomation.Hub.Error.Raised do
     end
   end
 
+  @doc """
+  What kinds of errors `errors` holds, for a log line: each error's module, or guarded_struct's
+  rule, with its field, and never a value. Takes one error or a list, Ash's or guarded_struct's.
+  """
+  @spec kinds(term()) :: String.t()
+  def kinds(errors) when is_list(errors), do: Enum.map_join(errors, "; ", &kinds/1)
+  def kinds(%{errors: [_one | _more] = errors}), do: kinds(errors)
+  def kinds(%{action: rule} = error) when not is_struct(error), do: about(rule, error)
+  def kinds(%_module{} = error), do: named(error)
+  def kinds(_other), do: "an unexpected error"
+
   defp lines(error, about) do
     lines = error |> each() |> Enum.map(&line/1)
 
@@ -92,9 +103,11 @@ defmodule MishkaAutomation.Hub.Error.Raised do
     }
   end
 
-  defp named(error) do
+  defp named(error), do: error |> module() |> about(error)
+
+  defp about(kind, error) do
     fields = List.wrap(Map.get(error, :fields) || Map.get(error, :field))
-    Enum.join([module(error) | Enum.map(fields, &to_string/1)], " ")
+    Enum.map_join([kind | fields], " ", &to_string/1)
   end
 
   # Ash keeps an exception raised in an action as its text, "** (KeyError) key :x not found in …".

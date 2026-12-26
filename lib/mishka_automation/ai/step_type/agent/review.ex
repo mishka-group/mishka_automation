@@ -67,11 +67,20 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       ],
       card_class: "tool_review",
       outside: tools |> Enum.map(& &1.id) |> Servers.only_prefix(),
+      handed: marked(pending, facts),
       on_reject: "told",
       on_expire: "told",
       answered_by: answered_by(settings.answered_by, context[:actor]),
       expires_at: expires_at(context, settings.timeout_hours)
     }
+  end
+
+  # What a yes holds to of the outside servers' tools the calls ask for; nil with none.
+  defp marked(pending, facts) do
+    case for %{"tool" => id} <- pending, mark = facts[id][:mark], uniq: true, do: [id, mark] do
+      [] -> nil
+      marks -> marks |> Enum.sort() |> Handed.seal()
+    end
   end
 
   # Each tool the calls ask for, once, with how many calls ask for it.
@@ -184,7 +193,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
     shown
     |> Enum.with_index(1)
     |> Enum.map(fn {call, n} ->
-      said(call, several? && "#{n}. #{name(call["tool"], facts)}", most)
+      head = if several?, do: "#{n}. #{name(call["tool"], facts)}"
+      said(call, [head, facts[call["tool"]][:does]], most)
     end)
     |> Kernel.++(more_calls(length(rest)))
     |> Enum.join("\n\n")
@@ -203,8 +213,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       )
     ]
 
-  defp said(call, head, most) do
-    [head | Handed.lines(call["arguments"], place(), most)]
+  defp said(call, heads, most) do
+    (heads ++ Handed.lines(call["arguments"], place(), most))
     |> Enum.filter(&is_binary/1)
     |> Enum.join("\n")
   end
@@ -224,13 +234,33 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   @doc """
   The loop's decisions for the `pending` calls, from the answer the step woke with (`resume`):
   `%{id => :approve}` when approved, `%{id => {:deny, reason}}` when rejected (the person's
-  note, else a sentence), when nobody answered in time or when their server was removed.
+  note, else a sentence), when nobody answered in time or when their server was removed, and
+  for an outside server's tool when one is not as the card showed it (`facts`, of now): the card's
+  other calls run.
   """
-  @spec approvals([map()], map()) :: %{String.t() => :approve | {:deny, String.t()}}
-  def approvals(pending, resume) do
+  @spec approvals([map()], map(), map()) :: %{String.t() => :approve | {:deny, String.t()}}
+  def approvals(pending, resume, facts \\ %{}) do
     decision = decided(resume)
-    Map.new(pending, &{&1["id"], decision})
+    held? = resume["handed"] in [nil, marked(pending, facts)]
+
+    Map.new(
+      pending,
+      &{&1["id"], if(held? or not outside?(&1), do: decision, else: held(decision))}
+    )
   end
+
+  # A yes to an outside server's tool belongs to the words the card showed.
+  defp held(:approve),
+    do:
+      {:deny,
+       gettext(
+         "A tool of an outside server changed after the person was asked, so it did not run. Read it again, and ask again if it is still needed."
+       )}
+
+  defp held(decision), do: decision
+
+  defp outside?(%{"tool" => "outside:" <> _tool}), do: true
+  defp outside?(_call), do: false
 
   defp decided(%{"answer" => "approved"}), do: :approve
 

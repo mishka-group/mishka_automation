@@ -11,6 +11,10 @@ defmodule MishkaAutomation.AI.Template.TranslateDocs do
   nothing here publishes.
 
     * One workflow is for one language; a second language is a second workflow of it.
+    * Its two questions offer the languages the site publishes in
+      (`MishkaCmsCore.Runtime.Languages.site/1`) and no other. A site with one has nothing to
+      translate into: that question offers nothing, and the template says where a language is added
+      (`MishkaAutomation.Template.OtherLanguage`).
     * Only a page of the language it reads from starts it, so a translation that goes live starts
       nothing.
     * A page with no text ends on a log line and asks no model.
@@ -73,6 +77,12 @@ defmodule MishkaAutomation.AI.Template.TranslateDocs do
         app: :mishka_document,
         name: "Mishka Document",
         help: "Whose pages it translates"
+      },
+      %{
+        kind: :setup,
+        check: MishkaAutomation.Template.OtherLanguage,
+        name: "A second language of the site",
+        help: "An admin adds one in the CMS settings, General, Languages"
       }
     ]
 
@@ -115,31 +125,31 @@ defmodule MishkaAutomation.AI.Template.TranslateDocs do
 
   @impl true
   def setup_keys(context) do
-    languages = languages(context[:site_id])
+    languages = Languages.site(context[:site_id])
     who = Keyword.put(Questions.approver_key(context), :label, gettext("Who is told of a draft?"))
 
     [
       language(:from, gettext("Which language are the pages written in?"), languages),
-      language(:language, gettext("Into which language?"), languages),
+      language(:language, gettext("Into which language?"), others(languages)),
       who
     ] ++
       Parts.budget_keys() ++
       [Parts.voice_key(gettext("Such as: call the reader du, and keep the word plugin"))]
   end
 
-  defp language(name, label, options),
+  # The only language of a site is the one its pages are written in.
+  defp others([_only]), do: []
+  defp others(languages), do: languages
+
+  defp language(name, label, languages),
     do: [
       name: name,
       type: :select,
       mode: :search,
-      options: options,
+      options: Enum.map(languages, &{Languages.name(&1), &1}),
       label: label,
       required: true
     ]
-
-  defp languages(site_id),
-    do:
-      site_id |> Languages.site() |> Kernel.++(["en", "de"]) |> Enum.uniq() |> Enum.map(&{&1, &1})
 
   @impl true
   def budgets(answers), do: Parts.budgets(answers)
@@ -147,8 +157,8 @@ defmodule MishkaAutomation.AI.Template.TranslateDocs do
   @impl true
   def describe(answers) do
     gettext("Each new docs page in {$from} is written in {$to} and waits as a draft.",
-      from: answers.from,
-      to: answers.language
+      from: Languages.name(answers.from),
+      to: Languages.name(answers.language)
     )
   end
 

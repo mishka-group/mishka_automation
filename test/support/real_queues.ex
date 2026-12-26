@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Test.RealQueues do
   import MishkaCmsCore.Test.Factory
 
   alias MishkaAutomation.{Engine, Repo, Run}
+  alias MishkaAutomation.Triggers.Taps
 
   @instances MishkaAutomation.Engine.Instances
   @steps MishkaAutomation.Engine.Steps
@@ -77,6 +78,10 @@ defmodule MishkaAutomation.Test.RealQueues do
 
       Repo.query!("DELETE FROM users WHERE site_id = $1", [id])
       Repo.query!("DELETE FROM sites WHERE id = $1", [id])
+
+      # The events its workflows listened on are not heard for the next test.
+      Taps.put(site.id, %{})
+      :sys.get_state(Taps)
     end)
 
     opts = [actor: admin, tenant: site.id]

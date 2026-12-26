@@ -1180,7 +1180,8 @@ _Avoid_: remote tool, connector, integration
 
 **Read claim** (`MishkaAutomation.Hub.Servers.ReadClaim`, ADR 0046):
 What an outside server says of its own tool (`readOnlyHint`). The tool is a change until a person of
-the site confirms that it only reads, and again once the server changes it.
+the site confirms that it only reads, and again once the server changes it. A site's "On its own" for the tool
+stands on the same mark: once the server changes it, the tool asks first until a person chooses again.
 _Avoid_: trusted tool, safe tool
 
 **Server kind**:

@@ -101,6 +101,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           risk: tool.risk,
           needs: tool.needs,
           default: tool.default,
+          claim: tool.claim,
           resource: tool.resource,
           action: tool.action,
           here?: true
@@ -278,6 +279,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           risk: tool.risk,
           needs: tool.needs || [],
           default: tool.default,
+          claim: tool.claim,
           resource: tool.resource,
           action: tool.action,
           here?: true
@@ -424,7 +426,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   defp got(tool, view, got, choices) do
     cond do
       MapSet.member?(got, tool.name) and
-          Map.get(choices.policies, tool.name, tool.default) == :ask ->
+          StandIns.policy_of(tool, choices.policies) == :ask ->
         %{name: tool.name, gets: :asks, why: :asks}
 
       MapSet.member?(got, tool.name) ->

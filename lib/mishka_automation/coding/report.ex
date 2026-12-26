@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Coding.Report do
   | `session` | the agent's own id of the conversation, to go on with it later |
   | `lines` | `number`, the `turn` it belongs to, its `tag` (`turn` or `git`) and its `text` |
   | `turn`, `cost` | how many turns so far, and US dollars so far as the agent counts them |
-  | `tokens` | for each `model` its `calls` and its tokens `in`, `out`, `cache_read` and `cache_write`; `in` holds none of the cached ones |
+  | `tokens` | for each `model` its `calls` and its tokens `in`, `out`, `cache_read` and `cache_write`; `in` holds none of the cached ones, and `cache_write_hour` are those of `cache_write` that are kept for an hour |
   | `spent` | US dollars of these tokens at the prices of the envelope; none without prices |
   | `refused` | what the runner let nobody reach: a `host`, a `model` or a `path`, by `name`, and how many `times` |
   | `ended` | `done`, `stopped`, `limit` (its minutes or dollars) or `failed`; nothing while it works |
@@ -48,6 +48,10 @@ defmodule MishkaAutomation.Coding.Report do
       field :out, non_neg_integer(), default: 0, derives: "validate(integer, min_len=0)"
       field :cache_read, non_neg_integer(), default: 0, derives: "validate(integer, min_len=0)"
       field :cache_write, non_neg_integer(), default: 0, derives: "validate(integer, min_len=0)"
+
+      field :cache_write_hour, non_neg_integer(),
+        default: 0,
+        derives: "validate(integer, min_len=0)"
     end
 
     field :spent, number(), derives: "validate(optional=[number, min_len=0])"

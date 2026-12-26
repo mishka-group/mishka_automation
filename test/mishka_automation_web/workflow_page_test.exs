@@ -225,8 +225,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     log =
       ExUnit.CaptureLog.capture_log(fn ->
         view
-        |> form("#workflow-run-window form")
-        |> render_submit(%{"form" => %{"input" => %{"input" => "x"}}})
+        |> form("#workflow-run-window form", %{"form" => %{"input" => %{"input" => "x"}}})
+        |> render_submit()
       end)
 
     assert has_element?(
@@ -299,8 +299,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     view = open(ctx.conn, workflow, "?tab=settings")
 
     view
-    |> form("[id^=workflow-settings] form")
-    |> render_change(%{"form" => %{"keep_days" => "120"}})
+    |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+    |> render_change()
 
     render(view)
     view |> element("[data-testid=phone-tab-versions]") |> render_click()
@@ -1386,8 +1386,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view
     end
 
+    # What the browser's guard sends for a pressed link.
+    defp leave(view, to),
+      do: view |> element("#automation-leave-guard") |> render_hook("leaving", %{"to" => to})
+
     defp save_settings(view, values),
-      do: view |> form("[id^=workflow-settings] form") |> render_submit(%{"form" => values})
+      do: view |> form("[id^=workflow-settings] form", %{"form" => values}) |> render_submit()
 
     # Picks a record in one of the form's search comboboxes, as a click on its option does.
     defp pick(view, field, id, label) do
@@ -1618,8 +1622,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = settings(ctx.conn, with_own.(600))
 
       view
-      |> form("[id^=workflow-settings] form")
-      |> render_change(%{"form" => %{"max_run_seconds" => "0"}})
+      |> form("[id^=workflow-settings] form", %{"form" => %{"max_run_seconds" => "0"}})
+      |> render_change()
 
       assert has_element?(view, field, words(note))
 
@@ -1660,8 +1664,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "a[data-testid=record-tabs-overview]")
 
       view
-      |> form("[id^=workflow-settings] form")
-      |> render_change(%{"form" => %{"keep_days" => "120"}})
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
 
       render(view)
       overview = element(view, "button[data-testid=record-tabs-overview]")
@@ -1675,6 +1679,51 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       render_submit(view, "question_confirm", %{})
       assert_patch(view, path <> "?tab=overview")
       refute has_element?(view, "[data-testid=workflow-settings]")
+    end
+
+    test "a link off the page asks first while the settings hold changes, and goes at once after",
+         ctx do
+      workflow = live!(ctx)
+      runs = MishkaAutomationWeb.Routes.runs_path()
+      view = settings(ctx.conn, workflow)
+      armed = "#automation-leave-guard[data-armed=true]"
+      refute has_element?(view, armed)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "365"}})
+      |> render_change()
+
+      assert has_element?(view, "[data-testid=settings-dirty]")
+      assert has_element?(view, armed)
+      leave(view, runs)
+      assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+      refute has_element?(view, armed)
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, armed)
+
+      for outside <- ["https://evil.test/", "//evil.test", "/\\evil.test"] do
+        leave(view, outside)
+        refute has_element?(view, "[data-role=gervaz-question]")
+      end
+
+      save_settings(view, %{"keep_days" => "365"})
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).keep_days == 365
+      _heard = render(view)
+      refute has_element?(view, armed)
+
+      view
+      |> form("[id^=workflow-settings] form", %{"form" => %{"keep_days" => "30"}})
+      |> render_change()
+
+      assert has_element?(view, armed)
+      leave(view, runs)
+      render_submit(view, "question_confirm", %{})
+      assert_redirect(view, runs)
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).keep_days == 365
+
+      view = settings(ctx.conn, workflow)
+      leave(view, runs)
+      assert_redirect(view, runs)
     end
 
     test "a new project asks first, then moves it and saves", ctx do
@@ -2037,8 +2086,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view |> element("[data-testid=trust-lower]") |> render_click()
 
       view
-      |> form("[id^=workflow-lower-form] form")
-      |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
+      |> form("[id^=workflow-lower-form] form", %{
+        "form" => %{"level" => "1", "reason" => "A check started to fail"}
+      })
+      |> render_submit()
 
       assert unmarked(render(view)) =~ "is at level 1 now."
       render_async(view)
@@ -2089,8 +2140,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view |> element("[data-testid=trust-request-refuse]") |> render_click()
 
       view
-      |> form("[id^=reject-form] form")
-      |> render_submit(%{"form" => %{"reason_kind" => "not_now", "note" => "Not yet"}})
+      |> form("[id^=reject-form] form", %{
+        "form" => %{"reason_kind" => "not_now", "note" => "Not yet"}
+      })
+      |> render_submit()
 
       assert unmarked(render(view)) =~ "stays at level 2."
       assert wait_state(card) == :answered
@@ -2211,10 +2264,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
 
       view
-      |> form("[id^=workflow-ask-form] form")
-      |> render_submit(%{
+      |> form("[id^=workflow-ask-form] form", %{
         "form" => %{"reason" => "Weeks without a wrong action", "to_id" => ctx.admin.id}
       })
+      |> render_submit()
 
       assert unmarked(render(view)) =~ "The request was sent to the person you chose."
 

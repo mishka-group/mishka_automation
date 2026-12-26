@@ -450,6 +450,19 @@ defmodule MishkaAutomationWeb.Coding.DispatchTest do
       assert task |> spend() |> Enum.map(& &1.tokens_in) |> Enum.sort() == [500_000, 1_000_000]
     end
 
+    test "counts what is written to the cache for an hour at its own price", ctx do
+      task = task!(ctx)
+      {[work], []} = poll(ctx, ctx.runner)
+
+      written = %{"in" => 0, "cache_write" => 1_000_000, "cache_write_hour" => 1_000_000}
+      report(ctx, ctx.runner, work, %{"turn" => 1, "tokens" => tokens(10, written)})
+
+      {:ok, %{cost: %{input: read}}} = LLMDB.model(:anthropic, @model)
+      assert [%{cache_write: 1_000_000, cost: spent}] = spend(task)
+      assert_in_delta Decimal.to_float(spent), 2 * read, 0.000001
+      assert Decimal.equal?(read(task).cost, spent)
+    end
+
     test "that says done finishes no task", ctx do
       task = task!(ctx)
       {[work], []} = poll(ctx, ctx.runner)

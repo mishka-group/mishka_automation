@@ -49,6 +49,7 @@ defmodule MishkaRunner.RealAgentsTest do
     touch .git/planted
   fi
   ls /sys/class/net > .git/net
+  env > .git/own
   echo right > price.txt
   git -c user.name=a -c user.email=a@b.test commit --quiet --all --message "fix: the price"
   """
@@ -144,8 +145,9 @@ defmodule MishkaRunner.RealAgentsTest do
       assert_received {:asked, "/mcp/dev", %{"authorization" => ^bearer},
                        %{"method" => "tools/call"}}
 
+      # Its shell has the way out, or no listed address can be reached.
+      assert File.read!(Path.join(folder, "work/.git/own")) =~ "HTTPS_PROXY="
       seen = File.read!(Path.join(folder, "work/.git/seen"))
-      assert seen =~ "HTTPS_PROXY="
 
       for secret <- [value |> String.split() |> List.last(), @token, site.pairing.key],
           do: refute(seen =~ secret)

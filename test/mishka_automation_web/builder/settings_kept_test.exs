@@ -358,6 +358,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     BlogDesk.install!()
     DocumentDesk.install!()
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    {:ok, _} = MishkaCmsCore.Settings.put("site.languages", ["en", "de", "fr"], site_id: site.id)
     master = create_admin("settings-kept@example.com")
     AdminSite.keep(master, site.id)
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)

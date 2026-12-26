@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Evals.Page.CaseModelForm do
   (`MishkaAutomation.Evals.OnModel.asking/3`).
 
   The page hands it `suite_id`, `site_id`, `case_id` and `models` (`{name, id}`,
-  `MishkaAutomation.Evals.OnModel.safe_models/1`).
+  `MishkaAutomation.Evals.OnModel.other_models/1`).
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Evals.Page.CaseModelForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Only models that passed Safety are listed. The result is kept with the case as a trial. It does not count in the result of the suite."
+                "Only other models that passed Safety are listed. The result is kept with the case as a trial. It does not count in the result of the suite."
               )
             end
           end
