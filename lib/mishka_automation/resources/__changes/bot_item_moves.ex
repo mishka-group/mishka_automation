@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Resources.Changes.BotItemMoves do
 
   defp trail(item, changeset, to, person) do
     line = Mail.line(to, person, words(to, changeset))
-    Enum.take(item.trail ++ [line], -50)
+    [line | Enum.reverse(item.trail)] |> Enum.take(50) |> Enum.reverse()
   end
 
   # An answer is kept in its line too: opening the item again clears the item's own.

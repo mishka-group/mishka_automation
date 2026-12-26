@@ -51,8 +51,7 @@ defmodule MishkaAutomation.Bots.MailTest do
 
       assert %{times: 2, state: :answered} = now(first)
       assert %{times: 1, state: :answered} = now(other)
-      runs = Run |> Ash.Query.for_read(:read_any) |> Ash.read!(opts(ctx))
-      assert length(runs) == 2
+      assert [_first, _second] = Run |> Ash.Query.for_read(:read_any) |> Ash.read!(opts(ctx))
       asked = for _ <- 1..2, do: assert_received({:ai_stand_in, _port, %{body: _body}})
       told = inspect(asked, limit: :infinity, printable_limit: :infinity)
       assert told =~ "told 2 times"
