@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.DeckOrderTest do
   @moduledoc """
   The order of the waiting deck (`MishkaAutomation.Resources.Calculations.DeckGroup`) for a person
-  with seventy old cards: what was given to them, what somebody waits for right now, what ends, and
-  the rest, each as they came. The page and the Overview read the same order, and a
+  with seventy old cards: what was given to them, what somebody waits for right now, what ends, the
+  one that ends soonest first, and the rest as they came. The page and the Overview read the same order, and a
   card that comes in first leaves the open one where it is.
   """
   # The engine's Jido processes share the sandbox.
@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaAutomationWeb.Overview
 
   @path "/admin/dashboard/automation/decisions"
@@ -90,7 +91,7 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     String.replace_prefix(id, "chosen-", "")
   end
 
-  test "given to me, waited for now, with an end, the rest: each as they came", ctx do
+  test "given to me, waited for now, what ends soonest, the rest as they came", ctx do
     %{card: card, admin: admin} = ctx
     caller = Map.put(card.decision, "caller", true)
     coding = Map.put(card.decision, "extension", MishkaAutomation.Coding.plugin())
@@ -100,7 +101,8 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
       %{title: "Given", given_to_id: admin.id, inserted_at: ago(card, -1)},
       %{title: "Called", decision: caller, inserted_at: ago(card, -3)},
       %{title: "Coding", decision: coding, until: nil, inserted_at: ago(card, -4)},
-      %{title: "Ends soon", until: ago(card, -6), inserted_at: ago(card, -5)}
+      %{title: "Ends soon", until: ago(card, -6), inserted_at: ago(card, -5)},
+      %{title: "Ends sooner", until: ago(card, -5), inserted_at: ago(card, -4)}
     ])
 
     order = [
@@ -108,10 +110,10 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
       "Given later",
       "Called",
       "Coding",
-      card.title,
+      "Ends sooner",
       "Ends soon",
-      "Note 1",
-      "Note 2"
+      card.title,
+      "Note 1"
     ]
 
     assert ctx.opts |> MishkaAutomation.deck_waiting!() |> titles() |> Enum.take(8) == order
@@ -128,8 +130,77 @@ defmodule MishkaAutomationWeb.DeckOrderTest do
     assert [actor: other, tenant: ctx.site.id]
            |> MishkaAutomation.deck_waiting!()
            |> titles()
-           |> Enum.take(5) ==
-             ["Called", "Coding", card.title, "Given", "Ends soon"]
+           |> Enum.take(6) ==
+             ["Called", "Coding", "Ends sooner", "Ends soon", card.title, "Given"]
+  end
+
+  test "before and next of an open card follow the same order over pages of cards", ctx do
+    %{card: card, admin: admin} = ctx
+    caller = Map.put(card.decision, "caller", true)
+    soon = ago(card, -9)
+
+    # Sixty that end, the newest soonest, two of them at one moment; eight given and eight waited for.
+    seed!(
+      card,
+      [
+        %{title: "Same moment, older", until: soon, inserted_at: ago(card, 40)},
+        %{title: "Same moment", until: soon, inserted_at: ago(card, 30)}
+      ] ++
+        for(n <- 1..58, do: %{until: ago(card, n - 200), inserted_at: ago(card, 100 - n)}) ++
+        for(
+          n <- 1..8,
+          do: %{given_to_id: admin.id, until: ago(card, n - 90), inserted_at: ago(card, 90 - n)}
+        ) ++
+        for(
+          n <- 1..8,
+          do: %{decision: caller, until: ago(card, n - 90), inserted_at: ago(card, 90 - n)}
+        )
+    )
+
+    cards =
+      MishkaAutomation.deck_waiting!([load: [deck_group: %{person_id: admin.id}]] ++ ctx.opts)
+
+    groups = Enum.map(cards, & &1.deck_group)
+    assert groups == Enum.sort(groups)
+    assert Enum.frequencies(groups) == %{1 => 8, 2 => 8, 3 => 61, 4 => 70}
+
+    in_group = fn group -> Enum.filter(cards, &(&1.deck_group == group)) end
+
+    for group <- [1, 2, 4],
+        came = Enum.map(in_group.(group), & &1.inserted_at),
+        do: assert(came == Enum.sort(came, DateTime))
+
+    ends = Enum.map(in_group.(3), & &1.until)
+    assert ends == Enum.sort(ends, DateTime)
+    assert in_group.(3) |> titles() |> Enum.take(2) == ["Same moment, older", "Same moment"]
+
+    # A card that the first page of fifty does not hold says how many wait before it and which is
+    # next, as the whole list has it.
+    ids = Enum.map(cards, & &1.id)
+
+    for at <- [50, 60, 76, 77, 100, 146] do
+      deck = Index.deck(admin, card.site_id, "waiting", Enum.at(ids, at), 0)
+      assert deck.chosen.id == Enum.at(ids, at)
+      assert deck.beyond == %{before: at, next: Enum.at(ids, rem(at + 1, length(ids)))}
+    end
+
+    assert Enum.map(Index.deck(admin, card.site_id, "waiting", nil, 0).cards, & &1.id) ==
+             Enum.take(ids, 50)
+  end
+
+  test "the page says the order in one line above more than one waiting card", ctx do
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    assert has_element?(
+             view,
+             "[data-testid=deck-order]",
+             "Yours first, then what somebody waits for, then what ends soonest, then the oldest."
+           )
+
+    {:ok, view, _html} = live(ctx.conn, @path <> "?tab=answered")
+    render_async(view)
+    refute has_element?(view, "[data-testid=deck-order]")
   end
 
   test "a card knows whether who called its run still waits for the answer", ctx do

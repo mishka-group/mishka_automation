@@ -38,7 +38,9 @@ defmodule MishkaAutomation.Wait do
   taken from each wait for its job), through a partial index on open waits' `until`. A wait's job
   queued for a later time never holds that sweep back: the trigger's jobs are one per wait only
   among those due or running, so a wait whose `until` moved earlier ends at its next look, and the
-  later job finds it closed and cancels itself. Reading follows the run's project role.
+  later job finds it closed and cancels itself. Reading follows the run's project role, and an MCP
+  hub call's card says its record's words only to who could open that record
+  (`MishkaAutomation.Resources.Preparations.Veiled`).
   """
 
   use Ash.Resource,
@@ -94,6 +96,12 @@ defmodule MishkaAutomation.Wait do
       index [:child_run_id],
         name: "mishka_automation_waits_open_child_run_index",
         where: "state = 'open' AND child_run_id IS NOT NULL",
+        all_tenants?: true
+
+      # the waiting cards of one person's agents (`MishkaAutomation.Hub.AskedCard.person_gone/2`)
+      index ["(decision ->> 'acts_as')"],
+        name: "mishka_automation_waits_open_acts_as_index",
+        where: "state = 'open' AND purpose = 'hub'",
         all_tenants?: true
 
       index [:until],
@@ -266,7 +274,7 @@ defmodule MishkaAutomation.Wait do
 
     create :open_hub do
       description "Opens an MCP hub call's card (`MishkaAutomation.Hub.Call`), with no run: the call runs once it is approved."
-      accept [:decision, :title, :asked, :until, :remind_at]
+      accept [:decision, :title, :asked, :until, :remind_at, :acts_with]
       change set_attribute(:kind, :decision)
       change set_attribute(:purpose, :hub)
       change set_attribute(:step_id, "hub")
@@ -415,6 +423,13 @@ defmodule MishkaAutomation.Wait do
       emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
       emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
+    end
+
+    update :person_gone do
+      description "The person a yes would run the call as may use the hub no more: it can't run, so the waiting MCP hub card ends (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :person_gone}
     end
 
     update :window_closed do
@@ -578,6 +593,7 @@ defmodule MishkaAutomation.Wait do
              :agent_take_back,
              :draw_again,
              :server_removed,
+             :person_gone,
              :window_closed,
              :expire,
              :release,
@@ -605,6 +621,23 @@ defmodule MishkaAutomation.Wait do
 
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
+  end
+
+  # A card says to each reader what they may open; what only the engine reads, and the reads of
+  # level cards alone, are left as they are.
+  preparations do
+    prepare {MishkaAutomation.Resources.Preparations.Veiled,
+             except: [
+               :engine_read,
+               :open_of_run,
+               :open_of_child,
+               :open_of_gate,
+               :stale_level_requests,
+               :level_requests,
+               :master_level_requests,
+               :request_rows,
+               :master_request_rows
+             ]}
   end
 
   multitenancy do
@@ -667,6 +700,14 @@ defmodule MishkaAutomation.Wait do
 
     attribute :until, :utc_datetime_usec, public?: true
     attribute :decision, :map, public?: true
+
+    attribute :acts_with, {:array, :string} do
+      sensitive? true
+      select_by_default? false
+
+      description "The permissions the person an MCP hub card acts as held when it was asked. Private: only the card's lock reads them, in the database (`MishkaAutomation.Decisions.Audience.hub_lock/1`)."
+    end
+
     attribute :answer, :map, public?: true
     attribute :answered_at, :utc_datetime_usec, public?: true
     create_timestamp :inserted_at, public?: true

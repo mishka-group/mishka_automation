@@ -8,6 +8,13 @@
 - The card for keeping or sharing a note shows the note: its text, its memory and who will find it, as the person who
   decides may read it. A yes is for the text it showed: when the note changed meanwhile, the card shows the new text and
   asks again.
+- The card of an agent's call says to each reader what they may open: whoever could answer it reads all of it, anyone else
+  that it waits, which agent asks, for whom, with which tool and who answers, on every page, by the hub's tools, in the
+  bell and by email. What changed since it was asked is told while it is open, and not on an ended card.
+- Decisions puts the card that ends soonest first among those that end by themselves, before and next follow the same
+  order, and a line above the list says it.
+- The waiting cards of an agent end by themselves when the person it acts for can no longer use the hub, with one line in
+  Activity, and the agent reads why. Hosts run `mix ash.codegen` and `mix ash.migrate` for a new column and index.
 - An archived workflow's page rests every button that would start or change something, with the reason on hover, and the
   actions behind them refuse too: its triggers, settings, level and kept memory stay as they are until it is restored.
 - A decision card that waits since before titles said names is titled with its tool's name on the Decisions page.

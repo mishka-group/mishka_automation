@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Hub.Error do
   | `{:person, line}`, `{:never, sentence}`, `{:blocked, sentence}`, `{:check, sentence}`, `{:uncertain, sentence}` | `forbidden` | `person`, `never`, `blocked`, `check`, `uncertain` | |
   | `:site` | `forbidden` | `site` | `site` |
   | `{:rejected, sentence}` | `forbidden` | `rejected` | |
-  | `:rejected`, `:expired`, `:taken_back`, `:server_removed`, `:window_closed` | `forbidden` | the reason | |
+  | `:rejected`, `:expired`, `:taken_back`, `:server_removed`, `:person_gone`, `:window_closed` | `forbidden` | the reason | |
   | `{:too_many_waiting, sentence}` | `forbidden` | `too_many_waiting` | |
   | `{:lapsed, sentence}`, `{:changed, sentence}`, `{:paused, sentence}` | `forbidden` | `lapsed`, `changed`, `paused` | |
   | `{:not_waiting, sentence}` | `forbidden` | `not_waiting` | |
@@ -191,6 +191,12 @@ defmodule MishkaAutomation.Hub.Error do
 
   defp not_run(:server_removed),
     do: gettext_noop("The server of this tool was removed, so the call can't happen any more.")
+
+  defp not_run(:person_gone),
+    do:
+      gettext_noop(
+        "The person you acted for could no longer use the hub, so the call was not run. Ask again if you still need it."
+      )
 
   defp not_run(:window_closed),
     do: gettext_noop("The window that asked was closed, so the call was not run.")

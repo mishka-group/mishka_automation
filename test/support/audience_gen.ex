@@ -189,7 +189,8 @@ defmodule MishkaAutomation.Test.AudienceGen do
           acts_as =
             Enum.random([nil, Ecto.UUID.generate() | Enum.map(masters(people) ++ here, & &1.id)])
 
-          {%{purpose: :hub}, compact(%{"acts_as" => acts_as})}
+          {%{purpose: :hub, acts_with: then_held(people, acts_as)},
+           compact(%{"acts_as" => acts_as})}
 
         :sandbox ->
           tryer = Enum.random(here)
@@ -219,7 +220,20 @@ defmodule MishkaAutomation.Test.AudienceGen do
         })
       )
 
-    Map.put(wait, :project_id, project.project)
+    Map.merge(wait, %{project_id: project.project, acts_with: attrs[:acts_with]})
+  end
+
+  # What the person the card acts as held when it was asked: as now, something else, nothing, or
+  # a card older than the list.
+  defp then_held(people, acts_as) do
+    names = fn person -> Enum.map(person.permissions, & &1.name) end
+
+    case :rand.uniform(4) do
+      1 -> nil
+      2 -> people |> Enum.random() |> names.()
+      3 -> []
+      4 -> people |> Enum.filter(&(&1.id == acts_as)) |> Enum.flat_map(names)
+    end
   end
 
   defp masters(people), do: Enum.filter(people, &is_nil(&1.site_id))
