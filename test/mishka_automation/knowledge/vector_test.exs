@@ -23,6 +23,12 @@ defmodule MishkaAutomation.Knowledge.VectorTest do
 
   setup :automation_site
 
+  test "a model is asked for a smaller size only when its own is not kept" do
+    assert Enum.map([nil, 768, 1536, 4000], &KnowledgeVector.asked_size/1) == [nil, nil, nil, nil]
+    assert KnowledgeVector.asked_size(4001) == 3072
+    assert KnowledgeVector.indexed?(KnowledgeVector.asked_size(4096))
+  end
+
   defp embedded!(site, admin, concepts) do
     {:ok, memory} = Knowledge.site_memory(site.id)
     space = stub_embedder(site, concepts)
