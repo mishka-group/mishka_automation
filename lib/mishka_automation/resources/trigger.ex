@@ -209,6 +209,19 @@ defmodule MishkaAutomation.Trigger do
              )
     end
 
+    read :listening_in do
+      description "The triggers of a site that start on a message in one of these places of a chat: switched on, not removed, of a live workflow."
+      argument :places, {:array, :string}, allow_nil?: false
+
+      filter expr(
+               type == "chat" and on == true and is_nil(removed_at) and
+                 workflow.state == :active and
+                 fragment("? ->> 'channel'", settings) in ^arg(:places)
+             )
+
+      prepare build(sort: [inserted_at: :asc, id: :asc])
+    end
+
     read :listened do
       description "The CMS event triggers that start a run: switched on, not removed, of a live workflow; one site's, or every site's when no tenant is given (`MishkaAutomation.Triggers.Taps`)."
       multitenancy :allow_global
@@ -415,6 +428,12 @@ defmodule MishkaAutomation.Trigger do
         description "The event id starts a run once whatever the trigger's `dedupe` (a signal step's outbox, `MishkaAutomation.Effect`)."
       end
 
+      argument :label, :string do
+        constraints max_length: 200
+
+        description "What the run says started it, such as who wrote in which chat; nil for the trigger's title."
+      end
+
       change Changes.Hear
     end
 
@@ -469,6 +488,7 @@ defmodule MishkaAutomation.Trigger do
       argument :depth, :integer, constraints: [min: 0]
       argument :once, :boolean, default: false
       argument :origin, :map
+      argument :label, :string, constraints: [max_length: 200]
       run Actions.Fire
     end
 
@@ -548,6 +568,7 @@ defmodule MishkaAutomation.Trigger do
     policy action([
              :engine_read,
              :listening,
+             :listening_in,
              :listened,
              :listen_all,
              :tick,

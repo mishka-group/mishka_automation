@@ -178,7 +178,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       monthly cap. An agent that read a hidden instruction must not send either elsewhere.
     * `:person`: a chat account of the site (`ChannelAccount`): connecting it takes secrets a
       person pastes, and how much it hears, that it goes on after a pause and that it ends are
-      theirs too. Pausing one asks.
+      theirs too, and so is what it hears in one room (`ChannelRoom :arrange`). Pausing one asks,
+      and so does sending a message once more that was not delivered (`ChannelDelivery :again`).
     * `:person`: deleting for good: a workflow, a project, a named draft, an alert, a saved
       template, a connection, a chat channel. A removal with no undo is permanent in the Library
       (it asks first, ADR 0030 point 1); the rule keeps it for a person, and the Library counts it
@@ -229,6 +230,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     BulkWork,
     Channel,
     ChannelAccount,
+    ChannelDelivery,
     ChannelEvent,
     ChannelRoom,
     CheckPack,
@@ -660,8 +662,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Alert, [:read], @primary},
           {Alert, [:engine_read, :check], @engine},
           {Channel, [:master_get], @one_row},
-          {ChannelAccount, [:engine_read, :shaken, :heard_from], @engine},
-          {ChannelRoom, [:engine_read, :see, :left], @engine},
+          {ChannelAccount, [:engine_read, :shaken, :heard_from, :spoken_with], @engine},
+          {ChannelDelivery,
+           [:engine_read, :put, :send, :claim, :part, :ended, :go_on, :lost, :trimmed], @engine},
+          {ChannelRoom, [:engine_read, :see, :left, :trimmed], @engine},
           {ChannelEvent, [:engine_read, :keep, :refuse, :tell, :told, :give_up, :trim, :trimmed],
            @engine},
           {MishkaAutomation.Channels.Practice.SayForm, :all,
@@ -1027,6 +1031,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Channel, [:destroy]},
     {ChannelAccount,
      [:connect, :check, :set_up, :next, :back, :listen, :start_over, :resume, :disconnect]},
+    {ChannelRoom, [:arrange]},
     {Trigger, [:new_secret]},
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
@@ -1088,6 +1093,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeSource, [:edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
     {ChannelAccount, [:pause]},
+    {ChannelDelivery, [:again]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},
     {StepTypeSwitch, [:turn_off]},

@@ -9,6 +9,10 @@ defmodule MishkaAutomation.StepType.SendMessage do
   the site; the step names the channel by its key (`custom.<slug>`), and a developer's channel
   plugin still brings its own typed step.
 
+  Its channel may also be a room of the site's chats, or the chat that started the run
+  (`MishkaAutomation.StepType.SendMessage.Room`): then the message goes in the room's queue, once for the
+  step, with no connection and no request of its own.
+
   Its `to`, `subject` and `text` may hold `{{path}}` placeholders, filled from the run first
   (`"Order {{input.id}} is late"`). The channel's body is then filled with those three values as
   JSON (`{{text}}`, `{{to}}`, `{{subject}}`, `MishkaAutomation.StepType.Helpers.written_body/2`), so
@@ -52,6 +56,7 @@ defmodule MishkaAutomation.StepType.SendMessage do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Settings.Channels
   alias MishkaAutomation.StepType.{Helpers, Http, Made}
+  alias MishkaAutomation.StepType.SendMessage.Room
   alias MishkaAutomation.Tools.Handed
 
   @impl MishkaAutomation.StepType
@@ -87,6 +92,11 @@ defmodule MishkaAutomation.StepType.SendMessage do
     guardedstruct do
       field :channel, String.t(), derives: "validate(string)", doc: "The channel's key."
       field :status, integer(), derives: "validate(integer)", doc: "The status code, like 200."
+
+      field :delivery, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "The id of the message in its room's queue, for a room of a chat."
+
       field :body, any(), doc: "The service's answer: text, or decoded when it is JSON."
       field :made, list(), derives: "validate(list)", doc: "The line a finished run lists."
     end
@@ -107,8 +117,10 @@ defmodule MishkaAutomation.StepType.SendMessage do
   @impl MishkaAutomation.StepType
   @doc """
   What a repeat of a step through its channel does on the site: `:keyed` when the channel's service
-  honours a key, `:unsafe` when it does not, or the site has no such channel.
+  honours a key and for a room, `:unsafe` when it does not, or the site has no such channel.
   """
+  def repeat_on(%{"channel" => "room." <> _which}, _site_id), do: :keyed
+
   def repeat_on(settings, site_id) do
     case channel(site_id, settings["channel"]) do
       %Channel{key_header: header} when is_binary(header) -> :keyed
@@ -128,8 +140,8 @@ defmodule MishkaAutomation.StepType.SendMessage do
 
   @impl MishkaAutomation.StepType
   @doc """
-  The Setup's keys in the builder: Channel, a search picker of the site's channels by name, then
-  the settings' own.
+  The Setup's keys in the builder: Channel, a search picker of the site's channels by name, the
+  rooms of its chats after them, then the settings' own.
   """
   @spec setup_keys(map()) :: [keyword()]
   def setup_keys(context) do
@@ -137,7 +149,9 @@ defmodule MishkaAutomation.StepType.SendMessage do
       name: :channel,
       type: :select,
       mode: :search,
-      options: Channels.options(context[:site_id], context[:actor]),
+      options:
+        Channels.options(context[:site_id], context[:actor]) ++
+          Room.options(context[:site_id], context[:actor]),
       label: gettext("Channel"),
       span: 2
     ]
@@ -152,6 +166,15 @@ defmodule MishkaAutomation.StepType.SendMessage do
 
   @impl MishkaAutomation.StepType
   @doc "What to set up before a try: a channel the site does not have."
+  def sandbox_warnings(%{channel: "room.here"}, _context), do: []
+
+  def sandbox_warnings(%{channel: "room." <> _which} = settings, context) do
+    case Room.fetch(context[:site_id], settings.channel, %{}) do
+      nil -> [missing()]
+      _room -> []
+    end
+  end
+
   def sandbox_warnings(settings, context) do
     case channel(context[:site_id], settings.channel) do
       nil -> [missing()]
@@ -165,6 +188,15 @@ defmodule MishkaAutomation.StepType.SendMessage do
   method, the path and the body filled from the run. No secret, and nothing is sent.
   """
   @spec preview(struct(), map()) :: map()
+  def preview(%{channel: "room." <> _which} = settings, context) do
+    data = context[:data] || %{}
+
+    case Room.fetch(context[:site_id], settings.channel, data) do
+      nil -> %{"channel" => settings.channel, "missing" => true}
+      room -> %{"channel" => Room.name(room), "text" => settings |> values(data) |> Room.text()}
+    end
+  end
+
   def preview(settings, context) do
     values = values(settings, context[:data] || %{})
 
@@ -185,30 +217,37 @@ defmodule MishkaAutomation.StepType.SendMessage do
   channel's request too, so a channel changed while the card waited is asked about again. nil for
   a channel the site does not have. One read, of the channel.
   """
+  def card(%{channel: "room." <> _which} = settings, context) do
+    data = context[:data] || %{}
+
+    with %{} = room <- Room.fetch(context[:site_id], settings.channel, data),
+         do: carded(Room.name(room), settings, data, room.id)
+  end
+
   def card(settings, context) do
     with %Channel{} = channel <- channel(context[:site_id], settings.channel),
          {:ok, request} <- request(channel) do
-      data = context[:data] || %{}
-      place = gettext("What it sends")
-      message = said(channel, values(settings, Lines.received(data)))
-
-      %{
-        prompt:
-          plain("default", gettext_noop("A message through {$channel}"),
-            channel: to_string(channel.name)
-          ),
-        body: message |> Handed.lines(place) |> Enum.join("\n"),
-        look: Handed.listed(message, place),
-        handed: Handed.seal([settings.channel, Map.from_struct(request), values(settings, data)])
-      }
+      carded(to_string(channel.name), settings, context[:data] || %{}, Map.from_struct(request))
     else
       _missing -> nil
     end
   end
 
+  defp carded(name, settings, data, way) do
+    place = gettext("What it sends")
+    message = said(name, values(settings, Lines.received(data)))
+
+    %{
+      prompt: plain("default", gettext_noop("A message through {$channel}"), channel: name),
+      body: message |> Handed.lines(place) |> Enum.join("\n"),
+      look: Handed.listed(message, place),
+      handed: Handed.seal([settings.channel, way, values(settings, data)])
+    }
+  end
+
   defp said(channel, values) do
     for {name, value} <- [
-          {gettext("Channel"), to_string(channel.name)},
+          {gettext("Channel"), channel},
           {gettext("To"), values["to"]},
           {gettext("Subject"), values["subject"]},
           {gettext("Text"), values["text"]}
@@ -218,6 +257,36 @@ defmodule MishkaAutomation.StepType.SendMessage do
   end
 
   @impl Jido.Action
+  def run(%{settings: %{channel: "room." <> _which} = settings} = params, context) do
+    data = Map.get(params, :input) || %{}
+    meta = %{site_id: context[:site_id], run_id: context[:run_id], channel: settings.channel}
+
+    with %{} = room <- Room.fetch(context[:site_id], settings.channel, data),
+         {:ok, delivery} <- Room.send(room, values(settings, data), context[:key]) do
+      :telemetry.execute(@sent, %{}, Map.put(meta, :outcome, :sent))
+
+      line =
+        Made.line(
+          plain("default", gettext_noop("A message for {$room}"), room: Room.name(room)),
+          plain("default", gettext_noop("in its queue"), [])
+        )
+
+      {:ok,
+       %{
+         outcome: "sent",
+         output: %{"channel" => settings.channel, "delivery" => delivery, "made" => [line]}
+       }}
+    else
+      nil ->
+        :telemetry.execute(@sent, %{}, Map.put(meta, :outcome, :missing))
+        {:error, %{message: missing(), retryable: false}}
+
+      {:error, sentence} ->
+        :telemetry.execute(@sent, %{}, Map.put(meta, :outcome, :failed))
+        {:error, %{message: sentence, retryable: false}}
+    end
+  end
+
   def run(%{settings: settings} = params, context) do
     meta = %{site_id: context[:site_id], run_id: context[:run_id], channel: settings.channel}
 

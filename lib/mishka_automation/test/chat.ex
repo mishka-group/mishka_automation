@@ -23,13 +23,15 @@ defmodule MishkaAutomation.Test.Chat do
   `room/0` and `person/0` are the private chat with Lena; `group/0` is a group.
   """
 
-  alias MishkaAutomation.{ChannelAccount, ChannelEvent, ChannelRoom, Scope}
+  alias MishkaAutomation.{ChannelAccount, ChannelDelivery, ChannelEvent, ChannelRoom, Scope}
+  alias MishkaAutomation.Channels.Practice
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomation.Test.Engine
 
   @typedoc "A connected account, the token of its bot, and who plays the people."
   @type t :: %{account: ChannelAccount.t(), token: String.t()}
 
+  @plays %{"practice" => Practice, "telegram" => Practice.Telegram}
   @lena %{id: "41", name: "Lena Fischer"}
   @private %{id: "p41", name: "Lena Fischer", kind: :direct}
   @group %{id: "g7", name: "Support chat", kind: :group}
@@ -48,15 +50,17 @@ defmodule MishkaAutomation.Test.Chat do
 
   @doc """
   An account of the context's site on the practice chat, connected by its admin (`by:` another
-  person) in all of its steps. `name:` is its bot's.
+  person) in all of its steps. `name:` is its bot's. `plays: "telegram"` connects it on Telegram,
+  which the practice chat then plays (`MishkaAutomation.Channels.Practice.Telegram`).
   """
   @spec connect_chat!(map(), keyword()) :: t()
   def connect_chat!(%{site: site} = ctx, opts \\ []) do
     by = opts[:by] || ctx.admin
-    token = World.make_bot(opts[:name] || "Shop helper")
+    platform = opts[:plays] || "practice"
+    token = World.make_bot(opts[:name] || "Shop helper", site.id, @plays[platform])
 
     {:ok, account} =
-      Scope.create(ChannelAccount, :connect, %{platform: "practice"}, by, site.id)
+      Scope.create(ChannelAccount, :connect, %{platform: platform}, by, site.id)
 
     chat =
       %{account: account, token: token}
@@ -88,7 +92,7 @@ defmodule MishkaAutomation.Test.Chat do
   Somebody writes `text`: in the private chat as `person/0`, or `in:` a room and `as:` a person.
   Answers how the site answered, 200 when it was kept.
   """
-  @spec say(t(), String.t(), keyword()) :: pos_integer() | :nowhere
+  @spec say(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :kept
   def say(chat, text, opts \\ []) do
     {_event, status} =
       World.say(chat.token, opts[:in] || @private, opts[:as] || @lena, text, opts)
@@ -103,6 +107,22 @@ defmodule MishkaAutomation.Test.Chat do
   @doc "The rooms its account is in or was in, the oldest first."
   @spec rooms(t()) :: [ChannelRoom.t()]
   def rooms(chat), do: rows(ChannelRoom, chat)
+
+  @doc "What the site sent, or waits to send, to its rooms, the first asked for first."
+  @spec deliveries(t()) :: [ChannelDelivery.t()]
+  def deliveries(chat), do: rows(ChannelDelivery, chat)
+
+  @doc "What was said in `in:` a room, the private chat unless it is named, as `{who, text}`."
+  @spec lines(t(), keyword()) :: [{String.t(), String.t()}]
+  def lines(chat, opts \\ []) do
+    {:ok, bot} = World.bot(chat.token)
+    room = opts[:in] || @private
+    for line <- get_in(bot.rooms, [room.id, :lines]) || [], do: {line.from.name, line.text}
+  end
+
+  @doc "How the chat ends the sends from now on (`MishkaAutomation.Channels.Practice.World.answer_with/2`)."
+  @spec answer_with(t(), World.answers()) :: :ok
+  def answer_with(chat, answers), do: World.answer_with(chat.token, answers)
 
   defp rows(resource, %{account: account}) do
     resource

@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Channels do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Channels.{Heard, Message}
+  alias MishkaAutomation.Channels.{Heard, Message, Outbox}
   alias MishkaAutomation.Events
   alias MishkaInstaller.Event.Hook
 
@@ -70,15 +70,16 @@ defmodule MishkaAutomation.Channels do
   It answers before the platform does. How the send ended is on the delivery, and on the page of
   the channel.
 
-  Nothing is sent to a room yet (#48): every well-made message is answered `{:error, sentence}`.
+  A site with no such room, or whose account was taken out of it, is answered `{:error, sentence}`.
   """
   @spec deliver(String.t(), String.t(), Message.t() | map(), String.t()) ::
           {:ok, String.t()} | {:error, String.t()}
   def deliver(site_id, room_id, message, key)
       when is_binary(site_id) and is_binary(room_id) and is_binary(key) do
-    with {:ok, _message} <- written(message),
+    with {:ok, message} <- written(message),
          :ok <- named(key),
-         do: {:error, gettext("This site has no such chat room.")}
+         {:ok, delivery} <- Outbox.put(site_id, room_id, message, key),
+         do: {:ok, delivery.id}
   end
 
   defp written(%Message{} = message), do: {:ok, message}

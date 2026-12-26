@@ -42,7 +42,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
        to the model;
     3. the run's level (`MishkaAutomation.Trust.Gate.of_tool/1`, the reading a "Use a CMS tool"
        step has of the same tool): a read or an undoable change waits at level 1, a call that
-       reaches outside or cannot be taken back waits at levels 1 and 2 and when unsure at 3;
+       reaches outside or cannot be taken back waits at levels 1 and 2 and when unsure at 3, and
+       in a run a chat message started every call but a read waits;
     4. the step's own `ask_before`;
     5. the plugins of `"automation:ai:tool:before_call"` (`MishkaAutomation.Events.ai_tool_before_call/0`),
        in the site's pipeline (`MishkaAutomation.Engine.Hooks.call/3`: a package the site
@@ -107,6 +108,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           left_out: [{String.t(), Catalog.kept_from()}],
           called: [String.t()],
           level: 1..4 | nil,
+          started_by: atom() | nil,
           sandbox: boolean(),
           told: %{optional(String.t()) => String.t()},
           ask_before: [String.t()],
@@ -148,6 +150,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            left_out: left_out,
            called: calls |> Enum.map(& &1["wire"]) |> Enum.uniq(),
            level: context[:level],
+           started_by: context[:started_by_kind],
            sandbox: context[:sandbox] == true,
            told: told(context),
            ask_before: settings.ask_before,
@@ -501,10 +504,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     cond do
       entry.name in plan.ask_before -> :ask
       is_nil(plan.level) -> :go
-      Gate.cell(plan.level, Gate.of_tool(entry.tool)) in [:wait, :unsure] -> :ask
+      waits?(plan, Gate.of_tool(entry.tool)) -> :ask
       true -> :go
     end
   end
+
+  defp waits?(plan, facts),
+    do: Gate.cell(Gate.at(plan.level, plan.started_by, facts), facts) in [:wait, :unsure]
 
   defp asked(decision, call, plan, entry, args) do
     data = %{

@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Channels.Inbox do
   middle does it again; who takes an event does its work once for one event.
 
   An account that is still being connected, or has ended, has its events kept and told to nobody.
-  One that is paused has them wait (`MishkaAutomation.ChannelAccount`).
+  One that is paused has them wait (`MishkaAutomation.ChannelAccount`), and so has a room that is
+  held (`MishkaAutomation.ChannelRoom`).
 
   ## Telemetry
 

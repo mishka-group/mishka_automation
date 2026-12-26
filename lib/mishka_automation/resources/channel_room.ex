@@ -9,6 +9,13 @@ defmodule MishkaAutomation.ChannelRoom do
   (`MishkaAutomation.Channels.Inbox`), under the name the platform gives it, and is never made by
   hand. `out_at` is when the account was taken out of it; being heard from again puts it back.
 
+  A person sets two things (`:arrange`). `mentions_only?` drops at the door what is not meant for the
+  account, so it is never kept; it matters only where the account hears every message. `paused_at` holds the room: what is meant for the account is kept, and what
+  the site says waits, until the room goes on.
+
+  Its table and its form are in `MishkaAutomation.Resources.Fragments.ChannelRoomAdmin`. The rooms of
+  an account that was disconnected go 30 days later (`:trimmed`, the nightly trim).
+
   `:see`, `:left` and `:engine_read` are the inbox's own. Every write publishes `"room"` on
   `MishkaAutomation.Topics.bots/1`.
   """
@@ -18,19 +25,17 @@ defmodule MishkaAutomation.ChannelRoom do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.ChannelRoomAdmin]
 
+  alias MishkaAutomation.Resources.Changes.ChannelRoomArrange
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
+  alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @readers [
-    "admin:dashboard:automation:channels",
-    "admin:api:automation:channels",
-    "admin:dashboard:automation:channels:write",
-    "admin:api:automation:channels:write"
-  ]
-  @engine [:engine_read, :see, :left]
+  @writers ["admin:dashboard:automation:channels:write", "admin:api:automation:channels:write"]
+  @readers ["admin:dashboard:automation:channels", "admin:api:automation:channels"] ++ @writers
+  @engine [:engine_read, :see, :left, :trimmed]
 
   postgres do
     table "mishka_automation_channel_rooms"
@@ -83,6 +88,30 @@ defmodule MishkaAutomation.ChannelRoom do
       accept []
       change set_attribute(:out_at, &DateTime.utc_now/0)
     end
+
+    destroy :trimmed do
+      description "One room of an account that was disconnected long ago, which the nightly trim deletes."
+    end
+
+    update :arrange do
+      description "How the site is there: whether it hears only what is meant for it, and whether the room is held."
+      require_atomic? false
+      accept [:mentions_only?]
+      argument :paused, :boolean
+      validate {TenantContext, require_master: false}
+      change ChannelRoomArrange
+    end
+
+    update :master_arrange do
+      description "How any site is in one of its rooms: a master."
+      require_atomic? false
+      accept [:mentions_only?]
+      multitenancy :bypass
+      argument :paused, :boolean
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change ChannelRoomArrange
+    end
   end
 
   policies do
@@ -96,6 +125,10 @@ defmodule MishkaAutomation.ChannelRoom do
 
     policy action_type(:read) do
       authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type(:update) do
+      authorize_if {AccessPermissions, permissions: @writers}
     end
 
     policy always() do
@@ -152,6 +185,19 @@ defmodule MishkaAutomation.ChannelRoom do
       description "When the account was taken out of it; nil while it is in it."
     end
 
+    attribute :mentions_only?, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether only what is meant for the account is heard there, where it hears every message."
+    end
+
+    attribute :paused_at, :utc_datetime_usec do
+      public? true
+      description "When a person held it; nil while it goes on."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -166,6 +212,18 @@ defmodule MishkaAutomation.ChannelRoom do
     end
 
     belongs_to :account, MishkaAutomation.ChannelAccount, allow_nil?: false, public?: true
+
+    has_many :deliveries, MishkaAutomation.ChannelDelivery do
+      destination_attribute :room_id
+      public? true
+    end
+  end
+
+  calculations do
+    calculate :account_name, :string, expr(account.name) do
+      public? true
+      description "What the chat calls the account that is in it."
+    end
   end
 
   identities do

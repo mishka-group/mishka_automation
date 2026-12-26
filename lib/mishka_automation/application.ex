@@ -209,9 +209,18 @@ defmodule MishkaAutomation.Application do
   ]
 
   # The practice chat of a development site, a chat platform with no account anywhere
-  # (`automation:channel:platforms`), and a site's connected accounts among its channels
-  # (`automation:channels`, #48).
-  @channels [MishkaAutomation.Hooks.PracticeChat, MishkaAutomation.Hooks.ChatAccounts]
+  # (`automation:channel:platforms`), a site's connected accounts among its channels
+  # (`automation:channels`, #48), the workflows that wait for a chat message
+  # (`automation:channel:heard`), and a room as a place an alert goes to
+  # (`automation:alert:deliver`).
+  @channels [
+    MishkaAutomation.Hooks.TelegramChat,
+    MishkaAutomation.Hooks.TelegramSteps,
+    MishkaAutomation.Hooks.PracticeChat,
+    MishkaAutomation.Hooks.ChatAccounts,
+    MishkaAutomation.Hooks.ChatStarts,
+    MishkaAutomation.Hooks.ChatAlerts
+  ]
 
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`),
   # and their source in the Control room's log (`automation:event:write`).

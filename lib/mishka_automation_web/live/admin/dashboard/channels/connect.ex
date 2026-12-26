@@ -387,6 +387,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       </Components.page_head>
 
       <Parts.pick_site :if={@all_sites} />
+      <Parts.switched_off
+        :if={!@all_sites and not Accounts.on?(@module, @current_user.site_id)}
+        label={@info.label}
+        plugin={@info.plugin}
+      />
       <.steps :if={@account} {assigns} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

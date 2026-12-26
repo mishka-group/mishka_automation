@@ -14,11 +14,15 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   An event is signed and posted to the address the bot was given, through the site's own endpoint
   in the process that says it, so it meets the same door as one from outside and needs no network.
-  `World.deliver/3` sends an event again (`again`), with a wrong signature or with none.
+  `World.again/2` sends its last event once more, as it was, with a wrong signature or with none.
+
+  A bot plays the practice chat itself, or a real platform (`plays`,
+  `MishkaAutomation.Channels.Practice.Telegram`): then its token, the shape of its events and their proof
+  are that platform's.
 
   How the next sends end is `World.answer_with/2`: `:ok`, `{:wait, seconds}` (a 429 with a time),
-  `:down` (a 5xx), `:silent` (it takes the message and the answer never arrives) or `:gone` (it
-  knows no such room).
+  `:down` (a 5xx), `:silent` (it takes the message and the answer never arrives), `:gone` (it
+  knows no such room) or `:denied` (it does not know the token any more).
 
   Each change of a bot's chat is told on `topic/1` as `{:practice, token_hash}`.
   """
@@ -30,7 +34,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
   @most 200
 
   @typedoc "How a send ends."
-  @type answers :: :ok | {:wait, pos_integer()} | :down | :silent | :gone
+  @type answers :: :ok | {:wait, pos_integer()} | :down | :silent | :gone | :denied
 
   @typedoc "A room of the practice chat."
   @type room :: %{id: String.t(), name: String.t(), kind: :direct | :group | :channel}
@@ -41,15 +45,31 @@ defmodule MishkaAutomation.Channels.Practice.World do
   @doc false
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
-  @doc "A new bot called `name`, made on the practice page of the site `site_id`, and its token."
-  @spec make_bot(String.t(), String.t() | nil) :: String.t()
-  def make_bot(name, site_id \\ nil) do
-    number = 10_000_000 |> :rand.uniform() |> to_string()
-    secret = 24 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
-    token = "practice-#{number}:#{secret}"
-    :ok = GenServer.call(__MODULE__, {:make, token, %{id: number, name: name, site_id: site_id}})
+  @doc """
+  A new bot called `name`, made on the practice page of the site `site_id`, and its token. It plays
+  the practice chat unless `plays` names another platform's stand-in.
+  """
+  @spec make_bot(String.t(), String.t() | nil, module()) :: String.t()
+  def make_bot(name, site_id \\ nil, plays \\ Practice) do
+    number = to_string(10_000_000 + :rand.uniform(89_999_999))
+    token = plays.token(number)
+
+    bot = %{
+      id: number,
+      name: plays.username(name, number),
+      site_id: site_id,
+      plays: plays,
+      privacy?: true
+    }
+
+    :ok = GenServer.call(__MODULE__, {:make, token, bot})
     token
   end
+
+  @doc "Whether a platform with a privacy mode keeps from the bot what a group says to nobody."
+  @spec privacy(String.t(), boolean()) :: :ok
+  def privacy(token, on?),
+    do: GenServer.call(__MODULE__, {:change, token, %{privacy?: on?}})
 
   @doc "The bots the site `site_id` made here, `{token, bot}`, by their number."
   @spec bots(String.t()) :: [{String.t(), map()}]
@@ -77,12 +97,16 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   @doc "A bot's message in a room, as its platform sends it."
   @spec send(String.t(), String.t(), map()) ::
-          {:ok, String.t()} | {:wait, pos_integer()} | {:down | :uncertain | :refused, atom()}
+          {:ok, String.t()}
+          | {:wait, pos_integer()}
+          | {:down | :uncertain | :refused | :denied, atom()}
   def send(token, room, payload), do: GenServer.call(__MODULE__, {:send, token, room, payload})
 
   @doc "Another text in the place of a bot's message."
   @spec edit(String.t(), String.t(), String.t(), map()) ::
-          {:ok, String.t()} | {:wait, pos_integer()} | {:down | :uncertain | :refused, atom()}
+          {:ok, String.t()}
+          | {:wait, pos_integer()}
+          | {:down | :uncertain | :refused | :denied, atom()}
   def edit(token, room, message_id, payload),
     do: GenServer.call(__MODULE__, {:edit, token, room, message_id, payload})
 
@@ -92,7 +116,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
   (`reply_to:`). Answers the event, and how the site answered.
   """
   @spec say(String.t(), room(), person(), String.t(), keyword()) ::
-          {map(), pos_integer() | :nowhere}
+          {map(), pos_integer() | :nowhere | :kept}
   def say(token, room, person, text, opts \\ []) do
     {:ok, bot} = bot(token)
     id = id()
@@ -101,7 +125,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
       room
       |> event(person, id)
       |> Map.merge(meant(room, text, opts[:reply_to], bot))
-      |> Map.merge(%{"message_id" => id, "reply_to" => opts[:reply_to]})
+      |> Map.merge(%{"message_id" => id, "reply_to" => opts[:reply_to], "said" => text})
 
     :ok = GenServer.call(__MODULE__, {:said, token, room, line(id, person, text, opts)})
     {event, deliver(token, event)}
@@ -137,7 +161,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   @doc "`person` presses the button `action` under the bot's message `message_id`."
   @spec press(String.t(), room(), person(), String.t(), String.t()) ::
-          {map(), pos_integer() | :nowhere}
+          {map(), pos_integer() | :nowhere | :kept}
   def press(token, room, person, message_id, action) do
     event =
       room
@@ -152,7 +176,8 @@ defmodule MishkaAutomation.Channels.Practice.World do
   end
 
   @doc "The bot is added to `room` by `person`, or taken out of it (`kind`)."
-  @spec move(String.t(), :added | :removed, room(), person()) :: {map(), pos_integer() | :nowhere}
+  @spec move(String.t(), :added | :removed, room(), person()) ::
+          {map(), pos_integer() | :nowhere | :kept}
   def move(token, kind, room, person) do
     :ok = GenServer.call(__MODULE__, {kind, token, room})
     event = room |> event(person, id()) |> Map.put("kind", to_string(kind))
@@ -172,34 +197,44 @@ defmodule MishkaAutomation.Channels.Practice.World do
     do: Integer.to_string(System.unique_integer([:positive, :monotonic]) + System.os_time())
 
   @doc """
-  Posts `event` to the bot's address and answers the status, or `:nowhere` when it has none.
+  Posts `event` to the bot's address and answers the status, `:nowhere` when it has none, or `:kept`
+  for an event its platform does not send it.
   `sign: :wrong` signs it with another secret and `sign: :none` not at all.
   """
-  @spec deliver(String.t(), map(), keyword()) :: pos_integer() | :nowhere
+  @spec deliver(String.t(), map(), keyword()) :: pos_integer() | :nowhere | :kept
   def deliver(token, event, opts \\ []) do
-    case bot(token) do
-      {:ok, %{address: address, secret: secret}} when is_binary(address) ->
-        post(address, JSON.encode!(event), secret, opts[:sign])
-
-      _no_address ->
-        :nowhere
+    with {:ok, %{address: address, plays: plays} = bot} when is_binary(address) <- bot(token),
+         body when is_binary(body) <- plays.body(event, bot) do
+      :ok = GenServer.call(__MODULE__, {:change, token, %{last: event}})
+      post(address, body, plays.headers(body, bot.secret, opts[:sign]))
+    else
+      nil -> :kept
+      _no_address -> :nowhere
     end
   end
 
-  defp post(address, body, secret, sign) do
+  @doc """
+  Posts the last event of the bot once more, as a chat platform does when it is not sure that the
+  first one arrived; `sign:` as in `deliver/3`. `:nowhere` when it has told none.
+  """
+  @spec again(String.t(), keyword()) :: pos_integer() | :nowhere | :kept
+  def again(token, opts \\ []) do
+    case bot(token) do
+      {:ok, %{last: %{} = event}} -> deliver(token, event, opts)
+      _nothing_told -> :nowhere
+    end
+  end
+
+  defp post(address, body, headers) do
     Req.post!(address,
       body: body,
-      headers: Map.put(headers(sign, body, secret), "host", URI.parse(address).host),
+      headers: Map.put(headers, "host", URI.parse(address).host),
       plug: Application.fetch_env!(:mishka_cms_core, :endpoint),
       retry: false,
       redirect: false,
       decode_body: false
     ).status
   end
-
-  defp headers(:none, _body, _secret), do: %{"content-type" => "application/json"}
-  defp headers(:wrong, body, _secret), do: Practice.signed(body, "another", DateTime.utc_now())
-  defp headers(_right, body, secret), do: Practice.signed(body, secret, DateTime.utc_now())
 
   @doc "Where the changes of the bot with `token` are told, with no part of the token in it."
   @spec topic(String.t()) :: String.t()
@@ -212,7 +247,9 @@ defmodule MishkaAutomation.Channels.Practice.World do
 
   @impl true
   def handle_call({:make, token, bot}, _from, bots) do
-    bot = Map.merge(bot, %{address: nil, secret: nil, answers: :ok, rooms: %{}, sent: 0})
+    bot =
+      Map.merge(bot, %{address: nil, secret: nil, answers: :ok, rooms: %{}, sent: 0, last: nil})
+
     {:reply, :ok, Map.put(bots, token, bot)}
   end
 
@@ -239,7 +276,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
   def handle_call({:send, token, room_id, payload}, _from, bots) do
     case sends(bots[token], room_id) do
       {:ok, bot, room} ->
-        id = "m#{bot.sent + 1}"
+        id = id()
         line = bot_line(id, bot, payload)
 
         new_bots =
@@ -272,7 +309,8 @@ defmodule MishkaAutomation.Channels.Practice.World do
   defp answered(:silent, _id), do: {:uncertain, :silent}
   defp answered(_ok, id), do: {:ok, id}
 
-  defp sends(nil, _room), do: {:refused, :unknown_bot}
+  defp sends(nil, _room), do: {:denied, :unknown_bot}
+  defp sends(%{answers: :denied}, _room), do: {:denied, :unknown_bot}
   defp sends(%{answers: {:wait, seconds}}, _room), do: {:wait, seconds}
   defp sends(%{answers: :down}, _room), do: {:down, :down}
   defp sends(%{answers: :gone}, _room), do: {:refused, :no_room}

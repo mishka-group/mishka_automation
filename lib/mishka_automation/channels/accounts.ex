@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Channels.Accounts do
   alias MishkaAutomation.Channels.Platform.{Account, Guide}
   alias MishkaAutomation.Channels.Secrets
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.Installed
 
   @doc "The accounts of the site `site_id` that `actor` may read, the oldest first. One query."
   @spec list(String.t(), map()) :: [ChannelAccount.t()]
@@ -131,4 +132,14 @@ defmodule MishkaAutomation.Channels.Accounts do
   @doc "The module of the account's platform, or `:error` when its extension is not here."
   @spec platform(ChannelAccount.t()) :: {:ok, module()} | :error
   def platform(account), do: Plugins.fetch(:platforms, account.platform)
+
+  @doc """
+  Whether the site `site_id` has `platform`: the plugin it comes with is not switched off there
+  (`MishkaAutomation.Settings.Installed`). From memory, no query.
+  """
+  @spec on?(module(), String.t() | nil) :: boolean()
+  def on?(platform, site_id) do
+    plugin = platform.info().plugin || platform |> Application.get_application() |> to_string()
+    not MapSet.member?(Installed.off(site_id), plugin)
+  end
 end

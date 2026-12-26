@@ -225,7 +225,7 @@ defmodule MishkaAutomation.TriggerTest do
   end
 
   test "a type that is not installed is refused", ctx do
-    assert [{:type, message}] = messages(add(ctx, %{type: "chat", settings: %{"channel" => "x"}}))
+    assert [{:type, message}] = messages(add(ctx, %{type: "fax", settings: %{"channel" => "x"}}))
     assert message =~ "not installed"
   end
 

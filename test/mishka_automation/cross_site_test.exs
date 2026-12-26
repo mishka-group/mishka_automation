@@ -372,7 +372,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     # A chat account with a room it was seen in and something it heard there.
     chat = opts |> Generator.channel_account() |> Generator.generate()
 
-    {:ok, _room} =
+    {:ok, room} =
       Ash.create(
         MishkaAutomation.ChannelRoom,
         %{account_id: chat.id, external_id: "g7", name: "Support chat", kind: :group},
@@ -395,6 +395,9 @@ defmodule MishkaAutomation.CrossSiteTest do
         tenant: site.id,
         context: @engine
       )
+
+    {:ok, _sent} =
+      MishkaAutomation.Channels.deliver(site.id, room.id, %{text: "At nine."}, "answer:1")
 
     # A model provider with its key (a connection of its own), two conformed models and a job.
     %{provider: provider, models: %{"claude-opus-5-5" => opus, "claude-sonnet-5-5" => sonnet}} =
@@ -1024,6 +1027,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     workflow_state: :paused,
     hash: "no such state",
     slugs: ["house-style"],
+    places: ["support"],
     subject: "knowledge.search",
     subjects: ["knowledge.search"],
     document_kind: "automation.workflow"
@@ -2253,6 +2257,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.Version, :go_live},
     {MishkaAutomation.ChannelRoom, :see},
     {MishkaAutomation.ChannelEvent, :keep},
+    {MishkaAutomation.ChannelDelivery, :put},
     {MishkaAutomation.ChannelEvent, :refuse},
     {MishkaAutomation.ChannelEvent, :told},
     {ProjectMember, :first},

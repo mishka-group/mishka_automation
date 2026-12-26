@@ -236,7 +236,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
       |> Map.merge(wants(given, step, run.site_id))
-      |> Map.put("why", why(gate?, class, run.level_at_start || 2))
+      |> Map.put("why", why(gate?, class, run))
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
       )
@@ -518,17 +518,23 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  defp why(true, _class, level) do
+  defp why(true, _class, %{started_by_kind: :chat}),
+    do:
+      gettext(
+        "A chat message started this run, so a person looks at every step that changes something."
+      )
+
+  defp why(true, _class, run) do
     plain(
       "default",
       gettext_noop(
         "This workflow is at level {$level}, and at this level this step waits for a person before it runs."
       ),
-      level: level
+      level: run.level_at_start || 2
     )
   end
 
-  defp why(false, class, _level),
+  defp why(false, class, _run),
     do: gettext("The workflow asks a person at this step.") <> " " <> reason(class)
 
   defp reason("pub"), do: gettext("What follows makes something public.")

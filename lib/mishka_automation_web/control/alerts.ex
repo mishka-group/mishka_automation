@@ -57,16 +57,11 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   """
   @spec ways(map()) :: String.t()
   def ways(alert) do
-    targets = Map.get(alert, :deliver) || ["bell"]
-    missing = MishkaAutomation.Alert.Deliver.needs_plugin(targets)
-
-    Enum.map_join(targets, ", ", fn key ->
-      label = MishkaAutomation.Alert.Deliver.label(key)
-
-      case key in missing do
-        true -> gettext("{$target} (Needs a plugin)", target: label)
-        false -> label
-      end
+    (Map.get(alert, :deliver) || ["bell"])
+    |> MishkaAutomation.Alert.Deliver.named(Map.get(alert, :site_id))
+    |> Enum.map_join(", ", fn
+      {label, true} -> label
+      {label, false} -> gettext("{$target} (Needs a plugin)", target: label)
     end)
   end
 
