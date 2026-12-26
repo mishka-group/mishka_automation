@@ -264,5 +264,56 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
       without = Map.update!(ctx.draft, "steps", &List.delete_at(&1, 1))
       assert [%{kind: :steps_removed}] = Publishing.changes(%{workflow | draft: without})
     end
+
+    # A group that runs its steps together is a place of its own on the way, with or without steps.
+    defp to_a_group(draft) do
+      together = %{"mode" => "together", "rules" => %{"join" => "all"}}
+
+      draft
+      |> Map.update!("steps", &List.delete_at(&1, 1))
+      |> update_in(["groups", Access.at(1)], &Map.merge(&1, together))
+    end
+
+    defp live_of(draft, ctx) do
+      {:ok, built} = Draft.definition(draft, ctx.workflow.site_id, run_mode: :durable)
+      stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+      %{ctx.workflow | draft: draft, live_version: %Version{number: 1, definition: stored}}
+    end
+
+    test "is not told when a person takes out or puts in the only step it leads to", ctx do
+      full = to_a_group(ctx.draft)
+      empty = Map.update!(full, "steps", &List.delete_at(&1, -1))
+
+      assert [%{kind: :steps_removed, names: ["Wait"]}] =
+               Publishing.changes(%{live_of(full, ctx) | draft: empty})
+
+      assert [%{kind: :steps_added, names: ["Wait"]}] =
+               Publishing.changes(%{live_of(empty, ctx) | draft: full})
+    end
+
+    test "is told of a group whose step stays, in the group itself or in one inside it", ctx do
+      inside = %{"key" => "in", "name" => "Inside", "parent" => "last"}
+
+      nested =
+        ctx.draft
+        |> to_a_group()
+        |> Map.update!("groups", &(&1 ++ [inside]))
+        |> put_in(["steps", Access.at(-1), "group"], "in")
+
+      for draft <- [to_a_group(ctx.draft), nested] do
+        workflow = live_of(draft, ctx)
+        assert Publishing.changes(workflow) == []
+
+        edges =
+          Enum.reject(
+            workflow.live_version.definition["edges"],
+            &(&1["from"] == "ask" and &1["on"] in ~w(question praise))
+          )
+
+        workflow = put_in(workflow.live_version.definition["edges"], edges)
+        assert [%{kind: :ways_changed, ways: ways}] = Publishing.changes(workflow)
+        assert ways == [%{step: "Sort it", on: ["praise", "question"], to: "The end"}]
+      end
+    end
   end
 end
