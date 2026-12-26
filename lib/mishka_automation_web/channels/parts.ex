@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Channels.Rules
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
   alias MishkaCmsCore.Localized
@@ -264,7 +265,12 @@ defmodule MishkaAutomationWeb.Channels.Parts do
 
   attr(:info, :any, required: true)
 
-  @doc "How a platform listens and what it hears, as its module says it."
+  attr(:way, :any,
+    default: nil,
+    doc: "the way an account of it listens at first; nil while no site is picked"
+  )
+
+  @doc "How a platform listens and what it hears, as its module and its guide say it."
   def facts(assigns) do
     ~H"""
     <Components.card
@@ -278,16 +284,17 @@ defmodule MishkaAutomationWeb.Channels.Parts do
         <dd class="m-0 font-bold text-[#17161a]" data-testid="channel-listens">
           <span :for={way <- @info.listens} class="block">{listens(way)}</span>
         </dd>
-        <dt class="font-semibold text-[#6f6d68]">{gettext("What a bot hears")}</dt>
-        <dd class="m-0 flex flex-wrap gap-1.5" data-testid="channel-hears">
-          <Components.chip :for={kind <- @info.hears} class="!whitespace-normal">
-            {hears(kind)}
+        <dt :if={@way} class="font-semibold text-[#6f6d68]">{gettext("What a bot hears")}</dt>
+        <dd :if={@way} class="m-0 flex flex-wrap gap-1.5" data-testid="channel-hears">
+          <Components.chip
+            :for={%{answer: :yes, text: text} <- @way.hears}
+            class="!whitespace-normal"
+          >
+            {text}
           </Components.chip>
         </dd>
         <dt class="font-semibold text-[#6f6d68]">{gettext("The longest message")}</dt>
-        <dd class="m-0 font-bold text-[#17161a]">
-          {gettext("{$count} characters; a longer one is sent in parts", count: @info.text_limit)}
-        </dd>
+        <dd class="m-0 font-bold text-[#17161a]">{longest(@info)}</dd>
       </dl>
     </Components.card>
     """
@@ -299,6 +306,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   )
 
   attr(:way, :any, required: true, doc: "the way it listens, nil when its platform is not here")
+  attr(:info, :any, required: true, doc: "its platform")
   attr(:may_connect?, :boolean, required: true)
 
   @doc "The facts of one account: who connected it, how it listens and when it was last heard."
@@ -323,11 +331,26 @@ defmodule MishkaAutomationWeb.Channels.Parts do
           </dd>
         </div>
         <div>
-          <dt class="font-semibold text-[#6f6d68]">{gettext("Last heard")}</dt>
-          <dd class="m-0 font-bold text-[#17161a]">
-            <.moment :if={@account.heard_at} at={@account.heard_at} />
-            <span :if={is_nil(@account.heard_at)}>{gettext("nothing yet")}</span>
+          <dt class="font-semibold text-[#6f6d68]">{gettext("Messages arrive by")}</dt>
+          <dd class="m-0">
+            <span :for={way <- @info.listens} class="block font-bold text-[#17161a]">
+              {listens(way)}
+            </span>
+            <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+              {gettext("Each one is proven to come from there. What was pasted is sealed.")}
+            </span>
           </dd>
+        </div>
+        <div>
+          <dt class="font-semibold text-[#6f6d68]">{gettext("Last heard")}</dt>
+          <dd class="m-0 font-bold text-[#17161a]" data-testid="channel-last-heard">
+            <.moment :if={heard(@account)} at={heard(@account)} />
+            <span :if={is_nil(heard(@account))}>{gettext("nothing yet")}</span>
+          </dd>
+        </div>
+        <div>
+          <dt class="font-semibold text-[#6f6d68]">{gettext("The longest message")}</dt>
+          <dd class="m-0 font-bold text-[#17161a]">{longest(@info)}</dd>
         </div>
       </dl>
       <div class="mt-3.5 flex flex-col gap-1.5 text-xs font-bold">
@@ -347,18 +370,16 @@ defmodule MishkaAutomationWeb.Channels.Parts do
     """
   end
 
+  # The first message of all may come before a room is known.
+  defp heard(%{last_heard: %DateTime{} = last}), do: last
+  defp heard(%{heard_at: first}), do: first
+
+  defp longest(info),
+    do: gettext("{$count} characters; a longer one is sent in parts", count: info.text_limit)
+
   defp listens(:webhook), do: gettext("It calls an address of this site")
   defp listens(:poll), do: gettext("This site asks it for news")
   defp listens(:socket), do: gettext("This site keeps a connection open")
-
-  defp hears(:direct), do: gettext("Direct messages")
-  defp hears(:mention), do: gettext("Its name in a room")
-  defp hears(:reply), do: gettext("Answers to it")
-  defp hears(:command), do: gettext("Commands")
-  defp hears(:press), do: gettext("Its buttons")
-  defp hears(:room), do: gettext("Every message of a room, when a site turns it on")
-  defp hears(:added), do: gettext("Being added to a room")
-  defp hears(:removed), do: gettext("Being taken out of a room")
 
   @doc "The name of an account, or what stands in for it before its platform told one."
   @spec account_name(map() | nil) :: String.t()
@@ -371,12 +392,18 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   def room_name(%{external_id: id}) when is_binary(id), do: id
   def room_name(_gone), do: gettext("a room")
 
-  @doc "How an answer goes out in `room`, whose own rule only makes its account's stricter, in words."
-  @spec replies(map()) :: String.t()
-  def replies(%{reply: "never"}), do: gettext("never replies")
-  def replies(%{reply: "ask"}), do: gettext("asks before a reply")
-  def replies(%{reply: nil, kind: :channel}), do: gettext("asks before a reply")
-  def replies(_as_its_account), do: gettext("replies as its account says")
+  @doc """
+  How an answer goes out in `room`, read with its `account_rules`, as a pill: the stricter of its own rule and its
+  account's (`MishkaAutomation.Channels.Rules.reply/2`).
+  """
+  @spec replies(map()) :: Design.entry()
+  def replies(%{account_rules: rules} = room) do
+    case Rules.reply(%{rules: rules || %{}}, room) do
+      "alone" -> :ok |> Design.tone() |> Map.put(:label, gettext("Replies alone"))
+      "ask" -> :warn |> Design.tone() |> Map.put(:label, gettext("Asks first"))
+      "never" -> :bad |> Design.tone() |> Map.put(:label, gettext("Never replies"))
+    end
+  end
 
   @doc "What a room is, in words."
   @spec room_kind(atom()) :: String.t()
@@ -407,13 +434,13 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       <Components.stat_tile
         label={gettext("Rooms")}
         value={(@numbers && @numbers.rooms) || "-"}
-        note={gettext("it is in now")}
+        note={rooms_note(@numbers)}
         testid="channel-number-rooms"
       />
       <Components.stat_tile
         label={gettext("Teams here")}
         value={(@numbers && @numbers.teams) || "-"}
-        note={gettext("a room has one, or one bot")}
+        note={teams_note(@numbers)}
         testid="channel-number-teams"
       />
       <Components.stat_tile
@@ -424,13 +451,38 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       />
       <Components.stat_tile
         label={gettext("Messages today")}
-        value={(@numbers && @numbers.today) || "-"}
-        note={gettext("heard and sent, by the UTC day")}
+        value={(@numbers && @numbers.heard + @numbers.sent) || "-"}
+        note={today_note(@numbers)}
         testid="channel-number-today"
       />
     </div>
     """
   end
+
+  defp rooms_note(nil), do: gettext("it is in now")
+  defp rooms_note(%{rooms: 0}), do: gettext("a room appears with its first message")
+
+  defp rooms_note(numbers),
+    do:
+      gettext("groups {$groups}, channels {$channels}, private chats {$direct}",
+        groups: numbers.groups,
+        channels: numbers.channels,
+        direct: numbers.rooms - numbers.groups - numbers.channels
+      )
+
+  defp teams_note(%{team_names: [_one | _more] = names}),
+    do: Localized.list(Enum.take(names, 3))
+
+  defp teams_note(_none), do: gettext("a room has one, or one bot")
+
+  defp today_note(nil), do: gettext("heard and sent, by the UTC day")
+
+  defp today_note(numbers),
+    do:
+      gettext("{$heard} in, {$sent} out, by the UTC day",
+        heard: numbers.heard,
+        sent: numbers.sent
+      )
 
   attr(:numbers, :map, default: nil)
   attr(:may_write?, :boolean, required: true)

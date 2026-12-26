@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelIdentityAdmin do
 
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @load [:account_name, :person_name]
+  @load [:account_name, :account_on?, :person_name]
   @sort [name: :asc, id: :asc]
 
   actions do

@@ -435,10 +435,10 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
       <li
         :for={{id, room} <- @rooms}
         id={id}
-        class="mk-in flex items-center gap-2.5 rounded-[11px] bg-[#faf9f6] py-[7px] ps-[11px] pe-2"
+        class="mk-in flex flex-wrap items-center gap-2.5 rounded-[11px] bg-[#faf9f6] py-[7px] ps-[11px] pe-2"
         data-testid="connect-room"
       >
-        <span class="min-w-0 flex-auto">
+        <span class="min-w-0 flex-[1_1_180px]">
           <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{name(room)}</span>
           <span class="block text-[11px] font-medium text-[#6f6d68]">{kind(room.kind)}</span>
         </span>
@@ -449,7 +449,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
           data-testid="connect-room-team"
           data-room={room.id}
         >
-          {gettext("Pick its team")}
+          {if room.lives_here, do: gettext("Change"), else: gettext("Pick its team")}
         </.action_button>
       </li>
     </ul>
@@ -676,7 +676,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
         <.glyph name="bolt" size={15} />{@way.footer}
       </span>
       <span class="flex-auto"></span>
-      <.chip :for={limit <- @guide.limits}>{limit}</.chip>
+      <.chip :for={limit <- @guide.limits} class="!whitespace-normal">{limit}</.chip>
     </section>
     """
   end

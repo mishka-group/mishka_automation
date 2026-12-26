@@ -300,6 +300,18 @@ defmodule MishkaAutomation.ChannelRoom do
       description "What the chat calls the account that is in it."
     end
 
+    calculate :account_rules, :map, expr(account.rules) do
+      description "The rules of its account (`MishkaAutomation.Channels.Rules`), which its own only make stricter."
+    end
+
+    calculate :account_on?, :boolean, expr(account.state != :disconnected) do
+      description "Whether its account is on the site; nothing is heard there once it was disconnected."
+    end
+
+    calculate :team_name, :string, expr(team.name) do
+      description "The name of the team that lives there."
+    end
+
     calculate :lives_here, :string, expr(team.name || bot.name) do
       public? true
       description "The name of the team or the bot that lives there."

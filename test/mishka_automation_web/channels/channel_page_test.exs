@@ -208,6 +208,44 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     assert has_element?(view, "[data-testid=channel-log-none]")
   end
 
+  test "its numbers, its rooms and when it was heard last are of now, also once it is disconnected",
+       ctx do
+    boss = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    team = BotDesk.team!(%{site: ctx.site, admin: boss}, name: "Support")
+    {:ok, _room} = Scope.update(ctx.room, :arrange, %{team_id: team.id}, boss)
+
+    link!(ctx.chat, ctx.writer)
+    say(ctx.chat, "/ask hello", in: group())
+    drain()
+    view = open(ctx)
+
+    assert view |> element("[data-testid=channel-number-teams]") |> render() =~
+             ~r/>\s*Support\s*</
+
+    assert view |> element("[data-testid=channel-number-rooms]") |> render() |> unmarked() =~
+             "groups 1, channels 0, private chats 1"
+
+    assert has_element?(view, "[data-testid=channel-last-heard] time")
+    pill = "[data-testid=channel-room-replies]"
+    assert has_element?(view, pill, "Replies alone")
+
+    # Another tab makes the rule stricter.
+    step(ctx.chat, :rule, ctx.writer, %{reply: "ask"})
+    settled(view)
+    settled(view)
+    assert has_element?(view, pill, "Asks first")
+    refute has_element?(view, pill, "Replies alone")
+
+    step(ctx.chat, :disconnect, ctx.writer, %{why: "Moved"})
+    settled(view)
+    settled(view)
+    assert has_element?(view, "[data-testid=channel-number-rooms]", "0")
+    assert has_element?(view, "[data-testid=channel-number-people]", "0")
+    assert has_element?(view, "[data-testid=channel-room-off]", "not connected")
+    assert has_element?(view, "[data-testid=channel-person-off]", "not connected")
+    assert has_element?(view, "[data-testid=channel-log-live]", "Not connected")
+  end
+
   test "what was not delivered is said with why, and is sent again from the page", ctx do
     answer_with(ctx.chat, :gone)
     send!(ctx, "First")
@@ -285,7 +323,7 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
       assert has_element?(view, "[data-testid=channel-number-teams]", "1")
     end
 
-    assert has_element?(open(ctx), "[data-testid=channel-room-replies]", "never replies")
+    assert has_element?(open(ctx), "[data-testid=channel-room-replies]", "Never replies")
   end
 
   test "how an answer goes out, and its limits, are picked on the page", ctx do

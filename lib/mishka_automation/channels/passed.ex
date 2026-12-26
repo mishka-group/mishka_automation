@@ -30,7 +30,11 @@ defmodule MishkaAutomation.Channels.Passed do
 
   @numbers [
     :rooms_in,
+    :groups_in,
+    :channels_in,
+    :last_heard,
     :teams_here,
+    :team_names,
     :linked,
     :heard_today,
     :sent_today,
@@ -68,25 +72,36 @@ defmodule MishkaAutomation.Channels.Passed do
 
   @doc """
   The numbers of `accounts` (`accounts/2`) together: the rooms, the linked people, what passed today, what was not
-  delivered and why the newest was not, and what may have arrived. No query.
+  delivered and why the newest was not, and what may have arrived. An account that was disconnected is in no room
+  and has nobody. No query.
   """
   @spec numbers([ChannelAccount.t()]) :: %{
           rooms: non_neg_integer(),
+          groups: non_neg_integer(),
+          channels: non_neg_integer(),
           teams: non_neg_integer(),
+          team_names: [String.t()],
           linked: non_neg_integer(),
-          today: non_neg_integer(),
+          heard: non_neg_integer(),
+          sent: non_neg_integer(),
           failed: non_neg_integer(),
           uncertain: non_neg_integer(),
           why: String.t() | nil
         }
   def numbers(accounts) do
     sum = fn key -> Enum.sum_by(accounts, &Map.fetch!(&1, key)) end
+    on = Enum.reject(accounts, &(&1.state == :disconnected))
+    there = fn key -> Enum.sum_by(on, &Map.fetch!(&1, key)) end
 
     %{
-      rooms: sum.(:rooms_in),
-      teams: sum.(:teams_here),
-      linked: sum.(:linked),
-      today: sum.(:heard_today) + sum.(:sent_today),
+      rooms: there.(:rooms_in),
+      groups: there.(:groups_in),
+      channels: there.(:channels_in),
+      teams: there.(:teams_here),
+      team_names: on |> Enum.flat_map(& &1.team_names) |> Enum.uniq() |> Enum.sort(),
+      linked: there.(:linked),
+      heard: sum.(:heard_today),
+      sent: sum.(:sent_today),
       failed: sum.(:failed),
       uncertain: sum.(:uncertain),
       why: Enum.find_value(accounts, & &1.last_failure)

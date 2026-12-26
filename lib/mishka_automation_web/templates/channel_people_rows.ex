@@ -127,6 +127,9 @@ defmodule MishkaAutomationWeb.Templates.ChannelPeopleRows do
           )}
         </span>
       </span>
+      <Components.chip :if={not @record.account_on?} testid="channel-person-off">
+        {gettext("not connected")}
+      </Components.chip>
       <span class="text-[11.5px] font-medium text-[#6f6d68]">
         <Parts.moment at={@record.inserted_at} />
       </span>

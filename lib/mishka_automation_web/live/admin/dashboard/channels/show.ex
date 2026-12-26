@@ -135,8 +135,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   defp listed(%{assigns: %{all: all}} = socket), do: held(socket, all)
 
-  defp held(%{assigns: %{key: key}} = socket, all),
-    do: assign(socket, all: all, accounts: Enum.filter(all, &(&1.platform == key)))
+  # A room says how it answers by the rules of its account, and it and a linked person whether that is on, so
+  # their tables are read again with it.
+  defp held(%{assigns: %{key: key, accounts: before}} = socket, all) do
+    accounts = Enum.filter(all, &(&1.platform == key))
+    was = Map.new(before, &{&1.id, {&1.rules, &1.state}})
+
+    if Enum.any?(accounts, &(Map.get(was, &1.id, {&1.rules, &1.state}) != {&1.rules, &1.state})) do
+      for table <- [rooms_table(key), people_table(key)],
+          do: send_update(Table, id: table, gervaz_refresh: true)
+    end
+
+    assign(socket, all: all, accounts: accounts)
+  end
 
   # Everything that moves: the accounts with their numbers, and the newest messages.
   defp read(%{assigns: %{info: info, all_sites: all?}} = socket) when is_nil(info) or all?,
@@ -817,7 +828,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         </div>
       </Components.card>
 
-      <Parts.facts :if={@all_sites or shown(@accounts) == []} info={@info} />
+      <Parts.facts
+        :if={@all_sites or shown(@accounts) == []}
+        info={@info}
+        way={first_way(@key, @current_user)}
+      />
 
       <div
         :if={!@all_sites and shown(@accounts) != []}
@@ -828,9 +843,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
             :for={account <- facts(@accounts)}
             account={account}
             way={way(account)}
+            info={@info}
             may_connect?={@may_connect?}
           />
-          <Parts.facts info={@info} />
+          <Parts.facts
+            :if={facts(@accounts) == []}
+            info={@info}
+            way={first_way(@key, @current_user)}
+          />
         </div>
         <Components.card class="overflow-hidden" body_class="p-0" testid="channel-rooms">
           <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
@@ -863,7 +883,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
           count={@lines}
           view={@view}
           more?={is_integer(@lines) and @lines == @count and @count < 300}
-          live?={Enum.any?(@accounts, &(&1.state == :connected))}
+          standing={Parts.standing(@accounts)}
         />
         <div class="flex flex-col gap-4">
           <PeopleParts.rules
@@ -872,20 +892,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
             may_write?={@may_connect?}
           />
           <Components.card class="overflow-hidden" body_class="p-0" testid="channel-people">
-            <div class="px-5 pt-[18px] pb-3">
-              <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-                {gettext("Linked people")}
-              </h2>
-              <p class="mt-[3px] mb-0 text-xs font-medium text-[#6f6d68]">
-                {gettext(
-                  "What they ask in the chat is asked as them, with the rights they have now. Everybody else is a guest, who is answered and gives no work."
-                )}
-              </p>
+            <div class="flex flex-wrap items-start justify-between gap-2.5 px-5 pt-[18px] pb-3">
+              <div class="min-w-0 flex-[1_1_220px]">
+                <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                  {gettext("Linked people")}
+                </h2>
+                <p class="mt-[3px] mb-0 text-xs font-medium text-[#6f6d68]">
+                  {gettext(
+                    "What they ask in the chat is asked as them, with the rights they have now. Everybody else is a guest, who is answered and gives no work."
+                  )}
+                </p>
+              </div>
               <Components.action_button
                 :if={live(@accounts) != []}
                 icon="link"
                 phx-click="code"
-                class="mt-2.5"
                 data-testid="channel-people-code"
               >
                 {gettext("Make a link code")}
@@ -959,6 +980,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   end
 
   defp facts(accounts), do: Enum.reject(live(accounts), &(&1.state == :connecting))
+
+  # How an account of the platform listens until somebody picks another way.
+  defp first_way(_key, %{site_id: nil}), do: nil
+
+  defp first_way(key, %{site_id: site_id}) do
+    {platform, _info} = Parts.platform(key)
+    platform |> Accounts.words(site_id) |> Guide.way(nil)
+  end
 
   defp way(account) do
     case Accounts.platform(account) do

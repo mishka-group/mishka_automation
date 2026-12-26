@@ -174,6 +174,10 @@ defmodule MishkaAutomation.ChannelIdentity do
   end
 
   calculations do
+    calculate :account_on?, :boolean, expr(account.state != :disconnected) do
+      description "Whether the account of the site there is connected; nobody is heard once it was disconnected."
+    end
+
     calculate :account_name, :string, expr(account.name) do
       public? true
       description "What the chat calls the account they are linked on."

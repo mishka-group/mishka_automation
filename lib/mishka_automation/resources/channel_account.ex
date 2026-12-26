@@ -564,6 +564,26 @@ defmodule MishkaAutomation.ChannelAccount do
       description "How many rooms it is in."
     end
 
+    count :groups_in, :rooms do
+      filter expr(is_nil(out_at) and kind == :group)
+      description "How many of them are groups."
+    end
+
+    count :channels_in, :rooms do
+      filter expr(is_nil(out_at) and kind == :channel)
+      description "How many of them are channels."
+    end
+
+    max :last_heard, :rooms, :seen_at do
+      description "When somebody wrote there last."
+    end
+
+    list :team_names, :rooms, :team_name do
+      uniq? true
+      filter expr(is_nil(out_at) and not is_nil(team_id))
+      description "The names of the teams that live in its rooms."
+    end
+
     count :teams_here, :rooms do
       field :team_id
       uniq? true

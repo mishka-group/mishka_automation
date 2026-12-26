@@ -120,7 +120,7 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
 
     assert has_element?(page, "[data-testid=channel-none]", "No account is connected")
     assert has_element?(page, "[data-testid=channel-listens]", "It calls an address of this site")
-    assert has_element?(page, "[data-testid=channel-hears]", "Its buttons")
+    assert has_element?(page, "[data-testid=channel-hears]", "Direct messages")
     refute has_element?(page, "[data-testid=channel-hears]", "Commands")
     assert later(page) == []
 

@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
     read :list do
       description "The rooms of the chat accounts of one site by name, one the account left last."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
-      prepare build(load: [:account_name, :lives_here], sort: @sort)
+      prepare build(load: [:account_name, :account_rules, :account_on?, :lives_here], sort: @sort)
     end
 
     read :master_list do
@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
       multitenancy :bypass
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       validate {TenantContext, require_master: true}
-      prepare build(load: [:account_name, :lives_here], sort: @sort)
+      prepare build(load: [:account_name, :account_rules, :account_on?, :lives_here], sort: @sort)
     end
   end
 

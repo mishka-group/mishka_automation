@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Templates.ChannelRoomRows do
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_110px] items-center gap-3"
+  @grid "grid grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_130px_110px] items-center gap-3"
 
   @impl true
   def name, do: :channel_room_rows
@@ -66,8 +66,8 @@ defmodule MishkaAutomationWeb.Templates.ChannelRoomRows do
           Components.card_mode(:head)
         ]}>
           <span>{gettext("Room")}</span>
-          <span>{gettext("Account")}</span>
           <span>{gettext("Who lives there")}</span>
+          <span>{gettext("Answers")}</span>
           <span>{gettext("Last heard")}</span>
         </div>
         <Components.list_state
@@ -153,26 +153,33 @@ defmodule MishkaAutomationWeb.Templates.ChannelRoomRows do
           <Components.chip :if={@record.out_at} testid="channel-room-out">
             {gettext("left")}
           </Components.chip>
+          <Components.chip :if={not @record.account_on?} testid="channel-room-off">
+            {gettext("not connected")}
+          </Components.chip>
         </span>
         <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
-          {Parts.room_kind(@record.kind)}
+          {gettext("{$kind} of {$account}",
+            kind: Parts.room_kind(@record.kind),
+            account: Parts.account_name(%{name: @record.account_name})
+          )}
         </span>
-      </span>
-      <span class={[
-        "min-w-0 truncate text-xs font-medium text-[#6f6d68]",
-        Components.card_mode(:cell)
-      ]}>
-        <Components.card_label>{gettext("Account")}</Components.card_label>
-        {Parts.account_name(%{name: @record.account_name})}
       </span>
       <span class={["min-w-0 text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Who lives there")}</Components.card_label>
-        <span class="block truncate" data-testid="channel-room-lives">
-          {@record.lives_here || gettext("nobody")}
+        <Components.chip
+          :if={@record.lives_here}
+          class="max-w-full !whitespace-normal"
+          testid="channel-room-lives"
+        >
+          {@record.lives_here}
+        </Components.chip>
+        <span :if={is_nil(@record.lives_here)} data-testid="channel-room-lives">
+          {gettext("nobody")}
         </span>
-        <span class="block truncate text-[11.5px]" data-testid="channel-room-replies">
-          {Parts.replies(@record)}
-        </span>
+      </span>
+      <span class={["min-w-0", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Answers")}</Components.card_label>
+        <Components.pill entry={Parts.replies(@record)} testid="channel-room-replies" />
       </span>
       <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Last heard")}</Components.card_label>

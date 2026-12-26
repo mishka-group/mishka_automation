@@ -46,7 +46,11 @@ defmodule MishkaAutomationWeb.Channels.Log do
   attr(:count, :any, required: true, doc: "how many lines it holds, nil while they are read")
   attr(:view, :string, required: true)
   attr(:more?, :boolean, required: true)
-  attr(:live?, :boolean, required: true, doc: "whether an account of the page is on")
+
+  attr(:standing, :atom,
+    required: true,
+    doc: "`MishkaAutomationWeb.Channels.Parts.standing/1` of the page's accounts"
+  )
 
   @doc "The log."
   def log(assigns) do
@@ -63,12 +67,12 @@ defmodule MishkaAutomationWeb.Channels.Log do
         <span
           class={[
             "inline-flex items-center gap-1.5 rounded-full bg-white/10 px-[9px] py-0.5 text-[10.5px] font-bold",
-            (@live? && "text-[#4fd39f]") || "text-[#f0b453]"
+            (@standing in [:connected, :failing] && "text-[#4fd39f]") || "text-[#f0b453]"
           ]}
           data-testid="channel-log-live"
         >
           <span class="size-1.5 rounded-full bg-current"></span>
-          {(@live? && gettext("Live")) || gettext("Paused")}
+          {pulse(@standing)}
         </span>
         <span class="flex-auto"></span>
         <div
@@ -114,7 +118,7 @@ defmodule MishkaAutomationWeb.Channels.Log do
           <time
             datetime={DateTime.to_iso8601(line.inserted_at)}
             title={Localized.datetime(line.inserted_at)}
-            class="w-[74px] flex-none text-[#8a877f]"
+            class="w-[104px] flex-none text-[#8a877f]"
           >
             {Localized.ago(line.inserted_at)}
           </time>
@@ -144,6 +148,11 @@ defmodule MishkaAutomationWeb.Channels.Log do
     </Components.dark_block>
     """
   end
+
+  defp pulse(:paused), do: gettext("Paused")
+  defp pulse(on) when on in [:connected, :failing], do: gettext("Live")
+  defp pulse(:connecting), do: gettext("Being connected")
+  defp pulse(_ended), do: gettext("Not connected")
 
   defp view_label("all"), do: gettext("All")
   defp view_label("waits"), do: gettext("Waits")
