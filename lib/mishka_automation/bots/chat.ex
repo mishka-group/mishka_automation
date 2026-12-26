@@ -1,0 +1,258 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Bots.Chat do
+  @moduledoc """
+  A chat and the bots that live in its rooms (#22, #58): a message becomes an item of a mailbox, and what
+  comes of the item goes back to the room and the thread it was asked in.
+
+  ## Hearing
+
+  `hear/1` finds who lives in the room (`MishkaAutomation.ChannelRoom`): the lead of its team, or its one bot. An
+  archived one hears nothing. The item knows the message by its account and its event (`event_key`), so one
+  message is one item for good, however often it is told.
+
+  | Who wrote | They are | Their message is |
+  |---|---|---|
+  | somebody who linked no account, and anybody in a room others read | a guest (`MishkaAutomation.Bots.Guests`) | a question |
+  | a linked person in a private chat | themselves, with what they may do | work, when the rule `work` of the room lets them give it (for "editors", whoever may change bots), else a question |
+
+  What a platform showed to its writer alone (`alone?` of `MishkaAutomation.Channels.Heard`), as a link code that was
+  mistyped, wakes nobody: the answer comes later, and everybody in the room would read it.
+
+  How much one person and one room start in a day is counted with the workflows
+  (`MishkaAutomation.Channels.Taking`). The bot's own limits come after it. A room whose rule says that no answer goes
+  out wakes nobody.
+
+  ## Answering
+
+  `way/2` asks `MishkaAutomation.Channels.Reply` for every answer of a bot, before its item ends: one that may not go
+  by itself waits as a draft with the reason. `ended/2` says it, in the transaction that ends the item, so an
+  item that ended and its message are both there or neither is. What a person sent, or wrote in the bot's place,
+  was looked at already, and is held back only by a rule that nothing goes out.
+
+  A wake reads no more than whoever asked may, since its run holds it (`MishkaAutomation.Hooks.BotGuest`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Bot, BotItem, ChannelRoom, Channels}
+  alias MishkaAutomation.Bots.{Mail, Page, Teams}
+  alias MishkaAutomation.Channels.{Heard, People, Reply, Rules, Taking}
+
+  require Ash.Query
+
+  @engine %{private: %{ash_oban?: true}}
+  @letters 4_000
+  # A command that only means "I ask you", so its name is no part of what was asked.
+  @asks ["ask"]
+
+  ## Hearing
+
+  @doc "Gives `heard` to whoever lives in its room, and answers what the log of the chat says, or nil when nobody does."
+  @spec hear(Heard.t()) :: Channels.outcome() | nil
+  def hear(%{room: %{id: id}} = heard) when is_binary(id) do
+    with false <- Map.get(heard, :alone?, false),
+         text when text != "" <- text(heard),
+         room = Taking.room(heard),
+         {:lives, bot_id} <- lives(room) do
+      heard(bot_id, room, heard, text)
+    else
+      :leaderless ->
+        note("The team that lives here has no lead, so nobody reads it.")
+
+      _nobody_or_nothing ->
+        nil
+    end
+  end
+
+  def hear(_no_room), do: nil
+
+  defp text(%{kind: :command, command: command, text: text}) when command not in @asks,
+    do: String.trim("/#{command} #{text}")
+
+  defp text(%{text: text}), do: String.trim(text)
+
+  defp lives(%{team_id: id, site_id: site_id}) when is_binary(id) do
+    case Teams.get(id, site_id) do
+      nil -> :nobody
+      %{lead_id: nil} -> :leaderless
+      %{lead_id: lead_id} -> {:lives, lead_id}
+    end
+  end
+
+  defp lives(%{bot_id: id, site_id: site_id}) when is_binary(id) do
+    Bot
+    |> Ash.Query.filter(id == ^id and is_nil(archived_at))
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+    |> if(do: {:lives, id}, else: :nobody)
+  end
+
+  defp lives(_nobody), do: :nobody
+
+  defp heard(bot_id, %{account: account} = room, heard, text) do
+    cond do
+      known?(heard) ->
+        taken()
+
+      Rules.reply(account, room) == "never" ->
+        note("No answer goes out in this room, so its bot was not woken.")
+
+      whose = Taking.over(heard, Rules.of(account)) ->
+        Taking.told_enough(heard, whose)
+        note("A bot lives here, and today's limit is reached.")
+
+      true ->
+        {:ok, _item} = Mail.hear(heard.site_id, said(bot_id, room, heard, text))
+        taken()
+    end
+  end
+
+  defp known?(heard) do
+    BotItem
+    |> Ash.Query.filter(event_key == ^Taking.event_key(heard))
+    |> Ash.exists?(tenant: heard.site_id, authorize?: false)
+  end
+
+  defp said(bot_id, room, heard, text) do
+    heard
+    |> writer(room)
+    |> Map.merge(%{
+      bot_id: bot_id,
+      text: cut(text),
+      event_key: Taking.event_key(heard),
+      talk: "chat:" <> room.id <> ":" <> hash(heard.from.external_id),
+      room: room.id,
+      thread: heard.room.thread,
+      message_id: heard.message_id
+    })
+  end
+
+  # Others read the answer in a room, so whoever asks there is a guest.
+  defp writer(%{room: %{kind: :direct}, from: %{user_id: user_id}} = heard, room)
+       when is_binary(user_id) do
+    case People.person(user_id, heard.site_id) do
+      nil -> guest(heard)
+      person -> %{from_id: person.id, kind: kind(person, Rules.work(room.account, room))}
+    end
+  end
+
+  defp writer(heard, _room), do: guest(heard)
+
+  defp guest(%{account_id: account_id, from: from}),
+    do: %{guest: account_id <> ":" <> from.external_id, guest_name: from.name, kind: :question}
+
+  defp kind(_person, rule) when rule in ["everyone", "linked"], do: :work
+  defp kind(_person, "admin"), do: :question
+  defp kind(person, "editors"), do: if(Page.may_write?(person), do: :work, else: :question)
+
+  defp cut(text) do
+    case String.length(text) > @letters do
+      true -> String.slice(text, 0, @letters - 1) <> "…"
+      false -> text
+    end
+  end
+
+  defp hash(id),
+    do: :sha256 |> :crypto.hash(id) |> Base.encode16(case: :lower) |> String.slice(0, 32)
+
+  defp taken, do: note("A bot has it in its mailbox.")
+  defp note(sentence), do: %{by: "automation", note: sentence}
+
+  ## Answering
+
+  @doc "The room `item` came from with its account, or nil: it came from no chat, or the room is gone."
+  @spec room(BotItem.t()) :: ChannelRoom.t() | nil
+  def room(%{event_key: key, room: id, site_id: site_id}) when is_binary(key) do
+    ChannelRoom
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, context: @engine)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one!()
+    |> Ash.load!(:account, tenant: site_id, authorize?: false)
+  end
+
+  def room(_no_chat), do: nil
+
+  @doc "How `text`, what the bot answers to `item`, goes out in its room (`MishkaAutomation.Channels.Reply.way/3`)."
+  @spec way(BotItem.t(), String.t()) :: Reply.way()
+  def way(item, text), do: item |> room() |> way(item, text)
+
+  defp way(nil, _item, _text),
+    do: {:never, gettext("The chat it was asked in is not here any more.")}
+
+  defp way(%{account: %{state: :disconnected}}, _item, _text),
+    do: {:never, gettext("The chat it was asked in is disconnected.")}
+
+  defp way(%{out_at: %DateTime{}}, _item, _text),
+    do: {:never, gettext("The chat account is not in this room any more.")}
+
+  defp way(room, item, text) do
+    Reply.way(room, %{text: text}, %{
+      run_id: item.run_id,
+      answered: 0,
+      read_more?: false,
+      writer: %{name: item.guest_name, external_id: external_id(item), person: item.from_id}
+    })
+  end
+
+  defp external_id(%{guest: guest}) when is_binary(guest),
+    do: guest |> String.split(":", parts: 2) |> List.last()
+
+  defp external_id(_linked), do: nil
+
+  @doc """
+  Tells the chat of `item`, which just ended, what came of it. `by` is who ended it:
+
+    * `:bot`, when its answer goes out by itself: `way/2` was asked before;
+    * `:person`, who sent it or wrote it: an error when nothing goes out there. One they closed is said to be
+      closed where it can be, and is closed all the same where it cannot;
+    * `:nobody`: only the fixed sentence of a limit or of no answer, where the room lets it go by itself.
+  """
+  @spec ended(BotItem.t(), :bot | :person | :nobody) :: :ok | {:error, String.t()}
+  def ended(%{event_key: nil}, _by), do: :ok
+
+  def ended(item, :bot), do: put(item, item.answer)
+
+  def ended(%{state: :closed} = item, :person) do
+    case way(item, closed()) do
+      {:never, _why} -> :ok
+      _by_a_person -> put(item, closed())
+    end
+  end
+
+  def ended(item, :person) do
+    case way(item, item.answer) do
+      {:never, why} -> {:error, why}
+      _looked_at -> put(item, item.answer)
+    end
+  end
+
+  def ended(%{state: :failed} = item, :nobody) do
+    with {:say, text} <- Mail.reply(item), do: aside(item, text, "ended")
+    :ok
+  end
+
+  def ended(_item, :nobody), do: :ok
+
+  defp closed, do: gettext("A person read this and closed it without an answer.")
+
+  @doc "Tells the chat of `item` a fixed sentence once for `what`, when the room lets an answer go by itself."
+  @spec aside(BotItem.t(), String.t(), String.t()) :: :ok
+  def aside(item, text, what) do
+    if way(item, text) == :alone, do: put(item, text, what)
+    :ok
+  end
+
+  # An item that is opened again and ends once more says something new.
+  defp put(item, text),
+    do: put(item, text, item.ended_at |> DateTime.to_unix(:microsecond) |> to_string())
+
+  defp put(item, text, what) do
+    message = %{text: text, reply_to: item.message_id, thread: item.thread, calls: :nobody}
+
+    with {:ok, _delivery} <-
+           Channels.deliver(item.site_id, item.room, message, "bot:#{item.id}:#{what}"),
+         do: :ok
+  end
+end

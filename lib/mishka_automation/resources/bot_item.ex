@@ -47,7 +47,9 @@ defmodule MishkaAutomation.BotItem do
   ## From a chat
 
   `:hear` is the door a chat writes through, by Automation alone: `talk`, `room` and `guest` name the talk, the room and the
-  writer, and `from` is empty for a guest. See `MishkaAutomation.Bots.Mail`.
+  writer, and `from` is empty for a guest. See `MishkaAutomation.Bots.Mail`. An `event_key` says which message of which
+  account it was, so a message told twice is one item, and `thread` and `message_id` where the answer goes. What
+  comes of such an item is told to its chat in the transaction that ends it (`MishkaAutomation.Bots.Chat`).
 
   ## Who may do what
 
@@ -85,6 +87,7 @@ defmodule MishkaAutomation.BotItem do
     BotItemMoves,
     BotItemParts,
     BotItemRule,
+    BotItemSays,
     BotItemTells,
     BotItemWakes
   }
@@ -100,6 +103,7 @@ defmodule MishkaAutomation.BotItem do
   @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
   @readers ["admin:dashboard:automation:bots", "admin:api:automation:bots"] ++ @writers
   @said [:bot_id, :text, :kind, :wake]
+  @event [:event_key, :thread, :message_id]
   @keep_days 90
   @most 600
 
@@ -161,7 +165,7 @@ defmodule MishkaAutomation.BotItem do
     table "mishka_automation_bot_items"
     repo Application.compile_env!(:mishka_cms_core, :repo)
 
-    identity_wheres_to_sql one_wake: "state = 'waiting'"
+    identity_wheres_to_sql one_wake: "state = 'waiting'", one_event: "event_key IS NOT NULL"
 
     references do
       reference :site, on_delete: :delete
@@ -358,7 +362,10 @@ defmodule MishkaAutomation.BotItem do
 
     create :hear do
       description "Automation's own: something reached a bot from a chat, a schedule or a signal (`MishkaAutomation.Bots.Mail.hear/2`)."
-      accept @said ++ [:talk, :room, :guest, :guest_name, :wake_key, :from_id, :asks_first]
+
+      accept @said ++
+               [:talk, :room, :guest, :guest_name, :wake_key, :from_id, :asks_first] ++ @event
+
       validate {TenantContext, require_master: false}
       validate MayAskBot
       validate attribute_in(:kind, [:work, :question])
@@ -475,6 +482,7 @@ defmodule MishkaAutomation.BotItem do
       validate string_length(:answer, max: 800)
       validate {BotItemMove, to: :answer}
       change {BotItemMoves, to: :answer}
+      change {BotItemSays, by: :person}
       change BotItemParts
       change BotItemRule
     end
@@ -491,6 +499,7 @@ defmodule MishkaAutomation.BotItem do
       validate string_length(:answer, max: 800)
       validate {BotItemMove, to: :answer}
       change {BotItemMoves, to: :answer}
+      change {BotItemSays, by: :person}
       change BotItemParts
       change BotItemRule
     end
@@ -552,6 +561,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :close}
       change {BotItemMoves, to: :close}
+      change {BotItemSays, by: :person}
       change BotItemParts
     end
 
@@ -566,6 +576,7 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :close}
       change {BotItemMoves, to: :close}
+      change {BotItemSays, by: :person}
       change BotItemParts
     end
 
@@ -600,6 +611,7 @@ defmodule MishkaAutomation.BotItem do
       validate {TenantContext, require_master: false}
       validate {BotItemMove, to: :send}
       change {BotItemMoves, to: :send}
+      change {BotItemSays, by: :person}
       change BotItemParts
     end
 
@@ -612,6 +624,7 @@ defmodule MishkaAutomation.BotItem do
       change TenantFromSite
       validate {BotItemMove, to: :send}
       change {BotItemMoves, to: :send}
+      change {BotItemSays, by: :person}
       change BotItemParts
     end
 
@@ -728,6 +741,7 @@ defmodule MishkaAutomation.BotItem do
              )
 
       change BotItemParts
+      change BotItemSays
     end
 
     update :taken do
@@ -751,8 +765,10 @@ defmodule MishkaAutomation.BotItem do
       description "Its wake ended, or never began: how, the answer with its sources, and what it cost."
       require_atomic? false
       accept [:state, :answer, :sources, :note, :cost, :limit, :trail]
+      argument :alone?, :boolean, default: false
       validate one_of(:state, [:answered, :failed, :closed])
       change BotItemParts
+      change BotItemSays
       change filter(expr(state in ^@open))
       change set_attribute(:ended_at, &DateTime.utc_now/0)
     end
@@ -760,7 +776,7 @@ defmodule MishkaAutomation.BotItem do
     update :ready do
       description "Its wake ended with an answer the bot may not send by itself: it waits until a person sends it or drops it."
       require_atomic? false
-      accept [:answer, :sources, :cost]
+      accept [:answer, :sources, :cost, :note]
       change filter(expr(state == :taken))
       change set_attribute(:state, :draft)
     end
@@ -960,12 +976,29 @@ defmodule MishkaAutomation.BotItem do
     attribute :room, :string do
       public? true
       constraints max_length: 200
-      description "The room of a chat it came from."
+
+      description "The room of a chat it came from, for one that was heard the id of its `MishkaAutomation.ChannelRoom`."
+    end
+
+    attribute :event_key, :string do
+      constraints max_length: 100
+
+      description "The message of a chat it is, by the account and a hash of its event: told twice, it is one item."
+    end
+
+    attribute :thread, :string do
+      constraints max_length: 200
+      description "The platform's id of the thread its answer goes in."
+    end
+
+    attribute :message_id, :string do
+      constraints max_length: 200
+      description "The platform's id of the message its answer answers."
     end
 
     attribute :guest, :string do
       public? true
-      constraints max_length: 200
+      constraints max_length: 300
       description "Whoever wrote it in a chat with no account of the site, by the chat's own id."
     end
 
@@ -1120,5 +1153,6 @@ defmodule MishkaAutomation.BotItem do
   identities do
     identity :one_wake, [:bot_id, :wake_key], where: expr(state == :waiting)
     identity :one_step, [:step_key]
+    identity :one_event, [:event_key], where: expr(not is_nil(event_key))
   end
 end

@@ -31,7 +31,8 @@ defmodule MishkaAutomation.Bots.Wakes do
   (`MishkaAutomation.Bots.Sources`), or why there is none. Whoever wrote it is told in their bell
   (`automation:bot:answered`), with no word of the answer in the notice. An answer that asks first
   waits as a draft until a person sends it. A wake that hands parts on ends no item: it wakes again with what came
-  back (`MishkaAutomation.Bots.Handoffs`).
+  back (`MishkaAutomation.Bots.Handoffs`). An answer to a chat goes back to it when the chat's rules let it go by
+  itself, and waits as a draft with the reason when they do not (`MishkaAutomation.Bots.Chat`).
 
   ## Telemetry
 
@@ -49,7 +50,7 @@ defmodule MishkaAutomation.Bots.Wakes do
   alias Ash.Changeset
   alias Ash.Error.Changes.StaleRecord
   alias MishkaAutomation.{Bot, BotItem, People, Run, Spend, StepRun}
-  alias MishkaAutomation.Bots.{Body, Handoffs, Mail, Quiet, Rules, Sources, Teams, Tools}
+  alias MishkaAutomation.Bots.{Body, Chat, Handoffs, Mail, Quiet, Rules, Sources, Teams, Tools}
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.Sources, as: Clock
@@ -467,7 +468,20 @@ defmodule MishkaAutomation.Bots.Wakes do
   end
 
   # An answer the bot may not send by itself waits for a person (`MishkaAutomation.Bots.Mail.ready/1`).
-  defp came(%{asks_first: true} = item, %{state: :answered} = ended) do
+  defp came(%{asks_first: true} = item, %{state: :answered} = ended), do: draft(item, ended)
+
+  # A chat's own rules say how it goes out there.
+  defp came(%{event_key: key} = item, %{state: :answered} = ended) when is_binary(key) do
+    case Chat.way(item, ended.answer) do
+      :alone -> finished(item, Map.put(ended, :alone?, true))
+      {:ask, why} -> draft(item, Map.put(ended, :note, why))
+      {:never, why} -> finished(item, Map.put(ended, :note, why))
+    end
+  end
+
+  defp came(item, ended), do: finished(item, ended)
+
+  defp draft(item, ended) do
     case write(item, :ready, Map.delete(ended, :state)) do
       {:ok, item} ->
         Mail.ready(item)
@@ -480,8 +494,6 @@ defmodule MishkaAutomation.Bots.Wakes do
         {:error, error}
     end
   end
-
-  defp came(item, ended), do: finished(item, ended)
 
   defp with_parts(own, sources), do: Enum.uniq_by(own ++ sources, & &1["address"])
 
@@ -558,8 +570,9 @@ defmodule MishkaAutomation.Bots.Wakes do
   def tell_writer(%{from_id: nil}), do: :ok
   # A part goes back to its bot, and the item it belongs to tells whoever wrote.
   def tell_writer(%{parent_id: id}) when is_binary(id), do: :ok
-  # What a workflow gave is its step's to hear.
+  # What a workflow gave is its step's to hear, and what a chat asked is answered there.
   def tell_writer(%{step_key: key}) when is_binary(key), do: :ok
+  def tell_writer(%{event_key: key}) when is_binary(key), do: :ok
 
   def tell_writer(item) do
     bot = Ash.get!(Bot, item.bot_id, tenant: item.site_id, authorize?: false)

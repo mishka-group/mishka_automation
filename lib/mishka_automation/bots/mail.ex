@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Bots.Mail do
   | `from_id` | the person of the site who wrote it, when their account is linked |
   | `wake_key` | the reason, so the same one twice is one wake |
   | `asks_first` | whether the answer waits until a person sends it |
+  | `event_key`, `thread`, `message_id` | which message of a chat it was, and where its answer goes (`MishkaAutomation.Bots.Chat`) |
 
   What the bot has to say about it is `reply/1` once the item ended: its answer, or the one fixed
   sentence of the cap it met. That sentence costs no model call, and a guest hears it once a day.
@@ -44,7 +45,7 @@ defmodule MishkaAutomation.Bots.Mail do
 
   alias Ash.Changeset
   alias MishkaAutomation.{Bot, BotItem, BotTalk, BotTeam, People, Run}
-  alias MishkaAutomation.Bots.Wakes
+  alias MishkaAutomation.Bots.{Chat, Wakes}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Notify
 
@@ -155,18 +156,24 @@ defmodule MishkaAutomation.Bots.Mail do
 
   def arrived(%{kind: :rule}), do: :ok
 
-  def arrived(%{team_id: team_id, from_id: from_id} = item)
-      when is_binary(team_id) and is_binary(from_id) do
+  def arrived(%{team_id: team_id, from_id: from_id, event_key: key} = item)
+      when is_binary(team_id) and (is_binary(from_id) or is_binary(key)) do
     slow? =
       BotTeam
       |> Ash.Query.filter(id == ^team_id and held_mail == :tell and exists(holds, true))
       |> Ash.exists?(tenant: item.site_id, authorize?: false)
 
-    if slow?, do: tell(item, from_id, "automation:bot:slow", slow())
+    if slow?, do: told_slow(item)
     :ok
   end
 
   def arrived(_item), do: :ok
+
+  defp told_slow(%{event_key: nil} = item),
+    do: tell(item, item.from_id, "automation:bot:slow", slow())
+
+  defp told_slow(item),
+    do: Chat.aside(item, gettext("I have your message. An answer takes longer today."), "slow")
 
   defp slow,
     do:
