@@ -699,6 +699,11 @@ agent step or a script is refused and the run goes on without it. A sandbox run 
 down as any other, and refuses it only where it would run for real.
 _Avoid_: deny rule, ban
 
+**Plain words**:
+What a page says for a name the code uses (`MishkaAutomation.PlainWords`): a step type, a tool, a rule's pattern, a
+CMS permission, a plugin's package. The code stands small beside the words or in a hint, never as the title.
+_Avoid_: display name, human name
+
 **Tool change**:
 A tool's default policy set, or the tool turned off or on, on a site or on All sites
 (`MishkaAutomation.ToolChange`): one line of the activity log with who and why. A change that
@@ -1816,7 +1821,7 @@ _Avoid_: backup, spare model, secondary
 
 **Conformance test**:
 The check a model passes before it may take a job (its `conformance_at`; #263): it answers in
-the shapes Automation needs on its provider's wire.
+the shapes Automation needs on its provider's wire. Pages call it "the provider test".
 _Avoid_: health check, smoke test, validation
 
 **Model call**:

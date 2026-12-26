@@ -61,6 +61,11 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              share_post check_receipts),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
+    # How it runs and what it needs are said in words.
+    watch = "[data-testid=template-card-watch_site]"
+    assert has_element?(view, watch, "Starts on a schedule")
+    assert has_element?(view, watch, "Needs nothing more")
+
     assert has_element?(view, "[data-testid=templates-chip-all]", "25")
     assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
@@ -194,7 +199,10 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
     {path, flash} = assert_redirect(view)
     assert path == MishkaAutomationWeb.Routes.builder_path(workflow.id)
-    assert unmarked(flash["info"]) =~ "was created as a draft from the template."
+
+    assert unmarked(flash["info"]) =~
+             ~s("#{workflow.name}" was created as a draft from the template.)
+
     assert workflow.level == 1
     refute workflow.template_try
 

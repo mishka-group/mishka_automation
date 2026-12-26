@@ -103,7 +103,13 @@ defmodule MishkaAutomation.HubMcp do
     # The MCP hub pages' reads of the MCPs (#188).
     fragments: [MishkaAutomation.Resources.Fragments.HubMcpAdmin]
 
-  alias MishkaAutomation.Resources.Changes.{HubMcpOpened, HubMcpRemove, HubOpenIndex}
+  alias MishkaAutomation.Resources.Changes.{
+    HubMcpOpened,
+    HubMcpRemove,
+    HubOpenIndex,
+    StillAsOpened
+  }
+
   alias MishkaAutomation.Resources.Validations.{HubMcpKey, HubMcpOpen, HubMcpTools, HubOnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -229,6 +235,7 @@ defmodule MishkaAutomation.HubMcp do
       validate HubMcpTools
       validate HubMcpOpen
       change HubMcpOpened
+      change {StillAsOpened, fields: @fields}
     end
 
     update :master_edit do
@@ -241,6 +248,7 @@ defmodule MishkaAutomation.HubMcp do
       validate HubMcpTools
       validate HubMcpOpen
       change HubMcpOpened
+      change {StillAsOpened, fields: @fields}
     end
 
     update :pause do

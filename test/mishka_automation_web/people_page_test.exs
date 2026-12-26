@@ -1437,7 +1437,13 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         holder.id |> MishkaAutomation.People.CmsAccess.user() |> People.Roster.all_parts()
 
       view = open(as(granter), @path <> "/" <> holder.id)
-      assert has_element?(view, "[data-testid=person-roles]", "admin:dashboard:automation:*")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=person-roles] [title="admin:dashboard:automation:*"]),
+               "Every part of Automation"
+             )
+
       refute has_element?(view, "[data-testid=person-full-edit][disabled]")
 
       view |> element("[data-testid=person-full-edit]") |> render_click()
@@ -1484,7 +1490,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-testid=person-add-role]")
     end
 
-    test "the full admin row says it in business words, the permission as a chip, and its button never wraps",
+    test "the full admin row says it in business words, the permission in a hint, and its button never wraps",
          ctx do
       cms_admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
       view = open(as(cms_admin), @path <> "/" <> cms_admin.id)
@@ -1497,21 +1503,21 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       assert has_element?(
                view,
-               "[data-testid=person-role] [data-role=permission]",
-               "admin:dashboard:*"
+               ~s([data-testid=person-role] [title="admin:dashboard:*"]),
+               "Full admin of the site"
              )
 
-      refute render(view) =~ "(holds admin:dashboard:*)"
+      refute view |> texts("[data-testid=person-roles]") |> hd() =~ "admin:"
       assert has_element?(view, "[data-testid=person-full-users].whitespace-nowrap")
 
       assert has_element?(
                view,
-               "[data-testid=person-sub] [data-role=permission]",
-               "admin:dashboard:*"
+               ~s([data-testid=person-sub][title="admin:dashboard:*"]),
+               "Full admin of the site"
              )
 
       rows = granter!(ctx) |> as() |> open() |> texts("[data-testid=people-row] [data-role=role]")
-      assert Enum.any?(rows, &(&1 =~ ~r/^Full admin of the site\s+admin:dashboard:\*$/))
+      assert Enum.any?(rows, &(&1 == "Full admin of the site"))
       refute Enum.any?(rows, &(&1 =~ "in the CMS ·"))
     end
 

@@ -36,11 +36,10 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Bot, HubClient}
+  alias MishkaAutomation.{Bot, HubClient, PlainWords}
   alias MishkaAutomation.People.{CmsAccess, Holders, HoldersForm, HoldersSearch}
   alias MishkaAutomation.Settings.{Roles, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.People.Parts
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -234,8 +233,11 @@ defmodule MishkaAutomationWeb.Settings.Roles do
             >
               <span>
                 <span class="block text-[13px] font-bold text-[#17161a]">{role.name}</span>
-                <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-                  {role.sub}<Parts.permission_chip key={role[:permission]} />
+                <span
+                  class="block text-[11.5px] font-medium text-[#6f6d68]"
+                  title={role[:permission]}
+                >
+                  {role.sub}
                 </span>
               </span>
               <span :for={{key, _label} <- @abilities} class="flex justify-center">
@@ -295,8 +297,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
                 <Frame.tile tone={permission.tone} icon={permission.icon} size={30} />
                 <span class="text-[13px] font-bold text-[#17161a]">{permission.name}</span>
               </div>
-              <div class="mt-2 text-[11.5px] font-medium text-[#6f6d68]">
-                {permission.about}<Parts.permission_chip key={permission.key} />
+              <div class="mt-2 text-[11.5px] font-medium text-[#6f6d68]" title={permission.key}>
+                {permission.about}
               </div>
               <div class="mt-2 flex flex-wrap gap-[5px]">
                 <Components.chip :for={who <- permission.who} class="bg-white">{who}</Components.chip>
@@ -367,9 +369,12 @@ defmodule MishkaAutomationWeb.Settings.Roles do
             </.link>
           </span>
           <span>
-            {gettext(
-              "Changing these settings is a permission of the CMS, admin:dashboard:automation:settings, given on its Users page."
-            )}
+            <span title="admin:dashboard:automation:settings">
+              {gettext(
+                "Changing these settings is a permission of the CMS, \"{$permission}\", given on its Users page.",
+                permission: PlainWords.permission("admin:dashboard:automation:settings")
+              )}
+            </span>
             <.link :if={@users} navigate={@users} class="font-bold text-[#4f4bcc] no-underline">
               {gettext("Open the CMS users")}
             </.link>
@@ -437,11 +442,15 @@ defmodule MishkaAutomationWeb.Settings.Roles do
           defaults={holders_defaults(@of, @context[:site_id])}
         />
         <p class="m-0 mt-2 text-[11.5px] leading-[1.5] font-medium text-[#6f6d68]">
-          {gettext("Whoever you add gets")}<Parts.permission_chip key={Holders.gives(@of.which)} />
-          <span class="block">
-            {gettext("Whoever you take off loses everything they hold under")}<Parts.permission_chip key={
-              Holders.key(@of.which)
-            } />
+          <span title={Holders.gives(@of.which)}>
+            {gettext("Whoever you add gets \"{$permission}\".",
+              permission: PlainWords.permission(Holders.gives(@of.which))
+            )}
+          </span>
+          <span class="block" title={Holders.key(@of.which)}>
+            {gettext("Whoever you take off loses \"{$permission}\" and everything under it.",
+              permission: PlainWords.permission(Holders.key(@of.which))
+            )}
           </span>
         </p>
       </div>

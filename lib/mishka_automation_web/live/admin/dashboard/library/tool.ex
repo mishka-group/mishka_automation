@@ -84,7 +84,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{BlockRule, Events, HubServer, People, Run, Tools, Topics, Wait}
+  alias MishkaAutomation.{
+    BlockRule,
+    Events,
+    HubServer,
+    People,
+    PlainWords,
+    Run,
+    Tools,
+    Topics,
+    Wait
+  }
+
   alias MishkaAutomation.Engine.Needs.Waiters
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.{Agent, Facts, ToolArgs, ToolSiteForm}
@@ -827,7 +838,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           <.link
             :if={@blocked}
             navigate={blocked_path()}
-            title={gettext("Never allowed: {$rule}", rule: @blocked)}
+            title={gettext("Never allowed: {$rule}", rule: PlainWords.rule(@blocked))}
             class="no-underline"
             data-testid="tool-blocked"
           >

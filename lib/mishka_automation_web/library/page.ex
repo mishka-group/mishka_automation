@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Catalog, Rules}
-  alias MishkaAutomation.{Plugins, StepFamily, StepTypeSwitch, Tools, Workflow}
+  alias MishkaAutomation.{PlainWords, Plugins, StepFamily, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
 
@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Library.Page do
       for {key, count} <- used, not MapSet.member?(keys, key) do
         %{
           key: key,
-          label: key,
+          label: PlainWords.step_type(key),
           summary: gettext("No installed plugin brings this step type."),
           risk: :missing,
           shelf: "missing",

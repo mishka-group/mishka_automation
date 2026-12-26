@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.Eval.CaseForm
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomationWeb.Pickers
 
   mishka_gervaz do
@@ -39,7 +40,7 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
 
       groups do
         group :case do
-          fields [:name, :question, :memory_id, :note_ids, :within, :held]
+          fields [:opened, :name, :question, :memory_id, :note_ids, :within, :held]
 
           ui do
             columns 2
@@ -48,6 +49,8 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :name, :text do
           required true
           max_length 120
@@ -122,6 +125,10 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -133,6 +140,7 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
 
     create :save do
       accept [
+        :opened,
         :suite_id,
         :site_id,
         :case_id,
@@ -150,6 +158,13 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :suite_id, :uuid, allow_nil?: false, public?: true
     attribute :site_id, :uuid, public?: true
     attribute :case_id, :uuid, public?: true
@@ -185,15 +200,26 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
   def defaults(nil, _context), do: %{within: "3", held: false}
 
   def defaults(kase, _context) do
+    kept = kept(kase)
+
+    Map.merge(kept, %{
+      case_id: kase.id,
+      opened: Meanwhile.opened(kept),
+      within: to_string(kept.within)
+    })
+  end
+
+  @doc "What `kase` has for each field the form saves."
+  @spec kept(MishkaAutomation.EvalCase.t()) :: map()
+  def kept(kase) do
     options = found_within(kase.expect)
 
     %{
-      case_id: kase.id,
       name: kase.name,
       question: kase.input["question"],
       memory_id: kase.input["memory_id"],
       note_ids: for(%{"note_id" => id} <- options["any_of"] || [], do: id),
-      within: to_string(options["within"] || 3),
+      within: options["within"] || 3,
       held: kase.held
     }
   end
@@ -288,8 +314,8 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm.Save do
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
-  alias MishkaAutomation.EvalCase
-  alias MishkaAutomation.Knowledge.Eval.FoundWithin
+  alias MishkaAutomation.{EvalCase, Meanwhile}
+  alias MishkaAutomation.Knowledge.Eval.{CaseForm, FoundWithin}
 
   @check "knowledge.found_within"
 
@@ -297,7 +323,7 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm.Save do
   def create(changeset, _opts, %{actor: actor}) do
     values =
       Map.new(
-        ~w(suite_id site_id case_id name question memory_id note_ids within held)a,
+        ~w(opened suite_id site_id case_id name question memory_id note_ids within held)a,
         &{&1, Changeset.get_attribute(changeset, &1)}
       )
 
@@ -327,10 +353,11 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm.Save do
     master? = is_nil(actor.site_id)
     tenant = (master? && values.site_id) || actor.site_id
 
-    with {:ok, kase} <- Ash.get(EvalCase, id, actor: actor, tenant: tenant) do
+    with {:ok, kase} <- Ash.get(EvalCase, id, actor: actor, tenant: tenant),
+         {:ok, mine} <- Meanwhile.mine(values.opened, values, CaseForm.kept(kase)) do
       kase
       |> Ash.Resource.put_metadata(:tenant, if(master?, do: nil, else: tenant))
-      |> Changeset.for_update((master? && :master_edit) || :edit, input(values, kase),
+      |> Changeset.for_update((master? && :master_edit) || :edit, input(mine, kase),
         actor: actor,
         tenant: if(master?, do: nil, else: tenant)
       )

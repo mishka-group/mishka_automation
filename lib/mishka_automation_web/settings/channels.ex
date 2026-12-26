@@ -285,11 +285,10 @@ defmodule MishkaAutomationWeb.Settings.Channels do
         <div :if={@channels == []} class="mt-3">
           <Components.list_state
             status={:empty}
-            title={gettext("No chat platform is installed.")}
+            title={gettext("No plugin brings a chat platform yet.")}
             text={
               gettext(
-                "Channels of your own, below, work without one. A platform is one plugin on the event {$event}: see the plugin guide.",
-                event: @event
+                "The channels of your own, below, work without one. A platform comes with its plugin."
               )
             }
             testid="settings-channels-empty"
@@ -436,7 +435,11 @@ defmodule MishkaAutomationWeb.Settings.Channels do
           <Components.drawer_section title={gettext("How a platform is added")}>
             <p class="m-0 text-[12.5px] leading-[1.6] font-medium text-[#3a382f]">
               {gettext(
-                "A platform is one plugin that registers on the event {$event}. Install its plugin and it shows here; then add the connection its account signs in with.",
+                "A platform comes with its plugin. Install the plugin and it shows here; then add the connection its account signs in with."
+              )}
+            </p>
+            <p class="m-0 mt-2 text-[11.5px] leading-[1.6] font-medium text-[#6f6d68]">
+              {gettext("For developers: a platform is one plugin on the event {$event}.",
                 event: @event
               )}
             </p>

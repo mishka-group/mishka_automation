@@ -274,7 +274,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
       {@entry.description}
     </span>
     <.bars mix={@entry.mix} class="mt-2.5" />
-    <span class={["mt-[5px] block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+    <span class="mt-[5px] block text-[11.5px] font-medium text-[#5c5a54]">
       {@entry.shape}
     </span>
     <span class="mt-3 flex items-center justify-between gap-2 border-t border-[#f0efea] pt-3">
@@ -691,8 +691,10 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def word(:skipped), do: gettext("not needed this time")
   def word(_waits), do: gettext("waits")
 
-  @doc "What a template needs, in a few words for its card: \"Nothing\" when it needs nothing."
+  @doc "What a template needs, in a few words for its card: \"Needs nothing more\" when it needs nothing."
   @spec needs_words([map()]) :: String.t()
-  def needs_words([]), do: gettext("Nothing")
-  def needs_words(needs), do: Enum.map_join(needs, " · ", & &1.name)
+  def needs_words([]), do: gettext("Needs nothing more")
+
+  def needs_words(needs),
+    do: gettext("Needs {$things}", things: Enum.map_join(needs, ", ", & &1.name))
 end

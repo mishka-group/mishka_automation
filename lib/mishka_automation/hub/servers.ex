@@ -38,10 +38,12 @@ defmodule MishkaAutomation.Hub.Servers do
       at most 64 KiB and 16 levels…) or is left out, and the read logs once how many and why.
     * **The circuit breaker.** A call or a check that fails counts one more failure in a row
       (`:note_failure`, atomic); at `stop_after` the server is `unreachable` and every call
-      answers at once that it is off, until `try_again_after` has passed. The `:check` job then
-      asks, so an answer closes it by itself (`:note_answer`, or the check); one that stays down
-      is asked less often, once an hour at the longest. No process of its own: the state is
-      the row.
+      answers at once that it is off, until `try_again_after` has passed since the hub last asked.
+      The first call after that has the server checked (`:take_check`, one call at a time on every
+      node) and goes on when it answers, so one that is back is used at once, however long it was
+      away. The `:check` job asks by itself, less often the longer the server is down, once an hour
+      at the longest. An answer closes the breaker (`:note_answer`, or the check). No process of
+      its own: the state is the row.
     * **What a model gets.** An outside answer is data: it comes back under `answer`, with a note
       that it is what the server said and not an instruction, never as the hub's own words. A
       tool's listed description is its summary only after a lead that names the server as its
@@ -699,7 +701,9 @@ defmodule MishkaAutomation.Hub.Servers do
   Calls the server's own tool `remote` with `arguments` as `user`, behind the breaker and the
   limits: `{:ok, answer}` (the outside answer as data, see the moduledoc) or `{:error, reason}`,
   which `sentence/2` says in words. A failure of the server counts toward its breaker; an answer
-  after failures, also one that refuses the call in the protocol's words, closes it.
+  after failures, also one that refuses the call in the protocol's words, closes it. A server that
+  is off is checked first when it was not asked for `try_again_after` seconds; when that check
+  reads its tools again and `remote` is another tool than before, or gone, nothing is sent.
   """
   @spec call(struct(), struct(), String.t(), map()) :: {:ok, map()} | {:error, term()}
   def call(server, user, remote, arguments) do
@@ -714,7 +718,7 @@ defmodule MishkaAutomation.Hub.Servers do
   defp called(server, user, remote, arguments) do
     started = System.monotonic_time()
 
-    with :ok <- open(server),
+    with {:ok, server} <- open(server, remote),
          :ok <- room(server, user),
          {:ok, kind} <- kind_of(server),
          {:ok, auth} <- auth_for(server, user) do
@@ -730,17 +734,62 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp open(%{removed_at: %DateTime{}}), do: {:error, :removed}
-  defp open(%{health: :paused}), do: {:error, :paused}
+  defp open(%{removed_at: %DateTime{}}, _remote), do: {:error, :removed}
+  defp open(%{health: :paused}, _remote), do: {:error, :paused}
 
-  defp open(%{health: :unreachable, retry_at: %DateTime{} = at}) do
+  defp open(%{health: :unreachable} = server, remote) do
+    at = asked_again(server)
+
     case DateTime.compare(at, DateTime.utc_now()) do
       :gt -> {:error, {:off, at}}
-      _due -> :ok
+      _due -> server |> asked_first() |> back(server, remote)
     end
   end
 
-  defp open(_server), do: :ok
+  defp open(server, _remote), do: {:ok, server}
+
+  # When a call may have a server that is off asked again.
+  defp asked_again(%{checked_at: nil}), do: DateTime.utc_now()
+  defp asked_again(server), do: DateTime.add(server.checked_at, server.try_again_after)
+
+  # The call that takes the check asks; any other one goes by the row as it is now.
+  defp asked_first(server) do
+    with {:ok, taken} <- update(server, :take_check),
+         {:ok, asked} <- update(taken, :check) do
+      asked
+    else
+      {:error, _taken_or_gone} ->
+        case Ash.get(HubServer, server.id, authorize?: false, tenant: server.site_id) do
+          {:ok, now} -> now
+          {:error, _gone} -> %{server | removed_at: DateTime.utc_now()}
+        end
+    end
+  end
+
+  defp update(server, action),
+    do:
+      server
+      |> Ash.Changeset.for_update(action, %{}, authorize?: false, tenant: server.site_id)
+      |> Ash.update()
+
+  defp back(%{health: :unreachable, removed_at: nil} = now, _was, _remote),
+    do: {:error, {:off, asked_again(now)}}
+
+  defp back(now, was, remote) do
+    with {:ok, now} <- open(now, remote) do
+      case listed_mark(now, remote) == listed_mark(was, remote) do
+        true -> {:ok, now}
+        false -> {:error, :other_tool}
+      end
+    end
+  end
+
+  defp listed_mark(server, remote) do
+    case Enum.find(server.tools || [], &(&1["name"] == remote)) do
+      nil -> nil
+      definition -> ReadClaim.mark(server, definition)
+    end
+  end
 
   defp room(server, user) do
     case RateLimitState.hit("hub:server:#{server.id}:#{user.id}", @window, server.calls_a_minute) do
@@ -823,6 +872,7 @@ defmodule MishkaAutomation.Hub.Servers do
   defp outcome({:ok, _answer}), do: :ok
   defp outcome({:error, reason}) when reason in [:removed, :paused, :no_sign_in], do: :refused
   defp outcome({:error, {:off, _at}}), do: :refused
+  defp outcome({:error, :other_tool}), do: :refused
   defp outcome({:error, {:slow_down, _ms}}), do: :refused
   defp outcome({:error, {:not_sent, _sentence}}), do: :refused
   defp outcome({:error, _reason}), do: :error
@@ -954,6 +1004,12 @@ defmodule MishkaAutomation.Hub.Servers do
           "This server is off: it stopped answering, so the hub does not call it until {$time} UTC."
         ),
         time: Calendar.strftime(at, "%H:%M:%S")
+      )
+
+  def sentence(:other_tool, _server),
+    do:
+      gettext(
+        "This server is back, but it changed this tool or took it away, so nothing was sent. Read the tool again before you call it."
       )
 
   def sentence(:no_sign_in, server),

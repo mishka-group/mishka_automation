@@ -101,6 +101,7 @@ defmodule MishkaAutomation.Connection do
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
   @access [:who, :project_ids, :unattended, :calls_per_minute, :test_after_save, :warn_days]
+  @edited [:name, :description, :kind, :options, :base_url | @access]
   @try_every Application.compile_env(
                :mishka_automation,
                [MishkaAutomation.Connection.Skips, :try_every_minutes],
@@ -323,6 +324,7 @@ defmodule MishkaAutomation.Connection do
       change {Changes.ConnectionSkips, on: :write}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
+      change {Changes.StillAsOpened, fields: @edited}
     end
 
     update :master_update do
@@ -365,6 +367,7 @@ defmodule MishkaAutomation.Connection do
       change {Changes.ConnectionSkips, on: :write}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
+      change {Changes.StillAsOpened, fields: @edited}
     end
 
     destroy :destroy do

@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
 
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Hub.Rules.Kept
+  alias MishkaAutomation.PlainWords
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations, HubRules, HubTools}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -173,7 +174,7 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     view = policy_tab(ctx.master_conn, "automation:run:start")
 
     assert view |> element("[data-testid=tool-policy]") |> render() |> unmarked() =~
-             "It also holds for runs.start, flow.subflow: other names of the same act."
+             "It also holds for #{PlainWords.rule("runs.start")}, #{PlainWords.rule("flow.subflow")}: other names of the same act."
 
     assert has_element?(view, "[data-testid=tool-rule][data-cap=never]", "runs.start")
     assert has_element?(view, "[data-testid=tool-policy-alone][disabled]")

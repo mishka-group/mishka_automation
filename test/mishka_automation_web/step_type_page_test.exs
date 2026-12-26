@@ -113,7 +113,8 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     for tab <- ~w(overview form used runs hooks),
         do: assert(has_element?(view, "[data-testid=record-tabs-#{tab}]"))
 
-    assert has_element?(view, "[data-testid=fact-plugin]", "mishka_automation")
+    assert has_element?(view, "[data-testid=fact-plugin]", "Automation")
+    refute has_element?(view, "[data-testid=fact-plugin]", "mishka_automation")
     assert has_element?(view, "[data-testid=step-type-output] pre", "status")
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=nope")

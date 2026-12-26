@@ -21,7 +21,7 @@ defmodule MishkaAutomation.StepType.Page.Record do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, StepFamily, StepType, StepTypeSwitch}
+  alias MishkaAutomation.{PlainWords, Plugins, StepFamily, StepType, StepTypeSwitch}
   alias MishkaAutomation.StepType.Output
   alias MishkaAutomation.StepType.Page.Fields
 
@@ -67,8 +67,16 @@ defmodule MishkaAutomation.StepType.Page.Record do
     }
 
     case Plugins.fetch(:step_types, key) do
-      {:ok, module} -> installed(base, module, %{site_id: site_id, actor: actor})
-      :error -> %{base | missing?: true, label: key, summary: missing_summary()}
+      {:ok, module} ->
+        installed(base, module, %{site_id: site_id, actor: actor})
+
+      :error ->
+        %{
+          base
+          | missing?: true,
+            label: PlainWords.step_type(key),
+            summary: missing_summary()
+        }
     end
   end
 

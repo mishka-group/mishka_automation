@@ -27,10 +27,11 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
   line of the two.
 
   A failure is counted in the database (`failures + 1`, an atomic update), so two failing calls
-  at once count two; at `stop_after` the server is `unreachable` until `try_again_after` has
-  passed. One that stays down is asked less and less often: after a tenth of the time it has been
-  down, an hour at most, and never sooner than `try_again_after`. "Check now" asks at
-  once. An answer closes it: `healthy`, or `slow` past half its time to give up. A paused
+  at once count two; at `stop_after` the server is `unreachable`. The minute's job asks one that
+  stays down less and less often (`retry_at`): after a tenth of the time it has been down, an hour
+  at most, and never sooner than `try_again_after`. A call asks it once `try_again_after` has
+  passed since the last time (`MishkaAutomation.Hub.Servers.call/4`), "Check now" at once. An
+  answer closes it: `healthy`, or `slow` past half its time to give up. A paused
   server is never called: reading or checking one is refused with a sentence.
 
   The HTTP of `now` and `check` runs before the write, outside any transaction (the actions run

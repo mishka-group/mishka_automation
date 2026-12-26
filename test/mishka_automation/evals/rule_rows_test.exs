@@ -71,6 +71,28 @@ defmodule MishkaAutomation.Evals.Page.RuleRowsTest do
     assert RuleRows.others([both, theirs]) == [theirs]
   end
 
+  test "what a row may look at is said in words, a value the author named as they wrote it" do
+    shape = [%{"name" => "refund_ok", "type" => "text", "about" => "Whether to refund"}]
+    settings = %{"fields" => shape}
+
+    step = %{
+      "id" => "write",
+      "name" => "Write it",
+      "type" => "ai.extract",
+      "settings" => settings
+    }
+
+    looks = Map.new(RuleRows.looks([step], nil), fn {words, path} -> {path, words} end)
+
+    assert looks["steps.write"] == "Write it"
+    assert looks["steps.write.output.fell_back"] == "Write it · The model it fell back from"
+    assert looks["steps.write.output.model"] == "Write it · The model that answered"
+    assert looks["steps.write.output.refund_ok"] == "Write it · refund_ok"
+
+    for {_path, words} <- Map.delete(looks, "steps.write.output.refund_ok"),
+        do: refute(words =~ "_")
+  end
+
   test "a row that says too little is told by its number" do
     good = row("holds", @title, "Mugs")
 

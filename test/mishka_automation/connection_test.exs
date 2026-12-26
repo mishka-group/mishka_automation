@@ -113,11 +113,15 @@ defmodule MishkaAutomation.ConnectionTest do
                "The address is another one now. Paste its secret again."
     end
 
-    assert {:ok, %{sealed_secret: sealed}} = update.(%{base_url: @base <> "/v2"})
-    assert sealed == connection.sealed_secret
+    assert {:ok, moved} = update.(%{base_url: @base <> "/v2"})
+    assert moved.sealed_secret == connection.sealed_secret
 
     assert {:ok, %{base_url: "https://elsewhere.example"}} =
-             update.(%{base_url: "https://elsewhere.example", secret: "a-new-secret-3"})
+             MishkaAutomation.update_connection(
+               moved,
+               %{base_url: "https://elsewhere.example", secret: "a-new-secret-3"},
+               ctx.opts
+             )
   end
 
   test "a secret is replaced, never read; ends, pauses and comes back", ctx do

@@ -696,6 +696,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         new_socket =
           socket
           |> Decide.heard(message.payload)
+          |> tell_settings(message.payload)
           |> LivePage.heard_row(message, %{}, &__MODULE__.refresh/1)
 
         {:noreply, new_socket}
@@ -712,6 +713,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # An open Settings tab with unsaved words says at once who else saved the settings. A save of this
+  # page's own form is no one else's.
+  defp tell_settings(
+         %{assigns: %{tab: %{key: "settings"}, workflow: %{id: id}}} = socket,
+         %Ash.Notifier.Notification{action: %{name: name}, data: %{id: id}, from: from} = saved
+       )
+       when name in [:update_settings, :master_update_settings] and from != self() do
+    send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
+      id: "workflow-tab-settings",
+      saved_by: saved.actor
+    )
+
+    socket
+  end
+
+  defp tell_settings(socket, _another), do: socket
 
   defp decided(message, socket) do
     {_halt, new_socket} = Decide.handle_info(message, socket)

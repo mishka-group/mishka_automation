@@ -394,6 +394,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
       end
 
       hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
         on_validate &Facts.fitting_auth/2
       end
 
