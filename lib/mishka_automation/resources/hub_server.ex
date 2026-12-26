@@ -393,7 +393,7 @@ defmodule MishkaAutomation.HubServer do
     end
 
     update :check do
-      description "Asks the server whether it answers (\"Check now\", and the `:check` job every minute): closes or opens its circuit breaker."
+      description "Asks the server whether it answers (\"Check now\", and the `:check` job every minute, less often while it stays down): closes or opens its circuit breaker."
       require_atomic? false
       transaction? false
       accept []

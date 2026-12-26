@@ -382,14 +382,20 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   def changes(_workflow), do: []
 
-  @doc "`changes/1` with every part and field of it, its value on the live version and in the draft. No query."
-  @spec changed_fields(Workflow.t()) :: [WhatChanged.change()]
-  def changed_fields(%Workflow{} = workflow) do
+  @doc """
+  `changes/1` with every part and field of it, its value on the live version and in the draft, as
+  `actor` may read them. No query but for the names of what a changed field points at by id.
+  """
+  @spec changed_fields(Workflow.t(), map() | nil) :: [WhatChanged.change()]
+  def changed_fields(%Workflow{} = workflow, actor \\ nil) do
     case compared(workflow, :values) do
       :same -> []
-      {live, draft} -> live |> VersionChanges.apart(draft) |> WhatChanged.told()
+      {live, draft} -> told(live, draft, %{actor: actor, site_id: workflow.site_id})
     end
   end
+
+  defp told(live, draft, reader),
+    do: live |> VersionChanges.apart(draft) |> WhatChanged.told(reader)
 
   # The live version and the draft in one shape: two definitions, or two drafts when this one does not build.
   defp compared(workflow, depth) do

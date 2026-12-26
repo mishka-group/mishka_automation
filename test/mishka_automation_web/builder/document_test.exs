@@ -1290,6 +1290,58 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
                      %{workflow_id: ^id, outcome: :saved}}
   end
 
+  describe "a key typed into a step's headers" do
+    @keyed %{"url" => "https://example.com", "headers" => %{"Authorization" => "made-up-word"}}
+
+    defp op!(op), do: op |> Op.build() |> elem(1)
+
+    test "is refused by every op that would write it, an agent's too", ctx do
+      {:ok, %{document: graph}} = Document.load(ctx(ctx))
+      plain = Graph.dump(graph)
+      fetch = Enum.find(plain.nodes, &(&1.id == "fetch"))
+      with_key = put_in(fetch.data["settings"], @keyed)
+
+      ops = [
+        op!(%{"kind" => "set_data", "id" => "fetch", "path" => ["settings"], "value" => @keyed}),
+        op!(%{
+          "kind" => "set_data",
+          "id" => "fetch",
+          "path" => ["settings", "headers"],
+          "value" => @keyed["headers"]
+        }),
+        op!(%{"kind" => "add_node", "item" => %{with_key | id: "fetch_2"}}),
+        op!(%{
+          "kind" => "replace",
+          "graph" => %{plain | nodes: [with_key | List.delete(plain.nodes, fetch)]}
+        })
+      ]
+
+      for op <- ops, more <- [%{}, %{agent: "assistant"}] do
+        assert {:error, said} = Document.check(op, plain, Map.merge(ctx(ctx), more))
+        assert unmarked(said) =~ ~s(The header "Authorization" carries a secret)
+        refute said =~ "made-up-word"
+      end
+    end
+
+    test "stays where a draft held it already, and the step is still edited", ctx do
+      {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+      held =
+        put_in(
+          Graph.dump(graph),
+          [:nodes, Access.filter(&(&1.id == "fetch")), :data, "settings"],
+          @keyed
+        )
+
+      op = &op!(%{"kind" => "set_data", "id" => "fetch", "path" => ["settings"], "value" => &1})
+
+      assert :ok = Document.check(op.(%{@keyed | "url" => "https://example.org"}), held, ctx(ctx))
+
+      other = put_in(@keyed["headers"]["Authorization"], "another-word")
+      assert {:error, _said} = Document.check(op.(other), held, ctx(ctx))
+    end
+  end
+
   test "a header named like an atom the app knows stays text in the draft, with no problem",
        ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))

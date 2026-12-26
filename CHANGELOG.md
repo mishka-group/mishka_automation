@@ -9,8 +9,19 @@
   and saves again.
 - The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
 - A new name or description of a published workflow holds at once and no longer asks for a publish.
+- A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
+  import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
+- Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
+  a draft was made (from which template, how it was started) is no change of it.
+- The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
+- A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
+  "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
+  by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
+  to somebody else reminds that person too, from the start.
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
+- A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
+  it is asked next. "Check now" still asks at once.
 - A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
   error of a job stays in its own row.
 - On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a

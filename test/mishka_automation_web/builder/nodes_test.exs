@@ -112,6 +112,23 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     refute render_component(&Nodes.pipe_label/1, edge: plain, selected?: false) =~ "Otherwise"
   end
 
+  test "the plain pipe beside an answer or a condition has its Otherwise unchosen, and says so" do
+    edge = fn id, on, data -> %Edge{id: id, from: "a", to: id, on: on, data: data} end
+    plain = edge.("p", nil, %{"kind" => "always"})
+
+    for beside <- [
+          edge.("one", "log:complaint", %{"kind" => "success"}),
+          edge.("two", nil, %{"kind" => "condition"})
+        ] do
+      siblings = [beside, plain]
+      assert Nodes.label_text(plain, siblings) == "Otherwise"
+      assert render_component(&Nodes.pipe_label/1, edge: plain, siblings: siblings) =~ "Otherwise"
+    end
+
+    assert Nodes.label_text(plain, [plain]) == nil
+    assert Nodes.label_text(plain, [edge.("other", nil, %{"kind" => "always"}), plain]) == nil
+  end
+
   test "a step's face on a Layers row leaves its run dot to the row, the card keeps it" do
     node = %MishkaCmsBuilder.Graph.Node{id: "wait", type: "delay", label: "Wait", data: %{}}
 

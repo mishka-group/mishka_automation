@@ -250,19 +250,7 @@ defmodule MishkaAutomation.StepType.Http do
         |> plain_headers()
 
       {name, _value} ->
-        {:error,
-         %{
-           field: :headers,
-           action: :headers,
-           message:
-             plain(
-               "default",
-               gettext_noop(
-                 "The header \"{$name}\" carries a secret. Save it as a connection in Settings and pick the connection here."
-               ),
-               name: name
-             )
-         }}
+        {:error, %{field: :headers, action: :headers, message: secret_header(name)}}
     end
   end
 
@@ -271,10 +259,24 @@ defmodule MishkaAutomation.StepType.Http do
   defp plain_headers(true), do: :ok
   defp plain_headers(false), do: headers_error()
 
-  defp secret_name?(name) when is_binary(name),
+  @doc "The sentence a header `name` that carries a secret is refused with."
+  @spec secret_header(String.t()) :: String.t()
+  def secret_header(name) do
+    plain(
+      "default",
+      gettext_noop(
+        "The header \"{$name}\" carries a secret. Save it as a connection in Settings and pick the connection here."
+      ),
+      name: name
+    )
+  end
+
+  @doc "Whether a header named `name` reads like one that carries a secret, such as `Authorization`."
+  @spec secret_name?(term()) :: boolean()
+  def secret_name?(name) when is_binary(name),
     do: Lines.received(%{name => ""}) == %{name => "[hidden]"}
 
-  defp secret_name?(_name), do: false
+  def secret_name?(_name), do: false
 
   defp header_name?(name),
     do: is_binary(name) and Regex.match?(~r/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/, name)

@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
 
   alias AshAuthentication.Oauth2Server.PKCE
   alias MishkaAutomation.Hub.{Auth, Catalog, OAuth}
-  alias MishkaAutomation.{HubClient, HubMcpPerson}
+  alias MishkaAutomation.{HubClient, HubMcpPerson, Project}
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
@@ -81,11 +81,8 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
   defp names({200, %{"tools" => tools}}),
     do: tools |> Enum.map(& &1["name"]) |> Enum.filter(&String.starts_with?(&1, "hub_test"))
 
-  defp consent(user, scope, site_id) do
-    client = oauth_client!(site_id)
-    verifier = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
-
-    params = %{
+  defp authorize_params(client, scope, site_id, verifier),
+    do: %{
       "response_type" => "code",
       "client_id" => client.id,
       "redirect_uri" => @redirect,
@@ -96,14 +93,59 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
       "resource" => OAuth.resource_url(%{tenant: site_id})
     }
 
-    build_conn_for_host() |> log_in(user) |> get("/oauth/authorize?" <> URI.encode_query(params))
+  defp verifier, do: 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+
+  defp consent(user, scope, site_id),
+    do: site_id |> oauth_client!() |> authorize_params(scope, site_id, verifier()) |> ask(user)
+
+  defp ask(params, user),
+    do:
+      build_conn_for_host()
+      |> log_in(user)
+      |> get("/oauth/authorize?" <> URI.encode_query(params))
+
+  # Asks for `scope` and posts "approve" with `answer` beside it, whatever the page offered, then
+  # spends the code: the token response.
+  defp approve!(user, scope, site_id, answer) do
+    {client, verifier} = {oauth_client!(site_id), verifier()}
+    page = client |> authorize_params(scope, site_id, verifier) |> ask(user)
+    assert asked?(page)
+
+    [sealed] =
+      page.resp_body
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("input[name=consent_request]")
+      |> LazyHTML.attribute("value")
+
+    answered =
+      build_conn_for_host()
+      |> log_in(user)
+      |> post(
+        "/oauth/authorize",
+        Map.merge(answer, %{"consent_request" => sealed, "action" => "approve"})
+      )
+
+    build_conn_for_host()
+    |> post("/oauth/token", %{
+      "grant_type" => "authorization_code",
+      "code" => back_query(answered)["code"],
+      "client_id" => client.id,
+      "redirect_uri" => @redirect,
+      "code_verifier" => verifier,
+      "resource" => OAuth.resource_url(%{tenant: site_id})
+    })
+    |> json_response(200)
   end
 
   defp asked?(conn), do: conn.status == 200 and conn.resp_body =~ ~s(data-consent="ask")
 
-  defp error_of(conn) do
+  defp offers_change?(conn), do: conn.resp_body =~ ~s(data-consent="may")
+
+  defp error_of(conn), do: back_query(conn)["error"]
+
+  defp back_query(conn) do
     [location] = get_resp_header(conn, "location")
-    location |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query() |> Map.get("error")
+    location |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
   end
 
   describe "staff" do
@@ -176,11 +218,48 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
 
       assert names(list(token)) == ["hub_test-my_projects"]
       assert {:error, %Ash.Error.Invalid{}} = key(ctx, ctx.member, "shop", read_only: false)
-      assert error_of(consent(ctx.member, "mcp:shop:write", ctx.site.id)) == "invalid_scope"
       assert asked?(consent(ctx.member, "mcp:shop", ctx.site.id))
 
       :ok = close_to_site_users!(ctx.site.id)
       assert {401, _refused} = list(token)
+    end
+
+    test "a listed site user is asked for reading alone, and an answer that asks to change gives no write",
+         ctx do
+      shop = mcp!(ctx, :people)
+      list!(ctx, ctx.member, shop)
+      :ok = open_to_site_users!(ctx.site.id, [])
+      both = "mcp:shop mcp:shop:write"
+
+      # On the same MCP staff of the site is offered the choice, and the same answer gives it.
+      list!(ctx, ctx.staff, shop)
+      assert offers_change?(consent(ctx.staff, both, ctx.site.id))
+      assert %{"scope" => ^both} = approve!(ctx.staff, both, ctx.site.id, %{"may" => "change"})
+
+      for scope <- ["mcp:shop:write", both] do
+        page = consent(ctx.member, scope, ctx.site.id)
+        assert asked?(page)
+        refute offers_change?(page)
+
+        answer = %{"may" => "change", "scope" => scope}
+        assert %{"scope" => "mcp:shop"} = given = approve!(ctx.member, scope, ctx.site.id, answer)
+        token = given["access_token"]
+        assert names(list(token)) == ["hub_test-my_projects"]
+
+        create = %{
+          "name" => "hub_test-project-create",
+          "arguments" => %{"input" => %{"name" => "Launch"}}
+        }
+
+        conn = build_conn_for_host() |> call_hub(token, "shop", "tools/call", create)
+        assert {200, %{"isError" => true}} = hub_answer(conn)
+      end
+
+      assert HubClient
+             |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+             |> Enum.filter(&(&1.user_id == ctx.member.id and not &1.read_only)) == []
+
+      assert Ash.read!(Project, authorize?: false, tenant: ctx.site.id) == []
     end
 
     test "a manager makes a key that acts as a listed person, never with more than they hold",
