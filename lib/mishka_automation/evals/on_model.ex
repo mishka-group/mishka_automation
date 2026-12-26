@@ -216,10 +216,12 @@ defmodule MishkaAutomation.Evals.OnModel do
   @doc "Whether each of `jobs` of `site_id` has the model `id` now. One query."
   @spec have?([String.t()], String.t(), String.t()) :: boolean()
   def have?(jobs, id, site_id) do
-    ModelJob
-    |> Ash.Query.filter(job in ^jobs and model_id == ^id)
-    |> Ash.count!(tenant: site_id, authorize?: false)
-    |> Kernel.==(length(jobs))
+    having =
+      ModelJob
+      |> Ash.Query.filter(job in ^jobs and model_id == ^id)
+      |> Ash.count!(tenant: site_id, authorize?: false)
+
+    having == length(jobs)
   end
 
   # Tried on it, `suite` wants Safety's word first; Safety itself does not.
