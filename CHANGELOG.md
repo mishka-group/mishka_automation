@@ -10,6 +10,9 @@
 - The settings of a whole site are kept the same way, line by line: the limits, the rules of decision cards, the trigger
   defaults, long results, a provider's limits, the jobs of the models, the ceilings of open MCPs and the judge. Only the
   lines a person changed are saved.
+- Settings, Knowledge says of a model for embeddings without a model provider that it embeds nothing now, since when, and
+  where to pick one, not that none is picked "yet" beside its name. "Pick another model" comes first when the model in
+  use does not work.
 - The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
 - A new name or description of a published workflow holds at once and no longer asks for a publish.
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
