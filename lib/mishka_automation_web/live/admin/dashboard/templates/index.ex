@@ -92,7 +92,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
-  alias Phoenix.LiveView.JS
 
   @page MishkaAutomation.Events.templates_page()
   @first 9
@@ -375,12 +374,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   # Under 1024 px the panel stands below the gallery: the focus takes the person there.
   def handle_event("step_by_step", _params, socket) do
-    title = Setup.title_id()
-
     new_socket =
       socket
       |> patch(%{"use" => nil, "step" => "1"})
-      |> Helpers.after_submit(title, JS.focus(to: "#" <> title))
+      |> Helpers.focus_after_submit(Setup.title_id())
 
     {:noreply, new_socket}
   end
