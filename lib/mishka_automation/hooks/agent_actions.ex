@@ -342,6 +342,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Builder.ValuePick,
     MishkaAutomation.Builder.AddPipe,
     MishkaAutomation.Builder.StepSetup,
+    MishkaAutomation.Builder.ScheduleSetup,
     MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup,
     MishkaAutomation.Coding.Step.SessionSetup,
     MishkaAutomation.Builder.ConditionSetup,

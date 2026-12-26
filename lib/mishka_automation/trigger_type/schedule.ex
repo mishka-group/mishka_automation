@@ -71,22 +71,26 @@ defmodule MishkaAutomation.TriggerType.Schedule do
 
   defp words(_fields, cron), do: gettext("On a schedule: {$cron}", cron: cron)
 
-  defp clock(hour, minute) do
-    with {h, ""} when h in 0..23 <- Integer.parse(hour),
-         {m, ""} when m in 0..59 <- Integer.parse(minute) do
+  @doc "The time a cron line's hour and minute name, `09:30`; nil when they name more than one."
+  @spec clock(String.t() | integer(), String.t() | integer()) :: String.t() | nil
+  def clock(hour, minute) do
+    with {h, ""} when h in 0..23 <- Integer.parse("#{hour}"),
+         {m, ""} when m in 0..59 <- Integer.parse("#{minute}") do
       :io_lib.format("~2..0B:~2..0B", [h, m]) |> to_string()
     else
       _not_one_time -> nil
     end
   end
 
-  defp day_name("1"), do: gettext("Monday")
-  defp day_name("2"), do: gettext("Tuesday")
-  defp day_name("3"), do: gettext("Wednesday")
-  defp day_name("4"), do: gettext("Thursday")
-  defp day_name("5"), do: gettext("Friday")
-  defp day_name("6"), do: gettext("Saturday")
-  defp day_name(_sunday), do: gettext("Sunday")
+  @doc "The name of a cron line's weekday, `0` and `7` being Sunday."
+  @spec day_name(String.t()) :: String.t()
+  def day_name("1"), do: gettext("Monday")
+  def day_name("2"), do: gettext("Tuesday")
+  def day_name("3"), do: gettext("Wednesday")
+  def day_name("4"), do: gettext("Thursday")
+  def day_name("5"), do: gettext("Friday")
+  def day_name("6"), do: gettext("Saturday")
+  def day_name(_sunday), do: gettext("Sunday")
 
   @impl true
   def code(%{"cron" => cron} = settings, _context),

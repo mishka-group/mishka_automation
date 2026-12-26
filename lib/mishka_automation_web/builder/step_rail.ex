@@ -560,12 +560,17 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   defp setup(%{type: "trigger"} = step, _data) do
     trigger = TriggerPart.of_node(step)
     settings_module = TriggerPart.settings_module(trigger)
+    settings = Typed.chosen(trigger["settings"] || %{}, settings_module)
+    form = SetupForm.ask(settings_module, :setup_form, [], Typed.setup_form(nil))
 
-    %{
+    form
+    |> Typed.setup_values(settings)
+    |> Map.merge(%{
+      form: form,
       settings_module: settings_module,
-      settings: Typed.chosen(trigger["settings"] || %{}, settings_module),
+      settings: settings,
       path: ["trigger", "settings"]
-    }
+    })
   end
 
   defp setup(step, data) do
@@ -831,7 +836,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={again("trigger-setup-#{@trigger["type"]}", @kept.round)}
-            resource={MishkaAutomation.Builder.StepSetup}
+            resource={@kept.setup.form}
             current_user={@current_user}
             submit={:external}
             defaults={@kept.setup}
@@ -1175,7 +1180,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">
-        <Guard.level_box level={@level} info={@info} facts={@kept.facts} />
+        <Guard.level_box level={@level} info={@info} facts={@kept.facts} step={@step.data} />
         <Parts.base
           form={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
           defaults={@kept.guard}

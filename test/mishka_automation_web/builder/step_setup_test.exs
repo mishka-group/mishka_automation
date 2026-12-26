@@ -1253,6 +1253,65 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a schedule is asked in words and kept as its cron line, with its next starts", ctx do
+    draft =
+      Map.put(ctx.workflow.draft, "triggers", [
+        %{
+          "type" => "schedule",
+          "settings" => %{"cron" => "0 9 * * *", "timezone" => "Asia/Dubai"}
+        }
+      ])
+
+    {:ok, workflow} =
+      MishkaAutomation.save_draft(ctx.workflow, draft,
+        actor: ctx.admin,
+        tenant: ctx.workflow.site_id
+      )
+
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))
+    form = "[data-testid=trigger-setup] form"
+
+    pick = fn key, value ->
+      view
+      |> form(form, %{"form" => %{key => value}})
+      |> render_change(%{"_target" => ["form", key]})
+    end
+
+    settings = fn ->
+      [trigger] =
+        MishkaAutomationWeb.Builder.Document.to_draft(session(workflow).document)["triggers"]
+
+      trigger["settings"]
+    end
+
+    chosen = &"#{form} select[name='form[#{&1}]'] option[selected][value='#{&2}']"
+    line = "#{form} input[name='form[cron]']"
+
+    assert has_element?(view, chosen.("how_often", "day"))
+    assert has_element?(view, "#{form} input[name='form[at]'][value='09:00']")
+    assert has_element?(view, form, "Next starts")
+    refute has_element?(view, line)
+
+    # The day comes up with the week, picked, and what shows is what is kept.
+    pick.("how_often", "week")
+    assert has_element?(view, chosen.("weekday", "1"))
+    assert %{"cron" => "0 9 * * 1", "timezone" => "Asia/Dubai"} = settings.()
+
+    pick.("weekday", "0")
+    assert settings.()["cron"] == "0 9 * * 0"
+
+    pick.("how_often", "cron")
+    assert has_element?(view, "#{line}[value='0 9 * * 0']")
+    assert has_element?(view, form, "Five fields")
+
+    pick.("cron", "*/30 8-17 * * 1-5")
+    assert %{"cron" => "*/30 8-17 * * 1-5"} = kept = settings.()
+    assert Map.keys(kept) -- ~w(cron timezone missed) == []
+
+    pick.("how_often", "hour")
+    assert settings.()["cron"] == "0 * * * *"
+  end
+
   describe "a CMS event trigger's Setup" do
     @event_draft %{
       "triggers" => [

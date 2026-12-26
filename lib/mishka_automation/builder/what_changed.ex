@@ -9,16 +9,18 @@ defmodule MishkaAutomation.Builder.WhatChanged do
 
   `told/1` takes `MishkaAutomation.Resources.Calculations.VersionChanges.apart/2`. A setting has the
   label its step type gives it (`c:MishkaAutomation.StepType.labels/0`). A value that is no text is said in
-  words, a long text is cut around the place where the two begin to differ, and a value under a name
+  words, a choice in the words its own form gives it, a long text is cut around the place where the two begin to differ, and a value under a name
   that reads like a secret is never shown (`MishkaAutomation.Engine.Lines.received/1`): the field is
   named, and `hidden?` is true.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.{GroupSetup, StepGuard, WorkflowInputs}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
+  alias MishkaAutomation.Workflow.OwnWords
 
   @hidden "[hidden]"
   @most 240
@@ -139,7 +141,7 @@ defmodule MishkaAutomation.Builder.WhatChanged do
 
   defp field(path, before, now, labels) do
     {was, is} = {before |> Lines.received() |> at(path), now |> Lines.received() |> at(path)}
-    {before, now} = {text(was), text(is)}
+    {before, now} = {said(path, was), said(path, is)}
     # Two texts that differ and are shown alike differ in a secret in the middle of them.
     hidden? =
       @hidden in [was, is] or
@@ -147,6 +149,50 @@ defmodule MishkaAutomation.Builder.WhatChanged do
 
     {before, now} = if(hidden?, do: {nil, nil}, else: cut(before, now))
     %{label: label(path, labels), before: before, now: now, hidden?: hidden?}
+  end
+
+  # What was picked in a form, in that form's words.
+  defp said(path, value) when is_binary(value) do
+    case path |> Enum.reverse() |> choices() |> List.keyfind(value, 1) do
+      {words, _value} -> words
+      nil -> text(value)
+    end
+  end
+
+  defp said(_path, value), do: text(value)
+
+  # By the end of the path, the last name first.
+  defp choices(["run_mode" | _in]),
+    do: [{gettext("Durable"), "durable"}, {gettext("In memory"), "memory"}]
+
+  defp choices(["type", at, "fields" | _in]) when is_integer(at), do: WorkflowInputs.types()
+  defp choices(["mode", "sandbox"]), do: sandbox_modes()
+  defp choices(["mode"]), do: GroupSetup.choices(:group_modes)
+  defp choices(["review"]), do: StepGuard.reviews()
+  defp choices(["fallback" | _in]), do: GroupSetup.choices(:fallbacks)
+  defp choices(["kind"]), do: GroupSetup.choices(:pipe_kinds)
+  defp choices(_path), do: []
+
+  defp sandbox_modes,
+    do: [
+      {gettext("As its step type does"), "record"},
+      {gettext("Answer with my outcome"), "answer"},
+      {gettext("Run it for real"), "run"}
+    ]
+
+  @doc """
+  What the stored `step` says of itself beside its type (`MishkaAutomation.Workflow.OwnWords`), each
+  in words a person reads: "It reaches outside the site".
+  """
+  @spec own_words(map()) :: [String.t()]
+  def own_words(step) do
+    for key <- OwnWords.keys(), value = OwnWords.take(step)[key] do
+      case key do
+        "publishes" -> gettext("It makes something public")
+        "risk_class" -> gettext("Its risk class is {$class}", class: own(key, value))
+        "effect" -> own(key, value)
+      end
+    end
   end
 
   defp own(_key, nothing) when nothing in [nil, ""], do: gettext("As its step type says")
@@ -261,6 +307,11 @@ defmodule MishkaAutomation.Builder.WhatChanged do
   defp word("level"), do: gettext("Level")
   defp word("budget"), do: gettext("Budget")
   defp word("inputs"), do: gettext("What it is started with")
+  defp word("label"), do: gettext("Label")
+  defp word("required"), do: gettext("Required")
+  defp word("default"), do: gettext("Default")
+  defp word("options"), do: gettext("Choices")
+  defp word("kind"), do: gettext("Kind")
   defp word("fields"), do: gettext("Fields")
   defp word("limits"), do: gettext("Limits")
   defp word("knowledge"), do: gettext("Knowledge")
