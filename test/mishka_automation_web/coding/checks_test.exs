@@ -560,7 +560,9 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     test "shows each changed file and its change, to copy or to download", ctx do
       runner!(ctx)
       task = claimed!(ctx)
-      assert ctx |> open(task, "changes") |> has_element?("[data-testid=job-no-files]")
+      empty = open(ctx, task, "changes")
+      assert has_element?(empty, "[data-testid=job-no-files]", "No file was changed yet")
+      refute has_element?(empty, "[data-testid=job-diff-copy]")
 
       _arrived = handed_in!(ctx, task)
       view = open(ctx, task, "changes")
