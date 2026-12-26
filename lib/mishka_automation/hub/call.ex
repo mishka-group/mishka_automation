@@ -585,6 +585,28 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
+  @doc """
+  Counts `count` messages of the signed-in `caller` against the messages a minute its site takes
+  from one key or sign-in (`MishkaAutomation.Settings.SiteLimits.hub_messages/1`), whatever they
+  ask: `:ok`, or `{:refused, {:slow_down, ms}}` once over, logged once a minute as `name`. The door
+  asks it before it reads the message, so a list of tools asked for in a loop is held too, beside
+  `room/2` that counts the calls.
+  """
+  @spec message_room(Caller.t(), String.t(), pos_integer()) ::
+          :ok | {:refused, {:slow_down, pos_integer()}}
+  def message_room(%Caller{} = caller, name, count) do
+    key = "hub:messages:#{caller.client_id || caller.user.id}"
+
+    case RateLimitState.hit(key, @window, SiteLimits.hub_messages(caller.site_id), count) do
+      {:allow, _count} ->
+        :ok
+
+      {:deny, ms} ->
+        once_a_minute(caller, name, key)
+        {:refused, {:slow_down, max(ms, 1)}}
+    end
+  end
+
   defp once_a_minute(caller, name, key) do
     case RateLimitState.hit(key <> ":logged", @window, 1) do
       {:allow, _count} -> log(caller, name, :refused, %{reason: "slow_down", args: %{}})
@@ -1047,6 +1069,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp asking(caller, tool, %{source: :policy}) do
     case StandIns.own_tool_policy(caller.site_id, tool.name) do
       nil -> "policy:all"
+      :alone -> "policy:changed"
       _own -> "policy:site"
     end
   end
@@ -1073,6 +1096,10 @@ defmodule MishkaAutomation.Hub.Call do
       )
 
   defp why_line("policy:site"), do: gettext_noop("This site sets this tool to Ask first.")
+
+  defp why_line("policy:changed"),
+    do: gettext_noop("This tool has changed since this site let it run alone.")
+
   defp why_line("policy:all"), do: gettext_noop("All sites set this tool to Ask first.")
   defp why_line("rule:site"), do: gettext_noop("A rule of this site asks first for this tool.")
   defp why_line("rule:master"), do: gettext_noop("A rule of All sites asks first for this tool.")

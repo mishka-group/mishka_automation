@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Tools.Rights do
   It is the engine's own reading of the call: a tool that is an Ash action of an extension is read
   from that action's policies (`MishkaAutomation.Hub.Reach`), one that runs through the hub's door from
   what the hub offers the person (`MishkaAutomation.Hub.Catalog.kept_from/3`). Only what is certainly
-  refused is said: what a policy decides from a record or a query is left to the call.
+  refused is said: what a policy decides from a record or a query is left to the call. A tool of an
+  outside server that each person signs in to is refused to one who has not: that is said as it is,
+  with where to sign in (`gaps/3`).
 
   The person's permissions are read once, when they are not loaded yet; each step after that costs
   no query, but for the one read of the site's outside servers when a step names a tool of one.
@@ -43,18 +45,31 @@ defmodule MishkaAutomation.Tools.Rights do
   sentence that says so. None for nobody: a run of nobody is not refused for a right.
   """
   @spec lacking([String.t()], map() | nil, String.t() | nil) :: %{String.t() => String.t()}
-  def lacking([], _user, _site_id), do: %{}
-  def lacking(_names, nil, _site_id), do: %{}
+  def lacking(names, user, site_id),
+    do: Map.new(gaps(names, user, site_id), fn {name, {_gap, sentence}} -> {name, sentence} end)
 
-  def lacking(names, user, site_id) do
+  @doc """
+  `lacking/3` with what is missing beside each sentence: a right (`:right`), or the person's own
+  sign-in to the tool's outside server (`:sign_in`).
+  """
+  @spec gaps([String.t()], map() | nil, String.t() | nil) ::
+          %{String.t() => {:right | :sign_in, String.t()}}
+  def gaps([], _user, _site_id), do: %{}
+  def gaps(_names, nil, _site_id), do: %{}
+
+  def gaps(names, user, site_id) do
     user = AccessPermissions.with_permissions(user)
     actions = Map.new(Operation.all(), &{&1.name, &1})
     {own, door} = names |> Enum.uniq() |> Enum.split_with(&is_map_key(actions, &1))
 
     refused =
-      Enum.filter(own, &refused?(actions[&1], user)) ++ by_door(door, user, site_id)
+      for(name <- own, refused?(actions[name], user), do: {name, :right}) ++
+        by_door(door, user, site_id)
 
-    Map.new(refused, &{&1, sentence(&1, actions[&1])})
+    Map.new(refused, fn
+      {name, :right} -> {name, {:right, sentence(name, actions[name])}}
+      {name, {:sign_in, server}} -> {name, {:sign_in, unsigned(server)}}
+    end)
   end
 
   defp refused?(%{resource: resource, action: action}, user)
@@ -75,12 +90,32 @@ defmodule MishkaAutomation.Tools.Rights do
               caller
               |> Catalog.verdicts("all", names, outside)
               |> Catalog.kept_from(names, site_id),
-            do: name
+            do: {name, gap(caller, name)}
 
       {:error, _not_a_caller} ->
         []
     end
   end
+
+  # Asked only about a tool that is refused already.
+  defp gap(caller, "outside:" <> _rest = name) do
+    case Catalog.standing(caller, "all", name) do
+      {:sign_in, _tool, server} -> {:sign_in, server}
+      _a_right -> :right
+    end
+  end
+
+  defp gap(_caller, _name), do: :right
+
+  defp unsigned(server),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Each person signs in to \"{$server}\" by themselves, and the person this runs as has not."
+        ),
+        server: server
+      )
 
   defp sentence(name, operation) do
     case Tools.act(name, operation && operation.resource) do

@@ -137,7 +137,10 @@ defmodule MishkaAutomationWeb.Coding.AsksCard do
   def press("ask_refuse", %{"id" => id}, socket) do
     confirm = [
       title: gettext("Refuse this request?"),
-      body: gettext("The agent hears it, with your reason. Its branch is kept."),
+      body:
+        gettext(
+          "The agent hears it, with your reason. Its branch is kept. This cannot be taken back."
+        ),
       tone: :danger,
       confirm_label: gettext("Refuse"),
       reason: [

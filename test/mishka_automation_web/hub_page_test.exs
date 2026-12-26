@@ -824,6 +824,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       view |> element("[data-testid=hub-key-done]") |> render_click()
 
       view |> element("[data-testid=hub-client-head-rotate_now]") |> render_click()
+      assert has_element?(view, "#admin-question", "cannot be taken back")
       render_submit(view, "question_confirm", %{})
 
       new = view |> element("[data-testid=hub-key-token]") |> render() |> clear_key()

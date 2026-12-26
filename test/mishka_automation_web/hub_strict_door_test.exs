@@ -23,9 +23,11 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
 
   alias MishkaAutomation.Hub.{Catalog, Numbers, Tool}
   alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Settings
 
   setup :serve_localhost!
 
@@ -126,6 +128,37 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       |> Ash.create!()
 
     key.__metadata__.token
+  end
+
+  test "each message of a key counts, lists too, and over the site's most it waits; another key goes on",
+       ctx do
+    for {key, most} <- [{"messages", 4}, {"calls", 1}] do
+      {:ok, _set} = Settings.put("automation.hub.#{key}_per_minute", most, site_id: ctx.site.id)
+    end
+
+    list = rpc("tools/list", %{})
+    assert %{"tools" => _tools} = ctx.token |> post_mcp(list) |> result()
+
+    # A batch counts each of its messages.
+    assert response(post_mcp(ctx.token, [list, list, list], "2025-03-26"), 200)
+
+    waits = post_mcp(ctx.token, list)
+    assert json_response(waits, 429)["error"] =~ "Too many messages this minute."
+    assert [seconds] = get_resp_header(waits, "retry-after")
+    assert String.to_integer(seconds) in 1..60
+
+    assert response(post_mcp(ctx.token, list), 429)
+    assert [%{tool: "tools/list", outcome: :refused, reason: "slow_down"}] = calls(ctx)
+
+    assert %{"tools" => _tools} = ctx |> key!(%{}) |> post_mcp(list) |> result()
+  end
+
+  test "a site that lets a caller call more takes at least twice as many messages", ctx do
+    {:ok, _set} =
+      Settings.put("automation.hub.calls_per_minute", 6000, site_id: ctx.site.id)
+
+    assert SiteLimits.hub_messages(ctx.site.id) == 12_000
+    assert SiteLimits.hub_messages(nil) == 1200
   end
 
   describe "real clients pass" do

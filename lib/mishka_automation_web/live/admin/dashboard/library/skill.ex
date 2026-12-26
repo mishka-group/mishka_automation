@@ -353,7 +353,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       title: gettext("Discard the draft?"),
       body:
         gettext(
-          "Version {$n :number} and its files are removed. The live version is not touched.",
+          "Version {$n :number} and its files are removed. The live version is not touched. This cannot be taken back.",
           n: socket.assigns.skill.draft
         ),
       tone: :danger,

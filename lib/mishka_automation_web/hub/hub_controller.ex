@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
   | `400` | a message the hub does not take (`MishkaAutomation.Hub.Message`): a JSON-RPC error that names what was wrong; a body that is not JSON is the Parse error `-32700` (`MishkaAutomationWeb.Hub.BodyParser`) |
   | `413` | a body over #{1024} KiB |
-  | `429` | too many failed sign-ins from this address, or too many calls of an open MCP; `retry-after` says how long |
+  | `429` | too many failed sign-ins from this address, too many calls of an open MCP, or more messages of one key or sign-in than the site takes in a minute (`MishkaAutomation.Hub.Call.message_room/3`); `retry-after` says how long |
 
   Every answer carries `cache-control: no-store` (RFC 6750 §5.3, as the OAuth server's own
   errors do), so no cache in between keeps a tool's answer or a refusal.
@@ -80,7 +80,19 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   alias AshAuthentication.Oauth2Server.Metadata
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Hub.{Auth, Catalog, ClientApp, Group, Message, OAuth, Open, OpenLimits}
+
+  alias MishkaAutomation.Hub.{
+    Auth,
+    Call,
+    Catalog,
+    ClientApp,
+    Group,
+    Message,
+    OAuth,
+    Open,
+    OpenLimits
+  }
+
   alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.Hub.{Protocol, Strict}
   alias MishkaAutomationWeb.Hub.BodyParser
@@ -137,11 +149,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   defp from_run(caller, origin),
     do: %{caller | origin: origin, user: Origin.acting(caller.user, origin)}
 
-  # The body is JSON of at most `Message.biggest/0` and a message the hub takes, before any
+  # The messages of this request are counted for its key or sign-in first, then the body is JSON of at
+  # most `Message.biggest/0` and a message the hub takes, before any
   # protocol reads it (see "The message" in the moduledoc); the app it names is kept on the key
   # (`MishkaAutomation.Hub.ClientApp`).
   defp checked(conn, caller, group) do
-    with :ok <- read(conn),
+    with :ok <- Call.message_room(caller, asked(conn.body_params), messages(conn.body_params)),
+         :ok <- read(conn),
          true <- Message.fits?(conn, Message.biggest()) || :too_big,
          :ok <- Message.check(conn.body_params, version(conn)),
          :ok <- ClientApp.note(caller, conn.body_params) do
@@ -154,8 +168,17 @@ defmodule MishkaAutomationWeb.Hub.HubController do
       {:refused, id, code, sentence} ->
         Strict.warn("MCP message", sentence, %{site_id: caller.site_id, group: group.key})
         Protocol.refused(conn, id, code, sentence)
+
+      {:refused, {:slow_down, ms}} ->
+        too_many(conn, ms)
     end
   end
+
+  defp messages(%{"_json" => [_one | _more] = batch}), do: length(batch)
+  defp messages(_one), do: 1
+
+  defp asked(%{"method" => method}) when is_binary(method), do: String.slice(method, 0, 160)
+  defp asked(_other), do: "message"
 
   defp read(conn) do
     case BodyParser.read(conn) do
@@ -196,7 +219,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
       |> put_resp_header("retry-after", Integer.to_string(div(ms + 999, 1000)))
       |> put_status(429)
 
-    json(new_conn, %{error: "Too many calls this minute. Wait and try again."})
+    json(new_conn, %{error: "Too many messages this minute. Wait and try again."})
   end
 
   @doc "`GET` and `DELETE /mcp/:group`: `405`, the server keeps no stream and no session."

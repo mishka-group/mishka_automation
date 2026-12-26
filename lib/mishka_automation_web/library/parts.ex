@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Library.{Page, Shelves}
+  alias MishkaAutomationWeb.Library.{Page, Shelves, ToolChanges}
   alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -877,6 +877,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
             <Components.glyph :if={choice.lock?} name="lock" size={10} stroke="2.2" />
             <span class="truncate">{choice.label}</span>
           </button>
+        </span>
+        <span
+          :if={ToolChanges.alone_changed?(@tool)}
+          class="mt-1 block text-[11px] font-medium leading-[1.35] text-[#8a5a00]"
+          data-testid="library-tool-changed-alone"
+        >
+          {ToolChanges.alone_text()}
         </span>
       </span>
       <span

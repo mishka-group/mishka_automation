@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{People, PipeKind, StepType}
   alias MishkaAutomation.Run.SiteLines
 
@@ -910,10 +911,14 @@ defmodule MishkaAutomation.Engine.Lines do
     end
   end
 
-  @doc "Says in the server's log that `lines` could not be written: the journal tells, it never decides."
+  @doc """
+  Says in the server's log that `lines` could not be written: the journal tells, it never decides.
+  Only the kinds of `error` are said (`MishkaAutomation.Hub.Error.Raised.kinds/1`): a row that
+  could not be written holds what somebody sent.
+  """
   @spec not_written(String.t(), term()) :: :ok
   def not_written(lines, error),
-    do: Logger.warning("Automation could not write the #{lines}: #{inspect(error)}")
+    do: Logger.warning("Automation could not write the #{lines}: #{Raised.kinds(error)}")
 
   defp at(%{attempt: attempt, visit: visit}), do: %{"attempt" => attempt, "visit" => visit}
 

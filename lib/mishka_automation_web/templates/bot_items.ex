@@ -13,12 +13,12 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
 
   An answer is a model's text: it is drawn as text, never as markup. A source is a note the bot's own
   search found, so its link stays on the admin. The run of a wake opens for whoever may read runs
-  (`MishkaAutomation.Bots.Roster.owner?/1`).
+  (`MishkaAutomation.People.Roster.owner?/1`), and the card it waits on for whoever may read Decisions.
 
   ## Test ids
 
   `bot-item` (with `data-item`, `data-state`), `bot-item-answer`, `bot-item-source`, `bot-item-note`,
-  `bot-item-run`, `bot-wake` (with `data-item`), `bot-items-loading`, `bot-items-error`,
+  `bot-item-run`, `bot-item-card`, `bot-wake` (with `data-item`), `bot-items-loading`, `bot-items-error`,
   `bot-items-empty`, `bot-items-more`.
   """
 
@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
 
   alias MishkaAutomation.People.Roster
   alias MishkaAutomationWeb.Bots.{Parts, Words}
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -155,10 +155,16 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
       |> assign(:entry, Words.item(item))
       |> assign(:writer, Words.writer(item, reader))
       |> assign(:run, item.run_id && Roster.owner?(reader) && Routes.run_path(item.run_id))
+      |> assign(:card, card(item, reader))
       |> assign(:new?, TableTemplate.just_arrived?(item))
 
     if wakes?(assigns.state), do: wake(assigns), else: mail(assigns)
   end
+
+  defp card(%{card_id: id}, reader) when is_binary(id),
+    do: SidebarMenu.opens?(reader, "automation.decisions") && Routes.decisions_path(id)
+
+  defp card(_item, _reader), do: nil
 
   defp mail(assigns) do
     ~H"""
@@ -220,7 +226,7 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
         {note(@record)}
       </p>
       <footer
-        :if={@run || @record.cost}
+        :if={@run || @card || @record.cost}
         class="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#6f6d68]"
       >
         <span :if={@record.cost} class={Components.mono_font()}>{Words.cost(@record.cost)}</span>
@@ -231,6 +237,14 @@ defmodule MishkaAutomationWeb.Templates.BotItems do
           data-testid="bot-item-run"
         >
           {gettext("Open the run")}
+        </.link>
+        <.link
+          :if={@card}
+          navigate={@card}
+          class="font-bold text-[#4f4bcc] no-underline"
+          data-testid="bot-item-card"
+        >
+          {gettext("Open the card")}
         </.link>
       </footer>
     </article>

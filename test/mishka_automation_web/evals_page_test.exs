@@ -384,6 +384,24 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       view |> element(list <> " [role=option]", label) |> render_click()
     end
 
+    test "New suite tells a site with nothing to test from a search that finds nothing", ctx do
+      :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      view = open(admin(ctx))
+      press(view, "evals-new")
+      window = "#evals-new-window form"
+      list = "#evals-new-window [id^=search-select-][id$=-tests]"
+      about = &(view |> form(window, %{"form" => %{"subject" => &1}}) |> render_change())
+      search = &(view |> element(list) |> render_hook("relation_search", &1))
+
+      about.("automation.prompt")
+      view |> element(list) |> render_hook("relation_focus", %{"filter" => "tests"})
+      assert text(view, list) =~ "This site has nothing of this kind yet"
+
+      about.("automation.tool")
+      search.(%{"filter" => "tests", "value" => "no such tool"})
+      assert text(view, list) =~ "Nothing on this site has this name."
+    end
+
     defp all_sites, do: create_user_with_permissions!(["admin:dashboard:*"])
 
     defp made(ctx, name) do

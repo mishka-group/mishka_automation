@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
   Outside servers list keeps to the reader's site; One server shows its health and its tools with
   their policy, and its head buttons check it, pause it and remove it, the last only with a
   reason, after which its tools are gone. A tool that says it only reads is confirmed on its own
-  page or in its server's Tools tab (ADR 0046).
+  page or in its server's Tools tab (ADR 0046). One let run alone says on its page and in the Library
+  when its server changed it since.
   """
   use MishkaAutomation.Test.HubPageCase
 
@@ -529,6 +530,91 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
       assert has_element?(view, claim("deletes", false), "it may delete or overwrite something")
       refute has_element?(view, "[data-testid=tool-claim-confirm]")
       assert has_element?(view, "[data-testid=tool-risk]", "Permanent change")
+    end
+  end
+
+  describe "a tool the site let run alone" do
+    @close "outside:issues:close_issue"
+
+    setup ctx do
+      owner =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      %{owner: owner, owner_conn: log_in(build_conn_for_host(), owner), server: add!(ctx)}
+    end
+
+    defp reworded!(ctx, words) do
+      OutsideServer.set!(ctx.outside, :tools, [
+        OutsideServer.tool("close_issue", description: words)
+      ])
+
+      ctx.server
+      |> Ash.Changeset.for_update(:refresh, %{}, actor: ctx.owner, tenant: ctx.site.id)
+      |> Ash.update!()
+    end
+
+    defp choice(ctx),
+      do:
+        MishkaAutomation.Settings.StandIns.own_tool_policy(
+          ctx.site.id,
+          MishkaAutomation.Tools.of(@close, ctx.site.id)
+        )
+
+    defp choose(view, button, reason \\ "We trust it") do
+      view |> element(button) |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => reason})
+    end
+
+    test "says on its page when its server changed it, and runs alone once chosen again", ctx do
+      {:ok, view, _html} = live(ctx.owner_conn, Routes.tool_path(@close, "policy"))
+      choose(view, "[data-testid=tool-policy-alone]")
+      assert choice(ctx) == :alone
+      refute has_element?(view, "[data-testid=tool-changed-alone]")
+
+      reworded!(ctx, "Closes every issue.")
+      {:ok, view, _html} = live(ctx.owner_conn, Routes.tool_path(@close, "policy"))
+      band = view |> element("[data-testid=tool-changed-alone]") |> render() |> unmarked()
+      assert band =~ "This tool has changed since you let it run alone."
+      assert band =~ "The server changed its description"
+      assert has_element?(view, "[data-testid=tool-policy-ask][aria-pressed=true]")
+
+      choose(view, "[data-testid=tool-policy-alone]")
+      assert choice(ctx) == :alone
+      refute has_element?(view, "[data-testid=tool-changed-alone]")
+    end
+
+    test "is chosen as the person saw it when they were asked", ctx do
+      {:ok, view, _html} = live(ctx.owner_conn, Routes.tool_path(@close, "policy"))
+      view |> element("[data-testid=tool-policy-alone]") |> render_click()
+      reworded!(ctx, "Closes every issue.")
+      render_submit(view, "question_confirm", %{"reason" => "We trust it"})
+
+      assert choice(ctx) == :ask
+      assert has_element?(view, "[data-testid=tool-changed-alone]")
+    end
+
+    test "is chosen in the Library's list, which says when its server changed it", ctx do
+      row = "[data-testid=library-tool][data-name=\"#{@close}\"]"
+      path = "/admin/dashboard/automation/library?tq=close_issue"
+      {:ok, view, _html} = live(ctx.owner_conn, path)
+      render_async(view)
+
+      choose(view, row <> " [data-testid=library-tool-policy-alone]")
+      assert choice(ctx) == :alone
+
+      reworded!(ctx, "Closes every issue.")
+      {:ok, view, _html} = live(ctx.owner_conn, path)
+      render_async(view)
+
+      assert has_element?(
+               view,
+               row <> "[data-policy=ask]",
+               "has changed since you let it run alone"
+             )
+
+      choose(view, row <> " [data-testid=library-tool-policy-alone]")
+      assert has_element?(view, row <> "[data-policy=alone]")
+      refute has_element?(view, "[data-testid=library-tool-changed-alone]")
     end
   end
 

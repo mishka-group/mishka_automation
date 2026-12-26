@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
     * Pause asks why (a few words, if they like); a run that goes finishes.
     * Archive asks why and needs an answer: the bot's account loses what it holds.
-    * Edit opens the bot's form, and "Talk to it" the form of an item of its mailbox.
+    * Edit opens the bot's form, which the Settings tab holds too, and "Talk to it" the form of an item
+      of its mailbox.
 
   A site admin opens their site's bots, a master any site's. Another site's bot or a wrong id reads as "not
   here".
@@ -41,7 +42,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.{Parts, Words}
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
@@ -59,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     new_socket =
       socket
       |> assign(page_title: gettext("Bot"), id: id, reader: user, params: %{}, uri: nil)
-      |> assign(window: nil, form_round: 0, may_write?: Page.may_write?(user))
+      |> assign(window: nil, form_round: 0, settings_round: 0, may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -190,6 +191,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     {:noreply, new_socket}
   end
 
+  def handle_event("discard", _params, socket) do
+    new_socket =
+      socket
+      |> update(:settings_round, &(&1 + 1))
+      |> Toast.push(:info, gettext("Your changes were discarded."))
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("restore", _params, %{assigns: %{bot: %Bot{}}} = socket),
     do:
       {:noreply,
@@ -225,6 +235,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     new_socket =
       socket
       |> closed()
+      |> update(:settings_round, &(&1 + 1))
       |> load()
       |> Toast.push(:ok, gettext("{$name} was saved. Its next wake uses it.", name: name))
 
@@ -303,7 +314,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         record: bot,
         latest: assigns.latest,
         result: assigns.result,
-        url_state: assigns.url_state
+        url_state: assigns.url_state,
+        round: assigns.settings_round
       })
 
     ~H"""
@@ -346,7 +358,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         </:actions>
 
         <.note bot={@bot} may_write?={@may_write?} />
-        <.numbers bot={@bot} />
+        <.numbers bot={@bot} user={@reader} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
           :if={@tab}
@@ -420,7 +432,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   defp level(_two), do: gettext("reads alone")
 
   attr(:bot, :map, required: true)
+  attr(:user, :map, required: true)
 
+  # Each number opens what it counts, for whoever may open that page.
   defp numbers(assigns) do
     ~H"""
     <div
@@ -431,18 +445,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         label={gettext("Wakes today")}
         value={@bot.numbers.woke_today}
         note={gettext("of {$most} a day", most: @bot.wakes_a_day)}
+        navigate={Routes.bot_path(@bot.id, "wakes")}
         testid="bot-number-wakes"
       />
       <Components.stat_tile
         label={gettext("Asked a person")}
         value={@bot.numbers.asked_today}
         note={gettext("today")}
+        navigate={Routes.bot_path(@bot.id, "wakes") <> "&result=asked"}
         testid="bot-number-asked"
       />
       <Components.stat_tile
         label={gettext("Holds now")}
         value={@bot.numbers.holds}
         note={gettext("items it did not finish yet")}
+        navigate={Routes.bot_path(@bot.id, "mail")}
         testid="bot-number-holds"
       />
       <Components.stat_tile
@@ -455,6 +472,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         label={gettext("Level")}
         value={"L#{@bot.level}"}
         note={level(@bot.level)}
+        navigate={if SidebarMenu.opens?(@user, "automation.trust"), do: Routes.trust_path()}
         testid="bot-number-level"
       />
     </div>

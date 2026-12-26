@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
   alias MishkaAutomation.Bots.Page
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @row [:asks, :from_name]
+  @row [:asks, :card_id, :from_name]
 
   calculations do
     calculate :from_name,
@@ -33,6 +33,18 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
 
     calculate :asks, :boolean, expr(exists(run.waits, kind == :decision and state == :open)) do
       description "Whether its run waits for a person now."
+    end
+
+    calculate :card_id,
+              :uuid,
+              expr(
+                first(run.waits,
+                  field: :id,
+                  query: [filter: kind == :decision and state == :open],
+                  multitenancy: :bypass
+                )
+              ) do
+      description "The card its run waits on, for a reader who may read that card."
     end
   end
 

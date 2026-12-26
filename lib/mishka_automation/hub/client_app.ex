@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Hub.ClientApp do
   require Logger
 
   alias MishkaAutomation.Hub.{Caller, Connect}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.HubClient
   alias MishkaAutomation.Tools.Handed
 
@@ -84,7 +85,10 @@ defmodule MishkaAutomation.Hub.ClientApp do
         :ok
 
       %Ash.BulkResult{errors: errors} ->
-        Logger.warning("[MishkaAutomation.Hub] could not keep a client's app: #{inspect(errors)}")
+        Logger.warning(
+          "[MishkaAutomation.Hub] could not keep a client's app: #{Raised.kinds(errors)}"
+        )
+
         :ok
     end
   end

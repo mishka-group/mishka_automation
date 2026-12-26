@@ -773,7 +773,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def tool_standing(tool, {policies, off, rules}, group \\ nil) do
     cond do
       MapSet.member?(off, tool.name) -> :off
-      is_nil(rules) -> Map.get(policies, tool.name, tool.default)
+      is_nil(rules) -> StandIns.policy_of(tool, policies)
       true -> Rules.verdict(rules, tool, nil, group).cap
     end
   end
