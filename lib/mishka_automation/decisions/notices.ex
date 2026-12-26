@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Decisions.Notices do
       wait,
       "automation:card:given",
       gettext_noop("A card was given to you"),
-      [user: wait.given_to_id],
+      [users: [wait.given_to_id]],
       giver
     )
   end
