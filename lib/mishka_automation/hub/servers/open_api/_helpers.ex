@@ -9,6 +9,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
   """
 
   @hops 8
+  @bytes_a_letter 8
 
   @doc """
   What `node` stands for once its references are followed in `document`, at most 8 in a row; nil
@@ -91,8 +92,9 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
 
   @doc """
   A text of the description, trimmed and cut to `most` letters, or nil for none. A number is
-  written as text: a version may be one in YAML. Only its start is read, and what is kept holds no
-  part of the longer text in memory.
+  written as text: a version may be one in YAML. It is cut to #{@bytes_a_letter} bytes for each
+  letter before anything else: many operations may share one long text, and one letter may carry any
+  number of marks. What is kept holds no part of the longer text in memory.
 
       iex> text(" Shop\0 ", 3)
       "Sho"
@@ -103,7 +105,11 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
   def text(held, most) when is_number(held), do: held |> to_string() |> text(most)
 
   def text(held, most) when is_binary(held) do
-    case held |> start(8 * most) |> clean() |> String.trim() |> String.slice(0, most) do
+    case held
+         |> first(most * @bytes_a_letter)
+         |> clean()
+         |> String.trim()
+         |> String.slice(0, most) do
       "" -> nil
       text -> :binary.copy(text)
     end
@@ -111,12 +117,12 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Helpers do
 
   def text(_none, _most), do: nil
 
-  # A letter may be any number of bytes, so the bytes are counted first.
-  defp start(text, bytes) when byte_size(text) <= bytes, do: text
+  # The first `bytes` of a text at most, with no half letter at the end.
+  defp first(text, bytes) when byte_size(text) <= bytes, do: text
 
-  defp start(text, bytes) do
+  defp first(text, bytes) do
     case text |> binary_part(0, bytes) |> :unicode.characters_to_binary() do
-      {_broken_off, whole, _rest} -> whole
+      {_cut_or_wrong, whole, _rest} -> whole
       whole -> whole
     end
   end
