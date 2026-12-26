@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Channels.TelegramTest do
   alias MishkaAutomation.Channels.{Call, Telegram}
   alias MishkaAutomation.Channels.Telegram.Settings
 
-  @token "110201543:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+  # Put together, so that no scan of the source takes it for a real one.
+  @token "110201543:" <> String.duplicate("a", 35)
   @lena %{"id" => 41, "is_bot" => false, "first_name" => "Lena", "last_name" => "Fischer"}
   @bot %{"id" => 77, "is_bot" => true, "first_name" => "Shop", "username" => "shop_bot"}
   @private %{"id" => 41, "type" => "private", "first_name" => "Lena", "last_name" => "Fischer"}
