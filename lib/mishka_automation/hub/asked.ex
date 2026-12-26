@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Hub.Asked do
 
   The verb is the last word of the tool's name (`builder:document:read` reads, `:apply` changes,
   `:undo` undoes, `:create` makes, `:check` checks, `:delete` deletes); any other tool, or one that
-  names no record, "wants to use" its name.
+  names no record, "wants to use" its name, as the Library says it (`MishkaAutomation.Tools.name_of/1`);
+  its id stands in the card's question under the title.
   """
 
   import MishkaCmsCore.Localized, only: [plain: 3]
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.Hub.Asked do
 
   require Ash.Query
 
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Handed
   alias MishkaCmsCore.Runtime.Authoring.Section
 
@@ -178,13 +180,16 @@ defmodule MishkaAutomation.Hub.Asked do
         &Gettext.dgettext(MishkaCmsCore.Gettext, "default", &1, &2)
       )
 
-  defp words(nil, verb, tool, target, put),
-    do: words(put.(gettext_noop("An agent"), []), verb, tool, target, put)
+  defp words(agent, verb, tool, target, put),
+    do: sentence_of(agent, verb, tool |> Tools.name_of() |> Handed.clean(), target, put)
 
-  defp words(agent, _verb, tool, nil, put),
-    do: put.(gettext_noop("{$agent} wants to use {$tool}"), agent: agent, tool: tool)
+  defp sentence_of(nil, verb, tool, target, put),
+    do: sentence_of(put.(gettext_noop("An agent"), []), verb, tool, target, put)
 
-  defp words(agent, verb, tool, target, put) do
+  defp sentence_of(agent, _verb, tool, nil, put),
+    do: put.(gettext_noop("{$agent} wants to use “{$tool}”"), agent: agent, tool: tool)
+
+  defp sentence_of(agent, verb, tool, target, put) do
     message =
       case verb do
         :read -> gettext_noop("{$agent} wants to read {$target}")
@@ -193,7 +198,7 @@ defmodule MishkaAutomation.Hub.Asked do
         :create -> gettext_noop("{$agent} wants to make something new from {$target}")
         :check -> gettext_noop("{$agent} wants to check {$target}")
         :delete -> gettext_noop("{$agent} wants to delete {$target}")
-        :use -> gettext_noop("{$agent} wants to use {$tool} on {$target}")
+        :use -> gettext_noop("{$agent} wants to use “{$tool}” on {$target}")
       end
 
     put.(message, agent: agent, target: target, tool: tool)

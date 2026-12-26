@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
   run's step that asks about such tools ends the same way, and its run goes on without them.
 
   `tools_changed/1` draws the open cards of an outside server's tools again once the server says other
-  words for them, the card of a workflow's step that calls one too.
+  words for them, the card of a workflow's step or of its agent that calls one too.
 
   `look_again/1` is asked by a person's yes (`MishkaAutomation.Resources.Changes.AsShown`): when the
   record changed since the card was drawn, the card is drawn again with the values of now.
@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   require Ash.Query
 
+  alias MishkaAutomation.AI.StepType.Agent.Review
   alias MishkaAutomation.Hub.{Asked, Call, Caller, Servers}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Resources.Changes.AgentOnCard
@@ -124,7 +125,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
       Wait
       |> Ash.Query.filter(
         kind == :decision and state == :open and
-          string_starts_with(fragment("(? #>> '{calls,name}')", decision), ^named)
+          contains(fragment("(? ->> 'calls')", decision), ^("\"" <> named))
       )
       |> Ash.Query.select([:id])
       |> Ash.read!(authorize?: false, tenant: server.site_id)
@@ -167,25 +168,23 @@ defmodule MishkaAutomation.Hub.AskedCard do
     end
   end
 
-  # A step's card keeps what it hands the tool, which nothing of the server's changes. A tool that is
-  # not listed, or is off, is what the run waits for once it goes on.
-  defp looked(%{decision: %{"calls" => %{"name" => name, "does" => old}} = decision} = card)
-       when is_binary(old) do
-    with %{claim: %{place: _place}} = tool <- Tools.of(name, card.site_id),
-         mark when mark != nil <- decision["handed"],
-         now when now != mark <- Handed.reseal(mark, Asked.marks(tool)) do
-      does = Asked.does(tool)
+  # A step's card keeps what it hands its tools, which nothing of the server's changes. A tool that is
+  # not listed, or is off, is what the run waits for, or its agent is told, once it goes on.
+  defp looked(%{decision: %{"calls" => [%{"does" => <<_::binary>>} | _more] = calls}} = card) do
+    decision = card.decision
+    tools = Enum.map(calls, &Tools.of(&1["name"], card.site_id))
 
-      body =
-        decision["body"]
-        |> String.replace_prefix(Handed.tool_changed() <> "\n\n", "")
-        |> String.replace(old, does, global: false)
+    with true <- Enum.all?(tools, &match?(%{claim: %{place: _place}}, &1)),
+         mark when mark != nil <- decision["handed"],
+         now when now != mark <- marks_now(decision, tools) do
+      said = Enum.map(tools, &Asked.does/1)
 
       {:changed,
        %{
          shown: %{
-           "body" => Handed.tool_changed() <> "\n\n" <> body,
-           "calls" => %{"name" => name, "does" => does},
+           "body" =>
+             reworded(decision["body"], calls |> Enum.map(& &1["does"]) |> Enum.zip(said)),
+           "calls" => Enum.zip_with(calls, said, &Map.put(&1, "does", &2)),
            "handed" => now
          },
          seen: %{}
@@ -202,9 +201,27 @@ defmodule MishkaAutomation.Hub.AskedCard do
          do: {:changed, %{shown: again(shown, told), call: call, seen: seen}}
   end
 
+  defp marks_now(%{"card_class" => "tool_review"}, tools),
+    do: tools |> Enum.map(&{&1.name, Asked.mark(&1)}) |> Review.seal()
+
+  defp marks_now(%{"handed" => mark}, [tool]), do: Handed.reseal(mark, Asked.marks(tool))
+
+  # The words of a tool stand on a line of their own, so no value that repeats them is changed.
+  defp reworded(body, words) do
+    now = Map.new(words)
+
+    lines =
+      body
+      |> String.replace_prefix(Handed.tool_changed() <> "\n\n", "")
+      |> String.split("\n")
+      |> Enum.map_join("\n", &Map.get(now, &1, &1))
+
+    Handed.tool_changed() <> "\n\n" <> lines
+  end
+
   defp again(shown, told), do: Map.update!(shown, "body", &(told <> "\n" <> &1))
 
-  defp read_again(%{decision: %{"calls" => _outside}}), do: tool_read_again()
+  defp read_again(%{decision: %{"calls" => [_outside | _more]}}), do: tool_read_again()
   defp read_again(%{decision: %{"tool" => "outside:" <> _tool}}), do: tool_read_again()
 
   defp read_again(_card),

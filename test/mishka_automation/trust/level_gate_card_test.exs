@@ -316,7 +316,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
              "Status" => "draft"
            } = whole(card)
 
-    refute inspect(card.decision) =~ "blog_post:"
+    refute card.decision |> Map.delete("calls") |> inspect() =~ "blog_post:"
 
     answer!(ctx, card, "approved")
 

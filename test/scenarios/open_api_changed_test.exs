@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
   alias MishkaAutomation.{EvalSuite, HubCall, HubServer, Run, Scope, Tools, Wait, WaitReason}
   alias MishkaAutomation.Hub.Call
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Test.{HubLua, OutsideApi, UrlToDraft}
+  alias MishkaAutomation.Test.{AI, HubLua, OutsideApi, UrlToDraft}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Install.Extensions
 
@@ -194,6 +194,45 @@ defmodule MishkaAutomation.Scenarios.OpenApiChangedTest do
     drain()
     assert %{state: :succeeded} = Ash.get!(Run, run.id, opts(ctx))
     assert orders() == [%{"sku" => "b-1"}]
+  end
+
+  test "an agent's review card says the words of now, and a yes to it runs the call", ctx do
+    policy!(ctx, :ask)
+    stand_in = AI.stand_in!()
+    AI.provider!(stand_in, opts(ctx))
+    AI.expect_call(stand_in, {:tool_calls, [{"outside-shop-createorder", %{"sku" => "c-1"}}]})
+    AI.expect_call(stand_in, {:text, "Ordered."})
+
+    workflow =
+      workflow!(ctx, %{
+        "type" => "ai.agent",
+        "settings" => %{"prompt" => "Order c-1.", "tools" => [@tool], "max_tokens" => 128}
+      })
+
+    at_level!(workflow, 4)
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+
+    [old] =
+      Wait |> Ash.Query.filter(run_id == ^run.id and state == :open) |> Ash.read!(opts(ctx))
+
+    assert unmarked(inspect(old.decision)) =~ "POST /orders. Creates an order"
+
+    file!(ctx, put_in(shop(), ["/orders", "post", "summary"], "Orders and pays at once"))
+    now = card!(ctx, old.id)
+    said = unmarked(inspect(now.decision))
+    assert said =~ "The tool changed after this was asked"
+    assert said =~ "POST /orders. Orders and pays at once"
+    refute said =~ "Creates an order"
+
+    assert {:error, error} = yes(old, ctx)
+    assert Exception.message(error) =~ "The tool changed after this was asked"
+    assert orders() == []
+
+    assert {:ok, _answered} = yes(now, ctx)
+    drain()
+    assert %{state: :succeeded} = Ash.get!(Run, run.id, opts(ctx))
+    assert orders() == [%{"sku" => "c-1"}]
   end
 
   test "a yes to a step whose operation left the file says that the run waits for it", ctx do

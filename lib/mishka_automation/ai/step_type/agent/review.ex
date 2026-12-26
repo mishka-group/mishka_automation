@@ -68,6 +68,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       card_class: "tool_review",
       outside: tools |> Enum.map(& &1.id) |> Servers.only_prefix(),
       handed: marked(pending, facts),
+      calls: outside_calls(pending, facts),
       on_reject: "told",
       on_expire: "told",
       answered_by: answered_by(settings.answered_by, context[:actor]),
@@ -76,12 +77,23 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   end
 
   # What a yes holds to of the outside servers' tools the calls ask for; nil with none.
-  defp marked(pending, facts) do
-    case for %{"tool" => id} <- pending, mark = facts[id][:mark], uniq: true, do: [id, mark] do
-      [] -> nil
-      marks -> marks |> Enum.sort() |> Handed.seal()
-    end
-  end
+  defp marked(pending, facts),
+    do: seal(for %{"tool" => id} <- pending, mark = facts[id][:mark], uniq: true, do: {id, mark})
+
+  # Those tools with the words the card says of each, so it is drawn again once a server changes one.
+  defp outside_calls(pending, facts),
+    do:
+      for(
+        %{"tool" => id} <- pending,
+        does = facts[id][:does],
+        uniq: true,
+        do: %{name: id, does: does}
+      )
+
+  @doc "The mark of a card about the outside servers' tools `marks`, `{id, mark}` (`MishkaAutomation.Hub.Asked.mark/1`); nil for none."
+  @spec seal([{String.t(), String.t()}]) :: String.t() | nil
+  def seal([]), do: nil
+  def seal(marks), do: marks |> Enum.map(&Tuple.to_list/1) |> Enum.sort() |> Handed.seal()
 
   # Each tool the calls ask for, once, with how many calls ask for it.
   defp tools(pending, facts) do
@@ -235,8 +247,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   The loop's decisions for the `pending` calls, from the answer the step woke with (`resume`):
   `%{id => :approve}` when approved, `%{id => {:deny, reason}}` when rejected (the person's
   note, else a sentence), when nobody answered in time or when their server was removed, and
-  for an outside server's tool when one is not as the card showed it (`facts`, of now): the card's
-  other calls run.
+  for an outside server's tool when one changed between the yes and the call (`facts`, of now): the
+  card's other calls run. One that changed while the card waited draws it again
+  (`MishkaAutomation.Hub.AskedCard.tools_changed/1`).
   """
   @spec approvals([map()], map(), map()) :: %{String.t() => :approve | {:deny, String.t()}}
   def approvals(pending, resume, facts \\ %{}) do
