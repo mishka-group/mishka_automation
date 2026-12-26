@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   alias MishkaAutomation.Spend.CapCard
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Tools
-  alias MishkaAutomationWeb.Decisions.Press
+  alias MishkaAutomationWeb.Decisions.{Press, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
@@ -293,6 +293,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert reload_run(ctx, first).state == :succeeded
 
     view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    # The page keeps the Waiting tab's cards until the Answered tab's are read.
+    render_async(view)
     assert has_element?(view, "[data-testid=lately-row]", "Approve the first post")
     view |> element("[data-testid=lately-row]") |> render_click()
     assert has_element?(view, "[data-testid=drawer-answer]", "The run went on")
@@ -303,6 +305,66 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=result-box]", "The run went on and finished.")
     refute has_element?(view, "[data-testid=result-box]", "is going on")
   end
+
+  test "an answered card left open says how its run ended the moment it ends", ctx do
+    run = run!(ctx, "First", [ask("ask", "Approve the first post")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    [card_id] = deck_ids(view)
+    approve(view)
+
+    render_patch(view, address("answered", card_id))
+    render_async(view)
+    assert has_element?(view, "[data-testid=result-box]", "The run is going on.")
+
+    drain()
+    assert reload_run(ctx, run).state == :succeeded
+    # The run's news makes the page ask itself for one read, behind this call.
+    render(view)
+    assert has_element?(view, "[data-testid=result-box]", "The run went on and finished.")
+  end
+
+  test "a card that comes while the deck is being read stays on it", ctx do
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    [first] = deck_ids(view)
+
+    reading = hold_next_deck_read(view)
+    render_patch(view, address("waiting", first))
+    assert_receive {:deck_read, ^reading, reader}
+
+    run!(ctx, "Second", [ask("ask", "Approve the second post")])
+    # The card's news makes the page ask itself for one read, behind this call.
+    render(view)
+    send(reader, :go_on)
+    render_async(view)
+    assert length(deck_ids(view)) == 2
+  end
+
+  # Stops the page's next read of its deck, once it has read its cards, until it is told `:go_on`.
+  defp hold_next_deck_read(view) do
+    ref = make_ref()
+    prefix = Application.fetch_env!(:mishka_cms_core, :repo).config()[:telemetry_prefix]
+    held = %{test: self(), page: view.pid, ref: ref}
+    :ok = :telemetry.attach(ref, prefix ++ [:query], &__MODULE__.hold_deck_read/4, held)
+    on_exit(fn -> :telemetry.detach(ref) end)
+    ref
+  end
+
+  @doc false
+  def hold_deck_read(_event, _took, %{source: "mishka_automation_workflows"}, held) do
+    if self() not in [held.page, held.test] and held.page in Process.get(:"$ancestors", []) do
+      :telemetry.detach(held.ref)
+      send(held.test, {:deck_read, held.ref, self()})
+
+      receive do
+        :go_on -> :ok
+      end
+    end
+  end
+
+  def hold_deck_read(_event, _took, _query, _held), do: :ok
 
   describe "below 900px, as a mail app" do
     test "the list opens each card on its own view by its address, Back leads to the list",
@@ -2354,6 +2416,29 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         authorize?: false
       )
       |> Ash.create!()
+    end
+
+    test "names its tool's key under the title, in the list and on the open card", ctx do
+      card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()})
+      {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+      render_async(view)
+
+      for place <- ["deck-card", "chosen-head"] do
+        assert has_element?(
+                 view,
+                 "[data-testid=#{place}] [data-testid=card-tool-key]",
+                 "builder:document:apply"
+               )
+      end
+    end
+
+    test "a workflow's card names the key of its one tool, and a card of several or none shows none" do
+      key = &rendered_to_string(ToolKey.line(%{decision: &1, __changed__: nil}))
+      calls = &%{"calls" => for(name <- &1, do: %{"name" => name})}
+
+      assert key.(calls.(["blog:tag:create"])) =~ "blog:tag:create"
+      refute key.(calls.(["blog:tag:create", "blog:tag:update"])) =~ "blog:tag"
+      refute key.(%{"title" => "Approve the post"}) =~ "card-tool-key"
     end
 
     test "opens the document's editor in a new tab from an icon", ctx do

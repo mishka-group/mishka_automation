@@ -97,7 +97,8 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   test "a changing tool has the same fields on its own page, and its call asks first", ctx do
     for conn <- [ctx.site_admin_conn, ctx.master_conn] do
       {:ok, view, _html} = open_hub(conn, :tool, @write)
-      assert has_element?(view, "[data-testid=tool-facts]", "question *, limit, repo")
+      assert has_element?(view, "[data-testid=tool-input]", "Question · needed")
+      assert has_element?(view, "[data-testid=tool-input] code", "repo")
       view |> element("[data-testid=tool-try]") |> render_click()
 
       try_it = fn args, run ->

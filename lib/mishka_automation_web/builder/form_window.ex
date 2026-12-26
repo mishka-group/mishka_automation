@@ -739,7 +739,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   # What Safety and its examples hold is said, and decided, in a box of its own
   # (`MishkaAutomationWeb.Evals.PublishCheck`).
   defp waiting(audit, params) do
-    {boxed, listed} = Enum.split_with(audit, &(&1.rule in ~w(model_unsafe examples)))
+    {boxed, listed} =
+      Enum.split_with(audit, &(&1.rule in ~w(model_unsafe model_left_out examples)))
 
     {waits, warnings} =
       listed |> Enum.filter(&(&1.level == :warning)) |> Enum.split_with(&Publishing.holds?/1)

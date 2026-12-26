@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Tools.Use do
   require Ash.Query
   require Ash.Sort
 
-  alias MishkaAutomation.{Bot, HubCall, HubClient, People, StepRun, Workflow}
+  alias MishkaAutomation.{Bot, Bots, HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Readable
@@ -407,14 +407,41 @@ defmodule MishkaAutomation.Tools.Use do
     }
   end
 
-  @doc "How many bots of `site_id` may call the tool `name`, archived ones left out. One query."
-  @spec bots(String.t(), String.t() | nil) :: non_neg_integer()
-  def bots(_name, nil), do: 0
+  @doc """
+  The bots of `site_id` that may call the tool `name`, archived ones left out, by name, at most
+  `limit`: `%{bots: [%{id:, name:, state:}], count: n}`. A viewer who may not read bots is told how many,
+  not which. One query and its count.
+  """
+  @spec bots(String.t(), String.t() | nil, map(), pos_integer()) ::
+          {:ok, %{bots: [map()], count: non_neg_integer()}} | {:error, term()}
+  def bots(name, site_id, viewer, limit \\ 20)
+  def bots(_name, nil, _viewer, _limit), do: {:ok, %{bots: [], count: 0}}
 
-  def bots(name, site_id) do
-    Bot
-    |> Ash.Query.filter(is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
-    |> Ash.count!(tenant: site_id, authorize?: false)
+  def bots(name, site_id, viewer, limit) do
+    query =
+      Ash.Query.filter(Bot, is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
+
+    case Bots.Page.may_read?(viewer) do
+      true -> named_bots(query, site_id, limit)
+      false -> counted_bots(query, site_id)
+    end
+  end
+
+  defp counted_bots(query, site_id) do
+    with {:ok, count} <- Ash.count(query, tenant: site_id, authorize?: false),
+         do: {:ok, %{bots: [], count: count}}
+  end
+
+  defp named_bots(query, site_id, limit) do
+    page = [limit: limit, offset: 0, count: true]
+
+    with {:ok, %{results: bots, count: count}} <-
+           query
+           |> Ash.Query.select([:id, :name])
+           |> Ash.Query.load(:state)
+           |> Ash.Query.sort(name: :asc, id: :asc)
+           |> Ash.read(page: page, tenant: site_id, authorize?: false),
+         do: {:ok, %{bots: Enum.map(bots, &Map.take(&1, [:id, :name, :state])), count: count}}
   end
 
   @doc """

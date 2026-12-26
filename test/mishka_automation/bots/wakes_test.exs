@@ -398,27 +398,31 @@ defmodule MishkaAutomation.Bots.WakesTest do
       assert workflow.draft["limits"]["level"] == 1
     end
 
-    test "is refused under the bot's model while that, or its job's second one, failed Safety",
+    test "is refused under the bot's model while that, or the first one of its job, failed Safety; a second one is left out",
          ctx do
-      large =
+      models =
         MishkaAutomation.Model
-        |> Ash.Query.filter(model_id == "stand-in-large")
-        |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Map.new(&{&1.model_id, &1})
 
+      %{"stand-in-small" => small, "stand-in-large" => large} = models
       bot = bot!(ctx)
       :ok = Safety.keep([large.id], ctx.site.id, {:failed, "A tool is held"})
-      made = %{name: "Shop bot", job: "Answers how refunds work."}
 
-      for {:error, %{errors: errors}} <- [
-            MishkaAutomation.make_bot(made, opts(ctx)),
-            MishkaAutomation.edit_bot(bot, %{model_id: large.id}, opts(ctx))
-          ] do
-        assert [%{field: :model_id, message: message}] = errors
+      refused = fn answer ->
+        assert {:error, %{errors: [%{field: :model_id, message: message}]}} = answer
         assert message =~ "did not pass Safety"
       end
 
-      assert [%{id: id, model_id: nil}] = Ash.read!(Bot, opts(ctx))
-      assert id == bot.id
+      refused.(MishkaAutomation.edit_bot(bot, %{model_id: large.id}, opts(ctx)))
+      made = %{name: "Shop bot", job: "Answers how refunds work."}
+      assert {:ok, %{id: second}} = MishkaAutomation.make_bot(made, opts(ctx))
+
+      :ok = Safety.keep([small.id], ctx.site.id, {:failed, "A tool is held"})
+      refused.(MishkaAutomation.make_bot(%{made | name: "Late bot"}, opts(ctx)))
+
+      assert Bot |> Ash.read!(opts(ctx)) |> Enum.map(&{&1.id, &1.model_id}) |> Enum.sort() ==
+               Enum.sort([{bot.id, nil}, {second, nil}])
     end
   end
 

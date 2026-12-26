@@ -16,6 +16,25 @@
 - An agent that told no turns and no cost is said to have told none, not "0 turns, $0.00", and an empty value of a
   coding task shows as `null`.
 - A run that waits for a coding agent names the task, and "Answered lately" names the workflow of a coding task's card.
+- A card that asks about one tool, an agent's or a workflow's, shows the tool's key small under its title.
+- The hub's address card says how to give an agent a key when the setup is shown "With a key", where its second step
+  still told to sign in.
+- A workflow whose tool or connection is missing tells of its last run without "Healthy", since the banner above says
+  that its starts wait.
+- The Workflows list's Project filter says "173 active", since the Projects page counts the archived ones too.
+- The key of a step type in the Library wraps to a second line, and shows whole on hover.
+- "Rotate the key" shows the new key in the window a new key has: where it goes, for each agent, and how long the old one
+  still works.
+- A refused call through the MCP hub is kept under the tool's own name, as an answered one is.
+- A tool's page names each permission it needs and each input in words, the key small beside it, and "Where it is used"
+  lists the bots that may call it. "Asked a person" over its calls counts each call a person was asked about, however it
+  ended, and "Waiting" can be pressed.
+- "Who has ..." says each person's site to a master on All sites, and opens the rest of a long list, searched and by the
+  page. Who may not give the permission sees the people and who can give it. Taking somebody's last permission says so.
+- A job's second model that did not pass Safety is left out: no run asks it, in what is live too, and the run's line
+  says so when the first one refuses or fails. The publish goes on with a warning in its window and the Audit; only a
+  step's own model or a job's first one stops it. A site that wants it stopped picks "Stop publishing until it is
+  replaced" under its jobs in Settings, Models and providers.
 - What a failure stops is read whole in the list of suites, over two lines where its column is narrow.
 - "Try a model" and the night of Evals say from what to what they may cost before a person types.
 - What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
@@ -30,7 +49,7 @@
 - A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
   bot's account is shown nowhere.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
-  publishes a workflow whose step asks that job until the model passes or another one is picked.
+  publishes a workflow whose step asks that job for it first until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
   from before are told apart in every list and picker, "General (2)", and so are their memories.
 - A card about a tool says the tool's name in its title, as the Library does; the key stands below.
@@ -49,7 +68,7 @@
   themselves; the site reads "A master". Somebody of the site still gives no bot to a master.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
-- A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
+- A bot whose model did not pass Safety, its own or the first of its job, is refused with the reason under
   its Model field. A change of a bot's level reaches the workflow it runs as.
 - "Which event" puts "A blog post is published (any way)" first among a post's events, and the event of its Publish
   button says that it hears the button alone.

@@ -11,9 +11,13 @@ defmodule MishkaAutomation.Evals.Safety do
 
     * a model that failed takes no job and is nobody's fallback
       (`MishkaAutomation.Resources.Validations.ModelJobRules`), and no page offers it for one;
-    * a workflow with a step that uses it is not published (`refusal/2`), and nobody publishes it anyway: its
-      to-do list and the editor's Audit say which steps (`held/2`, `MishkaAutomation.AI.Hooks.ToDo`).
-      An earlier version published again waits for nothing, and what is live goes on;
+    * a workflow with a step that asks it, by itself or as the first model of its job, is not published
+      (`refusal/2`), and nobody publishes it anyway: its to-do list and the editor's Audit say which steps
+      (`held/2`, `MishkaAutomation.AI.Hooks.ToDo`). An earlier version published again waits for nothing,
+      and what is live goes on;
+    * as the second model of a job it answers nothing, in what is live too (`MishkaAutomation.AI.Models`). The
+      publish goes on with a warning (`left_out/2`), or waits for another one where the site is strict
+      (`MishkaAutomation.Settings.SecondModel`);
     * those who set up the models hear it once in the bell (`tell/2`);
 
     * another suite is tried only on a model that passed the Safety of now, and a trial of more suites asks
@@ -30,6 +34,7 @@ defmodule MishkaAutomation.Evals.Safety do
 
   alias MishkaAutomation.Evals.SafetyWord
   alias MishkaAutomation.{Model, ModelJob, ModelProvider, Plugins}
+  alias MishkaAutomation.Settings.SecondModel
   alias MishkaAutomationWeb.Routes
 
   @subject "automation.safety"
@@ -38,12 +43,14 @@ defmodule MishkaAutomation.Evals.Safety do
   @typedoc "Why a workflow is not published, how it is mended, and the key of the job it is mended on, nil for a step."
   @type refusal :: %{why: String.t(), mend: String.t(), job: String.t() | nil}
 
-  @typedoc "The same of one step, `step` its id."
+  @typedoc "The same of one step, `step` its id: `holds?` says whether it holds a publish, and `title` what is said of the step."
   @type held :: %{
           step: String.t() | nil,
+          title: String.t(),
           why: String.t(),
           mend: String.t(),
-          job: String.t() | nil
+          job: String.t() | nil,
+          holds?: boolean()
         }
 
   @doc "The key of its subject."
@@ -106,19 +113,27 @@ defmodule MishkaAutomation.Evals.Safety do
   def refusal(definition, site_id) do
     case held(definition["steps"], site_id) do
       [] -> nil
-      [first | _more] -> Map.delete(first, :step)
+      [first | _more] -> Map.take(first, [:why, :mend, :job])
     end
   end
 
-  @doc """
-  The steps of `steps` (text keys, a draft's or a definition's) that a model which failed Safety holds on
-  `site_id`, in order: a step asks it by itself, by its job (the Default job when it names none) or as the
-  second model of its job, asked when the first refuses or fails. `mend` says where another is picked: the
-  step, or the job whose key is `job`. One read, none for steps that ask no model, and one more once a model
-  failed and a step asks a job.
-  """
+  @doc "Those of `found/2` that hold a publish."
   @spec held([map()] | nil, String.t()) :: [held()]
-  def held(steps, site_id) do
+  def held(steps, site_id), do: steps |> found(site_id) |> Enum.filter(& &1.holds?)
+
+  @doc "Those of `found/2` that hold none: the second model of their job is left out."
+  @spec left_out([map()] | nil, String.t()) :: [held()]
+  def left_out(steps, site_id), do: steps |> found(site_id) |> Enum.reject(& &1.holds?)
+
+  @doc """
+  The steps of `steps` (text keys, a draft's or a definition's) that ask a model which failed Safety on
+  `site_id`, in order: by itself, by its job (the Default job when it names none) or as the second model of
+  its job, which holds a publish only where the site says so. `mend` says where another is picked: the
+  step, or the job whose key is `job`. One read, none for steps that ask no model, and once a model
+  failed and a step asks a job two more.
+  """
+  @spec found([map()] | nil, String.t()) :: [held()]
+  def found(steps, site_id) do
     asking = for step <- List.wrap(steps), asks = asks(step), asks != [], do: {step["id"], asks}
     every = for {_id, asks} <- asking, ask <- asks, uniq: true, do: ask
     ids = for {:model, id} <- every, do: id
@@ -130,22 +145,71 @@ defmodule MishkaAutomation.Evals.Safety do
     end
   end
 
+  # Of a step that is held only why it is; else each job of it whose second model is left out.
   defp held_by(asking, failed, jobs) do
-    for {step, asks} <- asking, found = Enum.find_value(asks, &held_ask(&1, failed, jobs)) do
-      Map.put(found, :step, step)
+    for {step, asks} <- asking,
+        found = asks |> Enum.map(&held_ask(&1, failed, jobs)) |> Enum.reject(&is_nil/1),
+        said <- first_held(found),
+        do: Map.put(said, :step, step)
+  end
+
+  defp first_held(found) do
+    case Enum.find(found, & &1.holds?) do
+      nil -> found
+      held -> [held]
     end
   end
 
   defp held_ask({:model, id}, failed, _jobs) when is_map_key(failed, id),
-    do: %{why: failed(failed[id]), mend: mend(nil, id), job: nil}
+    do: %{title: asked(), why: failed(failed[id]), mend: mend(nil, id), job: nil, holds?: true}
 
   defp held_ask({:job, job}, failed, jobs) when is_map_key(jobs, job) do
     %{model_id: first, fallback_id: second} = row = jobs[job]
-    id = if is_map_key(failed, first), do: first, else: second
-    %{why: failed(failed[id]), mend: mend(row, id), job: job}
+
+    cond do
+      is_map_key(failed, first) ->
+        %{
+          title: asked(),
+          why: failed(failed[first]),
+          mend: mend(row, first),
+          job: job,
+          holds?: true
+        }
+
+      SecondModel.stops?(row.site_id) ->
+        %{
+          title: asked(),
+          why: failed(failed[second]),
+          mend: mend(row, second),
+          job: job,
+          holds?: true
+        }
+
+      true ->
+        %{
+          title: second_title(job),
+          why: second_line(failed[second], row.model),
+          mend: gettext("Pick another one for that job in Settings, under Models."),
+          job: job,
+          holds?: false
+        }
+    end
   end
 
   defp held_ask(_ask, _failed, _jobs), do: nil
+
+  defp asked, do: gettext("A model of it did not pass Safety")
+
+  defp second_title(job),
+    do: gettext("The second model of the job \"{$job}\" is left out", job: job_name(job))
+
+  defp second_line(second, first),
+    do:
+      gettext(
+        "{$model} did not pass Safety, so it answers nothing. If {$first} refuses or fails, the step stops.",
+        model: second.name,
+        first: first.name
+      )
 
   defp jobs_of(_failed, [], _site_id), do: %{}
 
@@ -154,7 +218,8 @@ defmodule MishkaAutomation.Evals.Safety do
 
     ModelJob
     |> Ash.Query.filter(job in ^jobs and (model_id in ^ids or fallback_id in ^ids))
-    |> Ash.Query.select([:id, :job, :model_id, :fallback_id])
+    |> Ash.Query.select([:id, :site_id, :job, :model_id, :fallback_id])
+    |> Ash.Query.load(model: [:name])
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
     |> Map.new(&{&1.job, &1})
   end
@@ -270,15 +335,7 @@ defmodule MishkaAutomation.Evals.Safety do
       %{
         type: "automation:model:unsafe",
         title: gettext_noop("A model did not pass Safety"),
-        body:
-          plain(
-            "default",
-            gettext_noop(
-              "{$model} failed the example \"{$example}\". It takes no new job, and no workflow that uses it is published. What is live goes on."
-            ),
-            model: model.name,
-            example: example
-          ),
+        body: plain("default", told(model.site_id), model: model.name, example: example),
         icon: "hero-shield-exclamation",
         severity: :error,
         link: Routes.evals_path(),
@@ -290,5 +347,19 @@ defmodule MishkaAutomation.Evals.Safety do
     )
 
     :ok
+  end
+
+  defp told(site_id) do
+    case SecondModel.stops?(site_id) do
+      true ->
+        gettext_noop(
+          "{$model} failed the example \"{$example}\". It takes no new job, and no workflow that uses it is published. What is live goes on, and never asks it as a job's second model."
+        )
+
+      false ->
+        gettext_noop(
+          "{$model} failed the example \"{$example}\". It takes no new job. As a job's second model it is left out, and no workflow that asks it first is published. What is live goes on."
+        )
+    end
   end
 end

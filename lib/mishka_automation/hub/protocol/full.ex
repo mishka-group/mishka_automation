@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
       %{"method" => "tools/call", "params" => %{"name" => name} = params} = message
       when is_binary(name) and name not in @fixed ->
         conn
-        |> called(message, params, caller |> Catalog.for(caller.group) |> real_name(name))
+        |> called(message, params, real_name(caller, name))
         |> AshAi.handle(caller, group)
 
       _batch_or_other ->
@@ -111,14 +111,20 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   end
 
   @doc """
-  The real name of the tool whose wire name is `wire` among `tools`, else `wire` as it came: the
-  door then refuses it as not found.
+  The real name of the tool whose wire name is `wire`: one `caller` may use on its group, else one of
+  the site's, so the record of a refused call names the tool as every other one does. `wire` as it came
+  when the site has none: the door refuses both the same way.
   """
-  @spec real_name([Tool.t()], String.t()) :: String.t()
-  def real_name(tools, wire) when is_list(tools) and is_binary(wire) do
+  @spec real_name(Caller.t(), String.t()) :: String.t()
+  def real_name(%Caller{} = caller, wire) when is_binary(wire) do
+    named_in(Catalog.for(caller, caller.group), wire) ||
+      named_in(Catalog.site_known(caller.site_id), wire) || wire
+  end
+
+  defp named_in(tools, wire) do
     tools
     |> listable()
-    |> Enum.find_value(wire, fn
+    |> Enum.find_value(fn
       {^wire, tool} -> tool.name
       _other -> nil
     end)

@@ -461,11 +461,13 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   @doc """
   What the drawer of a new key shows of the saved `client`: its name, group, read only, end, and
   the clear key once (its `token` metadata), with its full address on its own site's host
-  (`MishkaAutomation.Hub.Page.Facts.origin/1`), whichever site the page is on.
+  (`MishkaAutomation.Hub.Page.Facts.origin/1`), whichever site the page is on. A rotated key says how
+  many minutes its old one still works (`old_for`, 0 when it stopped).
   """
-  @spec made(HubClient.t()) :: map()
-  def made(%HubClient{} = client) do
+  @spec made(HubClient.t(), non_neg_integer() | nil) :: map()
+  def made(%HubClient{} = client, old_for \\ nil) do
     %{
+      old_for: old_for,
       name: client.name,
       group: client.group,
       read_only: client.read_only,
@@ -476,6 +478,17 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
       id: client.id
     }
   end
+
+  defp old_text(0),
+    do:
+      gettext("The old key stopped. Give the new one to whatever used it: only the key changes.")
+
+  defp old_text(minutes),
+    do:
+      gettext(
+        ".input {$minutes :number}\n.match $minutes\none {{The old key works for 1 more minute. Give the new one to whatever uses it: only the key changes.}}\n* {{The old key works for {$minutes} more minutes. Give the new one to whatever uses it: only the key changes.}}",
+        minutes: minutes
+      )
 
   defp path(group) do
     case Catalog.group(group) do
@@ -489,12 +502,12 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   attr(:target, :any, default: nil)
 
   @doc """
-  The drawer that shows a new key once (`made/2`): the key with Copy, then how to connect an agent
+  The drawer that shows a new or a rotated key once (`made/2`): the key with Copy, then how to connect an agent
   with it (`MishkaAutomationWeb.Hub.Connect`, whose lines read it from `MISHKA_MCP_KEY`), and what it is.
   "I saved it" and closing it send the page `hub_key_done`, which drops the key for good, or the
   component `target` when one draws it (a person's Agent access).
 
-  Test ids: `hub-key-drawer`, `hub-key-token`, `hub-key-copy`, `hub-key-done`.
+  Test ids: `hub-key-drawer`, `hub-key-token`, `hub-key-copy`, `hub-key-old`, `hub-key-done`.
   """
   def drawer(assigns) do
     ~H"""
@@ -524,6 +537,9 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
           {gettext(
             "This is the only time the key is readable. Put it where your agent keeps its secrets, never in a repository."
           )}
+        </Components.drawer_note>
+        <Components.drawer_note :if={@new_key.old_for} tone={:info} testid="hub-key-old">
+          {old_text(@new_key.old_for)}
         </Components.drawer_note>
         <Components.drawer_section title={gettext("Connect an agent with it")}>
           <.live_component

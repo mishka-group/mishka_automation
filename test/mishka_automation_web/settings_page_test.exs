@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.People
   alias MishkaAutomation.People.Holders
-  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Settings.{Defaults, SecondModel}
 
   alias MishkaAutomation.Settings.SiteLimits
 
@@ -384,14 +384,59 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     said = "[data-testid=settings-job-default-unsafe]"
 
     line = view |> element(said) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+    assert unmarked(line) =~ "Left out: did not pass Safety."
     assert unmarked(line) =~ ~s(did not pass Safety: the example "A tool is held" failed.)
-    assert has_element?(view, said, "Nobody publishes a workflow whose step asks this job until")
-    assert has_element?(view, said <> " a[href*='safety']", "Open Safety")
+    assert unmarked(line) =~ "The job has no second model until it passes"
+    assert has_element?(view, said <> " a[href*='safety']", "Try Safety again")
     refute has_element?(view, "[data-testid=settings-job-judge-unsafe]")
+
+    # The model of a job that is asked first stops the publish instead.
+    :ok = Safety.keep([haiku.id], ctx.site.id, {:failed, "A tool is held"})
+    judge = "[data-testid=settings-job-judge-unsafe]"
+    view = open(ctx.site_conn, @path <> "?section=models")
+    assert has_element?(view, judge, "Nobody publishes a workflow whose step asks this job until")
+    assert has_element?(view, judge <> " a[href*='safety']", "Open Safety")
+    :ok = Safety.keep([haiku.id], ctx.site.id, :passed)
+    view = open(ctx.site_conn, @path <> "?section=models")
 
     typed = %{"form" => %{"jobs" => %{"default" => %{"fallback" => "stop"}}}}
     view |> form("#site-jobs-0-form", typed) |> render_change()
     refute has_element?(view, said)
+  end
+
+  test "a site says under its jobs what a second model that failed Safety stops, kept with Save the jobs",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus, "claude-haiku-5-5" => haiku}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-haiku-5-5), opts)
+
+    {:ok, 1} =
+      MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => %{"model" => haiku.id, "effort" => "2", "fallback" => opus.id}
+      })
+
+    :ok = Safety.keep([opus.id], ctx.site.id, {:failed, "A tool is held"})
+    view = open(ctx.site_conn, @path <> "?section=models")
+    form = "#site-jobs-0-form"
+    assert has_element?(view, form, "When a job's second model did not pass Safety")
+    assert has_element?(view, form <> " option[selected]", "Leave it out and tell me")
+
+    view |> form(form, %{"form" => %{"second" => "stop"}}) |> render_change()
+    view |> form(form) |> render_submit()
+    render_async(view)
+
+    assert SecondModel.stops?(ctx.site.id)
+    refute SecondModel.stops?(create_site!().id)
+    said = "[data-testid=settings-job-default-unsafe]"
+    view = open(ctx.site_conn, @path <> "?section=models")
+    assert has_element?(view, said, "No workflow whose step asks this job is published until")
+
+    assert has_element?(
+             view,
+             form <> " option[selected]",
+             "Stop publishing until it is replaced"
+           )
   end
 
   test "a job is cleared with No model, which says that its steps stop until then", ctx do
@@ -501,7 +546,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view = ctx |> conn_of(unquote(person)) |> open(@path <> "?section=models")
       pick = "[data-testid=settings-job-default-model"
-      refute has_element?(view, "#site-jobs-0-form-wrapper select")
+      refute has_element?(view, "#site-jobs-0-form-wrapper select[name^='form[jobs]']")
       assert has_element?(view, pick <> "]", "Pick a model")
 
       view |> element(pick <> "]") |> render_click()
@@ -1447,7 +1492,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(
                view,
                "[data-testid=settings-holders-why]",
-               "needs the permission area of the CMS"
+               "the permission area of the CMS"
              )
 
       refute has_element?(view, "#stand-in-1-form")
@@ -1458,23 +1503,101 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert held(cara) == [@workflow]
     end
 
-    test "Who has it: a reader who does not hold it takes it away but gives it to nobody", ctx do
+    test "Who has it: a reader who may not give it sees who has it and who can give it, no form",
+         ctx do
       cara = person!(ctx, ["admin:api:automation:workflow"])
-      dan = person!(ctx, [])
       view = ctx |> granter!() |> as() |> open(@path <> "?section=who")
 
-      open_holders(view, "api")
-      assert has_element?(view, "#settings-role-window", words("Use the API and the hub"))
-      assert has_element?(view, "[data-testid=settings-holders-takes-only]", "hold yourself")
-      assert offered(view, dan) == []
-      assert offered(view, cara) == [cara.id]
+      assert has_element?(
+               view,
+               "[data-testid=settings-permission-open-change]",
+               "Change who has it"
+             )
 
+      assert has_element?(view, "[data-testid=settings-permission-api-change]", "See who has it")
+
+      open_holders(view, "api")
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-holders-why]",
+               "A master gives and takes it"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-holders-shown]",
+               words(People.display(cara))
+             )
+
+      refute has_element?(view, "#stand-in-1-form")
+      refute has_element?(view, "[data-testid=settings-role-window-save]")
+
+      reader = person!(ctx, ["admin:dashboard:automation:*", "admin:dashboard:permission"])
+      assert {:error, _why} = Holders.change("api", [], [cara.id], reader)
+      assert permissions(cara) == ["admin:api:automation:workflow"]
+    end
+
+    test "Who has it: taking the last permission of a person says so beside Undo", ctx do
+      cara = person!(ctx, [@workflow])
+      dan = person!(ctx, [@workflow, "admin:api:automation:workflow"])
+      view = ctx |> granter!() |> as() |> open(@path <> "?section=who")
+      open_holders(view, "open")
       toggle(view, cara)
+      toggle(view, dan)
       view |> form("#stand-in-1-form") |> render_submit()
+
+      said = unmarked(settled(view))
+      assert said =~ "#{unmarked(People.display(cara))} has no permission of Automation now."
+      refute said =~ "#{unmarked(People.display(dan))} has no permission"
+      refute said =~ "2 people have no permission"
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       settled(view)
-      assert permissions(cara) == []
-      # They could not give it back, so no Undo is offered.
-      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+      assert held(cara) == [@workflow]
+    end
+
+    test "Who has it: on All sites each name has its site, the rest opens, searched and by the page",
+         ctx do
+      other = create_site!()
+
+      named = fn site, n ->
+        [@workflow]
+        |> create_user_with_permissions!(site_id: site.id)
+        |> Ash.Seed.update!(%{name: "Ben #{String.pad_leading(to_string(n), 2, "0")}"})
+      end
+
+      for n <- 1..45, do: named.(ctx.site, n)
+      named.(other, 46)
+
+      every = open(ctx.conn, @path <> "?section=who")
+      open_holders(every, "open")
+      shown = "[data-testid=settings-holders-shown]"
+      search = "#settings-holders-search-free-form"
+      refute has_element?(every, search)
+      every |> element("#{shown} [data-testid=settings-holders-more]") |> render_click()
+
+      every |> form(search, form: %{q: "ben 46"}) |> render_change()
+      assert has_element?(every, "#{shown} [data-testid=settings-holder]", "Ben 46")
+      assert has_element?(every, "#{shown} [data-testid=settings-holder]", other.name)
+      refute has_element?(every, "#{shown} [data-testid=settings-holder]", "Ben 01")
+      refute has_element?(every, "[data-testid=settings-holders-pager]")
+
+      every |> form(search, form: %{q: ctx.site.name}) |> render_change()
+
+      every
+      |> element(
+        "[data-testid=settings-holders-pager-button][phx-value-page='3']:not([data-role])"
+      )
+      |> render_click()
+
+      refute has_element?(every, "#{shown} [data-testid=settings-holder]", "Ben 46")
+      every |> form(search, form: %{q: "nobody of this name"}) |> render_change()
+      assert has_element?(every, shown, "Nobody of them matches.")
+
+      # A person of one site is told no site: all of them are of it.
+      view = open(ctx.site_conn, @path <> "?section=who")
+      open_holders(view, "open")
+      refute has_element?(view, "[data-testid=settings-holder]", ctx.site.name)
     end
 
     test "Who has it: a master on a site changes it and reads masters by name; on All sites it is read",

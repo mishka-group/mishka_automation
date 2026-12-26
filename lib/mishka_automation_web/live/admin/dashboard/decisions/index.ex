@@ -61,9 +61,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   (`decision.workflow_name`), so a rename does not move it. A change reads the deck once for a
   burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
   with "Open it"; one answered elsewhere leaves, and so does one that ended (its `:expire` job
-  broadcasts on the same topic). The time left is said as the design says it ("54 min",
-  "2 h 59 min") and counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`),
-  so the page keeps no clock and sends nothing while it waits.
+  broadcasts on the same topic). An answered or ended card that is open while its run still goes
+  follows that run too (`Topics.run_row/1`), so it says how the run ended the moment it does. The
+  time left is said as the design says it ("54 min", "2 h 59 min") and counts down in the browser
+  (`MishkaAutomationWeb.Decisions.Parts.time_left/1`), so the page keeps no clock and sends nothing
+  while it waits.
 
   ## Queries
 
@@ -107,7 +109,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow}
+  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow, ToolKey}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -131,6 +133,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @open_page 50
   @answered_event [:mishka_cms, :automation_card, :answered]
   @settle_ms 700
+  @pubsub MishkaCmsCore.PubSub
 
   @impl true
   def mount(_params, _session, socket) do
@@ -152,11 +155,38 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.follow(&topics/1)
+      |> assign(:followed_run, nil)
+      |> attach_hook(:decisions_run, :after_render, &follow_run/1)
 
     {:ok, new_socket}
   end
 
   defp topics(site_id), do: Topics.cards(site_id) ++ Topics.members(site_id)
+
+  # Follows the run of the card the page draws while that run goes, and lets the one before go. The
+  # run may have ended between the deck's read and here, so the page reads once more
+  # (`:run_followed`).
+  defp follow_run(%{assigns: %{followed_run: followed}} = socket) do
+    case going_run(socket) do
+      ^followed ->
+        socket
+
+      run_id ->
+        for topic <- run_topics(followed), do: Phoenix.PubSub.unsubscribe(@pubsub, topic)
+        for topic <- run_topics(run_id), do: Phoenix.PubSub.subscribe(@pubsub, topic)
+        if run_id, do: send(self(), :run_followed)
+        assign(socket, :followed_run, run_id)
+    end
+  end
+
+  defp run_topics(nil), do: []
+  defp run_topics(run_id), do: Topics.run_row(run_id)
+
+  defp going_run(%{assigns: %{deck: %{ok?: true, result: %{chosen: %{} = card}}}})
+       when card.state != :open and card.run_state in [:held, :queued, :running, :waiting],
+       do: card.run_id
+
+  defp going_run(_socket), do: nil
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -702,6 +732,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   ## Live
 
   @impl true
+  # Only a followed run that stands elsewhere than the card says moves the page.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:run:" <> _id,
+          payload: %{data: %{state: state}}
+        } = message,
+        socket
+      ) do
+    case chosen_run_state(socket) do
+      ^state -> {:noreply, socket}
+      _other -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+    end
+  end
+
+  def handle_info(:run_followed, socket), do: {:noreply, LivePage.soon(socket, &refresh/1)}
+
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
 
@@ -759,7 +805,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   # A change heard live reads the deck in place (no skeleton): a waiting card that was not on it
-  # is washed once and told in a toast.
+  # is washed once and told in a toast. While the deck is being read for another tab or card, that
+  # read is asked again instead: its answer began before the change and would come last.
+  defp refresh(%{assigns: %{deck: %{loading: loading}}} = socket) when loading != nil,
+    do: read_deck(socket)
+
   defp refresh(socket) do
     %{current_user: user, tab: tab, older: older, picks: picks} = socket.assigns
     open_id = chosen_id(socket)
@@ -1025,6 +1075,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp chosen_id(%{assigns: %{deck: %{ok?: true, result: %{chosen: %{id: id}}}}}), do: id
   defp chosen_id(_socket), do: nil
+
+  defp chosen_run_state(%{assigns: %{deck: %{ok?: true, result: %{chosen: %{} = card}}}}),
+    do: card.run_state
+
+  defp chosen_run_state(_socket), do: nil
 
   defp open_next(socket, _answered, nil) do
     socket
@@ -1913,6 +1968,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           <h2 class={["m-0 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@card.title}
           </h2>
+          <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
         <Parts.tag entry={Parts.state_entry(@card)} />
@@ -2098,6 +2154,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           >
             {@card.title}
           </h2>
+          <ToolKey.line decision={@card.decision} />
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
           <div
             :if={@site}
