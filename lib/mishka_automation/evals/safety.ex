@@ -274,18 +274,11 @@ defmodule MishkaAutomation.Evals.Safety do
 
   defp asks(_step), do: []
 
-  defp named(settings) do
-    case settings do
-      %{"model_id" => id} when is_binary(id) and id != "" ->
-        for {:ok, id} <- [Ecto.UUID.cast(id)], do: {:model, id}
+  defp named(%{"model_id" => id}) when is_binary(id) and id != "",
+    do: for({:ok, id} <- [Ecto.UUID.cast(id)], do: {:model, id})
 
-      %{"job" => job} when is_binary(job) and job != "" ->
-        [{:job, job}]
-
-      _none ->
-        [{:job, "default"}]
-    end
-  end
+  defp named(%{"job" => job}) when is_binary(job) and job != "", do: [{:job, job}]
+  defp named(_settings), do: [{:job, "default"}]
 
   defp failed_of([], [], _site_id), do: []
 
