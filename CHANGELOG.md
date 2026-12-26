@@ -515,6 +515,12 @@
 - The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
   with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
   menu with the next release of the core.
+- The step after a Classify step runs whichever label it picks, with "May answer unsure" on or off: each label used to
+  end the run there, and with it off the workflow could not be published. An Otherwise pipe takes each label with no
+  pipe of its own. The card says how many answers go on, and "Compare with live" and the Publish window name the
+  ways a live version does not have yet (ADR 0092).
+- A step keeps its own effect, publishes and risk when the builder saves it, and in the Code view, where a text only
+  makes a step stricter. "Compare with live" and the Publish window say when a step is held less strictly than before.
 - An agent that signs itself out (`claude mcp logout`) says "Signed out by the agent" at once, in the hub's clients, on
   its page and on its person's, where it still said "Active now". One whose token was used twice says that.
 - The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a

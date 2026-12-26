@@ -16,12 +16,13 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   require Ash.Query
 
-  alias MishkaAutomation.PipeKind
-  alias MishkaAutomation.Workflow.{Definition, Draft, RunsOn}
+  alias MishkaAutomation.{PipeKind, Plugins, StepType}
+  alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Workflow.{Definition, Draft, OwnWords, Parts, RunsOn}
 
   # The parts `named/2` says under a kind of their own, and the edges, which follow from the pipes.
   @told ~w(steps groups triggers pipes edges meta)
-  @by_name [:steps_added, :steps_removed, :steps_changed, :groups_changed]
+  @by_name [:steps_added, :steps_removed, :steps_changed, :groups_changed, :ways_changed]
   # Where the canvas draws things, and what a build marks of a step it filled itself.
   @drawn ["placed", "pipe_ids", Draft.tried_mark(), RunsOn.mark()]
 
@@ -133,9 +134,15 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   are a person's own, by id (the steps `MishkaAutomation.Workflow.Draft.compile/2` makes are left
   out), and a step changed when it runs after another one of its group, or when anything but its place
   on the canvas did; the groups by key, their place left out; the pipes as a whole, the way they are
-  drawn left out; the triggers; the limits, the inputs, the knowledge and whatever else it keeps
+  drawn left out; the ways on of a step with outcomes of its own (a Classify step's labels) where one led
+  nowhere before and now leads to a step both have, though no step and no pipe says so
+  (`ways_changed`); the triggers; the limits, the inputs, the knowledge and whatever else it keeps
   (`settings_changed`); the name and description (`about_changed`). Steps and groups carry their
-  names; the other kinds an empty list. So two that differ in anything a run or a reader of the canvas
+  names; the other kinds an empty list. `ways_changed` has its `ways` too, one entry a step and
+  place: the outcomes (`on`) that lead there now (`to`, a name), or nowhere any more (`to` nil).
+  `steps_changed` has its `looser` when there are any: the steps held less strictly than before,
+  since they say less of themselves (`MishkaAutomation.Workflow.OwnWords.looser/2`) and their type
+  does not say it. So two that differ in anything a run or a reader of the canvas
   meets have a kind here, and `mark/1` is one number for "nothing differs". The Publish window and
   Compare read it.
 
@@ -143,11 +150,56 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   one, the group a trigger starts in when it is the first anyway, the step `compile/2` enters it by. Nor
   is the level, which is the workflow's own and changes without a publish.
   """
-  @spec named(map() | nil, map() | nil) :: [%{kind: atom(), names: [String.t()]}]
+  @spec named(map() | nil, map() | nil) :: [
+          %{
+            required(:kind) => atom(),
+            required(:names) => [String.t()],
+            optional(:looser) => [String.t()],
+            optional(:ways) => [%{step: String.t(), on: [String.t()], to: String.t() | nil}]
+          }
+        ]
   def named(before, now) do
     for %{kind: kind, items: items} <- apart(before, now) do
-      %{kind: kind, names: if(kind in @by_name, do: Enum.map(items, &named_as/1), else: [])}
+      named = %{
+        kind: kind,
+        names: if(kind in @by_name, do: Enum.map(items, &named_as/1), else: [])
+      }
+
+      Map.merge(named, more(kind, items))
     end
+  end
+
+  defp more(:ways_changed, items), do: %{ways: Enum.flat_map(items, &ways/1)}
+
+  defp more(:steps_changed, items) do
+    case for {was, now} = item <- items, milder?(was, now), do: named_as(item) do
+      [] -> %{}
+      names -> %{looser: names}
+    end
+  end
+
+  defp more(_kind, _items), do: %{}
+
+  # What its type says anyway is no less for not being said by the step.
+  defp milder?(was, now),
+    do: OwnWords.looser(was, now) != [] and strictness(was) != strictness(now)
+
+  defp strictness(step) do
+    info =
+      case Plugins.fetch(:step_types, step["type"]) do
+        {:ok, module} -> Plugins.values(module)
+        :error -> nil
+      end
+
+    step |> Gate.facts(info) |> Map.take([:effect, :publishes, :risk_class])
+  end
+
+  defp ways({old, new} = item) do
+    come = for {on, to} <- new["ways"] || %{}, do: {to, on}
+    gone = for {on, _to} <- old["ways"] || %{}, do: {nil, on}
+
+    for {to, ons} <- Enum.group_by(come ++ gone, &elem(&1, 0), &elem(&1, 1)),
+        do: %{step: named_as(item), on: Enum.sort(ons), to: to}
   end
 
   defp named_as({old, new}),
@@ -159,8 +211,9 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   @doc """
   What `named/2` names, each with the part itself before and now, in the one way of saying a thing the
   two are compared in: a step that runs after another one than before says so in its `"after"`, and a
-  group a part stands in, or a pipe leads from or to, is said by its name. A kind with no item is a new
-  order of the same parts.
+  group a part stands in, or a pipe leads from or to, is said by its name. A step whose ways on changed
+  (`:ways_changed`) has them in its `"ways"`, from each outcome to the name of the step it leads to. A
+  kind with no item is a new order of the same parts.
   """
   @spec apart(map() | nil, map() | nil) :: [%{kind: atom(), items: [item()]}]
   def apart(before, now) do
@@ -175,6 +228,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
       groups_changed: groups_changed(before, keyed(before, "groups"), keyed(now, "groups")),
       trigger_changed: listed_changed(before, now, "triggers", & &1["key"]),
       pipes_changed: listed_changed(before, now, "pipes", &{&1["from"], &1["to"]}),
+      ways_changed: ways_changed({before, old}, {now, new}),
       settings_changed: map_changed(before, now, &Map.drop(&1, @told)),
       about_changed: map_changed(before, now, &(&1["meta"] || %{}))
     ]
@@ -217,6 +271,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     :erlang.phash2({
       Map.new(steps, fn {id, step} -> {id, data(step)} end),
       after_which(steps, Map.keys(steps)),
+      ways_on(definition, steps),
       definition |> keyed("groups") |> Map.new(fn {key, group} -> {key, data(group)} end),
       Map.drop(definition, ~w(steps groups edges))
     })
@@ -353,6 +408,77 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   defp data(nil), do: nil
   defp data({_at, item}), do: item
+
+  # The outcomes of the steps both have that led nowhere on one side and lead somewhere on the other,
+  # though the place they lead to and the pipe they take are on both: only how a draft is built says so.
+  defp ways_changed({%{"edges" => _} = before, old}, {%{"edges" => _} = now, new}) do
+    {was, is} = {ways_on(before, old), ways_on(now, new)}
+    kept = MapSet.intersection(MapSet.new(list(before, "pipes")), MapSet.new(list(now, "pipes")))
+    {places, new_places} = {places(before, old), places(now, new)}
+
+    both = for {id, ways} <- is, was[id] not in [nil, ways], do: id
+
+    for {id, step} <- in_order(new, both),
+        then = data(old[id]),
+        gone = only(was[id], is[id], outcomes(step), {new_places, kept}),
+        come = only(is[id], was[id], outcomes(then), {places, kept}),
+        gone != [] or come != [],
+        do: {with_ways(then, gone, places), with_ways(step, come, new_places)}
+  end
+
+  defp ways_changed(_none, _built), do: []
+
+  # The ways of one side the other has not, though it has the outcome, the place and the pipe.
+  defp only(ways, others, outcomes, {places, pipes}) do
+    for {on, {to, pipe}} <- ways,
+        on in outcomes,
+        not is_map_key(others, on),
+        is_map_key(places, to),
+        pipe == nil or pipe in pipes,
+        do: {on, to}
+  end
+
+  defp with_ways(step, [], _places), do: step
+
+  defp with_ways(step, ways, places),
+    do: Map.put(step, "ways", Map.new(ways, fn {on, to} -> {on, places[to]} end))
+
+  # The names of the steps and the groups, by what an edge or a pipe calls them.
+  defp places(definition, steps) do
+    steps = for {id, {_at, step}} <- steps, into: %{}, do: {id, step["name"] || id}
+
+    for %{"key" => key} = group <- list(definition, "groups"),
+        into: steps,
+        do: {{:group, key}, group["name"] || key}
+  end
+
+  # Each step with outcomes of its own, and where each of them that leads somewhere leads: to a step
+  # of a person or, where a step was made there, to its group; and by which pipe.
+  defp ways_on(definition, steps) do
+    pipes = list(definition, "pipes")
+    from = definition |> list("edges") |> Enum.group_by(& &1["from"])
+
+    for {id, {_at, step}} <- steps, own = outcomes(step), own != [], into: %{} do
+      {id,
+       for %{"on" => on} = edge <- from[id] || [], on in own, into: %{} do
+         pipe = edge["pipe"] && Enum.at(pipes, edge["pipe"] - 1)
+         {on, {place(edge["to"], pipe, steps), pipe}}
+       end}
+    end
+  end
+
+  defp place(to, _pipe, steps) when is_map_key(steps, to), do: to
+  defp place(_made, %{"to" => group}, _steps), do: {:group, group}
+  defp place(made, nil, _steps), do: {:group, made |> String.split(Parts.made()) |> hd()}
+
+  defp outcomes(%{"type" => type} = step) when is_binary(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> StepType.own_outcomes(module, step["settings"])
+      :error -> []
+    end
+  end
+
+  defp outcomes(_step), do: []
 
   # The parts of a list by what tells one from another; two that say the same go in their order.
   defp listed_changed(nil, _now, _list, _key), do: :same

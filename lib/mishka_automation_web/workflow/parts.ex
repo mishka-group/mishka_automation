@@ -1451,6 +1451,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   defp change_title(%{kind: :about_changed}), do: gettext("Its name and description")
 
+  defp change_title(%{kind: :ways_changed, name: name}),
+    do: gettext("Where the run goes after {$step}", step: name)
+
   defp change_title(%{how: :order, kind: :pipes_changed}),
     do: gettext("The order its pipes are tried in")
 

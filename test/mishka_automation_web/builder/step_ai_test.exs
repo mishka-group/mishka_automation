@@ -334,7 +334,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         })
 
       render(view)
-      assert has_element?(view, "[data-testid=ai-step-leads]", "Make this step the last one")
+      assert has_element?(view, "[data-testid=ai-step-leads]", "Whichever label it picks")
 
       plain = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
       refute has_element?(plain, "[data-testid=ai-step-leads]")
