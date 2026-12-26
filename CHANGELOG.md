@@ -400,3 +400,6 @@
 - The samples of a development site work when they are started as their start says: a step reads what the start hands,
   or asks for it with a value to go on with. `MishkaAutomation.Dev.Samples.renew/2` brings the samples a site has to
   it, and leaves the ones a person changed.
+- A run that comes to wait for a person's look at a result always has its card, also when its server was lost in that
+  moment: it waited for ever with nothing to answer. A run or a branch that waits while nothing it could wait for is
+  open ends with that reason within five minutes, and can be run again from its step.

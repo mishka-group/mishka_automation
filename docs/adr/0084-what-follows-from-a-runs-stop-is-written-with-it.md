@@ -32,6 +32,12 @@ scheduler, up to five minutes later, brought that run on.
    jobs not yet started. It can only wake one that is parked, so the older job has nothing left to walk.
 5. **The scheduler is the net.** Each minute the trigger of `Wait :child_ended` answers a parked
    waiter whose child has ended, whatever lost the signal.
+   Every five minutes `:left_waiting` of a run and of a branch ends the ones that wait while no wait and no
+   group of theirs is open, with that reason: a restored or changed database, or an older engine, may
+   leave one. It does not hand on the answer of the last wait, which may have been used already.
+6. **A cursor that says what it waits for has it.** Where the cursor's data name the card it waits at (a
+   person's look at a result, a failure or what the checks found), both are one transaction. In two, a
+   server lost between them left a run that waited for a card nobody ever saw.
 
 ## Consequences
 
