@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Pickers do
       `search_people/2` finds them by name or address (`MishkaAutomationWeb.PersonSearch`);
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
       or a holder of all of Automation, else those they are an editor or publisher of;
+      `project_label/2` tells two of one name apart, and names the site for a master;
     * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`) and
       its owner now; `people/2` for a master;
     * `newcomers/2`: the site's people who hold no role in that project yet;
@@ -59,6 +60,7 @@ defmodule MishkaAutomationWeb.Pickers do
   alias MishkaAutomation.{CodingMachine, People, ProjectMember}
   alias MishkaAutomation.Decisions.Audience
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
@@ -216,7 +218,7 @@ defmodule MishkaAutomationWeb.Pickers do
   defp where(%{site_id: nil}), do: gettext("master")
 
   defp where(%{site_id: site_id}) do
-    case MishkaCmsCore.Runtime.States.SiteState.get(site_id) do
+    case SiteState.get(site_id) do
       {:ok, %{name: name}} when is_binary(name) -> name
       _gone -> gettext("another site")
     end
@@ -441,7 +443,7 @@ defmodule MishkaAutomationWeb.Pickers do
   @spec workflow_label(map(), map()) :: String.t()
   def workflow_label(%{site_id: site_id} = workflow, %{current_user: %{site_id: nil}})
       when is_binary(site_id) do
-    case MishkaCmsCore.Runtime.States.SiteState.get(site_id) do
+    case SiteState.get(site_id) do
       {:ok, %{name: site}} -> "#{workflow.name} · #{site}"
       _gone -> workflow.name
     end
@@ -657,9 +659,37 @@ defmodule MishkaAutomationWeb.Pickers do
   """
   @spec seen_project(map(), map()) :: String.t()
   def seen_project(%{site: %{name: site}} = project, %{current_user: %{site_id: nil}}),
-    do: "#{project.name} · #{site}"
+    do: "#{numbered(project)} · #{site}"
 
-  def seen_project(project, _state), do: project.name
+  def seen_project(project, _state), do: numbered(project)
+
+  @doc """
+  What a project reads as in the picker of a form: its name, with its site's for a master (from the sites
+  the node keeps in memory, no query). A site may have two projects of one name, so the second reads
+  "General (2)", as its address does.
+  """
+  @spec project_label(map(), map()) :: String.t()
+  def project_label(%{site_id: site_id} = project, %{current_user: %{site_id: nil}})
+      when is_binary(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: site}} -> "#{numbered(project)} · #{site}"
+      _gone -> numbered(project)
+    end
+  end
+
+  def project_label(project, _state), do: numbered(project)
+
+  # `MishkaSlug.Change` ends the slug of a name that is taken with a number.
+  defp numbered(%{name: name, slug: slug}) when is_binary(slug) do
+    with [_all, number] <- Regex.run(~r/-(\d+)$/, slug),
+         false <- String.ends_with?(name, number) do
+      "#{name} (#{number})"
+    else
+      _its_own_name -> name
+    end
+  end
+
+  defp numbered(%{name: name}), do: name
 
   @doc """
   A table filter's picker of the people who may own a workflow the person sees: the person, and

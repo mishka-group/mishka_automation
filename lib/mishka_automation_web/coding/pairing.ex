@@ -39,6 +39,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   @drawer "coding-code-drawer"
   # The address of the hub with the tools of a coding agent.
   @group "dev"
+  # What the site is called in the settings of the agent.
+  @server "mishka"
 
   @doc "What a page starts with."
   @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -99,7 +101,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   @doc """
   What the drawer shows of `machine` and its clear `code`: the `command` to run, `where` it goes,
   `key?`, whether the person makes a key for it first, `login`, what signs it in with the browser
-  (`connect/1`), its `agent`, and `tell`, the words that is told after that, nil for a runner. The words stand apart, since a command may be a whole file.
+  (`connect/1`), its `agent`, `server`, what the site is called there, and `tell`, the words that is told after
+  that, nil for a runner. The words stand apart, since a command may be a whole file.
   """
   @spec shown(CodingMachine.t(), String.t()) :: map()
   def shown(machine, code) do
@@ -134,7 +137,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   defp command(%{kind: :mcp, site_id: site_id} = machine, origin, code) do
     with {:ok, module} <- Plugins.fetch(:coding_agents, machine.agent),
          %{} = line <- connect(module, Facts.address(origin, @group), site_id) do
-      Map.merge(line, %{tell: tell(code), agent: module.info().label})
+      Map.merge(line, %{tell: tell(code), agent: module.info().label, server: @server})
     else
       _gone ->
         %{
@@ -143,7 +146,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
           key?: false,
           login: nil,
           tell: tell(code),
-          agent: gettext("the agent")
+          agent: gettext("the agent"),
+          server: @server
         }
     end
   end
@@ -155,22 +159,29 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       key?: false,
       login: nil,
       tell: nil,
-      agent: nil
+      agent: nil,
+      server: nil
     }
   end
 
-  # It is copied, so without the marks that keep a value's own writing direction.
-  defp tell(code) do
-    gettext("Pair this machine with the code {$code}", code: code)
-    |> String.replace(["\u2068", "\u2069"], "")
-  end
+  # An agent looks its tools up by their server, so it finds none for a sentence that names no server.
+  defp tell(code),
+    do:
+      gettext("Pair this machine with the code {$code} on the {$server} server.",
+        code: code,
+        server: @server
+      )
+      |> copied()
+
+  # What is copied goes without the marks that keep a value's own writing direction.
+  defp copied(text), do: String.replace(text, ["\u2068", "\u2069"], "")
 
   defp connect(module, address, site_id) do
     registration? = Hub.Settings.registration?(site_id)
 
     setup = %{
       address: address,
-      name: "mishka",
+      name: @server,
       way: if(registration?, do: :browser, else: :key),
       token: nil,
       registration?: registration?
@@ -356,6 +367,9 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         agent: @new_code.agent,
         number: @starts
       )}
+      {gettext("If it has another name there than {$server}, say that one to the agent.",
+        server: @new_code.server
+      )}
     </p>
     <ol class="m-0 flex list-none flex-col gap-3.5 p-0">
       <li
@@ -395,7 +409,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     keyed = if key?, do: [key_step(), terminal_step()], else: []
     login = if login, do: [login_step(login)], else: []
 
-    keyed ++ [add_step(new_code)] ++ login ++ [tell_step(new_code), see_step(), work_step()]
+    keyed ++
+      [add_step(new_code)] ++ login ++ [tell_step(new_code), see_step(), work_step(new_code)]
   end
 
   defp key_step,
@@ -489,7 +504,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         )
     }
 
-  defp work_step,
+  defp work_step(new_code),
     do: %{
       key: :work,
       title: gettext("Give it the work"),
@@ -499,7 +514,12 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         ),
       id: "coding-work",
       where: gettext("To the agent"),
-      code: ~s(#{gettext("Do only this task:")} "#{gettext("paste its title here")}")
+      code:
+        gettext("On the {$server} server, do only the task \"{$title}\".",
+          server: new_code.server,
+          title: gettext("paste its title here")
+        )
+        |> copied()
     }
 
   defp next(new_code),

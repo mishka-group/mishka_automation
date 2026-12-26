@@ -33,8 +33,8 @@ defmodule MishkaAutomation.Coding.Job do
   `cards`: the card in Decisions of each request the reader may answer, by the request. `push`: how the
   branch of a task that is `:opening` gets to its code host (`MishkaAutomation.Coding.Opening.command/2`),
   `pusher` who does it (`MishkaAutomation.Coding.Dispatch.Pushes.by/2`).
-  `closed`: when the first machine that may take a ready task opens, and which, when none is open now
-  (`MishkaAutomation.Coding.Machines.Open.closed/2`).
+  `held`: what keeps a ready task from every machine, nil when one may take it now
+  (`MishkaAutomation.Coding.Machines.Open.held/2`).
   """
   @type t :: %{
           lines: [CodingLine.t()],
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Coding.Job do
           cards: %{String.t() => String.t()},
           push: {:ok | :error, String.t()} | nil,
           pusher: :agent | :runner | :not_named | :person | nil,
-          closed: {DateTime.t(), CodingMachine.t()} | nil,
+          held: {:closed, {DateTime.t(), CodingMachine.t()}} | {:nobody, Open.nobody()} | nil,
           more?: boolean()
         }
 
@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Coding.Job do
   def read(task, tab, user, most) do
     %{lines: [], ask: ask(task, user), talk: [], requests: [], cards: %{}, more?: false}
     |> Map.merge(pushing(task))
-    |> Map.put(:closed, closed(task))
+    |> Map.put(:held, held(task, user))
     |> Map.merge(tab(tab, task, user, most))
   end
 
@@ -140,8 +140,10 @@ defmodule MishkaAutomation.Coding.Job do
 
   defp pushing(_task), do: %{push: nil, pusher: nil}
 
-  defp closed(%{state: :ready} = task), do: [task] |> Open.closed() |> Map.get(task.id)
-  defp closed(_task), do: nil
+  defp held(%{state: :ready} = task, user),
+    do: [task] |> Open.held(reader: user) |> Map.get(task.id)
+
+  defp held(_task, _user), do: nil
 
   # The oldest request the reader may answer, or else the oldest.
   defp ask(%{state: :waiting} = task, user) do
