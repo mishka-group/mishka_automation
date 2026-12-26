@@ -77,7 +77,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a Done when or a loop in a script language a master has not turned on for the site (`MishkaAutomation.ScriptLanguages.on?/2`), which the save refuses too | error | Groups and pipes | — |
   | `memory_off`: the workflow runs in memory (its `run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
   | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
-  | `answer_durable`: a start answers a CMS event, and the workflow is durable, whose runs begin only after the action is done; a publish is refused. Told of a draft that does not build too | error | Answer the caller | "Run it in memory", on a site whose memory runs a master turned on: a window that sets how the workflow runs (`MishkaAutomationWeb.Builder.FormWindow.RunInMemory`) |
+  | `answer_start`: a start answers a CMS event at once, and a step on its line waits (a person, a time, a coding agent, another workflow), or changes something while nothing there answers. It is the cause of the line's other findings and stands before every other error; where an event tells the same once it is done (`MishkaAutomation.Triggers.Events.told_after/1`) those are not told apart | error | Answer the caller | "Start once … instead", which starts on that event and reads its fields where it hands them; none when there is no such event |
+  | `answer_durable`: a start answers a CMS event, and the workflow is durable, whose runs begin only after the action is done; a publish is refused. Told of a draft that does not build too | error | Answer the caller | "Run it in memory", on a site whose memory runs a master turned on, while no step of the draft waits, and `answer_start`'s own while nothing answers yet: a window that sets how the workflow runs (`MishkaAutomationWeb.Builder.FormWindow.RunInMemory`) |
   | `answer_time`, `answer_waits`, `answer_changes`, `answer_web`, `answer_none`, `answer_says`: a start answers a CMS event inside the action that asks, and a part of its line cannot (`MishkaAutomation.Triggers.Answering`, the sentence its own); a publish is refused. Of a draft that does not build only `answer_time` is told, since the others follow the built line | error | Answer the caller | — |
   | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
@@ -128,7 +129,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Stopped, Use}
-  alias MishkaAutomation.Triggers.Answering
+  alias MishkaAutomation.Triggers.{Answering, Events, OnlyWhen}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, Handed, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
@@ -161,8 +162,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     workflow = workflow(ctx)
     to_do = Publishing.findings(draft, Map.put(ctx, :site_id, Document.site_of(ctx)))
 
+    # Rows of one level stand in this order, so a start that is the cause of others comes first.
+    {starts, answers} = answering(draft, ctx, workflow)
+
     own =
-      unasked(found, to_do) ++
+      starts ++
+        unasked(found, to_do) ++
         empty ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
@@ -183,7 +188,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         script_loops(document, ctx) ++
         paths(document) ++
         memory(draft, ctx, run_mode(workflow)) ++
-        answering(draft, ctx, workflow) ++
+        answers ++
         starter_permission(workflow) ++
         before_publish(document, draft, to_do, ctx, workflow)
 
@@ -1150,26 +1155,133 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         do: {id, retry}
       )
 
-  # A start that answers a CMS event (#146): what on its line cannot be there while an action waits.
+  # The starts that answer a CMS event (#146): `{causes, others}`. A start that cannot do what its line
+  # asks is one row, the cause, with what on the line cannot be there while an action waits beside it.
   defp answering(draft, ctx, workflow) do
     site_id = Document.site_of(ctx)
-    mode = run_mode(workflow)
+    found = answering_found(draft, site_id, run_mode(workflow))
+    taken = found |> Enum.map(&elem(&1, 0)) |> answered_already(site_id, workflow, ctx)
+    steps = List.wrap(draft["steps"])
 
-    {starts, found} =
-      case Draft.definition(draft, site_id, run_mode: mode) do
-        {:ok, definition} ->
-          {Answering.starts(definition.triggers), Answering.findings(definition, site_id)}
+    memory =
+      {MishkaAutomation.Memory.on?(site_id), Enum.any?(steps, &Answering.waits?(&1["type"]))}
 
-        {:error, _errors} ->
-          starts = draft["triggers"] |> List.wrap() |> Answering.starts()
-          {starts, Answering.start_findings(starts, to_string(mode), site_id)}
-      end
+    {causes, others} =
+      found
+      |> Enum.map(fn {{key, _event, _timeout_ms} = start, own} ->
+        caused(start, own ++ Enum.filter(taken, &(&1.trigger == key)), steps)
+      end)
+      |> Enum.unzip()
 
-    Enum.map(
-      found ++ answered_already(starts, site_id, workflow, ctx),
-      &answering_row(&1, site_id)
-    )
+    rows = others |> Enum.concat() |> Answering.once() |> Enum.map(&answering_row(&1, memory))
+    {Enum.concat(causes), rows}
   end
+
+  # Of a draft that does not build, a step is on a start's line for sure when that is the only start.
+  defp answering_found(draft, site_id, mode) do
+    case Draft.definition(draft, site_id, run_mode: mode) do
+      {:ok, definition} ->
+        Answering.by_start(definition, site_id)
+
+      {:error, _errors} ->
+        triggers = List.wrap(draft["triggers"])
+
+        steps = if match?([_only], triggers), do: List.wrap(draft["steps"]), else: []
+        held = Answering.held(steps, site_id)
+
+        for start <- Answering.starts(triggers),
+            do: {start, Answering.start_findings([start], to_string(mode), site_id) ++ held}
+    end
+  end
+
+  # A step that waits, or one that changes something with no answer anywhere, says that the person
+  # wanted to start once the thing is done. Where an event tells that, the start is the one thing to
+  # change and the rest goes with it.
+  defp caused({key, event, _timeout_ms}, found, steps) do
+    case culprit(found, steps) do
+      nil ->
+        {[], if(Enum.any?(steps, &answer?/1), do: found, else: either(found, event))}
+
+      {why, id} ->
+        told = Events.told_after(event)
+        step = Enum.find(steps, &(&1["id"] == id))
+        {[start_row(key, why, step["name"] || id, told)], beside(found, told)}
+    end
+  end
+
+  # Before a step says what the person wants, both ways are offered: to check it, or to start later.
+  defp either(found, event) do
+    case Events.told_after(event) do
+      nil ->
+        found
+
+      told ->
+        Enum.map(found, fn
+          %{rule: "answer_durable"} = durable -> Map.put(durable, :once, told.once)
+          other -> other
+        end)
+    end
+  end
+
+  defp culprit(found, steps) do
+    waits = Enum.find(found, &(&1.rule == "answer_waits"))
+    changes = Enum.find(found, &(&1.rule == "answer_changes"))
+
+    cond do
+      waits != nil -> {:waits, waits.step}
+      changes != nil and not Enum.any?(steps, &answer?/1) -> {:changes, changes.step}
+      true -> nil
+    end
+  end
+
+  defp answer?(step), do: step["type"] == Plugins.key(StepType.Answer)
+
+  defp beside(found, nil), do: Enum.reject(found, &(&1.rule == "answer_durable"))
+  defp beside(_found, _told), do: []
+
+  defp start_row(key, why, step, told) do
+    {message, detail, else_do} = start_words(why, step)
+
+    %{
+      rule: "answer_start",
+      level: :error,
+      group: gettext("Answer the caller"),
+      node: key,
+      message: message,
+      detail: detail,
+      suggestion:
+        if(told,
+          do:
+            gettext(
+              "Start once it is done instead: the workflow then runs in the background and may take as long as it needs."
+            ),
+          else: else_do
+        ),
+      fixes: after_fix(told[:once])
+    }
+  end
+
+  defp start_words(:waits, step),
+    do:
+      {gettext("This start leaves no time to wait"),
+       gettext(
+         ~s(It checks something while it is being done and answers at once, but "{$step}" waits, and whoever saves or publishes would wait with it.),
+         step: step
+       ),
+       gettext(
+         "No event tells when this is done, so take the step that waits out, or put it in a workflow with another start."
+       )}
+
+  defp start_words(:changes, step),
+    do:
+      {gettext("This start is only for checking"),
+       gettext(
+         ~s(It checks something while it is being done and answers yes or no, but nothing here answers, and "{$step}" does more than read.),
+         step: step
+       ),
+       gettext(
+         "No event tells when this is done, so take that step out, or put it in a workflow with another start."
+       )}
 
   defp answered_already([], _site_id, _workflow, _ctx), do: []
   defp answered_already(_starts, nil, _workflow, _ctx), do: []
@@ -1186,46 +1298,55 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         do: Map.put(found, :trigger, key)
   end
 
-  defp answering_row(found, site_id) do
-    memory? = MishkaAutomation.Memory.on?(site_id)
-
+  defp answering_row(found, memory) do
     %{
       rule: found.rule,
       level: found.level,
       group: gettext("Answer the caller"),
       message: answering_words(found.rule),
       detail: found.message,
-      suggestion: answering_advice(found.rule, memory?),
-      fixes: answering_fixes(found.rule, memory?)
+      suggestion: answering_advice(found.rule, memory),
+      fixes: after_fix(found[:once]) ++ answering_fixes(found.rule, memory)
     }
     |> memory_target(found)
   end
 
+  defp after_fix(nil), do: []
+  defp after_fix(once), do: [%{fix: "after", label: once}]
+
   # How it runs is the workflow's own, never its draft's, so the fix is a window, which asks first.
-  defp answering_fixes("answer_durable", true),
+  # `memory` is whether the site has memory runs, and whether a step of the draft waits, which a run
+  # in memory never can.
+  defp answering_fixes("answer_durable", {true, false}),
     do: [%{fix: "memory", label: gettext("Run it in memory")}]
 
-  defp answering_fixes(_rule, _memory?), do: []
+  defp answering_fixes(_rule, _memory), do: []
 
-  defp answering_advice("answer_durable", true),
+  defp answering_advice("answer_durable", {_on?, true}),
     do:
       gettext(
-        "A run in memory answers at once. It keeps no journal and never waits for a person."
+        "Another step of this workflow waits, which a run in memory cannot: put this start and what answers it in a workflow of its own."
       )
 
-  defp answering_advice("answer_durable", false),
+  defp answering_advice("answer_durable", {true, false}),
     do:
       gettext(
-        "Memory runs are off for this site: a master turns them on first, in Automation's Settings, Memory runs."
+        "A run in memory goes through at once: it writes nothing down and never waits for a person."
       )
 
-  defp answering_advice("answer_twice", _memory?),
+  defp answering_advice("answer_durable", {false, false}),
+    do:
+      gettext(
+        "Runs in memory, which go through at once and write nothing down, are off for this site: a master turns them on first, in Automation's Settings, Memory runs."
+      )
+
+  defp answering_advice("answer_twice", _memory),
     do:
       gettext(
         "An action waits for one workflow, so this one cannot be published while the other answers."
       )
 
-  defp answering_advice(_line, _memory?),
+  defp answering_advice(_line, _memory),
     do:
       gettext(
         "The action waits for this workflow, so everything up to its answer only reads, and is quick."
@@ -1258,12 +1379,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             message: gettext("Memory runs are off for this site"),
             detail:
               gettext(
-                "A memory run keeps no journal and is lost if the server stops, so a master turns memory runs on for a site."
+                "A run in memory goes through at once, writes nothing down and is lost if the server stops, so a master turns memory runs on for a site."
               ),
             suggestion:
               gettext(
                 "Ask a master to turn memory runs on for this site, or switch this workflow to durable on its Settings tab."
-              ),
+              ) <> " " <> durable_words(),
             fixes: []
           }
         ]
@@ -1291,7 +1412,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             suggestion:
               gettext(
                 "If this workflow needs them, switch it to durable on its Settings tab; else nothing to do."
-              ),
+              ) <> " " <> durable_words(),
             fixes: []
           }
         ]
@@ -1306,12 +1427,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       level: :error,
       group: run_mode_group(),
       message: message,
-      detail: found.message,
-      suggestion: suggestion,
+      detail: found.message <> " " <> in_memory_words(),
+      suggestion: suggestion <> " " <> durable_words(),
       fixes: []
     }
     |> memory_target(found)
   end
+
+  # What the two ways to run mean, wherever a row names them.
+  defp in_memory_words,
+    do: gettext("In memory, a run goes through at once and nothing of it is written down.")
+
+  defp durable_words,
+    do: gettext("Durable, every step is written down, and a run may wait for days.")
 
   defp memory_target(row, %{step: step}) when is_binary(step), do: Map.put(row, :node, step)
 
@@ -2544,11 +2672,79 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> connected()
   end
 
+  defp fixed(rule, "after", found, document, _ctx)
+       when rule in ["answer_start", "answer_durable"] do
+    alone? = match?([_only], TriggerPart.ordered(document.nodes))
+
+    ops =
+      Enum.flat_map(found, fn %{node: id} ->
+        node = Enum.find(document.nodes, &(Helpers.field(&1, :id) == id))
+        settings = TriggerPart.of_node(node)["settings"]
+        %{event: told} = Events.told_after(settings["event"])
+        moved = moved_fields(settings["event"], told)
+
+        [
+          %{
+            kind: :set_data,
+            id: id,
+            path: ["trigger", "settings"],
+            value: after_settings(settings, told.key, moved)
+          }
+          | if(alone?, do: read_moved(document, moved), else: [])
+        ]
+      end)
+
+    {:ops, ops, gettext("Fixed: starts once it is done")}
+  end
+
   defp fixed("answer_durable", "memory", _found, _document, _ctx),
     do: {:window, MishkaAutomationWeb.Builder.FormWindow.RunInMemory}
 
   defp fixed(_rule, _fix, _found, _document, _ctx),
     do: {:error, gettext("This fix is not offered here.")}
+
+  # The names of the event `asked` that `told` hands under another: `title` is `post.title` there.
+  defp moved_fields(asked, told) do
+    for field <- Events.field_paths(asked) -- told.fields,
+        to = Enum.find(told.fields, &String.ends_with?(&1, "." <> field)),
+        [first | _inner] = String.split(field, "."),
+        into: %{},
+        do: {first, String.replace_suffix(to, field, first)}
+  end
+
+  # What only a start that answers has goes; its "Only when" reads the fields where they are now.
+  defp after_settings(settings, event, moved) do
+    settings
+    |> Map.drop(~w(delivery timeout_ms fallback refusal))
+    |> Map.put("event", event)
+    |> Map.replace_lazy("only_when", &OnlyWhen.moved(&1, moved))
+  end
+
+  # The ops that make every part of the draft read each moved field where it is now.
+  defp read_moved(_document, moved) when moved == %{}, do: []
+
+  defp read_moved(document, moved) do
+    parts = Enum.reject(document.nodes, &TriggerPart.trigger?/1)
+
+    for part <- parts ++ document.containers ++ document.edges,
+        {key, value} <- plain(Helpers.field(part, :data) || %{}),
+        now = reads_moved(value, moved),
+        now != value,
+        do: %{kind: :set_data, id: Helpers.field(part, :id), path: [key], value: now}
+  end
+
+  defp reads_moved(%{} = map, moved) when not is_struct(map),
+    do: Map.new(map, fn {key, value} -> {key, reads_moved(value, moved)} end)
+
+  defp reads_moved(list, moved) when is_list(list), do: Enum.map(list, &reads_moved(&1, moved))
+
+  defp reads_moved(text, moved) when is_binary(text) do
+    Regex.replace(~r/(?<![\w.])input\.([\w-]+)/u, text, fn _whole, field ->
+      "input." <> Map.get(moved, field, field)
+    end)
+  end
+
+  defp reads_moved(other, _moved), do: other
 
   defp connected(sentence) when is_binary(sentence), do: {:error, sentence}
 

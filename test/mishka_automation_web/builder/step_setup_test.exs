@@ -446,10 +446,17 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert step_line(view, "send_email") =~ "not set up yet"
     view |> element("#pb-graph-node-send_email") |> render_click()
     form = "#step-setup-send_email-form"
+    picker = "[id^=multi-select-step-setup-send_email][id$=-people]"
     assert has_element?(view, form, "People who get it")
 
     view
-    |> element("[id^=multi-select-step-setup-send_email][id$=-people]")
+    |> element(picker)
+    |> render_hook("relation_search", %{"filter" => "people", "value" => "somebody@elsewhere"})
+
+    assert has_element?(view, form, ~s(Anyone else goes under "Or an address" below.))
+
+    view
+    |> element(picker)
     |> render_hook("relation_toggle", %{
       "filter" => "people",
       "id" => mate.id,
