@@ -167,7 +167,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     %{
       labels:
         gettext(
-          "Each label needs a key of small letters, digits and _ that starts with a letter, at most 40 long, and what it means, at most 300."
+          "Each label needs a key of small letters, digits and _ that starts with a letter, at most 40 long. \"What it means\" is required too, at most 300 letters."
         )
     }
   end
