@@ -205,7 +205,10 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       <Components.stat_tile
         label={gettext("Calls today (UTC)")}
         value={@view.numbers.calls || "—"}
-        note={gettext("across its keys")}
+        note={
+          (@view.access == :open && gettext("by anyone, no key needed")) ||
+            gettext("across its keys")
+        }
         testid="hub-mcp-number-calls"
       />
     </div>

@@ -195,7 +195,7 @@ defmodule MishkaAutomation.EvalCase do
       description "Adds the check of a kind of problem to an example made from a run: the suite's own (`MishkaAutomation.Evals.Proposals`)."
       require_atomic? false
       accept [:expect]
-      change EvalCaseFits
+      change {EvalCaseFits, rests?: true}
     end
 
     create :ship do

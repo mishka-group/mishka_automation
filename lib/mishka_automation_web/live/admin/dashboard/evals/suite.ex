@@ -157,7 +157,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(page_title: gettext("Eval suite"), at: id, person: user, reader: user, filters: %{})
     |> assign(evals?: AccessPermissions.match?(user, %{}, permissions: @evals))
     |> assign(window: nil, form_round: 0, opened: nil, drawer: nil, cases_state: nil)
-    |> assign(may_manage?: false, case_form: nil, at_most: nil, current?: nil)
+    |> assign(may_manage?: false, may_write?: false, case_form: nil, at_most: nil, current?: nil)
     |> assign(waiting: 0, reading: @reading, proposals: [])
     |> assign(settings_round: 0, other_models: [], asked_case: nil)
     |> Ask.attach()
@@ -299,10 +299,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     socket
     |> assign(suite: suite, missing: nil, page_title: suite.shown_name, context: context)
     |> assign(reader: user, may_manage?: may_manage?(suite, user), case_form: case_form(suite))
+    |> then(&assign(&1, :may_write?, &1.assigns.may_manage? and not rests?(suite)))
     |> assign(tabs: PageParts.all(@page, :tab, context), remedy: remedy(suite))
     |> assign(:trial, trial(suite, user))
     |> waiting()
   end
+
+  # The suite of an archived workflow is read only until the workflow is restored.
+  defp rests?(suite), do: match?(%{unready: %{rests?: true}}, suite)
 
   # A suite that never ran by itself may have been tried on a model, the one in use or another.
   defp trial(%{last_run: %EvalRun{}}, _user), do: nil
@@ -464,7 +468,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
-  def handle_event("eval_add", _params, %{assigns: %{suite: %{}, case_form: form}} = socket)
+  def handle_event(
+        "eval_add",
+        _params,
+        %{assigns: %{suite: %{}, may_write?: true, case_form: form}} = socket
+      )
       when not is_nil(form) do
     new_socket =
       socket
@@ -489,7 +497,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   def handle_event(
         "eval_import",
         _params,
-        %{assigns: %{suite: %{}, may_manage?: true}} = socket
+        %{assigns: %{suite: %{}, may_write?: true}} = socket
       ) do
     new_socket =
       socket
@@ -747,12 +755,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
-  def handle_event("eval_read_runs", _params, %{assigns: %{may_manage?: true}} = socket) do
+  def handle_event("eval_read_runs", _params, %{assigns: %{may_write?: true}} = socket) do
     :ok = Candidates.offer(socket.assigns.suite)
     {:noreply, socket |> assign(:reading, @reading) |> read_next() |> opened_reading()}
   end
 
-  def handle_event("eval_read", %{"id" => id}, %{assigns: %{may_manage?: true}} = socket) do
+  def handle_event("eval_read", %{"id" => id}, %{assigns: %{may_write?: true}} = socket) do
     {:noreply,
      socket |> assign(:reading, @reading) |> read_next(Helpers.uuid(id)) |> opened_reading()}
   end
@@ -807,7 +815,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
-  def handle_event("eval_read_template", _params, %{assigns: %{may_manage?: true}} = socket) do
+  def handle_event("eval_read_template", _params, %{assigns: %{may_write?: true}} = socket) do
     case FromTemplate.bring(socket.assigns.suite, workflow(socket)) do
       0 ->
         {:noreply, socket}
@@ -1277,7 +1285,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         Map.merge(assigns.context, %{
           filters: assigns.filters,
           cases_state: assigns.cases_state,
-          may_manage?: assigns.may_manage?,
+          may_manage?: assigns.may_write?,
           form_round: assigns.settings_round,
           settings_dirty?: Windows.inline_dirty?(assigns),
           at: assigns.at,
@@ -1359,7 +1367,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           >
             {gettext("Open the workflow")}
           </Components.action_button>
-          <span :if={@may_manage?} class="flex flex-col items-start gap-1">
+          <span :if={@may_write?} class="flex flex-col items-start gap-1">
             <Components.action_button
               class="h-10!"
               icon="plus"
@@ -1378,7 +1386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
             </span>
           </span>
           <Components.action_button
-            :if={@may_manage? and @suite.kind == :workflow}
+            :if={@may_write? and @suite.kind == :workflow}
             class="h-10!"
             icon="eye"
             phx-click="eval_read_runs"
@@ -1455,7 +1463,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           :if={match?({:case, _}, @drawer)}
           suite={@suite}
           kase={elem(@drawer, 1)}
-          may?={@may_manage?}
+          may?={@may_write?}
           edits?={not is_nil(@case_form)}
         />
       </Windows.drawer>
@@ -1722,7 +1730,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   defp unready_text(%{rests?: true}),
     do:
       gettext(
-        "Its workflow is archived, so its cases rest: they don't run, by hand or at night, and count in no number. Restore the workflow and they go on."
+        "Its workflow is archived, so its cases rest: they don't run, by hand or at night, count in no number and can't be changed. Restore the workflow and they go on."
       )
 
   defp unready_text(%{why: why}),

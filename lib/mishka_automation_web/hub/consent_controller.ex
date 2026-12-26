@@ -287,10 +287,10 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
       {:ok, group, given}
     else
       :many ->
-        {:error, "invalid_scope", "name exactly one group of this site, as mcp:<group>"}
+        {:error, "invalid_scope", "name exactly one MCP of this site, as mcp:<its address>"}
 
       _not_allowed ->
-        {:error, "access_denied", "this person may not use this group on this site"}
+        {:error, "access_denied", "this person may not use this MCP on this site"}
     end
   end
 

@@ -285,7 +285,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
       |> put_resp_header("www-authenticate", challenge)
       |> put_status(401)
 
-    json(new_conn, %{error: "A valid access key or sign-in for this site and group is needed."})
+    json(new_conn, %{error: "A valid access key or sign-in for this MCP on this site is needed."})
   end
 
   # `WWW-Authenticate: Bearer …` from ordered auth-params, each an RFC 7235 quoted-string with `"`

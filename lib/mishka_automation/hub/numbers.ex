@@ -347,11 +347,12 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   @doc """
   What each person has on each MCP of `pairs` (`{key, user_id}`, the MCP by its key) on `site_id`:
-  their live keys and agent sign-ins there (not revoked, not ended), when one was last used and
-  their calls there today (the UTC day), as `%{{key, user_id} => %{keys:, agents:, last_used_at:,
-  calls:}}`, every pair answered. Two reads, whatever the count: the live clients of the pairs'
-  people on the pairs' MCPs, and one aggregate of the calls with a sum for each pair. One MCP's
-  People tab asks it for its list (`MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`),
+  their live keys and agent sign-ins there (not revoked, not ended), when they last used it, with
+  a key that is over by now too, and their calls there today (the UTC day), as `%{{key, user_id} =>
+  %{keys:, agents:, last_used_at:, calls:}}`, every pair answered. Two reads, whatever the count:
+  the clients of the pairs' people on the pairs' MCPs, and one aggregate of the calls with a sum
+  for each pair. One MCP's People tab asks it for its list
+  (`MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`),
   a person's page for their MCPs (`MishkaAutomation.Resources.Calculations.HubMcpPersonOn`).
 
       Hub.Numbers.person_on(site.id, [{"shop", ava.id}, {"support", ava.id}])
@@ -367,14 +368,16 @@ defmodule MishkaAutomation.Hub.Numbers do
     pairs = Enum.uniq(pairs)
     {keys, users} = pairs |> Enum.unzip() |> then(fn {k, u} -> {Enum.uniq(k), Enum.uniq(u)} end)
 
-    with {:ok, clients} <- clients_of(site_id, keys, users, now),
+    with {:ok, clients} <- clients_of(site_id, keys, users),
          {:ok, calls} <- calls_of(site_id, pairs, today(now)) do
       clients = Enum.group_by(clients, &{&1.group, &1.user_id})
 
       {:ok,
        Map.new(pairs, fn pair ->
          mine = Map.get(clients, pair, [])
-         {agents, keys} = Enum.split_with(mine, &(&1.kind != :key))
+
+         {agents, keys} =
+           mine |> Enum.filter(&live?(&1, now)) |> Enum.split_with(&(&1.kind != :key))
 
          {pair,
           %{
@@ -388,13 +391,14 @@ defmodule MishkaAutomation.Hub.Numbers do
     end
   end
 
-  defp clients_of(site_id, keys, users, now),
+  defp live?(%{revoked_at: revoked_at, ends_at: ends_at}, now),
+    do: is_nil(revoked_at) and DateTime.after?(ends_at, now)
+
+  defp clients_of(site_id, keys, users),
     do:
       HubClient
-      |> Ash.Query.filter(
-        group in ^keys and user_id in ^users and is_nil(revoked_at) and ends_at > ^now
-      )
-      |> Ash.Query.select([:group, :user_id, :kind, :last_used_at])
+      |> Ash.Query.filter(group in ^keys and user_id in ^users)
+      |> Ash.Query.select([:group, :user_id, :kind, :last_used_at, :revoked_at, :ends_at])
       |> Ash.read(tenant: site_id, authorize?: false)
 
   defp calls_of(site_id, pairs, today) do

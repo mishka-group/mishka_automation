@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Decisions.{Card, Settings}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{AnswerFixPanel, Draft, ToolKey}
   alias MishkaAutomationWeb.Design
@@ -255,13 +255,23 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   else reads both names. A card that moved on by itself names no giver.
   """
   @spec given_words(map(), String.t() | nil) :: String.t()
-  def given_words(%{given_by_id: me} = card, me) when is_binary(me),
-    do:
-      gettext(
-        "You gave this card to {$name} {$ago}. They were told in the admin. You can still answer it until they do.",
-        name: person(card.given_to),
-        ago: ago(card.given_at)
-      )
+  def given_words(%{given_by_id: me} = card, me) when is_binary(me) do
+    names = [name: person(card.given_to), ago: ago(card.given_at)]
+
+    case Settings.email?(card.site_id) do
+      true ->
+        gettext(
+          "You gave this card to {$name} {$ago}. They were told in the admin and by email. You can still answer it until they do.",
+          names
+        )
+
+      false ->
+        gettext(
+          "You gave this card to {$name} {$ago}. They were told in the admin. You can still answer it until they do.",
+          names
+        )
+    end
+  end
 
   def given_words(%{given_to_id: me, given_by_id: nil} = card, me),
     do: gettext("This card was given to you {$ago}.", ago: ago(card.given_at))
