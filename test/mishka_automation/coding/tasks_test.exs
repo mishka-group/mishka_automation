@@ -289,6 +289,12 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert context.branch == task.branch
     end
 
+    test "hands an empty value over as empty, never as a word", ctx do
+      task = claimed!(ctx, input: %{"title" => nil, "body" => ""})
+      context = call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
+      assert %{title: nil, body: ""} = context.input
+    end
+
     test "writes one numbered line and one message for each word, with its keys hidden", ctx do
       task = claimed!(ctx)
       listen(ctx)
