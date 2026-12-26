@@ -393,6 +393,18 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
     end
   end
 
+  @doc "Whether the person on \"Change what it may call\" may only make the client do less (`MishkaAutomation.Resources.Validations.HubActsAs.may_give?/2`)."
+  @spec less_only?(map()) :: boolean()
+  def less_only?(%{defaults: %{gives?: false}}), do: true
+  def less_only?(_state), do: false
+
+  @doc "The most calls a minute such a person may set, under the box; nil for anybody else."
+  @spec calls_text(map()) :: String.t() | nil
+  def calls_text(state) do
+    if less_only?(state),
+      do: gettext("At most {$count :number}.", count: state.defaults[:calls_a_minute])
+  end
+
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
   attr(:defaults, :map, required: true)
