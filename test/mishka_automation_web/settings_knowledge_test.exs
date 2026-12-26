@@ -14,13 +14,16 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import ExUnit.CaptureLog, only: [capture_log: 1]
   import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
   import MishkaAutomation.Test.Spend, only: [usage!: 2]
 
+  alias MishkaAutomation.AI.Hooks.KeyCheck
   alias MishkaAutomation.Knowledge.{Reranker, Spaces, VoiceModel}
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Spend.Budgets
+  alias MishkaAutomation.Test.AI
   alias MishkaCmsCore.Test.Factory
 
   @path "/admin/dashboard/automation/settings?section=knowledge"
@@ -53,6 +56,8 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       )
 
     on_exit(fn -> MishkaCmsCore.Settings.put(Reranker.key(), %{}, site_id: ctx.site.id) end)
+    # A provider that names no embedding model here is asked for its list as the page opens.
+    AI.key_check()
     %{keeper: keeper, keeper_conn: log_in(build_conn_for_host(), keeper)}
   end
 
@@ -495,7 +500,35 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
       assert [form] = text(view, "#knowledge-embedding-0-form")
       assert form =~ "No model provider of this site can embed."
+      assert [without] = text(view, "[data-testid=settings-knowledge-without]")
+      assert without =~ "Anthropic is connected, but has no model for search by meaning."
+      assert without =~ "Open Anthropic"
+      refute without =~ "another address"
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-knowledge-without] a[href='/admin/dashboard/automation/settings/providers/anthropic?tab=overview']"
+             )
+
       assert has_element?(view, "[data-testid=settings-knowledge-see-cost][disabled]")
+    end
+
+    gateway = [
+      actor: ctx.keeper,
+      kind: "openai_compatible",
+      name: "Our gateway",
+      wire: :anthropic,
+      base_url: "https://203.0.113.30/anthropic",
+      keys: ["sk-test-gateway"]
+    ]
+
+    on_provider!(ctx.site, gateway)
+
+    for view <- views do
+      settled(view)
+      assert [without] = text(view, "[data-testid=settings-knowledge-without]")
+      assert without =~ "Anthropic and Our gateway are connected, but have no model for search"
+      assert without =~ "type that address on its page: Replace the key, then More."
     end
 
     on_provider!(ctx.site, actor: ctx.keeper, kind: "openai", keys: ["sk-test-ours"])
@@ -504,6 +537,133 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       settled(view)
       assert [form] = text(view, "#knowledge-embedding-0-form")
       refute form =~ "No model provider of this site can embed."
+      refute has_element?(view, "[data-testid=settings-knowledge-without]")
+    end
+  end
+
+  describe "a provider that names no embedding model here" do
+    setup ctx do
+      row =
+        on_provider!(ctx.site,
+          actor: ctx.keeper,
+          kind: "openai_compatible",
+          name: "Two addresses",
+          wire: :anthropic,
+          base_url: "https://203.0.113.30/anthropic",
+          embeds_url: "https://203.0.113.30/openai/v1",
+          keys: ["sk-test-two"]
+        )
+
+      note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+      index!(ctx.site)
+      %{row: row}
+    end
+
+    defp lists(status, body) do
+      test = self()
+
+      Req.Test.stub(KeyCheck, fn conn ->
+        send(test, {:listed, conn.request_path})
+        conn |> Plug.Conn.put_status(status) |> Req.Test.json(body)
+      end)
+    end
+
+    test "is asked once for its own list, whose model is picked, priced and kept", ctx do
+      lists(200, %{
+        "data" => [
+          %{"id" => "our-chat", "type" => "chat"},
+          %{"id" => "qwen3-embedding-8b", "name" => "Qwen3 8B", "type" => "embedding"},
+          %{
+            "id" => "vectors-1",
+            "name" => "Vectors 1",
+            "type" => "embedding",
+            "limit" => %{"context" => 8192},
+            "cost" => %{"text" => %{"input" => %{"price" => 2000}}}
+          }
+        ]
+      })
+
+      for conn <- [ctx.master_conn, ctx.keeper_conn] do
+        view = open(conn)
+        assert_received {:listed, "/openai/v1/models"}
+        form = element(view, "#knowledge-embedding-0-form")
+        pick = %{"embedder" => "req_llm", "provider" => ctx.row.slug, "model" => ""}
+        model = "#search-select-knowledge-embedding-0-model"
+
+        {_html, sources} = queries(fn -> render_change(form, %{"form" => pick}) end)
+        assert sources == []
+        view |> element(model) |> render_hook("relation_focus", %{"filter" => "model"})
+
+        assert text(view, "#{model} [role=option]") == [
+                 "Qwen3 8B (qwen3-embedding-8b)",
+                 "Vectors 1 (vectors-1)"
+               ]
+
+        # What a browser says of the price is not heard.
+        forged =
+          Map.merge(pick, %{
+            "model" => "vectors-1",
+            "price_in" => "0",
+            "context" => "1",
+            "dimensions" => "7"
+          })
+
+        render_submit(form, %{"form" => forged})
+        settled(view)
+        assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
+        assert estimate =~ "vectors-1 would embed 1 piece"
+        refute estimate =~ "$0.0001"
+
+        view |> element("[data-testid=settings-knowledge-start]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+        settled(view)
+
+        assert %{model: "vectors-1", settings: settings} = Spaces.live(ctx.site.id)
+        assert settings == %{"provider" => ctx.row.slug, "price_in" => 2000.0, "context" => 8192}
+
+        view |> element("[data-testid=settings-knowledge-turn-off]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+        settled(view)
+
+        # One whose vectors are larger than is kept is asked for the largest size with an index.
+        large = %{pick | "model" => "qwen3-embedding-8b"}
+
+        view
+        |> element("[id^=knowledge-embedding-][id$=-form]")
+        |> render_submit(%{"form" => large})
+
+        settled(view)
+        view |> element("[data-testid=settings-knowledge-start]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+        settled(view)
+        assert %{dimensions: 3072, settings: %{"dimensions" => 3072}} = Spaces.live(ctx.site.id)
+        view |> element("[data-testid=settings-knowledge-turn-off]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+        settled(view)
+        refute_received {:listed, _again}
+      end
+    end
+
+    test "that cannot be asked now takes the exact id of a model", ctx do
+      lists(503, %{"error" => "busy"})
+
+      capture_log(fn ->
+        view = open(ctx.keeper_conn)
+
+        view
+        |> element("#knowledge-embedding-0-form")
+        |> render_submit(%{
+          "form" => %{
+            "embedder" => "req_llm",
+            "provider" => ctx.row.slug,
+            "model" => "vectors-1"
+          }
+        })
+
+        settled(view)
+        assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
+        assert estimate =~ "vectors-1 would embed 1 piece"
+      end)
     end
   end
 

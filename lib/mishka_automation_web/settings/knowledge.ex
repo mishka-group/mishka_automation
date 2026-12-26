@@ -71,9 +71,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Spend.{Budgets, Words}
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Errors
+  alias MishkaGervaz.Messages
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
 
@@ -85,6 +87,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          round: 0,
          rounds: %{"reranker" => 0, "voice" => 0},
          open: MapSet.new(),
+         listed: %{},
+         asked: MapSet.new(),
+         without: [],
          offers: %{knowledge_embedders: %{}, knowledge_rerankers: %{}, knowledge_parsers: %{}},
          models: %{},
          estimate: nil,
@@ -187,6 +192,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
         ),
       parsers: Parser.states()
     )
+    |> listed()
+    |> without()
   end
 
   defp read(socket),
@@ -199,6 +206,52 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
         voice_parser: nil,
         parsers: Parser.states()
       )
+
+  # A provider that names no embedding model here is asked for its own list, once while the page is
+  # open and never by the first, unconnected draw; what it answered goes into the forms' offers.
+  defp listed(%{assigns: %{context: %{site_id: site_id}, offers: offers} = assigns} = socket) do
+    unlisted =
+      for {plugin, slug} <- Picks.unlisted(offers.knowledge_embedders),
+          connected?(socket),
+          key = {site_id, plugin, slug},
+          key not in assigns.asked,
+          do: key
+
+    socket
+    |> with_listed(assigns.listed)
+    |> assign(asked: MapSet.union(assigns.asked, MapSet.new(unlisted)))
+    |> then(&Enum.reduce(unlisted, &1, fn key, socket -> list(socket, key) end))
+  end
+
+  defp list(socket, {site_id, plugin, slug} = key),
+    do:
+      Messages.start_async(socket, {:listed, key}, fn -> Picks.listed(plugin, site_id, slug) end)
+
+  # `listed`: the models each provider named, by the site, the embedder and the provider.
+  defp with_listed(%{assigns: %{context: %{site_id: site_id}, offers: offers}} = socket, listed) do
+    here =
+      for {{^site_id, plugin, slug}, models} <- listed, into: %{}, do: {{plugin, slug}, models}
+
+    embedders = Picks.with_listed(offers.knowledge_embedders, here)
+    assign(socket, listed: listed, offers: %{offers | knowledge_embedders: embedders})
+  end
+
+  # With no provider that embeds, the connected ones are read, and named under the form.
+  defp without(%{assigns: %{context: %{site_id: site_id}, offers: offers}} = socket) do
+    case offers.knowledge_embedders |> Map.values() |> Enum.uniq() do
+      [[]] -> assign(socket, without: Picks.without(site_id))
+      _some -> assign(socket, without: [])
+    end
+  end
+
+  # What a provider listed. With no list its models are typed by their id, as the form says.
+  @impl true
+  def handle_async({:listed, key}, {:ok, {:ok, models}}, socket) do
+    new_socket = with_listed(socket, Map.put(socket.assigns.listed, key, models))
+    {:noreply, new_socket}
+  end
+
+  def handle_async({:listed, _key}, _not_read, socket), do: {:noreply, socket}
 
   defp month(%{assigns: %{context: context}}),
     do: Budgets.knowledge(context.site_id, context.actor)
@@ -626,6 +679,21 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               </:body>
             </.live_component>
           </div>
+          <Frame.note :if={@without != []} testid="settings-knowledge-without">
+            {without_text(@without)}
+            <span :if={Enum.any?(@without, & &1.address?)}>
+              {gettext(
+                "When a service has one at another address of the same host, type that address on its page: Replace the key, then More."
+              )}
+            </span>
+            <.link
+              :for={provider <- @without}
+              navigate={Routes.provider_path(provider.slug, "overview")}
+              class="ml-1 font-semibold underline"
+            >
+              {gettext("Open {$provider}", provider: provider.name)}
+            </.link>
+          </Frame.note>
         </section>
 
         <section
@@ -899,6 +967,14 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          gettext("by reading every vector: bigger than the index takes")}
     ]
   end
+
+  defp without_text(connected),
+    do:
+      gettext(
+        ".input {$n :number}\n.match $n\none {{{$names} is connected, but has no model for search by meaning.}}\n* {{{$names} are connected, but have no model for search by meaning.}}",
+        n: length(connected),
+        names: Localized.list(Enum.map(connected, & &1.name))
+      )
 
   # Whether the form holds a model, picked in the list or typed, so See what it costs may ask.
   defp picked?(%{state: %{form: %Phoenix.HTML.Form{} = form} = state}),

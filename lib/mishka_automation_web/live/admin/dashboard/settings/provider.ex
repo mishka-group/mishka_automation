@@ -112,7 +112,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   @tabs ~w(overview models keys limits)
   @key_window "provider-key-window"
-  @kept [:name, :address, :model, :why, :use, :unattended, :wire, :headers, :session_header]
+  @kept [
+    :name,
+    :address,
+    :model,
+    :why,
+    :use,
+    :unattended,
+    :wire,
+    :embeds_url,
+    :headers,
+    :session_header
+  ]
   @added [:model_id, :name, :price_in, :price_out, :price_cache_read, :price_cache_write]
   @model_drawer "provider-model-drawer"
   @limits "provider-limits"
@@ -996,6 +1007,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     Map.merge(row_defaults(row, provider), %{
       provider: provider.id,
+      kind: provider.kind,
       face: face,
       key_label: key_label(ProviderKeys.key_field(provider, face)),
       addressed?: provider.needs in [:address, :both],
@@ -1013,6 +1025,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do: %{
       wire: provider.wires |> List.first() |> to_string(),
       address: "",
+      embeds_url: nil,
       headers: [],
       session_header: nil,
       unattended: true
@@ -1022,6 +1035,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do: %{
       wire: to_string(row.wire || List.first(provider.wires)),
       address: row.base_url || "",
+      embeds_url: row.embeds_url,
       headers: for({name, value} <- row.headers || %{}, do: %{"name" => name, "value" => value}),
       session_header: row.session_header,
       unattended: row.unattended

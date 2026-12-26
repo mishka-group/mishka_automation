@@ -309,7 +309,7 @@ defmodule MishkaAutomation.KnowledgeSpace do
 
     attribute :dimensions, :integer do
       public? true
-      constraints min: 1, max: 4000
+      constraints min: 1, max: MishkaAutomation.KnowledgeVector.largest()
 
       description "The size of its vectors: the model's, or the first answer's when the model does not say."
     end

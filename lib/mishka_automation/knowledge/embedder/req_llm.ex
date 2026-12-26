@@ -11,8 +11,12 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
 
       %{embedder: "req_llm", model: "text-embedding-3-small", settings: %{"provider" => "openai"}}
 
-  Its one setting is `provider`, the slug of a provider of the site; the model is the provider's
-  own id. A call goes the way a model call does (`MishkaAutomation.AI.OnProvider`): past the
+  Its setting is `provider`, the slug of a provider of the site; the model is the provider's
+  own id. A model picked from the provider's own list (`MishkaAutomation.AI.OnProvider.listed/2`)
+  keeps what the list said of it beside: `price_in`, its price in dollars for a million tokens, and
+  `context`, the tokens of one text. They count when neither the site nor `llm_db` names them. A
+  model whose vectors are larger than Knowledge keeps is asked for smaller ones: `dimensions`
+  (`MishkaAutomation.KnowledgeVector.asked_size/1`), which only some models can give. A call goes the way a model call does (`MishkaAutomation.AI.OnProvider`): past the
   budget gate and the other plugins that check model calls, to the
   provider's address, with its keys in order (a refused key tries the next, the spare ones last),
   inside its requests and tokens a minute, with its headers, and it keeps its usage row. A provider that is gone, turned off or
@@ -51,12 +55,23 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   """
 
   defmodule Settings do
-    @moduledoc "What the `req_llm` embedder keeps: the slug of the site's model provider it calls."
+    @moduledoc """
+    What the `req_llm` embedder keeps: the slug of the site's model provider it calls, and the
+    price, the context and the size asked of a model picked from that provider's own list.
+    """
     use GuardedStruct
 
     guardedstruct authorized_fields: true do
       field :provider, String.t(),
         derives: "sanitize(trim) validate(optional=[string, not_empty, max_len=80])"
+
+      field :price_in, number(), derives: "validate(optional=[number, min_len=0, max_len=10000])"
+
+      field :context, pos_integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=100000000])"
+
+      field :dimensions, pos_integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=4000])"
     end
   end
 
@@ -77,6 +92,12 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   def offers(site_id), do: OnProvider.offers(site_id, :embeds)
 
   @impl true
+  defdelegate listed(site_id, slug), to: OnProvider
+
+  @impl true
+  def without(site_id), do: OnProvider.without(site_id, :embeds)
+
+  @impl true
   def models(%{site_id: site_id, settings: %{"provider" => slug}})
       when is_binary(site_id) and is_binary(slug) do
     for %{key: ^slug, models: models} <- offers(site_id), model <- models, do: shaped(model, true)
@@ -86,8 +107,22 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
 
   @impl true
   def model(%{site_id: site_id, settings: settings}, id) do
-    with {:ok, found} <- OnProvider.find(site_id, settings["provider"], id, :embeds),
+    with {:ok, found} <- find(site_id, settings, id),
          do: {:ok, found.model |> shaped(found.listed?) |> Map.put(:found, found)}
+  end
+
+  defp find(site_id, settings, id) do
+    with {:ok, %{model: model} = found} <-
+           OnProvider.find(site_id, settings["provider"], id, :embeds) do
+      kept = %{
+        price_in: model[:price_in] || settings["price_in"],
+        context: model[:context] || settings["context"],
+        dimensions: settings["dimensions"] || model[:dimensions],
+        asked_size: settings["dimensions"]
+      }
+
+      {:ok, %{found | model: Map.merge(model, kept)}}
+    end
   end
 
   # A model its provider does not list says neither its batch nor its context: both are kept small.
@@ -117,11 +152,13 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
 
   defp found(%{found: %{model: %{id: id}} = found}, id), do: {:ok, found}
 
-  defp found(%{site_id: site_id, settings: settings}, id),
-    do: OnProvider.find(site_id, settings["provider"], id, :embeds)
+  defp found(%{site_id: site_id, settings: settings}, id), do: find(site_id, settings, id)
 
   defp asked(options, %{provider: %{wire: :google}}, purpose),
     do: [return_usage: true, provider_options: [task_type: @purposes[purpose]]] ++ options
+
+  defp asked(options, %{model: %{asked_size: size}}, _purpose) when is_integer(size),
+    do: [return_usage: true, dimensions: size] ++ options
 
   defp asked(options, _found, _purpose), do: [return_usage: true] ++ options
 

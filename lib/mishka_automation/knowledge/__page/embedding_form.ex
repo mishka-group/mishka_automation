@@ -19,7 +19,9 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
   site may ask; anyone else is refused and nothing is read.
 
   The page hands the form the providers and their models in `defaults.offers`, so typing in it makes
-  no query. The models are searched by name, a page at a time. One may also be typed as its exact id
+  no query. A provider that takes any model and names none here (OpenCode Go, a model on your server) is
+  asked for its own list once, in the background, when the page opens; its models then come with
+  their price and context, which are kept with the pick (`price_in`, `context`, and `dimensions` for one whose vectors are too large). The models are searched by name, a page at a time. One may also be typed as its exact id
   (`text-embedding-3-small`, or on a server of the site any name it serves, `nomic-embed-text`, which
   no list holds): the form's `on_validate` and `before_save` hooks (`typed/2`) put a typed id the
   picked provider takes into Model, so it counts as the pick and See what it costs may ask. Typed
@@ -65,7 +67,14 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Provider") end
             placeholder fn -> dgettext("mishka_gervaz", "Search the providers by name") end
-            empty_text fn -> dgettext("mishka_gervaz", "No provider of this site can embed") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "None that can embed. Some providers, such as Anthropic, have no model for it."
+              )
+            end
+
             description &EmbeddingForm.provider_text/1
           end
         end
@@ -114,7 +123,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
 
       hooks do
         on_validate &EmbeddingForm.typed/2
-        before_save &EmbeddingForm.typed/2
+        before_save &EmbeddingForm.picked/2
       end
 
       groups do
@@ -135,7 +144,18 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
 
     create :estimate do
       description "What starting the site's embeddings on this model would embed and cost; nothing is kept."
-      accept [:site_id, :embedder, :provider, :model, :connection]
+
+      accept [
+        :site_id,
+        :embedder,
+        :provider,
+        :model,
+        :connection,
+        :price_in,
+        :context,
+        :dimensions
+      ]
+
       manual EmbeddingForm.Estimate
     end
   end
@@ -156,6 +176,25 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
 
     attribute :provider, :string, public?: true, constraints: [max_length: 80]
     attribute :connection, :string, public?: true, constraints: [max_length: 80]
+
+    attribute :price_in, :float do
+      public? true
+      constraints min: 0
+      description "Its price in dollars for a million tokens, when its provider's list says one."
+    end
+
+    attribute :context, :integer do
+      public? true
+      constraints min: 1
+      description "The tokens of one text it takes, when its provider's list says them."
+    end
+
+    attribute :dimensions, :integer do
+      public? true
+      constraints min: 1
+      description "The size to ask of a model whose own vectors are larger than Knowledge keeps."
+    end
+
     attribute :settings, :map, public?: true
     attribute :estimate, :map, public?: true
   end
@@ -205,6 +244,16 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
   @spec typed(map(), map()) :: map()
   def typed(params, state),
     do: Picks.typed(params, state, params |> Map.get("form", %{}) |> posted(state))
+
+  @doc """
+  Run before a save: `typed/2`, then the price, the context and the size the page knows of the picked
+  model are put in (`MishkaAutomation.Knowledge.Page.Picks.known/3`), over what the browser sent. No query.
+  """
+  @spec picked(map(), map()) :: map()
+  def picked(params, state) do
+    params = typed(params, state)
+    Picks.known(params, state, params |> Map.get("form", %{}) |> posted(state))
+  end
 
   defp posted(%{"embedder" => key}, _state) when is_binary(key) and key != "" do
     case MishkaAutomation.Knowledge.Embedder.fetch(key) do
@@ -279,11 +328,22 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm.Estimate do
 
     with {:ok, embedder} <- fetch(Changeset.get_attribute(changeset, :embedder)),
          :ok <- provided(embedder, provider) do
+      connection = Changeset.get_attribute(changeset, :connection)
+
       Embedder.settings(
         embedder,
-        Picks.settings(embedder, provider, Changeset.get_attribute(changeset, :connection))
+        embedder
+        |> Picks.settings(provider, connection)
+        |> Map.merge(listed(changeset))
       )
     end
+  end
+
+  defp listed(changeset) do
+    for {field, value} <- Map.take(changeset.attributes, [:price_in, :context, :dimensions]),
+        not is_nil(value),
+        into: %{},
+        do: {to_string(field), value}
   end
 
   defp provided(embedder, provider) do
