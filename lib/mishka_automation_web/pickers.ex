@@ -34,6 +34,8 @@ defmodule MishkaAutomationWeb.Pickers do
       `project_label/2` tells two of one name apart, and names the site for a master;
     * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`) and
       its owner now; `people/2` for a master;
+    * `holders/2`: the site's people who may be given a CMS permission, or lose it ("Who has ..." of
+      Settings);
     * `newcomers/2`: the site's people who hold no role in that project yet;
     * `held_permissions/2`: the CMS permissions the person holds, for what a workflow asks of whoever
       starts it;
@@ -140,6 +142,23 @@ defmodule MishkaAutomationWeb.Pickers do
         query
         |> Ash.Query.filter(site_id == ^site_id and ^Account.person_expr())
         |> Ash.Query.sort(email: :asc, id: :asc)
+    end
+  end
+
+  @doc """
+  A picker of who has a CMS permission (`MishkaAutomation.People.HoldersForm`): the people of the form's
+  site but the ones who keep it (`defaults`, `locked`); only those who have it now (`user_ids`) when the
+  person on the page may not give it (`gives`).
+  """
+  @spec holders(Ash.Query.t(), map()) :: Ash.Query.t()
+  def holders(query, state) do
+    given = Map.get(state, :defaults) || %{}
+    locked = List.wrap(value(given, :locked))
+    people = query |> site_people(state) |> Ash.Query.filter(id not in ^locked)
+
+    case value(given, :gives) do
+      true -> people
+      _no -> Ash.Query.filter(people, id in ^List.wrap(value(given, :user_ids)))
     end
   end
 

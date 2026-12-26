@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
+  and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
+  it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.
 - The effort and the fallback of a job without a model cannot be changed before a model is picked, and the row says so.
   They were taken and dropped with "saved" before.
 - A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
