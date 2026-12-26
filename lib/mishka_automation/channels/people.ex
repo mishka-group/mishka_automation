@@ -147,7 +147,7 @@ defmodule MishkaAutomation.Channels.People do
   @doc """
   A code of their own for `user`, who is signed in on the site and has the `code` that was made for whoever has it:
   its row, with the code in the metadata, and the chat account it is for. Asked again, the same person takes no
-  second use.
+  second use, and the code they got before does not work any more.
   """
   @spec claim(String.t(), String.t(), User.t()) ::
           {:ok, ChannelLinkCode.t(), ChannelAccount.t()} | {:error, :wrong | :too_many}
@@ -189,10 +189,26 @@ defmodule MishkaAutomation.Channels.People do
            ChannelLinkCode
            |> Ash.Changeset.for_create(:through, params, [actor: user] ++ call(site_id))
            |> Ash.create() do
+      :ok = only(row)
       {:ok, row, shared.account}
     else
       _none_left_or_not_connected -> {:error, :wrong}
     end
+  end
+
+  # Of the codes one person got with another, the newest alone works.
+  defp only(%{id: id, through_id: through_id, user_id: user_id, site_id: site_id}) do
+    %{status: :success} =
+      ChannelLinkCode
+      |> Ash.Query.filter(through_id == ^through_id and user_id == ^user_id)
+      |> Ash.Query.filter(id != ^id and is_nil(used_at))
+      |> Ash.bulk_destroy(
+        :trimmed,
+        %{},
+        call(site_id) ++ [strategy: [:atomic, :stream], authorize?: false, return_errors?: true]
+      )
+
+    :ok
   end
 
   defp a_place?(%{id: id, site_id: site_id}, %{id: user_id}) do

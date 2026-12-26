@@ -165,6 +165,8 @@ defmodule MishkaAutomation.Channels.PeopleTest do
 
       assert People.claim(ctx.site.id, code, site_person!(ctx)) == {:error, :wrong}
       assert send!(ctx, "/link " <> code) == "This code does not work."
+      assert send!(ctx, "/link " <> first.__metadata__.code) == "This code does not work."
+      assert send!(ctx, "/link " <> again.__metadata__.code) =~ "Your account is linked"
     end
 
     test "that was ended ends the ones people got with it", ctx do
