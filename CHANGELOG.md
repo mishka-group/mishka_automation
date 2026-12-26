@@ -14,7 +14,7 @@
   Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
   whose reader is known only when it runs is, and what is live goes on.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
-  publishes a workflow whose step asks that job until the model passes or another one is picked.
+  publishes a workflow whose step asks that job for it first until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
   from before are told apart in every list and picker, "General (2)", and so are their memories.
 - A card about a tool says the tool's name in its title, as the Library does; the key stands below.
