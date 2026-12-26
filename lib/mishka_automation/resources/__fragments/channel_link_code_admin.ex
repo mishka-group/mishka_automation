@@ -179,10 +179,10 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelLinkCodeAdmin do
 
           options fn _state ->
             [
-              {dgettext("mishka_gervaz", "Once"), "1"},
-              {dgettext("mishka_gervaz", "5 times"), "5"},
-              {dgettext("mishka_gervaz", "20 times"), "20"},
-              {dgettext("mishka_gervaz", "100 times"), "100"}
+              {dgettext("mishka_gervaz", "1 person"), "1"},
+              {dgettext("mishka_gervaz", "5 people"), "5"},
+              {dgettext("mishka_gervaz", "20 people"), "20"},
+              {dgettext("mishka_gervaz", "100 people"), "100"}
             ]
           end
 

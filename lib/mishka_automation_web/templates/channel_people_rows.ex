@@ -110,8 +110,13 @@ defmodule MishkaAutomationWeb.Templates.ChannelPeopleRows do
       data-person={@record.user_id}
     >
       <span class="min-w-0 flex-[1_1_180px]">
-        <span class="block truncate text-[13px] font-bold text-[#17161a]">
-          {@record.person_name || gettext("Somebody")}
+        <span class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span class="truncate text-[13px] font-bold text-[#17161a]">
+            {@record.person_name || gettext("Somebody")}
+          </span>
+          <Components.chip :if={not @record.account_on?} testid="channel-person-off">
+            {gettext("not connected")}
+          </Components.chip>
         </span>
         <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
           {gettext("{$name} on {$account}",
@@ -120,9 +125,6 @@ defmodule MishkaAutomationWeb.Templates.ChannelPeopleRows do
           )}
         </span>
       </span>
-      <Components.chip :if={not @record.account_on?} testid="channel-person-off">
-        {gettext("not connected")}
-      </Components.chip>
       <span class="text-[11.5px] font-medium text-[#6f6d68]">
         <Parts.moment at={@record.inserted_at} />
       </span>

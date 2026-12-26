@@ -110,7 +110,12 @@ defmodule MishkaAutomationWeb.Templates.ChannelCodeRows do
       data-for={@record.user_id || "any"}
     >
       <span class="min-w-0 flex-[1_1_180px]">
-        <span class="block truncate text-[13px] font-bold text-[#17161a]">{whom(@record)}</span>
+        <span class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span class="truncate text-[13px] font-bold text-[#17161a]">{whom(@record)}</span>
+          <Components.chip :if={is_nil(@record.user_id)} testid="channel-code-uses">
+            {gettext("{$used} of {$uses} used", used: @record.used, uses: @record.uses)}
+          </Components.chip>
+        </span>
         <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
           {gettext("made by {$name}, on {$account}",
             name: @record.maker_name || gettext("Somebody"),
@@ -118,9 +123,6 @@ defmodule MishkaAutomationWeb.Templates.ChannelCodeRows do
           )}
         </span>
       </span>
-      <Components.chip :if={is_nil(@record.user_id)} testid="channel-code-uses">
-        {gettext("{$used} of {$uses} used", used: @record.used, uses: @record.uses)}
-      </Components.chip>
       <span class="text-[11.5px] font-medium text-[#6f6d68]">
         {gettext("ends")} <Parts.moment at={@record.until} />
       </span>

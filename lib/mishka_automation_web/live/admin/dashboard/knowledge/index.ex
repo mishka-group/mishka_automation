@@ -1098,7 +1098,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         />
         <:footer>
           <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68] max-[640px]:hidden">
-            {gettext("It follows robots.txt and reads one page a second.")}
+            {gettext("A crawl follows robots.txt and reads one page a second.")}
           </span>
           <.cancel id={source_window()} testid="knowledge-source-cancel" />
           <.save

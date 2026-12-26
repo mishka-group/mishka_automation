@@ -261,8 +261,12 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                 {gettext(".input {$count :number}\n.match $count\none {{workflow}}\n* {{workflows}}",
                   count: Map.get(@ladder, level, 0)
                 )}
-                <span :if={@all_bots > 0} data-testid={"trust-level-#{level}-bots"}>
-                  · {bots(Map.get(@bots, level, 0))}
+                <span
+                  :if={@all_bots > 0}
+                  class="block"
+                  data-testid={"trust-level-#{level}-bots"}
+                >
+                  {bots(Map.get(@bots, level, 0))}
                 </span>
               </span>
               <span :if={@read?} class={["ml-auto text-[11.5px] font-bold", dim(level)]}>
