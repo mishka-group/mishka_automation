@@ -947,10 +947,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   defp cannot_use(%{tried: tried}) do
     if not Enum.any?(tried, &(&1.standing == :above and UseModel.takes?(&1.suite))),
-      do: gettext("No part passes on it.")
+      do: gettext("No suite that reached its bar can take this model now.")
   end
 
-  # What a trial that is over says: how many suites stay at their bar, which do not, which gave nothing.
+  # What a trial that is over says: how many suites reach their bar, which do not, which gave nothing.
   defp trial_said(%{tried: tried} = trial) do
     by = Enum.group_by(tried, & &1.standing)
     above = Enum.count(tried, &(&1.standing == :above))
@@ -988,7 +988,8 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   defp above_text(model, above, judged),
     do:
-      gettext("On {$model}: {$above} of {$of} suites stay at their bar",
+      gettext(
+        ".input {$of :number}\n.match $of\none {{On {$model}: {$above} of 1 suite reaches its bar}}\n* {{On {$model}: {$above} of {$of} suites reach their bar}}",
         model: model,
         above: above,
         of: judged

@@ -329,6 +329,31 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     |> String.replace("&quot;", "\"")
   end
 
+  test "a key revoked on the hub is said at once on the open pages, with the way to a new one",
+       ctx do
+    machine = paired!(ctx)
+    list = open(ctx.conn, Routes.agents_path())
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    assert has_element?(view, "[data-testid=machine-pill]", "Connected")
+    :erlang.trace(list.pid, true, [:receive])
+
+    HubClient
+    |> Ash.get!(machine.hub_client_id, tenant: ctx.site.id, authorize?: false)
+    |> Ash.Changeset.for_update(:revoke, %{why: "Lost"}, actor: ctx.admin, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    # The list was read a moment ago, so what it hears waits for its turn.
+    assert_receive {:trace, _list, :receive, :refresh_due}
+    for page <- [list, view], do: render_async(page)
+    assert has_element?(list, "[data-machine='#{machine.id}'][data-state=key_ended]")
+    assert has_element?(view, "[data-testid=machine-pill]", "Its key ended")
+    assert has_element?(view, "[data-testid=machine-banner]", "Make a new key")
+
+    view |> element("[data-testid=machine-banner] button") |> render_click()
+    answer(view, "The old one was revoked")
+    assert has_element?(view, "[data-testid=coding-code]")
+  end
+
   test "unpairing names the key, says what else it is used for, and can leave it", ctx do
     key = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
 
@@ -386,8 +411,10 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
 
     view |> form(form, %{"form" => %{"at_once" => "4"}}) |> render_change()
     assert has_element?(view, "[data-testid=machine-settings-dirty]")
+    assert has_element?(view, "#automation-leave-guard[data-armed=true]")
     press(view, "machine-settings-discard")
     refute has_element?(view, "[data-testid=machine-settings-dirty]")
+    refute has_element?(view, "#automation-leave-guard[data-armed=true]")
 
     view |> form(form, %{"form" => %{"at_once" => "4", "hours" => "night"}}) |> render_submit()
     _heard = render(view)

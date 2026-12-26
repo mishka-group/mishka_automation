@@ -65,6 +65,7 @@ defmodule MishkaAutomation.Run.Log do
 
   @levels [:debug, :info, :warn, :error]
   @sources [:run, :step, :model, :tool, :check, :decision, :channel, :agent, :system]
+  @writers ["engine", "person", "agent", "system"]
   @windows [{"hour", 60 * 60}, {"day", 24 * 60 * 60}, {"week", 7 * 24 * 60 * 60}]
 
   @doc "The kinds of error lines."
@@ -109,6 +110,10 @@ defmodule MishkaAutomation.Run.Log do
   """
   @spec log_sources() :: [atom()]
   def log_sources, do: @sources ++ LogSources.keys()
+
+  @doc "Who may have written a line (`by_of/1`), as the words `filter/2` takes in `by`."
+  @spec writers() :: [String.t()]
+  def writers, do: @writers
 
   @doc "The windows of the log, shortest first, each `{word, seconds}`."
   @spec windows() :: [{String.t(), pos_integer()}]

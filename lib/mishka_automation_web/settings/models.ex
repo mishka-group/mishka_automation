@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Settings.{JobsForm, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, Leave, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -97,6 +97,8 @@ defmodule MishkaAutomationWeb.Settings.Models do
     |> fresh()
     |> assign(round: socket.assigns.round + 1, dirty?: false)
   end
+
+  defp form_id(%{round: round}), do: "site-jobs-#{round}"
 
   defp heard(socket, {:form_dirty, "site-jobs-" <> _round, dirty?}),
     do: assign(socket, :dirty?, dirty?)
@@ -174,6 +176,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty?: true}} = socket) do
+    Leave.forget(form_id(socket.assigns))
     Toast.send_toast(:info, gettext("Your changes were discarded."))
     {:noreply, again(socket)}
   end
@@ -200,7 +203,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   def render(assigns) do
     assigns =
       assign(assigns,
-        form_id: "site-jobs-#{assigns.round}",
+        form_id: form_id(assigns),
         facts: Enum.with_index(facts(assigns)),
         add: @add,
         fact_id: @fact

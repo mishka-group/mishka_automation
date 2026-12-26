@@ -602,6 +602,28 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     end
   end
 
+  test "it names the addresses its sandbox may not reach", ctx do
+    task = task!(ctx)
+    refute has_element?(open(ctx.conn, task), one("job-refused"))
+
+    refused = [
+      %{"what" => "host", "name" => "docs.test", "times" => 2},
+      %{"what" => "host", "name" => "files.test", "times" => 1},
+      %{"what" => "model", "name" => "another-model", "times" => 1}
+    ]
+
+    task
+    |> Ash.Changeset.for_update(:told, %{tried: %{"refused" => refused}},
+      tenant: task.site_id,
+      authorize?: false
+    )
+    |> Ash.update!()
+
+    said = ctx.conn |> open(task) |> element(one("job-refused")) |> render()
+    assert said =~ "docs.test, files.test"
+    refute said =~ "another-model"
+  end
+
   test "work from outside says why it waits, and then who gave it to which machine", ctx do
     task =
       task!(ctx, outside: true, body: "Fix the feed.", source: "https://code.test/shop/pull/7")

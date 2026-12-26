@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   The rows are drawn two to a line (`MishkaAutomationWeb.FieldTypes.LimitRows`); a changed row has
   the amber edge, and while the form holds changes the head says "Changes not saved"; Discard
   starts it over, Save the limits saves every row at once ("Nothing changed." when nothing did),
-  and "Back to the defaults" asks first, then removes the site's own values so it reads every
+  and "Back to the defaults" asks first, naming each value that changes with its old and its new
+  one, then removes the site's own values so it reads every
   site's limits again (on All sites, every site's values, so the ones Automation ships with hold;
   `MishkaAutomation.Settings.SiteLimits.reset/3`). On All sites the save says the limits hold for
   every site that has not set its own. When another admin saves the same limits meanwhile, the card says so instead of
@@ -23,7 +24,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
 
   alias MishkaAutomation.Settings.LimitsForm
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Leave}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaGervaz.Toast
 
@@ -63,11 +64,16 @@ defmodule MishkaAutomationWeb.Settings.Limits do
     end
   end
 
-  defp heard(socket, :back_to_defaults), do: again(socket)
+  defp heard(socket, :back_to_defaults) do
+    Leave.forget(form_id(socket.assigns))
+    again(socket)
+  end
+
   defp heard(socket, _message), do: socket
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty?: true}} = socket) do
+    Leave.forget(form_id(socket.assigns))
     Toast.send_toast(:info, gettext("Your changes were discarded."))
     {:noreply, again(socket)}
   end
@@ -83,11 +89,11 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   end
 
   def handle_event("defaults", _params, socket) do
-    %{context: context, rows: rows, id: id} = socket.assigns
+    %{context: context, rows: rows, values: values, id: id} = socket.assigns
 
     confirm = [
       title: gettext("Put every limit back to its default?"),
-      body: defaults_text(context.site_id, length(rows)),
+      body: defaults_text(context.site_id, changing(rows, values, context.site_id)),
       tone: :warn,
       confirm_label: gettext("Use the defaults"),
       cancel_label: gettext("Cancel")
@@ -116,19 +122,58 @@ defmodule MishkaAutomationWeb.Settings.Limits do
 
   defp saved_text(_site_id), do: gettext("The limits are saved. They apply from now on.")
 
-  defp defaults_text(nil, count),
-    do:
-      gettext(
-        "All {$count} limits go back to the values Automation ships with. A run that is going keeps the time limit it started with.",
-        count: count
-      )
+  defp defaults_text(nil, changing) do
+    [
+      gettext("Every limit goes back to the value Automation ships with."),
+      changing,
+      going_text()
+    ]
+    |> Enum.join(" ")
+  end
 
-  defp defaults_text(_site_id, count),
-    do:
-      gettext(
-        "All {$count} limits of this site go back to every site's limits. A run that is going keeps the time limit it started with.",
-        count: count
-      )
+  defp defaults_text(_site_id, changing) do
+    [
+      gettext("Every limit of this site goes back to every site's limits."),
+      changing,
+      going_text()
+    ]
+    |> Enum.join(" ")
+  end
+
+  defp going_text do
+    gettext(
+      "A run that is going keeps the time limit it started with. This cannot be taken back."
+    )
+  end
+
+  # Each value that would change, the switches too: "Longest run: 3 hours to 24 hours".
+  defp changing(rows, values, site_id) do
+    back = SiteLimits.back(rows, site_id)
+
+    case for(row <- rows, values[row.name] != back[row.name], do: change(row, values, back)) do
+      [] ->
+        gettext("No value changes now: each one is the same already.")
+
+      changes ->
+        gettext("What changes: {$changes}.", changes: Enum.join(changes, "; "))
+    end
+  end
+
+  defp change(row, values, back) do
+    gettext("{$limit}: {$old} to {$new}",
+      limit: said(row.label),
+      old: shown(row, values[row.name]),
+      new: shown(row, back[row.name])
+    )
+  end
+
+  defp shown(_row, true), do: gettext("on")
+  defp shown(_row, false), do: gettext("off")
+  defp shown(_row, nil), do: gettext("none")
+  defp shown(%{unit: "" <> unit}, value), do: "#{value} #{said(unit)}"
+  defp shown(_row, value), do: to_string(value)
+
+  defp said(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 
   defp form_id(assigns), do: "site-limits-#{assigns.round}"
 

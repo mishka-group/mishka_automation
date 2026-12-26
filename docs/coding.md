@@ -25,7 +25,7 @@ the site ◀── a report: lines, turn, cost ── the machine
 
 | Kind | Contract | Automation's own |
 |---|---|---|
-| `:coding_agents`, `"automation:coding:agents"` | `Coding.Agent`: the ways work reaches it, `:pull` and `:push`, and the lines that add the hub to it | Claude Code (both ways), Codex and OpenCode (`:pull`) |
+| `:coding_agents`, `"automation:coding:agents"` | `Coding.Agent`: the ways work reaches it, `:pull` and `:push`, and the lines that add the hub to it | Claude Code, Codex and OpenCode, all both ways |
 | `:coding_boxes`, `"automation:coding:boxes"` | `Coding.Box`: whether untrusted work may run in it, and what is missing while no runner has it | container, gVisor, microVM |
 | `:coding_checks`, `"automation:coding:checks"` | `Coding.Check`: the command, its time, its options, what it needs, a hint for the agent and the places it names when it fails | the packs Elixir, and JS and TypeScript |
 | `:coding_hosts`, `"automation:coding:hosts"` | `Coding.Host`: repositories, the work of an issue, a commit's tree, a pull request, its checks | GitHub |
@@ -107,6 +107,104 @@ The task says who gave it, to which machine and when. It stays work from outside
 Its commits are still checked only by a server runner with a strict sandbox (gVisor or a microVM).
 Agents of the hub cannot give work away.
 
+## A machine from nothing
+
+What a person does so that the site can start an agent on a computer. It takes about half an hour, most of it
+downloads.
+
+**The computer** runs Linux, with Docker, git, and Elixir 1.20 with OTP 29 to build the runner once. Its user may
+use Docker without `sudo` and is not `root`. On a Mac or on Windows the runner builds, but Docker keeps its
+containers in another machine there, so no agent has a way out: use a Linux computer, or for a try the machine in
+one container of `runner/test/rig/Dockerfile`.
+
+**1. Build the runner,** and put its command where the shell finds it:
+
+```sh
+git clone https://github.com/mishka-group/mishka_automation
+cd mishka_automation/runner
+mix local.hex --force && mix local.rebar --force
+MIX_ENV=prod mix deps.get --only prod
+MIX_ENV=prod mix release --path ~/mishka-runner
+mkdir -p ~/.local/bin
+ln -s ~/mishka-runner/bin/mishka-runner ~/.local/bin/
+export PATH="$HOME/.local/bin:$PATH"
+mishka-runner status
+```
+
+It says "This machine is not paired yet."
+
+**2. Build the image of the sandbox.** It holds the agents, and the tools your repositories need. The second one
+adds Elixir; for another language write one like it:
+
+```sh
+docker build --tag my-runner priv/image
+docker build --tag my-elixir --file priv/image/elixir.Dockerfile priv/image
+```
+
+**3. Write the settings into a file** only you can read, with the image, the model and its key. The key is one made
+for this, with a limit at its maker. It never leaves the runner: neither the site nor the agent gets it. The
+names for each agent are under [The runner](#the-runner). For Claude Code:
+
+```sh
+(umask 077 && cat > ~/mishka-runner.env) <<'END'
+MISHKA_RUNNER_IMAGE=my-elixir
+MISHKA_RUNNER_CLAUDE_CODE_MODEL=claude-haiku-5-5
+ANTHROPIC_API_KEY=your-key
+END
+```
+
+**4. Pair it.** On the site open Automation, Coding agents, and press "Pair a machine". Give it a name, pick
+"A runner takes signed tasks" and its agent, and on the tab "Limits" pick **every project whose workflows may use
+it**: a task of another project never reaches it. Press "Make the pairing code": the window shows a command with a code
+that works for ten minutes. Run it:
+
+```sh
+mishka-runner pair --site https://cms.example.com --code ABCD-1234
+```
+
+**5. Start it,** and keep it running with what the computer has for that, such as a service of systemd:
+
+```sh
+set -a; . ~/mishka-runner.env; set +a
+mishka-runner run
+```
+
+**6. Look at the page of the machine.** It is "Connected", and as long as something is missing a box
+says "It gets no tasks yet" and in one sentence why. After a change in the settings start the runner again.
+
+**7. Give it work.** Press "New task". If a workflow is picked there already, clear it. Pick a project the machine may
+work for and "No repository", and say what you want back. On the tab "Who does it" pick the agent and the machine. The
+task goes there within seconds, and its page shows each turn, the cost, and what came back.
+
+### For work on a repository
+
+Three more things are needed, and the page says which one is missing:
+
+- **A connection of the kind GitHub,** in Settings, Connections: the address `https://api.github.com` and a
+  fine-grained token for the repository that reads Contents, Issues and Commit statuses and writes Pull requests.
+  Test it there.
+- **A server runner,** which runs the checks on what an agent hands in. It is a second machine for the site: on
+  the page Coding agents, "Where agents run" has the row "Server runner" with "Pair it", until there is one. It needs
+  the image, and no model and no key. It may be on the same computer, with a folder of its own:
+
+  ```sh
+  export MISHKA_RUNNER_HOME=~/.mishka-server MISHKA_RUNNER_IMAGE=my-elixir
+  mishka-runner pair --site https://cms.example.com --code EFGH-5678
+  mishka-runner run
+  ```
+
+- **The leave to push,** in the settings of the first machine, and a git login of its user that may push there. The
+  command `git ls-remote` with the address must answer without a question:
+
+  ```sh
+  MISHKA_RUNNER_PUSHES_TO=https://github.com/acme/shop
+  ```
+
+Then make a workflow from the template "Issue to pull request", in a project both machines may take work from, and
+tick only the checks the repository has the tools for: Format, Compile and Tests need nothing but Elixir. Publish it,
+and start it with "New task" and the number of an issue. At level 1 it asks for a yes before each thing it does
+outside the site; the last card is for the pull request, which opens as a draft.
+
 ## The runner
 
 `runner/` is the program on the machine, a Mix project of its own. `mishka-runner pair` exchanges a code for
@@ -124,7 +222,8 @@ own terminal, which takes tasks over MCP, is that person's program and is not to
 
 **The container** (`MishkaRunner.Boxes.Container`) has no network, no rights, a read-only root and only the
 folders it is given. The machine needs Docker and an image that holds the tools of the repositories, `git`,
-a shell and the agents, named in `MISHKA_RUNNER_IMAGE`. `runner/priv/image/Dockerfile` is one to begin with.
+a shell and the agents, named in `MISHKA_RUNNER_IMAGE`. `runner/priv/image/Dockerfile` is one to begin with, and
+`elixir.Dockerfile` beside it adds Elixir.
 Docker's usual seccomp profile is on. There is no user namespace of its own, and `/tmp` may hold programs,
 since builds need that; work from outside therefore waits for a strict sandbox.
 
@@ -235,6 +334,7 @@ answer, and wrong ones are counted (`Coding.Machines`).
 | `:waiting`, `:not_paired` | its code still works, or ended before it was used |
 | `:connected`, `:idle` | it called in the last five minutes, or not |
 | `:paused` | a person paused it: it takes no new work |
+| `:key_ended` | the hub key its agent signs in with was revoked or ended: it cannot call until it gets a new key |
 | `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good |
 
 "New key" ends the old key at once and shows a new code. A machine whose code was never used goes after a day.

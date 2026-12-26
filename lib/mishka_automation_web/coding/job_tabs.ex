@@ -185,6 +185,9 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
         <.fact name={gettext("Started")}>{JobWords.started(@task)}</.fact>
         <.fact name={gettext("Turns")}>{JobWords.turns(@task)}</.fact>
         <.fact name={gettext("Cost so far")}>{JobWords.cost(@task)}</.fact>
+        <.fact :if={names = JobWords.refused(@task)} name={gettext("Closed to its sandbox")} mono>
+          <span data-testid="job-refused">{names}</span>
+        </.fact>
         <.fact :if={@task.repository} name={gettext("Fix rounds")}>
           {gettext("{$used} of {$all} used", used: @task.fix_round, all: @task.rounds)}
         </.fact>

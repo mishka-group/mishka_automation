@@ -129,7 +129,7 @@ defmodule MishkaRunner.Agents.ClaudeCode do
     lost? = Enum.any?(servers, &(&1["status"] not in ["connected", "pending"]))
 
     if lost? or said["mcp_server_errors"] not in [nil, []],
-      do: [{:run_refused, "It could not reach the hub."}],
+      do: [{:hub_lost, "It could not reach the hub."}],
       else: []
   end
 

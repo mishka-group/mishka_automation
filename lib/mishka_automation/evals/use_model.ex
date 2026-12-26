@@ -191,7 +191,7 @@ defmodule MishkaAutomation.Evals.UseModel do
   defp cannot(nil, _stands), do: gettext("Its model is not changed from here.")
 
   defp cannot(_does, :under),
-    do: gettext("This model is under the bar of its suite, so it cannot be used here.")
+    do: gettext("This model is under the bar, so it cannot be used here.")
 
   defp cannot({:jobs, _jobs}, :none),
     do: gettext("Try it on these cases first: a job is changed for every step that names it.")
@@ -199,14 +199,8 @@ defmodule MishkaAutomation.Evals.UseModel do
   defp cannot(_does, _stands), do: nil
 
   # Whether the trial was of what runs now.
-  defp state(%{does: {:jobs, jobs}, suite: suite, asked: %{"model" => id}}) do
-    having =
-      ModelJob
-      |> Ash.Query.filter(job in ^jobs and model_id == ^id)
-      |> Ash.count!(tenant: suite.site_id, authorize?: false)
-
-    if having == length(jobs), do: :same, else: :now
-  end
+  defp state(%{does: {:jobs, jobs}, suite: suite, asked: %{"model" => id}}),
+    do: if(OnModel.have?(jobs, id, suite.site_id), do: :same, else: :now)
 
   defp state(%{suite: suite, asked: asked, run: run}) do
     mark = run && run.asked_for["mark"]
@@ -268,17 +262,19 @@ defmodule MishkaAutomation.Evals.UseModel do
   @doc "Why `part` keeps its model when the model is used \"where it passes\"; nil when it takes it."
   @spec kept(part()) :: String.t() | nil
   def kept(%{why: why}) when is_binary(why), do: why
-  def kept(%{state: :same}), do: gettext("It uses this model already.")
-  def kept(%{stands: :none}), do: gettext("Its trial gave no result.")
+  def kept(%{state: :same}), do: gettext("This model is in use there already.")
+  def kept(%{stands: :none}), do: gettext("The trial gave no result.")
 
   def kept(%{stands: :unsure}),
-    do: gettext("It is under its bar, and its cases are too few to prove it.")
+    do: gettext("This model is under the bar, and the cases are too few to prove it.")
 
   def kept(%{run: run} = part) when is_map(run) and part.state == :now do
-    if must_fell?(run), do: gettext("A case that must pass fell on it.")
+    if must_fell?(run), do: gettext("A case that must pass fell on this model.")
   end
 
-  def kept(%{state: :changed}), do: gettext("It changed since it was tried. Try it again.")
+  def kept(%{state: :changed}),
+    do: gettext("The steps changed since the trial. Try the model again.")
+
   def kept(_passes), do: nil
 
   defp must_fell?(run), do: (get_in(run.report, ["publish", "must_count"]) || 0) > 0

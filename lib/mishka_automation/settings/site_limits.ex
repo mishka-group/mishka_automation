@@ -920,6 +920,17 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @spec values([Row.t()], String.t() | nil) :: %{String.t() => term()}
   def values(rows, site_id), do: Map.new(rows, &{&1.name, value(&1, site_id)})
 
+  @doc """
+  What `reset/3` leaves in force, by row name in each row's unit: every site's values for a site,
+  the ones the engine ships with for every site (`nil`).
+  """
+  @spec back([Row.t()], String.t() | nil) :: map()
+  def back(rows, nil), do: Map.new(rows, &{&1.name, shipped(&1)})
+  def back(rows, _site_id), do: values(rows, nil)
+
+  defp shipped(%Row{type: :boolean, default: default}), do: default == true
+  defp shipped(%Row{default: default}), do: default
+
   defp value(%Row{type: :boolean} = row, site_id) do
     case Settings.get(row.key, nil, site_id) do
       set when is_boolean(set) -> set

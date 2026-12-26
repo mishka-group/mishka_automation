@@ -3,6 +3,16 @@
 ## 0.0.1
 
 - Initial version
+- A page with a Save bar asks "Discard your changes?" before a link leaves it, not only before another tab of it.
+- A workflow whose web step calls an address inside this network has an error in the Audit, since every run of it would
+  fail; it was a warning.
+- A machine whose hub key was revoked says so at once, on its page and in the list, with the way to a new key.
+- "Try a model" says one thing in its line, its cell and its button. "Run it on another model" offers only other models,
+  opens beside the case and says how the case ended. A model that does a suite's work already is not tried on it.
+- The Policy tab of a tool shows what is in force. A choice of the site that a rule holds back is named beside it.
+- The Audit tells a workflow's owner to sign in to a server of the MCP hub where each person signs in by themselves.
+- "Back to the defaults" of the limits names each value that changes, the old one and the new one. Turning a tool off
+  asks why, as turning a skill off does. A question about something that has no Undo says that it cannot be taken back.
 - "Run it in memory" in the Audit of a workflow that is to answer a CMS event, but is durable: a window says what a
   run in memory gives up, sets how the workflow runs, and takes it back with "Undo". The help of "How it runs" on the
   Settings tab names this case too.
@@ -18,6 +28,12 @@
 - A coding task that names no checks must pass Format, Compile and Tests. Credo and Dialyzer are ticked for a repository
   that has them, and a round without a result names the check that said nothing and why.
 - A machine without Docker or without its image says that it has no sandbox to start.
+- A coding task goes on when the site was away while its agent worked. Before, it failed.
+- What a prompt kept in the cache for an hour costs is counted at its own price.
+- "New task" on Coding agents searches the repository in its connection, and the machine can be picked. The page of
+  a task names the addresses its sandbox may not reach.
+- A build that Codex starts on a machine reaches the addresses on the task's list, as with the other agents.
+- `docs/coding.md` says how to get from an empty computer to a machine that works.
 - A value of the wrong kind in a workflow (`"sandbox": "run"`), or one that is not allowed (`"max_cost": -1`), is
   refused in the Code view with the step and the field, and the builder stays as it was. A save, a new workflow, a
   template and an agent's `workflows.draft` refuse a wrong kind the same way. A draft that was stored with one opens,

@@ -157,7 +157,7 @@ defmodule MishkaAutomationWeb.AllSitesWalkTest do
   test "what a master on All sites changes on it is that site's alone", ctx do
     view = opened(ctx.master_conn, address(tab: "policy"))
     view |> element("[data-testid=tool-switch]") |> render_click()
-    render_submit(view, "question_confirm", %{"why" => "Not ready"})
+    render_submit(view, "question_confirm", %{"reason" => "Not ready"})
 
     assert @tool in StandIns.tools_off(ctx.site.id)
     refute @tool in StandIns.tools_off(nil)

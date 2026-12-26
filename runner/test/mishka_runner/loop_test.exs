@@ -57,6 +57,9 @@ defmodule MishkaRunner.LoopTest do
   defp texts(reports), do: for(report <- reports, line <- report["lines"], do: line["text"])
   defp seen(home, task), do: home |> Session.folder(task) |> Path.join("seen") |> File.read!()
 
+  defp starts(%{home: home}, task),
+    do: for("start" <> _all = line <- home |> seen(task) |> String.split("\n"), do: line)
+
   defp until_it_says(task, text) do
     receive do
       {"report", %{"task" => ^task, "lines" => lines} = report, _conn} ->
@@ -227,13 +230,33 @@ defmodule MishkaRunner.LoopTest do
     assert context.home |> seen(task) |> String.split("\n") |> hd() =~ ~r/\| The task:\s*$/
   end
 
-  test "one that does not reach the hub is ended", context do
+  test "one that does not reach the hub is ended, when the site answers this program", context do
     start(context)
     work = work(context, prompt: "alone")
+    task = StandInSite.task(work)
     StandInSite.hand(context.site, [work])
 
     assert %{"ended" => "failed", "why" => "It could not reach the hub."} =
-             work |> StandInSite.task() |> told() |> List.last()
+             task |> told() |> List.last()
+
+    assert [_first, _second, _third, _last] = starts(context, task)
+  end
+
+  @tag :capture_log
+  test "while the site is away an agent is not started, and nothing is held against it",
+       context do
+    # `later` finds no hub at its first start, and `forget` ends without handing in.
+    for {word, again} <- [{"later", "| later"}, {"forget", "| You were interrupted."}] do
+      if word == "later", do: start(context)
+      for _time <- 1..5, do: StandInSite.answers(context.site, "report", 503, %{})
+      work = work(context, prompt: word)
+      task = StandInSite.task(work)
+      StandInSite.hand(context.site, [work])
+
+      assert %{"ended" => "done"} = task |> told() |> List.last()
+      assert [_first, second] = starts(context, task)
+      assert second =~ "--resume" and second =~ again
+    end
   end
 
   test "what an agent wrote for itself is gone at its next start, but its conversations",

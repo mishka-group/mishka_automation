@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Triggers
   alias MishkaAutomation.Workflow.Readable
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Leave}
   alias MishkaAutomationWeb.Workflow.MemoryPanel
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.Toast
@@ -143,8 +143,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     }
   end
 
+  defp form_id(%{round: round}), do: "workflow-settings-#{round}"
+
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty: true}} = socket) do
+    Leave.forget(form_id(socket.assigns))
     Toast.send_toast(:info, gettext("Your changes were discarded."))
     {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(:dirty, false)}
   end
@@ -160,7 +163,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       assign(assigns,
         may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
         deletable?: MayDelete.check(assigns.workflow, assigns.context.actor) == :ok,
-        form_id: "workflow-settings-#{assigns.round}"
+        form_id: form_id(assigns)
       )
 
     ~H"""

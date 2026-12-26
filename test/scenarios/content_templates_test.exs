@@ -24,8 +24,11 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
   import MishkaAutomation.Test.UrlToDraft, only: [answer!: 3, asked: 1, card!: 2, changes: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.AI.Template.TranslateDocs
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Template
+  alias MishkaAutomation.Template.OtherLanguage
   alias MishkaAutomation.Test.{BlogDesk, DocumentDesk}
   alias MishkaAutomation.Tools
 
@@ -419,6 +422,34 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       assert run.state == :succeeded
       assert line(run, "say_nothing") =~ "The page was not translated: We translate it ourselves."
       assert DocumentDesk.drafts(ctx.site.id) == []
+    end
+
+    test "offers the languages of the site and no other, and says where one is added", ctx do
+      offered = fn ->
+        context = %{site_id: ctx.site.id, actor: ctx.admin}
+
+        for key <- TranslateDocs.setup_keys(context),
+            key[:name] in [:from, :language],
+            into: %{},
+            do: {key[:name], Enum.map(key[:options], &elem(&1, 1))}
+      end
+
+      missing = fn ->
+        {:ok, entry} = Template.fetch("translate_docs", %{site_id: ctx.site.id})
+
+        for %{connected?: false, kind: :setup} = need <-
+              Template.needs(entry, ctx.site.id, ctx.admin),
+            need[:check] == OtherLanguage,
+            do: need.help
+      end
+
+      {:ok, _} = MishkaCmsCore.Settings.put("site.languages", ["fr"], site_id: ctx.site.id)
+      assert offered.() == %{from: ["fr"], language: []}
+      assert missing.() == ["An admin adds one in the CMS settings, General, Languages"]
+
+      {:ok, _} = MishkaCmsCore.Settings.put("site.languages", ["fr", "ar"], site_id: ctx.site.id)
+      assert offered.() == %{from: ["fr", "ar"], language: ["fr", "ar"]}
+      assert missing.() == []
     end
 
     test "the two languages must differ", ctx do

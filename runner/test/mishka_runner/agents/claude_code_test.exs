@@ -78,7 +78,7 @@ defmodule MishkaRunner.Agents.ClaudeCodeTest do
         ],
         do:
           assert(
-            [_started, run_refused: "It could not reach the hub."] =
+            [_started, hub_lost: "It could not reach the hub."] =
               ClaudeCode.read(Map.merge(init, other))
           )
 
