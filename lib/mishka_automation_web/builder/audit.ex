@@ -2291,23 +2291,36 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       checked(
         %{rule: rule, group: publish_group(), fixes: []},
         {holds, held_back, passed},
-        Enum.count(found, holds?)
+        found |> Enum.filter(holds?) |> Enum.split_with(&(&1.rule == "model_unsafe"))
       )
     end)
   end
 
-  defp checked(row, {holds, _held_back, passed}, 0),
+  defp checked(row, {holds, _held_back, passed}, {[], []}),
     do: Map.merge(row, %{level: :ok, message: holds, detail: passed})
 
-  defp checked(row, {_holds, held_back, _passed}, count) do
-    detail =
+  # A model that failed Safety is named here with where another is picked: nothing is missing in the step.
+  defp checked(row, _words, {[_one | _more] = unsafe, []}),
+    do:
+      Map.merge(row, %{
+        level: :note,
+        message: gettext("The model of a step did not pass Safety"),
+        detail: ways(unsafe)
+      })
+
+  defp checked(row, {_holds, held_back, _passed}, {unsafe, others}) do
+    below =
       gettext(
         ".input {$count :number}\n.match $count\none {{One finding below holds it back.}}\n* {{{$count} findings below hold it back.}}",
-        count: count
+        count: length(others)
       )
 
+    detail = Enum.reject([below, ways(unsafe)], &(&1 == "")) |> Enum.join(" ")
     Map.merge(row, %{level: :note, message: held_back, detail: detail})
   end
+
+  defp ways(unsafe),
+    do: unsafe |> Enum.map(&"#{&1.detail} #{&1.suggestion}") |> Enum.uniq() |> Enum.join(" ")
 
   @doc """
   Runs the fix `fix` of the finding kind `rule` on `targets` (`fix/5` of

@@ -1478,7 +1478,9 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     end
 
     test "a warning never reads as nothing stopping a publish" do
-      assert summary(%{warning: 1}) =~ "No errors. A publish waits for the warnings that say so."
+      assert summary(%{warning: 1}) =~
+               "No errors. If a warning has to be solved before you publish, it says so."
+
       assert summary(%{error: 1}) =~ "Nothing stops a publish."
       assert summary(%{}) =~ "Nothing stops a publish."
     end
