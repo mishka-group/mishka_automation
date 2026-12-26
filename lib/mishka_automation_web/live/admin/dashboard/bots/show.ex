@@ -43,8 +43,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   alias MishkaAutomation.Bots.{Page, Rooms}
   alias MishkaAutomation.Bots.Page.BotMoveForm
   alias MishkaAutomation.Hub.Error.Raised
-  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Uses, Words}
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Bots.{ItemActs, Levels, Parts, Rules, Tabs, Uses, Words}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
@@ -71,9 +71,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       )
       |> assign(window: nil, form_round: 0, settings_round: 0, may_write?: Page.may_write?(user))
       |> Ask.attach()
-      |> Windows.attach(start_over: :form_round)
+      |> Windows.attach(inline: [Tabs.settings_form()], start_over: :form_round)
+      |> Leave.attach()
       |> Toast.attach()
-      |> ItemActs.attach(&load/1)
+      |> ItemActs.attach("bot-items-table", &load/1)
       |> Uses.attach(&load/1)
       |> Levels.attach(&load/1)
       |> Rules.attach(&load/1)
@@ -96,6 +97,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
             bot: bot,
             page_title: bot.name,
             latest: Page.latest(bot, user),
+            share: Page.budget_share(bot),
             tabs: PageParts.all(@page, :tab, context),
             header_parts: PageParts.all(@page, :header_action, context)
           )
@@ -107,12 +109,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   # What the open tab alone shows: where it stands and what moved it, or the rooms people reach it in.
   defp read_tab(%{assigns: %{bot: %Bot{} = bot, tab: %{key: key}, reader: user}} = socket) do
     assign(socket,
+      wakes: if(key == "wakes", do: Page.wakes(bot, user)),
       level: if(key == "settings", do: Levels.facts(bot, [bot], user)),
       rooms: if(key in ["overview", "uses"], do: Rooms.of(bot, user), else: [])
     )
   end
 
-  defp read_tab(socket), do: assign(socket, level: nil, rooms: [])
+  defp read_tab(socket), do: assign(socket, level: nil, rooms: [], wakes: nil)
 
   @impl true
   def handle_params(params, uri, socket) do
@@ -240,7 +243,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   def handle_event("discard", _params, socket) do
     new_socket =
       socket
-      |> update(:settings_round, &(&1 + 1))
+      |> settings_again()
       |> Toast.push(:info, gettext("Your changes were discarded."))
 
     {:noreply, new_socket}
@@ -290,7 +293,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     new_socket =
       socket
       |> closed()
-      |> update(:settings_round, &(&1 + 1))
+      |> settings_again()
       |> load()
       |> Toast.push(:ok, gettext("{$name} was saved. Its next wake uses it.", name: name))
 
@@ -332,6 +335,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   defp closed(socket), do: Parts.closed(socket, @windows)
 
+  # The form of the settings tab starts over with what is kept.
+  defp settings_again(socket) do
+    Leave.forget(Tabs.settings_form(socket.assigns.settings_round))
+    update(socket, :settings_round, &(&1 + 1))
+  end
+
   ## Drawing
 
   @impl true
@@ -368,7 +377,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         rooms: assigns.rooms,
         may_write?: assigns.may_write?,
         result: assigns.result,
+        wakes: assigns.wakes,
         url_state: assigns.url_state,
+        dirty?: Windows.inline_dirty?(assigns),
         round: assigns.settings_round
       })
 
@@ -382,15 +393,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       />
       <RecordPage.frame
         title={@bot.name}
-        trail={[
-          %{label: gettext("Automation"), navigate: Routes.overview_path()},
-          %{label: gettext("Bots"), navigate: Routes.bots_path()},
-          %{label: @bot.name}
-        ]}
+        trail={
+          [
+            %{label: gettext("Automation"), navigate: Routes.overview_path()},
+            %{label: gettext("Bots"), navigate: Routes.bots_path()}
+          ] ++ of_team(@bot.team) ++ [%{label: @bot.name}]
+        }
         title_class={Components.serif_font()}
         testid="bot"
       >
         <:pill>
+          <Components.pill entry={Words.place(@bot)} testid="bot-role" />
           <Components.pill entry={Words.state(@bot.state)} testid="bot-state" />
           <Components.level_pill level={@bot.level} />
           <Components.site_label :if={@site} name={@site} testid="bot-site" />
@@ -401,8 +414,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         </:actions>
 
         <.note bot={@bot} may_write?={@may_write?} />
-        <.numbers bot={@bot} user={@reader} />
-        <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
+        <.numbers bot={@bot} share={@share} user={@reader} />
+        <RecordPage.tabs
+          tabs={@tab_links}
+          tab={@tab && @tab.key}
+          guard={Windows.inline_dirty?(assigns)}
+        />
         <PageParts.part
           :if={@tab}
           part={@tab}
@@ -430,11 +447,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       <ItemActs.window act={@item_act} user={@reader} />
       <Levels.window act={@level_act} user={@reader} />
       <Uses.window gives={@gives} bot={@bot} user={@reader} />
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
     """
   end
+
+  defp of_team(nil), do: []
+  defp of_team(team), do: [%{label: team.name, navigate: Routes.team_path(team.id)}]
 
   attr(:part, :map, required: true)
 
@@ -510,7 +531,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
   defp level(1), do: gettext("asks before each wake")
   defp level(_two), do: gettext("reads alone")
 
+  defp of_budget(nil), do: gettext("what its wakes cost")
+  defp of_budget(share), do: gettext("{$share}% of the team's budget", share: share)
+
   attr(:bot, :map, required: true)
+  attr(:share, :any, required: true)
   attr(:user, :map, required: true)
 
   # Each number opens what it counts, for whoever may open that page.
@@ -522,6 +547,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
     >
       <Components.stat_tile
         label={gettext("Wakes today")}
+        tone={:ok}
         value={@bot.numbers.woke_today}
         note={gettext("of {$most} a day", most: @bot.wakes_a_day)}
         navigate={Routes.bot_path(@bot.id, "wakes")}
@@ -529,6 +555,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       />
       <Components.stat_tile
         label={gettext("Asked a person")}
+        tone={:warn}
         value={@bot.numbers.asked_today}
         note={gettext("today")}
         navigate={Routes.bot_path(@bot.id, "wakes") <> "&result=asked"}
@@ -536,6 +563,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       />
       <Components.stat_tile
         label={gettext("Holds now")}
+        tone={:blue}
         value={@bot.numbers.holds}
         note={gettext("items it did not finish yet")}
         navigate={Routes.bot_path(@bot.id, "mail")}
@@ -543,12 +571,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       />
       <Components.stat_tile
         label={gettext("Spend this month")}
+        tone={:info}
         value={Words.cost(@bot.numbers.spent)}
-        note={gettext("what its wakes cost")}
+        note={of_budget(@share)}
+        navigate={@bot.team_id && Routes.team_path(@bot.team_id, "budget")}
         testid="bot-number-spend"
       />
       <Components.stat_tile
         label={gettext("Level")}
+        tone={:mute}
         value={"L#{@bot.level}"}
         note={level(@bot.level)}
         navigate={if SidebarMenu.opens?(@user, "automation.trust"), do: Routes.trust_path()}

@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Bots.Mail do
   @may %{
     answer: [:waiting, :taken, :parts, :person, :draft, :failed],
     give: [:waiting, :taken, :parts, :person, :draft, :failed],
+    send_on: [:waiting, :taken, :parts, :person, :draft, :failed],
     later: [:waiting, :taken, :parts, :person],
     close: [:waiting, :taken, :parts, :person],
     send: [:draft],

@@ -114,14 +114,16 @@ defmodule MishkaAutomation.Template.ShareMastodon do
   def draft(answers) do
     message = SharePost.message(answers)
 
-    SharePost.shared(answers, info(), message, %{
-      "type" => "http",
-      "settings" => %{
-        "method" => "POST",
-        "connection" => answers.connection,
-        "url" => "/api/v1/statuses",
-        "body" => JSON.encode!(%{"status" => message, "visibility" => answers.visibility})
+    SharePost.shared(answers, info(), message, [
+      %{
+        "type" => "http",
+        "settings" => %{
+          "method" => "POST",
+          "connection" => answers.connection,
+          "url" => "/api/v1/statuses",
+          "body" => JSON.encode!(%{"status" => message, "visibility" => answers.visibility})
+        }
       }
-    })
+    ])
   end
 end

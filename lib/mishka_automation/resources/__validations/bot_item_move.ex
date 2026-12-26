@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Validations.BotItemMove do
   @moduledoc """
   Whether a person may do this with an item of a mailbox now (#58): it stands where `to:` can take it from
   (`MishkaAutomation.Bots.Mail.may/1`), its bot is not archived when it goes back to a bot, a bot it is given to is another
-  of the same team that it did not come through, a part is not opened again without its item, and a time it comes
+  of the same team that it did not come through, a team it is sent on to is another of the site with a lead, a part is not opened again without its item, and a time it comes
   back at is ahead.
   """
 
@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Resources.Validations.BotItemMove do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
-  alias MishkaAutomation.Bot
+  alias MishkaAutomation.{Bot, BotTeam}
   alias MishkaAutomation.Bots.Mail
 
   require Ash.Query
@@ -51,6 +51,25 @@ defmodule MishkaAutomation.Resources.Validations.BotItemMove do
     end
   end
 
+  defp fits(:send_on, %{data: %{parent_id: id}}) when is_binary(id),
+    do: refused(:team_id, gettext("This is a part of another item. Send that one on."))
+
+  defp fits(:send_on, %{data: item} = changeset) do
+    case team(Changeset.get_attribute(changeset, :team_id), item.site_id) do
+      nil ->
+        refused(:team_id, gettext("Pick a team of this site."))
+
+      %{id: id} when id == item.team_id ->
+        refused(:team_id, gettext("Pick another team."))
+
+      %{lead: %{archived_at: nil}} ->
+        :ok
+
+      _nobody_reads_its_mail ->
+        refused(:team_id, gettext("This team has no lead yet, so nobody would read it."))
+    end
+  end
+
   defp fits(:reopen, %{data: %{parent_id: id}}) when is_binary(id),
     do: refused(:base, gettext("This is a part of another item. Open that one again."))
 
@@ -69,6 +88,13 @@ defmodule MishkaAutomation.Resources.Validations.BotItemMove do
   end
 
   defp fits(_answer_or_close, _changeset), do: :ok
+
+  defp team(id, site_id) do
+    BotTeam
+    |> Ash.Query.filter(id == ^id and is_nil(archived_at))
+    |> Ash.Query.load(:lead)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
 
   defp ahead(true), do: :ok
   defp ahead(false), do: refused(:not_before, gettext("Pick a time ahead."))

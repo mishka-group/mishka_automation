@@ -22,6 +22,12 @@ the words: [../../GLOSSARY.md](../../GLOSSARY.md). Before it: [2026-12-23-one-bo
   wakes, quiet hours (`Bots.Quiet`).
 - **A schedule of its own** (`schedule` of a bot), through the mailbox like all else.
 - **"Give to a team"** (`team.give`, `Bots.Errand`), and templates on `"automation:bots:templates"`.
+- **Not its job.** An item is sent on to another team, closed with words to its writer, or closed (`ItemAwayForm`).
+- **Sent.** A team's mailbox shows what went to a chat, and "Send it again" for what the chat did not take
+  (`BotItem`'s `undelivered`, `Bots.Page.lost/2`).
+- **Beside the boards** at 1280, 768 and 390 pixels. What stays another way than drawn: a person's answer keeps the bot
+  silent in the talk, so its window has no "close after it"; a bot on its own is a row and no card; whom a notice reaches
+  is each person's own choice in the notification centre.
 - **Real where a sample stood:** the teams on Bots, "Bots on duty" on the Overview, the teams on the live map, a budget for a team.
 
 ## To run it on a host
@@ -31,7 +37,8 @@ new columns on `_bots` and `_bot_items` (a bot's schedule, an item's place among
 
 ## Pale on the pages, with its reason
 
-Picked memories, with their line in `TODO.md` under "Bots".
+Picked memories, a fallback for a bot with a model of its own, and the quality checks (#335). The first two have their
+line in `TODO.md` under "Bots".
 
 ## Next
 

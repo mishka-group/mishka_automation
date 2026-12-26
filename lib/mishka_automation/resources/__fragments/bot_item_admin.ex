@@ -23,7 +23,16 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
   alias MishkaAutomation.Bots.Page
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @row [:asks, :card_id, :from_name, :bot_name, :hander_name, :answered_by_name, :person_has_it]
+  @row [
+    :asks,
+    :undelivered,
+    :card_id,
+    :from_name,
+    :bot_name,
+    :hander_name,
+    :answered_by_name,
+    :person_has_it
+  ]
 
   calculations do
     calculate :from_name,
@@ -63,6 +72,21 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
 
     calculate :asks, :boolean, expr(exists(run.waits, kind == :decision and state == :open)) do
       description "Whether its run waits for a person now."
+    end
+
+    calculate :undelivered,
+              :boolean,
+              expr(
+                state == :answered and not is_nil(event_key) and
+                  exists(
+                    MishkaAutomation.ChannelDelivery,
+                    state in [:failed, :uncertain] and
+                      fragment("?::text = ?", room_id, parent(room)) and
+                      fragment("starts_with(?, 'bot:' || ?::text || ':')", key, parent(id))
+                  )
+              ) do
+      public? true
+      description "Whether the chat did not take its answer."
     end
 
     calculate :card_id,
@@ -199,11 +223,8 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
           visible false
 
           apply fn
-            query, "asked", _assigns ->
-              Ash.Query.filter(query, exists(run.waits, kind == :decision))
-
-            query, "stopped", _assigns ->
-              Ash.Query.filter(query, state == :failed)
+            query, result, _assigns when result in ["asked", "stopped"] ->
+              MishkaAutomation.BotItem.wakes(query, result)
 
             query, _all, _assigns ->
               query

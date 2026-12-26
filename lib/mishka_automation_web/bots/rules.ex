@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Bots.Rules do
   alias MishkaAutomation.{BotItem, BotRule, BotTeam, Scope}
   alias MishkaAutomation.Bots.{Page, Rules}
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomationWeb.Bots.Parts
   alias MishkaAutomationWeb.Components
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.Socket
@@ -113,9 +114,7 @@ defmodule MishkaAutomationWeb.Bots.Rules do
           data-rule={rule.id}
         >
           <div class="min-w-0">
-            <p class="m-0 text-[12.5px] font-medium whitespace-pre-line text-[#17161a] [overflow-wrap:anywhere]">
-              {rule.text}
-            </p>
+            <Parts.said text={rule.text} class="m-0 text-[12.5px] font-medium text-[#17161a]" />
             <p class="mt-1 mb-0 text-[11.5px] font-medium text-[#6f6d68]">
               {said(rule, @team?)}
             </p>

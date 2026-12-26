@@ -223,6 +223,19 @@ defmodule MishkaAutomation.Bots.TeamsTest do
     end
   end
 
+  test "a team counts what its own bots asked a person today, and no other team's", ctx do
+    team = team!(ctx, level: 1)
+    another = team!(ctx)
+    answers(ctx, "Here.")
+    _item = team |> lead() |> say!(ctx.admin)
+    drain()
+
+    assert %{numbers: %{asked_today: 1, woke_today: 1}} = Ash.load!(team, [:numbers], opts(ctx))
+
+    assert %{numbers: %{asked_today: 0, woke_today: 0}} =
+             Ash.load!(another, [:numbers], opts(ctx))
+  end
+
   describe "who is in a team" do
     test "a bot that moves in works at the team's level at most, with its mail", ctx do
       team = team!(ctx, level: 1)

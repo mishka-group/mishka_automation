@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   alias MishkaAutomation.{Bot, BotItem}
   alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.People.Roster
-  alias MishkaAutomationWeb.Bots.{Levels, Parts, Words}
+  alias MishkaAutomationWeb.Bots.{Levels, Parts, TeamTabs, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
 
   @label "text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#6f6d68]"
@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       # A room of a team is its lead's to hear.
       |> assign(:heard?, is_nil(assigns.record.team_id) or not is_nil(Page.leads(assigns.record)))
       |> assign(:runs?, Roster.owner?(assigns.context.actor))
+      |> assign(:models?, SidebarMenu.opens?(assigns.context.actor, "automation.settings"))
       |> assign(:people?, SidebarMenu.opens?(assigns.context.actor, "automation.people"))
 
     ~H"""
@@ -59,19 +60,39 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
         <div>
           <div class={@label}>{gettext("Its role, in its own words")}</div>
           <Components.soft
-            class="mt-[7px] whitespace-pre-line px-[13px] py-[11px] text-[12.5px] font-medium leading-[1.55] text-[#3a382f] [overflow-wrap:anywhere]"
+            class="mt-[7px] px-[13px] py-[11px] text-[12.5px] font-medium leading-[1.55] text-[#3a382f]"
             testid="bot-words"
           >
-            {@record.words ||
-              gettext("None was written. It has its job, and the rules every bot has.")}
+            <Parts.said
+              text={
+                @record.words ||
+                  gettext("None was written. It has its job, and the rules every bot has.")
+              }
+              class="m-0"
+            />
           </Components.soft>
         </div>
         <div>
           <div class={@label}>{gettext("Model and persona")}</div>
           <div class="mt-[7px] flex flex-wrap gap-1.5">
-            <Components.chip>
+            <.link
+              :if={@models?}
+              navigate={Routes.settings_path("models")}
+              class="no-underline"
+              data-testid="bot-model"
+            >
+              <Components.chip>
+                <Components.glyph name="spark" size={11} />
+                {Page.model_text(@record)}
+              </Components.chip>
+            </.link>
+            <Components.chip :if={!@models?} testid="bot-model">
               <Components.glyph name="spark" size={11} />
               {Page.model_text(@record)}
+            </Components.chip>
+            <Components.chip testid="bot-fallback">
+              {(@record.model_id && gettext("if it is down: the wake ends without an answer")) ||
+                gettext("if it is down: the fallback of the site's default job")}
             </Components.chip>
             <Components.chip :if={@record.persona}>
               {gettext("persona: {$persona}", persona: @record.persona)}
@@ -82,15 +103,17 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           <div class={@label}>{gettext("It wakes when")}</div>
           <ul class="m-0 mt-[7px] flex list-none flex-col gap-1.5 p-0 text-[12.5px] font-semibold text-[#3a382f]">
             <li class="flex items-center gap-2">
-              <Components.glyph name="chat" size={14} class="text-[#4f4bcc]" />
+              <.why icon="chat" />
               {gettext("a person talks to it here")}
+              <.now>{waiting(@record.numbers.holds)}</.now>
             </li>
             <li :if={@record.team_id} class="flex items-center gap-2">
-              <Components.glyph name="users" size={14} class="text-[#4f4bcc]" />
+              <.why icon="users" />
               {gettext("another bot of its team hands it a part, or a workflow gives its team work")}
+              <.now>{handed(@record)}</.now>
             </li>
             <li :if={@record.schedule} class="flex items-center gap-2" data-testid="bot-schedule">
-              <Components.glyph name="clock" size={14} class="text-[#4f4bcc]" />
+              <.why icon="clock" />
               {Page.schedule_text(@record.schedule)}
             </li>
             <li
@@ -98,8 +121,19 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
               class="flex items-center gap-2"
               data-testid="bot-chat"
             >
-              <Components.glyph name="hash" size={14} class="text-[#4f4bcc]" />
+              <.why icon="hash" />
               {gettext("somebody writes to it in a room of a chat")}
+              <.now>
+                {gettext(
+                  ".input {$count :number}\n.match $count\none {{1 room}}\n* {{{$count} rooms}}",
+                  count: length(@context.rooms)
+                )}
+              </.now>
+            </li>
+            <li class="flex items-center gap-2">
+              <.why icon="loop" />
+              {gettext("something it waits for comes back: a part, or an item put away")}
+              <.now>{gettext("when it comes")}</.now>
             </li>
           </ul>
           <div class="mt-[9px] flex flex-wrap gap-1.5">
@@ -137,7 +171,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           <div class="mt-2.5 flex flex-col gap-1.5" data-testid="bot-holds">
             <.link
               :for={item <- @holding}
-              patch={Routes.bot_path(@record.id, "mail")}
+              navigate={item_path(item, @record)}
               class="mk-card flex items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px] text-inherit no-underline"
               data-testid="bot-hold"
             >
@@ -216,10 +250,16 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
               class="mk-row flex items-center gap-2.5 border-t border-[#f0efea] px-1.5 py-2 text-xs text-inherit no-underline"
               data-testid="bot-latest-wake"
             >
+              <span
+                class={["size-2 flex-none rounded-full", Words.item(item).dot]}
+                title={Words.item(item).label}
+                role="img"
+                aria-label={Words.item(item).label}
+              ></span>
               <span class="min-w-0 flex-auto truncate font-semibold text-[#3a382f]">
                 {Words.writer(item, @actor)}: {item.text}
               </span>
-              <Components.pill entry={Words.item(item)} />
+              <Components.chip>{Words.kind(item)}</Components.chip>
               <span class="flex-none text-[11px] text-[#6f6d68]"><Parts.moment at={item.taken_at} /></span>
             </.link>
             <p :if={@woke == []} class="m-0 py-1.5 text-xs font-medium text-[#6f6d68]">
@@ -230,6 +270,50 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       </div>
     </div>
     """
+  end
+
+  attr(:icon, :string, required: true)
+
+  defp why(assigns) do
+    ~H"""
+    <span
+      class="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-lg bg-[#f2f1fc] text-[#4f4bcc]"
+      aria-hidden="true"
+    >
+      <Components.glyph name={@icon} size={13} />
+    </span>
+    """
+  end
+
+  slot(:inner_block, required: true)
+
+  defp now(assigns) do
+    ~H"""
+    <span class="ms-auto flex-none ps-2 text-[11.5px] font-medium text-[#6f6d68]">
+      {render_slot(@inner_block)}
+    </span>
+    """
+  end
+
+  defp waiting(0), do: gettext("none now")
+  defp waiting(count), do: gettext("{$count} now", count: count)
+
+  defp handed(bot) do
+    case Page.leads(bot) do
+      nil -> gettext("by its lead")
+      _team -> gettext("by a member")
+    end
+  end
+
+  # An item opens where its thread is: in the mailbox of the team, or in the bot's own.
+  defp item_path(%{team_id: nil}, bot), do: Routes.bot_path(bot.id, "mail")
+
+  defp item_path(item, _bot) do
+    TeamTabs.mail_path(
+      %{id: item.team_id},
+      %{folder: BotItem.folder_of(item), kind: "all", q: nil},
+      %{"item" => item.id}
+    )
   end
 
   # A wake opens its run, for whoever may read runs.
@@ -272,16 +356,19 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
             %{
               value: "all",
               label: gettext("All"),
+              count: @context.wakes["all"],
               patch: Routes.bot_path(@record.id, "wakes")
             },
             %{
               value: "asked",
               label: gettext("Asked a person"),
+              count: @context.wakes["asked"],
               patch: Routes.bot_path(@record.id, "wakes") <> "&result=asked"
             },
             %{
               value: "stopped",
               label: gettext("Stopped"),
+              count: @context.wakes["stopped"],
               patch: Routes.bot_path(@record.id, "wakes") <> "&result=stopped"
             }
           ]}
@@ -329,6 +416,10 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
     """
   end
 
+  @doc "The id of the settings form, which starts over with each `round`; without one, what they all begin with."
+  @spec settings_form(non_neg_integer() | nil) :: String.t()
+  def settings_form(round \\ nil), do: "bot-settings-form-#{round}"
+
   attr(:id, :string, required: true)
   attr(:record, :map, required: true)
   attr(:context, :map, required: true)
@@ -336,7 +427,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   def settings(assigns) do
     assigns =
       assigns
-      |> assign(:form_id, "bot-settings-form-#{assigns.context.round}")
+      |> assign(:form_id, settings_form(assigns.context.round))
       |> assign(:resource, Bot)
       |> assign(:leads, Page.leads(assigns.record))
 
@@ -346,9 +437,12 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
       data-testid="bot-settings"
     >
       <Components.card>
-        <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Settings of the bot")}
-        </h2>
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Settings of the bot")}
+          </h2>
+          <Parts.unsaved dirty?={@context.dirty?} testid="bot-settings-dirty" />
+        </div>
         <p class="mt-[3px] mb-4 text-xs font-medium text-[#6f6d68]">
           {gettext("Who it is, its level and its limits. A change takes effect on its next wake.")}
         </p>
@@ -367,6 +461,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
             current_user={@context.actor}
             record_id={@record.id}
             submit={:external}
+            notify_dirty
           />
           <div class="mt-[18px] flex justify-end gap-2">
             <Components.action_button phx-click="discard" data-testid="bot-settings-discard">

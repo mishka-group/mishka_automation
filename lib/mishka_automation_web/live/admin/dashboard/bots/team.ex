@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
 
   ## Test ids
 
-  `automation-team-page`, `team-not-here`, `team-state`, `team-held`, `team-hold-budget`, `team-new`, `team-archived`,
+  `automation-team-page`, `team-not-here`, `team-state`, `team-held`, `team-hold-budget`, `team-new` (`team-new-rooms`, `team-new-bot`),
+  `team-archived`,
   `team-head-<key>`, `team-menu-<add|budget|archive>`, `team-add-save`, `team-end-save`; the tabs' own in
   `MishkaAutomationWeb.Bots.TeamTabs`, the holds' in `MishkaAutomationWeb.Bots.Parts`.
   """
@@ -55,7 +56,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
     Words
   }
 
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
@@ -82,13 +83,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       |> assign(folder: "inbox", kind: "all", q: nil, result: "all", url_state: nil)
       |> assign(may_write?: Page.may_write?(user))
       |> Ask.attach()
-      |> Windows.attach(start_over: :form_round)
+      |> Windows.attach(inline: [TeamTabs.settings_form()], start_over: :form_round)
+      |> Leave.attach()
       |> Toast.attach()
       |> Holds.attach(&load/1)
-      |> ItemActs.attach(&load/1)
+      |> ItemActs.attach("team-mail-table", &load/1)
       |> Levels.attach(&load/1)
       |> Rules.attach(&load/1)
       |> TeamRooms.attach(&load/1)
+      |> attach_hook(:team_hold_undo, :handle_info, &unheld/2)
       |> load()
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &load/1, halt: false)
 
@@ -129,7 +132,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
           TeamRooms.facts(team, user, assigns.params["chan"])
 
         %{key: "mail"} ->
-          %{folders: Page.folders(team, user)}
+          %{folders: Page.folders(team, user), rooms: Rooms.of(team, user)}
 
         %{key: "budget"} ->
           members = Page.members(team, user)
@@ -141,14 +144,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
             level: Levels.facts(team, members, user)
           }
 
+        %{key: "activity"} ->
+          %{wakes: Page.wakes(team, user)}
+
         _another ->
           %{}
       end
 
-    assign(socket, facts: facts, item: open_item(assigns))
+    item = open_item(assigns)
+    assign(socket, facts: facts, item: item, lost: item && Page.lost(item, user))
   end
 
-  defp read_tab(socket), do: assign(socket, facts: %{}, item: nil)
+  defp read_tab(socket), do: assign(socket, facts: %{}, item: nil, lost: nil)
 
   defp open_item(%{tab: %{key: "mail"}, params: %{"item" => id}, reader: user, id: team_id}) do
     case Page.item(user, id) do
@@ -264,8 +271,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
         false ->
           socket
 
-        {:ok, _hold} ->
-          socket |> load() |> Toast.push(:ok, gettext("{$name} is held by you.", name: team.name))
+        {:ok, hold} ->
+          text = gettext("{$name} is held by you.", name: team.name)
+          socket |> load() |> Toast.push(:ok, text, undo: {:bot_hold, hold.id})
 
         {:error, error} ->
           socket |> load() |> Toast.push(:error, Raised.refusal(error, "a hold of a team"))
@@ -277,7 +285,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
   def handle_event("discard", _params, socket) do
     new_socket =
       socket
-      |> update(:settings_round, &(&1 + 1))
+      |> settings_again()
       |> Toast.push(:info, gettext("Your changes were discarded."))
 
     {:noreply, new_socket}
@@ -320,7 +328,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
     new_socket =
       socket
       |> closed()
-      |> update(:settings_round, &(&1 + 1))
+      |> settings_again()
       |> load()
       |> Toast.push(:ok, gettext("The team {$name} was saved.", name: name))
 
@@ -375,6 +383,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
 
   defp closed(socket), do: Parts.closed(socket, @windows)
 
+  # The form of the settings tab starts over with what is kept.
+  defp settings_again(socket) do
+    Leave.forget(TeamTabs.settings_form(socket.assigns.settings_round))
+    update(socket, :settings_round, &(&1 + 1))
+  end
+
+  # The Undo of "Pause the team": the person's own hold needs no reason to go.
+  defp unheld(
+         {:toast_undo, {:bot_hold, id}},
+         %{assigns: %{may_write?: true, reader: user}} = socket
+       ) do
+    with %BotHold{lifted_at: nil} = hold <- Page.hold(user, id),
+         {:ok, _lifted} <- Scope.update(hold, :lift, %{}, user) do
+      {:halt, socket |> load() |> Toast.push(:ok, gettext("The hold is lifted."))}
+    else
+      {:error, error} ->
+        {:halt, socket |> load() |> Toast.push(:error, Raised.refusal(error, "a hold of a team"))}
+
+      _lifted_or_gone ->
+        {:halt, load(socket)}
+    end
+  end
+
+  defp unheld(_message, socket), do: {:cont, socket}
+
   ## Drawing
 
   @impl true
@@ -407,12 +440,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       |> assign(
         :context,
         assigns
-        |> Map.take([:item, :folder, :kind, :q, :result, :url_state, :may_write?])
+        |> Map.take([:item, :lost, :folder, :kind, :q, :result, :url_state, :may_write?])
         |> Map.merge(assigns.facts)
         |> Map.merge(%{
           actor: user,
           site_id: user.site_id,
           record: team,
+          dirty?: Windows.inline_dirty?(assigns),
           round: assigns.settings_round
         })
       )
@@ -430,6 +464,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
         trail={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
           %{label: gettext("Bots"), navigate: Routes.bots_path()},
+          %{label: Words.project(@team)},
           %{label: @team.name}
         ]}
         title_class={Components.serif_font()}
@@ -490,7 +525,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
           user={@reader}
           may_write?={@may_write?}
         />
-        <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
+        <RecordPage.tabs
+          tabs={@tab_links}
+          tab={@tab && @tab.key}
+          guard={Windows.inline_dirty?(assigns)}
+        />
         <PageParts.part
           :if={@tab}
           part={@tab}
@@ -557,6 +596,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       />
       <ItemActs.window act={@item_act} user={@reader} />
       <Levels.window act={@level_act} user={@reader} />
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -600,25 +640,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
           "The team works again only when every hold is lifted. Mail keeps arriving and waits, and nothing wakes a held team."
         )}
       </p>
-      <div
+      <Parts.spent
         :if={@spent}
-        class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#ecebe6] py-2.5 text-xs font-medium text-[#5c5a54]"
-        data-testid="team-hold-budget"
-      >
-        <span class="font-bold text-[#3a382f]">{gettext("Its budget is spent")}</span>
-        <span class="min-w-0 flex-auto">
-          {gettext("{$spent} of {$cap} this month. It goes on with more, or next month.",
-            spent: Words.cost(@spent.spent),
-            cap: Words.cost(@spent.cap)
-          )}
-        </span>
-        <Components.action_button
-          :if={SidebarMenu.opens?(@user, "automation.trust")}
-          navigate={Routes.trust_path(budget: @spent.id)}
-        >
-          {gettext("Raise the budget")}
-        </Components.action_button>
-      </div>
+        budget={@spent}
+        trust?={SidebarMenu.opens?(@user, "automation.trust")}
+        testid="team-hold-budget"
+      />
       <Parts.hold :for={hold <- @team.holds} hold={hold} user={@user} may_write?={@may_write?} />
     </section>
     """
@@ -630,6 +657,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
       {(@team.lead_id &&
           gettext("A new team: it has not started yet. Talk to its lead, and it wakes.")) ||
         gettext("A new team: it has no lead yet. Add a bot, then pick it in Settings.")}
+      <:actions>
+        <Components.action_button
+          :if={@may_write?}
+          icon="hash"
+          patch={Routes.team_path(@team.id, "rooms")}
+          data-testid="team-new-rooms"
+        >
+          {gettext("Choose its rooms")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@may_write? and is_nil(@team.lead_id)}
+          icon="plus"
+          phx-click="add_bot"
+          data-testid="team-new-bot"
+        >
+          {gettext("Add a bot")}
+        </Components.action_button>
+      </:actions>
     </Components.banner>
     """
   end

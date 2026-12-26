@@ -446,6 +446,11 @@ defmodule MishkaAutomation.BotTeam do
       description "The wakes of its bots, each a run."
     end
 
+    has_many :asks, MishkaAutomation.Wait do
+      through [:bots, :asks]
+      description "What its bots asked a person, each a wait."
+    end
+
     has_many :holds, MishkaAutomation.BotHold do
       destination_attribute :team_id
       read_action :read_any
@@ -475,6 +480,10 @@ defmodule MishkaAutomation.BotTeam do
 
     calculate :numbers, :map, MishkaAutomation.Resources.Calculations.BotTeamNumbers do
       description "Its mail, its wakes and its budget, as its page and its card say them."
+    end
+
+    calculate :tiles, {:array, :map}, MishkaAutomation.Resources.Calculations.BotTeamTiles do
+      description "Its bots with what each does now, the lead first, as its card draws them."
     end
   end
 end

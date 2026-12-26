@@ -304,34 +304,44 @@ defmodule MishkaAutomation.Bots.Chat do
 
     * `:bot`, when its answer goes out by itself: `way/2` was asked before;
     * `:person`, who sent it or wrote it: an error when nothing goes out there. One they closed is said to be
-      closed where it can be, and is closed all the same where it cannot;
+      closed where it can be, and is closed all the same where it cannot. With `said`, in their own words, it is an
+      error where nothing goes out;
     * `:nobody`: only the fixed sentence of a limit or of no answer, where the room lets it go by itself.
   """
-  @spec ended(BotItem.t(), :bot | :person | :nobody) :: :ok | {:error, String.t()}
-  def ended(%{event_key: nil}, _by), do: :ok
+  @spec ended(BotItem.t(), :bot | :person | :nobody, String.t() | nil) ::
+          :ok | {:error, String.t()}
+  def ended(item, by, said \\ nil)
+  def ended(%{event_key: nil}, _by, _said), do: :ok
 
-  def ended(item, :bot), do: own_words(item)
+  def ended(item, :bot, _said), do: own_words(item)
 
-  def ended(%{state: :closed} = item, :person) do
+  def ended(%{state: :closed} = item, :person, nil) do
     case way(item, closed()) do
       {:never, _why} -> :ok
       _by_a_person -> put(item, closed())
     end
   end
 
-  def ended(item, :person) do
+  def ended(%{state: :closed} = item, :person, said) do
+    case way(item, said) do
+      {:never, why} -> {:error, why}
+      _by_a_person -> put(item, said)
+    end
+  end
+
+  def ended(item, :person, _said) do
     case way(item, item.answer) do
       {:never, why} -> {:error, why}
       _looked_at -> if item.answered_by_id, do: put(item, item.answer), else: own_words(item)
     end
   end
 
-  def ended(%{state: :failed} = item, :nobody) do
+  def ended(%{state: :failed} = item, :nobody, _said) do
     with {:say, text} <- Mail.reply(item), do: aside(item, text, "ended")
     :ok
   end
 
-  def ended(_item, :nobody), do: :ok
+  def ended(_item, :nobody, _said), do: :ok
 
   defp closed, do: gettext("A person read this and closed it without an answer.")
 

@@ -18,12 +18,15 @@ defmodule MishkaAutomation.Resources.Changes.BotItemSays do
   @impl true
   def change(changeset, opts, _context) do
     Changeset.after_action(changeset, fn changeset, item ->
-      case Chat.ended(item, by(changeset, opts[:by])) do
+      case Chat.ended(item, by(changeset, opts[:by]), said(changeset)) do
         :ok -> {:ok, item}
         {:error, why} -> {:error, field: :base, message: why}
       end
     end)
   end
+
+  # What a person says as they close it; without it a fixed sentence says that they did.
+  defp said(changeset), do: Changeset.get_argument(changeset, :say)
 
   # A person may close an item without a word to whoever wrote it.
   defp by(changeset, :person),

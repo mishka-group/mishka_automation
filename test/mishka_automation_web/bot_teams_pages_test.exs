@@ -264,7 +264,8 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
       mail = open(reader, item_path(team, item))
       assert text(mail, "team-thread") =~ "How long does a refund take?"
       refute has_element?(mail, "[data-testid=item-answer]")
-      render_click(mail, "item_do_close", %{"id" => item.id, "reason" => ""})
+      render_click(mail, "item_away", %{"id" => item.id})
+      refute has_element?(mail, "#item-window")
       assert %{state: :waiting} = now(item)
     end
   end
@@ -410,9 +411,9 @@ defmodule MishkaAutomationWeb.BotTeamsPagesTest do
       save(view, "item-window", %{"at" => "change"})
       assert %{state: :waiting, put_off_by: :person} = now(item)
 
-      press(view, "item-close")
-      render_submit(view, "question_confirm", %{"reason" => "Not ours."})
-      settled(view)
+      press(view, "item-away")
+      view |> form("#item-window form", %{"form" => %{"what" => "tell"}}) |> render_change()
+      save(view, "item-window", %{"what" => "tell", "say" => "Not ours."})
       assert %{state: :closed} = now(item)
       assert text(view, "team-thread") =~ "Not ours."
 

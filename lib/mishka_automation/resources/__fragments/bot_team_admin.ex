@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Resources.Fragments.BotTeamAdmin do
   alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @row [:held, :started, :numbers, :owner_name, lead: [:name]]
+  @row [:held, :started, :numbers, :tiles, :owner_name, lead: [:name], project: [:name]]
 
   actions do
     read :list do
