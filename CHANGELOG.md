@@ -527,3 +527,4 @@
   master and staff of the site. It lists the tools of each. The connect box says so before.
 - The development samples run on a fresh site: the workflow they raise twice has its runs over the days a raise asks for.
 - A failed step's error and a Lua script's own words stay in the run and are not written to the server's log.
+- The drawer of an eval case says where it is asked only for a case that has a place, after a run too.
