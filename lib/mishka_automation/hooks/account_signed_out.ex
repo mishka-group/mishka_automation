@@ -5,8 +5,7 @@
 defmodule MishkaAutomation.Hooks.AccountSignedOut do
   @moduledoc """
   Ends a person's agent sign-ins when the CMS signed their account out everywhere, whatever the
-  reason, an admin who set them another password included (`MishkaAutomation.Hub.SignIns`). A core
-  that does not tell of it yet leaves the plugin unheard.
+  reason (`MishkaAutomation.Hub.SignIns`).
   """
 
   use MishkaInstaller.Event.Hook, event: "auth:account:signed_out", initial: %{priority: 60}

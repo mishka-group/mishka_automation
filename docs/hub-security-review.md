@@ -65,7 +65,7 @@ nobody has written its fence below.
    (`Validations.HubActsAs.may_give?/2`, `hub_row_rules_test.exs`), and so does raising its calls a
    minute (`hub_client_test.exs`). Every message of a signed-in caller is counted
    (`Hub.Call.message_room/3`, `hub_strict_door_test.exs`). An agent's sign-in ends with its
-   person's other sessions, and when an admin sets another password once the core tells of it
+   person's other sessions, also from the core's event `auth:account:signed_out`
    (`Hub.SignIns`, `hub/sign_ins_test.exs`). Rotates of one key at the same
    moment leave one (`hub/rotate_race_test.exs`). An outside tool whose name, input or choice
    cannot be shown as it is stays out, and its other words are shown without hidden letters
