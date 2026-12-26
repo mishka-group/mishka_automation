@@ -33,6 +33,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       (`MishkaAutomation.Resources.Changes.HubRemind`);
     * `automation:hub:open_made`, what every master hears when a site opens an MCP to anyone
       (`MishkaAutomation.Resources.Changes.HubMcpOpened`);
+    * `automation:tool:changed`, what whoever may change a tool hears when an outside server changed
+      one the site let run alone and a live workflow uses it (`MishkaAutomation.Hub.Servers.Alone`);
     * `automation:knowledge:share_answered`, what the person who asked to share a note wider
       hears when it is approved or kept narrow (`MishkaAutomation.Resources.Changes.ShareAnswered`);
     * `automation:bot:answered`, what whoever wrote to a bot hears when it answered or could not,
@@ -236,6 +238,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       description:
         gettext_noop("Once for each MCP opened to anyone, with its site and why, linking it."),
       own: gettext_noop("MCPs a site opened to anyone")
+    },
+    %{
+      type: "automation:tool:changed",
+      permission: @runs,
+      label: gettext_noop("Tell people when a tool that ran alone changed"),
+      description:
+        gettext_noop(
+          "Those who may change what a tool does, once for each change of its server, when a live workflow uses it. The tool asks first until somebody chooses again."
+        ),
+      own: gettext_noop("Outside tools that changed since they were let run alone")
     },
     %{
       type: "automation:knowledge:share_answered",

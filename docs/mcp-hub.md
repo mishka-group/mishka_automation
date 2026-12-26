@@ -371,6 +371,8 @@ From the outside in; the strictest wins (ADR 0023):
   longest, a missing field, a record not on the site, a workflow with no published version to run)
   is told so at once, and no card opens. The card says every value the call writes, beside the one
   the record has now.
+  An outside server's tool the site let run alone asks first again once its server changes it, until
+  a person chooses again (ADR 0046); its page and the Library say what changed.
   A rule of one key follows the rule of making that key: its own person, whoever could have made it
   for them, or a master may take it away or loosen it, and any manager of the hub may add or tighten one.
 - **What is never an agent's**: passwords, tokens and secrets are no tool; a person's own actions

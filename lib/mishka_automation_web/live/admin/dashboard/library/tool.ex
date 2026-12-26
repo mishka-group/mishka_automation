@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(scope: Numbers.scope(user, user.site_id))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
-      |> assign(confirming: nil)
+      |> assign(confirming: nil, choosing: nil)
       |> assign(needed: Waiters.none(), said: [])
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       page_title: Tools.name_of(tool.name),
       tool: tool,
       policy: policy,
-      own_policy: StandIns.own_tool_policy(site_id, tool.name),
+      own_policy: StandIns.own_tool_policy(site_id, tool),
       confirmed_by: confirmed_by(tool, socket.assigns.current_user),
       off?: off?,
       said: ToolNeeds.said(tool.name, site_id, socket.assigns.current_user),
@@ -531,7 +531,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       ]
     ]
 
-    Ask.ask(socket, confirm, tool, "set_policy", %{"policy" => Atom.to_string(policy)})
+    socket
+    |> assign(:choosing, tool)
+    |> Ask.ask(confirm, tool, "set_policy", %{"policy" => Atom.to_string(policy)})
   end
 
   # Takes the site's own choice back.
@@ -559,14 +561,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       ]
     ]
 
-    Ask.ask(socket, confirm, tool, "do_follow_policy")
+    socket |> assign(:choosing, tool) |> Ask.ask(confirm, tool, "do_follow_policy")
   end
 
   defp set_policy(socket, policy, reason, undo?) do
     %{current_user: user, site_id: site_id, tool: tool, site: site, policy: from} = socket.assigns
-    before = StandIns.own_tool_policy(site_id, tool.name)
+    before = StandIns.own_tool_policy(site_id, tool)
 
-    case ToolChanges.policy(user, site_id, tool, from, policy, reason) do
+    case ToolChanges.policy(user, site_id, seen(socket), from, policy, reason) do
       :ok ->
         read = reread(socket)
 
@@ -588,6 +590,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         refused(socket)
     end
   end
+
+  # What the person lets run alone is the tool as it stood when they were asked, and an Undo puts that
+  # one back.
+  defp seen(%{assigns: %{choosing: %{name: name} = choosing, tool: %{name: name}}}), do: choosing
+  defp seen(%{assigns: %{tool: tool}}), do: tool
 
   defp set_text(nil, tool, label, site),
     do:
@@ -875,6 +882,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         site_id={@site_id}
       />
       <ToolNeeds.waits needed={@needed} said={@said} site_id={@site_id} story?={!@off?} />
+      <.changed_alone :if={ToolChanges.alone_changed?(@tool)} changed={@tool.claim.alone_changed} />
 
       <Components.read_state
         read={@use_read}
@@ -2118,6 +2126,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   end
 
   defp open?(%{cap: cap}), do: cap in [:alone, :ask]
+
+  attr(:changed, :list, required: true)
+
+  # Why a tool the site let run alone asks first, and where to choose again.
+  defp changed_alone(assigns) do
+    ~H"""
+    <section
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#f0e1b8] bg-[#fffdf6] px-[18px] py-3.5"
+      data-testid="tool-changed-alone"
+    >
+      <span class="min-w-0 flex-[1_1_380px]">
+        <span class="block text-[13px] font-bold text-[#17161a]">{ToolChanges.alone_text()}</span>
+        <span class="mt-0.5 block text-[12px] font-medium leading-[1.45] text-[#5c5a54]">
+          {ToolChanges.alone_why(@changed)}
+        </span>
+      </span>
+      <Components.action_button
+        phx-click="change_policy"
+        class="h-9"
+        data-testid="tool-changed-alone-choose"
+      >
+        {gettext("Choose again")}
+      </Components.action_button>
+    </section>
+    """
+  end
 
   attr(:claim, :map, required: true)
   attr(:by, :any, required: true)

@@ -76,7 +76,8 @@ defmodule MishkaAutomation.HubServer do
     HubServerKey,
     HubServerPick,
     HubServerRemove,
-    ServerToolsChanged
+    ServerToolsChanged,
+    ToolsRunAlone
   }
 
   alias MishkaAutomation.Resources.Validations.{HubGroup, HubServerSetup}
@@ -478,6 +479,7 @@ defmodule MishkaAutomation.HubServer do
 
   changes do
     change ServerToolsChanged, on: [:create, :update]
+    change ToolsRunAlone, on: [:update]
   end
 
   multitenancy do

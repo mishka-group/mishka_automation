@@ -1069,6 +1069,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp asking(caller, tool, %{source: :policy}) do
     case StandIns.own_tool_policy(caller.site_id, tool.name) do
       nil -> "policy:all"
+      :alone -> "policy:changed"
       _own -> "policy:site"
     end
   end
@@ -1095,6 +1096,10 @@ defmodule MishkaAutomation.Hub.Call do
       )
 
   defp why_line("policy:site"), do: gettext_noop("This site sets this tool to Ask first.")
+
+  defp why_line("policy:changed"),
+    do: gettext_noop("This tool has changed since this site let it run alone.")
+
   defp why_line("policy:all"), do: gettext_noop("All sites set this tool to Ask first.")
   defp why_line("rule:site"), do: gettext_noop("A rule of this site asks first for this tool.")
   defp why_line("rule:master"), do: gettext_noop("A rule of All sites asks first for this tool.")

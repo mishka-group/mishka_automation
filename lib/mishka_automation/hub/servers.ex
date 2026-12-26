@@ -287,15 +287,17 @@ defmodule MishkaAutomation.Hub.Servers do
   @spec hub_tools(struct()) :: [Tool.t()]
   def hub_tools(server) do
     confirmed = StandIns.tool_reads(server.site_id)
+    alone = StandIns.tools_alone(server.site_id)
 
     server.tools
-    |> Enum.flat_map(&hub_tool(server, &1, confirmed))
+    |> Enum.flat_map(&hub_tool(server, &1, confirmed, alone))
     |> Enum.uniq_by(& &1.name)
   end
 
-  defp hub_tool(server, %{"name" => remote} = definition, confirmed) when is_binary(remote) do
+  defp hub_tool(server, %{"name" => remote} = definition, confirmed, alone)
+       when is_binary(remote) do
     name = tool_name(server.prefix, remote)
-    claim = ReadClaim.of(server, definition, confirmed[name])
+    claim = ReadClaim.of(server, definition, confirmed[name], alone[name])
     risk = ReadClaim.risk(claim)
 
     case Tool.builder(%{
@@ -318,7 +320,7 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp hub_tool(_server, _definition, _confirmed), do: []
+  defp hub_tool(_server, _definition, _confirmed, _alone), do: []
 
   @doc """
   The Library's tools of `site_id`'s outside servers (`MishkaAutomation.Tools`), one source per
