@@ -58,7 +58,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
       (`MishkaAutomation.Knowledge.Agent :read_answer`);
     * `knowledge.save`: keeps a note (`MishkaAutomation.KnowledgeNote :add`, a master's
       `:master_add`), as the memory's writers allow; with no `memory_id` it goes to the person's
-      own notebook, and the answer names the memory (`memory_name`). A note an agent keeps waits
+      own notebook, and the answer names the memory (`memory_name`) and says whether search finds
+      the note yet (`said`). A note an agent keeps waits
       for a person while the memory says so (`bot_notes_wait`,
       `MishkaAutomation.Knowledge.BeforeSave`). It is a change, so a read-only key never has it,
       and it asks first or runs alone as the Library's risk scoring and the site's policy say; an
@@ -264,7 +265,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
         action: :add,
         master_action: :master_add,
         group: "knowledge",
-        loads: [:memory_name],
+        loads: [:memory_name, :said],
         needs: @knowledge_writers,
         example: %{
           "input" => %{
@@ -273,7 +274,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
           }
         },
         summary:
-          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook), and in a workflow to its project's memory, for that workflow; to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so."
+          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook), and in a workflow to its project's memory, for that workflow; to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so, and search does not find it until somebody shares it: said tells which, so tell the person."
       },
       %{
         name: "knowledge.add_source",

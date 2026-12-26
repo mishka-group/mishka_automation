@@ -338,8 +338,10 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       embed!(ctx.site)
 
       space = space(space)
-      assert space.embedded == 1 and space.tokens == piece.tokens
-      assert Decimal.equal?(space.cost, Decimal.from_float(piece.tokens / 1_000_000))
+      sent = piece |> Embedding.text(8000) |> MishkaAutomation.Knowledge.Tokens.estimate()
+      assert sent > piece.tokens
+      assert space.embedded == 1 and space.tokens == sent
+      assert Decimal.equal?(space.cost, Decimal.from_float(sent / 1_000_000))
     end
 
     test "the space's counts follow the pieces as an edit, an archive and a bring back change them",
@@ -480,11 +482,26 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       note!(ctx.memory, title: "Refunds", text: @text, actor: ctx.admin)
       index!(ctx.site)
 
-      assert {:ok, %{pieces: pieces, tokens: tokens, cost: cost, dimensions: 3, indexed?: false}} =
-               Embedding.estimate(ctx.site.id, "test.stub", "concepts", %{"concepts" => @concepts})
+      assert {{:ok, %{dimensions: 3, indexed?: false} = estimate}, [_one_read]} =
+               queries(fn ->
+                 Embedding.estimate(ctx.site.id, "test.stub", "concepts", %{
+                   "concepts" => @concepts
+                 })
+               end)
 
-      assert pieces > 1 and tokens > 0
-      assert_in_delta cost, tokens / 1_000_000, 1.0e-9
+      # What the model reads: the title and the headings with each piece.
+      {count, bytes} =
+        MishkaAutomation.KnowledgePiece
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.reduce({0, 0}, fn piece, {count, bytes} ->
+          {count + 1, bytes + (piece |> Embedding.text(8000) |> byte_size())}
+        end)
+
+      assert estimate.pieces == count and count > 1
+      assert_in_delta estimate.tokens, bytes / 4, count * 2
+      assert estimate.tokens_most > estimate.tokens
+      assert_in_delta estimate.cost, estimate.tokens / 1_000_000, 1.0e-9
+      assert_in_delta estimate.cost_most, estimate.tokens_most / 1_000_000, 1.0e-9
       assert {:error, _sentence} = Embedding.estimate(ctx.site.id, "not.installed", "x")
     end
   end

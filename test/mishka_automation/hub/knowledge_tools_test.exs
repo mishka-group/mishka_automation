@@ -396,11 +396,13 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       alone!(ctx, ctx.site.id)
 
       for {user, title} <- [{ctx.admin, "From an agent"}, {ctx.master, "From a master's agent"}] do
-        assert %{"id" => id, "state" => "needs_approval"} =
+        assert %{"id" => id, "state" => "needs_approval", "said" => said} =
                  user
                  |> hub(ctx.site.id, read_only: false)
                  |> save(ctx.memory, title)
                  |> assert_allowed()
+
+        assert said =~ "until then search does not find it"
 
         note = Ash.get!(KnowledgeNote, id, tenant: ctx.site.id, authorize?: false)
         assert %{state: :needs_approval, added_through: :agent, site_id: site_id} = note

@@ -759,6 +759,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       checks: Enum.filter(audit, &String.starts_with?(&1.rule, "ready_")),
       waits: waits,
       warnings: warnings,
+      tips: Enum.filter(listed, &(&1.rule == "knowledge_waits")),
       refused: refused((params || %{})[:refused], waits, boxed)
     ]
   end
@@ -973,6 +974,21 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             </li>
           </ul>
         </section>
+        <ul
+          :if={@stage.changed? && @tips != []}
+          class="m-0 mb-3 flex list-none flex-col gap-1 p-0"
+          data-testid="publish-tips"
+        >
+          <li
+            :for={tip <- @tips}
+            data-testid="publish-tip"
+            class="rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 py-1.5 text-[11.5px] font-medium text-(--pb-ink)"
+          >
+            <span class="font-bold">{tip.message}.</span>
+            {tip.detail}
+            {tip.suggestion}
+          </li>
+        </ul>
         <Parts.form_ground :if={@stage.changed?}>
           <.live_component
             module={MishkaGervaz.Form.Web.Live}

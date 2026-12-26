@@ -318,6 +318,19 @@ defmodule MishkaAutomation.KnowledgePiece do
       public? true
     end
 
+    calculate :sent_bytes,
+              :integer,
+              expr(
+                fragment(
+                  "octet_length(?) + octet_length(coalesce(?, '')) + octet_length(array_to_string(?, ' > ')) + 5",
+                  text,
+                  title,
+                  heading_path
+                )
+              ) do
+      description "The size in bytes of what a model reads of the piece: its title and headings above its text (`MishkaAutomation.Knowledge.Embedding.text/2`)."
+    end
+
     calculate :bytes, :integer, expr(fragment("octet_length(?)", text)) do
       description "The size of the piece's text in bytes: what the built-in system's drawer adds up as its size."
       public? true

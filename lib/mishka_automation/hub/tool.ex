@@ -62,7 +62,8 @@ defmodule MishkaAutomation.Hub.Tool do
     * `fixed`: inputs the tool always sends and a caller cannot change, left out of what
       `describe_tool` shows (`%{"sandbox" => true}` makes a start a try in the sandbox);
     * `loads`: the public calculations and aggregates its answer loads beside the record when the
-      call names no `fields` (`[:memory_name]` names the memory `knowledge.save` kept a note in);
+      call names no `fields` (`[:memory_name, :said]`: the memory `knowledge.save` kept a note in and
+      whether search finds it yet);
     * `example`: the call `describe_tool` and `lua_docs` show instead of the one built from the
       schema (`MishkaAutomation.Hub.Hints`), for a tool whose action needs a field its schema
       cannot mark required: a note needs its text or a link, so `knowledge.save` shows a title and

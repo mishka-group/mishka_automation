@@ -112,6 +112,11 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
 
     assert [note] = notes(ctx)
 
+    assert %{"waits" => false, "said" => "Kept. Search finds it.", "note_id" => kept_id} =
+             run.data["steps"]["keep"]["output"]
+
+    assert kept_id == note.id
+
     assert %{
              title: "Order 42 asked",
              scope: :workflow,
@@ -411,14 +416,34 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
     assert [%{id: ^id, title: "Lua refund"}] = notes(ctx)
   end
 
+  test "at level 1 the card before the step shows the note it keeps, filled from the run", ctx do
+    run =
+      ctx |> workflow!([save_step(%{"text" => "Order {{input.order}} came."})]) |> at_level!(1)
+
+    run = run!(ctx, run, %{"order" => 7})
+    assert run.state == :waiting and notes(ctx) == []
+
+    [card] = MishkaAutomation.list_waits!(opts(ctx)) |> Enum.filter(&(&1.run_id == run.id))
+    assert %{"level_gate" => true, "look" => %{"on_card" => true, "rows" => rows}} = card.decision
+    values = Map.new(rows, &{&1["name"], &1["value"]})
+
+    assert %{"Text" => "Order 7 came.", "Who will find it" => reach, "Memory" => memory} = values
+    assert {memory, reach} == {ctx.memory.name, "its workflow"}
+  end
+
   test "a note waits for a person while its memory says so", ctx do
     {:ok, _waits} =
       ctx.memory
       |> Ash.Changeset.for_update(:update, %{bot_notes_wait: true}, opts(ctx))
       |> Ash.update()
 
-    run!(ctx, workflow!(ctx, [save_step()]), %{"order" => 6})
+    run = run!(ctx, workflow!(ctx, [save_step()]), %{"order" => 6})
     assert [%{state: :needs_approval, added_through: :workflow} = note] = notes(ctx)
+
+    assert %{"waits" => true, "said" => said, "note_id" => kept_id} =
+             run.data["steps"]["keep"]["output"]
+
+    assert {kept_id, said =~ "search does not find it"} == {note.id, true}
     assert note.held_reason == "A note from a workflow waits for a person."
     assert %{origin: :held, why: why} = share_request(note)
     assert why == note.held_reason

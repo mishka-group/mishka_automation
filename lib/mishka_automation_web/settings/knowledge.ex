@@ -321,7 +321,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
     confirm = [
       title: gettext("Embed the site with {$model}?", model: asked.model),
-      body: start_text(asked.estimate, socket.assigns.status),
+      body: start_text(asked.estimate, socket.assigns.status, socket.assigns.models[:live]),
       tone: :warn,
       confirm_label: gettext("Start"),
       cancel_label: gettext("Cancel")
@@ -589,13 +589,22 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
           <Frame.facts rows={
             space_rows(@status.live, @status.pieces, @models.live, @offers) ++ [month_row(@month)]
           } />
-          <Frame.note :if={why = unusable(@models.live)} testid="settings-knowledge-pick">
+          <Frame.note
+            :if={why = is_nil(@status.building) && unusable(@models.live)}
+            testid="settings-knowledge-pick"
+          >
             {why}
           </Frame.note>
-          <Frame.note :if={@status.live.space.batch_held} testid="settings-knowledge-waits">
+          <Frame.note
+            :if={is_nil(@status.building) and @status.live.space.batch_held}
+            testid="settings-knowledge-waits"
+          >
             {waits(@status.live.space.batch_held)}
           </Frame.note>
-          <Frame.note :if={@status.live.space.failure} testid="settings-knowledge-failure">
+          <Frame.note
+            :if={is_nil(@status.building) and @status.live.space.failure}
+            testid="settings-knowledge-failure"
+          >
             {gettext("The last batch failed: {$why} It is tried again within the hour.",
               why: @status.live.space.failure
             )}
@@ -703,10 +712,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
         >
           <div class="text-[13px] font-bold text-[#17161a]">
             {gettext(
-              ".input {$n :number}\n.match $n\none {{{$model} would embed 1 piece, about {$tokens} tokens.}}\n* {{{$model} would embed {$n} pieces, about {$tokens} tokens.}}",
+              ".input {$n :number}\n.match $n\none {{{$model} would embed 1 piece, about {$tokens} tokens, {$most} at most.}}\n* {{{$model} would embed {$n} pieces, about {$tokens} tokens, {$most} at most.}}",
               n: @estimate.estimate.pieces,
               model: @estimate.model,
-              tokens: Frame.number(@estimate.estimate.tokens)
+              tokens: Frame.number(@estimate.estimate.tokens),
+              most: Frame.number(@estimate.estimate.tokens_most)
             )}
           </div>
           <Frame.facts rows={estimate_rows(@estimate.estimate)} />
@@ -958,7 +968,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp estimate_rows(estimate) do
     [
       {gettext("Cost"),
-       (is_number(estimate.cost) && dollars(estimate.cost)) || gettext("not known for this model")},
+       (is_number(estimate.cost) && about(estimate)) || gettext("not known for this model")},
       {gettext("Size of a vector"),
        (estimate.dimensions && Frame.number(estimate.dimensions)) ||
          gettext("learned from its first answer")},
@@ -1061,25 +1071,48 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   defp dollars(_cost), do: gettext("$0")
 
-  defp start_text(estimate, %{live: %{space: %{model: live}}}),
+  # What a person may be billed at most, so the bill is no surprise.
+  defp about(%{cost: cost, cost_most: most}) do
+    case {dollars(cost), dollars(most)} do
+      {same, same} -> same
+      {about, most} -> gettext("about {$cost}, {$most} at most", cost: about, most: most)
+    end
+  end
+
+  # What search does while the new model builds: as before with a live one that works, by words with
+  # one that cannot be called.
+  defp start_text(estimate, %{live: %{space: %{model: live}}}, found) do
+    said = [
+      pieces: Frame.number(estimate.pieces),
+      live: live,
+      cost: cost_text(estimate)
+    ]
+
+    case unusable(found) do
+      nil ->
+        gettext(
+          "It embeds {$pieces} pieces beside {$live}, for {$cost}. Search goes on with {$live} until the new model has every piece, then swaps in one step.",
+          said
+        )
+
+      _why ->
+        gettext(
+          "It embeds {$pieces} pieces beside {$live}, for {$cost}. {$live} does not work now, so search goes by words until the new model has every piece, then swaps in one step.",
+          said
+        )
+    end
+  end
+
+  defp start_text(estimate, _status, _found),
     do:
       gettext(
-        "It embeds {$pieces} pieces beside {$live}, about {$cost}. Search goes on with {$live} until the new model has every piece, then swaps in one step.",
+        "It embeds {$pieces} pieces, for {$cost}. Search finds by meaning at once, the rest by words until each piece is embedded.",
         pieces: Frame.number(estimate.pieces),
-        live: live,
-        cost: cost_text(estimate.cost)
+        cost: cost_text(estimate)
       )
 
-  defp start_text(estimate, _status),
-    do:
-      gettext(
-        "It embeds {$pieces} pieces, about {$cost}. Search finds by meaning at once, the rest by words until each piece is embedded.",
-        pieces: Frame.number(estimate.pieces),
-        cost: cost_text(estimate.cost)
-      )
-
-  defp cost_text(cost) when is_number(cost), do: dollars(cost)
-  defp cost_text(_cost), do: gettext("a cost not known for this model")
+  defp cost_text(%{cost: cost} = estimate) when is_number(cost), do: about(estimate)
+  defp cost_text(_estimate), do: gettext("a cost not known for this model")
 
   defp started_text(%{state: :live, model: model}),
     do:

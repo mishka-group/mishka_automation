@@ -220,6 +220,8 @@ defmodule MishkaAutomation.Hub.RecordRulesTest do
     assert text.(:ask, %{status: ["published", "scheduled"]}) ==
              "Asks first for one that is published or scheduled"
 
+    assert text.(:ask, %{active: [true]}) == "Asks first for one that is active"
+    assert text.(:ask, %{active: [false]}) == "Asks first when active is false"
     assert text.(:ask, %{sandbox: [false]}) == "Asks first when sandbox is false"
     assert text.(:person, %{"status" => ["closed"]}) == "Only a person when status is closed"
     assert text.(:never, %{"kind_of" => ["a", "b"]}) == "Never when kind of is a or b"

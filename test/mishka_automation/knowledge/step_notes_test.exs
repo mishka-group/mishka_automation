@@ -193,7 +193,11 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
 
     test "keeps the answer once, as Keep a note does", ctx do
       data = call(ctx, @keep, %{output: %{"text" => "Ten days.\nSoon."}, outcome: nil})
-      assert {:reply, %{effects: [%{kind: "knowledge.save"}], log: []}} = WriteMemory.call(data)
+
+      assert {:reply, %{effects: [%{kind: "knowledge.save"}], log: [%{message: said}]}} =
+               WriteMemory.call(data)
+
+      assert said =~ "a note that waits for a person"
     end
 
     test "keeps nothing of a failed answer, of an answer with no text, and of a sandbox run",

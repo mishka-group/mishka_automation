@@ -290,11 +290,12 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
   defp line(sentence, level \\ "info"), do: %{level: level, message: sentence}
 
   @doc """
-  What the step of a `"automation:step:after_run"` call leaves in Knowledge: `{:ok, effect}` the
-  engine writes with the step's settle, `{:said, line}` for its log when nothing is kept, or
+  What the step of a `"automation:step:after_run"` call leaves in Knowledge: `{:ok, effect, lines}`,
+  the effect the engine writes with the step's settle and what its log says of it (that the note
+  waits for a person, when its memory makes it), `{:said, line}` for its log when nothing is kept, or
   `:none` for a step that asks for nothing, or did not go well. No query for `:none`.
   """
-  @spec keep(map()) :: {:ok, map()} | {:said, map()} | :none
+  @spec keep(map()) :: {:ok, map(), [map()]} | {:said, map()} | :none
   def keep(%{step: %{"settings" => %{"keep" => %{"on" => true} = keep}} = step} = data) do
     case StepType.fell_short?(step["type"], data.outcome) do
       true -> :none
@@ -319,11 +320,11 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
 
   defp kept(text, keep, %{step: step, context: context} = data) do
     with {:ok, made} <- made(data),
-         {:ok, _note, effect} <-
+         {:ok, note, effect} <-
            %{"title" => title(step, text), "text" => text, "scope" => scope(keep["scope"])}
            |> Map.merge(%{"kind" => "article", "tags" => [], "source" => nil})
            |> KnowledgeSave.asked(nil, made, context) do
-      {:ok, Map.put(effect, :kind, Plugins.key(KnowledgeSave))}
+      {:ok, Map.put(effect, :kind, Plugins.key(KnowledgeSave)), waits(note)}
     else
       {:error, sentence} ->
         {:said,
@@ -333,6 +334,17 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
          )}
     end
   end
+
+  defp waits(%{"waits" => true}),
+    do: [
+      line(
+        gettext(
+          "Its answer is kept as a note that waits for a person: until somebody shares it, search does not find it."
+        )
+      )
+    ]
+
+  defp waits(_found_at_once), do: []
 
   defp scope("workflow"), do: "workflow"
   defp scope(_run), do: "run"

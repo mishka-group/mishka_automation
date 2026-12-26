@@ -445,6 +445,21 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                |> Ash.read!(authorize?: false, tenant: ctx.site.id)
     end
 
+    test "an error of a field under More opens it", ctx do
+      view = open(ctx.site_conn, "local")
+      view |> element("[data-testid=provider-add]") |> render_click()
+
+      typed = %{
+        "address" => "http://localhost:4998/anthropic",
+        "model" => "our-model-1",
+        "embeds_url" => "http://other.example/v1"
+      }
+
+      view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+      settled(view)
+      assert has_element?(view, "[data-group=more] details [id*=group-more-opened]")
+    end
+
     test "a model on a server the host does not allow is refused in the window, and not saved",
          ctx do
       view = open(ctx.site_conn, "local")
@@ -466,6 +481,12 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       assert html =~ typed["address"]
       assert text(view, "[data-testid=provider-state]") == "Not connected"
+
+      # It was about the address as it was: another one is not refused yet.
+      other = Map.put(typed, "address", "http://127.0.0.1:9998/v1")
+      view |> form("#provider-key-form-2-form") |> render_change(%{"form" => other})
+      settled(view)
+      refute has_element?(view, "[data-testid=provider-key-refused]")
       assert %{row: nil, on?: false} = Providers.find(ctx.site.id, "local")
     end
 

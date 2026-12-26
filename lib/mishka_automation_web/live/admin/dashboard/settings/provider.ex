@@ -2044,7 +2044,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         class="sm:w-[min(640px,calc(100vw-48px))]"
       >
         <div
-          :if={@key_refused}
+          :if={@key_refused && not MapSet.member?(@dirty_forms, @key_form)}
           id="provider-key-refused"
           role="alert"
           tabindex="-1"

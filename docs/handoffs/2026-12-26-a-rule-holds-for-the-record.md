@@ -18,6 +18,13 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Good to know
 
+- An input the call leaves out counts as the action gives it (`Rules.with_input/6`): an argument its
+  default, an attribute of a new record its default, one of a changed record only its
+  `update_default`. A default only the run knows (a function), and an attribute a `create` sets with
+  `set_attribute`, hold. What a change module of its own sets is not seen.
+- What visitors see asks first, what they do not see yet runs alone: the core declares it for its
+  pages, layouts, components, error pages, hooks, stylesheets and redirects from its next release on.
+  `hub/live_page_rule_test.exs` brings the same rules itself until that core is in `mix.lock`.
 - Only a rule an extension declares (`rule_when`) looks at the record. A plugin's rule on
   `"hub:rules"` with `when` is about the input alone, and no page makes one.
 - A call that asks for a record reads it once more than before; a tool with no such rule, a create
