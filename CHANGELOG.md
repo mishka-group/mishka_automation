@@ -573,3 +573,4 @@
   does. An AI step that names its own model says when that model did not pass Safety.
 - A person who is not staff connects an agent that asks to change things too, as Claude Code does: the page asks them
   for "only read" where it refused them. An MCP that only reads lists reading alone in its own document.
+- A built-in MCP's page says "This MCP is built in" where it said "This page is read only", which read as if the MCP were.

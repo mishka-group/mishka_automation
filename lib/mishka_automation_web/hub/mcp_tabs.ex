@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
   (`%{actor:, site_id:, record:, origin:, registration?:}`). A press sends the page an event
   (`head_<key>`, `hub_mcp_people_add`, `hub_mcp_person_off`), so a tab draws and the page decides.
 
-    * `banner/1`: a built-in MCP is read only; a paused MCP waits; a made MCP with tools nothing
+    * `banner/1`: a built-in MCP says that it comes with the site; a paused MCP waits; a made MCP with tools nothing
       offers now says how many, with Edit the MCP.
     * `tiles/1`: its tools (how many read, how many change, listed at once or searched), its
       people, its live keys and sign-ins, its calls today.
@@ -65,11 +65,11 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("This page is read only")}
+          {gettext("This MCP is built in")}
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {gettext(
-            "It comes with the site. Its tools and its people come from code and from each person's permissions. To limit who uses it, make an MCP of your own."
+            "It comes with the site, so nothing of it is changed on this page. Its tools and its people come from code and from each person's permissions. To limit who uses it, make an MCP of your own."
           )}
         </div>
       </div>
