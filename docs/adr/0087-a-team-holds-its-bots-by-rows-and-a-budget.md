@@ -1,4 +1,4 @@
-# 86. A team is a mailbox, a budget and its holds; a wake stays a run
+# 87. A team is a mailbox, a budget and its holds; a wake stays a run
 
 - Status: accepted
 - Date: 2026-12-26

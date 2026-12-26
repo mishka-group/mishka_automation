@@ -3,7 +3,7 @@
 A bot has one narrow job, its own limits and a person who answers for it. A team is a few of them with one
 mailbox, one budget and a lead. How both are built and why:
 [ADR 0057](adr/0057-a-bot-is-an-account-and-a-workflow-nobody-opens.md) and
-[ADR 0086](adr/0086-a-team-holds-its-bots-by-rows-and-a-budget.md). The chats people reach it from:
+[ADR 0087](adr/0087-a-team-holds-its-bots-by-rows-and-a-budget.md). The chats people reach it from:
 [channels.md](channels.md).
 
 ## Who does what

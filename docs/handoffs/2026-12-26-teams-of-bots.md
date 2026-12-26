@@ -1,6 +1,6 @@
 # The mailbox, holds and budget of bots, and their teams
 
-2026-12-26. #58, #38, #59. How it works: [../bots.md](../bots.md); why: [ADR 0086](../adr/0086-a-team-holds-its-bots-by-rows-and-a-budget.md);
+2026-12-26. #58, #38, #59. How it works: [../bots.md](../bots.md); why: [ADR 0087](../adr/0087-a-team-holds-its-bots-by-rows-and-a-budget.md);
 the words: [../../GLOSSARY.md](../../GLOSSARY.md). Before it: [2026-12-23-one-bot.md](2026-12-23-one-bot.md).
 
 ## Done
