@@ -104,4 +104,13 @@ defmodule MishkaAutomation.Channels.Call do
   @doc "The header `name`, in small letters, of an answer; nil when it has none."
   @spec header(answered(), String.t()) :: String.t() | nil
   def header(%{headers: headers}, name), do: headers |> Map.get(name, []) |> List.first()
+
+  @doc "How long an answer asks to wait, in seconds, by its `retry-after`: 5 when it says nothing, a day at most."
+  @spec wait(answered()) :: pos_integer()
+  def wait(answer) do
+    case answer |> header("retry-after") |> to_string() |> Integer.parse() do
+      {seconds, _rest} when seconds > 0 -> min(seconds, 86_400)
+      _unsaid -> 5
+    end
+  end
 end

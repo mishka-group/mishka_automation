@@ -66,24 +66,17 @@ defmodule MishkaAutomation.Channels.Slack.Api do
       |> to_string()
       |> String.split([",", " "], trim: true)
 
-  defp read({:ok, %{status: 429} = answer}), do: {:wait, seconds(answer)}
+  defp read({:ok, %{status: 429} = answer}), do: {:wait, Call.wait(answer)}
   defp read({:ok, %{status: status}}) when status >= 500, do: :down
   defp read({:ok, %{body: %{"ok" => true} = body}}), do: {:ok, body}
   defp read({:ok, %{body: %{"ok" => false, "error" => why}} = answer}), do: refused(why, answer)
   defp read({:ok, _not_slacks}), do: :uncertain
   defp read(outcome), do: outcome
 
-  defp refused(why, answer) when why in @slower, do: {:wait, seconds(answer)}
+  defp refused(why, answer) when why in @slower, do: {:wait, Call.wait(answer)}
   defp refused(why, _answer) when why in @later, do: :down
   defp refused(why, _answer) when why in @maybe, do: :uncertain
   defp refused(why, _answer), do: {:refused, why |> to_string() |> String.slice(0, 80)}
-
-  defp seconds(answer) do
-    case answer |> Call.header("retry-after") |> to_string() |> Integer.parse() do
-      {seconds, _rest} when seconds > 0 -> min(seconds, 86_400)
-      _unsaid -> 5
-    end
-  end
 
   @doc "How a send or an edit that `call/3` answered ended (`t:MishkaAutomation.Channels.Platform.sent/0`)."
   @spec ended(answer()) :: Platform.sent()

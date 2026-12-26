@@ -72,12 +72,7 @@ defmodule MishkaAutomation.Channels.Discord.Api do
   defp seconds(%{body: %{"retry_after" => seconds}}) when is_number(seconds) and seconds > 0,
     do: seconds |> ceil() |> min(86_400)
 
-  defp seconds(answer) do
-    case answer |> Call.header("retry-after") |> to_string() |> Integer.parse() do
-      {seconds, _rest} when seconds > 0 -> min(seconds, 86_400)
-      _unsaid -> 5
-    end
-  end
+  defp seconds(answer), do: Call.wait(answer)
 
   @doc "How a send or an edit that was answered so ended (`t:MishkaAutomation.Channels.Platform.sent/0`)."
   @spec ended(answer()) :: Platform.sent()

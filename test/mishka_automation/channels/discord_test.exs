@@ -215,6 +215,10 @@ defmodule MishkaAutomation.Channels.DiscordTest do
     assert [%{command: "link", text: ^code, alone?: true}] = assert_heard(Discord, link, app())
     assert said(link) == %{"type" => 5, "data" => %{"flags" => 64}}
 
+    # One that was copied in part is hidden as well.
+    half = command("link", "Ab3")
+    assert [%{command: "link", alone?: true}] = assert_heard(Discord, half, app())
+
     ask = command("ask", "my code is " <> code)
     assert [%{command: "ask", alone?: true}] = assert_heard(Discord, ask, app())
     assert %{"type" => 4, "data" => %{"flags" => 64, "content" => content}} = said(ask)
