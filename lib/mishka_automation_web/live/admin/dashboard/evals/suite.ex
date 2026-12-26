@@ -159,7 +159,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(window: nil, form_round: 0, opened: nil, drawer: nil, cases_state: nil)
     |> assign(may_manage?: false, case_form: nil, at_most: nil, current?: nil)
     |> assign(waiting: 0, reading: @reading, proposals: [])
-    |> assign(settings_round: 0, safe_models: [])
+    |> assign(settings_round: 0, other_models: [], asked_case: nil)
     |> Ask.attach()
     |> Windows.attach(start_over: :form_round, inline: ["eval-settings-form"])
     |> Leave.attach()
@@ -175,10 +175,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     new_socket = load(socket)
 
     case ended(new_socket.assigns.suite) == ended(before) do
-      true -> new_socket
-      false -> new_socket |> results_read() |> dated()
+      true -> answered(new_socket, before)
+      false -> new_socket |> results_read() |> dated() |> answered(before)
     end
   end
+
+  # The case a person ran on another model is told of once, when it has its result or its run left none.
+  defp answered(%{assigns: %{asked_case: %{} = asked, suite: %{} = suite}} = socket, before) do
+    kase = read_case(socket, asked.id)
+    result = kase && Enum.find(kase.__metadata__[:tried] || [], &(&1.id not in asked.seen))
+    over? = tries?(before.current_run, asked.id) and not tries?(suite.current_run, asked.id)
+
+    cond do
+      result -> told(socket, asked, kase, result)
+      over? -> told(socket, asked)
+      true -> socket
+    end
+  end
+
+  defp answered(socket, _before), do: socket
+
+  defp told(socket, asked) do
+    text = gettext(~s("{$case}" got no result on {$model}. The tab Runs says why.), asked.words)
+    socket |> assign(:asked_case, nil) |> Toast.push(:warn, text)
+  end
+
+  defp told(socket, asked, kase, result) do
+    words = Map.put(asked.words, :result, Words.case_result(result))
+    text = gettext(~s("{$case}" on {$model}: {$result}), words)
+
+    socket
+    |> assign(:asked_case, nil)
+    |> tried_shown(kase)
+    |> Toast.push(if(result.state == :pass, do: :ok, else: :warn), text)
+  end
+
+  # Another run of the suite may end first, while this one waits its turn.
+  defp tries?(%{why: "model", asked_for: %{"only" => only}}, id), do: List.wrap(only) == [id]
+  defp tries?(_run, _id), do: false
+
+  defp tried_shown(%{assigns: %{drawer: {:case, %{id: id}}}} = socket, %{id: id} = kase),
+    do: assign(socket, :drawer, {:case, kase})
+
+  defp tried_shown(socket, _kase), do: socket
 
   # The newest runs of the suite that are over, the whole one's and one case's, and the one that runs now:
   # a trial of a case on another model is neither of the first two.
@@ -539,7 +578,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       ) do
     new_socket =
       socket
-      |> assign(window: :model, opened: kase, safe_models: OnModel.safe_models(suite.site_id))
+      |> Windows.close(@case_drawer)
+      |> assign(window: :model, opened: kase, other_models: OnModel.other_models(suite))
       |> update(:form_round, &(&1 + 1))
       |> Windows.open(@model_window)
 
@@ -1103,21 +1143,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   def handle_info(
         {:form_saved, :create, %CaseModelForm{model: id}},
-        %{assigns: %{opened: %{} = kase, safe_models: models}} = socket
+        %{assigns: %{opened: %{} = kase, other_models: models}} = socket
       ) do
     model = Enum.find_value(models, id, fn {name, model_id} -> model_id == id && name end)
+    words = %{case: kase.name, model: model}
+    seen = Enum.map(kase.__metadata__[:tried] || [], & &1.id)
 
     text =
-      gettext(~s("{$case}" runs on {$model}. The result shows here, under "On other models".),
-        case: kase.name,
-        model: model
+      gettext(
+        ~s("{$case}" runs on {$model}. The result shows here, under "On other models".),
+        words
       )
 
     new_socket =
       socket
       |> Windows.close(@model_window)
-      |> assign(window: nil)
+      |> assign(window: nil, asked_case: %{id: kase.id, seen: seen, words: words})
       |> load()
+      |> Windows.open(@case_drawer, :drawer)
       |> Toast.push(:info, text)
 
     {:noreply, new_socket}
@@ -1397,7 +1440,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         user={@reader}
         suite={@suite}
         kase={@opened}
-        models={@safe_models}
+        models={@other_models}
       />
 
       <.import_window :if={@window == :import} round={@form_round} user={@reader} suite={@suite} />
@@ -1733,9 +1776,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         defaults={%{suite_id: @suite.id, site_id: @suite.site_id, case_id: @kase.id, models: @models}}
       />
       <Components.drawer_note :if={@models == []} tone={:info} testid="eval-case-model-none">
-        {gettext("No model passed Safety yet. Try Safety on one first, on its Models tab.")}
+        {gettext(
+          "This site has no other model that passed Safety, and one that is in use is not offered. Connect another one, then try Safety on it, on its Models tab."
+        )}
       </Components.drawer_note>
       <:footer>
+        <Components.action_button
+          :if={@models == []}
+          navigate={Routes.settings_path("models")}
+          data-testid="eval-case-model-connect"
+        >
+          {gettext("Connect a model")}
+        </Components.action_button>
         <Components.action_button
           :if={@models == []}
           navigate={Routes.eval_suite_path("safety", "models")}

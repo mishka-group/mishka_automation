@@ -166,7 +166,10 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     view = open(ctx.conn, path <> "&case=" <> case_id)
     refute has_element?(view, id("eval-case-models"))
 
+    assert_push_event(view, "gervaz:exec-js", %{target: "eval-case-drawer"})
     press(view, id("eval-case-model"))
+    assert_push_event(view, "gervaz:exec-js", %{target: "eval-case-drawer"})
+    assert_push_event(view, "gervaz:exec-js", %{target: "eval-case-model-window"})
 
     assert text(view, "#eval-case-model-window") =~
              "It changes nothing about which model is in use."
@@ -181,6 +184,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     settled(view)
 
     assert text(view, id("eval-case-tried")) =~ ~r/stand-in-large . Pass/u
+    assert text(view, "[data-role=gervaz-toast]") =~ ~r/on stand-in-large: Pass/
     runs = Ash.read!(EvalRun, tenant: ctx.site.id, authorize?: false)
     assert %{state: :apart, cases: 1} = Enum.find(runs, &(&1.why == "model"))
     assert Ash.load!(ctx.suite, :last_run, authorize?: false).last_run == nil
@@ -197,6 +201,24 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     safety = open(ctx.conn, Routes.eval_suite_path(suite.id, "cases") <> "&case=" <> held)
     assert has_element?(safety, id("eval-case-run"))
     refute has_element?(safety, id("eval-case-model"))
+  end
+
+  test "with no other model that passed Safety, the window says so and leads to both ways out",
+       ctx do
+    Model
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> Enum.filter(&(&1.model_id == "stand-in-large"))
+    |> Enum.each(&Ash.Seed.update!(&1, %{off_at: DateTime.utc_now()}))
+
+    [%{id: case_id} | _more] = examples(ctx.suite)
+    path = Routes.eval_suite_path(ctx.suite.id, "cases")
+    view = open(ctx.conn, path <> "&case=" <> case_id)
+    press(view, id("eval-case-model"))
+
+    assert text(view, id("eval-case-model-none")) =~ "no other model that passed Safety"
+    assert has_element?(view, id("eval-case-model-connect"))
+    assert has_element?(view, id("eval-case-model-safety"))
+    refute has_element?(view, id("eval-case-model-run"))
   end
 
   test "the settings say what is not saved, and Discard brings back what is", ctx do
@@ -267,7 +289,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     assert said =~ "Use stand-in-large where it passes?"
     assert said =~ ~s(stand-in-large goes on the steps of "Bowls")
     assert said =~ ~s(The owner of "Plates" is asked in Decisions.)
-    assert said =~ ~s("Cups" keeps its model: This model is under the bar)
+    assert said =~ ~s("Cups" keeps its model. This model is under the bar)
 
     view |> form("#admin-question-dialog") |> render_submit()
     settled(view)
@@ -367,7 +389,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
 
     view = open(ctx.conn, Routes.evals_path())
     ended = text(view, id("evals-trial-ended"))
-    assert ended =~ "On stand-in-large: 0 of 1 suites stay at their bar"
+    assert ended =~ "On stand-in-large: 0 of 1 suite reaches its bar"
     assert ended =~ "Under their bar: Titles 25%"
     assert ended =~ "Nothing was changed."
     assert has_element?(view, id("evals-trial-use") <> "[disabled]")

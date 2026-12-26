@@ -504,7 +504,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   defp tried_parts(%{tried: tried, asked_for: asked}, user) do
     tried
     |> Enum.map(& &1.suite)
-    |> Enum.filter(&UseModel.takes?/1)
     |> UseModel.parts(Map.take(asked, ["model", "job"]), user)
   end
 
