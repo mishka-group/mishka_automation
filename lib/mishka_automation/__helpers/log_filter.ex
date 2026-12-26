@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Helpers.LogFilter do
   @moduledoc """
   Keeps a primary `:logger` filter in place, for what must never reach a log
-  (`MishkaAutomation.AI.Auth`, `MishkaAutomationWeb.SecretPage`).
+  (`MishkaAutomation.AI.Auth`, `MishkaAutomation.Helpers.JobLog`,
+  `MishkaAutomationWeb.SecretPage`).
   """
 
   @doc """

@@ -303,6 +303,7 @@ defmodule MishkaAutomation.Application do
     # run's own log holds the sentence for a person.
     :ok = Logger.put_module_level(Runic.Workflow, :error)
     :ok = Logger.put_module_level(@provider_lines, :none)
+    :ok = MishkaAutomation.Helpers.JobLog.attach()
 
     children =
       [
