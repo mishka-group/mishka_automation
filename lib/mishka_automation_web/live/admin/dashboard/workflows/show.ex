@@ -755,6 +755,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           <Components.chip testid="workflow-version-chip">
             {Page.version_chip(@workflow)}
           </Components.chip>
+          <button
+            :if={WorkflowParts.unpublished?(@workflow)}
+            type="button"
+            phx-click="open_version"
+            phx-value-id="draft"
+            title={gettext("See what is different from the live version")}
+            class={[
+              "inline-flex cursor-pointer items-center whitespace-nowrap rounded-[7px] border px-2 py-[3px] text-[11px] font-semibold",
+              WorkflowParts.unpublished_class()
+            ]}
+            data-testid="workflow-unpublished"
+          >
+            {WorkflowParts.unpublished_words()}
+          </button>
         </:pill>
         <:sub :if={description(@workflow)}>
           <span class="[overflow-wrap:anywhere]" data-testid="workflow-head-description">

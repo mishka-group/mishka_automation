@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   # The parts `named/2` says under a kind of their own, and the edges, which follow from the pipes.
   @told ~w(steps groups triggers pipes edges meta)
+  @by_name [:steps_added, :steps_removed, :steps_changed, :groups_changed]
   # Where the canvas draws things, and what a build marks of a step it filled itself.
   @drawn ["placed", "pipe_ids", Draft.tried_mark(), RunsOn.mark()]
 
@@ -140,39 +141,70 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   What a save writes in other words and means the same is no change: a field left out and an empty
   one, the group a trigger starts in when it is the first anyway, the step `compile/2` enters it by. Nor
-  is the level, which is the workflow's own and changes without a publish. With `built?: false`, `now`
-  is a draft that does not build yet: it has none of the defaults a definition is filled with, so only
-  what it says itself is compared, but for the parts of `whole`, which leave out something that is no
-  default (`MishkaAutomation.Builder.Unbuilt`): `{"steps", id}`, `{"groups", key}` or the name of
-  another part.
+  is the level, which is the workflow's own and changes without a publish.
   """
-  @spec named(map() | nil, map() | nil, keyword()) :: [%{kind: atom(), names: [String.t()]}]
-  def named(before, now, opts \\ []) do
-    now = read(now)
+  @spec named(map() | nil, map() | nil) :: [%{kind: atom(), names: [String.t()]}]
+  def named(before, now) do
+    for %{kind: kind, items: items} <- apart(before, now) do
+      %{kind: kind, names: if(kind in @by_name, do: Enum.map(items, &named_as/1), else: [])}
+    end
+  end
 
-    before =
-      case Keyword.get(opts, :built?, true) do
-        true -> read(before)
-        false -> before |> read() |> cut(now, Keyword.get(opts, :whole, []))
-      end
+  defp named_as({old, new}),
+    do: with(item <- new || old, do: item["name"] || item["id"] || item["key"])
 
+  @typedoc "One part before and now, nil where it was not there."
+  @type item :: {map() | nil, map() | nil}
+
+  @doc """
+  What `named/2` names, each with the part itself before and now, in the one way of saying a thing the
+  two are compared in: a step that runs after another one than before says so in its `"after"`, and a
+  group a part stands in, or a pipe leads from or to, is said by its name. A kind with no item is a new
+  order of the same parts.
+  """
+  @spec apart(map() | nil, map() | nil) :: [%{kind: atom(), items: [item()]}]
+  def apart(before, now) do
+    {before, now} = {read(before), read(now)}
     old = own_steps(before)
     new = own_steps(now)
 
     [
-      steps_added: names(new, Map.keys(new) -- Map.keys(old)),
-      steps_removed: names(old, Map.keys(old) -- Map.keys(new)),
-      steps_changed: names(new, changed_steps(old, new)),
+      steps_added: items(new, Map.keys(new) -- Map.keys(old), &{nil, &1}),
+      steps_removed: items(old, Map.keys(old) -- Map.keys(new), &{&1, nil}),
+      steps_changed: changed_steps(old, new),
       groups_changed: groups_changed(before, keyed(before, "groups"), keyed(now, "groups")),
-      trigger_changed: flag(before, now, ~w(triggers)),
-      pipes_changed: flag(before, now, ~w(pipes)),
-      settings_changed: rest_changed(before, now),
-      about_changed: flag(before, now, ~w(meta))
+      trigger_changed: listed_changed(before, now, "triggers", & &1["key"]),
+      pipes_changed: listed_changed(before, now, "pipes", &{&1["from"], &1["to"]}),
+      settings_changed: map_changed(before, now, &Map.drop(&1, @told)),
+      about_changed: map_changed(before, now, &(&1["meta"] || %{}))
     ]
-    |> Enum.reject(fn {_kind, names} -> names == [] end)
+    |> Enum.reject(fn {_kind, items} -> items == :same or items == [] end)
     |> Enum.map(fn
-      {kind, :changed} -> %{kind: kind, names: []}
-      {kind, names} -> %{kind: kind, names: names}
+      {kind, :order} -> %{kind: kind, items: []}
+      {kind, items} -> %{kind: kind, items: in_groups(items, group_names(before, now))}
+    end)
+  end
+
+  defp group_names(before, now),
+    do:
+      for(
+        %{"key" => key, "name" => name} <- list(before, "groups") ++ list(now, "groups"),
+        into: %{},
+        do: {key, name}
+      )
+
+  defp in_groups(items, names) do
+    for {was, is} <- items, do: {in_group(was, names), in_group(is, names)}
+  end
+
+  defp in_group(nil, _names), do: nil
+
+  defp in_group(item, names) do
+    Enum.reduce(~w(group from to parent), item, fn field, item ->
+      case item do
+        %{^field => key} when is_map_key(names, key) -> %{item | field => names[key]}
+        _none -> item
+      end
     end)
   end
 
@@ -257,52 +289,6 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   defp pipe_kind(pipe), do: pipe
 
-  # `before` with each part cut to what `now` says something of (`said/2`), but for those of `whole`.
-  defp cut(nil, _now, _whole), do: nil
-
-  defp cut(before, now, whole) do
-    before
-    |> Enum.filter(fn {part, _value} ->
-      part in ~w(steps groups) or is_map_key(now, part) or part in whole
-    end)
-    |> Map.new(fn {part, value} ->
-      {part, if(part in whole, do: value, else: cut(value, now[part] || [], part, whole))}
-    end)
-  end
-
-  defp cut([%{} | _more] = items, now, part, whole) do
-    by_id = by_id(now)
-
-    items
-    |> Enum.with_index()
-    |> Enum.map(fn {item, at} ->
-      if {part, id(item)} in whole, do: item, else: said(item, by_id[id(item) || at])
-    end)
-  end
-
-  defp cut(value, now, _part, _whole), do: said(value, now)
-
-  # Of `before` only what `now` says something of: a map's fields it has too, a list's items by their id
-  # or else their place, those it does not have as they are.
-  defp said(before, now) when is_map(before) and is_map(now),
-    do: before |> Map.take(Map.keys(now)) |> Map.new(fn {key, v} -> {key, said(v, now[key])} end)
-
-  defp said([%{} | _more] = before, [%{} | _others] = now) do
-    by_id = by_id(now)
-
-    before
-    |> Enum.with_index()
-    |> Enum.map(fn {item, at} -> said(item, by_id[id(item) || at]) end)
-  end
-
-  defp said(before, _now), do: before
-
-  defp by_id(items),
-    do: items |> Enum.with_index() |> Map.new(fn {item, at} -> {id(item) || at, item} end)
-
-  defp id(%{"from" => from, "to" => to}), do: {from, to}
-  defp id(item), do: item["id"] || item["key"]
-
   ## The differences
 
   defp own_steps(definition) do
@@ -324,8 +310,19 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     both = Enum.filter(Map.keys(new), &is_map_key(old, &1))
     was = after_which(old, both)
     is = after_which(new, both)
-    Enum.filter(both, &(data(old[&1]) != data(new[&1]) or was[&1] != is[&1]))
+
+    new
+    |> in_order(Enum.filter(both, &(data(old[&1]) != data(new[&1]) or was[&1] != is[&1])))
+    |> Enum.map(fn {id, step} ->
+      case was[id] == is[id] do
+        true -> {data(old[id]), step}
+        false -> {run_after(data(old[id]), was[id], old), run_after(step, is[id], new)}
+      end
+    end)
   end
+
+  defp run_after(step, id, steps),
+    do: Map.put(step, "after", (data(steps[id]) || %{})["name"] || id)
 
   # The step each of `ids` runs after in its group, those left out that only one side has.
   defp after_which(steps, ids) do
@@ -336,28 +333,56 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     |> Map.new()
   end
 
-  defp names(by_id, ids) do
-    ids
-    |> Enum.map(&by_id[&1])
-    |> Enum.sort_by(&elem(&1, 0))
-    |> Enum.map(fn {_at, item} -> item["name"] || item["id"] || item["key"] end)
-  end
+  defp items(by_id, ids, pair), do: for({_id, item} <- in_order(by_id, ids), do: pair.(item))
+
+  defp in_order(by_id, ids),
+    do:
+      ids
+      |> Enum.sort_by(&elem(by_id[&1], 0))
+      |> Enum.map(&{&1, data(by_id[&1])})
 
   defp groups_changed(nil, _old, _new), do: []
 
   defp groups_changed(_before, old, new) do
     keys = Enum.uniq(Map.keys(new) ++ Map.keys(old))
     changed = Enum.filter(keys, &(data(old[&1]) != data(new[&1])))
-    names(Map.merge(old, new), changed)
+
+    for {key, _group} <- old |> Map.merge(new) |> in_order(changed),
+        do: {data(old[key]), data(new[key])}
   end
 
   defp data(nil), do: nil
   defp data({_at, item}), do: item
 
-  defp rest_changed(nil, _now), do: []
+  # The parts of a list by what tells one from another; two that say the same go in their order.
+  defp listed_changed(nil, _now, _list, _key), do: :same
 
-  defp rest_changed(before, now),
-    do: if(Map.drop(before, @told) != Map.drop(now, @told), do: :changed, else: [])
+  defp listed_changed(before, now, list, key) do
+    old = before |> list(list) |> Enum.group_by(key)
+    new = now |> list(list) |> Enum.group_by(key)
+    keys = Enum.uniq(Enum.map(list(now, list) ++ list(before, list), key))
+
+    case {before[list] == now[list], Enum.flat_map(keys, &paired(old[&1] || [], new[&1] || []))} do
+      {true, _none} -> :same
+      {false, []} -> :order
+      {false, items} -> items
+    end
+  end
+
+  defp paired(old, new) do
+    0..(max(length(old), length(new)) - 1)//1
+    |> Enum.map(&{Enum.at(old, &1), Enum.at(new, &1)})
+    |> Enum.reject(fn {was, is} -> was == is end)
+  end
+
+  defp map_changed(nil, _now, _part), do: :same
+
+  defp map_changed(before, now, part) do
+    case {part.(before), part.(now)} do
+      {same, same} -> :same
+      changed -> [changed]
+    end
+  end
 
   defp count(before, now, keys), do: if(flag(before, now, keys) == [], do: 0, else: 1)
 

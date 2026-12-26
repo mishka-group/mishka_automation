@@ -443,3 +443,18 @@
 - An update of Automation changes no workflow: one that was published before it is "Published" still, where its page
   said "Publish v2" and "v2 draft · v1 live" though nobody had changed it. The versions, Compare and the builder name
   only what a person changed, and a workflow's own level is no change of its draft.
+- A workflow opened in the builder and saved as it was has no change: it said "Publish v2" with nothing listed.
+  "Publish" and the list of changes always agree.
+- "Compare with live" names each step, start and setting that changed, and which field of it, with its value before
+  and now. A long text is shown around the place it differs, and a secret is never shown.
+- A live workflow with changes that are not published says so: "Changes not published" in the list, on its card and
+  on its page, where a press shows them. "Published" in the list's filters finds them. A workflow that was live
+  before this gets its mark when the server starts.
+- The Audit asks for a try in the sandbox only while there is something to publish.
+- "Try the draft in the sandbox" opens with values to go on with: the newest post, or an example, in words, with what
+  may stay empty. "Try" works with nothing typed.
+- What a full run of Quality checks cost is said as a trial's is: with a model of no known price, that it isn't known
+  or is at least so much, in place of $0.00.
+- What a trial cost counts a call that timed out or gave no answer, at the most it can have cost (ADR 0073).
+- Runs: a time range that has no effect, while "Running" or "Waiting for a person" is pressed, does not look pressed.
+- A run in memory checks its input against the start's shape, as a durable one does.

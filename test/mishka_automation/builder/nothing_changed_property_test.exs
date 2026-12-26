@@ -196,7 +196,11 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
           ) do
       for %{} = workflow <- [live(draft, site)] do
         edited = workflow |> saved() |> Map.update!(:draft, edit)
-        assert kind in kinds(edited)
+        assert kinds(edited) == [kind]
+        # The fields are told of the very parts that are named.
+        assert edited |> Publishing.changed_fields() |> Enum.map(& &1.kind) |> Enum.uniq() ==
+                 kinds(edited)
+
         refute Publishing.mark(edited) == Publishing.mark(workflow)
       end
     end
