@@ -89,6 +89,47 @@ defmodule MishkaAutomation.Builder.WhatChangedTest do
     assert %{name: "Wait", fields: [%{before: "5", now: "9"}]} = wait
   end
 
+  test "a choice is told in the words its own form gives it", %{workflow: workflow} do
+    ask = %{"name" => "who", "label" => "Who", "type" => "string", "required" => true}
+    asks = fn field -> %{"fields" => [Map.merge(ask, field)]} end
+
+    was = Map.put(@draft, "inputs", asks.(%{}))
+    {:ok, built} = Draft.definition(was, workflow.site_id, run_mode: :durable)
+
+    live = %Version{
+      number: 1,
+      definition: built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+    }
+
+    now =
+      was
+      |> Map.put("inputs", asks.(%{"type" => "integer", "required" => false}))
+      |> put_in(["groups", Access.at(0), "mode"], "together")
+      |> put_in(["steps", Access.at(0), "review"], "before")
+      |> put_in(["steps", Access.at(0), "fallback"], "carry_on")
+      |> put_in(["steps", Access.at(0), "effect"], "permanent")
+
+    said =
+      for change <- told(%{workflow | live_version: live, run_mode: :memory}, now),
+          field <- change.fields,
+          into: %{},
+          do: {field.label, {field.before, field.now}}
+
+    assert [{"Short text", "Whole number"}] =
+             for({label, words} <- said, String.ends_with?(label, "Fields · 1 · Type"), do: words)
+
+    assert {"yes", "no"} in Map.values(said)
+    assert said["How its steps run"] == {"In order", "Together"}
+
+    assert {_level, "Before: a person approves before it runs, at every level"} =
+             said["Asks a person"]
+
+    raw = ~w(string integer durable memory together in_order before carry_on permanent outside)
+
+    assert [] =
+             for({before, now} <- Map.values(said), word <- [before, now], word in raw, do: word)
+  end
+
   test "a secret that changed is named and never shown", %{workflow: workflow} do
     [first, second] =
       for word <- ~w(first-one second-one),

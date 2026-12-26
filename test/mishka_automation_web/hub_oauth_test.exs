@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
   alias MishkaAutomation.Hub.OAuth.Request
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubClient
+  alias MishkaAutomation.Settings.Store
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Settings, as: CoreSettings
 
@@ -548,7 +549,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
       assert scope_of(code, ctx.site) == "mcp:account"
     end
 
-    test "a site user on an MCP that changes things is refused what they may not give", ctx do
+    test "a site user on an MCP that changes things gives no more than reading", ctx do
       :ok = open_to_site_users!(ctx.site.id, [])
       member = create_user_with_permissions!([], site_id: ctx.site.id)
 
@@ -564,12 +565,63 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
       {params, _verifier} =
         authorize_params(oauth_client!(ctx.site.id), ctx.site.id, %{"scope" => "mcp:shop"})
 
-      refused = back_query(answered(member, params, "approve", @change))
-      assert %{"error" => "invalid_scope"} = refused
-      refute Map.has_key?(refused, "code")
+      for may <- [@change, %{}] do
+        assert %{"code" => code} = back_query(answered(member, params, "approve", may))
+        assert scope_of(code, ctx.site) == "mcp:shop"
+      end
+    end
 
-      assert %{"code" => code} = back_query(answered(member, params, "approve"))
-      assert scope_of(code, ctx.site) == "mcp:shop"
+    test "staff with no tool that changes give only reading, and it stays so when they get one",
+         ctx do
+      admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+
+      hub_mcp!(
+        key: "shop",
+        tools: ["hub_test.my_projects", "hub_test:project:create"],
+        reads_only: false,
+        actor: admin,
+        tenant: ctx.site.id
+      )
+
+      person = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: ctx.site.id)
+      client = oauth_client!(ctx.site.id)
+
+      {params, verifier} =
+        authorize_params(client, ctx.site.id, %{"scope" => "mcp:shop mcp:shop:write"})
+
+      html =
+        build_conn_for_host() |> log_in(person) |> consent_page(params) |> html_response(200)
+
+      assert picked(html) == []
+      assert listed(html, "changes") == []
+
+      %{"code" => code} = back_query(answered(person, params, "approve", @change))
+
+      assert %{"access_token" => access, "scope" => "mcp:shop"} =
+               code |> tokens(verifier, client, ctx.site.id) |> json_response(200)
+
+      grant_permissions!(person, ctx.staff)
+
+      assert {200, %{"tools" => tools}} =
+               build_conn_for_host() |> call_hub(access, "shop", "tools/list") |> hub_answer()
+
+      refute Enum.any?(tools, &(&1["name"] =~ "project__create"))
+      assert [%{read_only: true}] = agents(ctx.site.id)
+    end
+
+    # Gives `person` the permissions `from` holds.
+    defp grant_permissions!(person, from) do
+      ids =
+        from
+        |> Ash.load!(:permissions, authorize?: false)
+        |> then(&Enum.map(&1.permissions, fn p -> p.id end))
+
+      person
+      |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: ids},
+        authorize?: false,
+        tenant: person.site_id
+      )
+      |> Ash.update!()
     end
 
     test "staff who are staff no more when they answer give nothing that changes", ctx do
@@ -603,6 +655,81 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
       MishkaAutomation.HubOAuthCode
       |> Ash.get!(code, tenant: site.id, authorize?: false)
       |> Map.fetch!(:scope)
+    end
+  end
+
+  describe "the tools the page names" do
+    setup :test_tools!
+
+    defp page_for(ctx, person, scope) do
+      {params, _verifier} =
+        authorize_params(oauth_client!(ctx.site.id), ctx.site.id, %{"scope" => scope})
+
+      build_conn_for_host() |> log_in(person) |> consent_page(params) |> html_response(200)
+    end
+
+    defp shop!(ctx, tools) do
+      admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+
+      hub_mcp!(key: "shop", tools: tools, reads_only: false, actor: admin, tenant: ctx.site.id)
+      admin
+    end
+
+    defp why_none(html) do
+      html
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("[data-consent=none]")
+      |> LazyHTML.text()
+      |> unmarked()
+    end
+
+    defp answers(html) do
+      html
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("button[name=action]")
+      |> LazyHTML.attribute("value")
+    end
+
+    test "are the ones this person may use, not all their group has", ctx do
+      accounts = create_user_with_permissions!(["admin:dashboard:user"], site_id: ctx.site.id)
+      master = create_user_with_permissions!(["*"])
+
+      refute "accounts:user:users" in listed(page_for(ctx, ctx.staff, "mcp:all"), "tools")
+      assert "accounts:user:users" in listed(page_for(ctx, accounts, "mcp:all"), "tools")
+      assert "accounts:user:users" in listed(page_for(ctx, master, "mcp:all"), "tools")
+    end
+
+    test "none for want of a right: the page says so, and cannot be allowed", ctx do
+      shop!(ctx, ["hub_test:project:read", "hub_test:project:create"])
+      person = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: ctx.site.id)
+
+      html = page_for(ctx, person, "mcp:shop")
+      assert why_none(html) =~ "your account may use no tool here"
+      assert answers(html) == ["deny"]
+
+      other = page_for(ctx, ctx.staff, "mcp:shop")
+      assert why_none(other) == ""
+      assert answers(other) == ["deny", "approve"]
+    end
+
+    test "none by the site's rules or the Library is said as that", ctx do
+      admin = shop!(ctx, ["hub_test:project:create"])
+
+      {:ok, rule} =
+        Rules.add(admin, ctx.site.id, %{tool: "hub_test:project:create", cap: :never})
+
+      html = page_for(ctx, ctx.staff, "mcp:shop")
+      assert why_none(html) =~ "the rules and settings of this site"
+      assert answers(html) == ["deny"]
+
+      :ok = Rules.remove(admin, ctx.site.id, rule.id, "it may again")
+
+      {:ok, _off} =
+        Store.put(admin, ctx.site.id, "automation.tools.off", %{"hub_test:project:create" => true})
+
+      html = page_for(ctx, ctx.staff, "mcp:shop")
+      assert why_none(html) =~ "the rules and settings of this site"
+      assert answers(html) == ["deny"]
     end
   end
 

@@ -108,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.RuntimePreview
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
@@ -118,6 +119,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   @page MishkaAutomation.Events.knowledge_page()
   @params ~w(mem scope kind by run q per)
+  @kinds NoteForm.kind_words()
   @memory_window "knowledge-memory-window"
   @note_window "knowledge-note-window"
   @drawer "knowledge-system-drawer"
@@ -205,7 +207,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   @impl true
   def handle_params(params, uri, socket) do
     filters =
-      params |> Map.take(@params) |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+      params
+      |> Helpers.address(@params, ~w(mem by run))
+      |> Map.reject(fn {name, value} ->
+        value == "" or (name == "kind" and value not in @kinds)
+      end)
 
     before = socket.assigns.filters
 

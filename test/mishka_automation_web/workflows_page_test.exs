@@ -813,6 +813,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       view = open(ctx.conn)
       assert marked(view) == ["Half changed"]
 
+      # On a line of its own, so it cuts no word of how the workflow starts.
+      refute has_element?(view, ".truncate [data-testid=workflow-unpublished]")
+
       assert ctx.conn |> open(@path <> "?version=changes") |> names() == ["Half changed"]
 
       assert ctx.conn |> open(@path <> "?version=live") |> names() == ["Live as it is"]
@@ -830,6 +833,47 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       changed = MishkaAutomation.publish_workflow!(changed, opts(ctx))
       assert changed.unpublished == false
       assert marked(open(ctx.conn)) == []
+    end
+
+    test "the open comparison marks the words that differ and follows a publish", ctx do
+      live = workflow(ctx, "Greets")
+      log = %{"type" => "flow.log", "id" => "say", "name" => "Say"}
+
+      says = fn text ->
+        update_in(live.draft, ["steps", Access.at(0)], fn step ->
+          step |> Map.merge(log) |> Map.put("settings", %{"message" => text})
+        end)
+      end
+
+      publish = fn text ->
+        live
+        |> MishkaAutomation.save_draft!(says.(text), opts(ctx))
+        |> MishkaAutomation.publish_workflow!(opts(ctx))
+      end
+
+      publish.("Good morning to all")
+      MishkaAutomation.save_draft!(live, says.("Good evening to all"), opts(ctx))
+
+      page = open(ctx.conn, @path <> "/#{live.id}")
+      page |> element("[data-testid=workflow-unpublished]") |> render_click()
+      field = "[data-testid=version-drawer-live] [data-testid=version-change-field]"
+
+      assert has_element?(page, field <> " [data-changed]", "morning")
+      assert has_element?(page, field <> " [data-changed]", "evening")
+      refute has_element?(page, field <> " [data-changed]", "Good")
+
+      # The text starts where its box does.
+      assert render(element(page, field)) =~ ~r/<dd[^>]*><span[^>]*>Good /
+
+      publish.("Good evening to all")
+      _heard = :sys.get_state(page.pid)
+      refute has_element?(page, field)
+
+      assert has_element?(
+               page,
+               "[data-testid=version-drawer-live]",
+               "The same as the live version"
+             )
     end
 
     test "are read with the row: a page of marked rows costs the queries of one", ctx do

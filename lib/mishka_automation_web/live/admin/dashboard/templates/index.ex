@@ -88,6 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, Helpers, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
@@ -142,7 +143,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    kept = params |> Map.take(@names) |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+    kept = params |> Params.address(@names) |> Map.reject(fn {_name, value} -> value == "" end)
 
     new_socket =
       socket

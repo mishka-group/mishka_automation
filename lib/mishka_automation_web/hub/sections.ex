@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           id="hub-address-connect"
           look={:dark}
           address={@url}
-          path="all"
+          name={MishkaAutomation.Hub.Connect.client_name(@context[:site_id], "all")}
           registration?={@context[:registration?] != false}
           more="hub_coding"
         />

@@ -79,6 +79,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.Agent
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup
+    resource MishkaAutomation.Builder.ScheduleSetup
     resource MishkaAutomation.Builder.ScriptSetup
     resource MishkaAutomation.Builder.ScriptTry
     resource MishkaAutomation.Builder.ScriptHelpSearch

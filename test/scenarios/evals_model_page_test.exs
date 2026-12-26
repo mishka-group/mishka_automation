@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
   import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{EvalFullRun, EvalRun, Model, Scope, Wait}
+  alias MishkaAutomation.{EvalFullRun, EvalRun, Model, ModelJob, Scope, Wait}
   alias MishkaAutomation.Evals.{Provide, Safety, UseModel}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -81,6 +81,17 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
              ~r/The model in use has not been tried yet\. stand-in-large was, .*: #{passing} of #{cases} cases passed/
 
     assert render(view) =~ "Model in use not tried"
+
+    # Once each job is put on the model that was tried, the head says how it did, as the table does.
+    # (By hand, since a model that failed Safety, as this one, takes no job.)
+    for job <- Ash.read!(ModelJob, tenant: ctx.site.id, authorize?: false),
+        do: Ash.Seed.update!(job, %{model_id: large.id, fallback_id: nil})
+
+    view = open(ctx.conn, path)
+    refute render(view) =~ "Model in use not tried"
+
+    assert text(view, id("eval-suite-banner-trial")) =~
+             ~r/^The model in use was tried by hand\. stand-in-large, .*: #{passing} of #{cases} cases passed/
 
     view = open(ctx.conn, Routes.eval_suite_path(suite.id, "settings"))
     assert text(view, id("eval-settings-every-case")) =~ "It passes when every case passes"

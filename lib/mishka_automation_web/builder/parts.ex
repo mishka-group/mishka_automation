@@ -298,14 +298,15 @@ defmodule MishkaAutomationWeb.Builder.Parts do
         count: length(names)
       )
 
-  def change_line(%{kind: :steps_changed, looser: looser} = change) do
-    changed = change |> Map.delete(:looser) |> change_line()
+  def change_line(%{kind: :steps_changed, looser: names} = change),
+    do:
+      "#{change |> Map.delete(:looser) |> change_line() |> ended()} " <>
+        gettext("Held less strictly than before: {$names}.", names: joined(names))
 
-    held =
-      gettext("Held less strictly than before: {$names}.", names: joined(looser))
-
-    "#{changed}. #{held}"
-  end
+  def change_line(%{kind: :steps_changed, stricter: names} = change),
+    do:
+      "#{change |> Map.delete(:stricter) |> change_line() |> ended()} " <>
+        gettext("Held more strictly than before: {$names}.", names: joined(names))
 
   def change_line(%{kind: :steps_changed, names: names}),
     do:
@@ -330,6 +331,8 @@ defmodule MishkaAutomationWeb.Builder.Parts do
 
   def change_line(%{kind: :settings_changed}), do: gettext("Changes its limits or inputs")
   def change_line(%{kind: :about_changed}), do: gettext("Changes its name or description")
+
+  defp ended(line), do: String.trim_trailing(line, ".") <> "."
 
   defp way_line(%{step: step, on: on, to: nil}),
     do:

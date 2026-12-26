@@ -297,6 +297,19 @@ defmodule MishkaAutomation.PipeColourTest do
       graph = applied(graph, Document.name_path(Graph.dump(graph), "two", "refund"))
       assert edge(graph, "two").on == "refund"
       assert edge(graph, "am").on == "a_question"
+
+      # Beside the line of a label, the plain one says which it is with nothing chosen.
+      graph = applied(graph, Document.name_path(Graph.dump(graph), "two", "Otherwise"))
+      from = edge(graph, "two").from
+      siblings = Enum.filter(graph.edges, &(&1.from == from))
+
+      assert render_component(&Nodes.pipe_label/1, edge: edge(graph, "two"), siblings: siblings) =~
+               "Otherwise"
+
+      refute render_component(&Nodes.pipe_label/1,
+               edge: edge(graph, "two"),
+               siblings: [edge(graph, "two")]
+             ) =~ "Otherwise"
     end
 
     test "a line out of a step whose outcomes are the same for every step offers the usual three" do

@@ -304,9 +304,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> waiting()
   end
 
-  # A suite that never ran on the models in use may have been tried on another one.
+  # A suite that never ran by itself may have been tried on a model, the one in use or another.
   defp trial(%{last_run: %EvalRun{}}, _user), do: nil
-  defp trial(suite, user), do: if(OnModel.tries?(suite), do: OnModel.newest_trial(suite, user))
+  defp trial(suite, user), do: if(OnModel.tries?(suite), do: OnModel.tried(suite, user))
 
   # How many runs wait to be read, for who may say what they are.
   defp waiting(%{assigns: %{suite: %{kind: :workflow} = suite, may_manage?: true}} = socket),
@@ -1519,10 +1519,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       emptied?(suite, last) -> {:mute, gettext("No case")}
       is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
       is_map(last) -> {Words.tone(last), Words.result(last)}
-      is_map(trial) -> {:mute, gettext("Model in use not tried")}
+      is_tuple(trial) -> tried(trial)
       true -> {:mute, gettext("Not run yet")}
     end
   end
+
+  defp tried({:in_use, run}), do: {trial_tone(run), Words.result(run)}
+  defp tried({:some, _run}), do: {:mute, gettext("Not every model in use tried")}
+  defp tried({:other, _run}), do: {:mute, gettext("Model in use not tried")}
+
+  defp trial_tone(run), do: Words.tone(%{run | state: :done})
 
   # It ran, or could not, and every case was taken away since. One that never ran is a new one.
   defp emptied?(%{cases_count: 0} = suite, last),
@@ -1543,7 +1549,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   attr(:suite, :map, required: true)
   attr(:last, :map, default: nil)
-  attr(:trial, :map, default: nil)
+  attr(:trial, :any, default: nil, doc: "`MishkaAutomation.Evals.OnModel.tried/2`")
   attr(:running, :map, default: nil)
   attr(:remedy, :map, default: nil)
   attr(:may?, :boolean, default: false)
@@ -1640,16 +1646,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     """
   end
 
-  defp banner(%{last: nil, trial: %EvalRun{}} = assigns) do
+  defp banner(%{last: nil, trial: {_which, %EvalRun{}}} = assigns) do
     ~H"""
     <Components.banner tone={:mute} icon="info" testid="eval-suite-banner-trial">
-      {gettext(
-        "The model in use has not been tried yet. {$model} was, {$when}: {$passing} of {$of} cases passed. Run it now to try the model in use.",
-        model: @trial.model,
-        when: WorkflowParts.ago(@trial.finished_at),
-        passing: @trial.passing,
-        of: @trial.cases - @trial.no_result
-      )}
+      {trial_said(@trial)}
     </Components.banner>
     """
   end
@@ -1675,6 +1675,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       {Enum.join(@said, " ")}
     </Components.banner>
     """
+  end
+
+  defp trial_said({which, run}) do
+    about = [
+      model: run.model,
+      when: WorkflowParts.ago(run.finished_at),
+      passing: run.passing,
+      of: run.cases - run.no_result
+    ]
+
+    case which do
+      :in_use ->
+        gettext(
+          "The model in use was tried by hand. {$model}, {$when}: {$passing} of {$of} cases passed.",
+          about
+        )
+
+      :some ->
+        gettext(
+          "Not every model in use has been tried yet. {$model} was, {$when}: {$passing} of {$of} cases passed. Run it now to try them all.",
+          about
+        )
+
+      :other ->
+        gettext(
+          "The model in use has not been tried yet. {$model} was, {$when}: {$passing} of {$of} cases passed. Run it now to try the model in use.",
+          about
+        )
+    end
   end
 
   attr(:remedy, :map, required: true)

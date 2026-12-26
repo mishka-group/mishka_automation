@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Builder.Guard do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.WhatChanged
   alias MishkaAutomation.Trust.Gate
 
   @doc """
@@ -69,11 +70,12 @@ defmodule MishkaAutomationWeb.Builder.Guard do
   attr(:level, :integer, required: true)
   attr(:info, :map, default: nil)
   attr(:facts, :map, default: nil, doc: "What the step does (`facts/3`).")
+  attr(:step, :map, default: %{}, doc: "The step's own map, for what it says of itself.")
 
   @doc "The box at the top of the Guard chip."
   def level_box(assigns) do
     {way, reason} = held(assigns.level, assigns.info, assigns.facts)
-    assigns = assign(assigns, way: way, reason: reason)
+    assigns = assign(assigns, way: way, reason: reason, own: WhatChanged.own_words(assigns.step))
 
     ~H"""
     <div
@@ -85,6 +87,15 @@ defmodule MishkaAutomationWeb.Builder.Guard do
         {gettext("At level {$level} this step: {$way}", level: @level, way: way_words(@way))}
       </p>
       <p class="m-0 mt-0.5 text-[11.5px] font-medium text-(--pb-text-3)">{@reason}</p>
+      <p
+        :if={@own != []}
+        data-testid="step-own-words"
+        class="m-0 mt-1 text-[11.5px] font-medium text-(--pb-text-3)"
+      >
+        {gettext("This step says of itself: {$words}. The Code view changes it.",
+          words: Enum.join(@own, ", ")
+        )}
+      </p>
       <p class="m-0 mt-1 text-[11px] font-semibold text-(--pb-text-hint)">
         {gettext("A step can be stricter than the level, never looser.")}
       </p>

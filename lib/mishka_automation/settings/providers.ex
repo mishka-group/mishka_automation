@@ -421,6 +421,20 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
+  The models of `providers` as a select names one it still shows, `%{row_id => label}`: marked when it
+  did not pass Safety, is off or was not tested.
+  """
+  @spec labels([provider()]) :: %{optional(String.t()) => String.t()}
+  def labels(providers),
+    do:
+      for(
+        provider <- providers,
+        model <- provider.models,
+        into: %{},
+        do: {model.key, job_label(provider, model)}
+      )
+
+  @doc """
   Every job installed (`:model_jobs`), with what `site_id` set for it: `id` (its key), `name`,
   `sub`, `icon`, `tone`, `model` (its model's row id, nil while none is set), `model_name` (the
   provider's id of it), `effort` (1 low to 4 max) and `fallback` (a model's row id, or `"stop"`);

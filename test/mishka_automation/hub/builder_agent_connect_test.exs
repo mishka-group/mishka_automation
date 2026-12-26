@@ -56,7 +56,13 @@ defmodule MishkaAutomation.Hub.BuilderAgentConnectTest do
 
     for %{key: key, label: name, blocks: blocks} <- choices do
       agent = Connect.agent(Connect.agents(), key)
-      setup = %{address: address, name: "mishka-content", way: :browser, registration?: false}
+
+      setup = %{
+        address: address,
+        name: Connect.client_name(site.id, "content"),
+        way: :browser,
+        registration?: false
+      }
 
       assert name == Gettext.dgettext(MishkaCmsCore.Gettext, "default", agent.label)
       assert blocks == Connect.lines(agent, setup)

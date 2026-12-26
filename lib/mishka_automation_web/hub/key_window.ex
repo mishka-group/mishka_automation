@@ -473,7 +473,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
       read_only: client.read_only,
       token: client.__metadata__[:token],
       address: client.site_id |> Facts.origin() |> Facts.address(client.group),
-      path: path(client.group),
+      connect_name: MishkaAutomation.Hub.Connect.client_name(client.site_id, path(client.group)),
       ends_at: client.ends_at,
       id: client.id
     }
@@ -546,7 +546,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
             module={MishkaAutomationWeb.Hub.Connect}
             id={"hub-key-connect-" <> @new_key.id}
             address={@new_key.address}
-            path={@new_key.path}
+            name={@new_key.connect_name}
             ways={[:key]}
             registration?={@registration?}
           />

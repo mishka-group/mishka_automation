@@ -48,6 +48,18 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
+  version and what is still open, each with its button. A paused one stays paused.
+- In the builder's publish window the button waits while something above it comes first, and the checklist names a model
+  that did not pass Safety with where another is picked, instead of "Some steps still need something".
+- A step whose job has a second model that did not pass Safety says "If it fails: the step stops", with why and the way to
+  Safety, not "fallback".
+- A decision card that somebody answers in another window says who answered it and what, before the next card opens.
+- The short text of a card about a page keeps the words of its pictures and paragraphs apart.
+- "Failed today" on the Overview says beside today's failures how many workflows still fail, on a phone too, where it
+  was named "Failing".
+- "Any client" that signs in with the browser is given the hub's address to add, not a command that opens no browser.
+- With no workflow the Overview says so under "Lanes that need you first" on a phone too, where nothing stood there.
 - A card whose own words name nothing of the run shows what it asks about: what the step before it handed on, by name,
   with "Show all" for a long text. The page of the run shows it too.
 - A card before a coding agent's step says its workflow, its reason and what comes next, as every card does. It stood
@@ -592,3 +604,35 @@
   its page and on its person's, where it still said "Active now". One whose token was used twice says that.
 - The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
   master and staff of the site. It lists the tools of each. The connect box says so before.
+- The page that allows an agent, and each list of what a person's agent may call, leave out the tools that person can't
+  use, such as the list of people for who may not open Accounts. With no tool left the page says why and has no Allow
+  button.
+- "Let it connect again" shows on a revoked key only. An agent's ended sign-in says to sign in again from the agent.
+- The hub's public sign-in documents name the MCPs in code. An MCP a site made is named at its own address alone.
+- The connect lines name the MCP after its site (`mishka-green-shop-all`), so an agent that uses two sites keeps both.
+- The clients of the hub and an MCP's page open with an address value that is no text, which is read as not given.
+- A condition pipe out of a group that ends with a Classify step is asked of each label, and the assistant is told so.
+- The development samples run on a fresh site: the workflow they raise twice has its runs over the days a raise asks for.
+- A failed step's error and a Lua script's own words stay in the run and are not written to the server's log.
+- The drawer of an eval case says where it is asked only for a case that has a place, after a run too.
+- A link with an empty, cut or typed-in id opens its page, which says the record is not there; a list kept to a broken id
+  is empty, never the whole list.
+- A master who follows a workflow's findings reads them; the page failed.
+- A step that reads a value its start never hands, such as a schedule's `input.post`, holds the publish and is named in
+  the Audit, with what the start does hand. A webhook or a signal whose values the workflow's inputs do not name is a
+  warning. The try says which of its values no run of the start has. What is live runs on.
+- A step type that is off since its plugin is off says so in the Audit, in a refused publish and on its own page, with
+  the plugin's name and a button to it.
+- "Compare with live" says a choice in the words of its own form ("Whole number", "Together", "In memory"), marks the
+  words that differ inside a text, and follows a publish while it is open. "Tell the owner" says that it holds at once.
+- The workflow list keeps "Changes not published" on a line of its own, so how a workflow starts and who owns it can be
+  read, and its Published filter shows its words whole.
+- The builder asks a schedule how often it starts, with the day and the time, or a cron line of your own with two
+  examples, picks the time zone by search, and says the next three starts.
+- The "Which model" list of an AI step says when a job's model, or its second one, did not pass Safety, and why a model
+  the step names takes no work. Safety's page says how the model in use did once it was tried by hand.
+- The sample of a try shows a record of the site field by field, its JSON behind a press.
+- An outside server's Calls list says why a call failed.
+- The Audit offers "Fill the default" only where a field has a default.
+- An Otherwise pipe beside the pipe of a label says "Otherwise" on the canvas. The Publish window says when a step is held
+  more strictly than before, and a step's Guard shows what the step says of itself.

@@ -28,7 +28,7 @@ defmodule MishkaAutomation.AI.Skill.BuildingWorkflow do
 
   Rules
   - Steps of one group run one after another. Add a group and a pipe only for a branch, a loop or work side by side.
-  - A branch is one pipe per case out of the group that decides, whose deciding step is its last. A step that ends with outcomes of its own, such as the labels of ai.classify, takes one pipe of kind success per outcome, or failure for one it names under failures, with setup on: that outcome. Any other step takes a condition per case and one of kind always for the rest.
+  - A branch is one pipe per case out of the group that decides, whose deciding step is its last. A step that ends with outcomes of its own, such as the labels of ai.classify, takes one pipe of kind success per outcome, or failure for one it names under failures, with setup on: that outcome; one of kind always takes each label no pipe names, and never a refusal. The next step of its own group runs after every label. Any other step takes a condition per case and one of kind always for the rest.
   - Work on each item of a list is a group of mode for_each. What to do with all of them after, such as one message about the ones that failed, is a later group behind an always pipe, which reads the list the group hands on.
   - Give each step a short name that says what it does.
   - "When a form is sent" starts on a CMS event. An event hands the run what its first choices say under hands. There is no event for one form or one post: when the wish means one and you do not know its name, start on all of them and say so in your last words.

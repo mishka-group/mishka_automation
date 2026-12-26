@@ -157,6 +157,10 @@ defmodule MishkaAutomation.Workflow.Trigger do
         derives: "sanitize(trim, downcase) validate(enum=String[once::skip::each])"
     end
 
+    @doc "Its Setup in the builder, which asks the cron line in words."
+    @spec setup_form() :: module()
+    def setup_form, do: MishkaAutomation.Builder.ScheduleSetup
+
     @doc false
     def cron(name, value) when is_binary(value) do
       with 5 <- value |> String.split(" ", trim: true) |> length(),

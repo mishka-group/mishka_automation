@@ -100,8 +100,10 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   end
 
   defp name(id, actor, site_id) do
+    action = if Scope.master?(actor), do: :read_any, else: :read
+
     Workflow
-    |> Ash.Query.for_read(Scope.action(actor, :read), %{}, Scope.opts(actor, site_id))
+    |> Ash.Query.for_read(action, %{}, Scope.opts(actor, site_id))
     |> Ash.Query.filter(id == ^id)
     |> Ash.Query.select([:id, :name])
     |> Ash.read_one!()

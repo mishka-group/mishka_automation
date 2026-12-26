@@ -296,6 +296,11 @@ defmodule MishkaAutomation.Settings.Installed do
     for {id, true} <- Store.map(@off, site_id), into: MapSet.new(), do: id
   end
 
+  @doc "The short name of the plugin `id` that brings step types, as its page has it. No query."
+  @spec title(String.t()) :: String.t()
+  def title(@coding), do: gettext("Coding agents")
+  def title(id), do: Extensions.humanise(id)
+
   @doc "Whether switching `plugin` off on `site_id` needs a reason: a workflow uses it. One count for a plugin every workflow uses."
   @spec needs_reason?(plugin(), String.t() | nil) :: boolean()
   def needs_reason?(%{used: :all}, site_id), do: workflow_count(site_id) > 0
@@ -433,7 +438,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   defp coding do
     @coding
-    |> own(gettext("Coding agents"),
+    |> own(title(@coding),
       adds: gettext("Claude Code, Codex and OpenCode take work from this site"),
       icon: "git",
       tone: :n,
@@ -543,7 +548,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
     %{
       id: to_string(app),
-      title: Extensions.humanise(app),
+      title: title(to_string(app)),
       about: about(app),
       adds: adds(hooks, step_types, trigger_types),
       events: events,

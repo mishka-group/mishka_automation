@@ -25,6 +25,19 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
 
   @columns ~w(name label type required default)
   @as_text ~w(string text date datetime select)
+  @types [
+    {dgettext_noop("mishka_gervaz", "Short text"), "string"},
+    {dgettext_noop("mishka_gervaz", "Long text"), "text"},
+    {dgettext_noop("mishka_gervaz", "Whole number"), "integer"},
+    {dgettext_noop("mishka_gervaz", "Number"), "float"},
+    {dgettext_noop("mishka_gervaz", "Yes or no"), "boolean"},
+    {dgettext_noop("mishka_gervaz", "Date"), "date"},
+    {dgettext_noop("mishka_gervaz", "Date and time"), "datetime"},
+    {dgettext_noop("mishka_gervaz", "One of some choices"), "select"},
+    {dgettext_noop("mishka_gervaz", "Some of some choices"), "multi_select"},
+    {dgettext_noop("mishka_gervaz", "A group of fields"), "group"},
+    {dgettext_noop("mishka_gervaz", "A list"), "list"}
+  ]
 
   mishka_gervaz do
     form do
@@ -76,19 +89,7 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
           end
 
           nested_field :type, :select do
-            options [
-              {dgettext_noop("mishka_gervaz", "Short text"), "string"},
-              {dgettext_noop("mishka_gervaz", "Long text"), "text"},
-              {dgettext_noop("mishka_gervaz", "Whole number"), "integer"},
-              {dgettext_noop("mishka_gervaz", "Number"), "float"},
-              {dgettext_noop("mishka_gervaz", "Yes or no"), "boolean"},
-              {dgettext_noop("mishka_gervaz", "Date"), "date"},
-              {dgettext_noop("mishka_gervaz", "Date and time"), "datetime"},
-              {dgettext_noop("mishka_gervaz", "One of some choices"), "select"},
-              {dgettext_noop("mishka_gervaz", "Some of some choices"), "multi_select"},
-              {dgettext_noop("mishka_gervaz", "A group of fields"), "group"},
-              {dgettext_noop("mishka_gervaz", "A list"), "list"}
-            ]
+            options @types
 
             ui do
               label fn -> dgettext("mishka_gervaz", "Type") end
@@ -144,6 +145,13 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   @spec looking?(map()) :: boolean()
   def looking?(%{defaults: %{looked: looked}}) when is_binary(looked), do: true
   def looking?(_state), do: false
+
+  @doc "The types an input may have, `{label, type}`, in the words of its Type."
+  @spec types() :: [{String.t(), String.t()}]
+  def types do
+    for {label, type} <- @types,
+        do: {Gettext.dgettext(MishkaCmsCore.Gettext, "mishka_gervaz", label), type}
+  end
 
   @doc "The input shape a builder graph holds, or `nil` when the workflow has none."
   @spec of(map()) :: map() | nil

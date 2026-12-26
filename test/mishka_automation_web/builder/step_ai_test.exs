@@ -670,6 +670,27 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert text(view, "[data-testid=ai-job-cheaper]") =~ "may use the cheaper model"
     end
 
+    test "a second model that did not pass Safety is no fallback: the step stops, with why and the way to Safety",
+         ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      large = ctx.models["stand-in-large"]
+
+      :ok =
+        MishkaAutomation.Evals.Safety.keep([large.id], ctx.site.id, {:failed, "A tool is held"})
+
+      for conn <- [ctx.conns.admin, ctx.conns.master] do
+        view = open(conn, workflow)
+        assert text(view, "[data-testid=ai-job-fallback]") == "the step stops"
+        refute text(view, "[data-testid=ai-job-facts]") =~ "fallback"
+        assert text(view, "[data-testid=ai-job-cheaper]") == "the same model answers"
+
+        assert text(view, "[data-testid=ai-job-left-out]") =~
+                 ~s(Its second model is left out. stand-in-large did not pass Safety: the example "A tool is held" failed.)
+
+        assert has_element?(view, "[data-testid=ai-job-safety][href*=safety]")
+      end
+    end
+
     test "a job with no model on the site says the step fails", ctx do
       view =
         open(

@@ -86,8 +86,9 @@ defmodule MishkaAutomationWeb.HubUiTest do
       for agent <- ~w(claude_code codex opencode) do
         view |> element("[data-testid=hub-connect-agent-#{agent}]") |> render_click()
         text = view |> element("[data-testid=hub-connect]") |> render()
-        assert text =~ "mishka-all"
-        refute text =~ "mishka_all"
+        name = MishkaAutomation.Hub.Connect.client_name(ctx.site.id, "all")
+        assert text =~ name
+        refute text =~ String.replace(name, "-", "_")
       end
     end
 

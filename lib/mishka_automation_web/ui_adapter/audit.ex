@@ -27,7 +27,10 @@ defmodule MishkaAutomationWeb.UIAdapter.Audit do
   @doc "The summary card, its line true to what a publish waits for."
   def audit_summary(%{counts: %{error: 0, warning: warnings}} = assigns) when warnings > 0 do
     assigns
-    |> assign(:summary, gettext("No errors. A publish waits for the warnings that say so."))
+    |> assign(
+      :summary,
+      gettext("No errors. If a warning has to be solved before you publish, it says so.")
+    )
     |> Audit.audit_summary()
   end
 

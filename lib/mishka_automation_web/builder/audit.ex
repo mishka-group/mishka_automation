@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `list_less`: a For each takes a longer list than the workflow's own limit of step runs lets through | warning | Before you publish | — |
   | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`) at an address that does not keep the run's chain: not its webhooks, its hub or its API (`keeps_chain?/1`) | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
+  | `not_handed`: a step reads a value under `input.` that its start, such as a schedule, does not hand (`MishkaAutomation.Workflow.Handed`), so each of its runs would fail there: a publish is held and refused; or a start whose values nobody knows before they come, such as a webhook, and the workflow's inputs do not name what the steps read, which holds nothing | warning | Steps; Before you publish | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
@@ -128,7 +129,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Tools.{Rights, Stopped, Use}
   alias MishkaAutomation.Triggers.Answering
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomation.Workflow.{Called, Circle, Draft, StarterPermission}
+  alias MishkaAutomation.Workflow.{Called, Circle, Draft, Handed, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaAutomationWeb.Evals.PublishCheck
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -201,10 +202,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp problems(saved, draft, site_id) do
     case Draft.definition(saved) do
       {:ok, definition} ->
-        draft |> Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
+        Enum.map(Draft.warnings(draft, definition, site_id) ++ not_handed(definition), &warning/1)
 
       {:error, errors} ->
         Enum.flat_map(errors, &listed/1) ++ Enum.map(Draft.start_warnings(draft), &warning/1)
+    end
+  end
+
+  defp not_handed(definition) do
+    for found <- Handed.findings(definition) do
+      found
+      |> Map.take([:message, :suggestion, :holds?])
+      |> Map.put(:rule, "not_handed")
+      |> Map.merge(if(found.id, do: %{step: found.id}, else: %{trigger: found.trigger}))
     end
   end
 
@@ -550,6 +560,23 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         fixes: []
       })
 
+  defp described(found, "not_handed", %{"holds?" => holds?} = problem, _at),
+    do:
+      Map.merge(found, %{
+        holds: holds?,
+        group: if(holds?, do: steps_group(), else: publish_group()),
+        detail:
+          if(holds?,
+            do: gettext("Each run of this start would fail at this step."),
+            else:
+              gettext(
+                "A run it starts without them fails at the step that reads the missing one."
+              )
+          ),
+        suggestion: problem["suggestion"],
+        fixes: []
+      })
+
   defp described(found, "trigger_event", _problem, _at),
     do:
       Map.merge(found, %{
@@ -786,9 +813,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> Enum.map(&to_string(&1.name))
   end
 
+  # An empty default is nothing to fill in, and would take away what is written there.
   defp default_fix(%{"step" => step, "field" => key}, at) when is_binary(step) do
     case setting_default(node_type(at, step), key) do
-      nil -> []
+      empty when empty in [nil, "", [], %{}] -> []
       _default -> [%{fix: "default", label: gettext("Fill the default")}]
     end
   end
@@ -1432,29 +1460,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # A step whose type the site turned off: what is live runs on, and no new version holds it.
   defp type_off(draft, site_id, workflow) do
     for %{id: id, type: type} <- StepTypesOn.off(draft, site_id) do
+      {message, suggestion} = StepTypesOn.said(type, site_id)
+
       %{
         rule: "type_off",
         level: :warning,
         holds: true,
         group: steps_group(),
         node: id,
-        message: gettext("\"{$type}\" is turned off on this site", type: type_label(type)),
+        message: message,
         detail:
           gettext("A new version takes no step of a type that is off.") <>
             " " <> held_back(workflow),
-        suggestion:
-          gettext(
-            "Take the step out, or turn its type on again in the Library, under Step types."
-          ),
+        suggestion: suggestion,
         fixes: []
       }
-    end
-  end
-
-  defp type_label(type) do
-    case Plugins.fetch(:step_types, type) do
-      {:ok, module} -> Plugins.values(module).label
-      :error -> type
     end
   end
 
@@ -2291,23 +2311,36 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       checked(
         %{rule: rule, group: publish_group(), fixes: []},
         {holds, held_back, passed},
-        Enum.count(found, holds?)
+        found |> Enum.filter(holds?) |> Enum.split_with(&(&1.rule == "model_unsafe"))
       )
     end)
   end
 
-  defp checked(row, {holds, _held_back, passed}, 0),
+  defp checked(row, {holds, _held_back, passed}, {[], []}),
     do: Map.merge(row, %{level: :ok, message: holds, detail: passed})
 
-  defp checked(row, {_holds, held_back, _passed}, count) do
-    detail =
+  # A model that failed Safety is named here with where another is picked: nothing is missing in the step.
+  defp checked(row, _words, {[_one | _more] = unsafe, []}),
+    do:
+      Map.merge(row, %{
+        level: :note,
+        message: gettext("The model of a step did not pass Safety"),
+        detail: ways(unsafe)
+      })
+
+  defp checked(row, {_holds, held_back, _passed}, {unsafe, others}) do
+    below =
       gettext(
         ".input {$count :number}\n.match $count\none {{One finding below holds it back.}}\n* {{{$count} findings below hold it back.}}",
-        count: count
+        count: length(others)
       )
 
+    detail = Enum.reject([below, ways(unsafe)], &(&1 == "")) |> Enum.join(" ")
     Map.merge(row, %{level: :note, message: held_back, detail: detail})
   end
+
+  defp ways(unsafe),
+    do: unsafe |> Enum.map(&"#{&1.detail} #{&1.suggestion}") |> Enum.uniq() |> Enum.join(" ")
 
   @doc """
   Runs the fix `fix` of the finding kind `rule` on `targets` (`fix/5` of

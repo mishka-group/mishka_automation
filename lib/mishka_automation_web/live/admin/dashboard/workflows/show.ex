@@ -160,6 +160,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
     socket
     |> follow(workflow)
+    |> compared(workflow)
     |> memory(workflow)
     |> origin(workflow, context)
     |> assign(
@@ -177,6 +178,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       banners: PageParts.all(@page, :banner, context)
     )
   end
+
+  # An open comparison is with what is live now, and of the draft of now.
+  defp compared(%{assigns: %{version: %{} = open, workflow: %{} = was}} = socket, now)
+       when was.live_version_id != now.live_version_id or was.draft != now.draft do
+    id = if open.version, do: open.version.id, else: "draft"
+    assign(socket, :version, Page.version(now, id, socket.assigns.current_user))
+  end
+
+  defp compared(socket, _now), do: socket
 
   # A memory workflow's "How it runs" panel gets its numbers, presses and Undo from the Control
   # room's Memory runs part, attached once for its site.
@@ -319,7 +329,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("try", _params, socket), do: {:noreply, open_run(socket, true)}
+  def handle_event("try", _params, socket),
+    do: {:noreply, socket |> Windows.close(Parts.publish_drawer_id()) |> open_run(true)}
 
   def handle_event("pause", _params, socket),
     do: {:noreply, Actions.ask_pause(socket, socket.assigns.workflow)}
@@ -861,8 +872,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         user={@current_user}
       />
       <Parts.publish_drawer
-        :if={@may.publish and @workflow.shown_state == :draft}
+        :if={@may.publish and Parts.publishable?(@workflow)}
         workflow={@workflow}
+        may={@may}
         user={@current_user}
         ready?={@publish.ready?}
         tell?={@tell?}

@@ -217,7 +217,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @impl true
   def handle_params(params, uri, socket) do
     tab = Helpers.pick(params["tab"], Parts.tabs(), nil)
-    own = Map.take(params, @history_filters ++ @request_filters ++ @budget_params)
+    names = @history_filters ++ @request_filters ++ @budget_params
+    own = params |> Helpers.address(names) |> readable()
     requests = Map.take(own, @request_filters)
     view = Helpers.pick(params["view"], Budgets.Parts.views(), "month")
     show = Helpers.pick(params["show"], Budgets.Parts.chips(), "all")
@@ -234,6 +235,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> scrolled(tab, uri)
 
     {:noreply, new_socket}
+  end
+
+  # A kind the ledger has, and a search no longer than its table's.
+  defp readable(params) do
+    for {name, value} <- params,
+        name != "kind" or value in LevelChangeTable.kinds(),
+        into: %{},
+        do: {name, if(name == "q", do: String.slice(value, 0, 120), else: value)}
   end
 
   # A part the address names (`?tab=history`) is scrolled to once the page is connected: an

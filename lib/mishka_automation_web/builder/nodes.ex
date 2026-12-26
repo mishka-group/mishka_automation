@@ -300,21 +300,33 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   end
 
   # Beside condition lines out of its group (`siblings`, the lines leaving it, which the builder
-  # hands the badge), the plain line reads "Otherwise" and each condition line its place, the
-  # order a run tries them in: "2. Rejected". Read as the badge draws, so it never goes stale.
+  # hands the badge), or a line of one label of its last step, the plain line reads "Otherwise", and
+  # each condition line its place, the order a run tries them in: "2. Rejected". Read as the badge
+  # draws, so it never goes stale.
   defp in_paths(text, kind, %{siblings: [_ | _] = siblings, edge: edge}) do
     %{before: before, after: later} = Document.paths(%{edges: siblings}, edge)
 
     case {kind, before + later, text} do
-      {"always", 0, text} -> text
-      {"always", _some, words} when words in [nil, ""] -> gettext("Otherwise")
-      {"condition", 0, text} -> text
-      {"condition", _some, words} when is_binary(words) -> PipeKind.fit("#{before + 1}. #{words}")
-      {_kind, _count, text} -> text
+      {"always", beside, words} when words in [nil, ""] ->
+        if beside > 0 or Enum.any?(siblings, &of_a_label?/1),
+          do: gettext("Otherwise"),
+          else: words
+
+      {"condition", 0, text} ->
+        text
+
+      {"condition", _some, words} when is_binary(words) ->
+        PipeKind.fit("#{before + 1}. #{words}")
+
+      {_kind, _count, text} ->
+        text
     end
   end
 
   defp in_paths(text, _kind, _assigns), do: text
+
+  defp of_a_label?(%{on: on} = edge),
+    do: is_binary(on) and (Map.get(edge, :data) || %{})["kind"] == "success"
 
   # A meet's whole words ("Joins <group>") when its badge cut them, for the badge's title.
   defp full_words(edge, text) do

@@ -40,6 +40,8 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     |> Map.merge(%{admin: admin, project: project, conn: log_in(build_conn_for_host(), admin)})
   end
 
+  @publish "[data-testid=builder-publish-window] [data-testid=builder-window-save]"
+
   defp titles(prompt) do
     %{
       "meta" => %{"name" => "Titles"},
@@ -133,7 +135,15 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     assert text(view, "publish-examples-line") =~
              ~r/The step "Write a title" changed\. Its 6 examples/
 
-    # Not checked holds the publish, with the way on.
+    # Not checked holds the publish, with the way on: its button waits for what is decided above it.
+    assert has_element?(view, @publish <> "[disabled]")
+    press(view, "publish-examples-unchecked")
+    render(view)
+    refute has_element?(view, @publish <> "[disabled]")
+    press(view, "publish-examples-undo")
+    render(view)
+    assert has_element?(view, @publish <> "[disabled]")
+
     note = %{"form" => %{"note" => "Writes more freely"}}
     view |> form("[data-testid=builder-publish-window] form", note) |> render_submit()
     assert text(view, "publish-refused") =~ "without the check"
@@ -347,6 +357,10 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
 
     assert has_element?(view, "[data-testid=publish-examples-safety]")
     assert has_element?(view, "[data-testid=publish-examples-job][href*='section=models']")
+
+    render(view)
+    assert has_element?(view, @publish <> "[disabled]")
+    assert text(view, "builder-publish-window") =~ "Not yet: something above comes first."
 
     for way <- ~w(try anyway unchecked),
         do: refute(has_element?(view, "[data-testid=publish-examples-#{way}]"))

@@ -41,7 +41,13 @@ defmodule MishkaAutomation.Builder.TellOwner do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tell the owner") end
-            description fn -> dgettext("mishka_gervaz", "About failures and held runs.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "About failures and held runs. It holds at once, with no publish."
+              )
+            end
           end
         end
       end

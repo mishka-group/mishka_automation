@@ -20,8 +20,8 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
+  alias MishkaAutomation.{Plugins, StepType}
   alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
-  alias MishkaAutomation.StepType
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
         |> Changeset.get_attribute(:draft)
         |> off(changeset.tenant)
         |> Enum.reduce(changeset, fn step, acc ->
-          Changeset.add_error(acc, field: :draft, message: sentence(step))
+          Changeset.add_error(acc, field: :draft, message: sentence(step, changeset.tenant))
         end)
 
       false ->
@@ -45,15 +45,44 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
     end
   end
 
-  defp sentence(step) do
-    plain(
-      "default",
-      gettext_noop(
-        "Step {$step}: \"{$type}\" is turned off on this site. A new version with it cannot be published until it is on again."
-      ),
+  defp sentence(step, site_id) do
+    {message, suggestion} = said(step.type, site_id)
+
+    plain("default", gettext_noop("Step {$step}: {$message}"),
       step: step.name,
-      type: step.type
+      message: message <> ". " <> suggestion
     )
+  end
+
+  @doc """
+  Why a step of the type `key` is not taken on `site_id`, and the way out: the type itself is off, or
+  the plugin that brings it (`MishkaAutomation.StepType.plugin_off/2`). The Audit and a refused
+  publish say the same words. No query.
+  """
+  @spec said(String.t(), String.t() | nil) :: {String.t(), String.t()}
+  def said(key, site_id), do: key |> label() |> said_of(StepType.plugin_off(key, site_id))
+
+  defp said_of(type, nil),
+    do:
+      {gettext("\"{$type}\" is turned off on this site", type: type),
+       gettext("Take the step out, or turn its type on again in the Library, under Step types.")}
+
+  defp said_of(type, %{title: plugin}),
+    do:
+      {gettext("\"{$type}\" is off, since its plugin {$plugin} is turned off on this site",
+         type: type,
+         plugin: plugin
+       ),
+       gettext(
+         "Take the step out, or turn the plugin {$plugin} on again in Automation's Settings, under Plugins.",
+         plugin: plugin
+       )}
+
+  defp label(key) do
+    case Plugins.fetch(:step_types, key) do
+      {:ok, module} -> Plugins.values(module).label
+      :error -> key
+    end
   end
 
   @doc """

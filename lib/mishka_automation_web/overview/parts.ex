@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   @doc """
   The dark band of six numbers, each a link to the list it counts. Below 640px it keeps the four
   of the phone design: running now, waiting for you, runs today and failed today, a tile's
-  `phone_label` and `phone_note` there in place of its label and note when it has them. A tile's
+  `phone_note` there in place of its note when it has one. A tile's
   `from` is a line under its note that says what its number counts.
   """
   attr(:tiles, :list, required: true)
@@ -198,10 +198,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         data-testid={"overview-band-#{tile.key}"}
       >
         <span class="block text-[10px] font-bold tracking-[0.12em] text-[#a8a5a0] uppercase max-[640px]:text-[9.5px] max-[640px]:tracking-[0.1em]">
-          <span class={tile[:phone_label] && "max-[640px]:hidden"}>{tile.label}</span>
-          <span :if={tile[:phone_label]} class="hidden max-[640px]:inline">
-            {tile.phone_label}
-          </span>
+          {tile.label}
         </span>
         <span class={[
           "mt-[9px] flex min-h-[31px] flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-[31px] leading-none font-semibold tracking-[-0.03em] text-white max-[640px]:mt-1 max-[640px]:min-h-6 max-[640px]:text-2xl",
@@ -961,11 +958,34 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   @doc """
   The lanes that need the reader first: the first six rows of the Workflows list, each with its
   level, its newest run and its last 20 runs, a link to the workflow. Below 640px each is a card.
+  With no workflow the card says so on every width, with nothing of the table round it.
   """
   attr(:lanes, :list, required: true)
   attr(:total, :integer, required: true)
   attr(:user, :map, required: true)
   attr(:all_sites, :boolean, default: false)
+
+  def lanes(%{lanes: []} = assigns) do
+    assigns = assign(assigns, card: @card, title: @title)
+
+    ~H"""
+    <section class={[@card, "px-5 py-[18px] max-[640px]:px-4"]} data-testid="overview-lanes">
+      <h2 class={[@title, Components.space_font()]}>{gettext("Lanes that need you first")}</h2>
+      <div
+        class="flex flex-col items-center gap-1.5 px-3 py-[22px] text-center"
+        data-testid="overview-lanes-empty"
+      >
+        <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#f2f1fc] text-[#4f4bcc]">
+          <Components.glyph name="flow" size={17} />
+        </span>
+        <div class="text-[13px] font-bold text-[#17161a]">{gettext("No workflow yet")}</div>
+        <div class="text-xs font-medium text-[#6f6d68]">
+          {gettext("Make one, or start from a template. The ones that need you show here first.")}
+        </div>
+      </div>
+    </section>
+    """
+  end
 
   def lanes(assigns) do
     assigns =
@@ -1072,13 +1092,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
               {WorkflowParts.cost(workflow)}
             </span>
           </.link>
-          <div
-            :if={@lanes == []}
-            class="px-5 py-8 text-center text-xs font-medium text-[#6f6d68]"
-            data-testid="overview-lanes-empty"
-          >
-            {gettext("No workflow yet. Make one, or start from a template.")}
-          </div>
         </div>
       </div>
 

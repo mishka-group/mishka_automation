@@ -18,6 +18,9 @@ defmodule MishkaAutomation.Builder.TryInput do
        (`MishkaAutomation.Engine.Lines.hides?/1`);
     4. an example made for the field's type, or for its name. A name that may stay empty gets none.
 
+  A value the draft's own start never hands (`MishkaAutomation.Workflow.Handed`) is filled in like any
+  other, and `said/1` says that no run of that start has it.
+
   It costs one read, a second for the record's fields, and a third only for a name still empty.
   """
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -31,7 +34,7 @@ defmodule MishkaAutomation.Builder.TryInput do
   alias MishkaAutomation.Helpers.RunStart
   alias MishkaAutomation.{Run, Schema, Template}
   alias MishkaAutomation.Triggers.Events
-  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomation.Workflow.{Definition, Draft, Handed}
   alias MishkaAutomationWeb.FieldTypes.RunInput
 
   @records 50
@@ -49,7 +52,8 @@ defmodule MishkaAutomation.Builder.TryInput do
   @typedoc """
   The form's `defaults`: its rows, its boxes (`input`) and the values they stand for (`input_given`),
   the records on offer (`{title, id}`, newest first) with the one filled in, where they are read
-  (`from`), and what filled the boxes (`filled`).
+  (`from`), what filled the boxes (`filled`), and the values a start of the draft never hands
+  (`not_handed`), each start by its name.
   """
   @type filled :: %{
           input_rows: [Schema.input_row()],
@@ -59,7 +63,8 @@ defmodule MishkaAutomation.Builder.TryInput do
           record: String.t() | nil,
           from: map() | nil,
           file_id: String.t() | nil,
-          filled: :record | :template | :run | :made | :nothing
+          filled: :record | :template | :run | :made | :nothing,
+          not_handed: [{String.t(), [String.t()]}]
         }
 
   @doc "What the form opens with for `draft`, whose input shape is `shape`, tried by `who`."
@@ -91,8 +96,26 @@ defmodule MishkaAutomation.Builder.TryInput do
       record: record,
       from: from,
       file_id: file(rows, who),
-      filled: filled
+      filled: filled,
+      not_handed: not_handed(draft)
     }
+  end
+
+  defp not_handed(draft) do
+    case Draft.definition(draft) do
+      {:ok, %{triggers: triggers} = definition} ->
+        definition
+        |> Handed.findings()
+        |> Enum.filter(& &1.holds?)
+        |> Enum.group_by(& &1.trigger, & &1.reads)
+        |> Enum.sort()
+        |> Enum.map(fn {n, reads} ->
+          {Handed.label(Enum.at(triggers, n - 1)), reads |> Enum.concat() |> Enum.uniq()}
+        end)
+
+      {:error, _not_yet} ->
+        []
+    end
   end
 
   # The newest file of the site's library, for a name that needs one.
@@ -145,12 +168,23 @@ defmodule MishkaAutomation.Builder.TryInput do
 
   @doc "What stands under the boxes: where their values come from, and what an empty one means."
   @spec said(map()) :: String.t()
-  def said(%{defaults: %{filled: filled, input_rows: rows}}) do
-    [from_text(filled) | if(Enum.all?(rows, & &1[:optional?]), do: [], else: [empty_text()])]
-    |> Enum.join(" ")
+  def said(%{defaults: %{filled: filled, input_rows: rows} = defaults}) do
+    empty = if Enum.all?(rows, & &1[:optional?]), do: [], else: [empty_text()]
+    Enum.join([from_text(filled) | empty] ++ never_text(defaults[:not_handed] || []), " ")
   end
 
   def said(_state), do: empty_text()
+
+  defp never_text(starts) do
+    for {start, reads} <- starts do
+      dgettext(
+        "mishka_gervaz",
+        "A run started by \"{$start}\" never has {$read}, so it fails there though this try passes.",
+        start: start,
+        read: Handed.listed(reads)
+      )
+    end
+  end
 
   defp from_text(:record),
     do: dgettext("mishka_gervaz", "Filled in from the record picked above. Change what you want.")

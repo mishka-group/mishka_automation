@@ -1400,6 +1400,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         refute has_element?(view, "#{seen} script")
         refute has_element?(view, "#{seen} [onclick]")
         assert has_element?(view, "[data-testid=drawer-look-source] pre", draft)
+
+        # The drawer is named after the card, so its line says whose card it is.
+        drawer = view |> element("[role=dialog]:has([data-testid=drawer-look])") |> render()
+        assert drawer |> String.split("Look") |> length() == 2
+        assert drawer =~ "Drafts"
       end
     end
 
@@ -2306,6 +2311,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "[data-testid=card-settled-words]", words("Approved by"))
       assert has_element?(view, "[data-testid=deck-card]", "Approve the second post")
 
+      who = MishkaAutomation.People.display(other)
+      assert toasts(view) == [~s(#{who} answered "Approve the first post": Approved.)]
+
       send(view.pid, {:settle, first_id})
       assert_patch_kind(view, address("waiting", second_id), :replace)
       send(view.pid, {:folded, first_id})
@@ -2313,6 +2321,40 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert deck_ids(view) == [second_id]
       assert has_element?(view, "[data-testid=arrived-note]")
+    end
+
+    # A master's answer is kept without their name, so it reads "A master" to every window.
+    for {name, who, said} <- [
+          {"the site admin", :site_admin,
+           ~s(You answered "Approve the first post" somewhere else: Approved.)},
+          {"a master", :master, ~s(A master answered "Approve the first post": Approved.)}
+        ] do
+      test "a card answered in another window of #{name} says so in this one, once", ctx do
+        run!(ctx, "First", [ask("ask", "Approve the first post")])
+        run!(ctx, "Second", [ask("ask", "Approve the second post")])
+        [here, there] = for _window <- 1..2, do: live_deck(conn_of(ctx, unquote(who)))
+
+        answer_without_settling(there)
+        _ = render(here)
+        _ = render(here)
+
+        assert toasts(here) == [unquote(said)]
+        refute unquote(said) in toasts(there)
+      end
+    end
+
+    defp live_deck(conn) do
+      {:ok, view, _html} = live(conn, @path)
+      render_async(view)
+      view
+    end
+
+    defp toasts(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-role=gervaz-toast]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
     end
 
     test "a Reject form left open says the card was answered, and by whom the reader may see",
@@ -2374,6 +2416,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert has_element?(view, "#row-#{second_id}[data-settled=approved]")
       refute has_element?(view, "[data-testid=card-settled-pane]")
+      assert toasts(view) == []
 
       send(view.pid, {:settle, second_id})
       _ = render(view)

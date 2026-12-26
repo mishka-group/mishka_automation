@@ -126,9 +126,9 @@ defmodule MishkaAutomation.Hooks.StepTypePage do
 
   def on?(_context), do: false
 
-  @doc "Whether it is installed and off on the site: it can be turned on."
+  @doc "Whether it is installed and off on the site by its own switch, not with its plugin: it can be turned on."
   @spec off?(map()) :: boolean()
-  def off?(%{record: %{missing?: false, off?: true}}), do: true
+  def off?(%{record: %{missing?: false, off?: true, plugin_off: nil}}), do: true
   def off?(_context), do: false
 
   @doc "Whether `actor` may turn a step type off or on: the library area."

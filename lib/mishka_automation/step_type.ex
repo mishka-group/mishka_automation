@@ -218,6 +218,7 @@ defmodule MishkaAutomation.StepType do
   use Gettext, backend: MishkaCmsCore.Gettext
   require Ash.Query
   alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Tools.Handed
 
   @typedoc "The design's step kinds."
@@ -775,7 +776,22 @@ defmodule MishkaAutomation.StepType do
       |> Ash.read!(tenant: site_id, authorize?: false)
       |> Enum.map(& &1.key)
 
-    Enum.uniq(switched ++ plugin_off(MishkaAutomation.Settings.Installed.off(site_id)))
+    Enum.uniq(switched ++ plugin_off(Installed.off(site_id)))
+  end
+
+  @doc """
+  The plugin that brings the step type `key` when `site_id` switched it off on the Settings page, its
+  step types with it: its id and its name; nil while it is on. From memory, no query.
+  """
+  @spec plugin_off(String.t(), String.t() | nil) :: %{id: String.t(), title: String.t()} | nil
+  def plugin_off(key, site_id) do
+    with {:ok, module} <- Plugins.fetch(:step_types, key),
+         id = plugin_of(module),
+         true <- MapSet.member?(Installed.off(site_id), id) do
+      %{id: id, title: Installed.title(id)}
+    else
+      _on -> nil
+    end
   end
 
   defp plugin_off(off) do

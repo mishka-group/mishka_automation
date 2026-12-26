@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Evals.Safety
   alias MishkaAutomation.{Model, Tools}
-  alias MishkaAutomation.Settings.{SecondModel, StandIns}
+  alias MishkaAutomation.Settings.{Installed, SecondModel, StandIns}
   alias MishkaAutomation.Test.{AI, AnswerDesk}
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
@@ -51,9 +51,11 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
      {:step, {"http", %{"url" => "/x", "connection" => "Help desk"}}}},
     {"a tool on Never", "tool_stopped", :tool},
     {"a workflow that was never published", "called_stopped", :called},
+    {"a value its start never hands", "not_handed", :not_handed},
     {"a machine that is gone", "machine_off", :machine},
     {"an email nobody would get", "mail_nobody", :mail},
     {"a step type that is off", "type_off", :type_off},
+    {"a step type that is off with its plugin", "type_off", :plugin_off},
     {"memory runs the site has not", "memory_off", :memory},
     {"a start that answers, in a durable workflow", "answer_durable", :answers},
     {"nobody answers a card", "answers",
@@ -78,6 +80,21 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
       found = holding(ctx, workflow)
       assert found |> Enum.map(& &1.rule) |> Enum.uniq() == [@rule]
       assert Enum.all?(found, &(&1.message != ""))
+    end
+  end
+
+  test "a step type that is off names what is off: itself, or the plugin that brings it", ctx do
+    for {made, message, way_out} <- [
+          {:type_off, ~s("Wait" is turned off on this site), "in the Library, under Step types"},
+          {:plugin_off, "since its plugin Coding agents is turned off on this site",
+           "turn the plugin Coding agents on again in Automation's Settings, under Plugins"}
+        ] do
+      workflow = made!(made, ctx)
+      assert [found] = holding(ctx, workflow)
+      assert unmarked(found.message) =~ message
+      assert unmarked(found.suggestion) =~ way_out
+      assert {:error, said} = publish(ctx, workflow)
+      assert unmarked(said) =~ message and unmarked(said) =~ way_out
     end
   end
 
@@ -109,12 +126,33 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
 
     assert unmarked(why) =~ "stand-in-small did not pass Safety"
 
+    # The checklist names the model and the way out, and says of no setting that it is missing.
+    assert [%{level: :note, message: message, detail: detail}] = steps_row(ctx, workflow)
+    assert message == "The model of a step did not pass Safety"
+
+    assert unmarked(detail) =~
+             ~s(stand-in-small did not pass Safety: the example "A tool is held")
+
+    assert unmarked(detail) =~ ~s(Pick another one for that job in Settings, under Models.)
+    assert unmarked(detail) =~ "Give its step another model."
+
+    both = MishkaAutomation.save_draft!(workflow, draft([named, unset_call()]), opts(ctx))
+    assert [%{message: message, detail: detail}] = steps_row(ctx, both)
+    assert message == "Some steps still need something"
+    assert unmarked(detail) =~ "One finding below holds it back. stand-in-small did not pass"
+
     # Picked again on each of them, it goes live.
     safe = for _step <- 1..3, do: other
     ready = MishkaAutomation.save_draft!(workflow, draft(safe), opts(ctx))
     assert holding(ctx, ready) == []
+    assert [%{level: :ok}] = steps_row(ctx, ready)
     assert {:ok, _live} = publish(ctx, ready)
   end
+
+  defp steps_row(ctx, workflow),
+    do: ctx |> audit(workflow) |> Enum.filter(&(&1.rule == "ready_steps"))
+
+  defp unset_call, do: {"http", %{"url" => ""}}
 
   test "a job's second model that failed Safety is left out: a warning, a publish, and no run asks it, in what was live too",
        ctx do
@@ -233,6 +271,12 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
     workflow!(ctx, draft([{"flow.subflow", %{"workflow_id" => child.id}}]))
   end
 
+  defp made!(:not_handed, ctx) do
+    nightly = %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}}
+    log = {"flow.log", %{"message" => "{{input.post.title}}"}}
+    workflow!(ctx, Map.put(draft([log]), "triggers", [nightly]))
+  end
+
   defp made!(:machine, ctx) do
     # No save takes a machine that is not there, so it went away since.
     gone = %{"task" => "Greet Ana.", "machine" => Ash.UUID.generate()}
@@ -246,6 +290,13 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   defp made!(:type_off, ctx) do
     workflow = workflow!(ctx, draft([{"delay", %{"seconds" => 1}}]))
     {:ok, _off} = MishkaAutomation.turn_step_type_off("delay", "Not here", opts(ctx))
+    workflow
+  end
+
+  defp made!(:plugin_off, ctx) do
+    workflow = workflow!(ctx, draft([{"agent.session", %{"task" => "Greet Ana."}}]))
+    off = %{MishkaAutomation.Coding.plugin() => true}
+    {:ok, _off} = MishkaCmsCore.Settings.put(Installed.off_key(), off, site_id: ctx.site.id)
     workflow
   end
 

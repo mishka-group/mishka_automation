@@ -85,7 +85,13 @@ defmodule MishkaAutomationWeb.Builder.AssistantConnectTest do
     refute text =~ "/mcp/content"
 
     [shown | _port] = Regex.run(address, text)
-    setup = %{address: shown, name: "mishka-dev", way: :browser, registration?: false}
+
+    setup = %{
+      address: shown,
+      name: Connect.client_name(store.id, "dev"),
+      way: :browser,
+      registration?: false
+    }
 
     for {agent, index} <- Enum.with_index(Connect.agents()) do
       chip = ~s([data-role=pb-connect-chip][id$="-chip-#{agent.key}"])

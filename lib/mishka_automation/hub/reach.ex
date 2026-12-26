@@ -18,8 +18,10 @@ defmodule MishkaAutomation.Hub.Reach do
   policy's checks for the caller, knowing only what needs no record and no query: a static
   answer, the action and its type, `MishkaCmsCore.Accounts.Checks.AccessPermissions` (the
   dashboard's surface, as a hub call has), `actor_present()`, `actor_attribute_equals(...)` for
-  a site user (a master's actor in a site is not the user itself), and `accessing_from(...)`,
-  which is false for a call made by the door itself. Any other check may pass or fail.
+  a site user (a master's actor in a site is not the user itself), and what is never true of a call
+  made by the door itself: `accessing_from(...)`, and that the sign-in library or the job queue
+  runs the action (`AshAuthentication.Checks.AshAuthenticationInteraction`,
+  `AshOban.Checks.AshObanInteraction`). Any other check may pass or fail.
 
   The answer is "refused" only when a policy that certainly applies certainly forbids, and no
   bypass before it may pass: anything the plan cannot tell is left to the action's policies when
@@ -29,6 +31,13 @@ defmodule MishkaAutomation.Hub.Reach do
 
   alias Ash.Policy.Check
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  # What the door's own call never is: from another resource, the sign-in library's or a job's.
+  @never [
+    Check.AccessingFrom,
+    AshAuthentication.Checks.AshAuthenticationInteraction,
+    AshOban.Checks.AshObanInteraction
+  ]
 
   @typedoc "A policy kept for one action: whether it is a bypass, whether it applies, its checks."
   @type step ::
@@ -148,7 +157,6 @@ defmodule MishkaAutomation.Hub.Reach do
   defp held(:known, answer, _user), do: answer
   defp held(AccessPermissions, opts, user), do: AccessPermissions.match?(user, %{}, opts)
   defp held(Check.ActorPresent, _opts, user), do: not is_nil(user)
-  defp held(Check.AccessingFrom, _opts, _user), do: false
 
   # A master's actor in a site is the master acting there (`AdminSite.acting/2`), whose fields
   # differ from the user's own: only a site user's fields are known.
@@ -162,5 +170,6 @@ defmodule MishkaAutomation.Hub.Reach do
   defp known(Check.Static, opts, _action), do: opts[:result] == true
   defp known(Check.Action, opts, action), do: action.name in List.wrap(opts[:action])
   defp known(Check.ActionType, opts, action), do: action.type in List.wrap(opts[:type])
+  defp known(module, _opts, _action) when module in @never, do: false
   defp known(_module, _opts, _action), do: :unknown
 end

@@ -89,7 +89,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    asked = {Helpers.search_text(params["q"]), number(params["page"])}
+    params = Helpers.address(params, ~w(q page repo mine))
+    asked = {machine_text(params["q"]), number(params["page"])}
     read? = is_nil(socket.assigns.machines) or asked != asked(socket.assigns)
 
     new_socket =
@@ -102,6 +103,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   end
 
   defp asked(%{q: q, number: number}), do: {q, number}
+
+  # No machine's name is longer.
+  defp machine_text(text),
+    do: text |> Helpers.search_text() |> then(&(&1 && String.slice(&1, 0, 40)))
 
   defp number(text) do
     case Integer.parse(text || "") do
@@ -143,7 +148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   @impl true
   def handle_event("coding_find", %{"q" => q}, socket),
-    do: {:noreply, go(socket, q: Helpers.search_text(q), page: 1)}
+    do: {:noreply, go(socket, q: machine_text(q), page: 1)}
 
   def handle_event("coding_page", %{"page" => page}, socket),
     do: {:noreply, go(socket, page: number(page))}

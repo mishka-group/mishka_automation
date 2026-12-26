@@ -214,6 +214,91 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-version-chip]", words("v1 live"))
   end
 
+  describe "a live workflow with changes that are not published" do
+    setup ctx do
+      workflow = live!(ctx)
+      changed = put_in(workflow.draft, ["steps", Access.at(0), "name"], "Fetch the news")
+      %{workflow: MishkaAutomation.save_draft!(workflow, changed, ctx.opts)}
+    end
+
+    for who <- [:site_admin, :master] do
+      test "is published from its own page by a #{who}: what changed, what is open, then v2",
+           ctx do
+        conn = if unquote(who) == :master, do: master_conn(ctx), else: ctx.conn
+        view = open(conn, ctx.workflow)
+        assert has_element?(view, "[data-testid=workflow-unpublished]")
+        assert has_element?(view, "[data-testid=workflow-edit]")
+        assert has_element?(view, "[data-testid=workflow-publish]", words("Publish v2"))
+
+        view |> element("[data-testid=workflow-publish]") |> render_click()
+        assert drawer_text(view, "publish-changes") =~ "Since v1"
+        assert drawer_text(view, "publish-changes") =~ "Fetch the news"
+        assert drawer_text(view, "publish-note") =~ "Until then v1 stays live."
+        refute has_element?(view, "[data-testid=publish-go]")
+
+        # What is open has its button here, since a live workflow's page draws no to-do list.
+        view |> element("[data-testid=workflow-to-do-sandbox-action]") |> render_click()
+        assert has_element?(view, "#workflow-run-window input[type=checkbox][checked]")
+
+        start_run!(%{workflow_id: ctx.workflow.id, sandbox: true}, ctx.opts)
+        view = open(conn, ctx.workflow)
+        view |> element("[data-testid=workflow-publish]") |> render_click()
+        assert drawer_text(view, "publish-note") =~ "makes version 2 live: new runs use it"
+
+        view |> element("[data-testid=publish-go]") |> render_click()
+        assert unmarked(render(view)) =~ "is live as version 2."
+        refute has_element?(view, "[data-testid=workflow-unpublished]")
+        refute has_element?(view, "[data-testid=workflow-publish]")
+      end
+    end
+
+    test "stays paused when it is published while it is paused", ctx do
+      start_run!(%{workflow_id: ctx.workflow.id, sandbox: true}, ctx.opts)
+      MishkaAutomation.pause_workflow!(ctx.workflow, %{reason: "Holiday"}, ctx.opts)
+      view = open(ctx.conn, ctx.workflow)
+      view |> element("[data-testid=workflow-publish]") |> render_click()
+      assert drawer_text(view, "publish-note") =~ "The workflow stays paused."
+      view |> element("[data-testid=publish-go]") |> render_click()
+      assert has_element?(view, "[data-testid=workflow-state]", "Paused")
+    end
+
+    test "offers no Publish to a viewer, nor when nothing changed", ctx do
+      viewer =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+        ctx.opts
+      )
+
+      view = open(log_in(build_conn_for_host(), viewer), ctx.workflow)
+      assert has_element?(view, "[data-testid=workflow-unpublished]")
+      refute has_element?(view, "[data-testid=workflow-publish]")
+      refute has_element?(view, "#workflow-publish-drawer")
+
+      refute has_element?(open(ctx.conn, live!(ctx)), "[data-testid=workflow-publish]")
+    end
+
+    defp master_conn(ctx) do
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      log_in(build_conn_for_host(), master)
+    end
+
+    defp drawer_text(view, testid),
+      do:
+        view
+        |> element("#workflow-publish-drawer [data-testid=#{testid}]")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> unmarked()
+        |> String.split()
+        |> Enum.join(" ")
+  end
+
   test "Run now whose live version no longer builds says why in its window, with one warning",
        ctx do
     workflow = live!(ctx)

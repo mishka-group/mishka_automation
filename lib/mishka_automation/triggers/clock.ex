@@ -33,10 +33,12 @@ defmodule MishkaAutomation.Triggers.Clock do
     end
   end
 
-  defp local(%DateTime{} = at, "Etc/UTC"), do: at
-  defp local(%DateTime{} = at, "UTC"), do: at
+  @doc "`at` on the clock of `zone`; as it is for a zone this server does not know."
+  @spec local(DateTime.t(), String.t()) :: DateTime.t()
+  def local(%DateTime{} = at, "Etc/UTC"), do: at
+  def local(%DateTime{} = at, "UTC"), do: at
 
-  defp local(%DateTime{} = at, zone) do
+  def local(%DateTime{} = at, zone) do
     case DateTime.shift_zone(at, zone) do
       {:ok, shifted} -> shifted
       {:error, _unknown} -> at

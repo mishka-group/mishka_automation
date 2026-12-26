@@ -85,6 +85,16 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     |> String.trim()
   end
 
+  defp failed_note(view) do
+    view
+    |> element("[data-testid=overview-band-failed] [data-role=note]")
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.trim()
+  end
+
   defp href(view, testid) do
     view
     |> render()
@@ -241,11 +251,32 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert read.trust.asks == TrustPage.request_count(ctx.admin)
     end
 
+    test "a workflow that failed before today is no failure of today, and the tile says it still fails",
+         ctx do
+      before = DateTime.add(DateTime.utc_now(), -3, :day)
+
+      for run <- MishkaAutomation.list_runs!(opts(ctx)), run.state == :failed do
+        Ash.Seed.update!(run, %{started_at: before, finished_at: before, inserted_at: before})
+      end
+
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for user <- [ctx.admin, master] do
+        view = open(user)
+        assert value(view, "overview-band-failed") == "0"
+        assert failed_note(view) == "1 workflow still failing"
+        assert has_element?(view, "[data-testid=overview-band-failed]", "Failed today")
+        refute has_element?(view, "[data-testid=overview-band-failed]", "Failing")
+      end
+    end
+
     test "the page draws them, each a link to its page filtered as it counts", ctx do
       view = open(ctx.admin)
 
       assert value(view, "overview-band-workflows") == "4"
       assert value(view, "overview-band-failed") == "1"
+      assert failed_note(view) == "In 1 workflow, 1 still failing"
       assert value(view, "overview-band-waiting") == "1"
       assert value(view, "overview-pulse-asked") == "1"
 
@@ -459,7 +490,13 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     assert value(view, "overview-band-today") == "0"
     assert has_element?(view, "[data-testid=overview-waiting-empty]", "Nothing waits for you")
     assert has_element?(view, "[data-testid=overview-floor-empty]")
-    assert has_element?(view, "[data-testid=overview-lanes-empty]")
+    lanes = view |> element("[data-testid=overview-lanes]") |> render()
+    assert lanes =~ "Lanes that need you first"
+    assert lanes =~ "No workflow yet"
+    # On a phone the table is hidden: the empty card is not.
+    refute lanes =~ "max-[640px]:hidden"
+    refute lanes =~ "Last 20 runs"
+    refute has_element?(view, "[data-testid=overview-lanes-all]")
     refute has_element?(view, "[data-testid=overview-failing]")
   end
 
@@ -539,6 +576,43 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
     assert value(view, "overview-band-waiting") == "1"
     assert has_element?(view, "[data-testid=overview-waiting-card]", "Publish a post")
+  end
+
+  test "a runner reads the number of the cards they may answer, and none where the number is the site's",
+       ctx do
+    for name <- ["For a publisher", "For a runner"], do: asking!(ctx, name)
+
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(
+      kind == :decision and state == :open and run.workflow.name == "For a runner"
+    )
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> Ash.Seed.update!(%{asked: ["role:runner"]})
+
+    area = Enum.map(~w(overview decision), &"admin:dashboard:automation:#{&1}")
+
+    [answers, only_starts] =
+      for may_answer <- [true, false] do
+        person = create_user_with_permissions!(area, site_id: ctx.site.id)
+
+        Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+          site_id: ctx.site.id,
+          project_id: ctx.project.id,
+          user_id: person.id,
+          role: :runner,
+          may_answer: may_answer
+        })
+
+        person
+      end
+
+    for {person, own} <- [{ctx.admin, "2"}, {answers, "1"}, {only_starts, "0"}] do
+      assert value(open(person), "overview-band-waiting") == own
+    end
+
+    decisions = "/admin/dashboard/automation/decisions"
+    assert has_element?(open(answers, decisions), "[data-testid=deck-tab-count]", "1")
+    refute has_element?(open(answers), "[data-testid=thumb-decisions-count]")
   end
 
   describe "the waiting note" do

@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
 
   alias MishkaAutomationWeb.Builder.{Code, Document}
   alias MishkaAutomationWeb.Routes
@@ -119,6 +120,30 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     data = Enum.find(session.document.nodes, &(&1.id == "wait")).data
     assert data["timeout_seconds"] == 60
     refute get_in(data, ["retry", "max_attempts"])
+  end
+
+  test "a step's Guard says what the step says of itself, and nothing where it says nothing",
+       %{conn: conn, workflow: workflow, admin: admin} do
+    guard = fn workflow ->
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+      view |> element("#step-chip-guard") |> render_click()
+      view
+    end
+
+    refute has_element?(guard.(workflow), "[data-testid=step-own-words]")
+
+    own = %{"effect" => "outside", "publishes" => true, "risk_class" => "payments"}
+    draft = update_in(@draft, ["steps", Access.at(0)], &Map.merge(&1, own))
+
+    held =
+      create_workflow!(%{name: "Pay", project_id: workflow.project_id, draft: draft},
+        actor: admin,
+        tenant: workflow.site_id
+      )
+
+    assert guard.(held) |> element("[data-testid=step-own-words]") |> render() |> unmarked() =~
+             "This step says of itself: It reaches outside the site, It makes something public, " <>
+               "Its risk class is Payments. The Code view changes it."
   end
 
   test "When a person looks at this step offers the four choices, keeps one, and keeps By the level as none",

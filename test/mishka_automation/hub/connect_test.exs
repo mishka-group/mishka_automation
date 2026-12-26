@@ -126,13 +126,41 @@ defmodule MishkaAutomation.Hub.ConnectTest do
   test "Codex: a hyphened MCP's table parses and stays apart from one of the same words with _" do
     tables =
       for path <- ["shop-orders", "shop_orders"] do
-        extra = %{address: "https://shop.example/mcp/" <> path, name: Connect.client_name(path)}
+        extra = %{
+          address: "https://shop.example/mcp/" <> path,
+          name: Connect.client_name(nil, path)
+        }
+
         toml = lines("codex", :key, extra) |> texts() |> List.last()
         {:ok, %{"mcp_servers" => servers}} = Toml.decode(toml)
         Map.keys(servers)
       end
 
-    assert tables == [["mishka-shop-orders"], ["mishka-shop_orders"]]
+    assert [[hyphen], [low]] = tables
+    assert String.ends_with?(hyphen, "-shop-orders") and String.ends_with?(low, "-shop_orders")
+  end
+
+  describe "the name an agent keeps an MCP under" do
+    defp site_named(name) do
+      host = "site#{System.unique_integer([:positive])}.test"
+      site = create_site!(name: name, host: host, active: true)
+      MishkaCmsCore.Test.Admin.cache_site(site)
+      site
+    end
+
+    test "says its site, so two sites do not clash" do
+      assert Connect.client_name(site_named("Green shop").id, "all") == "mishka-green-shop-all"
+      assert Connect.client_name(site_named("Café 24!").id, "all") == "mishka-cafe-24-all"
+    end
+
+    test "stays short, in whole words" do
+      long = site_named("The international garden company of the north")
+      assert Connect.client_name(long.id, "all") == "mishka-the-international-all"
+    end
+
+    test "has no site when none is known" do
+      assert Connect.client_name(Ash.UUID.generate(), "all") == "mishka-all"
+    end
   end
 
   test "OpenCode: its opencode.json parses, oauth off with a key, absent for the browser" do
@@ -180,6 +208,18 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     assert curl.text =~ "curl #{@address}"
     assert curl.text =~ "Accept: application/json, text/event-stream"
     assert curl.text =~ ~s("method":"tools/list")
+  end
+
+  test "Any client that signs in with the browser gets the address, since a curl opens none" do
+    for registration <- [true, false] do
+      blocks = lines("any", :browser, %{registration?: registration})
+      assert texts(blocks) == [@address]
+      refute all_text(blocks) =~ "curl"
+      assert Enum.find(blocks, & &1[:note]).text =~ "With a key"
+    end
+
+    off = lines("any", :browser, %{registration?: false}) |> Enum.find(& &1[:note])
+    assert off.text =~ "Agents may register themselves"
   end
 
   test "an agent whose lines fail shows none" do

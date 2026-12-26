@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [capture_log: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Engine.{Journal, Lines}
@@ -112,7 +113,6 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     assert Enum.map(log, & &1.kind) == ["step_started", "step_done"]
   end
 
-  @tag :capture_log
   test "a retried step has two step runs, its second says round 2, and its error ends in one period",
        ctx do
     calls = :counters.new(1, [])
@@ -130,7 +130,9 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
       workflow!(ctx, [http("a", %{"retry" => %{"max_attempts" => 2, "backoff_seconds" => 1}})])
 
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
-    drain()
+
+    # What the failed call was answered stands in the run's own log, never in the server's.
+    refute capture_log(&drain/0) =~ "The server answered 500"
 
     [wait] = Enum.filter(MishkaAutomation.list_waits!(opts(ctx)), &(&1.run_id == run.id))
 

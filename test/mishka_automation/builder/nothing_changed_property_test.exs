@@ -340,6 +340,9 @@ defmodule MishkaAutomation.Builder.NothingChangedPropertyTest do
       stricter = %{live(one(wait, hd(@starts), %{}), site) | draft: draft}
       assert [%{names: ["g0_0"]} = change] = Publishing.changes(stricter)
       refute is_map_key(change, :looser)
+
+      assert change |> MishkaAutomationWeb.Builder.Parts.change_line() |> unmarked() ==
+               "Changes 1 step: g0_0. Held more strictly than before: g0_0."
     end
 
     test "and every other field of a step is carried by the builder or made by the build" do
