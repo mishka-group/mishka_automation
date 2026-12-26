@@ -573,7 +573,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   head (icon, title, the line under it), the Gervaz form, and the foot with Cancel and the
   form's button. `MishkaAutomationWeb.Builder.FormWindow.Publish`,
   `MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow` and
-  `MishkaAutomationWeb.Builder.Preview.Window` draw it.
+  `MishkaAutomationWeb.Builder.Preview.Window` draw it, and
+  `MishkaAutomationWeb.Builder.FormWindow.RunInMemory`, which asks a yes or no (`press`).
   """
   use Phoenix.Component
 
@@ -588,6 +589,12 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   attr(:form_id, :string, required: true, doc: "the Gervaz form's id; its button sends it")
   attr(:button, :string, required: true, doc: "`nil` draws none: there is nothing to send")
   attr(:note, :string, default: nil, doc: "a line in the foot, before the buttons")
+
+  attr(:press, JS,
+    default: nil,
+    doc: "what the button does itself, in a window with nothing to fill in and so no form"
+  )
+
   attr(:rest, :global)
   slot(:inner_block, required: true, doc: "the Gervaz form")
 
@@ -629,12 +636,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
         </button>
         <button
           :if={@button}
-          type="submit"
-          form={@form_id <> "-form"}
+          type={if @press, do: "button", else: "submit"}
+          form={if !@press, do: @form_id <> "-form"}
+          phx-click={@press}
           data-testid="builder-window-save"
           class={[
             "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,var(--pb-focus-from-2),var(--pb-focus))] px-[18px] text-[13px] font-bold text-(--pb-on-signal) shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
-            until_ready(),
+            !@press && until_ready(),
             Tailwind.working_class()
           ]}
         >
@@ -1036,4 +1044,93 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
     </div>
     """
   end
+end
+
+defmodule MishkaAutomationWeb.Builder.FormWindow.RunInMemory do
+  @moduledoc """
+  "Run it in memory" (#146), the window the Audit's fix of `answer_durable` opens
+  (`MishkaAutomationWeb.Builder.Audit.fix/5`): what a run in memory gives up, then one press that
+  sets how the workflow runs. That is the workflow's own setting, never its draft's (ADR 0017), so
+  it is written to the workflow at once, as its Settings tab writes it (`:update_settings`, which
+  refuses a person who may not publish and a site whose memory runs are off), and undo of the
+  History list passes over its row (`MishkaCmsBuilder.DocumentSession.note/3`). The window stays
+  open instead, with "Undo", which puts it back to durable. Both hold from the next publish.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 2]
+
+  alias MishkaAutomation.{Scope, Workflow}
+  alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaCmsBuilder.DocumentSession
+  alias Phoenix.LiveView.JS
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, mode: :durable, refused: nil)}
+
+  @impl true
+  def handle_event("memory", _params, socket), do: {:noreply, switch(socket, :memory)}
+  def handle_event("durable", _params, socket), do: {:noreply, switch(socket, :durable)}
+
+  defp switch(%{assigns: %{session: session, current_user: actor}} = socket, mode) do
+    with {:ok, workflow} <-
+           Ash.get(Workflow, session.resource_id, action: :read_any, actor: actor),
+         {:ok, _saved} <- Scope.update(workflow, :update_settings, %{run_mode: mode}, actor) do
+      DocumentSession.note(session.token, noted(mode))
+      assign(socket, mode: mode, refused: nil)
+    else
+      {:error, error} -> assign(socket, :refused, Workflow.States.message(error))
+    end
+  end
+
+  defp noted(:memory), do: plain("default", gettext_noop("Runs in memory"))
+  defp noted(:durable), do: plain("default", gettext_noop("Runs durable"))
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :form_id, "#{assigns.id}-memory")
+
+    ~H"""
+    <div data-testid="builder-run-in-memory" data-mode={@mode}>
+      <Frame.frame
+        id={"#{@id}-frame"}
+        icon="bolt"
+        title={title(@mode)}
+        sub={gettext("How it runs, for the whole workflow. It holds from the next publish.")}
+        form_id={@form_id}
+        button={if @mode == :durable, do: gettext("Run it in memory")}
+        press={JS.push("memory", target: @myself)}
+      >
+        <div id={@form_id <> "-form"}>
+          <p class="m-0 pb-3 text-[13px] leading-[1.55] font-medium text-(--pb-text-2)">
+            {gettext(
+              "It answers the action that waits, and many runs go at once. It keeps no journal, never waits for a person, and a run in flight is lost if the server stops. The Audit then names each step that cannot run in memory."
+            )}
+          </p>
+          <button
+            :if={@mode == :memory}
+            type="button"
+            phx-click="durable"
+            phx-target={@myself}
+            data-testid="builder-run-in-memory-undo"
+            class="mb-3 h-9 rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
+          >
+            {gettext("Undo")}
+          </button>
+          <p
+            :if={@refused}
+            role="alert"
+            data-testid="builder-run-in-memory-refused"
+            class="m-0 mb-3 rounded-[11px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) px-3 py-2 text-[12.5px] font-semibold text-(--pb-danger-6)"
+          >
+            {@refused}
+          </p>
+        </div>
+      </Frame.frame>
+    </div>
+    """
+  end
+
+  defp title(:durable), do: gettext("Run this workflow in memory?")
+  defp title(:memory), do: gettext("This workflow runs in memory")
 end
