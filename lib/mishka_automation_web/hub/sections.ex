@@ -1092,6 +1092,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
                 >
                   {tool.summary}
                 </span>
+                <span
+                  :if={tool.asks_when}
+                  class="block text-[11.5px] font-semibold leading-[1.45] text-[#8a5a00]"
+                  data-testid="hub-workflow-asks-when"
+                >
+                  {tool.asks_when}
+                </span>
               </span>
               <span
                 :if={tool.asks?}

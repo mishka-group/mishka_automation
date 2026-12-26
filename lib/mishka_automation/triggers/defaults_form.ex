@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Meanwhile
+  alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   mishka_gervaz do
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
       groups do
         group :defaults do
           fields [
+            :opened,
             :site_id,
             :timezone,
             :missed,
@@ -51,6 +54,8 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :site_id, :hidden
 
         field :timezone, :select do
@@ -136,6 +141,10 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -149,6 +158,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
       description "Saves the site's defaults for triggers: time zone, missed times, signed webhooks, repeated events, starts a minute, how many starts wait and for how long, and how long signals are kept."
 
       accept [
+        :opened,
         :site_id,
         :timezone,
         :missed,
@@ -171,6 +181,13 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :site_id, :string, public?: true
     attribute :timezone, :string, public?: true
     attribute :missed, :string, public?: true
@@ -181,6 +198,21 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     attribute :starts_wait_hours, :string, public?: true
     attribute :signal_days, :string, public?: true
   end
+
+  @doc "What the form opens with: the defaults of `site_id`, the numbers as its boxes hold them."
+  @spec defaults(String.t() | nil) :: map()
+  def defaults(site_id) do
+    values = Defaults.all(site_id)
+
+    values
+    |> Map.new(fn {name, value} -> {String.to_existing_atom(name), shown(value)} end)
+    |> Map.merge(%{site_id: site_id, opened: Meanwhile.opened(values)})
+  end
+
+  @doc "A default as the form's box holds it."
+  @spec shown(term()) :: term()
+  def shown(value) when is_integer(value), do: to_string(value)
+  def shown(value), do: value
 end
 
 defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
@@ -193,11 +225,15 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
   use Ash.Resource.ManualCreate
 
   alias MishkaAutomation.Helpers.{FormSite, Value}
-  alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.Meanwhile
+  alias MishkaAutomation.Triggers.{Defaults, DefaultsForm}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
-    {site_id, attributes} = Map.pop(changeset.attributes, :site_id)
+    {%{site_id: site_id, opened: opened}, attributes} =
+      %{site_id: nil, opened: nil}
+      |> Map.merge(changeset.attributes)
+      |> Map.split([:site_id, :opened])
 
     typed =
       attributes
@@ -206,9 +242,13 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
       |> Map.put_new("signed", false)
 
     with {:ok, site} <- FormSite.of(changeset.tenant, actor),
-         {:ok, values} <- Defaults.save(actor, site || Value.blank(site_id), typed) do
+         site = site || Value.blank(site_id),
+         {:ok, mine} <- mine(opened, typed, Defaults.all(site)),
+         {:ok, values} <- Defaults.save(actor, site, Map.take(mine, Map.keys(typed))) do
       saved =
-        Map.new(values, fn {name, value} -> {String.to_existing_atom(name), shown(value)} end)
+        Map.new(values, fn {name, value} ->
+          {String.to_existing_atom(name), DefaultsForm.shown(value)}
+        end)
 
       {:ok, struct(changeset.resource, Map.put(saved, :id, Ash.UUID.generate()))}
     else
@@ -231,6 +271,20 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp shown(value) when is_integer(value), do: to_string(value)
-  defp shown(value), do: value
+  # What a caller leaves out stays as it is. A refusal names the form's own field.
+  defp mine(opened, typed, now) do
+    with {:error, errors} <- Meanwhile.mine(opened, Map.merge(now, typed), now),
+         do: {:error, Enum.map(errors, &on_field/1)}
+  end
+
+  defp on_field(%{private_vars: [meanwhile: now, who: who]} = error) do
+    %{
+      error
+      | field: String.to_existing_atom(error.field),
+        private_vars: [meanwhile: by_field(now), who: by_field(who)]
+    }
+  end
+
+  defp by_field(values),
+    do: Map.new(values, fn {name, value} -> {String.to_existing_atom(name), value} end)
 end

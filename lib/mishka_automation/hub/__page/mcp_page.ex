@@ -92,22 +92,6 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     held = site_id |> Catalog.site_tools(user) |> Catalog.held(group)
     group = Full.as_listed(group, held, site_id)
 
-    tools =
-      for tool <- held do
-        %{
-          name: tool.name,
-          summary: tool.summary,
-          source: tool.source,
-          risk: tool.risk,
-          needs: tool.needs,
-          default: tool.default,
-          claim: tool.claim,
-          resource: tool.resource,
-          action: tool.action,
-          here?: true
-        }
-      end
-
     view(
       %{
         key: group.key,
@@ -124,7 +108,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         closed?: false,
         off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id),
         starts_keys?: MishkaAutomation.Hub.Settings.key_defaults(site_id).group == group.key,
-        tools: tools,
+        tools: Enum.map(held, &here/1),
         listed: nil
       },
       user
@@ -272,20 +256,14 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         }
 
       tool ->
-        %{
-          name: name,
-          summary: tool.summary,
-          source: tool.source,
-          risk: tool.risk,
-          needs: tool.needs || [],
-          default: tool.default,
-          claim: tool.claim,
-          resource: tool.resource,
-          action: tool.action,
-          here?: true
-        }
+        here(tool)
     end
   end
+
+  @row [:name, :summary, :source, :risk, :default, :claim, :resource, :action, :rule, :rule_when]
+
+  defp here(tool),
+    do: tool |> Map.take(@row) |> Map.merge(%{needs: tool.needs || [], here?: true})
 
   defp view(%{} = fields, user) do
     {:ok, numbers} = user |> Numbers.scope(fields.site_id) |> Numbers.by_group([fields.key])

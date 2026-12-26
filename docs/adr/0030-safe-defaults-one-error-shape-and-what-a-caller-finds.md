@@ -38,10 +38,17 @@ guarded_struct's `__derive_ops__`.
    `{:ask, when: [sandbox: [false]]}` asks first for a call that sends no `sandbox`, and a
    sandbox run of stand-ins runs alone. A dry run says which rule matched (`"rule"`). With no
    conditional rule there is nothing to read and no lookup. A workflow's tool step asks the same
-   question (`Rules.called/5`) with the values it hands its tool, for the run's site and for one
+   question (`Rules.called/6`) with the values it hands its tool, for the run's site and for one
    the values name, and the editor's Audit says before a run what a fixed value will do and what a
    value of the run may do. `hub/input_rules_contract_test.exs` holds every file that calls a tool
    to it, so a new way in needs its case there.
+   An extension's own rule (`rule_when`) is about what readers already see as well (2026-12-26): it
+   also holds when the record the call changes has one of its values now, so a published post's
+   words ask first, setting it back to a draft asks, and a draft's words run alone.
+   `Hub.Rules.OnRecord` reads those attributes once, as the call itself finds the record, and only
+   when the rule could still make the verdict stricter. A record that is not there or that the
+   person may not read leaves the call to its action's usual answer; a read that fails asks. A
+   plugin's rule with `when` stays about the input alone.
 4. **The catalogue leaves out what a caller certainly cannot run, with no query.**
    `Hub.Reach.plan/2` keeps each action's policies when the catalogue builds. `refused?/2` then
    runs, per caller, only the checks it can answer without a record or a query:

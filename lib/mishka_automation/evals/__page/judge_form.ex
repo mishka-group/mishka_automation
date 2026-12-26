@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Evals.JudgeRules
   alias MishkaAutomation.Evals.Page.JudgeForm
 
   mishka_gervaz do
@@ -33,8 +34,14 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm do
         access :update, false
       end
 
+      groups do
+        group :judge do
+          fields [:opened, :judge, :fallback, :mark, :stops_from]
+        end
+      end
+
       fields do
-        field_order [:judge, :fallback, :mark, :stops_from]
+        field :opened, :hidden
 
         field :judge, :select do
           required true
@@ -117,6 +124,10 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -128,7 +139,7 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm do
 
     create :save do
       description "Sets the site's judge, its fallback, its pass mark and how sure its record must be before it counts, as the person."
-      accept [:judge, :fallback, :mark, :stops_from]
+      accept [:opened, :judge, :fallback, :mark, :stops_from]
       manual JudgeForm.Save
     end
   end
@@ -140,6 +151,13 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :judge, :string, public?: true, allow_nil?: false
     attribute :fallback, :string, public?: true, default: "stop"
 
@@ -154,6 +172,17 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm do
       allow_nil?: false,
       default: 80,
       constraints: [min: 80, max: 95]
+  end
+
+  @doc "What the judge's `job` and `rules` hold for each field of the form."
+  @spec kept(String.t() | nil, String.t() | nil, JudgeRules.t()) :: map()
+  def kept(judge, fallback, rules) do
+    %{
+      judge: judge,
+      fallback: fallback || "stop",
+      mark: round(rules.mark * 100),
+      stops_from: rules.stops_from
+    }
   end
 
   @doc "The models a judge may be."
@@ -174,23 +203,31 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm.Save do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Evals.{Judged, JudgeRules}
+  alias MishkaAutomation.Evals.Page.JudgeForm
   alias MishkaAutomation.Helpers.FormSite
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.Providers
 
   @fields ~w(judge fallback mark stops_from)a
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
-    values = Map.new(@fields, &{&1, Changeset.get_attribute(changeset, &1)})
-    rules = %{mark: values.mark / 100, stops_from: values.stops_from}
+    typed = Map.new(@fields, &{&1, Changeset.get_attribute(changeset, &1)})
+    opened = Changeset.get_attribute(changeset, :opened)
 
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
-         {:ok, _count} <- Providers.save_jobs(actor, site_id, job(values, site_id)),
+         held = held(site_id),
+         {:ok, values} <- Meanwhile.mine(opened, typed, now(held, site_id)),
+         rules = %{mark: values.mark / 100, stops_from: values.stops_from},
+         {:ok, _count} <- Providers.save_jobs(actor, site_id, job(values, held)),
          {:ok, _kept} <- JudgeRules.put(actor, site_id, rules) do
       {:ok, struct(changeset.resource, Map.put(values, :id, Ash.UUID.generate()))}
     else
+      {:error, [_crossed | _more] = errors} ->
+        {:error, errors}
+
       {:error, %{model_id: model_id, sentence: sentence}} ->
-        field = if model_id == values.judge, do: :judge, else: :fallback
+        field = if model_id == typed.judge, do: :judge, else: :fallback
         {:error, InvalidAttribute.exception(field: field, message: sentence)}
 
       {:error, sentence} when is_binary(sentence) ->
@@ -203,15 +240,17 @@ defmodule MishkaAutomation.Evals.Page.JudgeForm.Save do
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  # How hard it thinks is set with the other jobs, on the settings page, and stays.
-  defp job(values, site_id) do
-    effort =
-      site_id |> Providers.jobs([]) |> Enum.find_value(2, &(&1.id == Judged.job() && &1.effort))
+  defp held(site_id), do: site_id |> Providers.jobs([]) |> Enum.find(&(&1.id == Judged.job()))
 
+  defp now(held, site_id),
+    do: JudgeForm.kept(held && held.model, held && held.fallback, JudgeRules.of(site_id))
+
+  # How hard it thinks is set with the other jobs, on the settings page, and stays.
+  defp job(values, held) do
     %{
       Judged.job() => %{
         "model" => values.judge,
-        "effort" => effort,
+        "effort" => (held && held.effort) || 2,
         "fallback" => values.fallback
       }
     }

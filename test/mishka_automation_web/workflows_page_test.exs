@@ -2093,6 +2093,52 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                |> Ash.read!(opts(ctx))
     end
 
+    test "a schedule asks its day and its time, says its next starts and keeps the line of them",
+         ctx do
+      view =
+        ctx.conn
+        |> new_window()
+        |> pick_site(ctx.site)
+        |> pick_project(ctx.project)
+        |> go_to("trigger")
+
+      typed = fn values ->
+        view
+        |> form("[id^=new-workflow-form] form")
+        |> render_change(%{"form" => Map.put(values, "trigger_type", "schedule")})
+      end
+
+      refute has_element?(view, "[data-role=automation-info]", "Next starts")
+      typed.(%{})
+      assert has_element?(view, "[data-role=automation-info]", "2:00")
+      refute has_element?(view, "select[name='form[weekday]']")
+
+      typed.(%{"how_often" => "week"})
+      assert has_element?(view, "select[name='form[weekday]']")
+
+      typed.(%{"how_often" => "hour"})
+      refute has_element?(view, "select[name='form[weekday]']")
+      assert has_element?(view, "[data-role=automation-info]", "Next starts")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{
+        "form" => %{
+          "start_with" => "empty",
+          "name" => "Friday report",
+          "trigger_type" => "schedule",
+          "how_often" => "week",
+          "weekday" => "5",
+          "at" => "09:30"
+        }
+      })
+
+      assert [%{draft: %{"triggers" => [%{"settings" => %{"cron" => "30 9 * * 5"}}]}}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "Friday report"})
+               |> Ash.read!(opts(ctx))
+    end
+
     test "levels 3 and 4 are shown but closed, and level 2 can be picked", ctx do
       view =
         ctx.conn

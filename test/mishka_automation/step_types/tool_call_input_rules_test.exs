@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.StepTypes.ToolCallInputRulesTest do
   @moduledoc """
   "Use a CMS tool" asks the rules with its input, as the hub's door does
-  (`MishkaAutomation.Hub.Rules.called/5`): the blog's create and update that publish ask a person
+  (`MishkaAutomation.Hub.Rules.called/6`): the blog's create and update that publish ask a person
   and a draft runs alone; the test ledger's rules, and a plugin's that says Never or keeps a value for
   a person, hold for each item of a loop, a run started again, a card whose values changed and a call
   that names another site.
@@ -165,6 +165,20 @@ defmodule MishkaAutomation.StepTypes.ToolCallInputRulesTest do
       assert [%{title: "Cups", status: :draft}] = BlogDesk.posts(ctx.site.id)
     end
 
+    test "a published post's words ask, and so does setting it back to a draft", ctx do
+      post = BlogDesk.post!(ctx.site.id, %{title: "Mugs", status: :published})
+
+      for change <- [%{"title" => "Cups"}, %{"status" => "draft"}] do
+        run = run!(ctx, @update, Map.put(change, "id", post.id))
+        assert run.state == :waiting
+        assert [%{title: "Mugs", status: :published}] = BlogDesk.posts(ctx.site.id)
+      end
+
+      run = run!(ctx, @update, %{"id" => post.id, "title" => "Cups"})
+      assert answer!(ctx, run, "approved").state == :succeeded
+      assert [%{title: "Cups", status: :published}] = BlogDesk.posts(ctx.site.id)
+    end
+
     test "each item of a loop asks for itself", ctx do
       items = [
         %{"slug" => "a", "to" => "published"},
@@ -312,6 +326,15 @@ defmodule MishkaAutomation.StepTypes.ToolCallInputRulesTest do
     assert says.(post("draft")) == nil
     assert says.(%{"title" => "{{input.title}}"}) == nil
     assert says.(nil) == nil
+
+    changes = &ToolCall.by_input(Tools.of(@update), ctx.site.id, ctx.admin, &1)
+    id = "{{input.id}}"
+    assert {:now, %Rule{cap: :ask}} = changes.(%{"id" => id, "status" => "published"})
+
+    assert {:may, %Rule{cap: :ask}, ["status"]} =
+             changes.(%{"id" => id, "status" => "{{input.to}}"})
+
+    assert {:record, %Rule{cap: :ask}} = changes.(%{"id" => id, "title" => "Cups"})
   end
 
   test "the shared question is no query", ctx do

@@ -144,6 +144,10 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     assert guard.(held) |> element("[data-testid=step-own-words]") |> render() |> unmarked() =~
              "This step says of itself: It reaches outside the site, It makes something public, " <>
                "Its risk class is Payments. The Code view changes it."
+
+    {:ok, setup, _html} = live(conn, Routes.builder_path(held.id, step: "wait"))
+    assert has_element?(setup, "#step-chip-setup[aria-selected=true]")
+    assert has_element?(setup, "[data-testid=step-own-words]", "It makes something public")
   end
 
   test "When a person looks at this step offers the four choices, keeps one, and keeps By the level as none",

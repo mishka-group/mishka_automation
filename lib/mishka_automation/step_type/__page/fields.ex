@@ -92,7 +92,8 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   The `errors` a `settings` module refused a step of type `module` with, each error's `message` in
   words a person can act on: a limit with its numbers and the field's label ("Longest answer must
   be from 1 to 64000."), and a list's rows with what each needs (`c:MishkaAutomation.StepType.row_words/0`).
-  Every other error is left as it is.
+  A field left empty keeps its error, with the field's words as its `label`; every other error is
+  left as it is.
   """
   @spec plain([map()], module(), module()) :: [map()]
   def plain(errors, settings, module) do
@@ -138,6 +139,10 @@ defmodule MishkaAutomation.StepType.Page.Fields do
     [%{message: message}] = refusal(error, ops)
     %{error | message: sentence(labels[field] || Draft.label(field), message)}
   end
+
+  defp worded(%{action: action, field: field} = error, _ops, labels, _rows)
+       when action in [:required_fields, :not_empty] and is_map_key(labels, field),
+       do: Map.put(error, :label, labels[field])
 
   defp worded(error, _ops, _labels, _rows), do: error
 

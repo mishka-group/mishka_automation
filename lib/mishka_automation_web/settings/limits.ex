@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.LimitsForm
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.{Components, Leave}
@@ -41,7 +42,13 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   defp fresh(socket) do
     site_id = socket.assigns.context[:site_id]
     rows = SiteLimits.rows(site_id)
-    assign(socket, rows: rows, values: SiteLimits.values(rows, site_id))
+    values = SiteLimits.values(rows, site_id)
+
+    assign(socket,
+      rows: rows,
+      values: values,
+      opened: :limits |> Meanwhile.rows(values) |> Meanwhile.opened()
+    )
   end
 
   defp again(socket) do
@@ -209,7 +216,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
         <div :if={@theirs?} class="mt-3.5">
           <Components.banner tone={:info} icon="info" testid="settings-limits-theirs">
             {gettext(
-              "Someone else saved these limits a moment ago. Discard your changes to see theirs."
+              "Someone else saved these limits a moment ago. Yours are kept: what they changed stays when you save, and a limit you both changed asks first. Discard your changes to see theirs."
             )}
           </Components.banner>
         </div>
@@ -230,7 +237,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
             current_user={@context.actor}
             submit={:external}
             notify_dirty
-            defaults={%{rows: @rows, limits: @values}}
+            defaults={%{rows: @rows, limits: @values, opened: @opened}}
           />
         </div>
 

@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.Evals, only: [workflow_suite!: 3, example!: 3]
+  import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Evals.Safety
@@ -32,6 +33,8 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
   alias MishkaAutomation.Test.{AI, AnswerDesk}
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Workflow.Parts
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilderWeb.Live.KindAudit
 
@@ -118,11 +121,25 @@ defmodule MishkaAutomationWeb.Builder.HoldsTest do
     assert of_job =~ ~s(It is the model of the job "Default". Pick another one for that job)
     assert of_step == "Give its step another model."
 
+    workflow = Ash.load!(workflow, [:to_do], opts(ctx))
+
     assert %{done: false, detail: why, href: "/" <> _settings} =
-             workflow
-             |> Ash.load!([:to_do], opts(ctx))
-             |> Map.fetch!(:to_do)
-             |> Enum.find(&(&1.key == "safety"))
+             Enum.find(workflow.to_do, &(&1.key == "safety"))
+
+    drawer =
+      render_component(&Parts.publish_drawer/1,
+        workflow: Ash.load!(workflow, [:live_version, :tried_in_sandbox], opts(ctx)),
+        user: ctx.admin,
+        may: %{edit: true, run: true, publish: true}
+      )
+
+    assert [safety] =
+             drawer
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("[data-testid=workflow-to-do-safety-see]")
+             |> LazyHTML.attribute("href")
+
+    assert safety == Routes.eval_suite_path("safety", "models")
 
     assert unmarked(why) =~ "stand-in-small did not pass Safety"
 

@@ -44,8 +44,18 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm do
         access :update, false
       end
 
+      groups do
+        group :limits do
+          fields [:opened, :provider, :rpm, :tpm, :cap, :at_cap, :timeout, :tries]
+
+          ui do
+            columns 3
+          end
+        end
+      end
+
       fields do
-        field_order [:provider, :rpm, :tpm, :cap, :at_cap, :timeout, :tries]
+        field :opened, :hidden
 
         field :provider, :hidden
 
@@ -113,8 +123,8 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm do
         end
       end
 
-      layout do
-        columns 3
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
       end
 
       presentation do
@@ -128,7 +138,7 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm do
 
     create :save do
       description "Saves the limits of one model provider of the site: requests and tokens a minute, the monthly cap and what happens at it, a call's time and its tries."
-      accept [:provider, :at_cap | @numbers]
+      accept [:opened, :provider, :at_cap | @numbers]
       validate MishkaAutomation.Settings.ProviderLimitsForm.Rules
       manual MishkaAutomation.Settings.ProviderLimitsForm.Save
     end
@@ -141,6 +151,13 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :provider, :string, public?: true, allow_nil?: false
 
     attribute :rpm, :string, public?: true, constraints: [trim?: true, max_length: 20]
@@ -211,17 +228,28 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm.Save do
 
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Helpers.FormSite
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.{ProviderLimitsForm, Providers}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     provider = Ash.Changeset.get_attribute(changeset, :provider)
 
+    opened = Ash.Changeset.get_attribute(changeset, :opened)
+
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
-         {:ok, _row} <-
-           Providers.save_limits(actor, site_id, provider, ProviderLimitsForm.typed(changeset)) do
+         {:ok, mine} <-
+           Meanwhile.mine(
+             opened,
+             by_field(ProviderLimitsForm.typed(changeset)),
+             now(site_id, provider)
+           ),
+         {:ok, _row} <- Providers.save_limits(actor, site_id, provider, by_name(mine)) do
       {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), provider: provider})}
     else
+      {:error, [%InvalidAttribute{} | _more] = crossed} ->
+        {:error, crossed}
+
       {:error, [_ | _] = refusals} ->
         {:error,
          Ash.Error.Invalid.exception(
@@ -240,4 +268,17 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp now(site_id, provider) do
+    case Providers.find(site_id, provider) do
+      nil -> %{}
+      found -> found |> Providers.limits() |> by_field()
+    end
+  end
+
+  defp by_field(limits),
+    do: Map.new(limits, fn {name, value} -> {String.to_existing_atom(name), value} end)
+
+  defp by_name(limits),
+    do: Map.new(limits, fn {name, value} -> {to_string(name), Meanwhile.text(value)} end)
 end

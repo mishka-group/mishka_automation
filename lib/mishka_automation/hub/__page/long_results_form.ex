@@ -20,10 +20,18 @@ defmodule MishkaAutomation.Hub.Page.LongResultsForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{AnswerSize, Settings}
+  alias MishkaAutomation.Meanwhile
 
   @doc "What the form opens with: how `site_id` has a long answer shortened now."
-  @spec defaults(String.t() | nil) :: %{max: pos_integer(), how: String.t()}
+  @spec defaults(String.t() | nil) :: %{max: pos_integer(), how: String.t(), opened: String.t()}
   def defaults(site_id) do
+    kept = kept(site_id)
+    Map.put(kept, :opened, Meanwhile.opened(kept))
+  end
+
+  @doc "How `site_id` has a long answer shortened now, by the fields of the form."
+  @spec kept(String.t() | nil) :: %{max: pos_integer(), how: String.t()}
+  def kept(site_id) do
     %{tokens: tokens, ends?: ends?} = Settings.answer(site_id)
     %{max: tokens || AnswerSize.shipped_tokens(), how: if(ends?, do: "ends", else: "start")}
   end
@@ -72,11 +80,13 @@ defmodule MishkaAutomation.Hub.Page.LongResultsForm do
 
       groups do
         group :long do
-          fields [:max, :how]
+          fields [:opened, :max, :how]
         end
       end
 
       fields do
+        field :opened, :hidden
+
         field :max, :number do
           required true
 
@@ -101,6 +111,10 @@ defmodule MishkaAutomation.Hub.Page.LongResultsForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -111,13 +125,19 @@ defmodule MishkaAutomation.Hub.Page.LongResultsForm do
     defaults [:read]
 
     create :save do
-      accept [:max, :how]
+      accept [:opened, :max, :how]
       manual MishkaAutomation.Hub.Page.LongResultsForm.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What was kept when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
 
     attribute :max, :integer,
       allow_nil?: false,
@@ -140,6 +160,8 @@ defmodule MishkaAutomation.Hub.Page.LongResultsForm.Save do
   use Ash.Resource.ManualCreate
 
   alias MishkaAutomation.Helpers.FormSite
+  alias MishkaAutomation.Hub.Page.LongResultsForm
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Settings.SiteLimits
 
   @tokens "hub.answer_tokens"
@@ -147,14 +169,16 @@ defmodule MishkaAutomation.Hub.Page.LongResultsForm.Save do
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
-    max = Ash.Changeset.get_attribute(changeset, :max)
-    how = Ash.Changeset.get_attribute(changeset, :how)
+    typed = Map.new([:max, :how], &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+    opened = Ash.Changeset.get_attribute(changeset, :opened)
 
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
+         {:ok, %{max: max, how: how}} <-
+           Meanwhile.mine(opened, typed, LongResultsForm.kept(site_id)),
          rows = Enum.filter(SiteLimits.rows(site_id), &(&1.name in [@tokens, @ends])),
-         typed = %{@tokens => max, @ends => how == :ends},
+         typed = %{@tokens => max, @ends => to_string(how) == "ends"},
          {:ok, _values} <- SiteLimits.save(actor, site_id, rows, typed) do
-      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), max: max, how: how})}
+      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), max: max, how: how(how)})}
     else
       :error -> {:error, Ash.Error.Forbidden.exception([])}
       {:error, %{} = refused} when not is_struct(refused) -> {:error, refused(refused)}
@@ -163,6 +187,10 @@ defmodule MishkaAutomation.Hub.Page.LongResultsForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp how(how) when is_atom(how), do: how
+  defp how("ends"), do: :ends
+  defp how(_start), do: :start
 
   defp refused(refused) do
     message = refused[@tokens] || refused[@ends]

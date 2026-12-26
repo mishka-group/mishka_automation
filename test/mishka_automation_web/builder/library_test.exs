@@ -80,12 +80,19 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
   end
 
   test "a card names its retries only when the step sets them itself" do
-    step = %{"type" => "delay", "settings" => %{"seconds" => 60}}
+    step = %{"type" => "delay", "name" => "Cool down", "settings" => %{"seconds" => 60}}
 
-    assert Library.line(step) == "delay"
-    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 3})) == "delay · 2 retries"
-    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 1})) == "delay"
+    assert Library.line(step) == "Wait"
+    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 3})) == "Wait · 2 retries"
+    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 1})) == "Wait"
     assert Library.line(%{step | "settings" => %{}}) =~ "not set up yet"
+  end
+
+  test "a card still named as its type says what the type does, never the type's key" do
+    for name <- ["Wait", "Cool down"] do
+      line = Library.line(%{"type" => "delay", "name" => name, "settings" => %{"seconds" => 60}})
+      refute line in [name, "delay"]
+    end
   end
 
   test "the steps a group's rules make are not offered" do

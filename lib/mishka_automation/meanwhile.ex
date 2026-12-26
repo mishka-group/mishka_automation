@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Meanwhile do
   | only this person changed it | what they typed |
   | both changed it, to two things | nothing: the save is refused on that field |
 
+  A field that holds one value a row, such as the limits of a site by their names, is asked row by row:
+  `rows/2` names each row after its field.
+
   A record whose parts mean something only together, such as a trigger's kind and its settings, is one
   value under one key.
 
@@ -44,7 +47,32 @@ defmodule MishkaAutomation.Meanwhile do
   """
   @spec opened(map()) :: String.t()
   def opened(values),
-    do: values |> Map.new(fn {key, value} -> {key, mark(value)} end) |> JSON.encode!()
+    do: values |> Map.new(fn {key, value} -> {name(key), mark(value)} end) |> JSON.encode!()
+
+  @doc """
+  The rows `values` holds under the field `field`, each a value of its own for `opened/1` and `mine/3`.
+
+      iex> MishkaAutomation.Meanwhile.rows(:limits, %{"runs.most" => 5})
+      %{{:limits, "runs.most"} => 5}
+  """
+  @spec rows(atom(), map()) :: %{{atom(), String.t()} => term()}
+  def rows(field, values), do: Map.new(values, fn {row, value} -> {{field, row}, value} end)
+
+  @doc "Of what `mine/3` answered, the rows of `field` by their names, the other way round from `rows/2`."
+  @spec of_rows(map(), atom()) :: map()
+  def of_rows(values, field),
+    do: for({{^field, row}, value} <- values, into: %{}, do: {row, value})
+
+  @doc """
+  Of `values`, what `mine/3` answered, only those that are another value than the record's `now`: the
+  settings to write, so one that nobody changed goes on following All sites.
+  """
+  @spec changed(map(), map()) :: map()
+  def changed(values, now),
+    do: Map.filter(values, fn {key, value} -> text(value) != text(now[key]) end)
+
+  defp name({field, row}), do: "#{field}.#{row}"
+  defp name(field), do: to_string(field)
 
   @doc """
   The values to save for the keys of `now`, the record as it is, from `typed`, the form's, and
@@ -61,48 +89,56 @@ defmodule MishkaAutomation.Meanwhile do
 
     case for {key, :both} <- who, do: key do
       [] -> {:ok, Map.new(who, fn {key, who} -> {key, picked(who, typed[key], now[key])} end)}
-      both -> {:error, Enum.map(both, &refused(&1, now))}
+      both -> {:error, Enum.map(both, &refused(&1, meanwhile: now, who: who))}
     end
   end
 
-  @doc """
-  Who changed the field `key` since the form `opened`: `:mine`, `:theirs`, `:both` to two things, or
-  `:nobody`.
-  """
-  @spec who(String.t() | nil, atom(), term(), term()) :: :mine | :theirs | :both | :nobody
-  def who(opened, key, mine, now) do
-    case Map.fetch(read(opened), to_string(key)) do
+  @doc "Who changed each key since the form opened, which an error of `mine/3` carries: `:mine`, `:theirs`, `:both` to two things, or `:nobody`."
+  @spec who(Exception.t()) :: map()
+  def who(%InvalidAttribute{private_vars: [meanwhile: _now, who: who]}), do: who
+
+  defp who(opened, key, mine, now) do
+    case Map.fetch(read(opened), name(key)) do
       {:ok, before} -> who(before, mark(mine), mark(now))
       :error -> :mine
     end
   end
+
+  @doc "Who changed a value that was `before`, is `mine` in the form and `now` in the record, as `who/1` says it."
+  @spec who(term(), term(), term()) :: :mine | :theirs | :both | :nobody
+  def who(before, before, before), do: :nobody
+  def who(before, before, _now), do: :theirs
+  def who(before, _mine, before), do: :mine
+  def who(_before, same, same), do: :nobody
+  def who(_before, _mine, _now), do: :both
 
   @doc """
   The refusal of an edit of the record itself, on `field`, one of those it changed, when the record is
   not what the person saw any more (`MishkaAutomation.Resources.Changes.StillAsOpened`).
   """
   @spec stale(atom()) :: Exception.t()
-  def stale(field), do: refused(field, :stale)
+  def stale(field), do: refused(field, meanwhile: :stale)
 
   @doc "The record as it is, which an error of `mine/3` carries: `{:ok, values}`, `{:ok, :stale}` for one of `stale/1`, or `:error` for another error."
   @spec now(term()) :: {:ok, map() | :stale} | :error
-  def now(%InvalidAttribute{private_vars: [meanwhile: values]}), do: {:ok, values}
+  def now(%InvalidAttribute{private_vars: [{:meanwhile, values} | _who]}), do: {:ok, values}
   def now(_another), do: :error
-
-  defp who(before, before, before), do: :nobody
-  defp who(before, before, _now), do: :theirs
-  defp who(before, _mine, before), do: :mine
-  defp who(_before, same, same), do: :nobody
-  defp who(_before, _mine, _now), do: :both
 
   defp picked(:theirs, _mine, now), do: now
   defp picked(_mine_or_nobody, mine, _now), do: mine
 
-  defp refused(key, now) do
+  defp refused(key, said) do
+    {path, field} =
+      case key do
+        {field, row} -> {[field], row}
+        field -> {[], field}
+      end
+
     InvalidAttribute.exception(
-      field: key,
+      field: field,
+      path: path,
       message: gettext("Somebody changed this meanwhile. Save again to keep yours."),
-      private_vars: [meanwhile: now]
+      private_vars: said
     )
   end
 

@@ -145,10 +145,17 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     }
   end
 
-  # A step's line follows its data too, so it changes as its Setup and Guard are typed.
+  # A step's line follows its name and its data too, so it changes as its Setup and Guard are typed.
   def face(%{type: type, data: data} = node) when is_binary(type) do
     data = data || %{}
-    step = %{"type" => type, "settings" => data["settings"], "retry" => data["retry"]}
+
+    step = %{
+      "type" => type,
+      "name" => Map.get(node, :label),
+      "settings" => data["settings"],
+      "retry" => data["retry"]
+    }
+
     face = %{node | line: Library.line(step)}
 
     case Library.installed?(type) do

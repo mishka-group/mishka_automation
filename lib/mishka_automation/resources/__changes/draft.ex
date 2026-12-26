@@ -164,7 +164,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   defp sentence(%{action: action, field: field} = error, _path)
        when action in [:required_fields, :not_empty] do
     Logger.info("automation draft refused: #{Raised.kinds(error)}")
-    plain("default", gettext_noop("{$field} is required."), field: label(field))
+    plain("default", gettext_noop("{$field} is required."), field: error[:label] || label(field))
   end
 
   @examples %{

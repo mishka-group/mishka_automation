@@ -2772,13 +2772,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
     case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         settings = MishkaAutomation.StepType.seed(module)
+        label = free_label(entry[:label] || type, document)
 
         {:ok,
          %{
            "id" => step_id(type, document),
            "type" => type,
-           "label" => free_label(entry[:label] || type, document),
-           "line" => Library.line(%{"type" => type, "settings" => settings}),
+           "label" => label,
+           "line" => Library.line(%{"type" => type, "name" => label, "settings" => settings}),
            "icon" => Library.icon(type),
            "tone" => Library.tone(type),
            "data" => %{"settings" => settings, "retry" => %{}}

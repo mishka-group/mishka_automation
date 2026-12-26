@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   alias MishkaAutomation.Settings.{JobsForm, Providers, SecondModel}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Helpers, Leave, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Meanwhile
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -66,6 +67,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
       cards: Providers.cards(providers),
       missing: Providers.addable(providers),
       jobs: jobs,
+      second: SecondModel.of(site_id),
       models: Providers.job_models(providers),
       machines: Machines.counts(site_id),
       agents?: AccessPermissions.match?(actor, %{}, permissions: CodingMachine.readers()),
@@ -129,10 +131,18 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
   @doc """
   The jobs form's `on_error` hook: a toast that names the refused job and its model, or says why
-  the save was refused when no job was.
+  the save was refused when no job was. What somebody else saved meanwhile is said in the form
+  (`MishkaAutomationWeb.Meanwhile`).
   """
   @spec refused(Phoenix.HTML.Form.t(), map()) :: map()
   def refused(form, state) do
+    case Meanwhile.crossed?(form) do
+      true -> Meanwhile.on_error(form, state)
+      false -> refused_job(form, state)
+    end
+  end
+
+  defp refused_job(form, state) do
     form.source
     |> AshPhoenix.Form.raw_errors()
     |> Enum.find(&match?(%{path: [:jobs], message: _message}, &1))
@@ -333,8 +343,9 @@ defmodule MishkaAutomationWeb.Settings.Models do
               %{
                 rows: @jobs,
                 models: @models,
-                jobs: stored(@jobs),
-                second: SecondModel.of(@site_id),
+                jobs: JobsForm.kept(@jobs),
+                second: @second,
+                opened: JobsForm.opened(@jobs, @second),
                 calls: @numbers && @numbers.job_calls,
                 test_it: test_it(@providers)
               }
@@ -487,15 +498,4 @@ defmodule MishkaAutomationWeb.Settings.Models do
       idle -> gettext("{$connected}, {$idle} is idle.", connected: count, idle: idle)
     end
   end
-
-  defp stored(jobs),
-    do:
-      Map.new(jobs, fn job ->
-        {job.id,
-         %{
-           "model" => job.model || "",
-           "effort" => to_string(job.effort),
-           "fallback" => job.fallback
-         }}
-      end)
 end

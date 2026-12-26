@@ -3,6 +3,12 @@
 ## 0.0.1
 
 - Initial version
+- The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
+  builder does.
+- A run's Input and output are names and values, a person by their name, with the JSON behind "Show as JSON".
+- What keeps a workflow from being published because its model failed Safety links to Safety.
+- A step says its own stricter words in its Setup too, and its type by name on the canvas, never "http".
+- The Audit names a setting left empty by the words over its field: "Who answers its cards is required."
 - Search by meaning works with OpenCode's key with nothing more to set: a provider that embeds at another address of its
   own host is used there. For one not known, "Address for search by meaning" stands under More beside its address; it
   must be on the same host, since a key goes only to the host it was given for. Settings, Knowledge offers the
@@ -11,6 +17,12 @@
   machine, a client and an outside server's limits, a budget, a trigger, an example, a connection, a project, an MCP and a
   source keep what each of them changed. What both changed is saved by nobody until the second has seen the other's value
   and saves again.
+- The settings of a whole site are kept the same way, line by line: the limits, the rules of decision cards, the trigger
+  defaults, long results, a provider's limits, the jobs of the models, the ceilings of open MCPs and the judge. Only the
+  lines a person changed are saved.
+- Settings, Knowledge says of a model for embeddings without a model provider that it embeds nothing now, since when, and
+  where to pick one, not that none is picked "yet" beside its name. "Pick another model" comes first when the model in
+  use does not work.
 - The Settings tab of a workflow says at once who saved its settings while you had words in it that are not saved.
 - A new name or description of a published workflow holds at once and no longer asks for a publish.
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an

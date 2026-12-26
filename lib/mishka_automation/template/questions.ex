@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Template.Questions do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.StepType.Page.Fields
+  alias MishkaAutomation.Triggers.HowOften
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   require Ash.Query
@@ -151,8 +152,7 @@ defmodule MishkaAutomation.Template.Questions do
   @spec schedule(map()) :: map()
   def schedule(answers) do
     %{
-      "cron" =>
-        MishkaAutomation.Resources.Changes.StartDraft.cron(answers.how_often, answers.cron),
+      "cron" => HowOften.cron(%{how_often: answers.how_often, cron: answers.cron}),
       "timezone" => answers.timezone,
       "missed" => answers.missed
     }
@@ -186,7 +186,7 @@ defmodule MishkaAutomation.Template.Questions do
     schedule = MishkaAutomation.Workflow.Trigger.Schedule
 
     with :ok <- cron_given(how_often, cron),
-         line = MishkaAutomation.Resources.Changes.StartDraft.cron(how_often, cron),
+         line = HowOften.cron(%{how_often: how_often, cron: cron}),
          {:ok, _line} <- named(schedule.cron(:cron, line)),
          {:ok, _zone} <- named(schedule.timezone(:timezone, given(attrs, :timezone) || "Etc/UTC")) do
       {:ok, attrs}

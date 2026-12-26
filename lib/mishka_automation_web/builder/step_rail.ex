@@ -1001,6 +1001,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         </button>
       </div>
 
+      <Guard.own_words :if={@chip == "setup"} step={@step.data} class="px-4 pt-3" />
+
       <.live_component
         :if={@inspector}
         module={@inspector}

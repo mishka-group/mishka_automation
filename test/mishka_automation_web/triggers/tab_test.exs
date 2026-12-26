@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Signal
+  alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
@@ -416,6 +417,27 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     assert MishkaAutomationWeb.Triggers.Words.detail(%{trigger | settings: %{"event" => "x:y:z"}}) ==
              "Every time the event happens."
+  end
+
+  test "a schedule asks its time and says its next starts, and a kept one opens with them", ctx do
+    view = open(ctx)
+    view |> element("[data-testid=triggers-add]") |> render_click()
+    schedule = %{"kind" => "schedule", "how_often" => "week"}
+
+    view |> form() |> render_change(%{"form" => schedule})
+    assert has_element?(view, "#trigger-window [data-role=automation-info]", "Next starts")
+
+    view
+    |> form()
+    |> render_submit(%{"form" => Map.merge(schedule, %{"weekday" => "3", "at" => "17:45"})})
+
+    assert [kept] =
+             ctx.workflow.id
+             |> MishkaAutomation.list_triggers!(actor: ctx.admin, tenant: ctx.site.id)
+             |> Enum.filter(&(&1.settings["cron"] == "45 17 * * 3"))
+
+    assert %{how_often: "week", weekday: "3", at: "17:45"} =
+             TriggerForm.defaults(ctx.workflow.id, kept, ctx.site.id)
   end
 
   test "a cron line with four fields is refused under its field", ctx do
