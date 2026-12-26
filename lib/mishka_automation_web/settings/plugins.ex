@@ -313,6 +313,13 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
                 ]}>
                   {plugin.id}
                 </div>
+                <div
+                  :if={plugin[:about]}
+                  class="mt-[5px] text-[11.5px] font-medium text-[#3a382f] [overflow-wrap:anywhere]"
+                  data-testid="settings-plugin-about"
+                >
+                  {plugin.about}
+                </div>
                 <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">
                   {(!plugin.on? && plugin[:off_text]) || plugin.adds}
                 </div>

@@ -34,8 +34,8 @@ defmodule MishkaAutomation.Run.Log do
   The channels are listed so the page draws their chip, and count nothing until a plugin writes
   their kinds.
 
-  Who wrote a line (`by_of/1`): a person, a coding agent, the engine for a run's line, or the
-  system for a line of no run.
+  Who wrote a line (`by_of/1`): a person, whose answer to a card is their act too, a coding agent, the
+  engine for a run's line, or the system for a line of no run.
 
   `filter/2` keeps the lines the read's arguments name; each adds up: `since` and `until` (the
   window), `level` (this level and up), `levels` (only these levels, an export's choice), `source` (one or more), `q` (the message, the workflow's name, the run's number
@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Run.Log do
   @step_kinds ~w(step_started step_done step_retried step_failed step_late step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)
   @system_kinds ~w(connection_refused connection_failed connection_slow level_dropped budget_held budget_near server_stopped)
   @person_kinds ~w(run_resumed run_restarted)
+  @answer_kinds ~w(card_answered step_done)
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
 
   @levels [:debug, :info, :warn, :error]
@@ -170,6 +171,10 @@ defmodule MishkaAutomation.Run.Log do
       [_kind] -> :step
     end
   end
+
+  @doc "The kinds that say how a card was answered, a person's act when they keep who (`answered_by`)."
+  @spec answer_kinds() :: [String.t()]
+  def answer_kinds, do: @answer_kinds
 
   @doc "Who wrote `line`, its `by_person` read: `:person`, `:agent`, `:engine` or `:system` (see the moduledoc)."
   @spec by_of(map()) :: :person | :agent | :engine | :system

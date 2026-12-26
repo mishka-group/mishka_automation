@@ -138,8 +138,12 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     bots = open(conn, Routes.bots_path())
     settings = Routes.settings_path("connections")
 
-    assert has_element?(bots, "[data-testid=bots-new-team][disabled]", "New team")
-    assert has_element?(bots, "[data-testid=bots-evals][disabled]", "Evals")
+    for {button, label} <- [{"bots-new-team", "New team"}, {"bots-evals", "Evals"}] do
+      pale = "[data-testid=#{button}][disabled]"
+      assert has_element?(bots, pale, label)
+      assert has_element?(bots, pale, "Not built yet")
+    end
+
     assert has_element?(bots, "a[data-testid=channels-connect]", "Connect a platform")
     assert has_element?(bots, "[data-testid=channels-connections][href='#{settings}']")
 

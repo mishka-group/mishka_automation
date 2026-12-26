@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Changes.AsShown do
   @moduledoc """
-  A yes to an MCP hub card, and to a run's step that calls an outside server's tool, counts only for the
+  A yes to an MCP hub card, and to a run's step that calls outside servers' tools, counts only for the
   record or the tool as the card shows it (ADR 0061, ADR 0083). Before the
   answer of `MishkaAutomation.Wait`'s `:answer` and `:master_answer` is written, the record is
   looked at once more (`MishkaAutomation.Hub.AskedCard.look_again/1`): when it changed since the card
@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Resources.Changes.AsShown do
     do: held(changeset, card)
 
   def change(
-        %{data: %{decision: %{"calls" => %{"does" => words}}} = card} = changeset,
+        %{data: %{decision: %{"calls" => [%{"does" => words} | _more]}} = card} = changeset,
         _opts,
         _context
       )

@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Bots.Words, as: BotWords
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -281,7 +282,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
     projects =
       query
-      |> Ash.Query.select([:id, :name, :site_id])
+      |> Ash.Query.select([:id, :name, :slug, :site_id])
       |> Ash.Query.sort(name: :asc, id: :asc)
       |> Ash.read!(action: :read_any, authorize?: false)
 
@@ -293,12 +294,12 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp project_label(project, nil) do
     case site_name(project.site_id) do
-      nil -> project.name
-      site -> gettext("{$project} · {$site}", project: project.name, site: site)
+      nil -> Pickers.project_name(project)
+      site -> gettext("{$project} · {$site}", project: Pickers.project_name(project), site: site)
     end
   end
 
-  defp project_label(project, _site_id), do: project.name
+  defp project_label(project, _site_id), do: Pickers.project_name(project)
 
   ## The table
 

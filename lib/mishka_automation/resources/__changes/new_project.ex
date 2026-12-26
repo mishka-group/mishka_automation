@@ -13,9 +13,9 @@ defmodule MishkaAutomation.Resources.Changes.NewProject do
   The project is made just before the workflow's transaction (`Ash.Changeset.before_transaction/2`),
   in a transaction of its own, because its slug (`MishkaSlug.Change`, `unique_suffix: true`) is
   saved again as `name-2`, `name-3` when the first one is taken, and Postgres refuses that second
-  save inside a transaction a unique error already aborted. A name the site already has therefore
-  gives a second project with a slug of its own. A project the person may not make refuses the
-  workflow before it is written. The workflow's `:create` allows a nil `project_id` as input
+  save inside a transaction a unique error already aborted. A project the person may not make, or one
+  whose name the site already has, refuses the workflow before it is written, and says so of
+  `new_project`. The workflow's `:create` allows a nil `project_id` as input
   (`allow_nil_input`), since the project is only made when the action runs, and Ash still refuses a
   nil one before the insert; it also allows its project-role check to run after the insert
   (`allow_post_action_authorization? true`), which that check always passes here, because the
@@ -58,7 +58,14 @@ defmodule MishkaAutomation.Resources.Changes.NewProject do
 
     case MishkaAutomation.create_project(%{name: name}, opts) do
       {:ok, project} -> Changeset.force_change_attribute(changeset, :project_id, project.id)
-      {:error, error} -> Changeset.add_error(changeset, error)
+      {:error, error} -> Changeset.add_error(changeset, of_new_project(error))
     end
   end
+
+  # What is wrong with the project's name is wrong with the name typed for it, not with the workflow's.
+  defp of_new_project(%{errors: errors} = error) when is_list(errors),
+    do: %{error | errors: Enum.map(errors, &of_new_project/1)}
+
+  defp of_new_project(%{field: :name} = error), do: %{error | field: :new_project}
+  defp of_new_project(error), do: error
 end

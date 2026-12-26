@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Settings.Installed do
   alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
   alias MishkaAutomation.Settings.{PluginSettings, Store, Why}
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaCmsCore.Install.Extensions
 
   @off "automation.plugins.off"
   @why "automation.plugins.off.why"
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.Settings.Installed do
     "automation:run:before_start"
   ]
 
-  @typedoc "One plugin, as the pages draw it: its `id` (package), `title`, `off_text` and `off_ask` (what a page says when it is off, and asks before that, when not the usual words), `adds`, `events`, `gives`, `settings`, `hooks`, `needs_family` (a line for each of its step types naming a family no plugin registers) and the rest."
+  @typedoc "One plugin, as the pages draw it: its `id` (package), `title` (a short name: Blog for `mishka_blog`), `about` (what an installed package says of itself), `off_text` and `off_ask` (what a page says when it is off, and asks before that, when not the usual words), `adds`, `events`, `gives`, `settings`, `hooks`, `needs_family` (a line for each of its step types naming a family no plugin registers) and the rest."
   @type plugin :: map()
 
   @doc "The settings key the switches of a site are kept under."
@@ -169,7 +170,7 @@ defmodule MishkaAutomation.Settings.Installed do
   defp not_installed(id, keys, count) do
     %{
       id: id,
-      title: id |> String.replace("_", " ") |> String.capitalize(),
+      title: Extensions.humanise(id),
       adds:
         gettext(
           ".input {$count :number}\n.match $count\none {{1 step type its workflows name}}\n* {{{$count} step types its workflows name}}",
@@ -491,7 +492,8 @@ defmodule MishkaAutomation.Settings.Installed do
 
     %{
       id: to_string(app),
-      title: title(app),
+      title: Extensions.humanise(app),
+      about: about(app),
       adds: adds(hooks, step_types, trigger_types),
       events: events,
       icon: "plug",
@@ -519,10 +521,11 @@ defmodule MishkaAutomation.Settings.Installed do
     }
   end
 
-  defp title(app) do
+  # What the package says of itself, under its short name.
+  defp about(app) do
     case Application.spec(app, :description) do
-      [_ | _] = description -> description |> to_string() |> String.split(~r/[.\n]/) |> hd()
-      _none -> app |> to_string() |> String.replace("_", " ") |> String.capitalize()
+      [_ | _] = description -> description |> to_string() |> String.trim()
+      _none -> nil
     end
   end
 

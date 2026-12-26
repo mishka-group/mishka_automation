@@ -203,6 +203,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
             data-testid="bots-evals"
           >
             {gettext("Evals")}
+            <Platforms.unbuilt_pill />
           </Components.action_button>
           <Components.action_button
             :if={@may_write?}
@@ -223,6 +224,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
             data-testid="bots-new-team"
           >
             {gettext("New team")}
+            <Platforms.unbuilt_pill />
           </Components.action_button>
         </:actions>
       </Components.page_head>

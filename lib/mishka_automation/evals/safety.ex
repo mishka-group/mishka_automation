@@ -61,6 +61,17 @@ defmodule MishkaAutomation.Evals.Safety do
 
   def failed(_model), do: nil
 
+  @doc """
+  What it stops when a job is left on a model that failed: said under the job, where another is picked, in
+  the words of a publish that it refuses.
+  """
+  @spec stops() :: String.t()
+  def stops,
+    do:
+      gettext(
+        "Nobody publishes a workflow whose step asks this job until the model passes, or you pick another one here. What is live goes on."
+      )
+
   @doc "The suites of a trial of the model `id`, picked from `suites`: Safety's before them while its word does not count (`MishkaAutomation.Evals.SafetyWord`). At most five reads."
   @spec before([struct()], [struct()], String.t()) :: [struct()]
   def before(picked, suites, id) do
