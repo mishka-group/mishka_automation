@@ -526,3 +526,4 @@
 - The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
   master and staff of the site. It lists the tools of each. The connect box says so before.
 - The development samples run on a fresh site: the workflow they raise twice has its runs over the days a raise asks for.
+- A failed step's error and a Lua script's own words stay in the run and are not written to the server's log.
