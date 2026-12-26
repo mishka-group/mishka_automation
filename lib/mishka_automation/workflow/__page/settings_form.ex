@@ -220,7 +220,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             note fn ->
               dgettext(
                 "mishka_gervaz",
-                "Only to who linked their account, and only while the site sends cards to chats. Turn it off for cards that should not leave the site."
+                "Only to people who linked their account, and only while the site sends cards to chats. Turn it off for cards that should not leave the site."
               )
             end
           end

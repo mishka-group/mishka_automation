@@ -98,19 +98,22 @@ defmodule MishkaAutomation.Hooks.ChatPeople do
       {:guest,
        gettext("Your account of the site is not linked to this chat, so no card comes here.")}
 
-  defp cards(%{from: %{user_id: user_id}}, wish) do
+  defp cards(%{from: %{user_id: user_id}, platform: platform}, wish) do
     key = Notify.user_setting_key(Settings.chat_pref())
     if wish != :how, do: {:ok, _kept} = CoreSettings.put_user(key, wish == :on, user_id)
 
     case CoreSettings.get_user(key, user_id, true) do
       true ->
         {:cards,
-         gettext("Cards for you arrive in your own chat with me. Write /cards off to end that.")}
+         gettext("Cards for you arrive in your own chat with me. Write {$command} to end that.",
+           command: People.command(platform, "cards off")
+         )}
 
       false ->
         {:cards,
          gettext(
-           "No card comes to your own chat. They wait for you in the admin. Write /cards on to have them here again."
+           "No card comes to your own chat. They wait for you in the admin. Write {$command} to have them here again.",
+           command: People.command(platform, "cards on")
          )}
     end
   end

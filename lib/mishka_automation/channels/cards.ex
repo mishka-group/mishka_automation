@@ -344,7 +344,9 @@ defmodule MishkaAutomation.Channels.Cards do
 
   defp at(%{answered_at: at, site_id: site_id}),
     do:
-      at |> DateTime.shift_zone!(MishkaAutomation.Run.List.zone(site_id)) |> Localized.datetime()
+      at
+      |> DateTime.shift_zone!(MishkaAutomation.Run.List.zone(site_id))
+      |> Localized.datetime(:yMMMdjm)
 
   @doc "The ids the platform gave the message of `card`, none before it arrived."
   @spec message_ids(ChannelCard.t()) :: [String.t()]

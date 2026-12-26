@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Channels.CardWords do
   @moduledoc """
-  What a decision card says in a chat (ADR 0096): what is asked, what happens after a yes, and how its text
+  What a decision card says in a chat (ADR 0096): what is asked, what happens after a yes or an answer, and how its text
   begins, as plain words. A chat is somebody else's service, so each of these is looked at first: one that holds a
   link that leaves the site (`MishkaAutomation.Channels.Reply.leaves?/2`), a key, an email address or a phone number
   (`MishkaAutomation.Knowledge.Enricher.PrivateShapes`) is left out, and the card says that the rest is in the admin.
@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Channels.CardWords do
     [
       "**#{title}**",
       kept,
-      after_a_yes(decision, site_id),
+      what_then(wait),
       from(decision, site_id),
       if(Enum.any?(parts, &less?(&1, site_id)), do: gettext("The rest of it is in the admin.")),
       last
@@ -76,26 +76,36 @@ defmodule MishkaAutomation.Channels.CardWords do
 
   defp less?(_nothing, _site_id), do: false
 
-  defp after_a_yes(%{"next" => []}, _site_id), do: gettext("After a yes: no other step runs.")
+  defp what_then(%{decision: %{"next" => []}} = wait),
+    do: when_answered(wait, gettext("no other step runs"))
 
-  defp after_a_yes(%{"next" => [_one | _more] = next}, site_id) do
+  defp what_then(%{decision: %{"next" => [_one | _more] = next}} = wait) do
     {first, rest} = Enum.split(next, @most_steps)
-    names = Enum.map_join(first, ", ", &(said(&1["text"], site_id) || gettext("a step")))
+    names = Enum.map_join(first, ", ", &(said(&1["text"], wait.site_id) || gettext("a step")))
 
     case length(rest) do
       0 ->
-        gettext("After a yes: {$steps}.", steps: names)
+        when_answered(wait, names)
 
       count ->
-        gettext(
-          ".input {$count :number}\n.match $count\none {{After a yes: {$steps}, and one more step.}}\n* {{After a yes: {$steps}, and {$count} more steps.}}",
-          steps: names,
-          count: count
+        when_answered(
+          wait,
+          gettext(
+            ".input {$count :number}\n.match $count\none {{{$steps}, and one more step}}\n* {{{$steps}, and {$count} more steps}}",
+            steps: names,
+            count: count
+          )
         )
     end
   end
 
-  defp after_a_yes(_no_run, _site_id), do: nil
+  defp what_then(_no_run), do: nil
+
+  # A question has no yes: whatever is answered lets the run go on.
+  defp when_answered(%{card_class: "ask"}, what),
+    do: gettext("After an answer: {$what}.", what: what)
+
+  defp when_answered(_a_yes_or_no, what), do: gettext("After a yes: {$what}.", what: what)
 
   defp from(%{"workflow_name" => name, "run_number" => number}, site_id) when is_binary(name) do
     if name = said(name, site_id),

@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
   # serve_localhost!/1 caches the master site for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import MishkaAutomation.Test.Chat
   import MishkaCmsCore.Test.Admin
 
@@ -206,6 +207,15 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       assert CoreSettings.get_user(key, ctx.admin.id, true) == true
     end
 
+    @tag plays: "slack"
+    test "Slack keeps a text with a slash for itself, so there the words stand without it", ctx do
+      assert unmarked(said(ctx)) =~ "Write cards off,"
+      say(ctx.chat, "cards off")
+      drain()
+      a_second_later!()
+      assert unmarked(said(ctx)) =~ "Write cards on to have them here again"
+    end
+
     test "a guest turns nothing off", ctx do
       say(ctx.chat, "/cards off", as: @omar, in: own("42"))
       drain()
@@ -298,6 +308,7 @@ defmodule MishkaAutomation.Channels.OwnCardsTest do
       options = [%{"value" => "s", "label" => "Small"}, %{"value" => "l", "label" => "Large"}]
       asks!(ctx, question(ctx, %{"type" => "select", "label" => "Size", "options" => options}))
       assert ["Small", "Large", "Reject" | _link] = labels(card_line(ctx))
+      assert card_line(ctx).text =~ "After an answer: no other step runs."
       press!(ctx, "Large")
       assert %{state: :answered, answer: %{"answer" => %{"size" => "l"}}} = card(ctx)
     end

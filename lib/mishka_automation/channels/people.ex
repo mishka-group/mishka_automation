@@ -211,12 +211,13 @@ defmodule MishkaAutomation.Channels.People do
   end
 
   # A card then leaves the site for somebody else's service, so its person hears of it here.
-  defp cards(%{site_id: site_id, room: %{kind: :direct}}) do
+  defp cards(%{site_id: site_id, room: %{kind: :direct}, platform: platform}) do
     case "chat" in Settings.get(site_id).channels do
       true ->
         [
           gettext(
-            "Cards for you also arrive in this chat. Write /cards off, or turn it off in your settings of the site, and they do not."
+            "Cards for you also arrive in this chat. Write {$command}, or turn it off in your settings of the site, and they do not.",
+            command: command(platform, "cards off")
           )
         ]
 
@@ -226,6 +227,18 @@ defmodule MishkaAutomation.Channels.People do
   end
 
   defp cards(_others_read_it), do: []
+
+  @doc """
+  How a person writes the command `words` on `platform`: with its "/", or without it where the platform keeps such a
+  text for itself (`slash?` of `MishkaAutomation.Channels.Platform`).
+  """
+  @spec command(String.t(), String.t()) :: String.t()
+  def command(platform, words) do
+    case Plugins.fetch(:platforms, platform) do
+      {:ok, module} -> if module.info().slash?, do: "/" <> words, else: words
+      _gone -> "/" <> words
+    end
+  end
 
   # Whoever is linked hears of it: a code that somebody else used is seen at once.
   defp tell(code, heard) do

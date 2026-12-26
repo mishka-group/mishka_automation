@@ -39,7 +39,8 @@ defmodule MishkaAutomation.Channels.Slack do
     button_limit: 20,
     room_gap_ms: 1_000,
     edits?: true,
-    private?: true
+    private?: true,
+    slash?: false
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

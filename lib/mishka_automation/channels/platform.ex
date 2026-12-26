@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Channels.Platform do
   | `text_limit`, `button_limit`, `room_gap_ms` | the most characters and buttons of one message, and the least time between two messages to one room |
   | `edits?`, `private?` | whether a sent message can be changed, and whether one person alone can be shown a message in a room |
   | `forms?` | whether a button that `asks` for words opens a form of the platform's own, whose words come with the press |
+  | `slash?` | whether a text that begins with "/" reaches the site; false for a platform that keeps it for itself |
 
   ## A request is nobody's until it is proven
 
@@ -140,6 +141,12 @@ defmodule MishkaAutomation.Channels.Platform do
       derives: "validate(boolean)",
       doc:
         "Whether a button that `asks` for words (`MishkaAutomation.Channels.Message`) opens a form of the platform's own; the press then comes with them in `text`."
+
+    field :slash?, boolean(),
+      default: true,
+      derives: "validate(boolean)",
+      doc:
+        "Whether a text that begins with \"/\" reaches the site. Where it does not, people are told to write a command without it."
 
     callback :verify,
              [request :: Request.t(), account :: Account.t()],
