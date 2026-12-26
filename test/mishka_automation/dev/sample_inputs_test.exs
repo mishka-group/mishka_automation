@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
 
   alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
   alias MishkaAutomation.{Run, TriggerType, Workflow}
+  alias MishkaAutomation.Test.StaleVersion
   alias MishkaAutomation.Workflow.Definition
 
   @due "2026-01-05T06:00:00Z"
@@ -136,6 +137,14 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
       |> Map.update!("steps", fn steps -> Enum.map(steps, &put_in(&1, path, "input.item")) end)
     end
 
+    # Those an event starts, as "Tag invoices" is.
+    defp heard_ones do
+      Enum.filter(
+        SampleWorkflows.all(%{}, 36),
+        &(ids(&1.draft) == @fillers and type(&1) == "event")
+      )
+    end
+
     defp scheduled do
       Enum.filter(
         SampleWorkflows.all(%{}, 36),
@@ -154,8 +163,8 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
       assert outcomes(started!(ctx, workflow, %{"scheduled_for" => @due})) == ["false"]
 
       assert Samples.renew(ctx.site.id, [spec.name, own.name]) == %{
-               renewed: [spec.name],
-               left: []
+               renewed: 1,
+               left: %{}
              }
 
       renewed = now(ctx, workflow)
@@ -168,8 +177,27 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
       for untouched <- [apart, own],
           do: assert(now(ctx, untouched).draft == untouched.draft)
 
-      assert Samples.renew(ctx.site.id) == %{renewed: [other.name], left: []}
-      assert Samples.renew(ctx.site.id) == %{renewed: [], left: []}
+      assert Samples.renew(ctx.site.id) == %{renewed: 1, left: %{}}
+      assert Samples.renew(ctx.site.id) == %{renewed: 0, left: %{}}
+    end
+
+    test "are renewed when their version is of before an update, one a person changed is not",
+         ctx do
+      [spec, other | _more] = heard_ones()
+      workflow = made!(ctx, spec, before(spec))
+      changed = made!(ctx, other, before(other))
+      for made <- [workflow, changed], do: :ok = StaleVersion.older!(made)
+
+      mine = put_in(changed.draft, ["meta", "description"], "Mine now")
+      changed = MishkaAutomation.save_draft!(changed, mine, opts(ctx))
+
+      assert Samples.renew(ctx.site.id) == %{
+               renewed: 1,
+               left: %{"its draft is not what is live" => [other.name]}
+             }
+
+      assert now(ctx, workflow).live_version_id != workflow.live_version_id
+      assert now(ctx, changed).draft == changed.draft
     end
 
     test "are left alone when a person changed them, and named", ctx do
@@ -185,8 +213,13 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
         |> MishkaAutomation.save_draft!(mine.(published), opts(ctx))
         |> MishkaAutomation.publish_workflow!(%{note: "My words"}, opts(ctx))
 
-      assert %{renewed: [], left: left} = Samples.renew(ctx.site.id)
-      assert Enum.sort(left) == Enum.sort([spec.name, other.name])
+      assert Samples.renew(ctx.site.id) == %{
+               renewed: 0,
+               left: %{
+                 "its draft is not what is live" => [spec.name],
+                 "a person published a version of it" => [other.name]
+               }
+             }
 
       for workflow <- [saved, published] do
         assert %{draft: draft, live_version_id: live} = now(ctx, workflow)

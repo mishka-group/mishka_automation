@@ -167,7 +167,7 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
       assert count(view, @cells) == Page.group_page("project")
       assert texts(view, "[data-testid=overview-floor-more-groups]") == ["Show 2 more groups"]
       assert has_element?(view, "[data-testid=overview-failing]", "Restock shelves")
-      assert has_element?(view, "[data-testid=overview-band-running]", "Runs going now")
+      assert has_element?(view, "[data-testid=overview-band-running]", "Running now")
 
       view |> element("[data-testid=overview-floor-more-groups]") |> render_click()
 

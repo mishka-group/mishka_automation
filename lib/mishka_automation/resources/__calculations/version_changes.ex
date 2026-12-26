@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   require Ash.Query
 
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
   def load(_query, _opts, _context), do: [:workflow_id, :number, :definition]
@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     before = first |> skipped(versions, context) |> read_at(context) |> Map.merge(first)
 
     Enum.map(versions, fn version ->
-      diff(at(before, version.workflow_id, version.number - 1), version.definition)
+      between(at(before, version.workflow_id, version.number - 1), version.definition)
     end)
   end
 
@@ -86,6 +86,15 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     |> Ash.read!(authorize?: false, tenant: context.tenant)
     |> Map.new(&{{&1.workflow_id, &1.number}, &1.definition})
   end
+
+  @doc """
+  `diff/2` of two versions as they are kept, each in the shape of today
+  (`MishkaAutomation.Workflow.Definition.today/1`): a field that came with an update between them is
+  no change.
+  """
+  @spec between(map() | nil, map()) :: [map()]
+  def between(nil, now), do: diff(nil, now)
+  def between(before, now), do: diff(Definition.today(before), Definition.today(now))
 
   @doc """
   What `now` changed against `before` (two definitions or drafts, `before` nil for the first): a

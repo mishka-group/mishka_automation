@@ -55,7 +55,10 @@ defmodule MishkaAutomation.Run do
   queues the job again. Every five minutes the trigger's scheduler queues a job for a run that is
   queued or running and has none, so a run a crashed node left behind goes on: one query over
   every site (`:engine_read`, keyset on `id` through a partial index on live runs), each job with
-  its run's site. Once a run has ended, `:forget_pieces` (every ten minutes, at a low priority)
+  its run's site. A run that waits while no wait and no group of its own is open (`left_waiting`)
+  fails with that reason at the same pace, through a partial index on the runs that go on: a wait's end wakes its
+  run in one transaction, so only a restored or changed database, or an older engine, leaves one.
+  Once a run has ended, `:forget_pieces` (every ten minutes, at a low priority)
   deletes its Jido.Durable records (`MishkaAutomation.Engine.DurableCleanup`).
   `:advance`, `:progress` and `:fail`
   are the engine's own: only AshOban's private context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
@@ -116,6 +119,7 @@ defmodule MishkaAutomation.Run do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -182,6 +186,12 @@ defmodule MishkaAutomation.Run do
         name: "mishka_automation_runs_live_id_index",
         where: "state IN ('queued', 'running')",
         all_tenants?: true
+
+      # the runs that go on, of every site: the tiles of now and the ones left waiting
+      index [:state, :id],
+        name: "mishka_automation_runs_going_index",
+        where: "state IN ('held', 'queued', 'running', 'waiting')",
+        all_tenants?: true
     end
   end
 
@@ -207,12 +217,29 @@ defmodule MishkaAutomation.Run do
         lock_for_update?(false)
         max_attempts(5)
         backoff(:exponential)
-        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        timeout &Limits.job_timeout/1
         on_error :fail
         actor_persister(MishkaAutomation.Engine.Actor)
         worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
         worker_module_name(MishkaAutomation.Engine.Workers.Advance)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Advance)
+      end
+
+      # a wait's end wakes its run in one transaction; this ends the runs something else left behind
+      trigger :left_waiting do
+        action :left_waiting
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(left_waiting)
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        timeout &Limits.job_timeout/1
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
+        worker_module_name(MishkaAutomation.Engine.Workers.LeftWaiting)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.LeftWaiting)
       end
 
       trigger :forget_pieces do
@@ -225,7 +252,7 @@ defmodule MishkaAutomation.Run do
         scheduler_cron("*/10 * * * *")
         lock_for_update?(false)
         max_attempts(3)
-        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        timeout &Limits.job_timeout/1
         worker_module_name(MishkaAutomation.Engine.Workers.ForgetPieces)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.ForgetPieces)
       end
@@ -512,6 +539,23 @@ defmodule MishkaAutomation.Run do
              end)
     end
 
+    update :left_waiting do
+      description "It waits and nothing it could wait for is open (`left_waiting`): the run fails and says so."
+      require_atomic? false
+      change filter(expr(left_waiting))
+      change set_attribute(:state, :failed)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      change Changes.LeftWaiting
+
+      emit MishkaAutomation.Engine.Signals, :run_ended,
+        fields: [run_id: :id, workflow_id: :workflow_id]
+
+      change after_action(fn _changeset, run, _context ->
+               :ok = MishkaAutomation.Engine.Lines.run_ended(run, run.error)
+               {:ok, run}
+             end)
+    end
+
     update :cancel do
       description "Stops a run that has not finished; its open waits close."
       require_atomic? false
@@ -566,6 +610,7 @@ defmodule MishkaAutomation.Run do
         :forget_pieces,
         :forget_again,
         :fail,
+        :left_waiting,
         :release_all_held,
         :keep_memory
       ]),
@@ -604,6 +649,7 @@ defmodule MishkaAutomation.Run do
              :drop_with_workflow,
              :wake,
              :fail,
+             :left_waiting,
              :release,
              :too_old,
              :needs_missing,
@@ -874,6 +920,21 @@ defmodule MishkaAutomation.Run do
   end
 
   calculations do
+    calculate :left_waiting,
+              :boolean,
+              expr(
+                state == :waiting and
+                  not exists(waits, state == :open and is_nil(branch_id)) and
+                  not exists(
+                    step_runs,
+                    is_nil(branch_id) and not is_nil(join_step_id) and is_nil(closed_at)
+                  )
+              ) do
+      public? false
+
+      description "Whether it waits while nothing it could wait for is open: no wait and no group of its own."
+    end
+
     calculate :held_by_check?,
               :boolean,
               expr(
