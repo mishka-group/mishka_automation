@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
 
   @staff ["admin:dashboard:automation:project", "admin:dashboard:automation:hub:keys"]
   @redirect "http://127.0.0.1:33418/callback"
+  @change %{"may" => "change"}
 
   setup :serve_localhost!
 
@@ -71,13 +72,39 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     |> hd()
   end
 
-  defp answered(user, params, action) do
+  defp answered(user, params, action, may \\ %{}) do
     page = build_conn_for_host() |> log_in(user) |> consent_page(params)
     assert html_response(page, 200) =~ ~s(data-consent="ask")
 
     build_conn_for_host()
     |> log_in(user)
-    |> post("/oauth/authorize", %{"consent_request" => sealed(page.resp_body), "action" => action})
+    |> post(
+      "/oauth/authorize",
+      Map.merge(%{"consent_request" => sealed(page.resp_body), "action" => action}, may)
+    )
+  end
+
+  # What a page names: the tools of its list `of` ("tools" it reads with, "changes").
+  defp listed(html, of) do
+    html
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("[data-consent=#{of}] [data-consent=tool]")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  defp picked(html) do
+    html
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("[data-consent=may] input[name=may][checked]")
+    |> LazyHTML.attribute("value")
+  end
+
+  # The hub's test tools: some that read, some that change something.
+  defp test_tools!(_ctx) do
+    :ok =
+      plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
+
+    :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubTools)
   end
 
   defp back_query(conn) do
@@ -396,13 +423,11 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     page = consent_page(signed_in, params)
     html = html_response(page, 200)
 
-    assert html =~ ~s(data-tone="warning")
-    assert unmarked(html) =~ "read and change things"
     assert unmarked(html) =~ "It never gets more than you hold."
     assert unmarked(html) =~ "A tool this site set to Ask first waits for a person."
     refute unmarked(html) =~ "asks you before a tool that changes something"
 
-    %{"code" => code} = back_query(answered(ctx.staff, params, "approve"))
+    %{"code" => code} = back_query(answered(ctx.staff, params, "approve", @change))
 
     %{"access_token" => access} =
       code |> tokens(verifier, client, ctx.site.id) |> json_response(200)
@@ -417,7 +442,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     {params, verifier} =
       authorize_params(other_client, ctx.site.id, %{"scope" => "mcp:dev:write"})
 
-    %{"code" => code} = back_query(answered(master, params, "approve"))
+    %{"code" => code} = back_query(answered(master, params, "approve", @change))
 
     %{"access_token" => access} =
       code |> tokens(verifier, other_client, ctx.site.id) |> json_response(200)
@@ -432,7 +457,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     {params, verifier} =
       authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev mcp:dev:write"})
 
-    %{"code" => code} = back_query(answered(ctx.staff, params, "approve"))
+    %{"code" => code} = back_query(answered(ctx.staff, params, "approve", @change))
 
     %{"access_token" => access, "refresh_token" => refresh} =
       code |> tokens(verifier, client, ctx.site.id) |> json_response(200)
@@ -451,6 +476,134 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
       |> json_response(200)
 
     assert %{read_only: true} = signed_in_as(narrow, ctx.site)
+  end
+
+  describe "only read, or change things too" do
+    setup :test_tools!
+
+    # Claude Code asks for `mcp:<group>` alone, whatever its person wants.
+    defp asks_to_read(ctx) do
+      client = oauth_client!(ctx.site.id)
+      {params, verifier} = authorize_params(client, ctx.site.id)
+      {client, params, verifier}
+    end
+
+    defp given({client, params, verifier}, user, site, may) do
+      %{"code" => code} = back_query(answered(user, params, "approve", may))
+
+      assert %{"access_token" => access, "scope" => scope} =
+               code |> tokens(verifier, client, site.id) |> json_response(200)
+
+      {scope, signed_in_as(access, site)}
+    end
+
+    test "staff and a master pick on the page, only read picked already, and the token says what they gave",
+         ctx do
+      for user <- [ctx.staff, create_user_with_permissions!(["*"])] do
+        {_client, params, _verifier} = asks_to_read(ctx)
+
+        html =
+          build_conn_for_host() |> log_in(user) |> consent_page(params) |> html_response(200)
+
+        assert picked(html) == ["read"]
+        assert "automation:project:list" in listed(html, "tools")
+        assert "hub_test:project:create" in listed(html, "changes")
+        refute "hub_test:project:create" in listed(html, "tools")
+
+        assert {"mcp:dev", %{read_only: true}} =
+                 given(asks_to_read(ctx), user, ctx.site, %{"may" => "read"})
+
+        assert {"mcp:dev mcp:dev:write", %{read_only: false}} =
+                 given(asks_to_read(ctx), user, ctx.site, @change)
+      end
+    end
+
+    test "an answer that picks nothing, or something else, only reads, whatever the agent asked",
+         ctx do
+      for may <- [%{}, %{"may" => "all"}, %{"may" => ["change"]}, %{"may" => %{"x" => "change"}}] do
+        client = oauth_client!(ctx.site.id)
+
+        {params, verifier} =
+          authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev mcp:dev:write"})
+
+        assert {"mcp:dev", %{read_only: true}} =
+                 given({client, params, verifier}, ctx.staff, ctx.site, may)
+      end
+    end
+
+    test "a site user has no choice, and an answer that says change is given nothing", ctx do
+      :ok = open_to_site_users!(ctx.site.id)
+      member = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      {params, _verifier} =
+        authorize_params(oauth_client!(ctx.site.id), ctx.site.id, %{"scope" => "mcp:account"})
+
+      html =
+        build_conn_for_host() |> log_in(member) |> consent_page(params) |> html_response(200)
+
+      assert picked(html) == []
+      assert listed(html, "changes") == []
+
+      %{"code" => code} = back_query(answered(member, params, "approve", @change))
+      assert scope_of(code, ctx.site) == "mcp:account"
+    end
+
+    test "a site user on an MCP that changes things is refused what they may not give", ctx do
+      :ok = open_to_site_users!(ctx.site.id, [])
+      member = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      hub_mcp!(
+        key: "shop",
+        tools: ["hub_test:project:read", "hub_test:project:create"],
+        access: :everyone,
+        reads_only: false,
+        actor: create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id),
+        tenant: ctx.site.id
+      )
+
+      {params, _verifier} =
+        authorize_params(oauth_client!(ctx.site.id), ctx.site.id, %{"scope" => "mcp:shop"})
+
+      refused = back_query(answered(member, params, "approve", @change))
+      assert %{"error" => "invalid_scope"} = refused
+      refute Map.has_key?(refused, "code")
+
+      assert %{"code" => code} = back_query(answered(member, params, "approve"))
+      assert scope_of(code, ctx.site) == "mcp:shop"
+    end
+
+    test "staff who are staff no more when they answer give nothing that changes", ctx do
+      person = create_user_with_permissions!(@staff, site_id: ctx.site.id)
+      {_client, params, _verifier} = asks_to_read(ctx)
+      page = build_conn_for_host() |> log_in(person) |> consent_page(params)
+      assert picked(html_response(page, 200)) == ["read"]
+
+      person
+      |> Ash.Changeset.for_update(:assign_permissions, %{permission_ids: []},
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      answer =
+        build_conn_for_host()
+        |> log_in(person)
+        |> post(
+          "/oauth/authorize",
+          Map.merge(
+            %{"consent_request" => sealed(page.resp_body), "action" => "approve"},
+            @change
+          )
+        )
+
+      refute Map.has_key?(back_query(answer), "code")
+    end
+
+    defp scope_of(code, site) do
+      MishkaAutomation.HubOAuthCode
+      |> Ash.get!(code, tenant: site.id, authorize?: false)
+      |> Map.fetch!(:scope)
+    end
   end
 
   describe "an agent that signs itself out" do
@@ -555,7 +708,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
 
     {params, _verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:account"})
     html = signed_in |> consent_page(params) |> html_response(200)
-    assert html =~ ~s(data-tone="plain")
+    assert picked(html) == []
     assert unmarked(html) =~ "only read"
   end
 
@@ -806,10 +959,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
         else: Application.delete_env(:mishka_automation, :hub_full_budget)
     end)
 
-    :ok =
-      plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
-
-    :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubTools)
+    :ok = test_tools!(ctx)
     admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
     {:ok, _rule} = Rules.add(admin, ctx.site.id, %{tool: "hub_test:project:update", cap: :never})
 
@@ -818,14 +968,11 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     {params, verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev:write"})
     html = signed_in |> consent_page(params) |> html_response(200)
 
-    listed =
-      Regex.scan(~r/data-consent="tool"[^>]*>\s*([^<\s]+)\s*</, html, capture: :all_but_first)
-
-    names = List.flatten(listed)
+    names = Enum.sort(listed(html, "tools") ++ listed(html, "changes"))
     assert "hub_test:project:create" in names
     refute "hub_test:project:update" in names
 
-    %{"code" => code} = back_query(answered(ctx.staff, params, "approve"))
+    %{"code" => code} = back_query(answered(ctx.staff, params, "approve", @change))
 
     %{"access_token" => access} =
       code |> tokens(verifier, client, ctx.site.id) |> json_response(200)

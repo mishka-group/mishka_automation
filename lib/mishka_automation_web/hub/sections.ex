@@ -280,7 +280,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         title: gettext("Sign in once"),
         text:
           gettext(
-            "A browser opens. You sign in to this site, and the agent acts as you. A script uses an access key instead."
+            "A browser opens. You sign in to this site and allow the agent, which then acts as you. It only reads unless you pick \"Also change things\" there. A script uses an access key instead."
           )
       },
       %{

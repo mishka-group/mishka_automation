@@ -517,3 +517,5 @@
   menu with the next release of the core.
 - An agent that signs itself out (`claude mcp logout`) says "Signed out by the agent" at once, in the hub's clients, on
   its page and on its person's, where it still said "Active now". One whose token was used twice says that.
+- The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
+  master and staff of the site. It lists the tools of each. The connect box says so before.
