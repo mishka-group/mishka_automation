@@ -565,6 +565,8 @@
 - What a trial cost counts a call that timed out or gave no answer, at the most it can have cost (ADR 0073).
 - Runs: a time range that has no effect, while "Running" or "Waiting for a person" is pressed, does not look pressed.
 - A run in memory checks its input against the start's shape, as a durable one does.
+- Settings, Models: "Save the jobs" stays in sight while a lower row is changed, and "Changes not saved" goes when
+  every job is as it was.
 - The number beside Workflows, Decisions and Bots is for who reads all it counts, since it is the whole site's: a person
   with a role in some projects opens the page, which lists and counts theirs. So it is in the phone's bar, and in the
   menu with the next release of the core.

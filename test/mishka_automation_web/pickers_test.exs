@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.PickersTest do
   (`MishkaAutomationWeb.Pickers.people/2`, `MishkaAutomation.Builder.AskSetup.people/2`) read
   `MishkaCmsCore.Accounts.User`'s `:picker_read`, which no tenant narrows: `:read` with the form's
   site as its tenant leaves out every master (they belong to no site), so a master picked in a
-  form of one site showed as a raw id. Each says a person by `MishkaAutomationWeb.Pickers.person_label/2`.
+  form of one site showed as a raw id. Each picker of people tells two of one name apart.
   """
   use ExUnit.Case, async: true
 
@@ -61,8 +61,23 @@ defmodule MishkaAutomationWeb.PickersTest do
 
     assert Enum.any?(says, &match?({MishkaAutomation.Builder.AskSetup, :answered_by, _says}, &1))
 
-    assert Enum.reject(says, fn {_resource, _name, says} ->
-             says == (&Pickers.person_label/2)
-           end) == []
+    # Asked of what each says, whichever function says it: two people of one name are told apart by
+    # their address, for a master and for the site's own admin.
+    people =
+      for address <- ["ada@one.test", "ada@two.test"],
+          do: %{id: address, site_id: "site", email: address, name: "Ada Okafor"}
+
+    only_a_name =
+      for {resource, name, says} <- says,
+          viewer <- [%{id: "m", site_id: nil}, %{id: "a", site_id: "site"}],
+          labels = Enum.map(people, &says.(&1, %{current_user: viewer})),
+          not (labels
+               |> Enum.zip(people)
+               |> Enum.all?(fn {label, %{email: address}} ->
+                 label =~ "Ada Okafor" and label =~ address
+               end)),
+          do: {resource, name, labels}
+
+    assert only_a_name == []
   end
 end

@@ -439,6 +439,43 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
            )
   end
 
+  test "a job put back as it was has no change to save, and Save is in sight from every row",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5), opts)
+
+    {:ok, 1} =
+      MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => %{"model" => opus.id, "effort" => "2", "fallback" => "stop"}
+      })
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+    changes = "[data-testid=settings-jobs-dirty]"
+
+    pick = fn job, row ->
+      view
+      |> form("#site-jobs-0-form", %{"form" => %{"jobs" => %{job => row}}})
+      |> render_change()
+
+      settled(view)
+      has_element?(view, changes)
+    end
+
+    assert pick.("default", %{"effort" => "4"})
+    refute pick.("default", %{"effort" => "2"})
+    assert pick.("default", %{"model" => ""})
+    refute pick.("default", %{"model" => opus.id})
+    # A job that has no model yet.
+    assert pick.("writing", %{"model" => opus.id})
+    refute pick.("writing", %{"model" => ""})
+
+    # Under the rows, stuck to the foot of the screen.
+    assert pick.("default", %{"effort" => "4"})
+    assert has_element?(view, changes <> ".sticky [data-testid=settings-jobs-save]")
+  end
+
   test "a job is cleared with No model, which says that its steps stop until then", ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
 
