@@ -104,6 +104,14 @@ defmodule MishkaAutomation.Meanwhile do
     end
   end
 
+  @doc "Who changed a value that was `before`, is `mine` in the form and `now` in the record, as `who/4` says it."
+  @spec who(term(), term(), term()) :: :mine | :theirs | :both | :nobody
+  def who(before, before, before), do: :nobody
+  def who(before, before, _now), do: :theirs
+  def who(before, _mine, before), do: :mine
+  def who(_before, same, same), do: :nobody
+  def who(_before, _mine, _now), do: :both
+
   @doc """
   The refusal of an edit of the record itself, on `field`, one of those it changed, when the record is
   not what the person saw any more (`MishkaAutomation.Resources.Changes.StillAsOpened`).
@@ -115,12 +123,6 @@ defmodule MishkaAutomation.Meanwhile do
   @spec now(term()) :: {:ok, map() | :stale} | :error
   def now(%InvalidAttribute{private_vars: [{:meanwhile, values} | _who]}), do: {:ok, values}
   def now(_another), do: :error
-
-  defp who(before, before, before), do: :nobody
-  defp who(before, before, _now), do: :theirs
-  defp who(before, _mine, before), do: :mine
-  defp who(_before, same, same), do: :nobody
-  defp who(_before, _mine, _now), do: :both
 
   defp picked(:theirs, _mine, now), do: now
   defp picked(_mine_or_nobody, mine, _now), do: mine
