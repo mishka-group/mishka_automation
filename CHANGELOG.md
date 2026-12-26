@@ -5,6 +5,8 @@
 - Initial version
 - A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
   and the kind of failure.
+- A connected server that stays down is asked less and less often, once an hour at the longest, and its page says when
+  it is asked next. "Check now" still asks at once.
 - A log line names the kind of a failure and the ids to find it by, the line of a failed background job too. The whole
   error of a job stays in its own row.
 - On a case of a workflow's suite "A verifier" can be picked: it runs something real, such as opening every link of what a
@@ -180,7 +182,8 @@
 - A card that asks about an outside server's tool says all the server says of it, also in a workflow's card, and names
   the tool as the Library does. When the server changes its words while a card waits, the card says the new ones and a
   yes to the old ones is refused.
-- An agent's sign-in ends when somebody else sets its person's password, once the core tells of it.
+- The hub hears the core's event `auth:account:signed_out` and ends an agent's sign-in with its person's other sessions.
+- Coding agents counts the developers who are connected, not their machines: one person with two of them is one.
 - The catalogue of a site with a large outside server is read in a few milliseconds: 200 tools of 20 inputs took a
   second at every call.
 - A yes to an outside server's tool holds to what the server sent, so it is the same in every reader's language.

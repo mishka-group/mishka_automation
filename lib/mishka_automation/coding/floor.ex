@@ -147,11 +147,13 @@ defmodule MishkaAutomation.Coding.Floor do
   defp ask(%{task: task} = request, card),
     do: %{request: request, task: task, mine?: not is_nil(card), card_id: card && card.id}
 
+  # One person with two machines is one developer.
   defp connected(user) do
     CodingMachine
     |> of(user)
     |> Ash.Query.filter(kind == :mcp and state == :connected)
-    |> Ash.count!()
+    |> Ash.aggregate!({:people, :count, field: :developer_id, uniq?: true})
+    |> Map.fetch!(:people)
   end
 
   defp of(resource, %{site_id: nil} = master),

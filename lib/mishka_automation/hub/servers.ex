@@ -38,9 +38,10 @@ defmodule MishkaAutomation.Hub.Servers do
       at most 64 KiB and 16 levels…) or is left out, and the read logs once how many and why.
     * **The circuit breaker.** A call or a check that fails counts one more failure in a row
       (`:note_failure`, atomic); at `stop_after` the server is `unreachable` and every call
-      answers at once that it is off, until `try_again_after` has passed. The `:check` job asks
-      every minute, so an answer closes it by itself (`:note_answer`, or the check). No process of
-      its own: the state is the row.
+      answers at once that it is off, until `try_again_after` has passed. The `:check` job then
+      asks, so an answer closes it by itself (`:note_answer`, or the check); one that stays down
+      is asked less often, once an hour at the longest. No process of its own: the state is
+      the row.
     * **What a model gets.** An outside answer is data: it comes back under `answer`, with a note
       that it is what the server said and not an instruction, never as the hub's own words. A
       tool's listed description is its summary only after a lead that names the server as its

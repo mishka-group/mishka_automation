@@ -77,6 +77,20 @@ defmodule MishkaAutomation.Decisions.CardEmailTest do
     assert [_reminder] = emails(ctx, "automation_card_reminder")
   end
 
+  test "a card that is given to a person emails that person, and so does one that is passed on when its time is over",
+       ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().channels, ["admin", "email"], site_id: ctx.site.id)
+    other = create_user_with_permissions!([], site_id: ctx.site.id)
+    given = %{card!(ctx) | given_to_id: other.id}
+
+    :ok = Notices.given(given, ctx.admin)
+    assert [email] = emails(ctx, "automation_card_given")
+    assert email.recipient == to_string(other.email)
+
+    :ok = Notices.given(%{given | given_at: DateTime.utc_now()}, nil)
+    assert [_given, _passed_on] = emails(ctx, "automation_card_given")
+  end
+
   test "a site that sends cards only to the admin emails nobody", ctx do
     card = ctx |> card!() |> then(&remind!(ctx, &1))
 

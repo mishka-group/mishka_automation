@@ -864,6 +864,38 @@ defmodule MishkaAutomation.Hub.ServersTest do
     end
   end
 
+  describe "a server that stays down" do
+    test "is asked again after a tenth of its time down, never sooner than its own setting",
+         ctx do
+      server = ctx |> add!(%{stop_after: 1, try_again_after: 60}) |> then(&read!(ctx, &1))
+
+      for {down, wait} <- [{nil, 60}, {120, 60}, {3_600, 360}, {5 * 24 * 3_600, 3_600}] do
+        assert_in_delta waits(server, down, ctx), wait, 5
+      end
+
+      patient = Ash.Seed.update!(server, %{try_again_after: 1_800})
+      assert_in_delta waits(patient, 7_200, ctx), 1_800, 5
+    end
+
+    # The seconds until the next check of `server`, down for `down` seconds, after one more failure.
+    defp waits(server, down, ctx) do
+      now = DateTime.utc_now()
+      since = down && DateTime.add(now, -down)
+
+      failed =
+        server
+        |> Ash.Seed.update!(%{health: :unreachable, down_since: since, retry_at: nil})
+        |> Ash.Changeset.for_update(:note_failure, %{error: "It does not answer."},
+          tenant: ctx.site.id,
+          authorize?: false
+        )
+        |> Ash.update!()
+
+      assert failed.health == :unreachable
+      DateTime.diff(failed.retry_at, now)
+    end
+  end
+
   describe "the plugin point" do
     test "the hub's own kinds and sign-ins are on hub:server_kinds" do
       assert ["mcp", "openapi", "bridge"] = Enum.map(Servers.kinds(), & &1.key)
