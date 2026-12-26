@@ -802,7 +802,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       end
 
       assert [%{message: message}] = drawn.(%{"kind" => "success", "on" => "bad"})
-      assert message =~ ~s(for when it ends with "order" or it is refused)
+      assert message =~ ~s(for when it ends with "order", it is not sure or it is refused)
     end
 
     test "is said of a person's draft and stops no publish", ctx do
