@@ -146,6 +146,9 @@ defmodule MishkaAutomation.Test.OutsideServer do
     }
     |> MishkaAutomation.change_tool!(actor: actor, tenant: site_id)
 
+    # The memory of the settings has no connection to an async test's database: it hears the change
+    # as a message this process sent, so its answer comes after it.
+    _heard = :sys.get_state(MishkaCmsCore.Runtime.States.SettingsState)
     :ok
   end
 
