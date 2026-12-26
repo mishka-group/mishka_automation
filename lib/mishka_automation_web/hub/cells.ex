@@ -333,6 +333,12 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   """
   @spec client_name(map()) :: String.t()
   def client_name(%{client: %{name: name}}) when is_binary(name), do: name
+
+  def client_name(%{client_id: nil, run_id: run, run_workflow_name: name})
+      when is_binary(run) and is_binary(name),
+      do: gettext("Workflow \"{$name}\"", name: name)
+
+  def client_name(%{client_id: nil, run_id: run}) when is_binary(run), do: gettext("A workflow")
   def client_name(%{client_id: nil, user_id: nil}), do: gettext("Anyone (no sign-in)")
   def client_name(%{client_id: nil}), do: gettext("Try it")
   def client_name(_call), do: gettext("a client")

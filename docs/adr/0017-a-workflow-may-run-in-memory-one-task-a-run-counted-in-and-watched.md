@@ -73,8 +73,9 @@ function call a step in a task took 0.73 s.
    Only a switch to memory is refused there: a memory workflow's other settings still save, and
    its "How it runs" says it runs durable until memory runs are on again. A start that runs
    durable instead is counted as spilled, never as refused.
-10. **A deploy drains.** `prep_stop/1` closes the node's gate (`:draining`, which a spilling
-    workflow starts durable) and waits for the count to reach zero or `memory.drain_ms`.
+10. **A deploy drains.** As Oban's queues stop (ADR 0086), the node's gate closes (`:draining`,
+    which a spilling workflow starts durable) and waits for the count to reach zero,
+    `memory.drain_ms` or the end of Oban's grace.
 11. **The dashboard reads what the nodes send.** Each node's Keeper sends each busy site's level
     (runs in flight, starts a second, each workflow's counts in the last minute) on
     `automation:memory:<site>:level` each second, and one level of zeros when a site goes quiet.

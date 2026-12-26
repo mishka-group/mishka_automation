@@ -31,7 +31,7 @@ defmodule MishkaAutomation.ChannelAccount do
   Each step is one action, which refuses what is not its turn
   (`MishkaAutomation.Resources.Changes.ChannelAccountStep`). A master's twin of each works on the site
   of the row, or the one it names. `:shaken`, `:heard_from` and `:engine_read` are the door's and its
-  job's.
+  job's, and `:spoken_with` is the outbox's (`MishkaAutomation.Channels.Outbox`).
 
   Every write publishes `"account"` on `MishkaAutomation.Topics.bots/1`.
   """
@@ -43,14 +43,14 @@ defmodule MishkaAutomation.ChannelAccount do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
-  alias MishkaAutomation.Resources.Changes.ChannelAccountStep
+  alias MishkaAutomation.Resources.Changes.{ChannelAccountRule, ChannelAccountStep}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @writers ["admin:dashboard:automation:channels:write", "admin:api:automation:channels:write"]
   @readers ["admin:dashboard:automation:channels", "admin:api:automation:channels"] ++ @writers
-  @engine [:engine_read, :shaken, :heard_from]
+  @engine [:engine_read, :shaken, :heard_from, :spoken_with]
 
   postgres do
     table "mishka_automation_channel_accounts"
@@ -206,6 +206,28 @@ defmodule MishkaAutomation.ChannelAccount do
       change {ChannelAccountStep, step: :listen}
     end
 
+    update :rule do
+      description "Changes what the people of the chat may do with the site."
+      require_atomic? false
+      accept []
+      argument :work, :string, constraints: [max_length: 20]
+      argument :answer, :string, constraints: [max_length: 20]
+      validate {TenantContext, require_master: false}
+      change ChannelAccountRule
+    end
+
+    update :master_rule do
+      description "Changes what the people of any site's chat may do with it: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      argument :work, :string, constraints: [max_length: 20]
+      argument :answer, :string, constraints: [max_length: 20]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change ChannelAccountRule
+    end
+
     update :start_over do
       description "Removes what was typed and begins the steps again. Connects an account that failed or was disconnected again too."
       require_atomic? false
@@ -228,6 +250,7 @@ defmodule MishkaAutomation.ChannelAccount do
       description "Holds the account: what arrives is kept, and nothing is told or sent."
       require_atomic? false
       accept []
+      argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: false}
       change {ChannelAccountStep, step: :pause}
     end
@@ -237,13 +260,14 @@ defmodule MishkaAutomation.ChannelAccount do
       require_atomic? false
       accept []
       multitenancy :bypass
+      argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change {ChannelAccountStep, step: :pause}
     end
 
     update :resume do
-      description "Turns a held account on again: what was kept is told now."
+      description "Turns a held or failing account on again: what was kept is told and sent now."
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
@@ -251,7 +275,7 @@ defmodule MishkaAutomation.ChannelAccount do
     end
 
     update :master_resume do
-      description "Turns any site's held account on again: a master."
+      description "Turns any site's held or failing account on again: a master."
       require_atomic? false
       accept []
       multitenancy :bypass
@@ -264,6 +288,7 @@ defmodule MishkaAutomation.ChannelAccount do
       description "Ends the account: the platform is told, and its secrets are removed for good."
       require_atomic? false
       accept []
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 300]
       validate {TenantContext, require_master: false}
       change {ChannelAccountStep, step: :disconnect}
     end
@@ -273,6 +298,7 @@ defmodule MishkaAutomation.ChannelAccount do
       require_atomic? false
       accept []
       multitenancy :bypass
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 300]
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change {ChannelAccountStep, step: :disconnect}
@@ -288,6 +314,12 @@ defmodule MishkaAutomation.ChannelAccount do
       description "The door's job: something arrived."
       accept []
       change set_attribute(:heard_at, &DateTime.utc_now/0)
+    end
+
+    update :spoken_with do
+      description "The outbox: whether the platform still knows the account's secret."
+      accept [:refusals, :state, :failure]
+      change filter(expr(state == :connected))
     end
   end
 
@@ -413,7 +445,23 @@ defmodule MishkaAutomation.ChannelAccount do
       description "For how many days what it heard is kept."
     end
 
+    attribute :rules, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "What the people of the chat may do with the site (`MishkaAutomation.Channels.Rules`)."
+    end
+
     attribute :failure, :string, public?: true, constraints: [max_length: 500]
+
+    attribute :refusals, :integer do
+      allow_nil? false
+      public? true
+      default 0
+
+      description "How often in a row the platform did not know its secret when something was sent."
+    end
 
     attribute :shaken_at, :utc_datetime_usec do
       public? true
@@ -427,6 +475,17 @@ defmodule MishkaAutomation.ChannelAccount do
 
     attribute :connected_at, :utc_datetime_usec, public?: true
     attribute :paused_at, :utc_datetime_usec, public?: true
+
+    attribute :ended_at, :utc_datetime_usec do
+      public? true
+      description "When it was disconnected; its rooms are kept for 30 days from then."
+    end
+
+    attribute :why, :string do
+      public? true
+      constraints max_length: 300
+      description "Why it is paused or was disconnected, in the words of who did it."
+    end
 
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
@@ -449,9 +508,70 @@ defmodule MishkaAutomation.ChannelAccount do
       description "Who did its last step."
     end
 
+    has_many :events, MishkaAutomation.ChannelEvent do
+      destination_attribute :account_id
+      public? true
+    end
+
     has_many :rooms, MishkaAutomation.ChannelRoom do
       destination_attribute :account_id
       public? true
+    end
+
+    has_many :identities, MishkaAutomation.ChannelIdentity do
+      destination_attribute :account_id
+      public? true
+    end
+
+    has_many :deliveries, MishkaAutomation.ChannelDelivery do
+      destination_attribute :account_id
+      public? true
+    end
+  end
+
+  calculations do
+    calculate :connected_by_name,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :connected_by_id} do
+      public? true
+      description "Who connected it, as the reader may read them."
+    end
+  end
+
+  aggregates do
+    count :rooms_in, :rooms do
+      filter expr(is_nil(out_at))
+      description "How many rooms it is in."
+    end
+
+    count :linked, :identities do
+      description "How many people linked their account of the site there."
+    end
+
+    count :heard_today, :events do
+      filter expr(state != :refused and inserted_at >= start_of_day(now(), "Etc/UTC"))
+      description "How much was heard today."
+    end
+
+    count :sent_today, :deliveries do
+      filter expr(sent_at >= start_of_day(now(), "Etc/UTC"))
+      description "How many messages arrived there today."
+    end
+
+    count :failed, :deliveries do
+      filter expr(state == :failed)
+      description "How many messages were not delivered."
+    end
+
+    count :uncertain, :deliveries do
+      filter expr(state == :uncertain)
+      description "How many messages may have arrived."
+    end
+
+    first :last_failure, :deliveries, :note do
+      filter expr(state == :failed)
+      sort inserted_at: :desc
+      description "Why the newest message that was not delivered was not."
     end
   end
 

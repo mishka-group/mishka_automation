@@ -947,10 +947,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   defp cannot_use(%{tried: tried}) do
     if not Enum.any?(tried, &(&1.standing == :above and UseModel.takes?(&1.suite))),
-      do: gettext("No part passes on it.")
+      do: gettext("No suite that reached its bar can take this model now.")
   end
 
-  # What a trial that is over says: how many suites stay at their bar, which do not, which gave nothing.
+  # What a trial that is over says: how many suites reach their bar, which do not, which gave nothing.
   defp trial_said(%{tried: tried} = trial) do
     by = Enum.group_by(tried, & &1.standing)
     above = Enum.count(tried, &(&1.standing == :above))
@@ -962,7 +962,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         unsure_text(by[:unsure]),
         nothing_text(by[:none]),
         first_look(trial.asked_for),
-        cost_text(trial.cost),
+        (judged > 0 or trial.cost) && cost_text(trial),
         gettext("Nothing was changed.")
       ]
       |> Enum.filter(& &1)
@@ -983,12 +983,25 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   defp trial_title(%{model: model}, above, judged), do: above_text(model, above, judged)
 
-  defp cost_text(nil), do: nil
-  defp cost_text(cost), do: gettext("It cost {$cost}.", cost: Words.cost(cost))
+  @cent Decimal.new("0.01")
+
+  # A sum with a call nobody knows the price of is the least it cost, and says so from a cent on. A
+  # trial no call of which has a price is never said to cost nothing.
+  defp cost_text(%{cost: nil}), do: Words.unpriced()
+
+  defp cost_text(%{cost: cost, unpriced: true}) do
+    if Decimal.gte?(cost, @cent),
+      do:
+        gettext("It cost at least {$cost}: a model it asks has no price.", cost: Words.cost(cost)),
+      else: Words.unpriced()
+  end
+
+  defp cost_text(%{cost: cost}), do: gettext("It cost {$cost}.", cost: Words.cost(cost))
 
   defp above_text(model, above, judged),
     do:
-      gettext("On {$model}: {$above} of {$of} suites stay at their bar",
+      gettext(
+        ".input {$of :number}\n.match $of\none {{On {$model}: {$above} of 1 suite reaches its bar}}\n* {{On {$model}: {$above} of {$of} suites reach their bar}}",
         model: model,
         above: above,
         of: judged

@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Channels.Platform do
   | `{:ok, message_id}` | keeps the platform's id of the message |
   | `{:wait, seconds}` | sends it again after the time the platform named |
   | `{:refused, sentence}` | never sends it again, and shows why |
+  | `{:denied, sentence}` | tries again; three in a row and the account is failing, and nothing is sent until a person turns it on again: the platform does not know its secret any more |
   | `{:down, sentence}` | tries again later: nothing was sent |
   | `{:uncertain, sentence}` | never sends it again by itself: it may have arrived |
 
@@ -74,6 +75,7 @@ defmodule MishkaAutomation.Channels.Platform do
           {:ok, String.t()}
           | {:wait, pos_integer()}
           | {:refused, String.t()}
+          | {:denied, String.t()}
           | {:down, String.t()}
           | {:uncertain, String.t()}
 
@@ -90,6 +92,11 @@ defmodule MishkaAutomation.Channels.Platform do
       default: [],
       derives: "validate(list, max_len=10)",
       doc: "The names of the secrets the site makes itself, never fields of `settings`."
+
+    field :plugin, String.t(),
+      derives: "validate(optional=[string, not_empty, max_len=80])",
+      doc:
+        "The plugin a site switches off to be without it (`MishkaAutomation.Settings.Installed`); its own package when empty."
 
     field :listens, list(atom()),
       enforce: true,

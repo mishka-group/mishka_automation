@@ -182,8 +182,6 @@ SPDX-License-Identifier: Apache-2.0
         <li><a href="#wrong-card">A card</a></li>
       </ul>
     </li>
-    <li><a href="#missing">10. What is not there yet</a>
-    </li>
   </ol>
 </nav>
 <main>
@@ -750,7 +748,7 @@ SPDX-License-Identifier: Apache-2.0
 <p>You may also see these words:</p>
 <ul>
   <li><strong>no price</strong>: nobody told the site what this model costs. These calls do not count towards a budget. <a href="#models-price">Write its price</a>.</li>
-  <li><strong>$0.03+</strong>: at least this much. Some calls, or a part of them, have no price. A part can be missing when the provider reads some of your text from its memory (a cache): there is no field for that price yet.</li>
+  <li><strong>$0.03+</strong>: at least this much. Some calls, or a part of them, have no price. Write the missing price in the form of the model, the one for text read from the provider's memory (a cache) too.</li>
   <li><strong>&lt;$0.01</strong>: less than one cent.</li>
 </ul>
 <p>There is one more limit, for a whole provider: open the provider in Settings, then <strong>Limits</strong>. <strong>At most, a month (USD)</strong> holds everything that goes to that company. 0 means no limit.</p>
@@ -768,7 +766,7 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>The skill of the template. It adds 172 tokens to every call.</figcaption>
 </figure>
 <p>The rules go to the model with every call of the step, and an Agent makes a call in each round. So a long skill makes every call a little more expensive. The list says how many tokens each skill adds. If a skill has more files, the model asks for one only when it needs it. For a rule of one step only, use <strong>Instructions</strong>.</p>
-<div class="gap"><b>You cannot write your own skill on a page yet.</b> The button <strong>New skill</strong> in the Library only tells you so. Until then, the person who runs the server can add a skill for you. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/65">#65</a>.</div>
+<p>You can write a skill of your own: press <strong>New skill</strong> in the Library. Its page keeps every version, and a new one counts only after it goes live.</p>
 
 <h3 id="skills-knowledge">Knowledge: what your shop knows</h3>
 <p><strong>Knowledge</strong> is a store of notes: your rules for returns, the opening hours, the answer to a question that comes every week. A model does not read it by itself. You add a step for it:</p>
@@ -901,18 +899,6 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>This card ended with no answer.</td><td>The time on the card was over.</td><td>Start the run again. The time is in <strong>Settings</strong>, <strong>Limits</strong>: <strong>A decision card ends after</strong>.</td></tr>
 </table>
 
-<h2 id="missing">10. What is not there yet</h2>
-<p>Some parts are planned, but they do not work today. You may see them on a page, pale or with the word <strong>Sample</strong> or <strong>Later</strong>. Each has an issue, so you can see when it comes.</p>
-<table>
-  <tr><th>Not yet</th><th>Until then</th></tr>
-  <tr><td>Write your own skill on a page. <a href="https://github.com/mishka-group/mishka_automation/issues/65">#65</a></td><td>The person who runs the server adds it.</td></tr>
-  <tr><td>Describe a workflow in words and get it made, and <strong>Improve it with the assistant</strong>. <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a></td><td>Start from a template, or build it step by step.</td></tr>
-  <tr><td><strong>Checks</strong> on an AI step: the page shows an example only. <a href="https://github.com/mishka-group/mishka_automation/issues/41">#41</a></td><td>Put an approval after the step and read the answer yourself.</td></tr>
-  <tr><td>Versions and tests of a prompt. <a href="https://github.com/mishka-group/mishka_automation/issues/43">#43</a></td><td>Every published version of the workflow keeps its prompts. Open <strong>Versions</strong> and press <strong>Roll back to it</strong>.</td></tr>
-  <tr><td>Your own agent, a server agent, and the step <strong>Coding agent</strong>. <a href="https://github.com/mishka-group/mishka_automation/issues/40">#40</a></td><td>An AI step always asks a model of one of your providers.</td></tr>
-  <tr><td>A field for the price of text that the provider reads from its cache. <a href="https://github.com/mishka-group/mishka_automation/issues/309">#309</a></td><td>The cost shows a <strong>+</strong>. The real cost is a little higher.</td></tr>
-  <tr><td>Prices that follow the provider by themselves. <a href="https://github.com/mishka-group/mishka_automation/issues/73">#73</a></td><td>Look at the prices of your models from time to time, and correct them in Settings.</td></tr>
-</table>
 </main>
 </div>
 </body>

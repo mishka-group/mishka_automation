@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Channels.Door do
        answered;
     5. `c:MishkaAutomation.Channels.Platform.heard/2`: each event is one row
        (`MishkaAutomation.ChannelEvent`), kept before the answer. The same event again is counted and
-       starts nothing.
+       starts nothing. A message that is not meant for the account is kept only in a room a person
+       opened for it (`MishkaAutomation.ChannelRoom`), and dropped everywhere else.
 
   A refused request is a line in the channel's log, with why and nothing of what it said, at most 60
   a minute for one account; the rest are only counted by the telemetry.
@@ -35,7 +36,7 @@ defmodule MishkaAutomation.Channels.Door do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{ChannelAccount, ChannelEvent}
+  alias MishkaAutomation.{ChannelAccount, ChannelEvent, ChannelRoom}
   alias MishkaAutomation.Channels.{Accounts, Secrets}
   alias MishkaAutomation.Channels.Platform.Request
   alias MishkaAutomation.Settings.Switch
@@ -65,7 +66,7 @@ defmodule MishkaAutomation.Channels.Door do
   def open(site, platform, token, request) do
     with {:ok, account} <- account(site.id, platform, token),
          {:ok, module} <- Accounts.platform(account) do
-      account |> allowed() |> answered(account, module, request, site.host)
+      account |> allowed(module) |> answered(account, module, request, site.host)
     else
       _not_here -> :unknown
     end
@@ -82,8 +83,9 @@ defmodule MishkaAutomation.Channels.Door do
     end
   end
 
-  defp allowed(account) do
-    case Switch.on?(account.site_id) do
+  # A platform that is told to come again later keeps what it has to say.
+  defp allowed(account, module) do
+    case Switch.on?(account.site_id) and Accounts.on?(module, account.site_id) do
       true -> RateLimitState.hit("channel_door:" <> account.id, @minute, @a_minute)
       false -> {:deny, @minute}
     end
@@ -100,7 +102,7 @@ defmodule MishkaAutomation.Channels.Door do
     with :ok <- proven(module, request, value),
          :none <- shaken(module, request, value),
          {:ok, told} <- module.heard(request, value) do
-      told |> Enum.map(&keep/1) |> kept(account)
+      told |> meant(account) |> Enum.map(&keep/1) |> kept(account)
       :ok
     else
       {:error, reason} when reason in [:unsigned, :wrong, :old] -> refuse(account, reason)
@@ -126,6 +128,28 @@ defmodule MishkaAutomation.Channels.Door do
 
     arrived(account, :handshake)
     reply
+  end
+
+  # In a room a person keeps to what is meant for the account (`MishkaAutomation.ChannelRoom`,
+  # `mentions_only?`), the rest is dropped before anything of it is kept.
+  defp meant(told, account) do
+    case for %{kind: :room, room: room} <- told, uniq: true, do: room.external_id do
+      [] ->
+        told
+
+      rooms ->
+        quiet = quiet(rooms, account)
+        Enum.reject(told, &(&1.kind == :room and &1.room.external_id in quiet))
+    end
+  end
+
+  defp quiet(rooms, account) do
+    ChannelRoom
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: account.site_id, context: @engine)
+    |> Ash.Query.filter(account_id == ^account.id and external_id in ^rooms and mentions_only?)
+    |> Ash.Query.select([:external_id])
+    |> Ash.read!()
+    |> Enum.map(& &1.external_id)
   end
 
   defp keep(heard) do

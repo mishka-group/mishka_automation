@@ -226,7 +226,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       title: gettext("Start over with {$name}?", name: label(socket)),
       body:
         gettext(
-          "What you pasted here is removed and the steps begin again. An account that is already connected is not touched."
+          "What you pasted here is removed and the steps begin again. An account that is already connected is not touched. This cannot be taken back."
         ),
       tone: :warn,
       confirm_label: gettext("Start over"),
@@ -387,6 +387,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
       </Components.page_head>
 
       <Parts.pick_site :if={@all_sites} />
+      <Parts.switched_off
+        :if={!@all_sites and not Accounts.on?(@module, @current_user.site_id)}
+        label={@info.label}
+        plugin={@info.plugin}
+      />
       <.steps :if={@account} {assigns} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

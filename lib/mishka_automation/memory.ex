@@ -76,8 +76,9 @@ defmodule MishkaAutomation.Memory do
 
   ## What a crash loses
 
-  A memory run is at most once from our side. When the node stops (a crash, a deploy) these are
-  lost, with no retry and no resume:
+  A memory run is at most once from our side. When the node crashes these are lost, with no retry
+  and no resume, and when it stops as at a deploy only the ring is, and a run that outlasts the
+  drain below:
 
     * the runs in flight; a caller waiting for an answer sees its connection drop and tries again
       with the same event id, which the run hands its steps in their keys;
@@ -88,13 +89,14 @@ defmodule MishkaAutomation.Memory do
 
   ## A deploy drains
 
-  When the app stops (`MishkaAutomation.Application.prep_stop/1`, before its supervisors), the
-  node closes to new memory runs (`drain/1`): each start is refused with `:draining`, or spilled
-  to a durable run when the workflow says `on_full: "spill"`, and the node waits for the runs in
-  flight to end, at most the app's `:memory` `drain_ms` (10,000 by default, `memory.max_run_ms`).
-  The run that brings the node's count to zero tells the waiter: nothing polls. The host stops
-  first (it depends on the extension), so its endpoint has answered the callers it held. What
-  still runs after the wait is ended with its supervisor, counted in `left`.
+  When the server stops, the CMS closes its endpoint first, which answers the callers it holds. As
+  Oban then stops its queues (`MishkaAutomation.LastWrites`), with the repo still up, the node
+  closes to new memory runs (`drain/1`): each start is refused with `:draining`, or spilled to a
+  durable run when the workflow says `on_full: "spill"`, and the node waits for the runs in flight
+  to end, at most the app's `:memory` `drain_ms` (10,000 by default, `memory.max_run_ms`) and never
+  into the last two seconds of Oban's grace. The run that brings the node's count to zero tells the
+  waiter: nothing polls. Then the samples and the counts are written. What still runs after the
+  wait is ended with its supervisor, counted in `left`.
 
   A workflow's cap, a site's and its starts a second hold for the whole cluster
   (`MishkaAutomation.Memory.Cluster`, #159); the most one node holds is that node's.
@@ -461,7 +463,9 @@ defmodule MishkaAutomation.Memory do
     end
   end
 
-  defp drain_ms,
+  @doc "How long a drain waits at most (the app's `:memory` `drain_ms`), in milliseconds."
+  @spec drain_ms() :: non_neg_integer()
+  def drain_ms,
     do: Keyword.get(Application.get_env(:mishka_automation, :memory, []), :drain_ms, 10_000)
 
   @doc "The last failures this node kept of `workflow_id` (`MishkaAutomation.Memory.Stats.failures/1`)."

@@ -55,6 +55,7 @@ defmodule MishkaAutomationWeb.Pickers do
   require Ash.Query
 
   alias MishkaAutomation.Bots.Account
+  alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomation.{CodingMachine, People, ProjectMember}
   alias MishkaAutomation.Decisions.Audience
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -447,6 +448,18 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   def workflow_label(workflow, _state), do: workflow.name
+
+  @doc """
+  Where a workflow may listen in the chats of the form's site (`MishkaAutomation.Channels.Rooms.places/2`):
+  what the person may read, and what the form already holds.
+  """
+  @spec chat_places(map()) :: [{String.t(), String.t()}]
+  def chat_places(state) do
+    state
+    |> site_id()
+    |> Rooms.places(Map.get(state, :current_user))
+    |> Rooms.with_kept(MishkaAutomationWeb.FormState.value(state, :channel, ""))
+  end
 
   @doc """
   The options of a CMS event picker (a `:select` field in `:search` mode): the events a trigger

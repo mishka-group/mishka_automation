@@ -156,7 +156,7 @@ defmodule MishkaAutomation.AlertDeliverTest do
 
     assert Enum.map(Deliver.targets(), & &1.key) == ["bell", "card", "test_chat"]
 
-    assert Alert.deliver_options() == [
+    assert Alert.deliver_options(%{}) == [
              {"In their bell", "bell"},
              {"A decision card", "card"},
              {"Test chat", "test_chat"}
@@ -178,7 +178,7 @@ defmodule MishkaAutomation.AlertDeliverTest do
   end
 
   test "with no plugin the form offers the bell and a card only, and the drawer names a lost one" do
-    assert Alert.deliver_options() == [{"In their bell", "bell"}, {"A decision card", "card"}]
+    assert Alert.deliver_options(%{}) == [{"In their bell", "bell"}, {"A decision card", "card"}]
 
     assert unmarked(MishkaAutomationWeb.Control.Alerts.ways(%{deliver: ["bell", "slack"]})) ==
              "In their bell, slack (Needs a plugin)"

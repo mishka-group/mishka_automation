@@ -51,8 +51,14 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.FormState
+  alias MishkaCmsCore.Localized
 
   @scopes [:site, :project, :workflow, :team, :person]
+  # What Amount takes, in US dollars. A person's may be nothing at all: they then start no run that
+  # costs.
+  @least_usd 1
+  @least_usd_of_a_person 0
+  @most_usd 5000
   @most 50
 
   @doc "What a new budget may be for on the form: the site, a project, a workflow, a team of bots or a person."
@@ -382,15 +388,15 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
       validate MishkaAutomation.Trust.BudgetForm.Amount
 
-      validate compare(:amount, greater_than_or_equal_to: 1),
+      validate compare(:amount, greater_than_or_equal_to: @least_usd),
         where: [attribute_does_not_equal(:scope, :person)],
         message: dgettext_noop("mishka_gervaz", "At least 1 USD.")
 
-      validate compare(:amount, greater_than_or_equal_to: 0),
+      validate compare(:amount, greater_than_or_equal_to: @least_usd_of_a_person),
         where: [attribute_equals(:scope, :person)],
         message: dgettext_noop("mishka_gervaz", "At least 0 USD.")
 
-      validate compare(:amount, less_than_or_equal_to: 5000),
+      validate compare(:amount, less_than_or_equal_to: @most_usd),
         message: dgettext_noop("mishka_gervaz", "At most 5000 USD.")
 
       validate compare(:per_run, greater_than_or_equal_to: Decimal.new("0.01")),
@@ -559,33 +565,51 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
   @doc """
   The help of Amount: what the budget spent already when it is changed ("An amount under $13.00
-  holds it at once"), else what the site's month leaves; and that calls with no known price do not
-  count, when it has any.
+  holds it at once"), else what the site's month leaves; the least and the most it takes, as the
+  save checks them (a person's may be 0); and that calls with no known price do not count, when it
+  has any.
   """
   @spec amount_help(map()) :: String.t()
-  def amount_help(%{defaults: %{unpriced: true} = defaults}),
-    do: amount_help(%{defaults: %{defaults | unpriced: false}}) <> " " <> Words.not_counted()
+  def amount_help(%{defaults: defaults} = state) do
+    [spend_help(defaults), range_help(least(state)), uncounted_help(defaults)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
 
-  def amount_help(%{defaults: %{budget_id: id, spent: spent}})
-      when is_binary(id) and is_binary(spent),
-      do:
-        dgettext(
-          "mishka_gervaz",
-          "Model and tool spend. An amount under {$spent} holds it at once, because that is spent already.",
-          spent: spent
-        )
+  def amount_help(_state), do: amount_help(%{defaults: %{}})
 
-  def amount_help(%{defaults: defaults}), do: left_help(defaults)
-  def amount_help(_state), do: left_help(%{})
+  defp spend_help(%{budget_id: id, spent: spent}) when is_binary(id) and is_binary(spent),
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "Model and tool spend. An amount under {$spent} holds it at once, because that is spent already.",
+        spent: spent
+      )
 
-  defp left_help(%{left: left}) when is_binary(left),
+  defp spend_help(%{left: left}) when is_binary(left),
     do:
       dgettext("mishka_gervaz", "Model and tool spend. The site has {$left} left this month.",
         left: left
       )
 
-  defp left_help(_defaults),
-    do: dgettext("mishka_gervaz", "Model and tool spend, from 1 to 5,000 US dollars.")
+  defp spend_help(_defaults), do: dgettext("mishka_gervaz", "Model and tool spend.")
+
+  defp range_help(least),
+    do:
+      dgettext("mishka_gervaz", "From {$least} to {$most} US dollars.",
+        least: Localized.number(least),
+        most: Localized.number(@most_usd)
+      )
+
+  defp uncounted_help(%{unpriced: true}), do: Words.not_counted()
+  defp uncounted_help(_defaults), do: nil
+
+  defp least(state) do
+    case to_string(FormState.value(state, :scope, state.defaults[:scope])) do
+      "person" -> @least_usd_of_a_person
+      _other -> @least_usd
+    end
+  end
 
   @doc """
   The budgets that would still hold the calls of `budget` once it is deleted: its other period's,

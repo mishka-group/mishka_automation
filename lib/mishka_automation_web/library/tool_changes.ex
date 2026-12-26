@@ -131,6 +131,24 @@ defmodule MishkaAutomationWeb.Library.ToolChanges do
 
   def means_text(_claim), do: gettext("It is a change: a read-only key may not call it.")
 
+  @doc "What a page says of a tool its server changed since the site let it run alone, in one sentence."
+  @spec alone_text() :: String.t()
+  def alone_text, do: gettext("This tool has changed since you let it run alone.")
+
+  @doc "What the server changed there, and what follows."
+  @spec alone_why([ReadClaim.part()]) :: String.t()
+  def alone_why(changed),
+    do:
+      gettext(
+        "The server changed {$what}, so it asks a person before each call until somebody chooses again.",
+        what: Enum.map_join(changed, ", ", &part_text/1)
+      )
+
+  @doc "Whether `tool` ran alone and its server changed it since (ADR 0046)."
+  @spec alone_changed?(map()) :: boolean()
+  def alone_changed?(%{claim: %{alone_changed: [_one | _more]}}), do: true
+  def alone_changed?(_tool), do: false
+
   defp part_text(:server), do: gettext("its address")
   defp part_text(:name), do: gettext("its name")
   defp part_text(:schema), do: gettext("what it takes or gives")

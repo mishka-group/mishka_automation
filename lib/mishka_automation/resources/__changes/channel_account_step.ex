@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
   | `:back` | connecting, not at the first | one step back, and what was found there is asked again |
   | `:listen` | not disconnected | the way it listens; the platform is told when it was set up before |
   | `:start_over` | any but connected or paused | the first step again, with new secrets of the site's own; what was typed is gone |
-  | `:pause`, `:resume` | connected or failing, paused | holds it; turns it on and has what was kept told |
-  | `:disconnect` | any but disconnected | the platform is told (`c:MishkaAutomation.Channels.Platform.teardown/1`) and every secret is removed, whatever it answers |
+  | `:pause`, `:resume` | connected or failing, paused or failing | holds it; turns it on and has what was kept told and sent |
+  | `:disconnect` | any but disconnected | the platform is told (`c:MishkaAutomation.Channels.Platform.teardown/1`) and every secret is removed, whatever it answers; its rooms are kept for 30 days |
 
   The platform is asked before the transaction, never inside it. The write holds only while the
   account is still at the step it was read at, so two tabs never do one step twice.
@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
   alias Ash.Changeset
   alias Ash.Error.Changes.{InvalidArgument, InvalidAttribute}
   alias MishkaAutomation.{ChannelEvent, Plugins}
-  alias MishkaAutomation.Channels.{Accounts, Secrets}
+  alias MishkaAutomation.Channels.{Accounts, Outbox, Secrets}
   alias MishkaCmsCore.Localized
 
   @impl true
@@ -67,20 +67,22 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
   defp turn(:listen, %{state: state}) when state != :disconnected, do: :ok
   defp turn(:start_over, %{state: state}) when state not in [:connected, :paused], do: :ok
   defp turn(:pause, %{state: state}) when state in [:connected, :failing], do: :ok
-  defp turn(:resume, %{state: :paused}), do: :ok
+  defp turn(:resume, %{state: state}) when state in [:paused, :failing], do: :ok
   defp turn(:disconnect, %{state: state}) when state != :disconnected, do: :ok
 
   defp turn(_step, _account),
     do: {:error, gettext("This account is not at that step any more. Look at the page again.")}
 
-  defp after_it(changeset, :resume) do
+  # What waited goes on at once: an account turned on, or connected again after it had ended.
+  defp after_it(changeset, step) when step in [:resume, :next] do
     Changeset.after_transaction(changeset, fn
-      _changeset, {:ok, account} ->
+      _changeset, {:ok, %{state: :connected} = account} ->
         AshOban.schedule(ChannelEvent, :tell)
+        Outbox.go_on(account)
         {:ok, account}
 
-      _changeset, refused ->
-        refused
+      _changeset, answer ->
+        answer
     end)
   end
 
@@ -89,10 +91,10 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
   defp act(%Changeset{valid?: false} = changeset, _step, _actor), do: changeset
 
   defp act(changeset, :pause, _actor),
-    do: put(changeset, state: :paused, paused_at: DateTime.utc_now())
+    do: put(changeset, state: :paused, paused_at: DateTime.utc_now(), why: why(changeset))
 
   defp act(changeset, :resume, _actor),
-    do: put(changeset, state: :connected, paused_at: nil, failure: nil)
+    do: put(changeset, state: :connected, paused_at: nil, why: nil, failure: nil, refusals: 0)
 
   defp act(%{data: account} = changeset, step, actor) do
     case Accounts.platform(account) do
@@ -121,6 +123,8 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
         paused_at: nil,
         heard_at: nil,
         shaken_at: nil,
+        why: nil,
+        ended_at: nil,
         sealed_secrets: made(platform)
       )
 
@@ -151,7 +155,8 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
           step: account.step + 1,
           connected_at: DateTime.utc_now(),
           connected_by_id: actor && actor.id,
-          failure: nil
+          failure: nil,
+          refusals: 0
         )
     end
   end
@@ -312,8 +317,12 @@ defmodule MishkaAutomation.Resources.Changes.ChannelAccountStep do
         hints: %{},
         failure: nil,
         paused_at: nil,
+        why: why(changeset),
+        ended_at: DateTime.utc_now(),
         sealed_secrets: nil
       )
+
+  defp why(changeset), do: Changeset.get_argument(changeset, :why)
 
   defp made(platform),
     do: platform.info().makes |> Map.new(&{&1, Secrets.new()}) |> Secrets.seal()

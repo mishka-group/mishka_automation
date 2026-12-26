@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Test.Engine do
   @doc """
   Runs every queued job of the engine's queues (`queues/0`), again and again, until a round runs
   none: a branch's end wakes its run, whose job may open another group. Scheduled jobs (a retry's
-  backoff) run too when `scheduled: true`, and the queues named in `except:` are left alone.
+  backoff) run too when `scheduled: true`, or those due by a time it names, and the queues named in `except:` are left alone.
   """
   @spec drain(keyword()) :: :ok
   def drain(opts \\ []) do

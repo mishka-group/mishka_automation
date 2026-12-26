@@ -330,7 +330,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   # The page's filter row is one form of the table's filters: a change in it is the page's "filter" event.
   defp filter_form(view), do: form(view, "#workflows-filters-form")
 
-  test "Starts from lists the installed trigger types only, never a chat no plugin adds", ctx do
+  test "Starts from lists the installed trigger types only, a chat message among them", ctx do
     workflow(ctx, "Publish a post")
     view = open(ctx.conn)
 
@@ -345,8 +345,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     installed = :trigger_types |> MishkaAutomation.Plugins.infos() |> Enum.map(& &1.key)
 
     assert Enum.sort(offered) == Enum.sort(installed)
-    refute "chat" in offered
-    refute render(view) =~ "A chat message"
+    assert "chat" in offered
   end
 
   test "Level and Starts from are the table's selects and live in the address", ctx do
@@ -1858,7 +1857,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-role=automation-info]", "presses Run now")
     end
 
-    test "What starts it offers the installed trigger types only, never a chat no plugin adds",
+    test "What starts it offers the installed trigger types only, a chat message among them",
          ctx do
       view = ctx.conn |> new_window() |> go_to("trigger")
 
@@ -1875,7 +1874,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                |> Enum.map(& &1.key)
                |> Enum.sort()
 
-      refute "chat" in offered
+      assert "chat" in offered
     end
 
     test "a picked CMS event names the fields it hands the run, as the Triggers tab does", ctx do

@@ -21,6 +21,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
   the server's name, nobody answers it, and the agent reads why (`server_removed`). The card of a
   run's step that asks about such tools ends the same way, and its run goes on without them.
 
+  `tools_changed/1` draws the open cards of an outside server's tools again once the server says other
+  words for them, the card of a workflow's step that calls one too.
+
   `look_again/1` is asked by a person's yes (`MishkaAutomation.Resources.Changes.AsShown`): when the
   record changed since the card was drawn, the card is drawn again with the values of now.
 
@@ -38,9 +41,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Call, Caller, Servers}
+  alias MishkaAutomation.Hub.{Asked, Call, Caller, Servers}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Resources.Changes.AgentOnCard
+  alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Wait
   alias MishkaCmsCore.Accounts.User
 
@@ -98,6 +103,41 @@ defmodule MishkaAutomation.Hub.AskedCard do
     |> Enum.each(&end_card(&1, calls[&1.id], server))
   end
 
+  @doc """
+  Draws the open cards again, of the hub's calls and of the runs' steps, that ask about a tool of
+  `server` which is not as they show it, once the server lists other tools, so a person reads its
+  words of now before they answer.
+  """
+  @spec tools_changed(struct()) :: :ok
+  def tools_changed(server) do
+    named = Servers.tools_start(server.prefix)
+
+    calls =
+      HubCall
+      |> Ash.Query.filter(
+        outcome == :asked and is_nil(ran_at) and string_starts_with(tool, ^named)
+      )
+      |> Ash.Query.select([:card_id])
+      |> Ash.read!(authorize?: false, tenant: server.site_id)
+
+    steps =
+      Wait
+      |> Ash.Query.filter(
+        kind == :decision and state == :open and
+          string_starts_with(fragment("(? #>> '{calls,name}')", decision), ^named)
+      )
+      |> Ash.Query.select([:id])
+      |> Ash.read!(authorize?: false, tenant: server.site_id)
+
+    for id when is_binary(id) <- Enum.map(calls, & &1.card_id) ++ Enum.map(steps, & &1.id),
+        {:ok, %Wait{state: :open} = card} <- [
+          Ash.get(Wait, id, authorize?: false, tenant: server.site_id)
+        ],
+        do: look_again(card)
+
+    :ok
+  end
+
   @doc "How many times `card` was drawn: once when it opened, once more each time its record had changed."
   @spec drawn(struct()) :: pos_integer()
   def drawn(%{decision: %{"drawn" => drawn}}) when is_integer(drawn), do: drawn
@@ -114,32 +154,69 @@ defmodule MishkaAutomation.Hub.AskedCard do
     with {:ok, %Wait{state: :open} = now} <-
            Ash.get(Wait, id, authorize?: false, tenant: site_id),
          {:drawn, true} <- {:drawn, drawn(now) == drawn(card)},
-         {:ok, %HubCall{} = call} <- waiting_call(now),
-         {:ok, caller} <- asker(call, now),
-         {:changed, told, shown, seen} <- Call.look_again(caller, call) do
+         {:changed, drawing} <- looked(now) do
       now
-      |> Ash.Changeset.for_update(
-        :draw_again,
-        %{shown: again(shown, told), call: call, seen: seen},
-        authorize?: false,
-        tenant: site_id
-      )
+      |> Ash.Changeset.for_update(:draw_again, drawing, authorize?: false, tenant: site_id)
       |> Ash.update()
 
-      {:changed, read_again()}
+      {:changed, read_again(card)}
     else
-      {:drawn, false} -> {:changed, read_again()}
+      {:drawn, false} -> {:changed, read_again(card)}
       {:refused, why} -> {:changed, not_any_more(why)}
       _as_shown_or_ended -> :as_shown
     end
   end
 
+  # A step's card keeps what it hands the tool, which nothing of the server's changes. A tool that is
+  # not listed, or is off, is what the run waits for once it goes on.
+  defp looked(%{decision: %{"calls" => %{"name" => name, "does" => old}} = decision} = card)
+       when is_binary(old) do
+    with %{claim: %{place: _place}} = tool <- Tools.of(name, card.site_id),
+         mark when mark != nil <- decision["handed"],
+         now when now != mark <- Handed.reseal(mark, Asked.marks(tool)) do
+      does = Asked.does(tool)
+
+      body =
+        decision["body"]
+        |> String.replace_prefix(Handed.tool_changed() <> "\n\n", "")
+        |> String.replace(old, does, global: false)
+
+      {:changed,
+       %{
+         shown: %{
+           "body" => Handed.tool_changed() <> "\n\n" <> body,
+           "calls" => %{"name" => name, "does" => does},
+           "handed" => now
+         },
+         seen: %{}
+       }}
+    else
+      _as_shown_or_not_there -> :as_shown
+    end
+  end
+
+  defp looked(card) do
+    with {:ok, %HubCall{} = call} <- waiting_call(card),
+         {:ok, caller} <- asker(call, card),
+         {:changed, told, shown, seen} <- Call.look_again(caller, call),
+         do: {:changed, %{shown: again(shown, told), call: call, seen: seen}}
+  end
+
   defp again(shown, told), do: Map.update!(shown, "body", &(told <> "\n" <> &1))
 
-  defp read_again,
+  defp read_again(%{decision: %{"calls" => _outside}}), do: tool_read_again()
+  defp read_again(%{decision: %{"tool" => "outside:" <> _tool}}), do: tool_read_again()
+
+  defp read_again(_card),
     do:
       gettext(
         "The record changed after this was asked, so nothing was approved. The card shows it as it is now: read it again, then answer."
+      )
+
+  defp tool_read_again,
+    do:
+      gettext(
+        "The tool changed after this was asked, so nothing was approved. The card says what it does now: read it again, then answer."
       )
 
   defp not_any_more(why),

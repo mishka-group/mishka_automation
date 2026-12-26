@@ -22,9 +22,13 @@ defmodule MishkaAutomation.Alert.Deliver do
   ## A plugin's target
 
   The event is run once per target with `%{alert:, target:, message:, delivered: false,
-  targets: []}`; the hook whose target it is sends the message and answers `delivered: true`.
-  `message` is `%{title:, body:, link:}`. To be offered in the alert's form, the same hook adds
-  `%{key:, label:}` to `targets` when it is run with no alert (`targets/0`):
+  targets: [], site_id:, actor:}`; the hook whose target it is sends the message and answers
+  `delivered: true`. `message` is `%{title:, body:, link:}`. To be offered in the alert's form, the
+  same hook adds `%{key:, label:}` to `targets` when it is run with no alert (`targets/2`), for the
+  site `site_id` (nil for none) and what `actor` may see there (`:system` when a stored alert is
+  read, which already names its targets).
+
+  The rooms of the site's chats are such targets (`MishkaAutomation.Hooks.ChatAlerts`).
 
       defmodule MyPlugin.AlertTarget do
         use MishkaInstaller.Event.Hook, event: "automation:alert:deliver"
@@ -81,24 +85,26 @@ defmodule MishkaAutomation.Alert.Deliver do
   def own, do: @own
 
   @doc """
-  Every target the form offers, each `%{key:, label:, plugin?:}`: the bell, a decision card, then
-  the ones installed plugins add, in the order of their hooks.
+  Every target the form offers `actor` on the site `site_id`, each `%{key:, label:, plugin?:}`: the
+  bell, a decision card, then the ones installed plugins add, in the order of their hooks.
   """
-  @spec targets() :: [map()]
-  def targets do
+  @spec targets(String.t() | nil, map() | :system | nil) :: [map()]
+  def targets(site_id \\ nil, actor \\ :system) do
     [
       %{key: "bell", label: gettext("In their bell"), plugin?: false},
       %{key: "card", label: gettext("A decision card"), plugin?: false}
-    ] ++ added()
+    ] ++ added(site_id, actor)
   end
 
-  defp added do
+  defp added(site_id, actor) do
     case MishkaInstaller.Event.Hook.call(@event, %{
            alert: nil,
            target: nil,
            message: nil,
            delivered: false,
-           targets: []
+           targets: [],
+           site_id: site_id,
+           actor: actor
          }) do
       %{targets: targets} when is_list(targets) ->
         for %{key: key} = target <- targets, is_binary(key), key not in @own do
@@ -111,20 +117,27 @@ defmodule MishkaAutomation.Alert.Deliver do
     end
   end
 
-  @doc "The targets of `keys` no installed plugin delivers: the ones the drawer says need a plugin."
-  @spec needs_plugin([String.t()]) :: [String.t()]
-  def needs_plugin(keys) do
-    known = MapSet.new(added(), & &1.key)
-    Enum.reject(keys, &(&1 in @own or MapSet.member?(known, &1)))
+  @doc """
+  The targets of `keys` that nothing delivers on the site `site_id`, of those `actor` may see: the
+  ones the drawer says need a plugin. Nothing is asked for the bell and a card alone.
+  """
+  @spec needs_plugin([String.t()], String.t() | nil, map() | :system | nil) :: [String.t()]
+  def needs_plugin(keys, site_id \\ nil, actor \\ :system) do
+    case Enum.reject(keys, &(&1 in @own)) do
+      [] ->
+        []
+
+      others ->
+        known = site_id |> added(actor) |> MapSet.new(& &1.key)
+        Enum.reject(others, &MapSet.member?(known, &1))
+    end
   end
 
-  @doc "A target's name in words, as the form and the Control room say it."
-  @spec label(String.t()) :: String.t()
-  def label(key) do
-    case Enum.find(targets(), &(&1.key == key)) do
-      %{label: label} -> label
-      nil -> key
-    end
+  @doc "The names of the targets of `keys` in words on the site `site_id`, with whether each is there."
+  @spec named([String.t()], String.t() | nil) :: [{String.t(), boolean()}]
+  def named(keys, site_id) do
+    known = site_id |> targets() |> Map.new(&{&1.key, &1.label})
+    for key <- keys, do: {Map.get(known, key, key), is_map_key(known, key)}
   end
 
   @doc """
@@ -179,7 +192,15 @@ defmodule MishkaAutomation.Alert.Deliver do
   end
 
   defp send_to(target, alert, message) do
-    state = %{alert: alert, target: target, message: message, delivered: false, targets: []}
+    state = %{
+      alert: alert,
+      target: target,
+      message: message,
+      delivered: false,
+      targets: [],
+      site_id: alert.site_id,
+      actor: :system
+    }
 
     case MishkaInstaller.Event.Hook.call(@event, state) do
       %{delivered: true} ->

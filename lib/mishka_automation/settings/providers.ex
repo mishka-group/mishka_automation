@@ -410,7 +410,7 @@ defmodule MishkaAutomation.Settings.Providers do
         model.id
 
       {false, true} when is_binary(model.unsafe) ->
-        gettext("{$model} (not safe)", model: model.id)
+        gettext("{$model} (did not pass Safety)", model: model.id)
 
       {false, true} ->
         gettext("{$model} (off)", model: model.id)

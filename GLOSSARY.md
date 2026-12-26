@@ -339,6 +339,11 @@ _Avoid_: connection (that is a step's sign-in), user (that is a person of the si
 **Room**:
 One place an account is in and can write to: a direct talk, a group or a channel of the platform.
 
+**Delivery** (to a room):
+One message of the site in the queue of a room (`MishkaAutomation.ChannelDelivery`), with how it ended:
+sent, not delivered, or may have arrived.
+_Avoid_: message (that is what a chat holds), outbox (that is the module)
+
 **Practice chat**:
 The chat platform of a development site (`MishkaAutomation.Channels.Practice`): it lives in this
 server's memory, meets the same address and checks as any platform, and is not in a production build.
@@ -350,6 +355,14 @@ says so; nobody else acts on it.
 
 **Guest**:
 A person in a chat whose account is linked to nobody of the site. A guest may ask, never order.
+
+**Linked person**:
+A person in a chat who sent a link code and is somebody of the site there (`MishkaAutomation.ChannelIdentity`).
+They may do in the chat what they may do in the admin, and no more.
+
+**Link code**:
+What links one person once (`MishkaAutomation.ChannelLinkCode`). It ends by itself, and is burned in a group.
+_Avoid_: invite, token
 _Avoid_: anonymous, visitor (that is who reads the site)
 
 **Coding agent**:
@@ -1213,7 +1226,8 @@ _Avoid_: remote tool, connector, integration
 
 **Read claim** (`MishkaAutomation.Hub.Servers.ReadClaim`, ADR 0046):
 What an outside server says of its own tool (`readOnlyHint`). The tool is a change until a person of
-the site confirms that it only reads, and again once the server changes it.
+the site confirms that it only reads, and again once the server changes it. A site's "On its own" for the tool
+stands on the same mark: once the server changes it, the tool asks first until a person chooses again.
 _Avoid_: trusted tool, safe tool
 
 **Server kind**:

@@ -148,6 +148,9 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   defp unpair_text(%{paired_at: nil}),
     do: gettext("It never connected. Its pairing code stops at once and it leaves the list.")
 
+  defp unpair_text(%{state: :key_ended}),
+    do: gettext("Its key does not work any more. Unpaired, it leaves the list.")
+
   defp unpair_text(%{key_name: name}) when is_binary(name),
     do:
       gettext("Its key \"{$name}\" stops at once, unless you keep it, and it leaves the list.",
@@ -180,6 +183,11 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   defp now(%{state: :paused}),
     do: {gettext("It is paused"), gettext("It takes no new task until it takes work again.")}
+
+  defp now(%{state: :key_ended}),
+    do:
+      {gettext("Its key does not work any more"),
+       gettext("Give the machine a new key. Then its agent can claim a task again.")}
 
   defp now(%{kind: :mcp}),
     do:
@@ -311,7 +319,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
         </span>
         <span class="relative z-[1] flex justify-end max-[760px]:justify-start">
           <Components.action_button
-            :if={row.moves? and row.state in [:here, :next]}
+            :if={MachineWords.moves?(row, @record)}
             phx-click="machine_step_model"
             phx-value-step={row.id}
             data-testid="machine-step-model"

@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert has_element?(page, "[data-testid=channel-listens]", "It calls an address of this site")
     assert has_element?(page, "[data-testid=channel-hears]", "Its buttons")
     refute has_element?(page, "[data-testid=channel-hears]", "Commands")
-    assert later(page) == ["channel-later-rooms", "channel-later-log"]
+    assert later(page) == []
 
     {:ok, connect, _html} =
       page
@@ -150,7 +150,6 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert {:error, {:live_redirect, %{to: ^bots_path}}} = live(conn, Routes.teams_path())
 
     for {key, label} <- [
-          {"telegram", "Telegram"},
           {"slack", "Slack"},
           {"discord", "Discord"},
           {"github", "GitHub"},

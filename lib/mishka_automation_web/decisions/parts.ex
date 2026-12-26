@@ -249,6 +249,45 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def person(_none), do: gettext("someone")
 
+  @doc """
+  What a given `card` says to the reader `me` (their id): the giver reads whom they gave it to and
+  that they may still answer it, the person it was given to reads who gave it to them, and anyone
+  else reads both names. A card that moved on by itself names no giver.
+  """
+  @spec given_words(map(), String.t() | nil) :: String.t()
+  def given_words(%{given_by_id: me} = card, me) when is_binary(me),
+    do:
+      gettext(
+        "You gave this card to {$name} {$ago}. They were told in the admin. You can still answer it until they do.",
+        name: person(card.given_to),
+        ago: ago(card.given_at)
+      )
+
+  def given_words(%{given_to_id: me, given_by_id: nil} = card, me),
+    do: gettext("This card was given to you {$ago}.", ago: ago(card.given_at))
+
+  def given_words(%{given_to_id: me} = card, me),
+    do:
+      gettext("{$name} gave you this card {$ago}.",
+        name: person(card.given_by),
+        ago: ago(card.given_at)
+      )
+
+  def given_words(%{given_by_id: nil} = card, _me),
+    do:
+      gettext("This card was given to {$name} {$ago}.",
+        name: person(card.given_to),
+        ago: ago(card.given_at)
+      )
+
+  def given_words(card, _me),
+    do:
+      gettext("{$giver} gave this card to {$name} {$ago}.",
+        giver: person(card.given_by),
+        name: person(card.given_to),
+        ago: ago(card.given_at)
+      )
+
   @doc "A duration in words, as the design says how long a run waited: 45 s, 6 min, 2 h, 72 h."
   @spec waited(integer() | nil) :: String.t()
   def waited(nil), do: "—"
@@ -491,6 +530,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp card_tag(%{state: :taken_back}), do: taken_back_entry()
   defp card_tag(%{state: :cancelled} = card), do: state_entry(card)
   defp card_tag(card), do: class_entry(card.card_class)
+
+  defp deck_from(%{state: :open, given_to_id: me} = card, me) when is_binary(me),
+    do: gettext("Given to you") <> " · " <> from(card)
 
   defp deck_from(%{state: :open, given_to_id: given} = card, _me) when not is_nil(given),
     do: gettext("Given to {$name}", name: person(card.given_to)) <> " · " <> from(card)

@@ -387,7 +387,7 @@ defmodule MishkaAutomation.AI.Evals.Small do
            reads: reads
          ) do
       {:ok, %{asked: true} = tried} ->
-        {:ok, Map.take(tried, [:data, :cost, :kept])}
+        {:ok, Map.take(tried, [:data, :cost, :unpriced, :kept])}
 
       {:ok, %{data: %{"failed" => failed}}} ->
         {:no_result, Read.stopped(failed)}

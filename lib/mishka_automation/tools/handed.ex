@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Tools.Handed do
   @unseen ~r/[\p{Cc}\p{Zs}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]+/u
   @line_end ~r/\r\n?|[\x{85}\x{2028}\x{2029}]/u
   @unseen_in_line ~r/(?!\n)[\p{Cc}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]/u
+  @hidden ~r/[\p{Cc}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{AD}\x{34F}\x{61C}\x{180E}\x{3164}\x{FFA0}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]/u
   @salt "mishka automation handed "
 
   @doc """
@@ -106,7 +107,42 @@ defmodule MishkaAutomation.Tools.Handed do
       "One 2. Two"
   """
   @spec clean(term()) :: String.t()
-  def clean(text), do: text |> to_string() |> String.replace(@unseen, " ") |> String.trim()
+  def clean(text) do
+    text = to_string(text)
+
+    if one_line?(text),
+      do: String.trim(text),
+      else: text |> String.replace(@unseen, " ") |> String.trim()
+  end
+
+  @doc """
+  `text` with a space for each letter nobody sees, its line breaks kept: for a value that is shown
+  as it is and never has to be sent back letter by letter.
+  """
+  @spec visible(String.t()) :: String.t()
+  def visible(text),
+    do: if(seen?(text), do: text, else: String.replace(text, @unseen_in_line, " "))
+
+  # Most texts are plain ASCII with nothing to take out, and the catalogue asks for every text of
+  # every outside tool's inputs: walking the bytes costs a small part of the expression.
+  defp seen?(<<letter, rest::binary>>) when letter in 32..126 or letter == ?\n, do: seen?(rest)
+  defp seen?(rest), do: rest == ""
+
+  defp one_line?(<<"  ", _rest::binary>>), do: false
+  defp one_line?(<<letter, rest::binary>>) when letter in 32..126, do: one_line?(rest)
+  defp one_line?(rest), do: rest == ""
+
+  @doc """
+  Whether `text` holds a letter nobody sees or a line break, so it cannot be shown on one line as
+  it is. A space of any kind is seen.
+
+      iex> MishkaAutomation.Tools.Handed.hidden_letters?("city\u200B")
+      true
+      iex> MishkaAutomation.Tools.Handed.hidden_letters?("Straße 5")
+      false
+  """
+  @spec hidden_letters?(String.t()) :: boolean()
+  def hidden_letters?(text), do: String.match?(text, @hidden)
 
   @doc """
   The card's `look` with the whole of `arguments` as a list of names and values: its button says
@@ -208,24 +244,28 @@ defmodule MishkaAutomation.Tools.Handed do
   @spec seal(term(), %{String.t() => String.t()} | nil) :: String.t()
   def seal(data, nil), do: seal(data)
 
-  def seal(data, seen),
-    do: seal(data) <> "." <> (seen |> Enum.sort() |> Enum.map(&Tuple.to_list/1) |> seal())
+  def seal(data, seen), do: data |> seal() |> joined(seen)
+
+  defp joined(handed, seen),
+    do: handed <> "." <> (seen |> Enum.sort() |> Enum.map(&Tuple.to_list/1) |> seal())
 
   @doc """
-  What the card drawn again says first, from the marks `before`, which the person answered, and
-  `now` (`seal/2`): that the record changed since, or that the step hands on something else.
+  The mark of a card, `mark` (`seal/2`), once what it asks about is as `seen` says and what it hands
+  on is as it was.
   """
-  @spec changed(String.t() | nil, String.t() | nil) :: String.t()
-  def changed(before, now) do
+  @spec reseal(String.t(), %{String.t() => String.t()}) :: String.t()
+  def reseal(mark, seen), do: joined(mark |> marks() |> hd(), seen)
+
+  @doc """
+  What the card drawn again says first, from the mark `before`, which the person answered, and `card`
+  as it is now (its `handed` of `seal/2` and the tool it `calls`): that the record changed since, that
+  the outside server's tool did, or that the step hands on something else.
+  """
+  @spec changed(String.t() | nil, map()) :: String.t()
+  def changed(before, card) do
     with [handed, _seen] <- marks(before),
-         [^handed, _seen_now] <- marks(now) do
-      plain(
-        "default",
-        gettext_noop(
-          "The record changed since this was asked. What stands here now is how it is now."
-        ),
-        []
-      )
+         [^handed, _seen_now] <- marks(card[:handed]) do
+      changed(card)
     else
       _handed_other ->
         plain(
@@ -235,6 +275,30 @@ defmodule MishkaAutomation.Tools.Handed do
         )
     end
   end
+
+  defp changed(%{calls: %{does: words}}) when is_binary(words), do: tool_changed()
+
+  defp changed(_changes_a_record),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The record changed since this was asked. What stands here now is how it is now."
+        ),
+        []
+      )
+
+  @doc "What a card says once the outside server's tool it asks about is not as it said."
+  @spec tool_changed() :: String.t()
+  def tool_changed,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The tool changed after this was asked: its server's address, its words or what it takes. This is what it says now."
+        ),
+        []
+      )
 
   defp marks(mark) when is_binary(mark), do: String.split(mark, ".")
   defp marks(_none), do: []

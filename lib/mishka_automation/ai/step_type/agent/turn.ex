@@ -145,7 +145,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
       _woken ->
         denied = denied(resume, plan)
-        approvals = Review.approvals(turn.pending, resume)
+        approvals = Review.approvals(turn.pending, resume, Tools.facts(plan))
         loop(settings, data, context, turns, %{plan | approvals: approvals, denied: denied}, turn)
     end
   end

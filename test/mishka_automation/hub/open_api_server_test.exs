@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
   import ExUnit.CaptureLog
 
   alias MishkaAutomation.Hub.{Call, Catalog, Servers}
+  alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.{HubCall, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Test.{Engine, HubLua, OutsideApi, OutsideServer}
   alias MishkaCmsCore.Install.Extensions
@@ -59,6 +60,34 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
   end
 
   defp messages(%{errors: errors}), do: Enum.map_join(errors, " ", &Exception.message/1)
+
+  # The service lists one search, with a filter of `fields` fields.
+  defp search!(ctx, fields) do
+    filter = %{
+      "name" => "filter",
+      "in" => "query",
+      "style" => "deepObject",
+      "schema" => %{
+        "type" => "object",
+        "properties" =>
+          Map.new(1..fields, &{"f#{&1}", %{"type" => "string", "title" => "Field #{&1}"}})
+      }
+    }
+
+    search = %{"operationId" => "findOrders", "parameters" => [filter]}
+
+    OutsideApi.set!(
+      ctx.api,
+      :description,
+      OutsideApi.description(%{"/orders" => %{"get" => search}})
+    )
+
+    act!(ctx.server, :refresh, ctx)
+    :ok
+  end
+
+  defp tool!(ctx, name),
+    do: ctx.site.id |> Servers.site_tools() |> Enum.find(&(&1.name == name))
 
   describe "adding a service" do
     test "reads its description into tools of the site, in the service's own words", ctx do
@@ -230,13 +259,78 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       for {described, said} <- [
             {{200, "<html>"}, "There is no OpenAPI description at this address"},
             {{404, "gone"}, "The address of the OpenAPI file answered HTTP 404."},
-            {{200, String.duplicate("a", 8 * 1024 * 1024 + 1)}, "larger than"}
+            {{200, String.duplicate("a", 16 * 1024 * 1024 + 1)}, "larger than"}
           ] do
         OutsideApi.set!(ctx.api, :described, fn _request -> described end)
         read = act!(server, :refresh, ctx)
         assert read.last_error =~ said
         assert read.tools == server.tools
       end
+    end
+
+    test "one that would fill the memory is stopped, and the tools stay", ctx do
+      server = added!(ctx)
+      many = String.duplicate(~s({"a":1},), 1_300_000)
+      text = ~s({"openapi":"3.1.0","paths":{},"x":[) <> many <> "1]}"
+      OutsideApi.set!(ctx.api, :described, fn _request -> {200, [], text} end)
+
+      assert %{last_error: error, tools: tools} = act!(server, :refresh, ctx)
+      assert error =~ "too much memory or time to read"
+      assert tools == server.tools
+    end
+
+    test "one whose tools would repeat a long text without end is stopped too", ctx do
+      server = added!(ctx)
+      long = String.duplicate("words ", 35_000)
+
+      text = """
+      openapi: 3.1.0
+      x: &long "\\0#{long}"
+      paths:
+        /orders:
+          get:
+            operationId: listOrders
+            parameters:
+              - name: sort
+                in: query
+                schema: {enum: [#{Enum.map_join(1..2_000, ", ", fn _one -> "*long" end)}]}
+      """
+
+      OutsideApi.set!(ctx.api, :described, fn _request -> {200, [], text} end)
+
+      assert %{last_error: error, tools: tools} = act!(server, :refresh, ctx)
+      assert error =~ "too much memory or time to read"
+      assert tools == server.tools
+    end
+
+    test "whose address has a query of its own sends each name of it once", ctx do
+      paths = %{
+        "/orders" => %{
+          "get" => %{
+            "operationId" => "listOrders",
+            "parameters" => [
+              %{"name" => "edition", "in" => "query"},
+              %{"name" => "filter", "in" => "query", "schema" => %{"type" => "object"}}
+            ]
+          }
+        }
+      }
+
+      OutsideApi.set!(ctx.api, :description, OutsideApi.description(paths))
+      server = added!(ctx, %{url: ctx.api.url <> "?edition=2"})
+      assert server.spec_facts["typed"] == ["edition"]
+      heard()
+
+      call = fn filter ->
+        Call.run(caller(ctx), "outside:shop:listorders", %{"filter" => filter}, asked: true)
+      end
+
+      assert {:ok, _answer} = call.(%{"status" => "open"})
+      assert [%{query: "edition=2&status=open"}] = heard()
+
+      assert {:failed, sentence} = call.(%{"edition" => "9"})
+      assert sentence =~ "The address of the service already says edition"
+      assert heard() == []
     end
 
     test "with more than 50 operations gives no tool; one that grew keeps what it gave", ctx do
@@ -311,6 +405,25 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       assert JSON.decode!(request.body) == %{"sku" => "a-1", "count" => 2}
     end
 
+    test "a call its schema refuses is refused at once, and no person is asked", ctx do
+      for {args, sentences} <- [
+            {%{"body" => %{"sku" => "a-1"}}, ["sku is required", "body is not taken here"]},
+            {%{"sku" => "a-1", "body" => %{}}, ["body is not taken here"]},
+            {%{"sku" => "a-1", "count" => "two"}, ["count must be a whole number"]}
+          ] do
+        assert {:refused, {:invalid, said, _table}} =
+                 Call.run(caller(ctx), "outside:shop:createorder", args)
+
+        for sentence <- sentences, do: assert(unmarked(said) =~ sentence)
+      end
+
+      assert Ash.count!(Wait, opts(ctx)) == 0
+      assert heard() == []
+
+      assert {:asked, _card} =
+               Call.run(caller(ctx), "outside:shop:createorder", %{"sku" => "a", "count" => nil})
+    end
+
     test "a read asks until a person of the site confirms it, then runs alone", ctx do
       name = "outside:shop:listorders"
       assert {:asked, _card} = Call.run(caller(ctx), name, %{"status" => "open"})
@@ -329,6 +442,27 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       act!(ctx.server, :refresh, ctx)
       assert {:asked, _card} = Call.run(caller(ctx), name, %{})
       assert Enum.all?(heard(), &(&1.host == "docs.shop.example"))
+    end
+
+    test "a shortened input says so, is held to its kind, and a hidden change asks again", ctx do
+      name = "outside:shop:findorders"
+      :ok = search!(ctx, 3_000)
+      :ok = OutsideServer.confirm!(name, ctx.admin, ctx.site.id)
+      heard()
+
+      assert [%{name: "filter", schema: filter}] = ToolInputs.of(tool!(ctx, name))
+      assert ToolInputs.said(filter) =~ "Its fields are not listed here."
+
+      assert {:ok, _answer} = Call.run(caller(ctx), name, %{"filter" => %{"f1" => "a"}})
+      assert [%{query: "filter%5Bf1%5D=a"}] = heard()
+      refused = Call.run(caller(ctx), name, %{"filter" => "a"})
+      assert unmarked(inspect(refused)) =~ "filter must be an object"
+      assert heard() == []
+
+      :ok = search!(ctx, 3_001)
+      heard()
+      assert {:asked, _card} = Call.run(caller(ctx), name, %{"filter" => %{"f1" => "a"}})
+      assert heard() == []
     end
 
     test "a removal is a permanent change", ctx do
@@ -371,6 +505,41 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       assert {:failed, sentence} = call.()
       refute sentence =~ "secret words"
       assert sentence =~ "sign"
+    end
+
+    test "a refused key is told on the row until a call works or it has a new key", ctx do
+      {:ok, server} =
+        ctx.server
+        |> Ash.Changeset.for_update(:edit, keyed(), actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update()
+
+      Engine.drain()
+
+      call = fn status ->
+        OutsideApi.set!(ctx.api, :answer, fn _request -> {status, %{}} end)
+        Call.run(caller(ctx), "outside:shop:createorder", %{"sku" => "a"}, asked: true)
+      end
+
+      assert {:ok, _answer} = call.(200)
+      assert %{refused_at: nil} = row(server)
+      assert {:failed, _sentence} = call.(401)
+      assert %{refused_at: %DateTime{} = at, health: :healthy, failures: 0} = row(server)
+      assert {:failed, _sentence} = call.(403)
+      assert %{refused_at: ^at} = act!(row(server), :refresh, ctx)
+      assert {:ok, _answer} = call.(200)
+      assert %{refused_at: nil} = row(server)
+
+      assert {:failed, _sentence} = call.(401)
+
+      server
+      |> row()
+      |> Ash.Changeset.for_update(:rotate_key, %{key: @key <> "2"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      assert %{refused_at: nil} = row(server)
     end
 
     test "a value that would leave its place is said to the caller, and counts for nothing",

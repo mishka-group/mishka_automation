@@ -58,10 +58,10 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     for key <-
           ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check
-             share_post check_receipts),
+             share_post share_mastodon check_receipts),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "25")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "26")
     assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "4")
     assert has_element?(view, "[data-testid=templates-chip-Engineering]", "7")
@@ -103,12 +103,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     @sentence "It needs Mishka Blog, which is not installed."
 
     test "says so on its card, which cannot be pressed", ctx do
-      {view, _html} = open(ctx)
+      {view, _html} = open(ctx, "?cat=Content")
       card = "[data-testid=template-card-url_to_draft]"
 
       assert has_element?(view, "[data-testid=template-refused-url_to_draft]", words(@sentence))
       assert has_element?(view, card <> "[disabled]")
       refute has_element?(view, card, words("Use"))
+      {view, _html} = open(ctx)
       refute has_element?(view, "[data-testid=template-card-watch_site][disabled]")
     end
 
@@ -128,7 +129,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     test "is offered as any other once it is", ctx do
       MishkaAutomation.Test.BlogDesk.install!()
-      {view, _html} = open(ctx)
+      {view, _html} = open(ctx, "?cat=Content")
       refute has_element?(view, "[data-testid=template-refused-url_to_draft]")
 
       view |> element("[data-testid=template-card-url_to_draft]") |> render_click()
@@ -144,6 +145,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?template=watch_site&use=1")
     view |> element("[data-testid=template-use-step-by-step]") |> render_click()
     assert_patch(view, @root <> "?step=1&template=watch_site")
+
+    # On a narrow page the panel is below the gallery, so the focus goes to its head.
+    assert has_element?(view, "#template-setup-title", words("Watch"))
+
+    assert [["focus", %{"to" => "#template-setup-title"}]] =
+             after_submit(view, "template-setup-title")
+
     assert has_element?(view, "[data-testid=template-card-watch_site]", words("In setup →"))
     assert has_element?(view, "[data-testid=template-steps]", words("Check the address"))
     assert has_element?(view, "[data-testid=template-steps]", words("A person decides"))
@@ -587,6 +595,15 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       render(view)
     end
 
+    # The panel is sticky, so whatever is drawn in it stays under the admin's top bar.
+    test "the window stands beside the panel that asks for it, not in it", ctx do
+      view = connect(ctx)
+
+      assert has_element?(view, "#template-connect-window")
+      assert has_element?(view, "[data-testid=template-setup]")
+      refute has_element?(view, "[data-testid=template-setup] #template-connect-window")
+    end
+
     test "a refused check keeps the form open with the reason, and saves nothing", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
       view = connect(ctx)
@@ -894,6 +911,27 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       end
 
       refute has_element?(taken(ctx.site_conn, "&step=2"), box)
+    end
+  end
+
+  describe "a question that takes a number" do
+    @month "How much may it spend each month? (US dollars) From 1 to 500."
+    @day "And at most each day? (US dollars) From 1 to 500."
+    @wait "Hours the card waits for an answer. From 1 to 720."
+
+    test "says from what to what before a person types, for a site admin and a master", ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+
+      for key <- ["url_to_draft", "ask_notes"],
+          {conn, site} <- [{ctx.site_conn, ""}, {ctx.conn, "&site=#{ctx.site.id}"}] do
+        {:ok, view, _html} = live(conn, @root <> "?template=#{key}&step=3" <> site)
+        said = view |> render_async() |> unmarked()
+
+        assert said =~ @month
+        assert said =~ @day
+        if key == "url_to_draft", do: assert(said =~ @wait)
+        refute said =~ "This must be from"
+      end
     end
   end
 

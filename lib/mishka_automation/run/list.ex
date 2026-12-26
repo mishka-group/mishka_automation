@@ -51,7 +51,6 @@ defmodule MishkaAutomation.Run.List do
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Run, Wait, Workflow}
   alias MishkaAutomation.Run.Helpers
-  alias MishkaAutomation.Settings.Features
 
   @states %{
     "running" => [:run, :timer, :budget],
@@ -101,13 +100,10 @@ defmodule MishkaAutomation.Run.List do
   def shown_states(word), do: Map.get(@states, word, [])
 
   @doc """
-  The words of the Started by filter with the kind each keeps, in the select's order. "A chat
-  message" is left out while chat is off (`MishkaAutomation.Settings.Features`).
+  The words of the Started by filter with the kind each keeps, in the select's order.
   """
   @spec starters() :: [{String.t(), atom()}]
-  def starters do
-    Enum.reject(@starters, fn {word, _kind} -> word == "chat" and not Features.on?(:chat) end)
-  end
+  def starters, do: @starters
 
   @doc "The words of the How it ran filter: `durable` and `memory` (`MishkaAutomation.Run`'s `mode`)."
   @spec modes() :: [String.t()]

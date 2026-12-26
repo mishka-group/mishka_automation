@@ -61,6 +61,10 @@ defmodule MishkaAutomation.Decisions.Card do
     * `outside`: the prefix of the outside server (`MishkaAutomation.HubServer`) whose tools a yes
       runs, when it runs no other tool: the card ends when that server is removed
       (`MishkaAutomation.Hub.AskedCard.server_removed/1`);
+    * `caller`: true when somebody waits for the run's answer while the card is open: a webhook's
+      caller or an agent started it, and no "Answer the caller" step of it is done yet
+      (`MishkaAutomation.Run.Answer`). The deck puts it before the cards nobody waits for
+      (`MishkaAutomation.Resources.Calculations.DeckGroup`);
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
@@ -89,10 +93,12 @@ defmodule MishkaAutomation.Decisions.Card do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Engine.{StepChecks, Walk}
+  alias MishkaAutomation.Engine.{Needs, StepChecks, Walk}
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
+  alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.WaitReason
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Routes
 
@@ -138,6 +144,14 @@ defmodule MishkaAutomation.Decisions.Card do
     field :outside, String.t(),
       derives: "validate(optional=[string, max_len=80])",
       doc: "The prefix of the one outside server whose tools a yes runs."
+
+    sub_field :calls, struct() do
+      field :name, String.t(), enforce: true, derives: "validate(string, max_len=200)"
+
+      field :does, String.t(),
+        derives: "validate(optional=[string, max_len=2000])",
+        doc: "What an outside server says it does, as the card says it."
+    end
 
     sub_field :next, list(struct()), structs: true do
       field :id, String.t(), derives: "validate(optional=[string, max_len=40])"
@@ -203,6 +217,10 @@ defmodule MishkaAutomation.Decisions.Card do
     field :expire_to, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :expire_rule, String.t(), derives: "validate(optional=[string, max_len=80])"
 
+    field :caller, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc: "Whether who called the run still waits for its answer."
+
     field :sandbox_for, String.t(),
       derives: "validate(optional=[string, max_len=40])",
       doc:
@@ -236,7 +254,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
       |> Map.merge(wants(given, step, run.site_id))
-      |> Map.put("why", why(gate?, class, run.level_at_start || 2))
+      |> Map.put("why", why(gate?, class, run))
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
       )
@@ -246,7 +264,8 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.merge(%{
         "card_class" => class,
         "title" => title(given, input, step),
-        "risk_class" => given["risk_class"] || risk_class(after_steps)
+        "risk_class" => given["risk_class"] || risk_class(after_steps),
+        "caller" => caller?(run, definition)
       })
 
     case builder(card) do
@@ -254,6 +273,17 @@ defmodule MishkaAutomation.Decisions.Card do
       {:error, errors} -> {:error, errors}
     end
   end
+
+  @called [:webhook, :bot]
+
+  # A run another program started, whose "Answer the caller" steps are all still to come.
+  defp caller?(%{started_by_kind: kind, data: data}, definition) when kind in @called do
+    done = get_in(data || %{}, ["steps"]) || %{}
+    answers = for %{type: type, id: id} <- definition.steps, type == Answer.step_type(), do: id
+    answers != [] and not Enum.any?(answers, &is_map_key(done, &1))
+  end
+
+  defp caller?(_run, _definition), do: nil
 
   # What the steps before the card were held to and passed (`MishkaAutomation.Engine.StepChecks`),
   # said once for all of them.
@@ -518,17 +548,23 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  defp why(true, _class, level) do
+  defp why(true, _class, %{started_by_kind: :chat}),
+    do:
+      gettext(
+        "A chat message started this run, so a person looks at every step that changes something."
+      )
+
+  defp why(true, _class, run) do
     plain(
       "default",
       gettext_noop(
         "This workflow is at level {$level}, and at this level this step waits for a person before it runs."
       ),
-      level: level
+      level: run.level_at_start || 2
     )
   end
 
-  defp why(false, class, _level),
+  defp why(false, class, _run),
     do: gettext("The workflow asks a person at this step.") <> " " <> reason(class)
 
   defp reason("pub"), do: gettext("What follows makes something public.")
@@ -865,8 +901,30 @@ defmodule MishkaAutomation.Decisions.Card do
         level: (decision || %{})["from"]
       )
 
-  def answered_text(%{decision: decision}, kind), do: answered(on_reject(decision), kind)
+  def answered_text(%{decision: decision} = card, kind) do
+    case {answered(on_reject(decision), kind), kind == :approved and tool_waited_for(card)} do
+      {_goes_on, why} when is_binary(why) ->
+        plain("default", gettext_noop("Approved. The run waits for its tool: {$why}."), why: why)
+
+      {said, _nothing_missing} ->
+        said
+    end
+  end
+
   def answered_text(nil, kind), do: answered(on_reject(nil), kind)
+
+  # The tool of a step's card may be off, or gone from its server, while the card waited: the run then
+  # waits for it (`MishkaAutomation.Engine.Needs`). A group only counts the answer.
+  defp tool_waited_for(%{site_id: site_id, decision: %{"calls" => %{"name" => name}} = decision}) do
+    with false <- match?({"group", _to, _rule}, on_reject(decision)),
+         [{_need, state}] <- ["tool:" <> name] |> Needs.missing(site_id) |> Map.to_list() do
+      WaitReason.Tool.short(name, state)
+    else
+      _it_runs_or_is_counted -> nil
+    end
+  end
+
+  defp tool_waited_for(_card), do: nil
 
   defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
 

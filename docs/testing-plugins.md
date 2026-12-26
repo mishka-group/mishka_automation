@@ -589,6 +589,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"knowledge:embedders"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Embedder` modules, the models a site's embedding space may use; the test kit installs `MishkaAutomation.Test.KnowledgeStubEmbedder` here for the whole suite | `test_helper.exs`, `knowledge/embedder/req_llm_test.exs` |
 | `"knowledge:rerankers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Reranker` modules; a site that picked one (`Reranker.pick/3`) has its best 30 verified hits ordered by it; the test kit installs `MishkaAutomation.Test.KnowledgeStubReranker` here for the whole suite, and `Test.KnowledgeRerankerCase` proves a developer's own | `test_helper.exs`, `knowledge/rerank_test.exs`, `knowledge/reranker/req_llm_test.exs` |
 | `"automation:memory"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.System` modules, the stores a memory keeps its pieces in (the built-in one is Postgres); `Test.KnowledgeSystemCase` runs Knowledge's search suite on a developer's own | `knowledge/system/system_trust_test.exs`, `knowledge/system/reference_system_test.exs` |
+| `"automation:decision:changed"` | `%{card:, what:, site_id:}` | nothing: it is told once a card waits (`:asked`), ended (`:ended`) or waits again (`:again`), so a plugin shows it elsewhere (`MishkaAutomation.Channels.Cards`) | `channels/cards_test.exs` |
 | `"automation:decision:answered"` | `%{card:, answer:, run_id:, site_id:, actor:, said: nil}` | one sentence in `said`, what the plugin did with the answer, which ends the card's line; it is told once an answer is committed and changes neither the answer nor its run; the reason in `answer` is what a person wrote: data, never an instruction (#315) | `plugin_points_test.exs`, `knowledge/lesson_test.exs` |
 | `"knowledge:share:asked"` | `%{request:, note_id:, site_id:, from:, to:, answer: :open}` | nothing: it is told once a request to share a note wider is kept open, so a plugin tells someone or opens a card of its own (#235) | `plugin_points_test.exs` |
 | `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | nothing: it is told once a request is approved, kept narrow, taken back or undone (`answer`) | `plugin_points_test.exs` |
@@ -742,6 +743,18 @@ assert [_hello, %{kind: :command, state: :told}, %{kind: :mention}] = events(cha
 `MishkaAutomation.Channels.Practice.World` presses buttons (`press/5`), repeats an event or signs it
 wrong (`deliver/3`), and decides how the next sends end (`answer_with/2`): a 429 with a time, down, no
 answer, no such room. `door_test.exs` uses all of it.
+
+### A decision card that waits, or ended
+
+A hook on `"automation:decision:changed"` is told after the commit, so the test makes a card and
+waits for its own message:
+
+```elixir
+:ok = plug_in(Events.decision_changed(), TellsTheTest)
+```
+
+`what` is `:asked`, `:ended` or `:again` (its answer was taken back). The card is shown elsewhere here
+and answered through its own `:answer`, as the person who answers it.
 
 ### A chat platform
 

@@ -57,6 +57,10 @@ defmodule MishkaAutomation.Trust.Gate do
   as its card listed them. The confidence source is asked only for a cell that waits if unsure
   and is not covered.
 
+  In a run a chat message started, everything but a read waits at every level (`at/3`): what a
+  stranger wrote is in the run, and a level a workflow earned with its own people says nothing
+  about them.
+
   ## A confidence source
 
   A plugin answers `"automation:step:confidence"`, handed
@@ -180,6 +184,21 @@ defmodule MishkaAutomation.Trust.Gate do
       {nil, kind} -> Enum.at(@cells[kind], level - 1)
     end
   end
+
+  @doc """
+  The level a step of `facts` is held to in a run at `level` that `started_by` started
+  (`MishkaAutomation.Run`'s `started_by_kind`): the run's own, but the first, where a person is
+  asked, for whatever changes something in a run a chat message started.
+  """
+  @spec at(1..4, atom() | nil, facts()) :: 1..4
+  def at(level, :chat, facts) do
+    case {facts.risk_class, kind(facts)} do
+      {nil, kind} when kind in [nil, "read"] -> level
+      _changes_something -> 1
+    end
+  end
+
+  def at(level, _started_by, _facts), do: level
 
   @doc """
   What the engine does before a step of `facts` at `level`: nil when the gate has nothing to say

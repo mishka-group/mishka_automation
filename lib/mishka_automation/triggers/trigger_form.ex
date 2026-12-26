@@ -60,6 +60,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
             :verify,
             :respond,
             :signal,
+            :channel,
+            :starts_with,
             :gather,
             :gather_most,
             :gather_seconds
@@ -282,6 +284,44 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           end
         end
 
+        field :channel, :select do
+          mode :search
+          page_size 20
+          options &Pickers.chat_places/1
+          visible fn state -> FormState.value(state, :kind, "schedule") == "chat" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Where it listens") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Search the rooms of this site's chats")
+            end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No room of a chat: connect an account on Bots first")
+            end
+          end
+        end
+
+        field :starts_with, :text do
+          max_length 120
+          visible fn state -> FormState.value(state, :kind, "schedule") == "chat" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Only when it starts with") end
+            placeholder "/order"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Empty: every message that is meant for the bot. A run a chat starts asks a person before each step that changes something."
+              )
+            end
+          end
+        end
+
         field :gather, :toggle do
           default false
 
@@ -403,6 +443,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         :verify,
         :respond,
         :signal,
+        :channel,
+        :starts_with,
         :gather,
         :gather_most,
         :gather_seconds,
@@ -431,6 +473,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     attribute :verify, :string, public?: true
     attribute :respond, :string, public?: true
     attribute :signal, :string, public?: true
+    attribute :channel, :string, public?: true
+    attribute :starts_with, :string, public?: true
     attribute :gather, :boolean, public?: true
     attribute :gather_most, :integer, public?: true
     attribute :gather_seconds, :integer, public?: true
@@ -519,12 +563,11 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         "This workflow is durable, so it cannot: its runs begin only after the action is done. Switch it to memory on its Settings tab, publish it, then add this trigger."
       )
 
-  @doc "Every installed trigger type but the manual one, as cards; chat only while chat is on."
+  @doc "Every installed trigger type but the manual one, as cards."
   @spec kind_options() :: [keyword()]
   def kind_options do
     for info <- MishkaAutomation.Plugins.infos(:trigger_types),
-        info.key != "manual",
-        info.key != "chat" or MishkaAutomation.Settings.Features.on?(:chat) do
+        info.key != "manual" do
       [label: info.label, value: info.key, description: info.summary]
     end
   end
@@ -663,6 +706,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       verify: settings["verify"],
       respond: settings["respond"],
       signal: settings["name"],
+      channel: settings["channel"],
+      starts_with: settings["starts_with"],
       gather: settings["gather"],
       gather_most: settings["gather_most"],
       gather_seconds: settings["gather_seconds"]
@@ -764,6 +809,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
   end
 
   defp settings("signal", typed), do: %{"name" => typed[:signal]}
+
+  defp settings("chat", typed),
+    do: %{"channel" => typed[:channel], "starts_with" => typed[:starts_with]}
+
   defp settings(_kind, _typed), do: %{}
 
   # Kept only while it gathers, so any other trigger's settings read as before.

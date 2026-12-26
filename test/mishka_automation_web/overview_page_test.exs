@@ -534,21 +534,22 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     end
 
     test "says the soonest end of every card waiting, the one the Runs tile says", ctx do
-      for name <- ~w(One Two Three Four), do: asking!(ctx, "Publish #{name}")
+      for name <- ~w(One Two Three Four Five), do: asking!(ctx, "Publish #{name}")
       now = DateTime.utc_now()
       soonest = DateTime.add(now, 54 * 60 + 30)
 
-      [first, second, third, last] = waits(ctx)
-      Ash.Seed.update!(first, %{until: nil})
+      # The one with no end stands last in the deck, so neither it nor the soonest is shown.
+      [endless, second, third, fourth, last] = waits(ctx)
+      Ash.Seed.update!(endless, %{until: nil})
       Ash.Seed.update!(second, %{until: DateTime.add(now, 2, :hour)})
       Ash.Seed.update!(third, %{until: DateTime.add(now, 3, :hour)})
+      Ash.Seed.update!(fourth, %{until: DateTime.add(now, 4, :hour)})
       Ash.Seed.update!(last, %{until: soonest})
 
       read = Page.read(ctx.admin)
       tiles = RunList.tiles(ctx.admin, range: "today")
 
-      assert length(read.waiting.cards) == 3
-      refute Enum.any?(read.waiting.cards, &(&1.id == last.id))
+      assert Enum.map(read.waiting.cards, & &1.id) == [second.id, third.id, fourth.id]
       assert read.waiting.count == tiles.waiting
       assert DateTime.compare(read.waiting.soonest_until, soonest) == :eq
       assert read.waiting.soonest_until == tiles.soonest_until

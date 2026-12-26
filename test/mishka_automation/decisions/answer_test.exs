@@ -151,6 +151,16 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
     holder = create_user_with_permissions!(["*"], site_id: ctx.site.id)
     assert {:ok, _} = MishkaAutomation.give_card(given, holder.id, opts(ctx, publisher))
 
+    # The one it was given to may answer it, and does not take it back; nor does a third person.
+    for person <- [ctx.people.second, ctx.people.viewer] do
+      assert {:error, _not_theirs} = MishkaAutomation.take_back_card(given, opts(ctx, person))
+    end
+
+    assert {:error, refused} =
+             MishkaAutomation.take_back_card(given, opts(ctx, ctx.people.second))
+
+    assert Exception.message(refused) =~ "Only the person who gave this card can take it back."
+
     assert {:ok, back} = MishkaAutomation.take_back_card(given, opts(ctx, publisher))
     assert back.given_to_id == nil
     assert {:error, _} = MishkaAutomation.take_back_card(back, opts(ctx, publisher))

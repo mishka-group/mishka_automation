@@ -123,7 +123,7 @@ defmodule MishkaAutomation.EvalFullRun do
       prepare build(
                 sort: [inserted_at: :desc],
                 limit: 1,
-                load: [:by, :ended, :cost, current: [suite: [:shown_name]]]
+                load: [:by, :ended, :cost, :unpriced, current: [suite: [:shown_name]]]
               )
     end
 
@@ -315,6 +315,16 @@ defmodule MishkaAutomation.EvalFullRun do
       filter expr(state == :running)
       sort started_at: :desc
       description "The run that runs now, if one does."
+    end
+  end
+
+  calculations do
+    calculate :unpriced,
+              :boolean,
+              expr(exists(runs, state != :running and exists(results, unpriced))) do
+      public? true
+
+      description "Whether a call of one of its runs has no full price, so `cost` is less than it cost. Loaded for a trial only: it reads what each of its tries kept."
     end
   end
 

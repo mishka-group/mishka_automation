@@ -115,6 +115,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   alias MishkaAutomation.{Events, HubMcp, Tools}
   alias MishkaAutomation.Hooks.HubMadeGroups
   alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool, ToolVectors}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.AdminSite
@@ -1167,7 +1168,7 @@ defmodule MishkaAutomation.Hub.Catalog do
       %{built | words: words_of(built)}
     else
       {:error, errors} when is_list(errors) or is_map(errors) ->
-        drop(tool, :invalid, inspect(errors))
+        drop(tool, :invalid, Raised.kinds(errors))
 
       {:error, reason} ->
         drop(tool, reason, "it may not be open to anyone (#{inspect(reason)})")
@@ -1198,7 +1199,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
       {:error, errors} ->
         Logger.warning(
-          "[MishkaAutomation.Hub] the group #{inspect(map[:key])} was dropped: #{inspect(errors)}"
+          "[MishkaAutomation.Hub] the group #{inspect(map[:key])} was dropped: #{Raised.kinds(errors)}"
         )
 
         []

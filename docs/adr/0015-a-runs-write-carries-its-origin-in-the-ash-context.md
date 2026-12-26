@@ -86,8 +86,8 @@ and writes them in one batch per site: one read of the site's live event trigger
 on a counted event gets `Trigger :deep_stopped`, which adds to the day's `deep_stops` or starts a
 new UTC day. The Triggers tab says "Stopped N times today: the chain was deeper than the site
 allows", with the last time. Counted per event, not per trigger: "Only when" is not read for a
-refused hop. Counters not written yet are lost when a node stops; the telemetry event and the log
-line still say each hop.
+refused hop. A node that stops writes its counters first (ADR 0086), one that crashes loses them;
+the telemetry event and the log line still say each hop.
 
 Tests: `test/mishka_automation/triggers/loop_guard_test.exs`,
 `test/mishka_automation_web/triggers/tab_test.exs`.

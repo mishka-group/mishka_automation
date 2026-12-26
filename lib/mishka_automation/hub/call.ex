@@ -43,6 +43,11 @@ defmodule MishkaAutomation.Hub.Call do
        line, so the agent can prepare the work and ask (owner, 2026-12-13). The catalogue is a
        convenience, never the wall: the action's own policies still decide, and an action that
        declares its rule (`MishkaAutomation.Hub.AgentRules`) forbids it again there.
+       What a call may send is asked next: a CMS tool's keys (`MishkaAutomation.Hub.Tool.arranged/2`),
+       and of an outside server's tool every argument, by the schema the server gave
+       (`MishkaAutomation.Hub.Servers.Arguments`). What is missing or not taken is
+       `{:refused, {:invalid, sentence, table}}` before anything else, so no person is asked about a
+       call that could only fail.
     3. **The site.** A call acts on the address's site, unless a master sends the option `site`
        (ADR 0027): a site's lower-case id or its host (written in Unicode or ACE, read as its ACE form), which
        must name a site of this CMS (the core's site state, no query), else `{:refused, {:invalid, sentence, table}}` (`not_found` on `site`). The tool is then
@@ -270,10 +275,12 @@ defmodule MishkaAutomation.Hub.Call do
     OpenLog,
     Rules,
     Seen,
+    Servers,
     Strict,
     Tool
   }
 
+  alias MishkaAutomation.Hub.Servers.Arguments
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.{SiteLimits, StandIns}
@@ -422,6 +429,7 @@ defmodule MishkaAutomation.Hub.Call do
 
     with {:ok, tool, verdict} <- found(caller, name),
          {:ok, args} <- arranged(caller, tool, args),
+         :ok <- taken_there(caller, tool, args, opts),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
@@ -499,6 +507,7 @@ defmodule MishkaAutomation.Hub.Call do
     with :ok <- room(caller, name),
          {:ok, tool, verdict} <- found(caller, name),
          {:ok, args} <- arranged(caller, tool, args),
+         :ok <- taken_there(caller, tool, args, opts),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
@@ -576,6 +585,28 @@ defmodule MishkaAutomation.Hub.Call do
     limit = min(caller.calls_a_minute, SiteLimits.hub_calls(caller.site_id))
 
     case RateLimitState.hit(key, @window, limit) do
+      {:allow, _count} ->
+        :ok
+
+      {:deny, ms} ->
+        once_a_minute(caller, name, key)
+        {:refused, {:slow_down, max(ms, 1)}}
+    end
+  end
+
+  @doc """
+  Counts `count` messages of the signed-in `caller` against the messages a minute its site takes
+  from one key or sign-in (`MishkaAutomation.Settings.SiteLimits.hub_messages/1`), whatever they
+  ask: `:ok`, or `{:refused, {:slow_down, ms}}` once over, logged once a minute as `name`. The door
+  asks it before it reads the message, so a list of tools asked for in a loop is held too, beside
+  `room/2` that counts the calls.
+  """
+  @spec message_room(Caller.t(), String.t(), pos_integer()) ::
+          :ok | {:refused, {:slow_down, pos_integer()}}
+  def message_room(%Caller{} = caller, name, count) do
+    key = "hub:messages:#{caller.client_id || caller.user.id}"
+
+    case RateLimitState.hit(key, @window, SiteLimits.hub_messages(caller.site_id), count) do
       {:allow, _count} ->
         :ok
 
@@ -1005,13 +1036,10 @@ defmodule MishkaAutomation.Hub.Call do
   # What a yes to the call holds to (`MishkaAutomation.Hub.Seen`): the record as its action read it
   # for the card, or the outside server and the tool as it described it.
   defp seen(%Tool{server_id: server_id} = tool, _args, _built) when is_binary(server_id),
-    do: %{"tool" => described(tool)}
+    do: %{"tool" => Asked.mark(tool)}
 
   defp seen(tool, args, {_action, _subject, record}), do: Seen.of(record, sent(tool, args))
   defp seen(_tool, _args, nil), do: nil
-
-  defp described(%Tool{claim: claim} = tool),
-    do: Handed.seal([claim.place, tool.summary, tool.input_schema])
 
   defp sent(tool, args) do
     case Tool.args(tool, args) do
@@ -1047,6 +1075,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp asking(caller, tool, %{source: :policy}) do
     case StandIns.own_tool_policy(caller.site_id, tool.name) do
       nil -> "policy:all"
+      :alone -> "policy:changed"
       _own -> "policy:site"
     end
   end
@@ -1073,6 +1102,10 @@ defmodule MishkaAutomation.Hub.Call do
       )
 
   defp why_line("policy:site"), do: gettext_noop("This site sets this tool to Ask first.")
+
+  defp why_line("policy:changed"),
+    do: gettext_noop("This tool has changed since this site let it run alone.")
+
   defp why_line("policy:all"), do: gettext_noop("All sites set this tool to Ask first.")
   defp why_line("rule:site"), do: gettext_noop("A rule of this site asks first for this tool.")
   defp why_line("rule:master"), do: gettext_noop("A rule of All sites asks first for this tool.")
@@ -1186,6 +1219,25 @@ defmodule MishkaAutomation.Hub.Call do
   """
   @spec look_again(Caller.t(), HubCall.t()) ::
           :as_shown | {:changed, String.t(), map(), map()} | {:refused, String.t()}
+  def look_again(
+        %Caller{} = caller,
+        %HubCall{tool: "outside:" <> _tool, pending: %{} = pending} = call
+      ) do
+    seen = pending["seen"]["tool"]
+
+    with {:ok, args} <- opened(pending),
+         {:ok, %Tool{} = tool, _verdict} <- Catalog.verdict_of(caller, call.group, call.tool),
+         true <- seen not in [nil, Asked.mark(tool)],
+         writes = DryRun.writes(tool, args, nil, on_its_site(caller)),
+         {:ok, said} <- card_said(caller, tool, args, {nil, writes}) do
+      shown = writes |> shown(said) |> Map.put("subject", Asked.does(tool))
+      {:changed, Handed.tool_changed(), shown, seen(tool, args, nil)}
+    else
+      {:error, :not_found} -> unlisted(call)
+      _as_shown_or_refused -> :as_shown
+    end
+  end
+
   def look_again(%Caller{} = caller, %HubCall{pending: %{"seen" => %{} = seen} = pending} = call) do
     with {:ok, args} <- opened(pending),
          {:ok, %Tool{server_id: nil} = tool, verdict} <-
@@ -1218,6 +1270,16 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   def look_again(_caller, _call), do: :as_shown
+
+  # A tool its server lists no more; a paused server lists its tools still, and one out of the
+  # person's reach is no word of the server's.
+  defp unlisted(%HubCall{site_id: site_id, tool: name}) do
+    case Servers.prefix(name) in Servers.prefixes(site_id) and
+           is_nil(Servers.library_tool(site_id, name)) do
+      true -> {:refused, gettext("The outside server does not offer this tool any more.")}
+      false -> :as_shown
+    end
+  end
 
   defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _opts) do
     cut = Open.arguments(tool, args)
@@ -1869,6 +1931,14 @@ defmodule MishkaAutomation.Hub.Call do
   defp arranged(caller, tool, args),
     do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil) |> warned(caller, tool)
 
+  # An outside server's tool has no action to ask, so its own schema says what a call may send.
+  defp taken_there(caller, tool, args, opts) do
+    case Arguments.refusal(tool, args, loose: opts[:tool_step] == true) do
+      nil -> :ok
+      invalid -> warned({:refused, invalid}, caller, tool)
+    end
+  end
+
   defp warned({:refused, {:invalid, _kind, table}} = refused, caller, tool) do
     Strict.warn(tool.name, Error.sentence_of(table), %{
       site_id: caller.site_id,
@@ -2370,7 +2440,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp as_shown(_caller, %Tool{server_id: server_id} = tool, _args, _site_id, seen)
        when is_binary(server_id) do
-    case seen["tool"] in [nil, described(tool)] do
+    case seen["tool"] in [nil, Asked.mark(tool)] do
       true ->
         :ok
 

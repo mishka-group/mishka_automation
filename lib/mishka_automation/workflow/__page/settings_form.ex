@@ -155,6 +155,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :remind_after_minutes, :select do
+          default ""
+
           options fn state ->
             [
               {dgettext("mishka_gervaz", "The site default, {$time}",
@@ -179,6 +181,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :card_wait_hours, :select do
+          default ""
+
           options fn state ->
             [
               {dgettext("mishka_gervaz", "The site default, {$time}",
@@ -256,6 +260,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :max_run_seconds, :select do
+          default ""
           options fn state -> state.defaults[:run_limits] || [] end
 
           ui do
@@ -292,6 +297,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :refused_before_skip, :select do
+          default ""
+
           options fn state ->
             [
               {dgettext("mishka_gervaz", "The site default, {$count} in a row",
@@ -337,6 +344,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :starts_wait_most, :select do
+          default ""
           options &__MODULE__.wait_most_choices/1
 
           ui do
@@ -352,6 +360,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :starts_wait_hours, :select do
+          default ""
           options &__MODULE__.wait_hours_choices/1
 
           ui do

@@ -11,8 +11,8 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Channels.Rooms
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Triggers.{Gather, Taps, Waiting}
   alias MishkaAutomationWeb.{Design, Needs}
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
@@ -21,13 +21,11 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   @places ~w(manual schedule event webhook chat signal)
 
   @doc """
-  Every installed trigger type a page shows (a chat trigger only while the `:chat` feature is on).
-  A kind no plugin adds is never shown.
+  Every installed trigger type a page shows. A kind no plugin adds is never shown.
   """
   @spec kinds() :: [map()]
   def kinds do
     for info <- Plugins.infos(:trigger_types),
-        info.key != "chat" or Features.on?(:chat),
         do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
   end
 
@@ -79,6 +77,12 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   def settings_text(%{key: "event"}),
     do: gettext("Any \"after\" event of the CMS or of an extension.")
+
+  def settings_text(%{key: "chat"}),
+    do:
+      gettext(
+        "Somebody writes to the site's bot. A run it starts asks a person before each step that changes something."
+      )
 
   def settings_text(%{key: "signal"}),
     do: gettext("Another workflow or an extension reports something, like a label on an issue.")
@@ -136,6 +140,12 @@ defmodule MishkaAutomationWeb.Triggers.Words do
       )
 
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
+
+  def detail(%{type: "chat", settings: settings, site_id: site_id}),
+    do:
+      Rooms.name(site_id, settings["channel"]) ||
+        gettext("The room it listens in is not here any more.")
+
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
   def detail(%{type: type}), do: module(type).info().summary
 
@@ -402,6 +412,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   def next(%{type: "webhook"}), do: gettext("fires with the call")
   def next(%{type: "event"}), do: gettext("fires with the event")
+  def next(%{type: "chat"}), do: gettext("fires with the message")
   def next(%{type: "signal"}), do: gettext("fires with the signal")
   def next(%{type: "manual"}), do: gettext("Anyone who may run it can press Run now")
   def next(_trigger), do: ""

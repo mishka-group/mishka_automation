@@ -38,14 +38,18 @@ defmodule MishkaAutomation.Channels do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Channels.{Heard, Message}
+  alias MishkaAutomation.Channels.{Heard, Message, Outbox}
   alias MishkaAutomation.Events
   alias MishkaInstaller.Event.Hook
 
   @key_length 200
 
   @typedoc "Who took what was heard, and one sentence for the log of the channel."
-  @type outcome :: %{by: String.t(), note: String.t()}
+  @type outcome :: %{
+          required(:by) => String.t(),
+          required(:note) => String.t(),
+          optional(:hide) => boolean()
+        }
 
   @doc """
   Tells what `heard` says to whoever waits for a chat, and answers who took it: the first hook's
@@ -70,15 +74,31 @@ defmodule MishkaAutomation.Channels do
   It answers before the platform does. How the send ended is on the delivery, and on the page of
   the channel.
 
-  Nothing is sent to a room yet (#48): every well-made message is answered `{:error, sentence}`.
+  A site with no such room, or whose account was taken out of it, is answered `{:error, sentence}`.
   """
   @spec deliver(String.t(), String.t(), Message.t() | map(), String.t()) ::
           {:ok, String.t()} | {:error, String.t()}
   def deliver(site_id, room_id, message, key)
       when is_binary(site_id) and is_binary(room_id) and is_binary(key) do
-    with {:ok, _message} <- written(message),
+    with {:ok, message} <- written(message),
          :ok <- named(key),
-         do: {:error, gettext("This site has no such chat room.")}
+         {:ok, delivery} <- Outbox.put(site_id, room_id, message, key),
+         do: {:ok, delivery.id}
+  end
+
+  @doc """
+  Puts `message` in the place of the one that was delivered to the room with the key `of_key`, in its
+  turn, with a `key` of its own. Its buttons are the new message's, so one without any takes them
+  away. A platform that changes no message, or one that never got it, leaves it as it is.
+  """
+  @spec change(String.t(), String.t(), String.t(), Message.t() | map(), String.t()) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def change(site_id, room_id, of_key, message, key)
+      when is_binary(site_id) and is_binary(room_id) and is_binary(of_key) and is_binary(key) do
+    with {:ok, message} <- written(message),
+         :ok <- named(key),
+         {:ok, delivery} <- Outbox.change(site_id, room_id, of_key, message, key),
+         do: {:ok, delivery.id}
   end
 
   defp written(%Message{} = message), do: {:ok, message}

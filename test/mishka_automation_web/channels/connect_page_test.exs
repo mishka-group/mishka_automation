@@ -139,14 +139,25 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
     row = "[data-testid=channel-account][data-state="
 
     assert has_element?(view, row <> "connected]", "Shop helper")
-    assert has_element?(view, "[data-testid=channel-head-code][disabled]", "Make a link code")
+
+    assert has_element?(
+             view,
+             "[data-testid=channel-head-code]:not([disabled])",
+             "Make a link code"
+           )
+
     assert has_element?(view, "[data-testid=channel-head-disconnect]")
     press(view, "channel-head-pause")
+    render_submit(view, "question_confirm", %{"reason" => "We are moving"})
     assert has_element?(view, row <> "paused]")
     refute has_element?(view, "[data-testid=channel-head-pause]")
+    assert has_element?(view, "[data-testid=channel-paused]", "We are moving")
+    assert has_element?(view, "#gervaz-toasts", "Undo")
     say(chat, "Are you there?")
     press(view, "channel-resume")
     assert has_element?(view, row <> "connected]")
+    # The Undo of the pause would do nothing now, so its toast went.
+    refute has_element?(view, "#gervaz-toasts", "Undo")
 
     assert [
              %{
@@ -159,8 +170,11 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
              ctx.site.id |> Settings.Channels.all() |> Enum.filter(& &1.account)
 
     press(view, "channel-disconnect")
-    render_click(view, "question_confirm", %{})
-    assert has_element?(view, row <> "disconnected]")
+    assert render(view) =~ "This cannot be taken back."
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    refute has_element?(view, row <> "disconnected]")
+    render_submit(view, "question_confirm", %{"reason" => "Another bot"})
+    assert has_element?(view, row <> "disconnected]", "Another bot")
 
     {:ok, connect, _html} =
       view |> element("[data-testid=channel-again]") |> render_click() |> follow_redirect(conn)
@@ -181,8 +195,14 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
     connect_chat!(ctx, by: user(ctx))
     conn = admin(ctx)
 
-    {_view, tables} = queries_anywhere(fn -> open(conn, @channel) end)
-    # The first paint and the connected one.
-    assert Enum.count(tables, &(&1 == "mishka_automation_channel_accounts")) == 2
+    {_view, tables} =
+      queries_anywhere(fn ->
+        view = open(conn, @channel)
+        render_async(view)
+        view
+      end)
+
+    # The first paint, the connected one, and one for the numbers; the rows of the rooms name it.
+    assert Enum.count(tables, &(&1 == "mishka_automation_channel_accounts")) == 3
   end
 end

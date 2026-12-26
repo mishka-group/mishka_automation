@@ -1263,7 +1263,8 @@ A person says what they want about a workflow, and one message changes its draft
   a line such as "Find the ones without" keeps 2 of the 124 records it reads now. The model gets the counts
   under `finds`, and when nothing is kept how often each field is empty; never a record or a value.
 - **"When a post is published"** has one event, `blog:post:published` (`Hooks.PostEvents`), which hears
-  the button of a site admin and of a master, a post saved as published and its scheduled time. An act a
+  the button of a site admin and of a master, a post saved as published and its scheduled time. It stands
+  first among a post's events, and `after_publish` says there that it hears the button alone. An act a
   master has an action of its own for is one choice for the picker and the model alike
   (`Triggers.Events`, "Any way, or one action").
 - **A judgement needs a step that judges** (the skill): a start's "Only when" reads what is true as the
@@ -1369,8 +1370,5 @@ config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 3
 Each has its line in `TODO.md` too.
 
 - **A package to release:** rows that move wait for mishka_gervaz 0.0.17 (#289).
-- **Skills:** the eval suites of a skill
-  before it goes live (#43).
-- **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is refused until teams of bots have rows (#58).

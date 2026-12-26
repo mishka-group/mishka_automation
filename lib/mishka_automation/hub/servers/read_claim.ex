@@ -16,8 +16,14 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
       among it, `:name`, `:schema`, `:description`, `:hint`), so the confirmation no longer holds;
       `[]` when nobody confirmed it or it still holds;
     * `by_id` and `at`: who confirmed it and when, kept when it no longer holds;
+    * `alone_changed`: what the server changed since the site let the tool run alone, the same
+      parts; while there is one the tool asks first (`MishkaAutomation.Settings.StandIns.policy_of/2`)
+      until a person chooses again. `[]` when the site did not let it, or it still holds;
     * `place`: the mark of where a call of the tool goes, the server's address among it, which a
-      yes to a call holds to as well (`MishkaAutomation.Hub.Call`).
+      yes to a call holds to as well (`MishkaAutomation.Hub.Call`);
+    * `listed`: what the server lists of the tool a card shows (its title, description and input
+      schema), as it sent them, so what a yes holds to is the same in every language
+      (`MishkaAutomation.Hub.Asked.mark/1`).
 
   A confirmation is kept for the site with a mark of the tool as the person saw it (`mark/2`), a
   hash of each part, and holds only while every part is the same and the server still says that
@@ -25,12 +31,27 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
   again with nothing to clean up, in every door at once: they all read the tool from
   `MishkaAutomation.Hub.Servers`. No query: the confirmations are read from the settings' memory
   (`MishkaAutomation.Settings.StandIns.tool_reads/1`).
+
+  "On its own", the site's choice for a tool, stands on the same mark
+  (`MishkaAutomation.Settings.StandIns.tools_alone/1`).
   """
 
   @parts [:server, :name, :schema, :description, :hint]
 
   @enforce_keys [:says]
-  defstruct [:says, :by_id, :at, :place, confirmed?: false, changed: []]
+  defstruct [
+    :says,
+    :by_id,
+    :at,
+    :place,
+    :listed,
+    confirmed?: false,
+    changed: [],
+    alone_changed: []
+  ]
+
+  @typedoc "A part of a tool a mark holds a hash of."
+  @type part :: :server | :name | :schema | :description | :hint
 
   @typedoc "One tool's claim, see the moduledoc."
   @type t :: %__MODULE__{
@@ -38,29 +59,51 @@ defmodule MishkaAutomation.Hub.Servers.ReadClaim do
           by_id: String.t() | nil,
           at: String.t() | nil,
           place: String.t() | nil,
+          listed: [term()] | nil,
           confirmed?: boolean(),
-          changed: [:server | :name | :schema | :description | :hint]
+          changed: [part()],
+          alone_changed: [part()]
         }
 
-  @doc "The claim of `definition`, a tool `server` lists, with what the site kept about it or nil."
-  @spec of(map(), map(), map() | nil) :: t()
-  def of(server, definition, %{"mark" => %{} = kept} = confirmation) do
+  @doc """
+  The claim of `definition`, a tool `server` lists, with the confirmation the site kept of it and
+  the mark it let the tool run alone with, nil for none.
+  """
+  @spec of(map(), map(), map() | nil, map() | nil) :: t()
+  def of(server, definition, confirmation, alone \\ nil)
+
+  def of(server, definition, nil, nil),
+    do: %__MODULE__{
+      says: says(definition),
+      place: place(server, definition),
+      listed: listed(definition)
+    }
+
+  def of(server, definition, confirmation, alone) do
     now = mark(server, definition)
-    changed = Enum.reject(@parts, &(now[to_string(&1)] == kept[to_string(&1)]))
     says = says(definition)
+    kept = confirmation["mark"]
+    changed = changed(now, kept)
 
     %__MODULE__{
       says: says,
-      confirmed?: changed == [] and says == :reads,
+      confirmed?: is_map(kept) and changed == [] and says == :reads,
       changed: changed,
+      alone_changed: changed(now, alone),
       by_id: confirmation["by"],
       at: confirmation["at"],
-      place: place(server, definition)
+      place: place(server, definition),
+      listed: listed(definition)
     }
   end
 
-  def of(server, definition, _none),
-    do: %__MODULE__{says: says(definition), place: place(server, definition)}
+  defp listed(definition),
+    do: [definition["title"], definition["description"], definition["inputSchema"]]
+
+  defp changed(now, %{} = kept),
+    do: Enum.reject(@parts, &(now[to_string(&1)] == kept[to_string(&1)]))
+
+  defp changed(_now, _no_mark), do: []
 
   @doc "The risk of a tool with `claim`: a read only once confirmed; one that says it deletes is permanent."
   @spec risk(t()) :: :read | :outside | :permanent

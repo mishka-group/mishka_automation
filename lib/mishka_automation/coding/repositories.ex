@@ -104,8 +104,18 @@ defmodule MishkaAutomation.Coding.Repositories do
 
   def offered(_state), do: []
 
-  @doc "The code host of `task` with the site's connection to it, or why there is none. One query."
-  @spec host(CodingTask.t()) :: {:ok, module(), Connection.t()} | {:error, String.t()}
+  @doc """
+  The code host of `task`, which may be one that is not made yet, with the site's connection to it, or why there
+  is none. One query.
+  """
+  @spec host(
+          CodingTask.t()
+          | %{
+              site_id: String.t(),
+              project_id: String.t(),
+              connection_id: String.t() | nil
+            }
+        ) :: {:ok, module(), Connection.t()} | {:error, String.t()}
   def host(task) do
     hosts = hosts()
 

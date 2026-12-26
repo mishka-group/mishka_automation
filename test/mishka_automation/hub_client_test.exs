@@ -477,12 +477,12 @@ defmodule MishkaAutomation.HubClientTest do
                |> update(:rotate, %{}, ctx.manager)
     end
 
-    test "another group and writes on the key of someone who holds more are theirs or a master's to give",
+    test "another group, writes and more calls on the key of someone who holds more are theirs or a master's to give",
          ctx do
       wider = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
       client = issue!(wider, ctx.site)
 
-      for given <- [%{group: "content"}, %{read_only: false}] do
+      for given <- [%{group: "content"}, %{read_only: false}, %{calls_a_minute: 61}] do
         given = Map.put(given, :why, "x")
         assert {:error, %Ash.Error.Invalid{}} = update(client, :change_scope, given, ctx.manager)
         assert {:ok, _changed} = update(client, :change_scope, given, ctx.master)

@@ -18,6 +18,14 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   `@reboot`) fills them for every site with open cards in one query (`count_all/0`), so the menu
   and the thumb bar show the number right after a restart.
 
+  ## For a plugin
+
+  Then it tells `"automation:decision:changed"` (`MishkaAutomation.Events.decision_changed/0`) with
+  `%{card: wait, what: what, site_id: id}`: `:asked` for a card that waits, `:ended` for one that was
+  answered, expired or stopped, `:again` for one whose answer was taken back. Whoever shows the cards
+  elsewhere follows it, as a chat does (`MishkaAutomation.Hooks.ChatCards`). What it answers is not
+  read.
+
   ## Telemetry
 
   `[:mishka_cms, :automation_card, :counted]` after the count, with `:site_id`; measurement
@@ -30,18 +38,36 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
 
   alias Ash.Notifier.Notification
   alias MishkaAutomation.Decisions.Notices
+  alias MishkaAutomation.Events
+  alias MishkaInstaller.Event.Hook
 
   @key "automation.decisions"
 
   @impl true
-  def notify(%Notification{action: %{type: type}, data: %{kind: :decision} = wait})
+  def notify(%Notification{action: %{type: type}, data: %{kind: :decision} = wait} = told)
       when type in [:create, :update] do
     if type == :create, do: Notices.new_card(wait)
     count(wait.site_id)
-    :ok
+    changed(wait, what(type, was(told), wait.state))
   end
 
   def notify(_notification), do: :ok
+
+  defp was(%{changeset: %{data: %{state: state}}}), do: state
+  defp was(_many_at_once), do: nil
+
+  defp what(:create, _was, :open), do: :asked
+  defp what(:update, :answered, :open), do: :again
+  defp what(_type, was, state) when state != :open and was in [:open, nil], do: :ended
+  defp what(_type, _was, _state), do: nil
+
+  defp changed(_wait, nil), do: :ok
+
+  defp changed(wait, what) do
+    data = %{card: wait, what: what, site_id: wait.site_id}
+    Hook.call(Events.decision_changed(), data, cannot_run: :unheard, raised: :unheard)
+    :ok
+  end
 
   @doc """
   Counts the open cards of every site in one read and puts each site's number beside the menu

@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Application do
   (`MishkaAutomation.Triggers.Taps`), the helpers of the workflows that answer one
   (`MishkaAutomation.Triggers.Answer`), and the bridges that turn listed telemetry events and PubSub messages into signals
   (`MishkaAutomation.Triggers.Bridges`). It also attaches the telemetry handler that reports how
-  long each job of an Automation queue waited (`MishkaAutomation.Engine.QueueTime`).
+  long each job of an Automation queue waited (`MishkaAutomation.Engine.QueueTime`), and the one that writes
+  what the server still holds in memory as it stops (`MishkaAutomation.LastWrites`).
   """
 
   use Application
@@ -49,6 +50,11 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubKeySignIn,
     MishkaAutomation.Hooks.CodingTaskSignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,
+    MishkaAutomation.Hooks.PasswordChanged,
+    MishkaAutomation.Hooks.PasswordSet,
+    MishkaAutomation.Hooks.PasswordReset,
+    MishkaAutomation.Hooks.SignedOutEverywhere,
+    MishkaAutomation.Hooks.AccountSignedOut,
     MishkaAutomation.Hooks.HubSecretShapes,
     MishkaAutomation.Hooks.HubLimits,
     MishkaAutomation.Hooks.HubTools,
@@ -214,9 +220,20 @@ defmodule MishkaAutomation.Application do
   ]
 
   # The practice chat of a development site, a chat platform with no account anywhere
-  # (`automation:channel:platforms`), and a site's connected accounts among its channels
-  # (`automation:channels`, #48).
-  @channels [MishkaAutomation.Hooks.PracticeChat, MishkaAutomation.Hooks.ChatAccounts]
+  # (`automation:channel:platforms`), a site's connected accounts among its channels
+  # (`automation:channels`, #48), the workflows that wait for a chat message
+  # (`automation:channel:heard`), and a room as a place an alert goes to
+  # (`automation:alert:deliver`).
+  @channels [
+    MishkaAutomation.Hooks.TelegramChat,
+    MishkaAutomation.Hooks.TelegramSteps,
+    MishkaAutomation.Hooks.PracticeChat,
+    MishkaAutomation.Hooks.ChatAccounts,
+    MishkaAutomation.Hooks.ChatPeople,
+    MishkaAutomation.Hooks.ChatCards,
+    MishkaAutomation.Hooks.ChatStarts,
+    MishkaAutomation.Hooks.ChatAlerts
+  ]
 
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`),
   # and their source in the Control room's log (`automation:event:write`).
@@ -289,6 +306,7 @@ defmodule MishkaAutomation.Application do
       [
         {DynamicSupervisor, name: MishkaAutomation.Engine.Instances, strategy: :one_for_one},
         {Registry, keys: :duplicate, name: MishkaAutomation.Engine.Actor.registry()},
+        {Task.Supervisor, name: MishkaAutomation.LastWrites.tasks()},
         {Task.Supervisor, name: MishkaAutomation.Script.tasks()},
         {Task.Supervisor, name: MishkaAutomation.Engine.Steps},
         {Task.Supervisor, name: MishkaAutomation.Hub.Tool.tasks()},
@@ -317,24 +335,12 @@ defmodule MishkaAutomation.Application do
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
     :ok = MishkaAutomation.Engine.QueueTime.attach()
+    :ok = MishkaAutomation.LastWrites.attach()
     :ok = MishkaAutomation.Triggers.Taps.table()
 
     Supervisor.start_link(MishkaAutomation.Plugins.ai_children() ++ children,
       strategy: :one_for_one,
       name: MishkaAutomation.Supervisor
     )
-  end
-
-  @doc """
-  Before the app's supervisors stop (a deploy), drains this node's memory runs
-  (`MishkaAutomation.Memory.drain/1`): no new one starts, and those in flight get up to the app's
-  `:memory` `drain_ms` to end. Then the calls it counted are written
-  (`MishkaAutomation.Triggers.TurnedAway.flush/0`).
-  """
-  @impl true
-  def prep_stop(state) do
-    _left = MishkaAutomation.Memory.drain()
-    :ok = MishkaAutomation.Triggers.TurnedAway.flush()
-    state
   end
 end

@@ -154,14 +154,7 @@ defmodule MishkaAutomation.Tools.Use do
 
     calls = Map.merge(steps, hub, fn _name, step_calls, hub_calls -> step_calls + hub_calls end)
 
-    workflows =
-      Workflow
-      |> Ash.Query.filter(state != :archived)
-      |> counts(
-        names,
-        site_id,
-        &Ash.Query.filter(Workflow, fragment("? @> ARRAY[?]::text[]", tools, ^&1))
-      )
+    workflows = counts(Workflow, names, site_id, &holding(&1, site_id))
 
     agents = agent_counts(names, site_id, DateTime.add(now, -@agent_days, :day))
 
@@ -175,6 +168,15 @@ defmodule MishkaAutomation.Tools.Use do
         into: %{},
         do: {name, use}
   end
+
+  # The workflows of the site that use a tool, by the one read of the Library's list and the tool's
+  # own page: archived ones and the ones bots keep for themselves are none of them.
+  defp holding(name, site_id),
+    do:
+      Ash.Query.for_read(Workflow, :holding_tool, %{name: name},
+        tenant: site_id,
+        authorize?: false
+      )
 
   # The distinct MCP clients that called each tool through the hub since `since`, one query.
   defp agent_counts(names, site_id, since) do
@@ -345,7 +347,7 @@ defmodule MishkaAutomation.Tools.Use do
     today = day(now)
     opts = [tenant: site_id, authorize?: false]
     of_today = Ash.Expr.expr(tool == ^name and inserted_at >= ^today)
-    query = Ash.Query.for_read(Workflow, :holding_tool, %{name: name}, opts)
+    query = holding(name, site_id)
 
     with {:ok, counts} <- Ash.aggregate(query, held_in(name), opts),
          {:ok, %{results: workflows}} <-

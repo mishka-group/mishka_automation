@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Coding.MachineStepsTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{CodingTask, Workflow}
+  alias MishkaAutomation.{CodingMachine, CodingTask, Workflow}
   alias MishkaAutomation.Test.UrlToDraft
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Test.Text
@@ -158,6 +158,30 @@ defmodule MishkaAutomationWeb.Coding.MachineStepsTest do
     tasks = Ash.read!(CodingTask, tenant: ctx.site.id, authorize?: false)
     assert Enum.sort(Enum.map(tasks, & &1.run_id)) == Enum.sort([first, second])
     assert Enum.all?(tasks, &(&1.state == :done))
+  end
+
+  test "an unpaired machine's step says what does it now, and offers only what changes it", ctx do
+    live!(ctx, [mine(ctx, %{"hours" => 2})], "Moves")
+    live!(ctx, [mine(ctx, %{"hours" => 2, "if_off" => "stop"})], "Stops")
+
+    {:ok, machine} = CodingMachine.change(ctx.machine, :unpair, %{why: "Sold"}, ctx.admin)
+    view = open(ctx.admin, machine)
+
+    row = fn name ->
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=machine-step]")
+      |> Enum.find(&(LazyHTML.text(&1) =~ name))
+    end
+
+    assert LazyHTML.text(row.("Moves")) =~ "Uses the API model"
+    assert LazyHTML.text(row.("Stops")) =~ "The step fails"
+    refute LazyHTML.text(row.("Moves")) =~ "Waits"
+
+    offers? = &(row.(&1) |> LazyHTML.query("[data-testid=machine-step-model]") |> Enum.any?())
+    refute offers?.("Moves")
+    assert offers?.("Stops")
   end
 
   test "a draft with other changes keeps the change for its publish, and says so", ctx do

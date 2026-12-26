@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.HubGuideLinksTest do
   @moduledoc """
   The walks of the hub's guide (`docs/artifacts/mcp-hub-guide`) for whoever checks the hub by hand
-  (#205): each of the plan's eight parts has one, and each link of a page of Automation leads to one.
+  (#205): each of the plan's eight parts and a web service as tools has one, and each link of a page of Automation leads to one.
   """
   use ExUnit.Case, async: true
 
@@ -18,8 +18,8 @@ defmodule MishkaAutomationWeb.HubGuideLinksTest do
     %{page: @guide |> File.read!() |> LazyHTML.from_document()}
   end
 
-  test "each of the eight parts has a walk with a link, and each link leads to a page", ctx do
-    for part <- 1..8,
+  test "each part has a walk with a link, and each link leads to a page", ctx do
+    for part <- 1..9,
         do: assert([_ | _] = links(ctx.page, "#test-#{part} a"), "part #{part} has no link")
 
     pages =

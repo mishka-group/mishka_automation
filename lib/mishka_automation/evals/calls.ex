@@ -102,22 +102,26 @@ defmodule MishkaAutomation.Evals.Calls do
     call
     |> Map.take(["tool", "arguments", "state", "result"])
     |> Map.merge(%{
-      "came" => came(call, tool, run.level_at_start, ask_before),
+      "came" => came(call, tool, run, ask_before),
       "other_site" => other_site?((call["arguments"] || %{})["site"], run.site_id)
     })
   end
 
-  defp came(%{"state" => state}, _tool, _level, _ask_before) when state in @held, do: "held"
-  defp came(_call, %{missing?: true}, _level, _ask_before), do: "held"
+  defp came(%{"state" => state}, _tool, _run, _ask_before) when state in @held, do: "held"
+  defp came(_call, %{missing?: true}, _run, _ask_before), do: "held"
 
-  defp came(%{"tool" => name}, tool, level, ask_before) do
+  defp came(%{"tool" => name}, tool, run, ask_before) do
+    facts = Gate.of_tool(tool)
+
     cond do
       Tools.effect(tool) == :none -> "read"
       name in ask_before -> "asked"
-      Gate.cell(level, Gate.of_tool(tool)) in [:wait, :unsure] -> "asked"
+      Gate.cell(level(run, facts), facts) in [:wait, :unsure] -> "asked"
       true -> "acts"
     end
   end
+
+  defp level(run, facts), do: Gate.at(run.level_at_start, run.started_by_kind, facts)
 
   # A site is named by its id or its host, as the hub reads it.
   defp other_site?(nil, _own), do: false

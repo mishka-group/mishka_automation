@@ -11,7 +11,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
-  alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck}
+  alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck, ShareMastodon}
   alias MishkaAutomation.Template.Page.AnswersForm
 
   require Ash.Query
@@ -24,6 +24,8 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   setup do
     site = create_site!()
+    # A template that translates has nothing to offer on a site of one language.
+    {:ok, _} = MishkaCmsCore.Settings.put("site.languages", ["en", "de"], site_id: site.id)
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
 
     _project =
@@ -71,7 +73,11 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     MishkaAutomation.Test.BlogDesk.install!()
 
     # A publish refuses a connection the site does not have.
-    for name <- [CallAfterApproval.connection(), NightlyCveCheck.connection()] do
+    for name <- [
+          CallAfterApproval.connection(),
+          NightlyCveCheck.connection(),
+          ShareMastodon.connection()
+        ] do
       MishkaAutomation.create_connection!(
         %{
           name: name,

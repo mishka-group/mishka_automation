@@ -81,10 +81,11 @@ defmodule MishkaAutomation.Hub.Tool do
       server's tool, whose words are split when it is searched;
     * `claim`: what an outside server says of its tool and whether a person confirmed it
       (`MishkaAutomation.Hub.Servers.ReadClaim`), nil for the CMS's own;
-    * `server_id`, `remote` and `input_schema`: a tool of an outside server
-      (`MishkaAutomation.Hub.Servers`), its row, its own name there and the input schema it
-      listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
-      answers that schema as it is.
+    * `server_id`, `remote`, `input_schema` and `said_by`: a tool of an outside server
+      (`MishkaAutomation.Hub.Servers`), its row, its own name there, the input schema it
+      listed, as it came, and what stands before and after a text of that server's; its action is
+      `MishkaAutomation.HubServer`'s `:call_tool`. The schema is shown by `schema/1` alone, which
+      says whose words its texts are.
 
   `get_by`, `fixed`, `loads` and `default` are a new tool's own; a map that names an operation adds only
   `group`, `open_to`, `summary`, `needs`, `open_fields`, `open_args` and `example`, and keeps the
@@ -115,7 +116,7 @@ defmodule MishkaAutomation.Hub.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Caller, Error, Limits, QueryFields, Reach, Strict}
+  alias MishkaAutomation.Hub.{Caller, Error, Limits, QueryFields, Reach, Servers, Strict}
 
   @tasks MishkaAutomation.Hub.Tool.Schemas
   @fields_said 30
@@ -263,6 +264,7 @@ defmodule MishkaAutomation.Hub.Tool do
     field :remote, String.t(), derives: "validate(optional=[string, max_len=200])"
     field :claim, map(), derives: "validate(optional=[map])"
     field :input_schema, map(), derives: "validate(optional=[map])"
+    field :said_by, list(String.t()), default: [], derives: "validate(list)"
   end
 
   @doc "The facts only a tool open to anyone names: `open_fields` and `open_args`."
@@ -1011,7 +1013,7 @@ defmodule MishkaAutomation.Hub.Tool do
   a tool the catalogue does not hold has it built now.
   """
   @spec schema(t()) :: map()
-  def schema(%__MODULE__{input_schema: %{} = schema}), do: schema
+  def schema(%__MODULE__{input_schema: %{}} = tool), do: Servers.shown_schema(tool)
 
   # A master's twin alone, read before any caller (the hub page on All sites): as a master runs it.
   def schema(%__MODULE__{action: nil, master_action: master} = tool) when not is_nil(master),

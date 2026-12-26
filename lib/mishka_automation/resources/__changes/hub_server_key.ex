@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.HubServerKey do
   @moduledoc """
   Seals an outside server's shared key (`MishkaAutomation.HubServer`'s `key` argument) with
   `MishkaAutomation.Hub.Servers.KeySignIn.seal/1` and keeps only its first letters in clear
-  (`key_hint`), with when and by whom it changed. No key given keeps the sealed one; a server
+  (`key_hint`), with when and by whom it changed. That the
+  server refused the old one is forgotten (`refused_at`). No key given keeps the sealed one; a server
   that no longer signs in with a key forgets it.
   """
 
@@ -23,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.HubServerKey do
           sealed_key: KeySignIn.seal(key),
           key_hint: KeySignIn.hint(key),
           key_changed_at: DateTime.utc_now(),
+          refused_at: nil,
           key_changed_by_id: context.actor && context.actor.id
         )
 

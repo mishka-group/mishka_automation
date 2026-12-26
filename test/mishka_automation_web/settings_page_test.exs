@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
   end
 
-  defp limits_form(view), do: element(view, "#site-limits-0-form")
+  defp limits_form(view, typed), do: form(view, "#site-limits-0-form", typed)
 
   # What the page hears for its part reaches it in a later message (`send_update/3`), and a toast
   # the part says in one more: each render waits for the messages sent before it.
@@ -349,8 +349,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
            )
 
     view
-    |> form("#site-jobs-0-form")
-    |> render_submit(%{"form" => %{"jobs" => %{"judge" => %{"effort" => "3"}}}})
+    |> form("#site-jobs-0-form", %{"form" => %{"jobs" => %{"judge" => %{"effort" => "3"}}}})
+    |> render_submit()
 
     text = unmarked(settled(view))
     assert text =~ "The jobs are saved."
@@ -381,10 +381,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     refute has_element?(view, cleared)
 
     typed = %{"form" => %{"jobs" => %{"default" => %{"model" => ""}}}}
-    view |> form("#site-jobs-0-form") |> render_change(typed)
+    view |> form("#site-jobs-0-form", typed) |> render_change()
     assert has_element?(view, cleared, "steps with this job stop until it has a model again")
 
-    view |> form("#site-jobs-0-form") |> render_submit(typed)
+    view |> form("#site-jobs-0-form", typed) |> render_submit()
     assert unmarked(settled(view)) =~ "The jobs are saved."
     assert has_element?(view, default <> " option[value=''][selected]", "Pick a model")
     assert MishkaAutomation.list_model_jobs!(opts) == []
@@ -513,10 +513,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     view = open(ctx.site_conn, @path <> "?section=models")
 
     view
-    |> form("#site-jobs-0-form")
-    |> render_submit(%{
+    |> form("#site-jobs-0-form", %{
       "form" => %{"jobs" => %{"default" => %{"effort" => "3"}, "writing" => %{"effort" => "3"}}}
     })
+    |> render_submit()
 
     text = unmarked(settled(view))
     refute text =~ "The jobs are saved."
@@ -652,7 +652,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       render_click(view, "window_opened", %{"id" => "run-window"})
 
       html =
-        view |> form("[id^=run-form] form") |> render_submit(%{"form" => %{"reason" => "Go"}})
+        view |> form("[id^=run-form] form", %{"form" => %{"reason" => "Go"}}) |> render_submit()
 
       assert html =~ "Automation is switched off on this site"
       assert MishkaAutomation.list_runs!(opts) == []
@@ -1272,8 +1272,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(view, "#stand-in-1-form")
 
       view
-      |> form("#stand-in-1-form")
-      |> render_submit(%{
+      |> form("#stand-in-1-form", %{
         "form" => %{
           "values" => %{
             "see" => "true",
@@ -1284,6 +1283,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
           }
         }
       })
+      |> render_submit()
 
       assert MishkaAutomation.Settings.Roles.role_abilities("runner", ctx.site.id) == ["see"]
       assert MishkaAutomation.Settings.Roles.holding("run", ctx.site.id) == [:editor, :publisher]
@@ -1294,10 +1294,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     test "a value out of range is refused under the field and nothing is saved", ctx do
       view = open(ctx.site_conn, @limits)
 
-      limits_form(view) |> render_change(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
+      view |> limits_form(%{"form" => %{"limits" => %{"loop_items" => "0"}}}) |> render_change()
       assert has_element?(view, "[data-testid=settings-limits-dirty]")
 
-      limits_form(view) |> render_submit(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
+      view |> limits_form(%{"form" => %{"limits" => %{"loop_items" => "0"}}}) |> render_submit()
 
       assert has_element?(
                view,
@@ -1308,6 +1308,27 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert Defaults.get(ctx.site.id).groups.max_items == 1000
     end
 
+    test "leaving them asks first while they hold changes: another section, or a link off the page",
+         ctx do
+      view = open(ctx.site_conn, @limits)
+      armed = "#automation-leave-guard[data-armed=true]"
+      typed = %{"form" => %{"limits" => %{"loop_items" => "20"}}}
+
+      view |> form("#site-limits-0-form", typed) |> render_change()
+      assert has_element?(view, armed)
+
+      for to <- ["/admin", @path <> "?section=models"] do
+        view |> element("#automation-leave-guard") |> render_hook("leaving", %{"to" => to})
+        assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+        render_click(view, "question_cancel", %{})
+        assert has_element?(view, "[data-testid=settings-limits-dirty]")
+      end
+
+      view |> element("[data-testid=settings-limits-discard]") |> render_click()
+      _heard = settled(view)
+      refute has_element?(view, armed)
+    end
+
     test "saved together, read by the engine; Nothing changed; back to the defaults", ctx do
       view = open(ctx.site_conn, @limits)
 
@@ -1315,8 +1336,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert settled(view) =~ "Nothing changed."
 
       typed = %{"form" => %{"limits" => %{"longest_run" => "3", "count_waiting" => "true"}}}
-      limits_form(view) |> render_change(typed)
-      limits_form(view) |> render_submit(typed)
+      view |> limits_form(typed) |> render_change()
+      view |> limits_form(typed) |> render_submit()
 
       assert settled(view) =~ "The limits are saved."
       assert %{max_seconds: 10_800, count_waiting: true} = Defaults.get(ctx.site.id).runs
@@ -1324,6 +1345,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view |> element("[data-testid=settings-limits-defaults]") |> render_click()
       assert render(view) =~ "Put every limit back to its default?"
+      asked = unmarked(render(view))
+      assert asked =~ "What changes: "
+      assert asked =~ "Longest run: 3 hours to 24 hours"
+      assert asked =~ ~r/[A-Z][^:;]+: on to off/
       render_submit(view, "question_confirm", %{})
 
       assert settled(view) =~ "The limits are back to their defaults."
@@ -1336,12 +1361,12 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(view, switch <> "[checked]")
 
       typed = %{"form" => %{"limits" => %{"scripts_on" => "false"}}}
-      limits_form(view) |> render_change(typed)
+      view |> limits_form(typed) |> render_change()
 
       refute has_element?(view, switch <> "[checked]")
       assert has_element?(view, "[data-testid=settings-limits-dirty]")
 
-      limits_form(view) |> render_submit(typed)
+      view |> limits_form(typed) |> render_submit()
       assert settled(view) =~ "The limits are saved."
       refute MishkaAutomation.Script.enabled?(ctx.site.id)
 
@@ -1353,8 +1378,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.site_conn, @limits)
       typed = %{"form" => %{"limits" => %{"loop_items" => "", "journal_days" => "40"}}}
 
-      limits_form(view) |> render_change(typed)
-      limits_form(view) |> render_submit(typed)
+      view |> limits_form(typed) |> render_change()
+      view |> limits_form(typed) |> render_submit()
 
       assert has_element?(
                view,
@@ -1371,8 +1396,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.site_conn, @limits)
       typed = %{"form" => %{"limits" => %{"hub.key_days" => ""}}}
 
-      limits_form(view) |> render_change(typed)
-      limits_form(view) |> render_submit(typed)
+      view |> limits_form(typed) |> render_change()
+      view |> limits_form(typed) |> render_submit()
 
       assert has_element?(
                view,
@@ -1396,8 +1421,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.site_conn, @limits)
       typed = %{"form" => %{"limits" => %{"hub.full_budget" => ""}}}
 
-      limits_form(view) |> render_change(typed)
-      limits_form(view) |> render_submit(typed)
+      view |> limits_form(typed) |> render_change()
+      view |> limits_form(typed) |> render_submit()
 
       assert settled(view) =~ "The limits are saved."
       refute has_element?(view, "[data-testid=settings-limits-dirty]")
@@ -1418,7 +1443,9 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.site_conn, @limits)
 
       view |> element("[data-testid=settings-limits-defaults]") |> render_click()
-      assert render(view) =~ "go back to every site&#39;s limits"
+      asked = unmarked(render(view))
+      assert asked =~ "goes back to every site"
+      assert asked =~ "No value changes now"
     end
 
     test "a master on All sites sets each site's runs at once, for every site without its own",
@@ -1433,14 +1460,16 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
              )
 
       typed = %{"form" => %{"limits" => %{"journal_days" => "45"}}}
-      limits_form(view) |> render_change(typed)
-      limits_form(view) |> render_submit(typed)
+      view |> limits_form(typed) |> render_change()
+      view |> limits_form(typed) |> render_submit()
 
       assert settled(view) =~ "for every site that has not set its own"
       assert SiteLimits.journal_days(ctx.site.id) == 45
 
       view |> element("[data-testid=settings-limits-defaults]") |> render_click()
-      assert render(view) =~ "the values Automation ships with"
+      asked = unmarked(render(view))
+      assert asked =~ "the value Automation ships with"
+      assert asked =~ "45 days to 90 days"
       render_submit(view, "question_confirm", %{})
 
       assert settled(view) =~ "The limits are back to their defaults."
@@ -1449,7 +1478,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
     test "a save in another window is announced, not written over what is typed", ctx do
       view = open(ctx.site_conn, @limits)
-      limits_form(view) |> render_change(%{"form" => %{"limits" => %{"journal_days" => "40"}}})
+
+      view
+      |> limits_form(%{"form" => %{"limits" => %{"journal_days" => "40"}}})
+      |> render_change()
 
       rows = SiteLimits.rows(ctx.site.id)
       {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"journal_days" => 50})

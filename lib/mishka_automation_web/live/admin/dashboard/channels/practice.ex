@@ -6,9 +6,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   @moduledoc """
   The practice chat (`MishkaAutomation.Channels.Practice`) at
   `/admin/dashboard/automation/bots/channels/practice/chat`: a person makes a bot, plays both people
-  who write to it (`MishkaAutomation.Channels.Practice.Cast`), presses the buttons of its cards and
-  chooses how its next messages end, so everything a chat platform does can be tried with no
-  account anywhere.
+  who write to it (`MishkaAutomation.Channels.Practice.Cast`), presses the buttons of its cards, sends
+  the last event again or with a wrong signature, and chooses how the bot's next messages end, so
+  everything a chat platform does can be tried with no account anywhere.
 
   `?bot=`, `?room=` and `?as=` name the bot, the room and who writes. The bots are the ones this
   site made, in the memory of this node: a restart begins with none. A production build has no
@@ -18,7 +18,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
 
   `practice-page`, `practice-make`, `practice-bot`, `practice-token`, `practice-room`,
   `practice-person`, `practice-line`, `practice-press`, `practice-add`, `practice-answers`,
-  `practice-status`.
+  `practice-again`, `practice-status`, `practice-make-telegram`, `practice-privacy`,
+  `practice-privacy-turn`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -31,12 +32,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Channels.Practice.{Cast, SayForm, World}
+  alias MishkaAutomation.Channels.Practice.{Cast, SayForm, Telegram, World}
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaGervaz.Toast
 
-  @answers ~w(ok wait down silent gone)
+  @answers ~w(ok wait down silent gone denied)
+  @signs %{"right" => nil, "wrong" => :wrong, "none" => :none}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -98,6 +100,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
     {:noreply, push_patch(socket, to: Routes.practice_path() <> "?bot=" <> bot.id)}
   end
 
+  def handle_event(
+        "make_telegram",
+        _params,
+        %{assigns: %{current_user: user, here?: true}} = socket
+      )
+      when is_binary(user.site_id) do
+    {:ok, bot} = "Shop helper" |> World.make_bot(user.site_id, Telegram) |> World.bot()
+    {:noreply, push_patch(socket, to: Routes.practice_path() <> "?bot=" <> bot.id)}
+  end
+
+  def handle_event("privacy", _params, %{assigns: %{token: token, bot: bot}} = socket)
+      when is_binary(token) do
+    :ok = World.privacy(token, not bot.privacy?)
+    {:noreply, socket}
+  end
+
   def handle_event("answers", %{"with" => answers}, %{assigns: %{token: token}} = socket)
       when answers in @answers and is_binary(token) do
     :ok = World.answer_with(token, answers(answers))
@@ -109,6 +127,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
     {_event, status} = World.press(assigns.token, assigns.room, assigns.person, id, action)
     {:noreply, assign(socket, :status, status)}
   end
+
+  def handle_event("again", %{"sign" => sign}, %{assigns: %{token: token}} = socket)
+      when is_binary(token) and is_map_key(@signs, sign),
+      do: {:noreply, assign(socket, :status, World.again(token, sign: @signs[sign]))}
 
   def handle_event("move", _params, %{assigns: %{token: token} = assigns} = socket)
       when is_binary(token) do
@@ -133,6 +155,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp platform(%{plays: Telegram}), do: "telegram"
+  defp platform(_its_own), do: "practice"
 
   @impl true
   def render(%{here?: false} = assigns) do
@@ -165,7 +190,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
         </:sub>
         <:actions>
           <Components.action_button
-            navigate={Routes.channel_connect_path("practice")}
+            navigate={Routes.channel_connect_path(platform(@bot))}
             icon="link"
             data-testid="practice-connect"
           >
@@ -203,9 +228,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
             <Components.action_button phx-click="make" icon="plus" data-testid="practice-make">
               {gettext("Make a bot")}
             </Components.action_button>
+            <Components.action_button
+              phx-click="make_telegram"
+              icon="plus"
+              data-testid="practice-make-telegram"
+            >
+              {gettext("Make a bot of Telegram's")}
+            </Components.action_button>
           </div>
           <div :if={@token} class="mt-3">
             <Components.drawer_code id="practice-token" title={gettext("Its token")} code={@token} />
+          </div>
+          <div
+            :if={@bot && @bot.plays == Telegram}
+            class="mt-3 text-xs font-medium text-[#6f6d68]"
+            data-testid="practice-privacy"
+          >
+            {if @bot.privacy?,
+              do: gettext("Its privacy mode is on: what a group says to nobody is not sent to it."),
+              else: gettext("Its privacy mode is off: it gets every message of its groups.")}
+            <Components.action_button phx-click="privacy" data-testid="practice-privacy-turn">
+              {if @bot.privacy?, do: gettext("Turn it off"), else: gettext("Turn it on")}
+            </Components.action_button>
           </div>
           <div :if={@bot} class="mt-4">
             <div class="text-xs font-bold text-[#3a382f]">{gettext("How its next messages end")}</div>
@@ -325,6 +369,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
           >
             {status(@status)}
           </p>
+          <div :if={@bot.last} class="mt-3 flex flex-wrap items-center gap-1.5">
+            <span class="text-[11.5px] font-semibold text-[#6f6d68]">
+              {gettext("The last request once more:")}
+            </span>
+            <Components.action_button
+              :for={{sign, text} <- signs()}
+              phx-click="again"
+              phx-value-sign={sign}
+              data-testid="practice-again"
+              data-sign={sign}
+            >
+              {text}
+            </Components.action_button>
+          </div>
           <div class="mt-3">
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
@@ -372,12 +430,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
       {"wait", {:wait, 30}, gettext("Wait 30 seconds")},
       {"down", :down, gettext("The chat is down")},
       {"silent", :silent, gettext("No answer comes")},
-      {"gone", :gone, gettext("The room is gone")}
+      {"gone", :gone, gettext("The room is gone")},
+      {"denied", :denied, gettext("The token is not known")}
+    ]
+  end
+
+  defp signs do
+    [
+      {"right", gettext("The same again")},
+      {"wrong", gettext("With a wrong signature")},
+      {"none", gettext("With no signature")}
     ]
   end
 
   defp status(:nowhere),
     do: gettext("The bot has no address yet, so nothing was sent to this site.")
+
+  defp status(:kept),
+    do:
+      gettext(
+        "Telegram keeps this from the bot: its privacy mode is on. Write a command, answer the bot, or turn the mode off."
+      )
 
   defp status(200), do: gettext("This site took it.")
   defp status(401), do: gettext("This site refused it: it could not prove who it is from.")

@@ -144,8 +144,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
   test "opening it reads no more than a card that says nothing of the values", ctx do
     context = %{site_id: ctx.site.id, actor: ctx.admin, resume: nil}
     data = %{"input" => %{"what" => String.duplicate("a", 2_000)}}
-    {:ok, full} = settings(%{"title" => "{{input.what}}", "text" => "b"})
-    {:ok, empty} = settings(%{})
+    {:ok, full} = settings(%{"title" => "T", "text" => "{{input.what}}"})
+    {:ok, empty} = settings(%{"title" => "T", "text" => "b"})
     ToolCall.run(%{settings: empty, input: data}, context)
 
     asked = fn settings ->
@@ -156,6 +156,18 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
     end
 
     assert asked.(full) == asked.(empty)
+  end
+
+  test "values its action refuses fail the step with why, and nobody is asked", ctx do
+    long = String.duplicate("a", 2_000)
+
+    run =
+      run!(ctx, @save, %{"args" => %{"title" => "{{input.t}}", "text" => "b"}}, %{"t" => long})
+
+    assert run.state == :failed
+    assert unmarked(run.error) =~ "Title"
+    assert cards(ctx, run) == 0
+    assert notes(ctx) == []
   end
 
   defp settings(args), do: ToolCall.Settings.builder(%{"tool" => @save, "args" => args})
@@ -284,15 +296,14 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       assert written.title == "By the flow"
     end
 
-    test "a record of another site is no name and no value of it, only what the step hands",
-         ctx do
+    test "a record of another site opens no card, and the step's why says nothing of it", ctx do
       theirs = entry!(create_site!().id, "Of another site")
       policy!(ctx, @update, :ask)
       run = run!(ctx, @update, %{"args" => %{"id" => theirs.id, "title" => "New"}})
-      card = open_card(ctx, run)
 
-      assert Enum.sort(lines(card)) == ["Id: #{theirs.id}", "Title: New"]
-      refute inspect(card.decision) =~ "Of another site"
+      assert run.state == :failed
+      assert cards(ctx, run) == 0
+      refute inspect(run.error) =~ "Of another site"
     end
   end
 
@@ -333,6 +344,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       card = open_card(ctx, run)
 
       assert [
+               "In the words of the outside server Issues: The tool Close Issue",
                "Issue number: 7",
                "Note: Signed [hidden]",
                "Token: [hidden]",
@@ -355,6 +367,25 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
     test "a yes holds for the server's address of the card, and another one asks again", ctx do
       run = run!(ctx, "outside:issues:close_issue", %{"args" => %{"issue_number" => 7}})
       card = open_card(ctx, run)
+      moved!(ctx)
+
+      assert_raise Ash.Error.Invalid, ~r/changed after this was asked/, fn ->
+        answer!(ctx, card, "approved")
+      end
+
+      now = open_card(ctx, run)
+      assert now.id == card.id
+      assert ["The tool changed after this was asked" <> _why | _values] = lines(now)
+
+      # Moved once more, between the yes and the call.
+      MishkaAutomation.answer_wait!(now, %{"answer" => "approved"}, opts(ctx))
+      moved!(ctx)
+
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+      assert open_card(ctx, run).id != card.id
+    end
+
+    defp moved!(ctx) do
       [server] = Ash.read!(HubServer, opts(ctx))
       moved = OutsideServer.start!(tools: server.tools)
 
@@ -363,10 +394,6 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       |> Ash.update!()
 
       drain()
-      answer!(ctx, card, "approved")
-
-      refute_received {:outside_server, _port, %{method: "tools/call"}}
-      assert open_card(ctx, run).id != card.id
     end
   end
 

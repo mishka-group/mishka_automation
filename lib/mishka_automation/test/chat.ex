@@ -23,13 +23,24 @@ defmodule MishkaAutomation.Test.Chat do
   `room/0` and `person/0` are the private chat with Lena; `group/0` is a group.
   """
 
-  alias MishkaAutomation.{ChannelAccount, ChannelEvent, ChannelRoom, Scope}
+  alias MishkaAutomation.{
+    ChannelAccount,
+    ChannelDelivery,
+    ChannelEvent,
+    ChannelIdentity,
+    ChannelLinkCode,
+    ChannelRoom,
+    Scope
+  }
+
+  alias MishkaAutomation.Channels.Practice
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomation.Test.Engine
 
   @typedoc "A connected account, the token of its bot, and who plays the people."
   @type t :: %{account: ChannelAccount.t(), token: String.t()}
 
+  @plays %{"practice" => Practice, "telegram" => Practice.Telegram}
   @lena %{id: "41", name: "Lena Fischer"}
   @private %{id: "p41", name: "Lena Fischer", kind: :direct}
   @group %{id: "g7", name: "Support chat", kind: :group}
@@ -48,15 +59,17 @@ defmodule MishkaAutomation.Test.Chat do
 
   @doc """
   An account of the context's site on the practice chat, connected by its admin (`by:` another
-  person) in all of its steps. `name:` is its bot's.
+  person) in all of its steps. `name:` is its bot's. `plays: "telegram"` connects it on Telegram,
+  which the practice chat then plays (`MishkaAutomation.Channels.Practice.Telegram`).
   """
   @spec connect_chat!(map(), keyword()) :: t()
   def connect_chat!(%{site: site} = ctx, opts \\ []) do
     by = opts[:by] || ctx.admin
-    token = World.make_bot(opts[:name] || "Shop helper")
+    platform = opts[:plays] || "practice"
+    token = World.make_bot(opts[:name] || "Shop helper", site.id, @plays[platform])
 
     {:ok, account} =
-      Scope.create(ChannelAccount, :connect, %{platform: "practice"}, by, site.id)
+      Scope.create(ChannelAccount, :connect, %{platform: platform}, by, site.id)
 
     chat =
       %{account: account, token: token}
@@ -88,11 +101,69 @@ defmodule MishkaAutomation.Test.Chat do
   Somebody writes `text`: in the private chat as `person/0`, or `in:` a room and `as:` a person.
   Answers how the site answered, 200 when it was kept.
   """
-  @spec say(t(), String.t(), keyword()) :: pos_integer() | :nowhere
+  @spec say(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :kept
   def say(chat, text, opts \\ []) do
     {_event, status} =
       World.say(chat.token, opts[:in] || @private, opts[:as] || @lena, text, opts)
 
+    status
+  end
+
+  @doc """
+  Links `as:` a person of the chat, `person/0` unless it is named, to `user` of the site, as they do
+  it: a code of the site is sent to the bot in a private chat.
+  """
+  @spec link!(t(), map(), keyword()) :: :ok
+  def link!(%{account: account} = chat, user, opts \\ []) do
+    who = opts[:as] || @lena
+    {:ok, row} = make_code(chat, user, user)
+
+    200 =
+      say(chat, "/start " <> row.__metadata__.code,
+        as: who,
+        in: %{id: "p" <> who.id, name: who.name, kind: :direct}
+      )
+
+    :ok = Engine.drain()
+
+    [_one] =
+      ChannelIdentity
+      |> Ash.Query.filter_input(%{
+        account_id: %{eq: account.id},
+        external_id: %{eq: who.id},
+        user_id: %{eq: user.id}
+      })
+      |> Ash.read!(tenant: account.site_id, authorize?: false, page: false)
+
+    :ok
+  end
+
+  @doc "A code for `user`, made by `by`, in the metadata `code` of its row."
+  @spec make_code(t(), map(), map()) :: {:ok, ChannelLinkCode.t()} | {:error, term()}
+  def make_code(%{account: account}, user, by) do
+    params = %{account_id: account.id, user_id: user.id}
+    Scope.create(ChannelLinkCode, :make, params, by, account.site_id)
+  end
+
+  @doc """
+  Presses the button `label` of the newest message that has one in `in:` a room, `as:` a person.
+  Answers how the site answered.
+  """
+  @spec press_button(t(), String.t(), keyword()) :: pos_integer() | :nowhere | :kept
+  def press_button(chat, label, opts \\ []) do
+    room = opts[:in] || @private
+    {:ok, bot} = World.bot(chat.token)
+
+    {id, action} =
+      bot.rooms
+      |> get_in([room.id, :lines])
+      |> Enum.reverse()
+      |> Enum.find_value(fn line ->
+        button = Enum.find(line.buttons, &(&1["label"] == label))
+        button && {line.id, button["action"]}
+      end)
+
+    {_event, status} = World.press(chat.token, room, opts[:as] || @lena, id, action)
     status
   end
 
@@ -103,6 +174,22 @@ defmodule MishkaAutomation.Test.Chat do
   @doc "The rooms its account is in or was in, the oldest first."
   @spec rooms(t()) :: [ChannelRoom.t()]
   def rooms(chat), do: rows(ChannelRoom, chat)
+
+  @doc "What the site sent, or waits to send, to its rooms, the first asked for first."
+  @spec deliveries(t()) :: [ChannelDelivery.t()]
+  def deliveries(chat), do: rows(ChannelDelivery, chat)
+
+  @doc "What was said in `in:` a room, the private chat unless it is named, as `{who, text}`."
+  @spec lines(t(), keyword()) :: [{String.t(), String.t()}]
+  def lines(chat, opts \\ []) do
+    {:ok, bot} = World.bot(chat.token)
+    room = opts[:in] || @private
+    for line <- get_in(bot.rooms, [room.id, :lines]) || [], do: {line.from.name, line.text}
+  end
+
+  @doc "How the chat ends the sends from now on (`MishkaAutomation.Channels.Practice.World.answer_with/2`)."
+  @spec answer_with(t(), World.answers()) :: :ok
+  def answer_with(chat, answers), do: World.answer_with(chat.token, answers)
 
   defp rows(resource, %{account: account}) do
     resource

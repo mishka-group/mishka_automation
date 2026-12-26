@@ -12,7 +12,7 @@ defmodule MishkaAutomation.ChannelEvent do
 
   | `state` | What it means |
   |---|---|
-  | `:waiting` | kept, and not told yet; while its account is paused it stays so |
+  | `:waiting` | kept, and not told yet; while its account or its room is paused it stays so |
   | `:told` | told to whoever waits for a chat: `taken_by` says who took it, nil when nobody did |
   | `:kept` | told to nobody, because its account was being connected or had ended |
   | `:refused` | a request that was not the platform's: a line with when and why, and nothing of what it said |
@@ -93,7 +93,15 @@ defmodule MishkaAutomation.ChannelEvent do
         action :tell
         read_action :engine_read
         use_tenant_from_record?(true)
-        where expr(state == :waiting and account.state != :paused)
+
+        where expr(
+                state == :waiting and account.state != :paused and
+                  not exists(
+                    account.rooms,
+                    external_id == parent(room_external_id) and not is_nil(paused_at)
+                  )
+              )
+
         queue(:automation)
         scheduler_cron("* * * * *")
         lock_for_update?(false)
@@ -164,7 +172,7 @@ defmodule MishkaAutomation.ChannelEvent do
 
     update :told do
       description "The job: how telling it ended."
-      accept [:state, :taken_by, :note, :room_id]
+      accept [:state, :taken_by, :note, :room_id, :text]
       change set_attribute(:sealed_handle, nil)
     end
 
@@ -190,7 +198,9 @@ defmodule MishkaAutomation.ChannelEvent do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy always() do
+    # Of a person's actions alone, which only read: one that held for every action would refuse the
+    # nightly trim, whose bypass stands in its fragment, behind it.
+    policy action_type(:read) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end

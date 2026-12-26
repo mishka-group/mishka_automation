@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{EditForm, Steps, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
-  alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Leave, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -68,6 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> Pairing.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
+      |> Leave.attach()
       |> Toast.attach()
       |> load()
       |> with_steps()
@@ -77,7 +78,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     {:ok, new_socket}
   end
 
-  defp topics(site_id), do: Topics.coding(site_id) ++ Topics.hub_calls(site_id)
+  # The key its agent signs in with is one of the hub's: revoked there, the machine says so.
+  defp topics(site_id),
+    do: Topics.coding(site_id) ++ Topics.hub_calls(site_id) ++ Topics.hub_clients(site_id)
 
   defp load(%{assigns: %{on?: true, at: id, current_user: user}} = socket) when is_binary(id) do
     case CodingMachine.of(id, user, MachineWords.loads()) do
@@ -232,7 +235,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         MachineWords.key_ends(machine, Machines.other_use(machine)) <>
           " " <>
           gettext(
-            "The machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked."
+            "The machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked. This cannot be taken back."
           ),
       tone: :danger,
       confirm_label: gettext("Make a new key"),
@@ -294,7 +297,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   defp press("machine_discard", _params, _machine, %{assigns: %{dirty?: true}} = socket) do
     socket
-    |> assign(:dirty?, false)
+    |> assign(dirty?: false, dirty_inline: MapSet.new())
     |> update(:form_round, &(&1 + 1))
     |> Toast.push(:info, gettext("Your changes were discarded."))
   end
@@ -383,7 +386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     new_socket =
       socket
       |> Windows.close(@window)
-      |> assign(part: nil, dirty?: false)
+      |> assign(part: nil, dirty?: false, dirty_inline: MapSet.new())
       |> update(:form_round, &(&1 + 1))
       |> load()
       |> Toast.push(:ok, saved(form))
@@ -541,6 +544,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
           gettext("The hub refused this call. The tool policy of the site decides, not the machine.")
         }
       />
+      <Leave.guard dirty?={Windows.inline_dirty?(assigns)} question={@question} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -756,6 +760,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         ),
       act: gettext("Take work again"),
       event: "machine_resume"
+    }
+
+  defp says(%{state: :key_ended} = machine),
+    do: %{
+      tone: :bad,
+      icon: "key",
+      title: gettext("Its key does not work any more"),
+      text:
+        gettext(
+          "The key \"{$name}\" was revoked or ended on the MCP hub, so its agent cannot call. Give the machine a new key and pair it again.",
+          name: machine.key_name || ""
+        ),
+      act: gettext("Make a new key"),
+      event: "machine_new_key"
     }
 
   defp says(%{state: :idle, kind: :mcp} = machine),

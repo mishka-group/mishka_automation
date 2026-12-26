@@ -223,6 +223,7 @@ defmodule MishkaAutomation.Alert do
         end
 
         field :source, :select do
+          default ""
           options &MishkaAutomation.Alert.source_options/0
 
           ui do
@@ -290,6 +291,7 @@ defmodule MishkaAutomation.Alert do
         end
 
         field :stage, :select do
+          default ""
           options &OnReceipts.stage_options/0
           visible &MishkaAutomation.Alert.of_receipts?/1
 
@@ -346,7 +348,7 @@ defmodule MishkaAutomation.Alert do
           required true
           default ["bell"]
           page_size 5
-          options &MishkaAutomation.Alert.deliver_options/0
+          options &MishkaAutomation.Alert.deliver_options/1
 
           ui do
             span 2
@@ -795,11 +797,16 @@ defmodule MishkaAutomation.Alert do
 
   @doc """
   Where an alert may go, for its form: the bell, a decision card and the targets installed
-  plugins add (`MishkaAutomation.Alert.Deliver.targets/0`), nothing else.
+  plugins add for the form's site and its person (`MishkaAutomation.Alert.Deliver.targets/2`),
+  nothing else.
   """
-  @spec deliver_options() :: [{String.t(), String.t()}]
-  def deliver_options,
-    do: for(target <- MishkaAutomation.Alert.Deliver.targets(), do: {target.label, target.key})
+  @spec deliver_options(map()) :: [{String.t(), String.t()}]
+  def deliver_options(state) do
+    site_id = MishkaAutomationWeb.Pickers.site_id(state)
+
+    for target <- MishkaAutomation.Alert.Deliver.targets(site_id, Map.get(state, :current_user)),
+        do: {target.label, target.key}
+  end
 
   @doc "The days a quiet window may repeat on, Monday first, for its form."
   @spec day_options() :: [{String.t(), String.t()}]
