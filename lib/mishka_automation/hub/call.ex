@@ -43,6 +43,11 @@ defmodule MishkaAutomation.Hub.Call do
        line, so the agent can prepare the work and ask (owner, 2026-12-13). The catalogue is a
        convenience, never the wall: the action's own policies still decide, and an action that
        declares its rule (`MishkaAutomation.Hub.AgentRules`) forbids it again there.
+       What a call may send is asked next: a CMS tool's keys (`MishkaAutomation.Hub.Tool.arranged/2`),
+       and of an outside server's tool every argument, by the schema the server gave
+       (`MishkaAutomation.Hub.Servers.Arguments`). What is missing or not taken is
+       `{:refused, {:invalid, sentence, table}}` before anything else, so no person is asked about a
+       call that could only fail.
     3. **The site.** A call acts on the address's site, unless a master sends the option `site`
        (ADR 0027): a site's lower-case id or its host (written in Unicode or ACE, read as its ACE form), which
        must name a site of this CMS (the core's site state, no query), else `{:refused, {:invalid, sentence, table}}` (`not_found` on `site`). The tool is then
@@ -275,6 +280,7 @@ defmodule MishkaAutomation.Hub.Call do
     Tool
   }
 
+  alias MishkaAutomation.Hub.Servers.Arguments
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.{SiteLimits, StandIns}
@@ -423,6 +429,7 @@ defmodule MishkaAutomation.Hub.Call do
 
     with {:ok, tool, verdict} <- found(caller, name),
          {:ok, args} <- arranged(caller, tool, args),
+         :ok <- taken_there(caller, tool, args, opts),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
@@ -500,6 +507,7 @@ defmodule MishkaAutomation.Hub.Call do
     with :ok <- room(caller, name),
          {:ok, tool, verdict} <- found(caller, name),
          {:ok, args} <- arranged(caller, tool, args),
+         :ok <- taken_there(caller, tool, args, opts),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
@@ -1223,7 +1231,7 @@ defmodule MishkaAutomation.Hub.Call do
          writes = DryRun.writes(tool, args, nil, on_its_site(caller)),
          {:ok, said} <- card_said(caller, tool, args, {nil, writes}) do
       shown = writes |> shown(said) |> Map.put("subject", Asked.does(tool))
-      {:changed, tool_changed(), shown, seen(tool, args, nil)}
+      {:changed, Handed.tool_changed(), shown, seen(tool, args, nil)}
     else
       {:error, :not_found} -> unlisted(call)
       _as_shown_or_refused -> :as_shown
@@ -1262,16 +1270,6 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   def look_again(_caller, _call), do: :as_shown
-
-  defp tool_changed,
-    do:
-      plain(
-        "default",
-        gettext_noop(
-          "The tool changed after this was asked: its server's address, its words or what it takes. This is what it says now."
-        ),
-        []
-      )
 
   # A tool its server lists no more; a paused server lists its tools still, and one out of the
   # person's reach is no word of the server's.
@@ -1932,6 +1930,14 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp arranged(caller, tool, args),
     do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil) |> warned(caller, tool)
+
+  # An outside server's tool has no action to ask, so its own schema says what a call may send.
+  defp taken_there(caller, tool, args, opts) do
+    case Arguments.refusal(tool, args, loose: opts[:tool_step] == true) do
+      nil -> :ok
+      invalid -> warned({:refused, invalid}, caller, tool)
+    end
+  end
 
   defp warned({:refused, {:invalid, _kind, table}} = refused, caller, tool) do
     Strict.warn(tool.name, Error.sentence_of(table), %{

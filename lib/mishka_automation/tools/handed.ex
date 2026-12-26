@@ -244,24 +244,28 @@ defmodule MishkaAutomation.Tools.Handed do
   @spec seal(term(), %{String.t() => String.t()} | nil) :: String.t()
   def seal(data, nil), do: seal(data)
 
-  def seal(data, seen),
-    do: seal(data) <> "." <> (seen |> Enum.sort() |> Enum.map(&Tuple.to_list/1) |> seal())
+  def seal(data, seen), do: data |> seal() |> joined(seen)
+
+  defp joined(handed, seen),
+    do: handed <> "." <> (seen |> Enum.sort() |> Enum.map(&Tuple.to_list/1) |> seal())
 
   @doc """
-  What the card drawn again says first, from the marks `before`, which the person answered, and
-  `now` (`seal/2`): that the record changed since, or that the step hands on something else.
+  The mark of a card, `mark` (`seal/2`), once what it asks about is as `seen` says and what it hands
+  on is as it was.
   """
-  @spec changed(String.t() | nil, String.t() | nil) :: String.t()
-  def changed(before, now) do
+  @spec reseal(String.t(), %{String.t() => String.t()}) :: String.t()
+  def reseal(mark, seen), do: joined(mark |> marks() |> hd(), seen)
+
+  @doc """
+  What the card drawn again says first, from the mark `before`, which the person answered, and `card`
+  as it is now (its `handed` of `seal/2` and the tool it `calls`): that the record changed since, that
+  the outside server's tool did, or that the step hands on something else.
+  """
+  @spec changed(String.t() | nil, map()) :: String.t()
+  def changed(before, card) do
     with [handed, _seen] <- marks(before),
-         [^handed, _seen_now] <- marks(now) do
-      plain(
-        "default",
-        gettext_noop(
-          "The record changed since this was asked. What stands here now is how it is now."
-        ),
-        []
-      )
+         [^handed, _seen_now] <- marks(card[:handed]) do
+      changed(card)
     else
       _handed_other ->
         plain(
@@ -271,6 +275,30 @@ defmodule MishkaAutomation.Tools.Handed do
         )
     end
   end
+
+  defp changed(%{calls: %{does: words}}) when is_binary(words), do: tool_changed()
+
+  defp changed(_changes_a_record),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The record changed since this was asked. What stands here now is how it is now."
+        ),
+        []
+      )
+
+  @doc "What a card says once the outside server's tool it asks about is not as it said."
+  @spec tool_changed() :: String.t()
+  def tool_changed,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The tool changed after this was asked: its server's address, its words or what it takes. This is what it says now."
+        ),
+        []
+      )
 
   defp marks(mark) when is_binary(mark), do: String.split(mark, ".")
   defp marks(_none), do: []

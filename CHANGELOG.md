@@ -13,8 +13,15 @@
   Overview and a person's page list them the same way, and a card that comes in never takes the open one's place.
 - The Library counts the workflows of a tool and of a step type as their own pages do: a template's try and the workflow
   a bot keeps for itself are in neither count.
+- A call of an outside server's tool with a missing, an unknown or a wrong argument is refused at once with its name,
+  and nobody is asked about it. A workflow's step that hands a tool what it refuses fails with why, and asks nobody.
+- A workflow's card about an outside server's tool says the server's new words too, once they change while it waits.
+  After a yes to a tool that its server lists no more, the toast says what the run waits for.
+- "Add a server" starts an API on a sign-in that an API can have.
+- Whoever let an outside server's tool run on its own is told when it asks first again, a master too.
 - Turning a thing on again takes away the toast that said it is off, with its Undo: a tool, a step type, a skill, a
-  workflow, a connection, a provider, a model, a plugin, a pack of checks and Automation itself.
+  workflow, a connection, a provider, a model, a plugin, a pack of checks, a server or an MCP of
+  the hub, a server of the CMS that takes memory runs and Automation itself.
 - The refusal of a classify step's labels says that "What it means" is required.
 - "Set up step by step" in the templates' Use window takes the focus to the panel, which stands under the gallery on a
   narrow page.

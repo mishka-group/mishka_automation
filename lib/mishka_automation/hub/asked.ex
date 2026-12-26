@@ -93,6 +93,10 @@ defmodule MishkaAutomation.Hub.Asked do
   @spec mark(map()) :: String.t()
   def mark(%{claim: %{place: place, listed: listed}}), do: Handed.seal([place, listed])
 
+  @doc "`mark/1` as the marks a card is held to (`MishkaAutomation.Tools.Handed.seal/2`)."
+  @spec marks(map()) :: %{String.t() => String.t()}
+  def marks(tool), do: %{"tool" => mark(tool)}
+
   @doc "The name a call gives its change: its `label`, else its `name` argument; nil for none."
   @spec what(map()) :: String.t() | nil
   def what(args) when is_map(args) do

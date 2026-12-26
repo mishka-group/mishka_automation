@@ -317,7 +317,7 @@ defmodule MishkaAutomation.Hub.Servers do
            said_by: words
          }) do
       # Both hold the whole schema, which was checked when the server's tools were read.
-      {:ok, tool} -> [%{tool | claim: claim, input_schema: schema(definition)}]
+      {:ok, tool} -> [%{tool | claim: claim, input_schema: schema(server, definition)}]
       {:error, _errors} -> []
     end
   end
@@ -535,8 +535,12 @@ defmodule MishkaAutomation.Hub.Servers do
 
   defp in_its_words([before, rest], text), do: before <> Handed.clean(text) <> rest
 
-  defp schema(%{"inputSchema" => %{} = schema}), do: schema
-  defp schema(_definition), do: %{"type" => "object", "properties" => %{}}
+  # The request of an API's operation has no place for an input the description does not name.
+  defp schema(%{kind: "openapi"}, %{"inputSchema" => %{} = schema}),
+    do: Map.put(schema, "additionalProperties", false)
+
+  defp schema(_server, %{"inputSchema" => %{} = schema}), do: schema
+  defp schema(_server, _definition), do: %{"type" => "object", "properties" => %{}}
 
   @doc """
   The input schema of `tool`, an outside server's, as an agent and a person read it: each text says
