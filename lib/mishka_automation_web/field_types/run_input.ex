@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   @moduledoc """
   The Input of the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`), drawn as the
   design draws it: one row per name of the workflow's input, the name in a box on the left and its
-  value on the right, both in the mono type.
+  value on the right, both in the mono type. A name with a `label` says it in words before it, and one
+  that may stay empty says so (`t:MishkaAutomation.Schema.input_row/0`).
 
   It is gervaz's `:key_map` in another look: the names come from the field's `options` (one key
   per name, read with the form state), and a blank value is left out of the run's input. "Add a
@@ -35,6 +36,7 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   @impl true
   def render(assigns, config) do
     held = assigns.value
+    asked = Map.new(asked(assigns.state), &{&1.name, &1})
     key_errors = assigns[:key_errors] || %{}
 
     rows =
@@ -46,6 +48,8 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
 
         %{
           name: name,
+          label: asked[name][:label],
+          optional?: asked[name][:optional?] == true,
           id: row_id(assigns.id, name, index),
           value: held_value(held, name),
           placeholder: key.placeholder,
@@ -67,9 +71,22 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
         <div class="flex gap-[7px]">
           <label
             for={row.id}
-            class="flex h-[38px] min-w-0 flex-1 items-center overflow-hidden rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] font-mono text-xs text-[#17161a]"
+            title={row.name}
+            class="flex h-[38px] min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] font-mono text-xs text-[#17161a]"
           >
-            <span class="truncate">{row.name}</span>
+            <span :if={row.label} class="truncate font-sans font-semibold" data-role="label">
+              {row.label}
+            </span>
+            <span class={["truncate", row.label && "text-[#6f6d68] max-[640px]:hidden"]}>
+              {row.name}
+            </span>
+            <span
+              :if={row.optional?}
+              class="ms-auto flex-none font-sans text-[10.5px] text-[#6f6d68]"
+              data-role="optional"
+            >
+              {gettext("optional")}
+            </span>
           </label>
           <textarea
             :if={row.lines?}
@@ -154,7 +171,8 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   @spec file?(map()) :: boolean()
   def file?(state), do: state |> asked() |> Enum.any?(&(&1[:kind] == :file))
 
-  defp asked(state), do: state.defaults[:input_rows] || MishkaAutomation.Schema.input_rows(nil)
+  defp asked(%{defaults: %{input_rows: rows}}) when is_list(rows), do: rows
+  defp asked(_state), do: MishkaAutomation.Schema.input_rows(nil)
 
   @doc "The files the picker offers: the ones of the form's site a step can read, the newest first."
   @spec files(Ash.Query.t(), map()) :: Ash.Query.t()

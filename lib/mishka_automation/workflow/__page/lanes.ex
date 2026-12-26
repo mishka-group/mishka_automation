@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
       read.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Value
@@ -94,6 +96,26 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   end
 
   def search(query, _text, _kinds), do: query
+
+  @doc "The choices of the filter by what of a workflow is published."
+  @spec version_options() :: [{String.t(), String.t()}]
+  def version_options,
+    do: [
+      {gettext("Changes not published"), "changes"},
+      {gettext("Live as it is"), "live"},
+      {gettext("Never published"), "never"}
+    ]
+
+  @doc "Keeps the workflows of one of `version_options/0`."
+  @spec of_version(Ash.Query.t(), String.t()) :: Ash.Query.t()
+  def of_version(query, "changes"),
+    do: Ash.Query.filter(query, not is_nil(live_version_id) and unpublished)
+
+  def of_version(query, "live"),
+    do: Ash.Query.filter(query, not is_nil(live_version_id) and not unpublished)
+
+  def of_version(query, "never"), do: Ash.Query.filter(query, is_nil(live_version_id))
+  def of_version(query, _other), do: query
 
   @doc """
   The number of workflows `query` finds in each shown state, by its word: under its search and

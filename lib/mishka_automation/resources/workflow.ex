@@ -28,7 +28,9 @@ defmodule MishkaAutomation.Workflow do
   would only refuse the next save of a builder that is open.
   `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then
   runs; a draft that does not build is refused with the same problems. `:restore` publishes an
-  earlier version again as a new one, so the history only grows.
+  earlier version again as a new one, so the history only grows. `unpublished` says of a live
+  workflow whether its draft has changes that are not published
+  (`MishkaAutomation.Resources.Changes.PutUnpublished`).
 
   ## Who may do what
 
@@ -201,6 +203,13 @@ defmodule MishkaAutomation.Workflow do
         max_attempts(3)
         worker_module_name(MishkaAutomation.Engine.Workers.CountWorkflows)
       end
+
+      schedule :mark_unpublished, "@reboot" do
+        action :mark_unpublished
+        queue(:automation)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Engine.Workers.MarkUnpublished)
+      end
     end
   end
 
@@ -256,6 +265,25 @@ defmodule MishkaAutomation.Workflow do
         MishkaAutomation.Resources.Notifiers.CountWorkflows.count_all()
         :ok
       end
+    end
+
+    action :mark_unpublished do
+      description "Says of the live workflows nothing was said of yet whether they have changes that are not published, once a node starts (`MishkaAutomation.Resources.Changes.PutUnpublished.fill/0`)."
+
+      run fn _input, _context ->
+        MishkaAutomation.Resources.Changes.PutUnpublished.fill()
+        :ok
+      end
+    end
+
+    update :keep_unpublished do
+      description "Keeps whether its draft has changes that are not published, where nothing was said of it yet."
+      accept [:unpublished]
+      require_atomic? false
+      # A save that said it meanwhile knows better.
+      change filter(expr(is_nil(unpublished)))
+      # It is no change of the workflow, so "changed 3 h ago" stays.
+      change atomic_update(:updated_at, expr(updated_at))
     end
 
     read :lanes do
@@ -807,6 +835,8 @@ defmodule MishkaAutomation.Workflow do
         :drop_level,
         :sweep_template_try,
         :count_workflows,
+        :mark_unpublished,
+        :keep_unpublished,
         :start_waiting,
         :end_archived
       ]),
@@ -836,6 +866,8 @@ defmodule MishkaAutomation.Workflow do
     policy action([
              :hand_over,
              :count_workflows,
+             :mark_unpublished,
+             :keep_unpublished,
              :skip_runs,
              :stop_skipping,
              :start_waiting,
@@ -909,6 +941,7 @@ defmodule MishkaAutomation.Workflow do
 
   changes do
     change Changes.StillThere, on: [:update]
+    change Changes.PutUnpublished, on: [:update]
   end
 
   multitenancy do
@@ -954,6 +987,12 @@ defmodule MishkaAutomation.Workflow do
       default 0
 
       description "The draft stamp: how many times `:save_draft` kept the draft. Nothing else moves it."
+    end
+
+    attribute :unpublished, :boolean do
+      public? true
+
+      description "Whether its draft differs from its live version, as `MishkaAutomation.Builder.Publishing.changed?/1` says; nothing is said of one that is not live."
     end
 
     attribute :candidate_share, :integer do

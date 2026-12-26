@@ -119,7 +119,7 @@ SPDX-License-Identifier: Apache-2.0
           <span class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">{gettext("Time")}</span>
           <Components.segmented
             options={range_options(@params["range"])}
-            value={@params["range"] || "today"}
+            value={range_shown(@params)}
             event="range"
             param="range"
             label={gettext("Time")}

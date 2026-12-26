@@ -203,6 +203,9 @@ time the page is opened, with no example yet, and a suite of your own needs no l
 - `unready/1` is handed the ids of the sites on the page and answers a map of those where nothing
   can be checked now to the reason, in a few words ("no model"). Their rows read "Not checked" with
   it, they are left out of the share that passes, and "Run every suite" passes them by.
+- An outcome that could not be had may have cost something too. `{:no_result, sentence, %{cost: cost}}` says how
+  much, and `open: true`, in it or in an outcome, says a call was sent and never answered: the try then
+  counts as the most it may cost (`worst/2`), never as nothing.
 - A run your `prepare/2` refuses, or an `outcome/2` that answers `{:stop, sentence}`, could not run.
   The row and the suite say "Not checked" with that sentence until a run gets through, whatever the
   one before it gave. `remedy/1` is handed the suite and answers the one page that puts it right,

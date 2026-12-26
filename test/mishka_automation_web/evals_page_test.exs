@@ -464,9 +464,34 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
       press(view, "evals-tile-full")
       assert text(view, "[data-testid=evals-full-passing]") == "2 of 3"
+      assert text(view, "[data-testid=evals-full-cost]") == "$0.06"
 
       press(view, "evals-close-note")
       refute has_element?(view, "[data-testid=evals-strip-ended]")
+    end
+
+    test "the cost of a run with a model of no known price is said as a trial's is", ctx do
+      played!(suite!(ctx.site, "probe.search"), [true])
+      admin = admin(ctx)
+      full = full_run!(ctx.site, admin)
+
+      [run] =
+        MishkaAutomation.EvalRun
+        |> Ash.Query.filter(full_run_id == ^full.id)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      said = fn cost ->
+        Ash.Seed.update!(run, %{cost: cost && Decimal.new(cost), unpriced: true})
+        view = open(admin)
+        strip = text(view, "[data-testid=evals-strip-ended]")
+        press(view, "evals-tile-full")
+        cost = text(view, "[data-testid=evals-full-cost]")
+        assert strip =~ cost
+        cost
+      end
+
+      assert said.(nil) == "What it costs isn't known: a model it asks has no price."
+      assert said.("0.12") == "It cost at least $0.12: a model it asks has no price."
     end
 
     test "a suite that could not run is said, and the end is not green", ctx do

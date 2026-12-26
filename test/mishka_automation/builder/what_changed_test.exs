@@ -1,0 +1,165 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.WhatChangedTest do
+  @moduledoc """
+  What differs from the live version is said by the part and the field, with its value there and here: a step's
+  settings, where it runs, a start, the limits; a long text around the place it differs, and never a
+  secret.
+  """
+  use MishkaAutomation.Test.Case, async: true
+
+  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.{Version, Workflow}
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+
+  @long String.duplicate("The mugs are blue. ", 60)
+
+  @draft %{
+    "meta" => %{"name" => "Shop"},
+    "triggers" => [%{"type" => "schedule", "settings" => %{"cron" => "0 9 * * *"}}],
+    "limits" => %{"max_run_seconds" => 600},
+    "groups" => [%{"key" => "main", "name" => "Main"}, %{"key" => "last", "name" => "The end"}],
+    "steps" => [
+      %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "http",
+        "name" => "Ask the shop",
+        "settings" => %{
+          "url" => "https://shop.example/orders",
+          "headers" => %{"Accept" => "text/plain"}
+        }
+      },
+      %{
+        "id" => "tell",
+        "group" => "main",
+        "type" => "cms.notify",
+        "name" => "Tell us",
+        "settings" => %{"to" => ["role:editor"], "title" => "Look", "text" => @long}
+      },
+      %{
+        "id" => "wait",
+        "group" => "last",
+        "type" => "delay",
+        "name" => "Wait",
+        "settings" => %{"seconds" => 5}
+      }
+    ],
+    "pipes" => [%{"from" => "main", "to" => "last"}]
+  }
+
+  setup do
+    site = create_site!()
+    {:ok, built} = Draft.definition(@draft, site.id, run_mode: :durable)
+    stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+
+    %{
+      workflow: %Workflow{
+        id: Ash.UUID.generate(),
+        site_id: site.id,
+        run_mode: :durable,
+        draft: @draft,
+        live_version: %Version{number: 1, definition: stored}
+      }
+    }
+  end
+
+  defp told(workflow, draft), do: Publishing.changed_fields(%{workflow | draft: draft})
+  defp step(draft, at, path, value), do: put_in(draft, ["steps", Access.at(at) | path], value)
+
+  test "the same draft has nothing to tell", %{workflow: workflow} do
+    assert told(workflow, @draft) == []
+  end
+
+  test "a step names its field with the value before and now", %{workflow: workflow} do
+    draft =
+      @draft
+      |> step(0, ["settings", "url"], "https://shop.example/all")
+      |> step(2, ["settings", "seconds"], 9)
+
+    assert [ask, wait] = told(workflow, draft)
+    assert %{kind: :steps_changed, how: :changed, name: "Ask the shop"} = ask
+
+    assert [%{before: "https://shop.example/orders", now: "https://shop.example/all"} = url] =
+             ask.fields
+
+    assert unmarked(url.label) == "Address"
+    assert %{name: "Wait", fields: [%{before: "5", now: "9"}]} = wait
+  end
+
+  test "a secret that changed is named and never shown", %{workflow: workflow} do
+    [first, second] =
+      for word <- ~w(first-one second-one),
+          do: step(@draft, 1, ["settings", "text"], "password: #{word}")
+
+    {:ok, built} = Draft.definition(first, workflow.site_id, run_mode: :durable)
+    stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+    workflow = %{workflow | live_version: %Version{number: 1, definition: stored}}
+
+    assert [%{fields: [%{hidden?: true, before: nil, now: nil}]} = change] =
+             told(workflow, second)
+
+    refute inspect(change) =~ "one"
+
+    # A header is hidden by its name alone.
+    keyed = step(first, 0, ["settings", "headers", "X-Api-Key"], "second-one")
+    assert [%{fields: [%{hidden?: true, before: nil, now: nil}]}] = told(workflow, keyed)
+  end
+
+  test "a long text is cut around the place where it differs", %{workflow: workflow} do
+    draft = step(@draft, 1, ["settings", "text"], @long <> "Not red.")
+    assert [%{fields: [%{before: before, now: now}]}] = told(workflow, draft)
+    assert now =~ "Not red."
+    refute before =~ "Not red."
+    assert String.starts_with?(now, "…") and String.length(now) < 260
+  end
+
+  test "a start, the limits, a pipe, a new step and one that moved are told alike", ctx do
+    one = fn draft -> ctx.workflow |> told(draft) |> hd() end
+
+    start = one.(put_in(@draft, ["triggers", Access.at(0), "settings", "cron"], "0 7 * * *"))
+    assert %{kind: :trigger_changed, fields: [%{before: "0 9 * * *", now: "0 7 * * *"}]} = start
+
+    limits = one.(put_in(@draft, ["limits", "max_run_seconds"], 60))
+    assert %{kind: :settings_changed, name: nil, fields: [%{before: "600", now: "60"}]} = limits
+
+    pipe = one.(Map.put(@draft, "pipes", []))
+    assert %{kind: :pipes_changed, how: :removed, name: name} = pipe
+    assert unmarked(name) == "Main to The end"
+
+    added = %{"id" => "new", "group" => "last", "type" => "delay", "name" => "Rest"}
+    added = Map.put(added, "settings", %{"seconds" => 1})
+    new = one.(Map.update!(@draft, "steps", &(&1 ++ [added])))
+    assert %{kind: :steps_added, how: :added, name: "Rest", fields: []} = new
+
+    [ask, tell, wait] = @draft["steps"]
+    moved = told(ctx.workflow, Map.put(@draft, "steps", [tell, ask, wait]))
+
+    assert [
+             %{name: "Tell us", fields: [%{before: "Ask the shop", now: nil}]},
+             %{name: "Ask the shop", fields: [%{before: nil, now: "Tell us"}]}
+           ] = moved
+  end
+
+  test "a draft that does not build tells the field that was emptied, not its defaults", ctx do
+    assert [%{name: "Tell us", fields: [%{label: label, now: nil}]}] =
+             told(ctx.workflow, step(@draft, 1, ["settings", "title"], ""))
+
+    assert unmarked(label) == "Title"
+
+    # Beside another change of the same step each is told, and what nobody wrote is not.
+    draft =
+      @draft
+      |> step(0, ["settings", "url"], "")
+      |> step(0, ["settings", "headers", "Accept"], "text/html")
+
+    assert [%{name: "Ask the shop", fields: fields}] = told(ctx.workflow, draft)
+
+    assert fields |> Enum.map(&unmarked(&1.label)) |> Enum.sort() == [
+             "Address",
+             "Headers · Accept"
+           ]
+  end
+end
