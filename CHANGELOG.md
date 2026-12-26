@@ -23,6 +23,9 @@
 - "An API as tools" under "Add a server" of the MCP hub: a service with an OpenAPI file joins the hub, and its
   operations are tools for agents and for a workflow's tool step. Calls go only to the address you give, with the
   key there and nowhere else. The server's page says what the file holds and which operations cannot be a tool.
+- An agent's sign-in to the MCP hub ends when its person gets a new password or is signed out everywhere, and says so.
+  Access keys stay. A rule of a key is loosened or taken away by the key's person, whoever may make such a key, or a
+  master. A caller's messages a minute have a limit in Settings, Limits.
 - "Pick its tools" on the page of an API whose file lists more than 50 operations: find them by a word or a tag,
   tick them and make them tools, up to 200.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after
