@@ -82,14 +82,8 @@ defmodule MishkaAutomationWeb.Meanwhile do
 
   defp of_record(source, name, now) do
     mine = Ash.Changeset.get_attribute(source.source, name)
-    who(Map.get(source.data, name), mine, Map.get(now, name))
+    Meanwhile.who(Map.get(source.data, name), mine, Map.get(now, name))
   end
-
-  defp who(before, before, before), do: :nobody
-  defp who(before, before, _now), do: :theirs
-  defp who(before, _mine, before), do: :mine
-  defp who(_before, same, same), do: :nobody
-  defp who(_before, _mine, _now), do: :both
 
   defp merged(submitted, form, now, who, state, take_in) do
     changes =

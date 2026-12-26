@@ -12,7 +12,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   It obeys the site's choices in the Library (`MishkaAutomation.Settings.StandIns`) and the hub's
   rules for a workflow's step (`MishkaAutomation.Hub.Rules.verdict/4` with `{:workflow, actor}`,
-  #193) with the values it hands the tool (`MishkaAutomation.Hub.Rules.called/5`, the question the
+  #193) with the values it hands the tool (`MishkaAutomation.Hub.Rules.called/6`, the question the
   hub's door asks: the blog's `create` asks when it publishes), read again each time it runs, on
   the run's site and on one its values name (`site_id`):
 
@@ -465,7 +465,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   How `tool` (a `MishkaAutomation.Tools` entry) stands for a workflow's step on `site_id` whose run
   acts as `actor`: `:missing` (nothing installed has it), `:off` (its switch in the Library), or the
   rule that holds, whose `cap` `:never` or `:person` no step passes. With the `args` the step hands
-  it, the rules about its input too (`MishkaAutomation.Hub.Rules.called/5`); without them (nil) the
+  it, the rules about its input too (`MishkaAutomation.Hub.Rules.called/6`); without them (nil) the
   tool as it stands whatever it is handed. The step asks it each time it runs, and the editor's Audit
   before that.
   """
@@ -497,17 +497,19 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   defp with_args(verdict, tool, site_id, actor, args) do
     input = args |> arranged(tool) |> Map.delete("id")
-    Rules.called(verdict, tool, input, {:workflow, actor}, [site_id | elsewhere(args)])
+    record = {args["id"], actor: actor, tenant: site_id}
+    Rules.called(verdict, tool, input, {:workflow, actor}, [site_id | elsewhere(args)], record)
   end
 
   @doc """
   What a rule about the input of `tool` says of the values a step is set to, before any run, for the
   editor's Audit: `{:now, rule}` when a value written in the step falls under it,
-  `{:may, rule, names}` when the input it is about (`names`) takes its value from the run, or nil when
+  `{:may, rule, names}` when the input it is about (`names`) takes its value from the run,
+  `{:record, rule}` when it holds for the record the step changes, which only its run knows, or nil when
   the tool stands as it does whatever it is handed.
   """
   @spec by_input(map(), String.t() | nil, map() | nil, map() | nil) ::
-          {:now, Rule.t()} | {:may, Rule.t(), [String.t()]} | nil
+          {:now, Rule.t()} | {:may, Rule.t(), [String.t()]} | {:record, Rule.t()} | nil
   def by_input(tool, site_id, actor, args) do
     case stands(tool, site_id, actor) do
       %Rule{} = verdict -> by_input(verdict, tool, site_id, actor, args || %{})
@@ -522,10 +524,22 @@ defmodule MishkaAutomation.StepType.ToolCall do
     asker = {:workflow, actor}
 
     case Rules.called(verdict, tool, Map.delete(known, "id"), asker, [site_id]) do
-      ^verdict -> verdict |> Rules.could_be(tool, later, asker, site_id) |> may(verdict, later)
-      rule -> {:now, rule}
+      ^verdict ->
+        verdict
+        |> Rules.could_be(tool, later, asker, site_id)
+        |> may(verdict, later)
+        |> or_record(verdict, tool)
+
+      rule ->
+        {:now, rule}
     end
   end
+
+  defp or_record(nil, verdict, tool) do
+    if rule = Rules.on_record(verdict, tool), do: {:record, rule}
+  end
+
+  defp or_record(may, _verdict, _tool), do: may
 
   defp may(verdict, verdict, _later), do: nil
 

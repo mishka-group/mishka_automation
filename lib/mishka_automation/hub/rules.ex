@@ -58,6 +58,12 @@ defmodule MishkaAutomation.Hub.Rules do
   publishes asks and one that fixes a typo runs alone. The site's own rules still hold over it:
   they may make the tool stricter for every call, never looser.
 
+  A derived tool's `rule_when` is about the record too: a call that changes a record which has one of
+  its values now asks as well, so a published post's words ask, setting it back to a draft asks, and
+  a draft's words run alone. `called/6` reads the record for it, once, and only when the rule could
+  still make the verdict stricter (`MishkaAutomation.Hub.Rules.OnRecord`). A plugin's rule with
+  `when` (`"hub:rules"`) stays about the input alone; no page makes a rule with `when`.
+
   ## Never allowed, at any level
 
   A site's "Never allowed, at any level" (Autonomy levels, `MishkaAutomation.BlockRule`) names step
@@ -109,7 +115,7 @@ defmodule MishkaAutomation.Hub.Rules do
   alias MishkaAutomation.{BlockRule, Events, ToolChange, Topics}
   alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Hub.{AgentRules, Caller, Group, Rule}
-  alias MishkaAutomation.Hub.Rules.Kept
+  alias MishkaAutomation.Hub.Rules.{Kept, OnRecord}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -391,8 +397,12 @@ defmodule MishkaAutomation.Hub.Rules do
   (of `verdict/4`) made stricter by the rules about that input on each site of `site_ids`, the ones
   the call reaches (`with_input/6`). Every way to a tool that writes asks it before it calls: the
   hub's door (`MishkaAutomation.Hub.Call`, so an agent, a script's `hub.call` and Try it) and a
-  workflow's "Use a CMS tool" step (`MishkaAutomation.StepType.ToolCall`). No query once the rules
-  are kept.
+  workflow's "Use a CMS tool" step (`MishkaAutomation.StepType.ToolCall`).
+
+  `record` is the record the call names, its id and the Ash options the call runs with
+  (`t:MishkaAutomation.Hub.Rules.OnRecord.named/0`): the tool's own rule about some input holds for
+  it too, see "A rule about some input". No query once the rules are kept, but one read of that
+  record when the rule could make the verdict stricter.
 
       Rules.called(verdict, tool, %{"status" => "published"}, {:workflow, actor}, [site_id])
       #=> %Hub.Rule{cap: :ask, source: :plugin, when: %{"status" => ["published", "scheduled"]}}
@@ -402,20 +412,42 @@ defmodule MishkaAutomation.Hub.Rules do
           map(),
           map() | nil,
           Caller.t() | nil | {:workflow, map() | nil},
-          [String.t() | nil]
+          [String.t() | nil],
+          OnRecord.named() | nil
         ) :: Rule.t()
-  def called(%Rule{} = verdict, tool, input, asker, site_ids) do
+  def called(%Rule{} = verdict, tool, input, asker, site_ids, record \\ nil) do
     site_ids
     |> Enum.uniq()
     |> Enum.reduce(verdict, fn site_id, held ->
       site_id |> of() |> with_input(held, tool, input, asked_on(asker, site_id))
+    end)
+    |> with_record(tool, record)
+  end
+
+  defp with_record(verdict, _tool, nil), do: verdict
+
+  defp with_record(verdict, tool, record) do
+    case on_record(verdict, tool) do
+      nil -> verdict
+      rule -> if OnRecord.holds?(rule, tool, record), do: stricter(rule, verdict), else: verdict
+    end
+  end
+
+  @doc """
+  The tool's own rule about some input when a record that has one of its values could make `verdict`
+  stricter, or nil: also for a tool that changes no record. No query.
+  """
+  @spec on_record(Rule.t(), map()) :: Rule.t() | nil
+  def on_record(%Rule{} = verdict, tool) do
+    Enum.find(declared(tool), fn rule ->
+      looser?(verdict.cap, rule) and OnRecord.names(rule, tool) != []
     end)
   end
 
   @doc """
   The strictest verdict a call of `tool` on `site_id` could get once the inputs `names` have a
   value nobody knows yet (a workflow fills it when it runs): `verdict` made stricter by every rule
-  about one of them. The Builder's Audit asks it before a run; a call itself asks `called/5`.
+  about one of them. The Builder's Audit asks it before a run; a call itself asks `called/6`.
   """
   @spec could_be(Rule.t(), map(), [String.t()], {:workflow, map() | nil}, String.t() | nil) ::
           Rule.t()

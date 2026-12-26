@@ -72,8 +72,10 @@ defmodule MishkaAutomation.Hub.Call do
        choice in the Library, ADR 0016, is its base; a derived tool's own `rule` holds over a
        looser choice). A rule about some input (a derived tool's `rule_when`, #201) is added
        now, when the call's own input matches it (`MishkaAutomation.Hub.Rules.with_input/6`,
-       values compared as text): a Blog post's update that publishes asks first, one that fixes
-       a typo runs alone. It only makes the verdict stricter, and one that keeps the tool for a
+       values compared as text) or, for a derived tool's, when the record it changes has the value
+       now (one read, `MishkaAutomation.Hub.Rules.OnRecord`): a Blog post's update that publishes
+       asks first and so does any change of a published one, one that fixes a typo in a draft
+       runs alone. It only makes the verdict stricter, and one that keeps the tool for a
        person or says Never refuses as step 2 does. A dry run names the rule that holds
        (`"rule"`, `rule_shown/1`).
     5. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, rule:,
@@ -255,7 +257,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Run.Export
-  alias MishkaAutomation.Tools.Handed
+  alias MishkaAutomation.Tools.{AsksWhen, Handed}
   require Ash.Query
   require Logger
 
@@ -1012,7 +1014,8 @@ defmodule MishkaAutomation.Hub.Call do
 
     with :ok <- room_for_card(caller, tool.name),
          {:ok, said} <- card_said(caller, tool, args, {site_id, writes}),
-         {:ok, card} <- card(there, tool, args, {writes, said}, {asking, opts[:tried_on]}),
+         {:ok, card} <-
+           card(there, tool, args, {writes, said}, {why(asking, verdict), opts[:tried_on]}),
          {:ok, call} <-
            log(there, tool.name, :asked, %{
              args: args,
@@ -1083,8 +1086,10 @@ defmodule MishkaAutomation.Hub.Call do
   defp asking(_caller, _tool, %{source: source}), do: "rule:#{source}"
 
   # The card's "Why it asks", from the same source as the row's reason, and what a yes does.
-  defp why(asking, tried_on),
-    do: plain("default", then_line(tried_on), why: plain("default", why_line(asking), []))
+  defp why("rule:plugin", %{when: %{} = wanted}), do: AsksWhen.why(wanted)
+  defp why(asking, _verdict), do: plain("default", why_line(asking), [])
+
+  defp then_said(why, tried_on), do: plain("default", then_line(tried_on), why: why)
 
   defp then_line(nil),
     do: gettext_noop("{$why} Approved, it runs once, when the agent looks again.")
@@ -1149,7 +1154,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp handed, do: gettext("What it hands the tool")
 
-  defp card(caller, tool, args, {writes, said}, {asking, tried_on}) do
+  defp card(caller, tool, args, {writes, said}, {why, tried_on}) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
@@ -1177,7 +1182,7 @@ defmodule MishkaAutomation.Hub.Call do
         "next" => [],
         "back_to" => [],
         "may_send_back" => false,
-        "why" => why(asking, tried_on),
+        "why" => then_said(why, tried_on),
         "tried_on" => tried_on && Atom.to_string(tried_on),
         "card_class" => "hub",
         "acts_as" => caller.user.id,
@@ -1603,15 +1608,22 @@ defmodule MishkaAutomation.Hub.Call do
   defp stricter(verdict, there),
     do: if(Rules.looser?(verdict.cap, there), do: there, else: verdict)
 
-  # The rules about some input (`MishkaAutomation.Hub.Rules.called/5`, a derived tool's
-  # `rule_when`) the call's own input matches, on the address's site and on the one it names:
-  # only ever stricter. A rule that keeps it for a person, or Never, refuses it as step 2 does.
+  # The rules about some input (`MishkaAutomation.Hub.Rules.called/6`, a derived tool's
+  # `rule_when`) the call's own input matches, on the address's site and on the one it names, or the
+  # record it changes, found as the action finds it: only ever stricter. A rule that keeps it for a
+  # person, or Never, refuses it as step 2 does.
   defp matched(_caller, %Tool{server_id: server_id}, _args, _site_id, verdict)
        when is_binary(server_id),
        do: {:ok, verdict}
 
   defp matched(caller, tool, args, site_id, verdict) do
-    case Rules.called(verdict, tool, args["input"], caller, [caller.site_id, site_id]) do
+    {tenant, _sent} = Tool.on_site(tool, site_id, args)
+
+    record =
+      {args["id"],
+       actor: actor(caller, tenant), tenant: tenant, context: %{shared: shared(caller, %{})}}
+
+    case Rules.called(verdict, tool, args["input"], caller, [caller.site_id, site_id], record) do
       ^verdict ->
         {:ok, verdict}
 
