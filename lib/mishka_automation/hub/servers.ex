@@ -289,12 +289,14 @@ defmodule MishkaAutomation.Hub.Servers do
     confirmed = StandIns.tool_reads(server.site_id)
     alone = StandIns.tools_alone(server.site_id)
 
+    said = {words(server), source(server)}
+
     server.tools
-    |> Enum.flat_map(&hub_tool(server, &1, confirmed, alone))
+    |> Enum.flat_map(&hub_tool(server, &1, said, confirmed, alone))
     |> Enum.uniq_by(& &1.name)
   end
 
-  defp hub_tool(server, %{"name" => remote} = definition, confirmed, alone)
+  defp hub_tool(server, %{"name" => remote} = definition, {words, source}, confirmed, alone)
        when is_binary(remote) do
     name = tool_name(server.prefix, remote)
     claim = ReadClaim.of(server, definition, confirmed[name], alone[name])
@@ -304,23 +306,23 @@ defmodule MishkaAutomation.Hub.Servers do
            name: name,
            resource: HubServer,
            action: :call_tool,
-           summary: summary(server, definition),
+           summary: summary(words, definition),
            group: server.group,
            risk: risk,
            default: first(server.first_rule, risk),
            needs: @needs,
-           source: source(server),
+           source: source,
            server_id: server.id,
            remote: remote,
-           claim: claim,
-           input_schema: schema(server, definition)
+           said_by: words
          }) do
-      {:ok, tool} -> [tool]
+      # Both hold the whole schema, which was checked when the server's tools were read.
+      {:ok, tool} -> [%{tool | claim: claim, input_schema: schema(definition)}]
       {:error, _errors} -> []
     end
   end
 
-  defp hub_tool(_server, _definition, _confirmed, _alone), do: []
+  defp hub_tool(_server, _definition, _said, _confirmed, _alone), do: []
 
   @doc """
   The Library's tools of `site_id`'s outside servers (`MishkaAutomation.Tools`), one source per
@@ -444,12 +446,11 @@ defmodule MishkaAutomation.Hub.Servers do
       default: tool.default,
       needs: tool.needs,
       claim: tool.claim,
-      takes: takes(tool),
+      takes: ToolInputs.names(tool),
       gives: nil
     }
 
   # The same things its Try it draws a field for, the needed ones first.
-  defp takes(tool), do: for(input <- ToolInputs.of(tool), do: Map.take(input, [:name, :needed?]))
 
   defp live(site_id) when is_binary(site_id),
     do: HubServer |> Ash.Query.for_read(:live) |> Ash.read!(authorize?: false, tenant: site_id)
@@ -514,20 +515,37 @@ defmodule MishkaAutomation.Hub.Servers do
   defp first(:by_risk, :read), do: :alone
   defp first(_rule, _risk), do: :ask
 
-  defp summary(server, %{"description" => text}) when is_binary(text),
-    do: server |> in_its_words(text) |> String.slice(0, 500)
+  defp summary(words, %{"description" => text}) when is_binary(text),
+    do: words |> in_its_words(text) |> String.slice(0, 500)
 
-  defp summary(_server, _definition), do: nil
+  defp summary(_words, _definition), do: nil
 
-  defp in_its_words(server, text),
+  # What stands around a text of the server's, in the reader's language: written once for all its
+  # tools, since formatting a sentence for each of their inputs took a second for 200 tools.
+  @text "\0"
+
+  defp words(server),
     do:
-      plain("default", gettext_noop("In the words of the outside server {$name}: {$text}"),
+      "default"
+      |> plain(gettext_noop("In the words of the outside server {$name}: {$text}"),
         name: server.name,
-        text: Handed.clean(text)
+        text: @text
       )
+      |> String.split(@text, parts: 2)
 
-  defp schema(server, %{"inputSchema" => %{} = schema}), do: led(schema, server)
-  defp schema(_server, _definition), do: %{"type" => "object", "properties" => %{}}
+  defp in_its_words([before, rest], text), do: before <> Handed.clean(text) <> rest
+
+  defp schema(%{"inputSchema" => %{} = schema}), do: schema
+  defp schema(_definition), do: %{"type" => "object", "properties" => %{}}
+
+  @doc """
+  The input schema of `tool`, an outside server's, as an agent and a person read it: each text says
+  whose words it is and holds no letter nobody sees. It is made where the schema is shown, since a
+  site's catalogue is read at every call and holds every tool's.
+  """
+  @spec shown_schema(Tool.t()) :: map()
+  def shown_schema(%Tool{input_schema: %{} = schema, said_by: words}),
+    do: led(schema, if(words == [], do: ["", ""], else: words))
 
   # What a schema says of its inputs is the server's text too, so each says whose words they are. The
   # inputs' own names, and the values a call must send as they are, stay as they came: a tool with one
@@ -546,38 +564,38 @@ defmodule MishkaAutomation.Hub.Servers do
   @spec not_listed() :: String.t()
   def not_listed, do: @not_listed
 
-  defp led(%{} = schema, server) do
+  defp led(%{} = schema, words) do
     said =
       [schema["description"], schema["title"]]
       |> Enum.find(&is_binary/1)
-      |> words(schema, server)
+      |> words(schema, words)
 
     inner =
       for {name, held} <- Map.drop(schema, ["title", "description", "$comment"]), into: %{} do
         cond do
           name in @values -> {name, held}
-          name in @by_name and is_map(held) -> {name, Map.new(held, &led_named(&1, server))}
-          true -> {name, led(held, server)}
+          name in @by_name and is_map(held) -> {name, Map.new(held, &led_named(&1, words))}
+          true -> {name, led(held, words)}
         end
       end
 
     if said, do: Map.put(inner, "description", said), else: inner
   end
 
-  defp led(schemas, server) when is_list(schemas), do: Enum.map(schemas, &led(&1, server))
-  defp led(value, _server) when is_binary(value), do: Handed.visible(value)
-  defp led(value, _server), do: value
+  defp led(schemas, words) when is_list(schemas), do: Enum.map(schemas, &led(&1, words))
+  defp led(value, _words) when is_binary(value), do: Handed.visible(value)
+  defp led(value, _words), do: value
 
-  defp words(nil, %{@not_listed => _hash}, _server),
+  defp words(nil, %{@not_listed => _hash}, _words),
     do: gettext("Its fields are not listed here.")
 
-  defp words(said, %{@not_listed => _hash}, server),
-    do: gettext("Its fields are not listed here.") <> " " <> in_its_words(server, said)
+  defp words(said, %{@not_listed => _hash}, words),
+    do: gettext("Its fields are not listed here.") <> " " <> in_its_words(words, said)
 
-  defp words(nil, _schema, _server), do: nil
-  defp words(said, _schema, server), do: in_its_words(server, said)
+  defp words(nil, _schema, _words), do: nil
+  defp words(said, _schema, words), do: in_its_words(words, said)
 
-  defp led_named({name, schema}, server), do: {name, led(schema, server)}
+  defp led_named({name, schema}, words), do: {name, led(schema, words)}
 
   defp source(server), do: plain("default", gettext_noop("Outside: {$name}"), name: server.name)
 

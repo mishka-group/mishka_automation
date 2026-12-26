@@ -91,8 +91,7 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc "What a yes to an outside server's `tool` holds to: its server's address, its words and what it takes."
   @spec mark(map()) :: String.t()
-  def mark(%{claim: %{place: place}, summary: summary, input_schema: schema}),
-    do: Handed.seal([place, summary, schema])
+  def mark(%{claim: %{place: place, listed: listed}}), do: Handed.seal([place, listed])
 
   @doc "The name a call gives its change: its `label`, else its `name` argument; nil for none."
   @spec what(map()) :: String.t() | nil

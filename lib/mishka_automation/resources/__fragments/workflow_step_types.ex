@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     end
 
     read :holding_tool do
-      description "The workflows of the site whose steps call a tool of the Library, archived ones and bots' left out."
+      description "The workflows of the site whose steps call a tool of the Library, archived ones, tries and bots' left out."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
 
       argument :name, :string do
@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
 
       filter expr(
                fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and state != :archived and
-                 is_nil(bot_id)
+                 listed
              )
 
       prepare build(sort: [updated_at: :desc])

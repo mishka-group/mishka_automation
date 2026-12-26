@@ -243,6 +243,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         field :level, :select do
+          default ""
           options &GroupSetup.levels/1
 
           ui do

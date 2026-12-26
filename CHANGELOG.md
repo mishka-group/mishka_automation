@@ -3,6 +3,24 @@
 ## 0.0.1
 
 - Initial version
+- "Which event" puts "A blog post is published (any way)" first among a post's events, and the event of its Publish
+  button says that it hears the button alone.
+- A card that was given to somebody tells each reader their own side of it: the giver whom they gave it to, the receiver
+  who gave it to them, everybody else both names, with the note that came with it. Only the giver, a master or a holder
+  of all of Automation takes it back, no longer the person it was given to.
+- Decisions lists the cards that wait in four groups, each as they came: given to the reader, waited for right now (a
+  call through the MCP hub, a coding agent, a caller the run has not answered), ending at a time, and with no end. The
+  Overview and a person's page list them the same way, and a card that comes in never takes the open one's place.
+- The Library counts the workflows of a tool and of a step type as their own pages do: a template's try and the workflow
+  a bot keeps for itself are in neither count.
+- Turning a thing on again takes away the toast that said it is off, with its Undo: a tool, a step type, a skill, a
+  workflow, a connection, a provider, a model, a plugin, a pack of checks and Automation itself.
+- The refusal of a classify step's labels says that "What it means" is required.
+- "Set up step by step" in the templates' Use window takes the focus to the panel, which stands under the gallery on a
+  narrow page.
+- A select with an empty choice of its own, such as "Any source", no longer has "Select..." beside it.
+- The page of an unpaired machine says what does each of its steps now, and offers "Use the API model" only where the
+  step would fail.
 - A page with a Save bar asks "Discard your changes?" before a link leaves it, not only before another tab of it.
 - A workflow whose web step calls an address inside this network has an error in the Audit, since every run of it would
   fail; it was a warning.
@@ -70,6 +88,10 @@
 - A card that asks about an outside server's tool says all the server says of it, also in a workflow's card, and names
   the tool as the Library does. When the server changes its words while a card waits, the card says the new ones and a
   yes to the old ones is refused.
+- An agent's sign-in ends when somebody else sets its person's password, once the core tells of it.
+- The catalogue of a site with a large outside server is read in a few milliseconds: 200 tools of 20 inputs took a
+  second at every call.
+- A yes to an outside server's tool holds to what the server sent, so it is the same in every reader's language.
 - A server's Calls name the workflow that made a call. A refused key has a line on the server's page. A workflow that
   waits for a tool its server lists no more says so.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after

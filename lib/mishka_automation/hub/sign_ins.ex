@@ -17,12 +17,12 @@ defmodule MishkaAutomation.Hub.SignIns do
   | `cms_core:user:after_set_password` | they set a first one | `MishkaAutomation.Hooks.PasswordSet` |
   | `cms_core:user:after_reset_password_with_token` | they chose a new one from a reset link | `MishkaAutomation.Hooks.PasswordReset` |
   | `auth:gate:signed_out` | the site closed its sign-in and signed them out | `MishkaAutomation.Hooks.SignedOutEverywhere` |
+  | `auth:account:signed_out` | any of these, or another person set or removed their password | `MishkaAutomation.Hooks.AccountSignedOut` |
 
   Each is revoked with a reason, which its own page, the person's Agent access and the clients list
   show, and its next call is refused at the door.
 
-  A password another person sets on an account tells no event which says so, so the sign-ins stay
-  then; see `TODO.md`.
+  Two events may tell of one sign-out: the first ends the sign-ins, and the second finds none.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Hub.SignIns do
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.HubClient
 
-  @type why :: :password | :signed_out
+  @type why :: :password | :set_by_admin | :password_removed | :signed_out
 
   @doc """
   Revokes every live agent sign-in of the person `user_id`, on every site a master signed in to.
@@ -76,6 +76,20 @@ defmodule MishkaAutomation.Hub.SignIns do
 
   defp words(:password),
     do: plain("default", gettext_noop("Its person has a new password. The agent signs in again."))
+
+  defp words(:set_by_admin),
+    do:
+      plain(
+        "default",
+        gettext_noop("Somebody else set a new password for its person. The agent signs in again.")
+      )
+
+  defp words(:password_removed),
+    do:
+      plain(
+        "default",
+        gettext_noop("The password of its person was removed. The agent signs in again.")
+      )
 
   defp words(:signed_out),
     do:

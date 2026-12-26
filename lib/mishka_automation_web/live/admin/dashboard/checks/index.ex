@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   alias MishkaAutomation.{Events, Topics}
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.Checks.{EvalSet, Section}
-  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter, Undo}
   alias MishkaAutomationWeb.Evals.Pill
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
@@ -153,14 +153,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   def handle_info({:checks_go, changes}, %{assigns: %{context: context}} = socket),
     do: {:noreply, push_patch(socket, to: Section.path(context, changes))}
 
-  def handle_info({:checks_forget, stale?}, socket) do
-    new_socket =
-      socket.assigns.gervaz_toasts
-      |> Enum.filter(&stale?.(&1.undo))
-      |> Enum.reduce(socket, &Toast.dismiss(&2, &1.id))
-
-    {:noreply, new_socket}
-  end
+  def handle_info({:checks_forget, stale?}, socket), do: {:noreply, Undo.forget(socket, stale?)}
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
     new_socket =

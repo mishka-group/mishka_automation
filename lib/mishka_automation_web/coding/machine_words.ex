@@ -324,25 +324,46 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   def step_note(%{state: :moved}), do: nil
 
-  @doc "What a step of the page of `machine` does while the machine is off."
+  @doc "What a step of the page of `machine` does while the machine is off, or since it was unpaired."
   @spec step_off(Steps.row(), CodingMachine.t()) :: String.t()
   def step_off(%{state: :moved}, _machine), do: gettext("Moved to the API model")
   def step_off(_row, %{kind: :server}), do: gettext("Runs on the API keys of the site")
 
-  def step_off(%{settings: settings, moves?: moves?}, machine) do
+  def step_off(row, %{state: :unpaired} = machine) do
+    cond do
+      not row.moves? -> gettext("Goes its way for \"late\" at once")
+      stops?(row, machine) -> gettext("The step fails")
+      true -> gettext("Uses the API model")
+    end
+  end
+
+  def step_off(%{settings: settings, moves?: moves?} = row, machine) do
     hours = settings["hours"] || machine.wait_hours
 
     cond do
       not moves? ->
         gettext("Waits {$hours :number} h, then goes its way for \"late\"", hours: hours)
 
-      settings["if_off"] == "stop" or machine.when_off == :stop ->
+      stops?(row, machine) ->
         gettext("Waits {$hours :number} h, then the step fails", hours: hours)
 
       true ->
         gettext("Waits {$hours :number} h, then the API model", hours: hours)
     end
   end
+
+  defp stops?(%{settings: settings}, machine),
+    do: settings["if_off"] == "stop" or machine.when_off == :stop
+
+  @doc """
+  Whether the page of `machine` offers "Use the API model" for a step: not when that model does it already,
+  as it does once the machine is unpaired and the step may move.
+  """
+  @spec moves?(Steps.row(), CodingMachine.t()) :: boolean()
+  def moves?(%{moves?: true, state: state} = row, machine) when state in [:here, :next],
+    do: machine.state != :unpaired or stops?(row, machine)
+
+  def moves?(_row, _machine), do: false
 
   # A person starts the agent of an MCP machine, so only a runner may lack something.
   defp not_ready(%{kind: :mcp}), do: nil

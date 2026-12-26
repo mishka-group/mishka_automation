@@ -123,6 +123,12 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert %{@create => %{workflows: 2}, @read => %{workflows: 2}} =
              Use.library([@create, @read], ctx.site.id)
 
+    # A workflow no list of the site shows (a template's try, a bot's own) is in neither count.
+    [tried, _other] = Enum.map(used.workflows, &MishkaAutomation.get_workflow!(&1.id, opts(ctx)))
+    Ash.Seed.update!(tried, %{template_try: true})
+    assert {:ok, %{count: 1, workflows: [_one]}} = Use.used_by(@create, ctx.site.id)
+    assert %{@create => %{workflows: 1}} = Use.library([@create], ctx.site.id)
+
     none = %{workflows: [], count: 0, tool_steps: 0, ai_steps: 0}
     assert Use.used_by(@create, create_site!().id) == {:ok, none}
     assert Use.used_by(@create, nil) == {:ok, none}

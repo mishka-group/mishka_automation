@@ -116,4 +116,8 @@ defmodule MishkaAutomationWeb.Helpers do
     end)
     |> exec_js(target, JS.push("after_submit", to))
   end
+
+  @doc "Gives the focus to the element `id`, which also scrolls to it, once the answer is drawn (`after_submit/3`)."
+  @spec focus_after_submit(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def focus_after_submit(socket, id), do: after_submit(socket, id, JS.focus(to: "#" <> id))
 end

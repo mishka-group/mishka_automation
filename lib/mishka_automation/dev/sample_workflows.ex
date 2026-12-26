@@ -222,16 +222,18 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       payload: %{"ticket" => 88_213 + index, "from" => "help desk"}
     }
 
-  def signal("event", settings, index),
+  def signal("event", %{"event" => "blog:post:published" = event}, index),
     do: %{
       source: "cms",
       event_id: "post-#{1_200 + index}",
-      payload: %{
-        "event" => settings["event"],
-        "id" => "#{1_200 + index}",
-        "title" => "Post #{1_200 + index}",
-        "slug" => "post-#{1_200 + index}"
-      }
+      payload: %{"event" => event, "post" => record("Post", index)}
+    }
+
+  def signal("event", settings, index),
+    do: %{
+      source: "cms",
+      event_id: "page-#{1_200 + index}",
+      payload: Map.put(record("Page", index), "event", settings["event"])
     }
 
   def signal(_signal, settings, index),
@@ -240,6 +242,16 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       event_id: "#{settings["name"]}-#{2_291 + index}",
       payload: %{"name" => settings["name"], "id" => 2_291 + index}
     }
+
+  defp record(kind, index) do
+    number = 1_200 + index
+
+    %{
+      "id" => "#{number}",
+      "title" => "#{kind} #{number}",
+      "slug" => "#{String.downcase(kind)}-#{number}"
+    }
+  end
 
   defp connection(name, kind, base_url, state, opts) do
     %{
@@ -688,7 +700,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp share_post do
     tone = %{"value" => "steps.check_tone.output.holds", "is" => "eq", "compared_with" => "true"}
-    post = {:run, %{"title" => "Release notes 0.0.5"}}
+    post = {:run, %{"post" => %{"title" => "Release notes 0.0.5"}}}
 
     spec(
       "Share a published post",
@@ -702,12 +714,17 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         now: [post],
         draft_parts:
           {[
-             group("write", "Write", [has("ai_write", "Write the teaser", "input.title")]),
+             group("write", "Write", [has("ai_write", "Write the teaser", "input.post.title")]),
              group("check", "Check the tone", [
-               has("check_tone", "Check the tone", "input.title", "a judge with written rules")
+               has(
+                 "check_tone",
+                 "Check the tone",
+                 "input.post.title",
+                 "a judge with written rules"
+               )
              ]),
              group("post", "Post", [
-               has("tool_post", "Post to the channels", "input.title")
+               has("tool_post", "Post to the channels", "input.post.title")
              ])
            ],
            [
@@ -722,7 +739,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                "condition" => tone
              },
              %{"from" => "check", "to" => "post", "on" => "true"}
-           ], event()}
+           ], post_published()}
       }
     )
   end
@@ -872,7 +889,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                approval("tag", "Ask which tag fits", "Which tag fits this page?", people[:mina]),
                has("tool_save", "Save as a draft", "input.slug")
              ])
-           ], [], event()}
+           ], [], docs_page_added()}
       }
     )
   end
@@ -1185,7 +1202,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                ),
                has("auto_save", "Save the tag and go on", "input.slug", "a change")
              ])
-           ], [], event()}
+           ], [], docs_page_added()}
       }
     )
   end
@@ -1591,9 +1608,11 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   # A healthy workflow started by hand, then what `trust` says. One that asks to go up first ran
   # just enough at its level for the rule of `MishkaAutomation.Workflow.Trust` (its last run is the
   # one `now` starts); the others ran a few times.
-  # The field a run's input names: a blog post's publish hands its post's fields, `id` among them.
-  defp handed([%{"type" => "event"}]), do: "id"
-  defp handed(_triggers), do: "item"
+  # The path a step reads and the input of a run: a published post stands under `post`.
+  defp handed([%{"type" => "event"}], index),
+    do: {"input.post.id", %{"post" => %{"id" => "#{index}"}}}
+
+  defp handed(_triggers, index), do: {"input.item", %{"item" => "#{index}"}}
 
   defp trusted(people, name, project, owner, level, thing, trust) do
     spec(
@@ -1650,7 +1669,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     case rem(index, 6) do
       0 -> manual()
       1 -> schedule(Enum.at(@schedules, rem(div(index, 6), length(@schedules))))
-      2 -> event()
+      2 -> post_published()
       3 -> webhook()
       4 -> schedule(Enum.at(@schedules, rem(div(index, 6) + 2, length(@schedules))))
       5 -> signal(Enum.at(@signals, rem(div(index, 6), length(@signals))))
@@ -1659,9 +1678,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp kind(:healthy, runs, _owner, index, thing) do
     triggers = trigger_of(index)
-    field = handed(triggers)
-    item = {:run, %{field => "#{index}"}}
-    read = "input." <> field
+    {read, input} = handed(triggers, index)
+    item = {:run, input}
 
     %{
       by_hand?: triggers == manual(),
@@ -1776,8 +1794,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   defp manual, do: [%{"type" => "manual"}]
   defp schedule(cron), do: [%{"type" => "schedule", "settings" => %{"cron" => cron}}]
 
-  defp event,
-    do: [%{"type" => "event", "settings" => %{"event" => "blog:blog_post:after_publish"}}]
+  # A post that goes live in every way: a button, a post saved as published, its schedule.
+  defp post_published, do: event("blog:post:published")
+  defp docs_page_added, do: event("document:section:any_create")
+  defp event(key), do: [%{"type" => "event", "settings" => %{"event" => key}}]
 
   defp webhook, do: [%{"type" => "webhook", "settings" => %{"verify" => "hmac_sha256"}}]
   defp signal(name), do: [%{"type" => "signal", "settings" => %{"name" => name}}]

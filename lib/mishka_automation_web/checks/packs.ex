@@ -198,8 +198,10 @@ defmodule MishkaAutomationWeb.Checks.Packs do
         undo: {:check_pack_on, key}
       )
 
-  defp said(:on, name, _key),
-    do: Toast.send_toast(:ok, gettext("The pack \"{$pack}\" is on again.", pack: name))
+  defp said(:on, name, key) do
+    Section.forget(&(&1 == {:check_pack_on, key}))
+    Toast.send_toast(:ok, gettext("The pack \"{$pack}\" is on again.", pack: name))
+  end
 
   defp said(:removed, name, _key),
     do: Toast.send_toast(:ok, gettext("The pack \"{$pack}\" was removed.", pack: name))

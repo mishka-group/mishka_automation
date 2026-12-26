@@ -144,11 +144,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         default: false,
         description: "Only the cards that name the actor, for someone who reads more."
 
-      description "The cards waiting for an answer that the actor may answer, oldest first."
+      description "The cards waiting for an answer that the actor may answer, in the deck's order (`MishkaAutomation.Resources.Preparations.DeckOrder`)."
       filter expr(kind == :decision and state == :open)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
       prepare MishkaAutomation.Resources.Preparations.DeckPicks
-      prepare build(sort: [inserted_at: :asc, id: :asc])
+      prepare MishkaAutomation.Resources.Preparations.DeckOrder
       pagination keyset?: true, offset?: true, required?: false, default_limit: 50
     end
 
@@ -277,6 +277,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       validate attribute_equals(:state, :open)
       validate present(:given_to_id), message: "This card is not given to anyone."
       validate MishkaAutomation.Resources.Validations.MayAnswer
+      validate MishkaAutomation.Resources.Validations.MayTakeBack
       change set_attribute(:given_to_id, nil)
       change set_attribute(:given_by_id, nil)
       change set_attribute(:given_at, nil)
@@ -292,6 +293,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       validate attribute_equals(:state, :open)
       validate present(:given_to_id), message: "This card is not given to anyone."
       validate MishkaAutomation.Resources.Validations.MayAnswer
+      validate MishkaAutomation.Resources.Validations.MayTakeBack
       change set_attribute(:given_to_id, nil)
       change set_attribute(:given_by_id, nil)
       change set_attribute(:given_at, nil)
@@ -387,6 +389,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
       argument :person_id, :uuid, allow_nil?: false
       argument :person_site_id, :uuid
+    end
+
+    calculate :deck_group, :integer, MishkaAutomation.Resources.Calculations.DeckGroup do
+      description "Which group of the waiting deck the card stands in for the person, from 1."
+      argument :person_id, :uuid, allow_nil?: false
     end
 
     calculate :run_state,

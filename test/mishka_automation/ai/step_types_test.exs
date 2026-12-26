@@ -86,7 +86,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
                  problems(Classify, %{labels: [%{"key" => "ok", "means" => "Fine"}, label]})
 
         assert unmarked(message) =~ "Each label needs a key of small letters"
-        assert unmarked(message) =~ "and what it means"
+        assert unmarked(message) =~ ~s("What it means" is required too)
       end
 
       for field <- [%{"name" => long}, %{"name" => "Bad name"}, %{"help" => "h"}] do

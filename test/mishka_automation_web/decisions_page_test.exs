@@ -363,11 +363,37 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert Generator.seed_all(copies) == 52
       all = MishkaAutomation.deck_waiting!(actor: ctx.admin, tenant: ctx.site.id)
-      ids = Enum.map(all, & &1.id)
+      places!(ctx, all)
+
+      # The newest card is given to the reader: it stands first, and every place moves with it.
+      newest = List.last(all)
+      Ash.Seed.update!(newest, %{given_to_id: ctx.admin.id, given_at: DateTime.utc_now()})
+      given_first = MishkaAutomation.deck_waiting!(actor: ctx.admin, tenant: ctx.site.id)
+
+      assert Enum.map(given_first, & &1.id) == [
+               newest.id | all |> Enum.drop(-1) |> Enum.map(& &1.id)
+             ]
+
+      places!(ctx, given_first)
+
+      # Nobody else's deck changes for it.
+      other =
+        create_admin("p#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
+          "admin:dashboard:automation:*"
+        ])
+
+      theirs = MishkaAutomation.deck_waiting!(actor: other, tenant: ctx.site.id)
+      assert Enum.map(theirs, & &1.id) == Enum.map(all, & &1.id)
+    end
+
+    defp places!(ctx, cards) do
+      ids = Enum.map(cards, & &1.id)
+      conn = log_in(build_conn_for_host(), ctx.admin)
 
       for {at, next} <- [{50, 51}, {52, 53}, {53, 1}] do
-        {:ok, view, _html} = live(ctx.conn, address("waiting", Enum.at(ids, at - 1)))
+        {:ok, view, _html} = live(conn, address("waiting", Enum.at(ids, at - 1)))
         render_async(view)
+
         assert has_element?(view, "[data-testid=phone-pos]", words("Card #{at} of 53"))
 
         to = address("waiting", Enum.at(ids, next - 1))
@@ -1165,6 +1191,94 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     given = Ash.get!(MishkaAutomation.Wait, id, tenant: ctx.site.id, authorize?: false)
     assert given.given_to_id == mate.id
+  end
+
+  test "a given card tells its giver, its receiver and everybody else their own side of it",
+       ctx do
+    holder = fn email ->
+      person = create_admin(email, ctx.site.id, ["admin:dashboard:automation:decision"])
+
+      Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+        site_id: ctx.site.id,
+        project_id: ctx.project.id,
+        user_id: person.id,
+        role: :publisher,
+        may_answer: true
+      })
+
+      person
+    end
+
+    [giver, receiver, other] =
+      Enum.map(~w(gwen@example.com ruth@example.com otto@example.com), holder)
+
+    master = create_user_with_permissions!(["*"])
+    :ok = AdminSite.keep(master, ctx.site.id)
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+
+    views =
+      Map.new(
+        [giver: giver, receiver: receiver, other: other, master: master],
+        fn {who, person} ->
+          {:ok, view, _html} = live(log_in(build_conn_for_host(), person), @path)
+          render_async(view)
+          {who, view}
+        end
+      )
+
+    id = card_id(views.giver)
+    card = Ash.get!(MishkaAutomation.Wait, id, tenant: ctx.site.id, authorize?: false)
+    refute has_element?(views.receiver, "[data-testid=chosen-given]")
+
+    {:ok, _given} =
+      MishkaAutomation.Scope.update(
+        card,
+        :give,
+        %{to_id: receiver.id, note: "You know this post."},
+        giver
+      )
+
+    said = &MishkaAutomation.People.display(&1)
+    given = "[data-testid=chosen-given]"
+
+    # Every open page hears of it, with no reload.
+    for {who, said_to} <- [
+          giver: "You gave this card to #{said.(receiver)}",
+          receiver: "#{said.(giver)} gave you this card",
+          other: "#{said.(giver)} gave this card to #{said.(receiver)}",
+          master: "#{said.(giver)} gave this card to #{said.(receiver)}"
+        ] do
+      render_async(views[who])
+      assert has_element?(views[who], given, words(said_to)), "#{who} reads: #{said_to}"
+      assert has_element?(views[who], "[data-testid=chosen-given-note]", "You know this post.")
+    end
+
+    assert has_element?(views.receiver, "[data-testid=deck-card]", words("Given to you"))
+
+    assert has_element?(
+             views.other,
+             "[data-testid=deck-card]",
+             words("Given to #{said.(receiver)}")
+           )
+
+    # Who gave it, and who manages every card, takes it back; no button and no press for the rest.
+    for who <- [:giver, :master],
+        do: assert(has_element?(views[who], "[data-testid=chosen-take-back]"))
+
+    for who <- [:receiver, :other] do
+      refute has_element?(views[who], "[data-testid=chosen-take-back]")
+
+      assert unmarked(render_hook(views[who], "take_back", %{"id" => id})) =~
+               "Only the person who gave this card can take it back."
+    end
+
+    views.giver |> element("[data-testid=chosen-take-back]") |> render_click()
+    assert unmarked(render(views.giver)) =~ "The card is only yours again."
+
+    for {_who, view} <- views do
+      render_async(view)
+      refute has_element?(view, given)
+    end
   end
 
   describe "who sees which card (#124)" do

@@ -107,6 +107,21 @@ defmodule MishkaAutomation.Tools.HandedTest do
     end
   end
 
+  test "clean/1 and visible/1 take out what nobody sees, in any text" do
+    for letter <- Enum.concat(0..127, [0x85, 0xA0, 0xAD, 0xE9, 0x200B, 0x202E, 0x3000, 0xFEFF]) do
+      text = <<"a", letter::utf8, "b">>
+      hidden? = letter in 0..31 or letter in 127..159 or letter in [0xAD, 0x200B, 0x202E, 0xFEFF]
+      space? = letter in [0xA0, 0x3000]
+
+      assert Handed.clean(text) == if(hidden? or space?, do: "a b", else: text)
+      assert Handed.visible(text) == if(hidden? and letter != ?\n, do: "a b", else: text)
+    end
+
+    assert Handed.clean("  a  b ") == "a b"
+    assert Handed.visible("  a  b ") == "  a  b "
+    assert Handed.clean("") == ""
+  end
+
   describe "seal/1" do
     test "is the same for the values a run holds and the ones it reads back" do
       held = %{at: ~U[2026-12-22 10:00:00Z], price: 12.0, many: [1.5e3], text: "a"}
