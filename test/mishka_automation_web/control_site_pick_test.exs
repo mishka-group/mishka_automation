@@ -168,6 +168,31 @@ defmodule MishkaAutomationWeb.ControlSitePickTest do
       assert_patch(view, @path <> "?level=debug")
     end
 
+    test "a site picked just before a word is typed in the search stays", ctx do
+      [first, other | _more] = ctx.sites
+      view = open(ctx.master, @path <> "?level=debug&site=#{first.id}")
+      bar = with_target(view, "#control-log-filters")
+      assert has_element?(view, ~s(#control-filters input[name="site"][value="#{first.id}"]))
+      assert has_element?(view, ~s(#control-filters input[name="_gervaz_picks"][value="0"]))
+
+      render_click(bar, "relation_select", %{
+        "filter" => "site",
+        "id" => other.id,
+        "label" => other.name
+      })
+
+      assert_patch(view, @path <> "?level=debug&site=#{other.id}")
+
+      render_change(bar, "filter", %{
+        "_gervaz_picks" => "0",
+        "_target" => ["q"],
+        "site" => first.id,
+        "q" => "disk"
+      })
+
+      assert_patch(view, @path <> "?level=debug&q=disk&site=#{other.id}")
+    end
+
     test "a site given in the address is drawn with its name", ctx do
       site = Enum.find(ctx.sites, &(&1.name == "pick-03"))
       view = open(ctx.master, @path <> "?level=debug&site=#{site.id}")

@@ -1028,6 +1028,52 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   end
 
   describe "every option in the setup" do
+    test "a project picked in Fill in stays when the name is typed before the pick is drawn",
+         ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+      [first] = MishkaAutomation.list_projects!(actor: ctx.admin, tenant: ctx.site.id)
+      other = create_project!(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      form = "[data-testid=template-questions] form"
+
+      assert has_element?(view, ~s(#{form} [name="form[project_id]"][value="#{first.id}"]))
+
+      view
+      |> element("[id^=search-select-template-answers][id$=-project_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "project_id",
+        "id" => other.id,
+        "label" => "Shop"
+      })
+
+      view
+      |> element(form)
+      |> render_change(%{
+        "_gervaz_picks" => "0",
+        "_target" => ["form", "name"],
+        "form" => %{"name" => "Shop watch", "project_id" => first.id}
+      })
+
+      assert has_element?(view, ~s(#{form} [name="form[project_id]"][value="#{other.id}"]))
+      assert has_element?(view, ~s(#{form} input[name="form[name]"][value="Shop watch"]))
+
+      view
+      |> element(form)
+      |> render_submit(%{
+        "form" => %{"answers" => %{"address" => @public, "approver" => "role:editor"}}
+      })
+
+      view
+      |> element("[data-testid=template-next]", "Run it once in the sandbox")
+      |> render_click()
+
+      drain()
+      view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+
+      [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+      assert workflow.project_id == other.id
+    end
+
     test "Fill in holds the name, the project and More options; each reaches the workflow", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
       admin = ctx.admin
