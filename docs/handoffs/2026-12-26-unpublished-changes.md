@@ -18,5 +18,4 @@
 
 ## Open
 
-- The builder's own "Compare two versions" lists the names only.
-- An "AI: classify" step with `unsure: false` that is not the last of its group cannot be published.
+- The builder's own "Compare two versions" lists the names only ([#370](https://github.com/mishka-group/mishka_automation/issues/370)).
