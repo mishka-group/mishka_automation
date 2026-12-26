@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     sort = %{sort | data: %{"settings" => settings}}
 
     html = (&Nodes.step/1) |> render_component(node: sort) |> unmarked()
-    assert html =~ "ai.classify · 2 answers go on"
+    assert html =~ "Classify · 2 answers go on"
     assert html =~ "runs after each of these answers: question and praise. To send one elsewhere"
 
     sure = put_in(sort.data["settings"]["unsure"], true)

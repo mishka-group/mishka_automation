@@ -7,6 +7,7 @@
   builder does.
 - A run's Input and output are names and values, a person by their name, with the JSON behind "Show as JSON".
 - What keeps a workflow from being published because its model failed Safety links to Safety.
+- A step says its own stricter words in its Setup too, and its type by name on the canvas, never "http".
 - A key typed into the headers of a "Call a web address" step is never taken into a draft, by the step's form, a paste, an
   import, a template or an agent: the field says to save it as a connection, and the rest of the form is kept.
 - Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
