@@ -44,7 +44,10 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Test.AnswerDesk
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Workflow.ToDo
@@ -1730,6 +1733,36 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
         |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
 
       assert ruled(found, "script") == []
+    end
+
+    test "a setting left empty goes by the words over its field, for every step type", ctx do
+      words = Map.new(MishkaAutomation.StepType.Human.labels())
+      assert words.answered_by == "Who answers its cards"
+
+      for module <- Plugins.all(:step_types),
+          settings = Plugins.values(module).settings,
+          Code.ensure_loaded?(module) and function_exported?(module, :labels, 0),
+          {:error, errors} <- [settings.builder(%{})],
+          error <- errors |> List.wrap() |> Fields.plain(settings, module),
+          error[:action] in [:required_fields, :not_empty],
+          label = module.labels()[error[:field]] do
+        assert [%{"message" => message}] = DraftChange.listed([error])
+        assert unmarked(message) == "#{label} is required."
+      end
+
+      found =
+        with_steps([
+          %{
+            "id" => "ask",
+            "type" => "approval",
+            "name" => "Ask",
+            "settings" => %{"prompt" => "Go?"}
+          }
+        ])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      refute Enum.any?(found, &(&1.message =~ "Answered by"))
     end
 
     test "a script with no code is its setting's finding alone, with nothing about its calls",

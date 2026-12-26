@@ -693,7 +693,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
         node -> node
       end)
 
-    assert [%{node: "fetch", rule: "step_setting", message: "URL is required."}] =
+    assert [%{node: "fetch", rule: "step_setting", message: "Address is required."}] =
              graph
              |> Map.put(:nodes, nodes)
              |> Graph.dump()
@@ -778,7 +778,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:ok, %{problems: problems}} = Document.save(Graph.dump(graph), ctx(ctx))
 
     assert %{message: said} = Enum.find(problems, &(&1[:node] == "fetch"))
-    assert unmarked(said) == "Fetch the page: URL is required."
+    assert unmarked(said) == "Fetch the page: Address is required."
 
     reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
     assert reloaded.draft["steps"] |> hd() |> Map.get("settings") == %{}
