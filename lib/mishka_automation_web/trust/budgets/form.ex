@@ -21,11 +21,10 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Trust.BudgetForm
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Meanwhile, Routes, UIAdapter}
   alias MishkaAutomationWeb.Trust.Budgets.Cells
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -96,7 +95,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   def change_defaults(budget) do
     %{
       budget_id: budget.id,
-      opened: budget |> BudgetForm.Save.kept() |> Meanwhile.opened(),
+      opened: budget |> BudgetForm.Save.kept() |> MishkaAutomation.Meanwhile.opened(),
       site_id: budget.site_id,
       scope: Atom.to_string(budget.scope),
       period: Atom.to_string(budget.period),
@@ -174,7 +173,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   defp site_note(site_id, %{cap: %Decimal{} = cap}),
     do:
       gettext(
-        "The site budget is the ceiling for everything on {$site}. It is {$cap} a month now. Saving here replaces it.",
+        "The site budget is the ceiling for everything on {$site}. It is {$cap} a month now. Saving here asks before it replaces it.",
         site: name_of(site_id),
         cap: Money.money(cap)
       )
@@ -256,7 +255,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
 
   @doc """
   The window: `form` is `%{defaults:, title:, sub:}` (nil: closed), with `focus`, the field it opens
-  on, when that is not its first one; `round` remounts the form each time it opens.
+  on, when that is not its first one, and `saved_by`, what is said when somebody else saved the budget
+  while it is open (`MishkaAutomationWeb.Meanwhile.saved_words/2`); `round` remounts the form each time it opens.
   """
   attr(:form, :map, default: nil)
   attr(:round, :integer, required: true)
@@ -284,6 +284,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
       request_close={Windows.ask_close("trust-budget-window")}
       class="sm:w-[min(760px,calc(100vw-48px))]"
     >
+      <Meanwhile.saved_notice said={@form[:saved_by]} testid="trust-budget-saved-by" class="mb-3" />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}
