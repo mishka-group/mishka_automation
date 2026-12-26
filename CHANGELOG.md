@@ -3,6 +3,18 @@
 ## 0.0.1
 
 - Initial version
+- A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
+  version and what is still open, each with its button. A paused one stays paused.
+- In the builder's publish window the button waits while something above it comes first, and the checklist names a model
+  that did not pass Safety with where another is picked, instead of "Some steps still need something".
+- A step whose job has a second model that did not pass Safety says "If it fails: the step stops", with why and the way to
+  Safety, not "fallback".
+- A decision card that somebody answers in another window says who answered it and what, before the next card opens.
+- The short text of a card about a page keeps the words of its pictures and paragraphs apart.
+- "Failed today" on the Overview says beside today's failures how many workflows still fail, on a phone too, where it
+  was named "Failing".
+- "Any client" that signs in with the browser is given the hub's address to add, not a command that opens no browser.
+- With no workflow the Overview says so under "Lanes that need you first" on a phone too, where nothing stood there.
 - A card whose own words name nothing of the run shows what it asks about: what the step before it handed on, by name,
   with "Show all" for a long text. The page of the run shows it too.
 - A card before a coding agent's step says its workflow, its reason and what comes next, as every card does. It stood
