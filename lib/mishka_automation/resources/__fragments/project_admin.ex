@@ -243,6 +243,10 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
           end
         end
       end
+
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
     end
   end
 

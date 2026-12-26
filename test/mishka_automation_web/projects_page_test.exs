@@ -183,6 +183,34 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert unmarked(Ash.get!(Project, ctx.project.id, opts(ctx)).name) == "Posts"
   end
 
+  test "Rename by two people at once: the second is told what the first made of it", ctx do
+    [first, second] = for conn <- [ctx.admin_conn, ctx.conn], do: open(conn)
+    for view <- [first, second], do: row_action(view, "project_rename", ctx.project)
+
+    rename = fn view, name ->
+      view
+      |> form("[id^=project-form] form")
+      |> render_submit(%{"form" => %{"name" => name}})
+    end
+
+    rename.(first, "Posts")
+    rename.(second, "Pages")
+
+    window = second |> element("[id^=project-form] form") |> render() |> unmarked()
+    assert window =~ "Somebody changed this to “Posts” meanwhile."
+    assert window =~ "What you typed is kept and nothing is saved yet."
+    assert has_element?(second, "[id^=project-form] [name='form[name]'][value=Pages]")
+    assert unmarked(Ash.get!(Project, ctx.project.id, opts(ctx)).name) == "Posts"
+
+    rename.(second, "Pages")
+    assert unmarked(Ash.get!(Project, ctx.project.id, opts(ctx)).name) == "Pages"
+
+    row_action(second, "project_rename", ctx.project)
+    Ash.destroy!(ctx.project, action: :destroy, authorize?: false)
+    rename.(second, "Nobody's")
+    assert second |> render() |> unmarked() =~ "Somebody deleted this while you had it open."
+  end
+
   defp pick_people(view, people) do
     for person <- people do
       view

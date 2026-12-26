@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
       groups do
         group :settings do
           fields [
+            :opened,
             :name,
             :proves,
             :bar,
@@ -62,6 +63,8 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :name, :text do
           required true
           max_length 80
@@ -156,6 +159,10 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -171,6 +178,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
 
     create :save do
       accept [
+        :opened,
         :suite_id,
         :site_id,
         :name,
@@ -190,6 +198,13 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :suite_id, :uuid, allow_nil?: false, public?: true
     attribute :site_id, :uuid, public?: true
 
@@ -343,15 +358,35 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm.Save do
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
-  alias MishkaAutomation.EvalSuite
+  alias MishkaAutomation.{EvalSuite, Meanwhile, Plugins}
 
-  @fields ~w(name proves bar stops runs_on after_changes tries cap read_as_me)a
+  @fields ~w(name proves bar stops runs_on after_changes tries cap)a
+
+  @doc """
+  What `suite` has for each field the form saves, but whom it reads as, which is only ever turned
+  on. A suite that says no tries has its subject's.
+  """
+  @spec kept(EvalSuite.t()) :: map()
+  def kept(suite) do
+    suite
+    |> Map.take(@fields)
+    |> Map.update!(:tries, &(&1 || tries(suite.subject)))
+  end
+
+  defp tries(subject) do
+    case Plugins.fetch(:eval_subjects, subject) do
+      {:ok, module} -> Plugins.values(module).tries
+      :error -> 1
+    end
+  end
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     master? = is_nil(actor.site_id)
     site_id = Changeset.get_attribute(changeset, :site_id) || actor.site_id
-    input = Map.new(@fields, &{&1, Changeset.get_attribute(changeset, &1)})
+    typed = Map.new(@fields, &{&1, Changeset.get_attribute(changeset, &1)})
+    opened = Changeset.get_attribute(changeset, :opened)
+    read_as_me = Changeset.get_attribute(changeset, :read_as_me)
     tenant = if(master?, do: nil, else: site_id)
 
     with {:ok, suite} <-
@@ -359,6 +394,8 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm.Save do
              actor: actor,
              tenant: site_id
            ),
+         {:ok, mine} <- Meanwhile.mine(opened, typed, kept(suite)),
+         input = Map.put(mine, :read_as_me, read_as_me),
          {:ok, kept} <-
            suite
            |> Ash.Resource.put_metadata(:tenant, tenant)

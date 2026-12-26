@@ -29,11 +29,12 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Machines.EditForm
-  alias MishkaAutomation.{CodingTask, HubCall}
+  alias MishkaAutomation.{CodingTask, HubCall, Meanwhile}
   alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Design, Routes}
 
   @form "machine-settings-"
+  @edited [:name, :owner_id, :project_ids, :at_once, :hours, :wait_hours, :when_off]
 
   @doc "What the ids of the Settings tab's form start with."
   @spec form() :: String.t()
@@ -568,6 +569,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
     machine
     |> Map.take([:owner_id, :at_once, :wait_hours, :project_ids])
     |> Map.merge(%{
+      opened: machine |> Map.take(@edited) |> Meanwhile.opened(),
       machine_id: machine.id,
       site_id: machine.site_id,
       part: part,
