@@ -544,27 +544,17 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   end
 
   @doc """
-  Lets a revoked client connect again (#182). A revoked client is never brought back: a key opens
-  the New access key window filled from it (`MishkaAutomationWeb.Hub.KeyWindow.from/1`); an agent
-  is told that its person signs in again from the agent.
+  Lets a revoked key connect again (#182). It is never brought back: the New access key window opens
+  filled from it (`MishkaAutomationWeb.Hub.KeyWindow.from/1`). An agent's ended sign-in has no such
+  button: its person signs in again from the agent.
   """
   @spec connect_again(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def connect_again(%{assigns: %{client: %{kind: :key}}} = socket, _params) do
+  def connect_again(socket, _params) do
     socket
     |> assign(:making_key?, true)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(MishkaAutomationWeb.Hub.KeyWindow.id())
   end
-
-  def connect_again(socket, _params),
-    do:
-      Toast.push(
-        socket,
-        :info,
-        gettext(
-          "An ended sign-in is not brought back. The agent connects again when its person signs in again from the agent."
-        )
-      )
 
   @doc "Sends the person to sign in at the page's server with their own account."
   @spec sign_in(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

@@ -128,7 +128,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   defp cut_off_text(_agent),
     do:
       gettext(
-        "It is cut off from the hub. Every call from it is refused. Its calls stay in the log."
+        "It is cut off from the hub. Every call from it is refused. Its calls stay in the log. To connect it again, sign in again from the agent."
       )
 
   @doc """

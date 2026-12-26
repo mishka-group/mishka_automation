@@ -143,7 +143,8 @@ choosing it. The consent page now asks: "Only read" (picked) or "Also change thi
 a master or staff who hold a tool there that changes something. The answer's scope takes the place
 of the agent's in the sealed request, and the library then checks that request and issues the code
 as it ships (OAuth lets a server give another scope than the one asked for, and the token's answer
-names it). `write_for_staff/3` is asked again on the answer.
+names it). The answer gives write only while its person still holds such a tool, by the function the
+page asks (`tools_of/1`), and `write_for_staff/3` is asked again on it.
 
 **Full lists (#185), on Ash AI only.** `content`, `dev` and `read` are `mode: :full`
 (`Hub.Protocol.Full`); `all` and `account` stay on search. Full mode wraps search mode: Ash AI

@@ -551,7 +551,7 @@ defmodule MishkaAutomation.HubMcp do
   The shape of an MCP's key, as of a key's name: small letters, digits, `_` and `-`, starting with
   a letter, with no `-` at the end or two together (`shop-orders`, `shop_orders`). It stays one
   word everywhere the key goes: the address `/mcp/<key>`, the OAuth scope `mcp:<key>`, and the
-  names agents keep it under (`mishka-<key>`, Codex's `[mcp_servers.mishka_<key>]`).
+  names agents keep it under (`mishka-<site>-<key>`, `MishkaAutomation.Hub.Connect.client_name/2`).
   """
   @spec key_shape() :: Regex.t()
   def key_shape, do: @key_shape
