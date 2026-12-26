@@ -488,8 +488,8 @@ defmodule MishkaAutomation.Tools.Use do
   @doc """
   The latest calls of the tool `name` on `site_id`, newest first, at most `per/0`: each a map of
   its step run's `id`, when it started (`at`), its workflow (`workflow_id`, `workflow_name`), its
-  run (`run_id`, `run_number`), whom it acts as (`acts_as`, the person's address, a master as
-  `viewer` may read them (`MishkaAutomation.People.name/4`), or what started the run), its `result` (`:answered`, `:asked` while a person has not answered yet, `:waits` while
+  run (`run_id`, `run_number`), whom it acts as (`acts_as`, `{:person, name}` as
+  `viewer` may read them (`MishkaAutomation.People.name/4`, a bot by its name), or what started the run), its `result` (`:answered`, `:asked` while a person has not answered yet, `:waits` while
   the tool does not run on the site, `:refused`
   when it failed), whether a person was asked (`asked?`), how long it took (`ms`, nil while it
   runs or waits), what it was sent (`sent`, its settings, secrets hidden) and what came back (`back`, its
@@ -520,6 +520,7 @@ defmodule MishkaAutomation.Tools.Use do
       :run_number,
       :acts_as_id,
       :acts_as_email,
+      :acts_as_name,
       :started_by_kind,
       :asked?
     ])
@@ -564,7 +565,7 @@ defmodule MishkaAutomation.Tools.Use do
       :run_workflow_id,
       :run_workflow_name,
       client: [:name],
-      user: [:email]
+      user: [:email, :name]
     ])
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(@per)
@@ -589,7 +590,7 @@ defmodule MishkaAutomation.Tools.Use do
       workflow_name: hub_call.run_workflow_name || client_name(hub_call.client),
       run_id: hub_call.run_number && hub_call.run_id,
       run_number: hub_call.run_number,
-      acts_as: (hub_call.user && hub_call.user.email) || unread(hub_call.user_id),
+      acts_as: account(hub_call.user_id, hub_call.user),
       result: hub_result(hub_call.outcome),
       asked?: hub_call.asked_first or hub_call.outcome == :asked or not is_nil(hub_call.card_id),
       ms: hub_call.ms,
@@ -598,16 +599,18 @@ defmodule MishkaAutomation.Tools.Use do
     }
   end
 
-  # A site's reads find no master, who belongs to no site: their id waits here for their name.
-  defp unread(nil), do: nil
-  defp unread(id), do: {:account, id}
+  # The account a call acts as: a site's reads find no master, who belongs to no site, so their id
+  # waits here for their name.
+  defp account(nil, _person), do: nil
+  defp account(id, %{email: email} = person) when not is_nil(email), do: {:account, id, person}
+  defp account(id, _unread), do: {:account, id, nil}
 
   defp with_masters(calls, viewer) do
-    masters = People.masters(for %{acts_as: {:account, id}} <- calls, uniq: true, do: id)
+    masters = People.masters(for %{acts_as: {:account, id, nil}} <- calls, uniq: true, do: id)
 
     Enum.map(calls, fn
-      %{acts_as: {:account, id}} = call ->
-        %{call | acts_as: People.name(nil, id, viewer, masters)}
+      %{acts_as: {:account, id, person}} = call ->
+        %{call | acts_as: {:person, People.name(person, id, viewer, masters)}}
 
       call ->
         call
@@ -629,7 +632,7 @@ defmodule MishkaAutomation.Tools.Use do
       workflow_name: step_run.workflow_name,
       run_id: step_run.run_id,
       run_number: step_run.run_number,
-      acts_as: step_run.acts_as_email || unread(step_run.acts_as_id) || step_run.started_by_kind,
+      acts_as: account(step_run.acts_as_id, starter(step_run)) || step_run.started_by_kind,
       result: result(step_run),
       asked?: step_run.asked? == true,
       ms: took(step_run),
@@ -638,6 +641,8 @@ defmodule MishkaAutomation.Tools.Use do
       back: pretty(step_run.error || step_run.output)
     }
   end
+
+  defp starter(step_run), do: %{email: step_run.acts_as_email, name: step_run.acts_as_name}
 
   defp took(%{state: state}) when state in [:running, :waiting], do: nil
   defp took(step_run), do: step_run.run_ms

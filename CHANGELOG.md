@@ -30,6 +30,19 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- What a failure stops is read whole in the list of suites, over two lines where its column is narrow.
+- "Try a model" and the night of Evals say from what to what they may cost before a person types.
+- What holds a publish stands in the builder's Audit, counted and with where to mend it: a step whose model failed
+  Safety, one whose type is turned off, and examples that stop the draft or did not check it yet. A model that failed
+  Safety is in the to-do list of the workflow's page too. An email that nobody it names could get is not published; one
+  whose reader is known only when it runs is, and what is live goes on.
+- Settings, "Who may use it" has the window "Who has ...": it lists the people who can open Automation, or use its API,
+  and gives or takes the permission. Owners, masters and the reader themselves keep it, each with why. Who may not change
+  it sees the people and the reason, and no link leads to a page of the CMS that would refuse them.
+- The effort and the fallback of a job without a model cannot be changed before a model is picked, and the row says so.
+  They were taken and dropped with "saved" before.
+- A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
+  bot's account is shown nowhere.
 - A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
   publishes a workflow whose step asks that job until the model passes or another one is picked.
 - A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
@@ -488,3 +501,9 @@
 - An update of Automation changes no workflow: one that was published before it is "Published" still, where its page
   said "Publish v2" and "v2 draft · v1 live" though nobody had changed it. The versions, Compare and the builder name
   only what a person changed, and a workflow's own level is no change of its draft.
+- "Cards waiting for you" on the Overview says from how many runs its cards come and how many were asked outside a run,
+  such as a call through the MCP hub, so it is told from "Runs waiting for a person" on Runs, whose tile has that name.
+- Settings, Chat channels says "No chat platform is installed." and that the channels of one's own work without one: the
+  menu counts these too.
+- A person's own switch for a notice of Automation stands on their Preferences only when they can get that notice: an
+  admin who holds another part of the CMS sees the ones about cards and new versions, which may ask anybody.

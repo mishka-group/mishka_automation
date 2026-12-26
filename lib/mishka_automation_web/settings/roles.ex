@@ -9,9 +9,10 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   read in one query), then the three permissions of the CMS that open Automation.
 
   Edit opens a window with a checkbox per ability (`MishkaAutomation.Settings.StandInForm`,
-  `role:<role>`). The full admins' row has no Edit: it is a CMS permission
+  `role:<role>`). The full admins' row changes nothing here: it is a CMS permission
   (`admin:dashboard:automation:*`, or a CMS wildcard above it), so it links to the CMS's Users page,
-  where it is given and taken, and to People, where a person's own row says what gives it. The
+  where it is given and taken, for whoever may open that page; for anybody else its Edit says that it
+  cannot be changed, as the design does. The
   window says where the two abilities no role holds are given: raising a level, person by person
   (a publisher's "May raise a workflow up to" on People), and changing these settings, a CMS
   permission (`admin:dashboard:automation:settings`). What a role may do is the site's
@@ -20,8 +21,12 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   hold it and how many more (`MishkaAutomation.Settings.Roles.holders/3`, one query each), so the
   cards keep one height, and counts the site's live agent keys and its bots (one query each). All of it
   is read once and again when the page hears the roles, the permissions, the keys or the bots move
-  (`{:settings_moved, kinds}`). "Change who has it" opens the CMS's Users page, where a permission is
-  granted, "Give a role to a person" People and roles, "Open the bots" the page Bots.
+  (`{:settings_moved, kinds}`). "Give a role to a person" opens People and roles, "Open the bots" the
+  page Bots.
+
+  "Change who has it" opens "Who has ..." (`MishkaAutomation.People.HoldersForm`): the people of the site
+  who hold the permission, and below them the ones who keep it, each with why. A reader who may not
+  change it, or a master on All sites, gets "See who has it": the same window with no form, saying why.
   """
 
   use Phoenix.LiveComponent
@@ -32,14 +37,18 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   require Ash.Query
 
   alias MishkaAutomation.{Bot, HubClient}
+  alias MishkaAutomation.People.{CmsAccess, Holders, HoldersForm}
   alias MishkaAutomation.Settings.{Roles, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.People.Parts
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
   @window "settings-role-window"
   @roles ~w(viewer runner editor publisher owner)
+  # How many names a window that only shows them lists before it says how many more.
+  @named 20
   @every %{Bot => :by_account, HubClient => :engine_read}
   @moved_by MapSet.new([:members, :people, :keys, :bots])
   @open {:under, "admin:dashboard:automation"}
@@ -63,7 +72,30 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     closed(socket)
   end
 
-  defp heard(socket, {:form_cancelled, StandInForm}), do: closed(socket)
+  defp heard(socket, {:form_saved, _mode, %HoldersForm{permission: which, done: done}}) do
+    Toast.send_toast(
+      :ok,
+      holders_text(which, socket.assigns.context[:site_id]),
+      undo_of(which, done)
+    )
+
+    socket |> closed() |> fresh()
+  end
+
+  defp heard(socket, {:toast_undo, {:holders_back, which, done}}) do
+    case Holders.undo(done, socket.assigns.context[:actor]) do
+      :ok ->
+        Toast.send_toast(:ok, holders_text(which, socket.assigns.context[:site_id]))
+        fresh(socket)
+
+      {:error, _refused} ->
+        Toast.send_toast(:error, gettext("It could not be undone. Somebody changed it since."))
+        socket
+    end
+  end
+
+  defp heard(socket, {:form_cancelled, form}) when form in [StandInForm, HoldersForm],
+    do: closed(socket)
 
   defp heard(socket, {:settings_moved, kinds}) do
     case MapSet.disjoint?(kinds, @moved_by) do
@@ -73,6 +105,9 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   end
 
   defp heard(socket, _message), do: socket
+
+  defp undo_of(_which, %{undo?: false}), do: []
+  defp undo_of(which, done), do: [undo: {:holders_back, which, done}]
 
   defp closed(socket) do
     send(self(), {:settings_window, :close, @window})
@@ -100,10 +135,29 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   defp scoped(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
 
   @impl true
-  def handle_event("edit", %{"role" => "owner"}, socket), do: {:noreply, socket}
+  def handle_event("edit", %{"role" => "owner"}, socket) do
+    Toast.send_toast(
+      :info,
+      gettext("A full admin may do everything. This role cannot be changed.")
+    )
+
+    {:noreply, socket}
+  end
 
   def handle_event("edit", %{"role" => role}, socket) when role in @roles,
     do: {:noreply, open(socket, {:role, role})}
+
+  def handle_event("holders", %{"id" => which}, socket) do
+    %{site_id: site_id, actor: actor} = socket.assigns.context
+
+    new_socket =
+      case Holders.known?(which) do
+        true -> open(socket, {:holders, Holders.of(which, site_id, actor)})
+        false -> socket
+      end
+
+    {:noreply, new_socket}
+  end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -122,7 +176,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         form_id: "stand-in-#{assigns.round}",
         abilities: abilities(),
         roles: Enum.map(@roles, &role_row(&1, site_id, assigns.people)),
-        users: Routes.cms_users_path()
+        users: CmsAccess.opens_users?(assigns.context[:actor]) && Routes.cms_users_path(),
+        changes?: site_id != nil and CmsAccess.may_change(assigns.context[:actor]) == :ok
       )
 
     ~H"""
@@ -163,7 +218,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
               <span>
                 <span class="block text-[13px] font-bold text-[#17161a]">{role.name}</span>
                 <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-                  {role.sub}<MishkaAutomationWeb.People.Parts.permission_chip key={role[:permission]} />
+                  {role.sub}<Parts.permission_chip key={role[:permission]} />
                 </span>
               </span>
               <span :for={{key, _label} <- @abilities} class="flex justify-center">
@@ -185,7 +240,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
               </span>
               <span class="flex justify-end">
                 <Components.action_button
-                  :if={role.key == "owner"}
+                  :if={role.key == "owner" and @users}
                   navigate={@users}
                   title={
                     gettext(
@@ -198,7 +253,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
                   {gettext("Users")}
                 </Components.action_button>
                 <Components.action_button
-                  :if={role.key != "owner"}
+                  :if={role.key != "owner" or !@users}
                   phx-click="edit"
                   phx-value-role={role.key}
                   phx-target={@myself}
@@ -224,9 +279,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
                 <span class="text-[13px] font-bold text-[#17161a]">{permission.name}</span>
               </div>
               <div class="mt-2 text-[11.5px] font-medium text-[#6f6d68]">
-                {permission.about}<MishkaAutomationWeb.People.Parts.permission_chip key={
-                  permission.key
-                } />
+                {permission.about}<Parts.permission_chip key={permission.key} />
               </div>
               <div class="mt-2 flex flex-wrap gap-[5px]">
                 <Components.chip :for={who <- permission.who} class="bg-white">{who}</Components.chip>
@@ -234,11 +287,13 @@ defmodule MishkaAutomationWeb.Settings.Roles do
               <div class="mt-2.5">
                 <Components.action_button
                   :if={permission.id != "bots"}
-                  navigate={@users}
+                  phx-click="holders"
+                  phx-value-id={permission.id}
+                  phx-target={@myself}
                   class="h-[30px]! px-2.5! text-[11.5px]!"
                   data-testid={"settings-permission-" <> permission.id <> "-change"}
                 >
-                  {gettext("Change who has it")}
+                  {(@changes? && gettext("Change who has it")) || gettext("See who has it")}
                 </Components.action_button>
                 <Components.action_button
                   :if={permission.id == "bots"}
@@ -256,14 +311,20 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
       <UIAdapter.window
         id={@window}
-        icon="shield"
+        icon={(match?({:holders, _of}, @editing) && "key") || "shield"}
         title={window_title(@editing)}
         sub={window_sub(@editing)}
         request_close={Windows.ask_close(@window)}
         class="sm:w-[min(640px,calc(100vw-48px))]"
       >
+        <.holders
+          :if={match?({:holders, _of}, @editing)}
+          of={elem(@editing, 1)}
+          context={@context}
+          form_id={@form_id}
+        />
         <.live_component
-          :if={@editing}
+          :if={match?({:role, _role}, @editing)}
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
           resource={StandInForm}
@@ -289,7 +350,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
             {gettext(
               "Changing these settings is a permission of the CMS, admin:dashboard:automation:settings, given on its Users page."
             )}
-            <.link navigate={@users} class="font-bold text-[#4f4bcc] no-underline">
+            <.link :if={@users} navigate={@users} class="font-bold text-[#4f4bcc] no-underline">
               {gettext("Open the CMS users")}
             </.link>
           </span>
@@ -309,9 +370,10 @@ defmodule MishkaAutomationWeb.Settings.Roles do
             phx-click={Windows.ask_close(@window)}
             data-testid="settings-role-window-cancel"
           >
-            {gettext("Cancel")}
+            {(shown_only?(@editing) && gettext("Close")) || gettext("Cancel")}
           </Components.action_button>
           <Components.action_button
+            :if={!shown_only?(@editing)}
             variant={:primary}
             type="submit"
             form={@form_id <> "-form"}
@@ -324,6 +386,115 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     </div>
     """
   end
+
+  attr(:of, :map, required: true, doc: "`MishkaAutomation.People.Holders.of/3`")
+  attr(:context, :map, required: true)
+  attr(:form_id, :string, required: true)
+
+  # Who has one permission of the CMS: the form for whoever may change it, else the names alone; the
+  # ones who keep it stand below with why.
+  defp holders(assigns) do
+    assigns =
+      assign(assigns,
+        shown: Enum.take(assigns.of.free, @named),
+        more: length(assigns.of.free) - @named,
+        kept: kept(assigns.of.locked),
+        named: @named
+      )
+
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="settings-holders">
+      <div :if={@of.changes?}>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={HoldersForm}
+          current_user={@context.actor}
+          submit={:external}
+          notify_dirty
+          defaults={holders_defaults(@of, @context[:site_id])}
+        />
+        <p class="m-0 mt-2 text-[11.5px] leading-[1.5] font-medium text-[#6f6d68]">
+          <span :if={@of.gives?}>
+            {gettext("Whoever you add gets")}<Parts.permission_chip key={Holders.gives(@of.which)} />
+          </span>
+          <span :if={!@of.gives?} data-testid="settings-holders-takes-only">
+            {Holders.not_held_text()}
+          </span>
+          <span class="block">
+            {gettext("Whoever you take off loses everything they hold under")}<Parts.permission_chip key={
+              Holders.key(@of.which)
+            } />
+          </span>
+        </p>
+      </div>
+
+      <div :if={!@of.changes?}>
+        <.holders_label>{gettext("People who have it")}</.holders_label>
+        <div class="flex flex-wrap gap-1.5" data-testid="settings-holders-shown">
+          <Components.chip :for={person <- @shown}>{person.name}</Components.chip>
+          <Components.chip :if={@more > 0}>{gettext("{$count} more", count: @more)}</Components.chip>
+          <span :if={@shown == []} class="text-xs font-medium text-[#6f6d68]">
+            {gettext("Nobody but the ones below.")}
+          </span>
+        </div>
+        <p
+          class="m-0 mt-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-xs font-medium text-[#5c5a54]"
+          data-testid="settings-holders-why"
+        >
+          {@of.why}
+        </p>
+      </div>
+
+      <div :for={{why, names} <- @kept} data-testid={"settings-holders-kept-#{why}"}>
+        <.holders_label>{kept_label(why)}</.holders_label>
+        <div class="flex flex-wrap gap-1.5">
+          <Components.chip :for={name <- Enum.take(names, @named)} class="bg-[#f2f1ec]">
+            <Components.glyph name="lock" size={11} />{name}
+          </Components.chip>
+          <Components.chip :if={length(names) > @named}>
+            {gettext("{$count} more", count: length(names) - @named)}
+          </Components.chip>
+        </div>
+        <p class="m-0 mt-1.5 text-[11.5px] font-medium text-[#6f6d68]">{Holders.kept_text(why)}</p>
+      </div>
+    </div>
+    """
+  end
+
+  slot(:inner_block, required: true)
+
+  defp holders_label(assigns) do
+    ~H"""
+    <div class="mb-1.5 text-xs font-bold text-[#3a382f]">{render_slot(@inner_block)}</div>
+    """
+  end
+
+  # The ones who keep it by why, in one order; to a site's people two masters are one "A master".
+  defp kept(locked) do
+    by = Enum.group_by(locked, & &1.why, & &1.name)
+    for why <- [:owner, :you, :master], names = by[why], do: {why, Enum.uniq(names)}
+  end
+
+  defp kept_label(:owner), do: gettext("Owners")
+  defp kept_label(:you), do: gettext("You")
+  defp kept_label(:master), do: gettext("Masters")
+
+  defp holders_defaults(of, site_id) do
+    ids = Enum.map(of.free, & &1.id)
+
+    %{
+      permission: of.which,
+      user_ids: ids,
+      before: Enum.join(ids, ","),
+      site_id: site_id,
+      locked: Enum.map(of.locked, & &1.id),
+      gives: of.gives?
+    }
+  end
+
+  defp shown_only?({:holders, of}), do: !of.changes?
+  defp shown_only?(_editing), do: false
 
   @doc "The seven abilities of a role, as `{key, label}`, in the order of the table."
   @spec abilities() :: [{String.t(), String.t()}]
@@ -372,7 +543,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     [
       %{
         id: "open",
-        name: gettext("Open Automation"),
+        name: permission_name("open"),
         about: gettext("Opens the Automation pages of the admin."),
         key: elem(@open, 1),
         who: who(Roles.holders(@open, site_id, 2)),
@@ -381,7 +552,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       },
       %{
         id: "api",
-        name: gettext("Use the API and the hub"),
+        name: permission_name("api"),
         about: gettext("Calls Automation from other programs, through its API and the hub."),
         key: elem(@api, 1),
         who: who(Roles.holders(@api, site_id, 2)) ++ [keys_text(site_id)],
@@ -398,6 +569,20 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         tone: :g
       }
     ]
+  end
+
+  defp permission_name("open"), do: gettext("Open Automation")
+  defp permission_name("api"), do: gettext("Use the API and the hub")
+
+  # The people of the site a card counts too.
+  defp holders_text(which, site_id) do
+    %{count: count} = Roles.holders(Holders.key(which), site_id, 1)
+
+    gettext(
+      ~s|.input {$count :number}\n.match $count\none {{Saved. 1 person has "{$name}".}}\n* {{Saved. {$count} people have "{$name}".}}|,
+      count: count,
+      name: permission_name(which)
+    )
   end
 
   defp keys_text(site_id) do
@@ -457,10 +642,19 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   defp window_title({:role, role}),
     do: gettext("What the role \"{$role}\" may do", role: role_name(role))
 
+  defp window_title({:holders, of}),
+    do: gettext("Who has \"{$permission}\"", permission: permission_name(of.which))
+
   defp window_title(nil), do: gettext("Who may use it")
 
   defp window_sub({:role, _role}),
     do: gettext("It applies in every project where a person has this role.")
+
+  defp window_sub({:holders, _of}),
+    do:
+      gettext(
+        "The CMS gives this permission to a person. It is checked on every page and every API call."
+      )
 
   defp window_sub(nil), do: nil
 

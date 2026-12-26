@@ -49,9 +49,14 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
   bell, and Automation's emails read the same key, so a switch turned off stops both. Writing it
   takes Automation's settings area, the card ones the decision area too and the sharing one the
   knowledge share area, as the card settings
-  do (`MishkaAutomation.Hooks.CardSettings`). Next to each, a person's own switch under
-  Preferences (`MishkaCmsCore.Notify.user_pref_definition/2`) turns their copy off. Registered in
-  `MishkaAutomation.Application`.
+  do (`MishkaAutomation.Hooks.CardSettings`).
+
+  Next to each, a person's own switch under Preferences (`MishkaCmsCore.Notify.user_pref_definition/2`)
+  turns their copy off. Somebody who cannot get the notice does not see its switch: what is about a
+  workflow is for anybody with a part of Automation, the rest for those of its own part. A card may ask
+  anybody (a workflow names people of the site, an extension its own area, and a person's own agent
+  asks them), a new version is told to those its cards ask, and anybody may be linked to a chat account,
+  so these are for everybody. Registered in `MishkaAutomation.Application`.
   """
 
   use MishkaInstaller.Event.Hook, event: "settings:register", initial: %{priority: 47}
@@ -66,9 +71,25 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
   @channels ["admin:dashboard:automation:channels:write", "admin:dashboard:automation:settings"]
   @share ["admin:dashboard:automation:knowledge:share", "admin:dashboard:automation:settings"]
 
+  # Who may get a notice, so who sees their own switch for it. Everybody is nil.
+  @anybody_of_ours [{:under, "admin:dashboard:automation"}]
+  @models ["admin:dashboard:automation:settings"]
+  @hub_people ["admin:dashboard:automation:hub", {:under, "admin:dashboard:automation:hub"}]
+  @knowledge_people [
+    "admin:dashboard:automation:knowledge",
+    {:under, "admin:dashboard:automation:knowledge"}
+  ]
+  @bot_people ["admin:dashboard:automation:bots", {:under, "admin:dashboard:automation:bots"}]
+  @tool_people [
+    "admin:dashboard:automation:library",
+    "admin:dashboard:automation:hub:manage",
+    "admin:dashboard:automation:settings"
+  ]
+
   @notices [
     %{
       type: "automation:run:failed",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell a workflow's owner when a run fails"),
       description:
@@ -79,6 +100,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:run:held",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell a workflow's owner when its runs wait their turn"),
       description:
@@ -89,6 +111,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:starts:turned_away",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell a workflow's owner when its starts are turned away"),
       description:
@@ -99,6 +122,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:starts:needs",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell a workflow's owner when it waits for a tool"),
       description:
@@ -109,6 +133,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:version:live",
+      who: nil,
       permission: @runs,
       label: gettext_noop("Tell people when a new version of a workflow is live"),
       description:
@@ -119,6 +144,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:evals:night",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell people when an eval suite got worse in the night"),
       description:
@@ -129,6 +155,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:starts:unreadable",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell a workflow's owner when its live version starts nothing"),
       description:
@@ -139,6 +166,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:starts:too_old",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell a workflow's owner when its starts waited too long"),
       description:
@@ -147,6 +175,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:card:new",
+      who: nil,
       permission: @cards,
       label: gettext_noop("Tell people when a decision waits for them"),
       description:
@@ -157,6 +186,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:card:reminder",
+      who: nil,
       permission: @cards,
       label: gettext_noop("Remind people of a decision that still waits"),
       description:
@@ -165,6 +195,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:card:given",
+      who: nil,
       permission: @cards,
       label: gettext_noop("Tell a person when a card is given to them"),
       description: gettext_noop("When someone hands a card on, the person it goes to hears."),
@@ -172,6 +203,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:level:answered",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell the person who asked a workflow to go up how it was answered"),
       description:
@@ -180,6 +212,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:level:dropped",
+      who: @anybody_of_ours,
       permission: @runs,
       label:
         gettext_noop("Tell the person who raised a workflow when its checks took a level back"),
@@ -189,6 +222,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:budget:held",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell people when a budget is spent"),
       description:
@@ -199,6 +233,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:budget:near",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell people when a budget is near its limit"),
       description:
@@ -209,6 +244,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:model:unsafe",
+      who: @models,
       permission: @runs,
       label: gettext_noop("Tell people when a model does not pass Safety"),
       description:
@@ -219,6 +255,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:provider:capped",
+      who: @anybody_of_ours,
       permission: @runs,
       label: gettext_noop("Tell people when a model provider reached its cap"),
       description:
@@ -229,6 +266,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:hub:key_ending",
+      who: @hub_people,
       permission: @hub,
       label: gettext_noop("Tell the maker of an MCP key that it ends soon"),
       description: gettext_noop("Once, 14 days before the key ends."),
@@ -236,6 +274,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:hub:open_made",
+      who: @hub_people,
       permission: @hub,
       label: gettext_noop("Tell the masters when a site makes an MCP anyone can call"),
       description:
@@ -244,6 +283,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:tool:changed",
+      who: @tool_people,
       permission: @runs,
       label: gettext_noop("Tell people when a tool that ran alone changed"),
       description:
@@ -254,6 +294,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:knowledge:share_answered",
+      who: @knowledge_people,
       permission: @share,
       label: gettext_noop("Tell the person who asked to share a note how it was answered"),
       description:
@@ -264,6 +305,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:bot:answered",
+      who: @bot_people,
       permission: @bots,
       label: gettext_noop("Tell the person who wrote to a bot that it answered"),
       description:
@@ -272,6 +314,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:bot:capped",
+      who: @bot_people,
       permission: @bots,
       label: gettext_noop("Tell a bot's owner when it used its wakes of the day"),
       description: gettext_noop("Once a day for a bot, however many messages wait for it."),
@@ -279,6 +322,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:bot:person",
+      who: @bot_people,
       permission: @bots,
       label: gettext_noop("Tell the person who answers in a bot's place of each new message"),
       description:
@@ -289,6 +333,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:bot:slow",
+      who: @bot_people,
       permission: @bots,
       label: gettext_noop("Tell the person who wrote to a team on hold that it takes longer"),
       description: gettext_noop("Only for a team whose settings say so."),
@@ -296,6 +341,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     },
     %{
       type: "automation:channel:linked",
+      who: nil,
       permission: @channels,
       label: gettext_noop("Tell a person when a chat account was linked to theirs"),
       description:
@@ -327,7 +373,9 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           label: notice.label,
           description: notice.description
         ),
-        Notify.user_pref_definition(notice.type, notice.own)
+        notice.type
+        |> Notify.user_pref_definition(notice.own)
+        |> Map.put(:permission, notice.who)
       ]
     end)
   end

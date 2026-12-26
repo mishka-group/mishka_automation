@@ -285,10 +285,10 @@ defmodule MishkaAutomationWeb.Settings.Channels do
         <div :if={@channels == []} class="mt-3">
           <Components.list_state
             status={:empty}
-            title={gettext("No channel plugin is installed.")}
+            title={gettext("No chat platform is installed.")}
             text={
               gettext(
-                "A chat platform is one plugin on the event {$event}: see the plugin guide.",
+                "Channels of your own, below, work without one. A platform is one plugin on the event {$event}: see the plugin guide.",
                 event: @event
               )
             }

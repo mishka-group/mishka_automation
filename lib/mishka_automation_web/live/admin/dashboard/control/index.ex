@@ -1282,7 +1282,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       },
       %{
         key: "waiting",
-        label: gettext("Waiting for you"),
+        label: gettext("Cards waiting for you"),
+        short: gettext("Waiting for you"),
         value: OverviewParts.number(cards.deck.waiting),
         note: waiting_note(cards.deck),
         ink: "#e0a23a",

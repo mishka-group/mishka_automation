@@ -400,6 +400,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.ProviderCatalogModel
     resource MishkaAutomation.LessonRow
     resource MishkaAutomation.PeopleRow
+    resource MishkaAutomation.People.HoldersForm
     resource MishkaAutomation.Settings.SiteForm
     resource MishkaAutomation.Settings.SitesForm
 

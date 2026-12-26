@@ -481,7 +481,9 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert {:error, error} =
                MishkaAutomation.start_run(%{workflow_id: workflow.id, sandbox: true}, opts)
 
-      assert unmarked(Exception.message(error)) =~ "Its draft has problems"
+      said = MishkaGervaz.Errors.extract_error_message(error, MishkaAutomation.Run)
+      assert unmarked(said) =~ ~r/\A[^:]+: .*nonsense.*\. Correct it in the builder first\.\z/
+      refute said =~ "Workflow"
     end
 
     test "an event on a live version that reads a field the event no longer hands fails with one warning",

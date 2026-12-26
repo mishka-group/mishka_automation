@@ -51,7 +51,6 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.FormState
-  alias MishkaCmsCore.Localized
 
   @scopes [:site, :project, :workflow, :team, :person]
   # What Amount takes, in US dollars. A person's may be nothing at all: they then start no run that
@@ -571,7 +570,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   """
   @spec amount_help(map()) :: String.t()
   def amount_help(%{defaults: defaults} = state) do
-    [spend_help(defaults), range_help(least(state)), uncounted_help(defaults)]
+    [spend_help(defaults), Words.range(least(state), @most_usd), uncounted_help(defaults)]
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")
   end
@@ -593,13 +592,6 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       )
 
   defp spend_help(_defaults), do: dgettext("mishka_gervaz", "Model and tool spend.")
-
-  defp range_help(least),
-    do:
-      dgettext("mishka_gervaz", "From {$least} to {$most} US dollars.",
-        least: Localized.number(least),
-        most: Localized.number(@most_usd)
-      )
 
   defp uncounted_help(%{unpriced: true}), do: Words.not_counted()
   defp uncounted_help(_defaults), do: nil

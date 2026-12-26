@@ -592,6 +592,13 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     view |> element("[data-testid=tool-switch]") |> render_click()
     assert unmarked(render(view)) =~ "Used by 2 agents"
 
+    # With a workflow too, the tile's one line holds the workflows and its note the agents.
+    workflow = workflow!(ctx, @read)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read, "used"))
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-used-row]", words(workflow.name))
+    assert unmarked(tile(view, "used")) =~ ~r/Used by\s*1 workflow\s*and 2 agents in 30 days/
+
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
     render_async(view)
     assert has_element?(view, "[data-testid=tool-used-empty]", "Nothing uses it yet")
@@ -737,6 +744,41 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, "[data-testid=tool-call-line]", "A master")
     refute has_element?(view, "[data-testid=tool-call-line]", "nobody")
     refute render(view) =~ to_string(master.email)
+  end
+
+  test "a call through the hub names who it acts as: the person, or the bot, never a made-up address",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    bot = MishkaAutomation.make_bot!(%{name: "Desk bot", job: "Answers from the notes."}, opts)
+    nameless = MishkaAutomation.make_bot!(%{name: "Old bot", job: "Answers too."}, opts)
+
+    MishkaCmsCore.Accounts.User
+    |> Ash.get!(nameless.account_id, authorize?: false)
+    |> Ash.Seed.update!(%{name: nil})
+
+    for user_id <- [ctx.admin.id, bot.account_id, nameless.account_id] do
+      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+        site_id: ctx.site.id,
+        group: "all",
+        tool: @create,
+        outcome: :ok,
+        user_id: user_id
+      })
+    end
+
+    master = create_admin("master-calls@example.com")
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+    for conn <- [ctx.site_conn, log_in(build_conn_for_host(), master)] do
+      {:ok, view, _html} = live(conn, Routes.tool_path(@create, "calls"))
+      render_async(view)
+      line = "[data-testid=tool-call-line]"
+      assert has_element?(view, line, MishkaAutomation.People.display(ctx.admin))
+      assert has_element?(view, line, "Desk bot")
+      assert has_element?(view, line, "A bot")
+      refute has_element?(view, line, "nobody")
+      refute render(view) =~ "bots.invalid"
+    end
   end
 
   test "a call of another day says its day, one of today only its time", ctx do

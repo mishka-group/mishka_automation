@@ -502,6 +502,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         value: Parts.number(waiting.count),
         note: waiting_note(waiting),
         until: waiting.count > 0 && waiting.soonest_until,
+        from: waiting_from(waiting),
         fg: "text-[#f0b453]",
         dot: "bg-[#f0b453]",
         blink: waiting.count > 0,
@@ -558,6 +559,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       }
     ]
   end
+
+  # The Runs page counts the runs that wait, this tile the cards: it says how the two meet.
+  defp waiting_from(%{count: 0}), do: nil
+
+  defp waiting_from(%{runs: 0}), do: gettext("None of them from a run")
+
+  defp waiting_from(%{runs: runs, outside: 0}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{From 1 run}}\n* {{From {$count} runs}}",
+        count: runs
+      )
+
+  defp waiting_from(%{runs: runs, outside: outside}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{From 1 run, {$outside} asked outside a run}}\n* {{From {$count} runs, {$outside} asked outside a run}}",
+        count: runs,
+        outside: Parts.number(outside)
+      )
 
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 

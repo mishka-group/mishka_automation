@@ -12,6 +12,8 @@ defmodule MishkaAutomation.People.CmsAccess do
 
     * `take_all/2` takes away the permissions that give a person all of Automation as they are
       (`admin:dashboard:automation:*`, `admin:api:automation:*`); `give/3` gives them back (Undo).
+    * `take/3` takes the permissions given, and `give/3` gives them: "Who has ..." of Settings
+      (`MishkaAutomation.People.Holders`).
     * `open/2` gives a person who holds nothing under `admin:dashboard:automation` the one that
       lets them open Automation and its workflows (`admin:dashboard:automation:workflow`), so a role
       given on People is a role they can use.
@@ -28,6 +30,7 @@ defmodule MishkaAutomation.People.CmsAccess do
   alias MishkaCmsCore.Accounts.{Permission, User}
 
   @area ["admin:dashboard:permission", "admin:api:permission"]
+  @users ["admin:dashboard:user", "admin:api:user"]
   @open "admin:dashboard:automation:workflow"
   @all "admin:dashboard:automation:*"
 
@@ -44,7 +47,11 @@ defmodule MishkaAutomation.People.CmsAccess do
   def may_change(%{id: id}, %{id: id}),
     do: {:error, gettext("You cannot change your own permissions.")}
 
-  def may_change(reader, _user) do
+  def may_change(reader, _user), do: may_change(reader)
+
+  @doc "Whether `reader` may change the CMS permissions of anybody but themselves, as `may_change/2` says it."
+  @spec may_change(map() | nil) :: :ok | {:error, String.t()}
+  def may_change(reader) do
     case AccessPermissions.match?(reader, %{}, permissions: @area) do
       true ->
         :ok
@@ -56,6 +63,13 @@ defmodule MishkaAutomation.People.CmsAccess do
          )}
     end
   end
+
+  @doc """
+  Whether `reader` may open the CMS's Users page: they hold the user area (`admin:dashboard:user`). A
+  page links there only for them; anybody else would be refused.
+  """
+  @spec opens_users?(map() | nil) :: boolean()
+  def opens_users?(reader), do: AccessPermissions.match?(reader, %{}, permissions: @users)
 
   @doc """
   The person `user_id` with their permissions, read with no tenant and no policy (the page is
@@ -98,6 +112,10 @@ defmodule MishkaAutomation.People.CmsAccess do
   """
   @spec give(map(), [String.t()], map()) :: :ok | {:error, term()}
   def give(user, ids, reader), do: each(user, :add_permission, ids, reader)
+
+  @doc "Takes the permissions `ids` from `user`, as `reader`, in one transaction: every one or none."
+  @spec take(map(), [String.t()], map()) :: :ok | {:error, term()}
+  def take(user, ids, reader), do: each(user, :remove_permission, ids, reader)
 
   defp each(user, action, ids, reader) do
     User
