@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowBot do
       accept @kept
       argument :draft, :map, allow_nil?: false
       validate {TenantContext, require_master: false}
-      change Changes.SaveDraft
+      change {Changes.SaveDraft, level: :given}
       change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
   end
