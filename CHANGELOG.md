@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- The effort and the fallback of a job without a model cannot be changed before a model is picked, and the row says so.
+  They were taken and dropped with "saved" before.
 - A call through the MCP hub names the person or the bot it acts as, where it said "nobody". The made-up address of a
   bot's account is shown nowhere.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every

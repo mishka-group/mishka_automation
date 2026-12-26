@@ -391,6 +391,61 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   end
 
   for person <- [:site_admin, :master] do
+    test "as a #{person}: the effort and the fallback of a job wait for its model, and the row says so",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+      %{models: %{"claude-opus-5-5" => opus}} =
+        model_provider!("anthropic", ~w(claude-opus-5-5), opts)
+
+      view = ctx |> conn_of(unquote(person)) |> open(@path <> "?section=models")
+      first = "[data-testid=settings-job-writing-model-first]"
+      effort = "[data-testid=settings-job-writing-effort-4]"
+      fallback = "[data-testid=settings-job-writing-fallback]"
+
+      assert has_element?(view, first, "Pick a model first.")
+      assert has_element?(view, effort <> "[disabled]")
+      assert has_element?(view, fallback <> "[disabled]")
+
+      picked = %{"form" => %{"jobs" => %{"writing" => %{"model" => opus.id}}}}
+      view |> form("#site-jobs-0-form", picked) |> render_change()
+      refute has_element?(view, first)
+      refute has_element?(view, effort <> "[disabled]")
+      refute has_element?(view, fallback <> "[disabled]")
+
+      view
+      |> form("#site-jobs-0-form", %{"form" => %{"jobs" => %{"writing" => %{"effort" => "4"}}}})
+      |> render_submit()
+
+      assert unmarked(settled(view)) =~ "The jobs are saved."
+      assert [%{job: "writing", effort: :max}] = MishkaAutomation.list_model_jobs!(opts)
+    end
+  end
+
+  test "a job given a model alone keeps the effort its row showed", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5), opts)
+
+    efforts = fn ->
+      ctx.site.id
+      |> MishkaAutomation.Settings.Providers.jobs([])
+      |> Map.new(&{&1.id, &1.effort})
+    end
+
+    shown = efforts.()
+    # The judge needs a model of its own.
+    typed =
+      for {job, _effort} <- shown, job != "judge", into: %{}, do: {job, %{"model" => opus.id}}
+
+    assert {:ok, _count} =
+             MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, typed)
+
+    assert efforts.() == shown
+  end
+
+  for person <- [:site_admin, :master] do
     test "as a #{person}: with more than 20 models a job's model and fallback are searched and paged",
          ctx do
       opts = [actor: ctx.admin, tenant: ctx.site.id]
