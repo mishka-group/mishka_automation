@@ -606,7 +606,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :forget_pieces,
              :forget_again,
              :drop_with_workflow,
-             :fail
+             :fail,
+             :left_waiting
            ], @engine},
           {Run, [:try_example],
            "one safe try of an example, made and removed only by its suite's run"},
@@ -696,6 +697,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {ChannelEvent, [:engine_read, :keep, :refuse, :tell, :told, :give_up, :trim, :trimmed],
            @engine},
           {MishkaAutomation.Channels.Practice.SayForm, :all,
+           "what a person plays in the practice chat of a development site"},
+          {MishkaAutomation.Channels.Practice.PortalForm, :all,
            "what a person plays in the practice chat of a development site"},
           {Connection, [:master_get], @one_row},
           {Connection, [:pick], @pick},

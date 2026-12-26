@@ -198,7 +198,7 @@ defmodule MishkaAutomation.Coding.Dispatch do
   defp idle?(_waits_or_over), do: false
 
   defp claimed(machine, ready, free) do
-    fn -> Tasks.claim(machine, nil, ready) end
+    fn -> Tasks.claim(machine, nil, can: ready) end
     |> Stream.repeatedly()
     |> Stream.take_while(&match?({:ok, _task}, &1))
     |> Enum.take(free)

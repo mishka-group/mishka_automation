@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
   alias MishkaAutomation.Coding.{Job, Machines, Opening, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
-  alias MishkaAutomation.{CodingMessage, CodingTask}
+  alias MishkaAutomation.{CodingMachine, CodingMessage, CodingTask}
   alias MishkaAutomationWeb.Coding.JobHead
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -174,6 +174,27 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       assert picked.(task!(ctx)) == ["claude_code"]
     end
 
+    test "empties the machine that was picked when another agent is picked", ctx do
+      view = open(ctx.conn, task!(ctx))
+      press(view, "job-give")
+      form = form(view, "#job-form-window form", %{"form" => %{"agent" => "claude_code"}})
+      _html = render_change(form)
+      pick = %{"filter" => "machine_id", "id" => ctx.desk.id, "label" => "Desk"}
+      picked = "#job-form-window [name=machine_id][value='#{ctx.desk.id}']"
+
+      view
+      |> element("#job-form-window [id^=search-select-][id$=-machine_id]")
+      |> render_hook("relation_select", pick)
+
+      assert has_element?(view, picked)
+
+      view
+      |> form("#job-form-window form", %{"form" => %{"agent" => "opencode"}})
+      |> render_change(%{"_target" => ["form", "agent"]})
+
+      refute has_element?(view, picked)
+    end
+
     test "is not given to a machine its project may not use", ctx do
       task = task!(ctx)
       other = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
@@ -188,6 +209,30 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
 
       assert said =~ "may not send work to this machine"
       assert %{machine_id: nil, agent: nil} = now(task)
+    end
+
+    test "says which project no machine works for, with the way to change it", ctx do
+      named = [actor: ctx.admin, tenant: ctx.site.id]
+      commerce = create_project!([name: "Commerce"], named)
+      task = task!(ctx, project_id: commerce.id)
+      view = open(ctx.conn, task)
+      says = "No paired machine that can take it works for the project &quot;Commerce&quot;."
+
+      assert says?(view, one("job-banner"), says)
+      refute says?(view, one("job-banner"), "may claim it")
+      settings = Routes.machine_path(ctx.desk.id, "settings")
+      assert has_element?(view, one("job-fix") <> "[href='#{settings}']", "Desk")
+
+      reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), reader), task)
+      assert says?(view, one("job-banner"), "that can take it works for its project")
+      refute render(view) =~ "Commerce"
+      refute has_element?(view, one("job-fix"))
+
+      {:ok, _open} =
+        CodingMachine.change(ctx.desk, :edit, %{project_ids: [commerce.id]}, ctx.admin)
+
+      refute says?(open(ctx.conn, task), one("job-banner"), "Commerce")
     end
 
     test "that somebody took meanwhile is not given any more, and the window says so", ctx do

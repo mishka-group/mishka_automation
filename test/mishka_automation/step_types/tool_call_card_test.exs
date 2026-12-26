@@ -15,6 +15,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.{HubServer, KnowledgeNote, Run, StepRun, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
@@ -108,6 +109,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
     drain()
   end
 
+  defp said_at_a_yes(card), do: card |> Card.answered_text(:approved) |> unmarked()
+
   defp lines(card), do: card.decision["body"] |> unmarked() |> String.split("\n")
   defp whole(card), do: Map.new(card.decision["look"]["rows"], &{&1["name"], &1["value"]})
 
@@ -139,6 +142,22 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
     assert read!(ctx, run).state == :succeeded
     assert notes(ctx) == [{shown["Title"], shown["Text"]}]
     assert cards(ctx, run) == 1
+  end
+
+  test "a yes while the site never lets its tool run says that the run waits for it, and so it does",
+       ctx do
+    run = run!(ctx, @save, %{"args" => %{"title" => "One", "text" => "A text."}})
+    card = open_card(ctx, run)
+    assert said_at_a_yes(card) == "Approved. The run goes on."
+
+    policy!(ctx, @save, :never)
+
+    assert said_at_a_yes(card) ==
+             ~s(Approved. The run waits for its tool: "Knowledge: save" never runs from a workflow here.)
+
+    answer!(ctx, card, "approved")
+    assert read!(ctx, run).state == :waiting
+    assert notes(ctx) == []
   end
 
   test "opening it reads no more than a card that says nothing of the values", ctx do
@@ -265,7 +284,11 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       policy!(ctx, @update, :ask)
       run = run!(ctx, @update, %{"args" => %{"id" => ctx.entry.id, "title" => "By the flow"}})
       card = open_card(ctx, run)
+      assert said_at_a_yes(card) == "Approved. The run goes on."
       edit!(ctx.entry, "By a person")
+
+      assert said_at_a_yes(card) ==
+               "Approved. The record changed since this was asked, so the step asks again."
 
       answer!(ctx, card, "approved")
       again = open_card(ctx, run)

@@ -17,8 +17,8 @@ defmodule MishkaAutomation.Channels.Practice.World do
   `World.again/2` sends its last event once more, as it was, with a wrong signature or with none.
 
   A bot plays the practice chat itself, or a real platform (`plays`,
-  `MishkaAutomation.Channels.Practice.Telegram`): then its token, the shape of its events and their proof
-  are that platform's.
+  `MishkaAutomation.Channels.Practice.Telegram`, `MishkaAutomation.Channels.Practice.Slack`): then its
+  token, the shape of its events and their proof are that platform's.
 
   How the next sends end is `World.answer_with/2`: `:ok`, `{:wait, seconds}` (a 429 with a time),
   `:down` (a 5xx), `:silent` (it takes the message and the answer never arrives), `:gone` (it
@@ -89,6 +89,21 @@ defmodule MishkaAutomation.Channels.Practice.World do
   @spec point(String.t(), String.t() | nil, String.t() | nil) :: :ok
   def point(token, address, secret),
     do: GenServer.call(__MODULE__, {:change, token, %{address: address, secret: secret}})
+
+  @doc "`plays` when `token` is a bot here that plays it, else nil: also where this world is not started."
+  @spec played_by(String.t(), module()) :: module() | nil
+  def played_by(token, plays) do
+    with pid when is_pid(pid) <- Process.whereis(__MODULE__),
+         {:ok, %{plays: ^plays}} <- bot(token) do
+      plays
+    else
+      _not_of_this_chat -> nil
+    end
+  end
+
+  @doc "What the platform a bot plays was told of it: its address, its secret, its scopes."
+  @spec given(String.t(), map()) :: :ok
+  def given(token, attrs), do: GenServer.call(__MODULE__, {:change, token, attrs})
 
   @doc "How the sends to this bot's rooms end from now on."
   @spec answer_with(String.t(), answers()) :: :ok
@@ -206,7 +221,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
     with {:ok, %{address: address, plays: plays} = bot} when is_binary(address) <- bot(token),
          body when is_binary(body) <- plays.body(event, bot) do
       :ok = GenServer.call(__MODULE__, {:change, token, %{last: event}})
-      post(address, body, plays.headers(body, bot.secret, opts[:sign]))
+      request(address, body, plays.headers(body, bot.secret, opts[:sign])).status
     else
       nil -> :kept
       _no_address -> :nowhere
@@ -225,7 +240,9 @@ defmodule MishkaAutomation.Channels.Practice.World do
     end
   end
 
-  defp post(address, body, headers) do
+  @doc "What the site answers to `body`, posted to its own `address` with no network."
+  @spec request(String.t(), String.t(), %{String.t() => String.t()}) :: Req.Response.t()
+  def request(address, body, headers) do
     Req.post!(address,
       body: body,
       headers: Map.put(headers, "host", URI.parse(address).host),
@@ -233,7 +250,7 @@ defmodule MishkaAutomation.Channels.Practice.World do
       retry: false,
       redirect: false,
       decode_body: false
-    ).status
+    )
   end
 
   @doc "Where the changes of the bot with `token` are told, with no part of the token in it."

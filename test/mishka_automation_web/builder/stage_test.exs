@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
 
   alias MishkaAutomation.Builder.{Publishing, RenameWorkflow, TryDraft}
   alias MishkaAutomation.Run
+  alias MishkaAutomation.Test.StaleVersion
   alias MishkaAutomationWeb.Builder.{Document, DraftsTab, Live, Preview, RunLog, Snapshot}
   alias MishkaCmsBuilder.Graph
 
@@ -58,6 +59,9 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     draft = put_in(@draft, ["steps", Access.at(0), "name"], name)
     MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
   end
+
+  defp now(%{workflow: workflow, admin: admin, site: site}),
+    do: Ash.get!(MishkaAutomation.Workflow, workflow.id, actor: admin, tenant: site.id)
 
   defp flush_reads(ref) do
     receive do
@@ -116,6 +120,49 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
 
       assert unmarked(Publishing.label(ctx)) == "Publish v2"
       assert unmarked(Publishing.pill(ctx)) == "v2 draft · v1 live"
+    end
+
+    test "an update of Automation changes no workflow: published before it, it is the live version still",
+         %{ctx: ctx} = setup do
+      tried(setup)
+      {:ok, _published} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
+      :ok = StaleVersion.older!(now(setup))
+
+      assert unmarked(Publishing.label(ctx)) == "Published"
+      assert unmarked(Publishing.pill(ctx)) == "v1 live"
+      assert Live.stage_state(ctx) == :live
+      assert Publishing.changes(Publishing.read(ctx).workflow) == []
+
+      assert {:error, said} = Publishing.publish(%{}, %{"note" => "Again"}, ctx)
+      assert unmarked(said) == "The draft is the same as v1: there is nothing to publish."
+
+      change_draft(setup, "Wait longer")
+
+      assert unmarked(Publishing.label(ctx)) == "Publish v2"
+
+      assert [%{kind: :steps_changed, names: ["Wait longer"]}] =
+               Publishing.changes(Publishing.read(ctx).workflow)
+    end
+
+    test "a level of its own is no change of the draft", %{ctx: ctx} = setup do
+      tried(setup)
+      {:ok, _published} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
+      opts = [actor: setup.admin, tenant: setup.site.id]
+      {:ok, lowered} = MishkaAutomation.lower_workflow_level(now(setup), 1, "It asks more", opts)
+
+      assert lowered.draft["limits"]["level"] == 1
+      assert unmarked(Publishing.label(ctx)) == "Published"
+    end
+
+    test "a draft that no longer builds is the live version while it is what that was made of",
+         %{ctx: ctx} = setup do
+      tried(setup)
+      {:ok, _published} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
+      :ok = StaleVersion.gone!(now(setup), "test.work")
+
+      assert unmarked(Publishing.label(ctx)) == "Published"
+      change_draft(setup, "Wait longer")
+      assert unmarked(Publishing.label(ctx)) == "Publish v2"
     end
 
     test "the stage reads the workflow once: the words, the pill and may share it",

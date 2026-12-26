@@ -332,8 +332,13 @@ defmodule MishkaAutomation.Coding.Step.Job do
         names: Enum.join(paused, ", ")
       )
 
-  @doc "Who has each of the tasks `ids`, for the page of the run that waits for them. Two queries."
-  @spec told([String.t()], String.t()) :: %{String.t() => %{text: String.t(), path: String.t()}}
+  @doc """
+  Who has each of the tasks `ids`, or why no machine takes it, for the page of the run that waits for them
+  (`c:MishkaAutomation.StepType.outside_told/2`). Two queries, and one more when a project has no machine.
+  """
+  @spec told([String.t()], String.t()) :: %{
+          String.t() => %{text: String.t(), path: String.t(), fix: map() | nil}
+        }
   def told(ids, site_id) do
     tasks =
       CodingTask
@@ -353,15 +358,17 @@ defmodule MishkaAutomation.Coding.Step.Job do
       |> Ash.Query.load(machine: MachineWords.waits_loads())
       |> Ash.read!(tenant: site_id, authorize?: false)
 
-    closed = tasks |> Enum.filter(&(&1.state == :ready)) |> Open.closed()
+    held = tasks |> Enum.filter(&(&1.state == :ready)) |> Open.held()
 
     Map.new(tasks, fn %{id: id} = task ->
-      {id, %{text: opens(closed[id], site_id) || who(task), path: Routes.coding_job_path(id)}}
+      {id,
+       %{
+         text: MachineWords.held(held[id], site_id) || who(task),
+         path: Routes.coding_job_path(id),
+         fix: MachineWords.fix(held[id])
+       }}
     end)
   end
-
-  defp opens(nil, _site_id), do: nil
-  defp opens(closed, site_id), do: MachineWords.opens(closed, site_id)
 
   defp who(%{state: :ready, machine: nil, outside: true}),
     do:

@@ -139,7 +139,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert unmarked(value(view, "today")) == "2"
       assert value(view, "running") == to_string(read.runs.running)
       assert unmarked(value(view, "waiting")) == "0"
-      assert has_element?(view, "[data-testid=control-vital-running]", words("Runs going now"))
+      assert has_element?(view, "[data-testid=control-vital-running]", words("Running now"))
 
       assert text(view, "[data-testid=control-vital-running] [data-role=note]") =~
                ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/

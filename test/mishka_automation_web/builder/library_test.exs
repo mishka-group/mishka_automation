@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     assert %{section: "logic", icon: "doc"} = Enum.find(entries, &(&1[:type] == "flow.log"))
     assert %{section: "messages", icon: "bell"} = Enum.find(entries, &(&1[:type] == "cms.notify"))
 
-    assert ~w(cms.notify cms.send_email cms.send_message telegram.send_message) ==
+    assert ~w(cms.notify cms.send_email cms.send_message slack.send_message telegram.send_message) ==
              entries
              |> Enum.filter(&(&1.section == "messages"))
              |> Enum.map(& &1.type)

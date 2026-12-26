@@ -94,12 +94,13 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Chats
 
 - [ ] **The Evals pill on Bots is pale**, until a suite can ask a bot. Issue: [#335](https://github.com/mishka-group/mishka_automation/issues/335)
-- [ ] **Slack, Discord, GitHub and X** are pale cards on Bots that lead to empty pages, for the platform and for connecting it, until their extensions exist. Issues: [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `channels/parts.ex` `planned/0`
+- [ ] **Discord, GitHub and X** are pale cards on Bots that lead to empty pages, for the platform and for connecting it, until their extensions exist. Issues: [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `channels/parts.ex` `planned/0`
 - [ ] **A room of a chat has no team**, so the column Team and the part of its form are pale. Issues: [#58](https://github.com/mishka-group/mishka_automation/issues/58), [#60](https://github.com/mishka-group/mishka_automation/issues/60). `channels/parts.ex`
 - [ ] **A link code is for one person, and is handed over by hand:** a code for whoever has it, a code that is mailed, and a list of the codes that wait are not built. Issue: [#48](https://github.com/mishka-group/mishka_automation/issues/48). `resources/channel_link_code.ex`
 - [ ] **A question card is not answered in a chat**, nor is a card with a reason: they show a link to the admin. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `channels/cards.ex` `by_button?/1`
 - [ ] **Telegram was never asked for real:** it is written from the documentation, and its samples are not recorded. One bot of a test account answers it (#53). Issue: [#47](https://github.com/mishka-group/mishka_automation/issues/47). `channels/telegram/`
-- [ ] **Slack and Discord are not here.** Issues: [#49](https://github.com/mishka-group/mishka_automation/issues/49), [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/`
+- [ ] **Slack was never asked for real:** it is written from the documentation, and its samples are not recorded. One app in a test workspace answers it (#53), and shows whether Slack tells an app that it was itself added to a channel. Issue: [#49](https://github.com/mishka-group/mishka_automation/issues/49). `channels/slack/`
+- [ ] **Discord is not here.** Issue: [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/`
 
 ## Coding agents
 

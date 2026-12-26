@@ -152,6 +152,13 @@ defmodule MishkaAutomation.Channels.Platform do
              doc:
                "What a proven request tells, or nothing when it is not for this site. An event that was asked for or came over a kept connection arrives as a request with its body alone."
 
+    callback :named,
+             [what :: {:room | :person, String.t()}, account :: Account.t()],
+             {:ok, String.t()} | :unknown,
+             optional: true,
+             doc:
+               "The platform's own name of a room or a person that `heard/2` could tell only by its id. Asked by a job, and seldom twice for one (`MishkaAutomation.Channels.Names`)."
+
     callback :guide,
              [account :: Account.t()],
              {:ok, Guide.t()} | {:error, term()},

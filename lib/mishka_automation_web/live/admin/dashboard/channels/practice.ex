@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   `practice-page`, `practice-make`, `practice-bot`, `practice-token`, `practice-room`,
   `practice-person`, `practice-line`, `practice-press`, `practice-add`, `practice-answers`,
   `practice-again`, `practice-status`, `practice-make-telegram`, `practice-privacy`,
-  `practice-privacy-turn`.
+  `practice-privacy-turn`, `practice-make-slack`, `practice-signing`, `practice-test-address`,
+  `practice-say`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -32,7 +33,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Channels.Practice.{Cast, SayForm, Telegram, World}
+  alias MishkaAutomation.Channels.Practice.{Cast, PortalForm, SayForm, Slack, Telegram, World}
   alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaGervaz.Toast
@@ -116,6 +117,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
     {:noreply, socket}
   end
 
+  def handle_event("test_address", _params, %{assigns: %{token: token, bot: bot}} = socket)
+      when is_binary(token) and bot.plays == Slack,
+      do: {:noreply, assign(socket, :status, Slack.test_address(token))}
+
   def handle_event("answers", %{"with" => answers}, %{assigns: %{token: token}} = socket)
       when answers in @answers and is_binary(token) do
     :ok = World.answer_with(token, answers(answers))
@@ -145,8 +150,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   defp answers(answers), do: String.to_existing_atom(answers)
 
   @impl true
-  def handle_info({:form_saved, :create, %SayForm{answered: status}}, socket),
-    do: {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(:status, status || :nowhere)}
+  def handle_info({:form_saved, :create, %SayForm{} = said}, socket) do
+    status = if said.kept?, do: :kept, else: said.answered || :nowhere
+    {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(:status, status)}
+  end
+
+  def handle_info({:form_saved, :create, %PortalForm{bot: id}}, socket),
+    do: {:noreply, push_patch(socket, to: Routes.practice_path() <> "?bot=" <> id)}
 
   def handle_info({:practice, _hash}, %{assigns: %{token: token}} = socket)
       when is_binary(token) do
@@ -157,6 +167,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp platform(%{plays: Telegram}), do: "telegram"
+  defp platform(%{plays: Slack}), do: "slack"
   defp platform(_its_own), do: "practice"
 
   @impl true
@@ -222,7 +233,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
             >
               {bot.name} {bot.id}
               <span class="block text-[11px] font-medium text-[#6f6d68]">
-                {if bot.address, do: gettext("connected"), else: gettext("not connected yet")}
+                {if Map.get(bot, :tested?, bot.address != nil),
+                  do: gettext("connected"),
+                  else: gettext("not connected yet")}
               </span>
             </.link>
             <Components.action_button phx-click="make" icon="plus" data-testid="practice-make">
@@ -235,9 +248,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
             >
               {gettext("Make a bot of Telegram's")}
             </Components.action_button>
+            <details class="text-xs font-medium text-[#6f6d68]" data-testid="practice-make-slack">
+              <summary class="cursor-pointer font-bold text-[#3a382f]">
+                {gettext("Make an app of Slack's")}
+              </summary>
+              <p class="m-0 my-2">
+                {gettext("Paste the manifest that Connect Slack shows in its first step.")}
+              </p>
+              <.live_component
+                module={MishkaGervaz.Form.Web.Live}
+                id={"practice-portal-#{length(@bots)}"}
+                resource={PortalForm}
+                current_user={@current_user}
+              />
+            </details>
           </div>
           <div :if={@token} class="mt-3">
             <Components.drawer_code id="practice-token" title={gettext("Its token")} code={@token} />
+          </div>
+          <div :if={@bot && @bot.plays == Slack} class="mt-3 flex flex-col gap-3">
+            <Components.drawer_code
+              id="practice-signing"
+              title={gettext("Its signing secret")}
+              code={@bot.secret}
+            />
+            <Components.action_button phx-click="test_address" data-testid="practice-test-address">
+              {gettext("Test its address")}
+            </Components.action_button>
           </div>
           <div
             :if={@bot && @bot.plays == Telegram}
@@ -367,7 +404,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
             class="m-0 mt-2 text-[11.5px] font-semibold text-[#6f6d68]"
             data-testid="practice-status"
           >
-            {status(@status)}
+            {status(@status, @bot)}
           </p>
           <div :if={@bot.last} class="mt-3 flex flex-wrap items-center gap-1.5">
             <span class="text-[11.5px] font-semibold text-[#6f6d68]">
@@ -383,7 +420,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
               {text}
             </Components.action_button>
           </div>
-          <div class="mt-3">
+          <div class="mt-3" data-testid="practice-say">
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
               id={"practice-say-#{@bot.id}-#{@room.id}-#{@person.id}-#{@round}"}
@@ -443,17 +480,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
     ]
   end
 
-  defp status(:nowhere),
+  defp status(:nowhere, _bot),
     do: gettext("The bot has no address yet, so nothing was sent to this site.")
 
-  defp status(:kept),
+  defp status(:kept, %{plays: Slack}),
+    do:
+      gettext(
+        "Slack does not send this: in a channel the app gets a mention alone, and a text that begins with a slash is a command of Slack's own."
+      )
+
+  defp status(:kept, _bot),
     do:
       gettext(
         "Telegram keeps this from the bot: its privacy mode is on. Write a command, answer the bot, or turn the mode off."
       )
 
-  defp status(200), do: gettext("This site took it.")
-  defp status(401), do: gettext("This site refused it: it could not prove who it is from.")
-  defp status(429), do: gettext("This site asks to wait.")
-  defp status(code), do: gettext("This site answered {$code}.", code: code)
+  defp status(:wrong, _bot), do: gettext("This site answered the test with another text.")
+  defp status(200, _bot), do: gettext("This site took it.")
+  defp status(401, _bot), do: gettext("This site refused it: it could not prove who it is from.")
+  defp status(429, _bot), do: gettext("This site asks to wait.")
+  defp status(code, _bot), do: gettext("This site answered {$code}.", code: code)
 end

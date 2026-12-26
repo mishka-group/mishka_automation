@@ -38,17 +38,6 @@ defmodule MishkaAutomationWeb.Channels.Parts do
     Enum.reject(
       [
         %{
-          key: "telegram",
-          label: "Telegram",
-          summary: gettext("People will talk to a bot in Telegram, alone or in a group.")
-        },
-        %{
-          key: "slack",
-          label: "Slack",
-          summary:
-            gettext("People will talk to a bot in a Slack workspace, by its name in a channel.")
-        },
-        %{
           key: "discord",
           label: "Discord",
           summary: gettext("People will talk to a bot on a Discord server, by a command.")

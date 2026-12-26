@@ -87,8 +87,13 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
     test "asks an API for its file and offers no sign-in of each person", ctx do
       view = add_form(ctx.site_admin_conn)
       refute has_element?(view, "[name='form[spec]']")
+      person = "A person signs in the first time they use a tool of this server."
+      assert view |> render() |> unmarked() =~ person
 
       view |> form(@form, form: %{kind: "openapi"}) |> render_change()
+      said = view |> render() |> unmarked()
+      refute said =~ person
+      assert said =~ "Nobody signs in: whoever may use this server sees its tools at once"
       assert has_element?(view, "[name='form[spec]']")
       assert has_element?(view, "[name='form[auth]'][value=oauth][disabled]")
       assert has_element?(view, "[name='form[auth]'][value=key]:not([disabled])")

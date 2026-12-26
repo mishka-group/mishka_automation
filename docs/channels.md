@@ -5,8 +5,8 @@ What a chat platform tells a site and what a site says in a chat pass one door
 **Built today:** the contract of a platform, the two shapes, the events, a site's accounts and the steps
 that connect one, the address a platform calls, the rows and the job that tells them, the rooms an
 account is seen in, the queue of each room, a workflow that starts from a chat message, a step and an
-alert that write to a room, the page of a platform, Telegram, and the practice chat. **Not built yet:** linked
-people, cards in a chat, the team of a room, and Slack and Discord (#49 to #51).
+alert that write to a room, linked people, decision cards in a chat, the page of a platform, Telegram,
+Slack, and the practice chat. **Not built yet:** the team of a room, and Discord (#50, #51).
 
 ```text
 platform ── request ──▶ verify ▶ handshake ▶ heard ──▶ a row ──▶ "automation:channel:heard" ──▶ who takes it
@@ -33,6 +33,7 @@ platform ◀── send ◀── render ◀── the room's queue ◀── Ch
 | `setup(account)`, `teardown(account)` (optional) | tells the platform where to call, `{:ok, [sentence]}` or `{:error, sentence}`; ends that |
 | `render(message, account)` | the platform's payloads, a long text in parts, the buttons on the last |
 | `send(payload, room, account)`, `edit(payload, room, message_id, account)` (optional) | `{:ok, id}`, `{:wait, seconds}`, `{:refused, why}`, `{:denied, why}`, `{:down, why}`, `{:uncertain, why}` |
+| `named({:room \| :person, id}, account)`, optional | `{:ok, name}` or `:unknown`, when its events carry ids alone; asked once in 7 days for one id (`Channels.Names`) |
 | `link_hint(code, account)` | what a person does in the chat with the code that links their account |
 
 An account and a request are plain values: a platform is tested with no database and no network
@@ -118,7 +119,8 @@ Everybody is a guest until they link their account of the site (`MishkaAutomatio
 
 1. "Make a link code" on the page of the platform makes a code for one person, for one use, and until
    15 minutes, an hour or a day later. It is shown once; the site keeps its hash.
-2. The person sends it to the bot in a private chat, as `/link CODE` or with Telegram's own link.
+2. The person sends it to the bot in a private chat, as `/link CODE`, with Telegram's own link, or in
+   Slack alone, since Slack takes a text that begins with a slash for itself.
 3. From then on `from.user_id` of what they write is their id, and what they ask is asked as them, with
    the rights they have at that moment. They hear of the link in the bell.
 
@@ -179,6 +181,32 @@ tests are from the docs, not recorded.**
 - **With no account:** the practice chat plays Telegram. "Make a bot of Telegram's" gives a token that works
   on Connect Telegram, with its privacy mode (`MishkaAutomation.Channels.Practice.Telegram`).
 
+## Slack
+
+`MishkaAutomation.Channels.Slack` (#49) is a plugin of the same kind. **It is written from Slack's
+documentation of December 2026; its samples in the tests are from there, not recorded.**
+
+| | |
+|---|---|
+| Way in | the account's web address, for events and for buttons. Not Socket Mode: that keeps a connection open for each site and needs one more token with more rights, and any host that serves a site can take a request |
+| Proof | `X-Slack-Signature`, an HMAC of the version, the time and the raw body with the app's signing secret; older than 5 minutes is refused |
+| It hears | a mention in a channel, a direct message, a button. It never asks for a scope that reads what is not meant for it, and the check says when an app has one |
+| It writes | Slack's marks from the five of a message, with `&`, `<` and `>` escaped, so no text calls a whole channel; the buttons in the last part |
+| Where it answers | in the thread of the message that asked; in a direct message only when that one was in a thread |
+| One person alone | an ephemeral message, in a direct message a usual one |
+| Names | its events carry ids, so a room and a person are asked for once (`named/2`) |
+| Order | one message a second in a channel; a 429 waits what Slack says |
+| Repeats | Slack tries an event three times in about six minutes, each with the same id. What it told a site that was away longer is lost |
+
+- **An app is made from a manifest** that the first step of Connect Slack writes, with the address and the
+  scopes in it. Slack tests the address after its signing secret is saved here: that test is signed too.
+- **A command is written after the bot's name**, as `@bot /ask when do you open?`. A slash alone is Slack's.
+- **Disconnecting** forgets the token here. The app stays in the workspace until a person removes it there.
+- Its step is "Send a Slack message" (`slack.send_message`), and its plugin `mishka_automation_slack`. Both
+  steps are one, `MishkaAutomation.Channels.PostStep`, which another platform uses too.
+- **With no account:** the practice chat plays Slack. "Make an app of Slack's" takes the manifest, and gives a
+  token, a signing secret and the test of the address (`MishkaAutomation.Channels.Practice.Slack`).
+
 **Mastodon needs no platform** (#87): the template "Share a published post on Mastodon" posts through a
 connection of the site, and Mastodon honours the step's key, so it is posted once.
 
@@ -203,4 +231,4 @@ requests and calls the site's own address, so everything meets the same door. A 
 They follow `MishkaAutomation.Topics.bots/1`. A part that is not built is drawn pale with what it waits
 for (`MishkaAutomationWeb.Components.later/1`), never left out in silence. A page nobody has begun is
 empty and says "Not built yet" (`MishkaAutomationWeb.Components.unbuilt_page/1`): a team, and
-Slack, Discord, GitHub and X until an extension brings one, whose own pages then stand in that place.
+Discord, GitHub and X until an extension brings one, whose own pages then stand in that place.

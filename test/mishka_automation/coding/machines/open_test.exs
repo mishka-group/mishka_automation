@@ -167,20 +167,48 @@ defmodule MishkaAutomation.Coding.Machines.OpenTest do
     end
   end
 
-  test "closed/2 names the machine that opens first, and no task while one of its machines is open",
+  test "held/2 names the machine that opens first, and no task while one of its machines is open",
        ctx do
     machine!(ctx, hours: :night)
     day = machine!(ctx, hours: :day)
     at = ~U[2026-06-01 05:00:00Z]
     task = task(ctx, at, id: Ash.UUIDv7.generate())
-    nobodys = %{task | id: Ash.UUIDv7.generate(), project_id: Ash.UUIDv7.generate()}
+    day_id = day.id
 
-    assert %{task.id => {~U[2026-06-01 06:00:00Z], day.id}} ==
-             [task, nobodys]
-             |> Open.closed(at)
-             |> Map.new(fn {id, {opens, machine}} -> {id, {opens, machine.id}} end)
+    assert %{task.id => {:closed, {~U[2026-06-01 06:00:00Z], day_id}}} ==
+             [task]
+             |> Open.held(now: at)
+             |> Map.new(fn {id, {:closed, {opens, machine}}} ->
+               {id, {:closed, {opens, machine.id}}}
+             end)
 
-    assert Open.closed([task], @morning) == %{}
-    assert Open.closed([], @morning) == %{}
+    assert Open.held([task], now: @morning) == %{}
+    assert Open.held([]) == %{}
+  end
+
+  test "held/2 says the first thing no machine is: there, of its agent, its kind, its project, not given back",
+       ctx do
+    task = task(ctx, @morning, id: Ash.UUIDv7.generate(), agent: nil, runs_on: nil)
+    why = fn task -> [task] |> Open.held(now: @morning) |> Map.get(task.id) end
+    assert {:nobody, %{why: :none}} = why.(task)
+
+    desk = machine!(ctx, [])
+    assert nil == why.(task)
+    assert {:nobody, %{why: :agent}} = why.(%{task | agent: "codex"})
+    assert {:nobody, %{why: :kind}} = why.(%{task | runs_on: :server})
+    assert {:nobody, %{why: :given_back}} = why.(%{task | given_back_by: [desk.id]})
+
+    {:ok, _paused} = CodingMachine.change(desk, :pause, %{}, ctx.admin)
+    assert {:nobody, %{why: :paused}} = why.(task)
+    assert nil == why.(%{task | machine_id: desk.id})
+
+    commerce = create_project!([name: "Commerce"], actor: ctx.admin, tenant: ctx.site.id)
+    elsewhere = %{task | project_id: commerce.id}
+
+    assert {:nobody, %{why: :project, project: "Commerce", named?: false, machines: [%{id: id}]}} =
+             why.(elsewhere)
+
+    assert id == desk.id
+    assert {:nobody, %{why: :project, named?: true}} = why.(%{elsewhere | machine_id: desk.id})
   end
 end

@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
-  alias MishkaAutomationWeb.Library.Parts
+  alias MishkaAutomationWeb.Library.{Anatomy, Parts}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -241,7 +241,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert ~w(logic actions messages ai people knowledge engine) ==
                view |> every_shelf() |> shelves()
 
-      assert ~w(cms.notify cms.send_email cms.send_message telegram.send_message) ==
+      assert ~w(cms.notify cms.send_email cms.send_message slack.send_message telegram.send_message) ==
                shelf(view, "messages")
 
       refute "cms.notify" in shelf(view, "actions")
@@ -260,7 +260,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       {:ok, outside, _html} = open(ctx.site_conn, @path <> "?risk=outside")
 
-      assert ~w(cms.send_email cms.send_message telegram.send_message) ==
+      assert ~w(cms.send_email cms.send_message slack.send_message telegram.send_message) ==
                shelf(outside, "messages")
 
       {:ok, change, _html} = open(ctx.site_conn, @path <> "?risk=change")
@@ -283,7 +283,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeMessagesReplaced)
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
-      assert ["cms.send_email", "telegram.send_message"] == shelf(view, "messages")
+      assert ["cms.send_email", "slack.send_message", "telegram.send_message"] ==
+               shelf(view, "messages")
+
       assert has_element?(view, "[data-testid=library-shelf][data-shelf=messages]", "Notices")
       assert "cms.notify" in shelf(view, "actions")
     end
@@ -948,14 +950,31 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
                "[data-testid=library-open-builder][href*='#{workflow.id}/edit'][href*='step=b']"
              )
 
-      assert MishkaAutomationWeb.Library.Anatomy.read(create_site!().id).builder == nil
+      assert Anatomy.read(create_site!().id, ctx.admin).builder == nil
 
       {_read, asked} =
         MishkaAutomation.Test.Case.queries(fn ->
-          MishkaAutomationWeb.Library.Anatomy.read(ctx.site.id)
+          Anatomy.read(ctx.site.id, ctx.admin)
         end)
 
       assert length(asked) == 6
+
+      # What a bot runs as opens in no builder, and a person who only watches a project changes none.
+      MishkaAutomation.make_bot!(%{name: "Helper", job: "Answers from the notes."}, ctx.opts)
+      assert Anatomy.read(ctx.site.id, ctx.admin).title == "Draft the post"
+
+      area = ["admin:dashboard:automation:workflow"]
+
+      for {role, title} <- [viewer: "An AI step", editor: "Draft the post"] do
+        person = create_user_with_permissions!(area, site_id: ctx.site.id)
+
+        MishkaAutomation.add_member!(
+          %{project_id: ctx.project.id, user_id: person.id, role: role},
+          ctx.opts
+        )
+
+        assert Anatomy.read(ctx.site.id, person).title == title
+      end
     end
 
     test "the evals button counts the real suites, and is a link to Evals for who may open it",

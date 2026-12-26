@@ -227,6 +227,8 @@ defmodule MishkaAutomation.Application do
   @channels [
     MishkaAutomation.Hooks.TelegramChat,
     MishkaAutomation.Hooks.TelegramSteps,
+    MishkaAutomation.Hooks.SlackChat,
+    MishkaAutomation.Hooks.SlackSteps,
     MishkaAutomation.Hooks.PracticeChat,
     MishkaAutomation.Hooks.ChatAccounts,
     MishkaAutomation.Hooks.ChatPeople,

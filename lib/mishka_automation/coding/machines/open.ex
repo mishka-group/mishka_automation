@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Coding.Machines.Open do
 
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Tasks
-  alias MishkaAutomation.{CodingMachine, CodingTask}
+  alias MishkaAutomation.{CodingMachine, CodingTask, Project}
   alias MishkaAutomation.Triggers.Defaults
 
   @hours %{day: {8, 18}, night: {20, 6}}
@@ -104,25 +104,124 @@ defmodule MishkaAutomation.Coding.Machines.Open do
     end
   end
 
-  @doc """
-  Of the ready `tasks` of one site, those no machine may take before it opens, by their ids: when the
-  first one opens, and which it is. One query, none for no tasks.
+  @typedoc """
+  Why no machine may take a ready task: the site has none (`:none`), none has its agent (`:agent`) or is of
+  the kind it asks for (`:kind`), none works for its project (`:project`, with the `machines` that would do
+  but for that, and the project's name when the reader may see it), each one gave it back (`:given_back`), or
+  each one that may take it is paused (`:paused`, not said of a task for one machine: that one says it itself).
+  `named?` when the task waits for one machine by name.
   """
-  @spec closed([CodingTask.t()], DateTime.t()) :: %{
-          String.t() => {DateTime.t(), CodingMachine.t()}
+  @type nobody :: %{
+          why: :none | :agent | :kind | :project | :given_back | :paused,
+          machines: [CodingMachine.t()],
+          project: String.t() | nil,
+          named?: boolean()
         }
-  def closed(tasks, now \\ DateTime.utc_now())
-  def closed([], _now), do: %{}
 
-  def closed([%{site_id: site_id} | _more] = tasks, now) do
+  @doc """
+  What keeps the ready `tasks` of one site from every machine, by their ids; a task one may take now is left
+  out: `{:closed, {at, machine}}`, when the first of its machines opens and which that is, or `{:nobody, why}`.
+  Work from outside that waits for a strict sandbox is left out too.
+
+    * `:now`: another time than this one;
+    * `:reader`: the person who reads it, who hears the name of a project only when they may see it. Without
+      one it is for a page that shows its project anyway.
+
+  One query, and one for the projects when a task waits for a machine of its own. None for no tasks.
+  """
+  @spec held([CodingTask.t()], keyword()) :: %{
+          String.t() => {:closed, {DateTime.t(), CodingMachine.t()}} | {:nobody, nobody()}
+        }
+  def held(tasks, opts \\ [])
+  def held([], _opts), do: %{}
+
+  def held([%{site_id: site_id} | _more] = tasks, opts) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
     all = machines(site_id)
 
-    for task <- tasks,
-        [_one | _more] = machines <- [Enum.filter(all, &may?(&1, task))],
-        not Enum.any?(machines, &now?(&1, now)),
-        into: %{} do
-      {task.id,
-       machines |> Enum.map(&{opens(&1, now), &1}) |> Enum.min_by(&elem(&1, 0), DateTime)}
+    held =
+      for task <- tasks,
+          held = all |> Enum.filter(&may?(&1, task)) |> held(task, all, now),
+          do: {task, held}
+
+    named(held, site_id, opts[:reader])
+  end
+
+  defp held([], task, all, _now) do
+    with why when is_map(why) <- nobody(task, all), do: {:nobody, why}
+  end
+
+  defp held(machines, %{machine_id: nil}, _all, now) do
+    case Enum.filter(machines, &is_nil(&1.paused_at)) do
+      [] -> {:nobody, nobody(:paused, machines, false)}
+      working -> closed(working, now)
+    end
+  end
+
+  defp held(machines, _task, _all, now), do: closed(machines, now)
+
+  defp closed(machines, now) do
+    if not Enum.any?(machines, &now?(&1, now)),
+      do:
+        {:closed,
+         machines |> Enum.map(&{opens(&1, now), &1}) |> Enum.min_by(&elem(&1, 0), DateTime)}
+  end
+
+  # The first of what a machine must be that no machine is. One that is paired anew says so itself.
+  defp nobody(%{machine_id: nil}, []), do: nobody(:none, [], false)
+
+  defp nobody(%{machine_id: id} = task, all) do
+    asked = if id, do: Enum.filter(all, &(&1.id == id)), else: all
+
+    task
+    |> musts()
+    |> Enum.reduce_while(asked, fn {why, is?}, machines ->
+      case Enum.filter(machines, is?) do
+        [] -> {:halt, {why, machines}}
+        left -> {:cont, left}
+      end
+    end)
+    |> case do
+      {why, [_one | _more] = machines} -> nobody(why, machines, not is_nil(id))
+      _paired_anew_or_outside -> nil
+    end
+  end
+
+  defp nobody(why, machines, named?),
+    do: %{why: why, machines: machines, project: nil, named?: named?}
+
+  defp musts(task) do
+    [
+      agent: &(task.agent in [nil, &1.agent]),
+      kind: &(task.runs_on in [nil, &1.kind]),
+      project: &(task.project_id in &1.project_ids),
+      given_back: &(task.machine_id == &1.id or &1.id not in task.given_back_by)
+    ]
+  end
+
+  defp named(held, site_id, reader) do
+    names =
+      for({%{project_id: id}, {:nobody, %{why: :project}}} <- held, uniq: true, do: id)
+      |> projects(site_id, reader)
+
+    Map.new(held, fn
+      {task, {:nobody, why}} -> {task.id, {:nobody, %{why | project: names[task.project_id]}}}
+      {task, closed} -> {task.id, closed}
+    end)
+  end
+
+  defp projects([], _site_id, _reader), do: %{}
+
+  defp projects(ids, site_id, reader) do
+    opts = if reader, do: [actor: reader], else: [authorize?: false]
+
+    Project
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.read([tenant: site_id] ++ opts)
+    |> case do
+      {:ok, projects} -> Map.new(projects, &{&1.id, to_string(&1.name)})
+      {:error, _may_not} -> %{}
     end
   end
 

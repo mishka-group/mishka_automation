@@ -123,7 +123,7 @@ defmodule MishkaAutomation.People.AccessForm do
         field :project_id, :relation do
           required true
           resource MishkaAutomation.Project
-          display_field :name
+          display_field &Pickers.project_label/2
           search_field :name
           mode :search
           load_action :pick

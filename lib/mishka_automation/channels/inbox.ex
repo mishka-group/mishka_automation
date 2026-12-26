@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Channels.Inbox do
   @moduledoc """
   What becomes of an event a chat told, once its row is kept (`MishkaAutomation.ChannelEvent`,
-  #48): its room appears (`MishkaAutomation.ChannelRoom`), and it is told to whoever waits for a
-  chat (`MishkaAutomation.Channels.heard/1`). The job of the row runs it, so a node that dies in the
+  #48): it gets the names its platform did not say (`MishkaAutomation.Channels.Names`), its room
+  appears (`MishkaAutomation.ChannelRoom`), and it is told to whoever waits for a chat
+  (`MishkaAutomation.Channels.heard/1`). The job of the row runs it, so a node that dies in the
   middle does it again; who takes an event does its work once for one event.
 
   An account that is still being connected, or has ended, has its events kept and told to nobody.
@@ -21,7 +22,7 @@ defmodule MishkaAutomation.Channels.Inbox do
   """
 
   alias MishkaAutomation.{ChannelAccount, ChannelEvent, ChannelRoom, Channels}
-  alias MishkaAutomation.Channels.{Heard, People, Secrets}
+  alias MishkaAutomation.Channels.{Heard, Names, People, Secrets}
 
   @told [:mishka_cms, :automation_channel, :told]
   @engine %{private: %{ash_oban?: true}}
@@ -37,9 +38,11 @@ defmodule MishkaAutomation.Channels.Inbox do
 
     case account.state do
       :paused -> event
-      state -> event |> room() |> told(event, account, state)
+      state -> event |> Names.fill(account) |> told_in_room(account, state)
     end
   end
+
+  defp told_in_room(event, account, state), do: event |> room() |> told(event, account, state)
 
   defp account(event),
     do:
@@ -100,9 +103,11 @@ defmodule MishkaAutomation.Channels.Inbox do
   defp first_heard(_account), do: :ok
 
   defp ended(event, account, room, attrs) do
+    named = %{room_id: room.id, room_name: event.room_name, from_name: event.from_name}
+
     row =
       event
-      |> Ash.Changeset.for_update(:told, Map.put(attrs, :room_id, room.id), call(event))
+      |> Ash.Changeset.for_update(:told, Map.merge(attrs, named), call(event))
       |> Ash.update!()
 
     :telemetry.execute(

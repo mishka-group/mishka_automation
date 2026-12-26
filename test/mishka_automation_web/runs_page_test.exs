@@ -40,6 +40,8 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     ]
   }
 
+  alias MishkaAutomationWeb.Routes
+
   setup :serve_localhost!
 
   setup %{site: site} do
@@ -275,6 +277,29 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert_patch(view, @path)
     render_async(view)
     assert length(numbers(view)) == 2
+  end
+
+  test "Running now of the Overview and the Control room opens the runs it counted", ctx do
+    yesterday = DateTime.add(DateTime.utc_now(), -30, :hour)
+    going = run(ctx, %{state: :running, steps_done: 0, inserted_at: yesterday})
+    run(ctx)
+
+    for {path, tile} <- [
+          {Routes.overview_path(), "overview-band-running"},
+          {Routes.control_path(), "control-vital-running"}
+        ] do
+      page = open(ctx.conn, path)
+      assert has_element?(page, "[data-testid=#{tile}]", "Running now")
+      assert has_element?(page, "[data-testid=#{tile}]", "1")
+
+      {:error, {kind, %{to: to}}} =
+        page |> element("a[data-testid=#{tile}], [data-testid=#{tile}] a") |> render_click()
+
+      assert kind in [:live_redirect, :redirect]
+      view = open(ctx.conn, to)
+      assert text(view, "runs-tile-running-value") == "1"
+      assert numbers(view) == ["##{going.number}"]
+    end
   end
 
   test "?workflow= keeps the list to one workflow's runs, and Show every workflow clears it",

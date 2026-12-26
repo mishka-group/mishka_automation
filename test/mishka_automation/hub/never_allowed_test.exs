@@ -122,8 +122,9 @@ defmodule MishkaAutomation.Hub.NeverAllowedTest do
       assert {:refused, {:blocked, _sentence}} = Call.verdict(caller, @create, launch())
 
       :ok = Ash.destroy!(rule, opts(ctx))
-      assert {:ok, _made} = Call.run(caller, @create, launch())
-      assert projects(ctx) == 2
+
+      again = put_in(launch(), ["input", "name"], "Again")
+      assert {:ok, %{"name" => "Again"}} = Call.run(caller, @create, again)
     end
 
     test "asks no query for the rules once they are kept, whatever their number", ctx do

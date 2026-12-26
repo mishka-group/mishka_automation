@@ -33,14 +33,18 @@ defmodule MishkaAutomation.Test.Chat do
     Scope
   }
 
-  alias MishkaAutomation.Channels.Practice
+  alias MishkaAutomation.Channels.{Accounts, Practice}
   alias MishkaAutomation.Channels.Practice.World
   alias MishkaAutomation.Test.Engine
 
   @typedoc "A connected account, the token of its bot, and who plays the people."
   @type t :: %{account: ChannelAccount.t(), token: String.t()}
 
-  @plays %{"practice" => Practice, "telegram" => Practice.Telegram}
+  @plays %{
+    "practice" => Practice,
+    "telegram" => Practice.Telegram,
+    "slack" => Practice.Slack
+  }
   @lena %{id: "41", name: "Lena Fischer"}
   @private %{id: "p41", name: "Lena Fischer", kind: :direct}
   @group %{id: "g7", name: "Support chat", kind: :group}
@@ -59,31 +63,57 @@ defmodule MishkaAutomation.Test.Chat do
 
   @doc """
   An account of the context's site on the practice chat, connected by its admin (`by:` another
-  person) in all of its steps. `name:` is its bot's. `plays: "telegram"` connects it on Telegram,
-  which the practice chat then plays (`MishkaAutomation.Channels.Practice.Telegram`).
+  person) in all of its steps. `name:` is its bot's. `plays: "telegram"` or `"slack"` connects it on
+  that platform, which the practice chat then plays (`MishkaAutomation.Channels.Practice.Telegram`,
+  `MishkaAutomation.Channels.Practice.Slack`).
   """
   @spec connect_chat!(map(), keyword()) :: t()
   def connect_chat!(%{site: site} = ctx, opts \\ []) do
     by = opts[:by] || ctx.admin
     platform = opts[:plays] || "practice"
-    token = World.make_bot(opts[:name] || "Shop helper", site.id, @plays[platform])
 
     {:ok, account} =
       Scope.create(ChannelAccount, :connect, %{platform: platform}, by, site.id)
 
-    chat =
-      %{account: account, token: token}
-      |> step(:next, by)
-      |> step(:check, by, %{values: %{"token" => token}})
-      |> step(:next, by)
-      |> step(:set_up, by)
-      |> step(:next, by)
+    guide = guide(account)
+    token = made(platform, guide, opts[:name] || "Shop helper", site)
+    Enum.reduce(guide.steps, %{account: account, token: token}, &(&2 |> done(&1, by) |> next(by)))
+  end
 
+  defp guide(account) do
+    {:ok, platform} = Accounts.platform(account)
+    Accounts.guide(account, platform, Accounts.host(account.site_id))
+  end
+
+  defp made("slack", guide, name, site) do
+    [%{code: manifest} | _rest] = guide.steps
+    {:ok, token} = manifest |> String.replace("Mishka", name) |> Practice.Slack.make_app(site.id)
+    token
+  end
+
+  defp made(platform, _guide, name, site), do: World.make_bot(name, site.id, @plays[platform])
+
+  # What a person does at each kind of step (`MishkaAutomation.Channels.Platform.Guide`).
+  defp done(chat, %{kind: :fields}, by), do: step(chat, :check, by, %{values: keys(chat)})
+  defp done(chat, %{kind: :auto}, by), do: step(chat, :set_up, by)
+
+  defp done(chat, %{kind: :wait, waits_for: :handshake}, _by) do
+    200 = Practice.Slack.test_address(chat.token)
+    read(chat)
+  end
+
+  defp done(chat, %{kind: :wait}, _by) do
     200 = say(chat, "/start")
     :ok = Engine.drain()
-
-    chat |> read() |> step(:next, by) |> step(:next, by)
+    read(chat)
   end
+
+  defp done(chat, _said_or_seen, _by), do: chat
+
+  defp next(chat, by), do: step(chat, :next, by)
+
+  defp keys(%{account: %{platform: "slack"}, token: token}), do: Practice.Slack.keys(token)
+  defp keys(%{token: token}), do: %{"token" => token}
 
   @doc "Runs one action of the chat's account as `by`."
   @spec step(t(), atom(), map(), map()) :: t()
@@ -119,7 +149,7 @@ defmodule MishkaAutomation.Test.Chat do
     {:ok, row} = make_code(chat, user, user)
 
     200 =
-      say(chat, "/start " <> row.__metadata__.code,
+      say(chat, sent_as(account.platform, row.__metadata__.code),
         as: who,
         in: %{id: "p" <> who.id, name: who.name, kind: :direct}
       )
@@ -130,13 +160,17 @@ defmodule MishkaAutomation.Test.Chat do
       ChannelIdentity
       |> Ash.Query.filter_input(%{
         account_id: %{eq: account.id},
-        external_id: %{eq: who.id},
+        external_id: %{in: [who.id, "U" <> who.id]},
         user_id: %{eq: user.id}
       })
       |> Ash.read!(tenant: account.site_id, authorize?: false, page: false)
 
     :ok
   end
+
+  # In Slack a slash is Slack's own, so the code is sent alone.
+  defp sent_as("slack", code), do: code
+  defp sent_as(_platform, code), do: "/start " <> code
 
   @doc "A code for `user`, made by `by`, in the metadata `code` of its row."
   @spec make_code(t(), map(), map()) :: {:ok, ChannelLinkCode.t()} | {:error, term()}

@@ -70,6 +70,12 @@ defmodule MishkaAutomation.StepRun do
       index [:run_id], all_tenants?: true
       index [:branch_id], all_tenants?: true
 
+      # the open groups of a run that waits (`MishkaAutomation.Run`'s `left_waiting`)
+      index [:run_id],
+        name: "mishka_automation_step_runs_open_gate_index",
+        where: "join_step_id IS NOT NULL AND closed_at IS NULL",
+        all_tenants?: true
+
       index [:tool, :inserted_at],
         name: "mishka_automation_step_runs_tool_index",
         where: "tool IS NOT NULL"

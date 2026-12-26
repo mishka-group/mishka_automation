@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
 
     * `level` and `source`, from the line's kind (the tables of `MishkaAutomation.Run.Log`);
     * `by_person`, whether a person's act wrote it: a run they started by hand, sent back or
-      started again;
+      started again, and a card they answered;
     * `run_number`, `workflow_id`, `workflow_name`, `project_id`, `started_by_kind` and `step_id`,
       from its run, the run's workflow and its step run, so a row names them without another read;
       a line of no run takes the workflow and the project it is about.
@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
   @step_kinds Log.step_kinds()
   @system_kinds Log.system_kinds()
   @person_kinds Log.person_kinds()
+  @answers Log.answer_kinds()
 
   actions do
     read :log do
@@ -203,7 +204,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
               :boolean,
               expr(
                 kind in ^@person_kinds or
-                  (kind == "card_answered" and not is_nil(meta["answered_by"])) or
+                  (kind in ^@answers and not is_nil(meta["answered_by"])) or
                   (kind == "run_started" and run.started_by_kind == :person)
               ) do
       public? true

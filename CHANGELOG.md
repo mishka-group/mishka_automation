@@ -28,6 +28,22 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- A model that did not pass Safety says in Settings what that stops, with the way to its Safety suite: nobody
+  publishes a workflow whose step asks that job until the model passes or another one is picked.
+- A site has no two projects of one name: a new one or a rename to a name that is taken is refused with a sentence. Two
+  from before are told apart in every list and picker, "General (2)", and so are their memories.
+- A card about a tool says the tool's name in its title, as the Library does; the key stands below.
+- "Open to agents" on the hub keeps the name of an archived workflow, marked Archived. One deleted for good leaves the
+  list, with what agents were given of it.
+- After a yes to a card, the toast says when the run waits because one of Automation's own tools was turned off, and
+  when the step asks again because the record changed. The review card of an agent's step says an outside tool's new
+  words too, once they change while it waits.
+- "Evals" on the Bots page says "Not built yet" on the button.
+- The log says who answered a card on its step's line, and "Done by: A person" keeps that line. A card that ended with
+  no answer stays the engine's.
+- "How one step is put together" in the Library shows a step of a workflow the person may change in the builder.
+- An installed plugin has a short name in Settings, with its own description below. The step pipeline
+  names a hook's plugin the same way, and no word of it breaks in the middle.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under
@@ -44,6 +60,9 @@
 - Telegram: connect the bot of the site, hear private messages, commands and, when you choose so, every message of a
   group, and write there with buttons. "Send a Telegram message" is its own step. A site can switch it off under
   Settings, Plugins. In a development site the practice chat plays Telegram, so no account is needed to try it.
+- Slack: connect an app of the site from a manifest that is ready to paste, hear mentions, direct messages and buttons,
+  and answer in the thread that asked. "Send a Slack message" is its own step. A site can switch it off, and in a
+  development site the practice chat plays it.
 - A person of a chat links their account of the site with a code, made on the page of the platform for one person and
   one use. The rules there say who may start a workflow from a chat and who may answer a decision. "Unlink" ends it.
 - A room of a chat can show the decision cards of the site. A linked person approves or rejects one there, with the
@@ -63,7 +82,7 @@
   and nobody is asked about it. A workflow's step that hands a tool what it refuses fails with why, and asks nobody.
 - A workflow's card about an outside server's tool says the server's new words too, once they change while it waits.
   After a yes to a tool that its server lists no more, the toast says what the run waits for.
-- "Add a server" starts an API on a sign-in that an API can have.
+- "Add a server" starts an API on a sign-in that an API can have, and says under the sign-in what the picked one means.
 - Whoever let an outside server's tool run on its own is told when it asks first again, a master too.
 - Turning a thing on again takes away the toast that said it is off, with its Undo: a tool, a step type, a skill, a
   workflow, a connection, a provider, a model, a plugin, a pack of checks, a server or an MCP of
@@ -94,6 +113,13 @@
   before a publish refuses it. What is wrong with the start itself is told beside another step's empty setting too.
 - The search in the Lua help and over an AI step's tools and skills finds an entry by the words it shows, also where
   a name inside them is wrapped in invisible direction marks.
+- A machine takes only the tasks of its projects, and "Pair a machine" asks for them on its first tab. When no machine
+  takes a task, the page of the run and of the task say why, such as "No paired machine that can take it works for the
+  project "Commerce"", with the way to the machine's settings. The agent hears the reason too.
+- The sentence that pairs an agent names the server ("… on the mishka server."), so the agent finds its tool.
+- Two projects of one name can be told apart where a project is picked: the second reads "General (2)", and a master sees
+  the site too. Who may add projects and has none on a site is offered one named after them, not a second "General".
+- "New task" and "Give it to an agent" empty the picked machine when another agent is picked.
 - The window "Connect" of a template's setup stands over the whole page: its top lay under the admin's top bar.
 - An agent that a runner started hands its commits in through the runner, so its sandbox needs no way to the site. The
   site gives tasks to runner 0.3.0 and later.
@@ -450,4 +476,13 @@
   before anyone types. The amount of a budget always says it too, and 0 for a person's.
 - The samples of a development site work when they are started as their start says: a step reads what the start hands,
   or asks for it with a value to go on with. `MishkaAutomation.Dev.Samples.renew/2` brings the samples a site has to
-  it, and leaves the ones a person changed.
+  it, leaves the ones a person changed, and says how many it renewed and why it left each other one.
+- A run that comes to wait for a person's look at a result always has its card, also when its server was lost in that
+  moment: it waited for ever with nothing to answer. A run or a branch that waits while nothing it could wait for is
+  open ends with that reason within five minutes, and can be run again from its step.
+- "Running now" says the same on the Overview, the Control room and Runs, and a press on it shows the runs it counted:
+  Runs counts and lists what is running or waits for a person now whatever the time range, as it goes on whenever it
+  began.
+- An update of Automation changes no workflow: one that was published before it is "Published" still, where its page
+  said "Publish v2" and "v2 draft · v1 live" though nobody had changed it. The versions, Compare and the builder name
+  only what a person changed, and a workflow's own level is no change of its draft.

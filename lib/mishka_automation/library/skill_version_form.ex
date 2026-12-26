@@ -171,7 +171,7 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
 
         field :project_ids, :relation do
           resource MishkaAutomation.Project
-          display_field :name
+          display_field &MishkaAutomationWeb.Pickers.project_label/2
           search_field :name
           mode :search_multi
           load_action :pick

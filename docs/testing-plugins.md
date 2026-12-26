@@ -840,6 +840,8 @@ end
 `assert_proven/4` also tries what anybody else could send: no headers, another secret, an account
 with none, one more byte in the body. `assert_rendered/3` writes a message as payloads. How a send
 ends is asserted against the platform's recorded answers with `Req.Test`.
+A platform whose events carry ids alone also answers `named/2`, and one that brings a step of its own
+writes it with `use MishkaAutomation.Channels.PostStep`.
 `test/mishka_automation/channels/platform_test.exs` holds a whole one
 (`MishkaAutomation.Test.ChatPlatform`).
 

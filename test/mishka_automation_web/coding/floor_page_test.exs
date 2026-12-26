@@ -291,6 +291,37 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       end
     end
 
+    test "empties the machine that was picked when another agent is picked", ctx do
+      desk = paired!(ctx, name: "Desk", agent: "claude_code")
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      form = "#coding-task-window form"
+      picker = "#coding-task-window [id^=search-select-][id$=-machine_id]"
+      picked = "#coding-task-window [name=machine_id][value='#{desk.id}']"
+
+      view |> form(form, %{"form" => %{"agent" => "claude_code"}}) |> render_change()
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "machine_id",
+        "id" => desk.id,
+        "label" => "Desk"
+      })
+
+      assert has_element?(view, picked)
+
+      view |> form(form, %{"form" => %{"rounds" => "3"}}) |> render_change()
+      assert has_element?(view, picked)
+
+      view
+      |> form(form, %{"form" => %{"agent" => "opencode"}})
+      |> render_change(%{"_target" => ["form", "agent"]})
+
+      refute has_element?(view, picked)
+      refute has_element?(view, picker <> " [value=Desk]")
+    end
+
     test "keeps the connection that was picked", ctx do
       connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
       view = open(ctx.conn)

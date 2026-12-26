@@ -88,7 +88,13 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
 
     case RateLimitState.hit(key, @an_hour, 1) do
       {:allow, _count} ->
-        message = %{text: why(from), only_for: from.external_id, reply_to: heard.message_id}
+        message = %{
+          text: why(from),
+          only_for: from.external_id,
+          reply_to: heard.message_id,
+          thread: room.thread
+        }
+
         said = "refused:" <> hash(heard.account_id <> ":" <> heard.event_id)
         Channels.deliver(heard.site_id, room.id, message, said)
 
@@ -142,7 +148,8 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
         "from" => heard.from.name,
         "room" => Rooms.key(heard.room.id),
         "room_name" => heard.room.name,
-        "message_id" => heard.message_id
+        "message_id" => heard.message_id,
+        "thread" => heard.room.thread
       }
     }
 

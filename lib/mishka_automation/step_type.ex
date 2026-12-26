@@ -526,12 +526,20 @@ defmodule MishkaAutomation.StepType do
 
     callback :outside_told,
              [keys :: [String.t()], site_id :: String.t()],
-             %{optional(String.t()) => %{text: String.t(), path: String.t() | nil}},
+             %{
+               optional(String.t()) => %{
+                 required(:text) => String.t(),
+                 required(:path) => String.t() | nil,
+                 optional(:fix) =>
+                   %{path: String.t(), label: String.t(), permissions: [String.t()]} | nil
+               }
+             },
              optional: true,
              doc: """
              What the page of a run says of the answers from outside it waits for, by their `key`: `text`,
-             who has the work now, and `path`, the page that shows it. Read it all at once: a For each
-             may wait for many. A reader of the run reads it, so `text` holds nothing of the work. A
+             who has the work now, and `path`, the page that shows it. `fix`, when nobody can have it until a
+             person changes something, is where that is, for whoever has one of its `permissions`. Read it all at
+             once: a For each may wait for many. A reader of the run reads it, so `text` holds nothing of the work. A
              message on the run's first topic (`MishkaAutomation.Topics.run/1`) has the page ask again.
              """
 
@@ -771,14 +779,20 @@ defmodule MishkaAutomation.StepType do
     end
   end
 
-  # The coding agents and Telegram are plugins of their own that ship with this one
-  # (`MishkaAutomation.Coding`, `MishkaAutomation.Channels.Telegram`).
+  # The coding agents and each chat platform are plugins of their own that ship with this one
+  # (`MishkaAutomation.Coding`, `MishkaAutomation.Channels.PostStep`).
   defp plugin_of(MishkaAutomation.Coding.Step.Session), do: MishkaAutomation.Coding.plugin()
 
-  defp plugin_of(MishkaAutomation.Channels.Telegram.SendStep),
-    do: MishkaAutomation.Channels.Telegram.plugin()
+  defp plugin_of(module) do
+    chat =
+      if Code.ensure_loaded?(module) and function_exported?(module, :chat_platform, 0),
+        do: module.chat_platform().info()
 
-  defp plugin_of(module), do: module |> Application.get_application() |> to_string()
+    case chat do
+      %{plugin: plugin} when is_binary(plugin) -> plugin
+      _its_package -> module |> Application.get_application() |> to_string()
+    end
+  end
 
   @doc """
   The outcomes of a step type that mean it did not go well: `"error"`, then its `:failures`.

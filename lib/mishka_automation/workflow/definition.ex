@@ -282,6 +282,20 @@ defmodule MishkaAutomation.Workflow.Definition do
   @spec dump(t()) :: map()
   def dump(%__MODULE__{} = definition), do: Shapes.to_data(definition)
 
+  @doc """
+  A stored definition as a publish would store it now. A version keeps the shape of the day it was
+  published, so one from before an update has none of the fields that came with it, and is unlike any
+  definition built after it though nobody changed the workflow. What compares two of them compares
+  them in this shape. One that no longer builds is given back as it is. No query.
+  """
+  @spec today(map()) :: map()
+  def today(stored) when is_map(stored) do
+    case builder(stored) do
+      {:ok, definition} -> dump(definition)
+      {:error, _problems} -> stored
+    end
+  end
+
   @doc "The first step, the main start's entry: a run by hand starts there, so the Builder draws it as the start."
   @spec start(t()) :: Step.t()
   def start(%__MODULE__{steps: [first | _]}), do: first

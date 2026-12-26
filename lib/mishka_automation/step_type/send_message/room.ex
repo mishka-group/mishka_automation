@@ -51,15 +51,23 @@ defmodule MishkaAutomation.StepType.SendMessage.Room do
   @spec name(MishkaAutomation.ChannelRoom.t()) :: String.t()
   def name(room), do: Rooms.label(room, room.account)
 
-  @doc "Puts the message in the queue of `room`, once for `key`; answers the id of the delivery."
-  @spec send(MishkaAutomation.ChannelRoom.t(), map(), String.t() | nil) ::
+  @doc """
+  Puts the message in the queue of `room`, once for `key`; answers the id of the delivery. `thread` is
+  the one it goes in (`thread/2`).
+  """
+  @spec send(MishkaAutomation.ChannelRoom.t(), map(), String.t() | nil, String.t() | nil) ::
           {:ok, String.t()} | {:error, String.t()}
-  def send(room, values, key),
+  def send(room, values, key, thread \\ nil),
     do:
       Channels.deliver(
         room.site_id,
         room.id,
-        %{text: text(values)},
+        %{text: text(values), thread: thread},
         key || Ash.UUIDv7.generate()
       )
+
+  @doc "The thread of the message that started a run with `data`, for an answer there; nil for any other room."
+  @spec thread(String.t(), map()) :: String.t() | nil
+  def thread(@here, data), do: get_in(data, ["input", "thread"])
+  def thread(_another_room, _data), do: nil
 end

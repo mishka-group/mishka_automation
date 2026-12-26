@@ -36,7 +36,11 @@ defmodule MishkaAutomation.TriggerType.Chat do
       %{name: "from", doc: gettext("The name of who wrote it, as the chat shows it.")},
       %{name: "room", doc: gettext("The room it was written in.")},
       %{name: "room_name", doc: gettext("The name of that room.")},
-      %{name: "message_id", doc: gettext("The chat's own id of the message.")}
+      %{name: "message_id", doc: gettext("The chat's own id of the message.")},
+      %{
+        name: "thread",
+        doc: gettext("The chat's own id of the thread it is in, when it has one.")
+      }
     ]
 
   @impl true

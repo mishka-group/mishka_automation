@@ -481,7 +481,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     [
       %{
         key: "running",
-        label: gettext("Runs going now"),
+        label: gettext("Running now"),
         value: Parts.number(runs.running),
         note: gettext("Live"),
         fg: "text-[#a5a1ff]",

@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Channels.TelegramWorkflowTest do
   import MishkaAutomation.Test.Chat
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Channels.{PostStep, Rooms, Telegram}
   alias MishkaAutomation.Channels.Practice.World
-  alias MishkaAutomation.Channels.{Rooms, Telegram}
   alias MishkaAutomation.Channels.Telegram.SendStep
   alias MishkaAutomation.{Run, Scope, StepType, Wait}
   alias MishkaAutomation.Settings.Installed
@@ -145,7 +145,7 @@ defmodule MishkaAutomation.Channels.TelegramWorkflowTest do
     other = connect_chat!(ctx)
     [theirs] = rooms(other)
     context = %{site_id: ctx.site.id, actor: ctx.admin}
-    {:ok, settings} = SendStep.Settings.builder(%{room: Rooms.key(theirs), text: "Hi"})
+    {:ok, settings} = PostStep.Settings.builder(%{room: Rooms.key(theirs), text: "Hi"})
     assert [_missing] = SendStep.sandbox_warnings(settings, context)
     [room | _rest] = SendStep.setup_keys(context)
 
@@ -159,7 +159,7 @@ defmodule MishkaAutomation.Channels.TelegramWorkflowTest do
   test "a button needs its page, and a page its button" do
     for {field, attrs} <- [button_url: %{button: "Open"}, button: %{button_url: "https://a.test"}] do
       assert {:error, errors} =
-               %{room: "room.x", text: "Hi"} |> Map.merge(attrs) |> SendStep.Settings.builder()
+               %{room: "room.x", text: "Hi"} |> Map.merge(attrs) |> PostStep.Settings.builder()
 
       assert inspect(errors) =~ to_string(field)
     end

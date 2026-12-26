@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Dev.Generator, only: [generate: 1, coding_machine: 1]
-  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2, twin_project!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
 
@@ -94,6 +94,13 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert has_element?(view, "[data-testid=coding-machines-empty]")
     press(view, "agents-pair")
 
+    # What it works for is on the tab that opens first, so nobody pairs a machine that takes nothing.
+    first = view |> element("#coding-pair-window form") |> render() |> LazyHTML.from_fragment()
+
+    assert first
+           |> LazyHTML.query("[role=tabpanel]:not([hidden]) [id$=-project_ids]")
+           |> Enum.any?()
+
     values = %{"form" => %{"name" => "Lena's laptop"}}
     view |> form("#coding-pair-window form", values) |> render_submit()
     _read = render_async(view)
@@ -104,7 +111,8 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert [code] = Regex.run(~r/[2-9A-Z]{3}-[2-9A-Z]{3}/, code)
     assert has_element?(view, "#coding-command[data-copy*='/mcp/dev']")
     refute has_element?(view, "#coding-command[data-copy*='#{code}']")
-    assert has_element?(view, "#coding-tell[data-copy*='#{code}']")
+    assert has_element?(view, "#coding-tell[data-copy*='#{code} on the mishka server']")
+    assert has_element?(view, "#coding-work[data-copy*='On the mishka server, do only the task']")
     assert has_element?(view, "[data-machine='#{machine.id}'][data-state=waiting]")
 
     render_click(view, "coding_code_done", %{})
@@ -125,7 +133,11 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert view |> element("[data-testid=coding-key-note]", "Read only off") |> has_element?()
     assert has_element?(view, "#coding-key-command[data-copy^='export MISHKA_MCP_KEY=']")
     assert steps(view) == ~w(key terminal add tell see work)
-    assert copied(view, "coding-work") == [~s(Do only this task: "paste its title here")]
+
+    assert copied(view, "coding-work") == [
+             ~s(On the mishka server, do only the task "paste its title here".)
+           ]
+
     refute has_element?(view, "[data-step=tell]", "--standalone")
     assert view |> element("[data-testid=coding-pull-command]") |> render() =~ "$MISHKA_MCP_KEY"
 
@@ -164,7 +176,8 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
         refute text =~ ~r/[\x{2066}-\x{2069}\x{200e}\x{200f}]/u
       end
 
-      assert shown.tell == "Pair this machine with the code ABC-234"
+      assert shown.tell == "Pair this machine with the code ABC-234 on the mishka server."
+      assert shown.command =~ ~r/\bmishka\b/
     end
   end
 
@@ -175,7 +188,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     machine = %{kind: :mcp, agent: "opencode", site_id: ctx.site.id, id: "m", name: "Desk"}
     assert %{command: file, tell: told, key?: true} = Pairing.shown(machine, "ABC-234")
     assert %{"mcp" => _servers} = JSON.decode!(file)
-    assert MishkaCmsCore.Test.Text.unmarked(told) == "Pair this machine with the code ABC-234"
+    assert told == "Pair this machine with the code ABC-234 on the mishka server."
   end
 
   # The page after a machine was made on it, and the command it shows.
@@ -402,6 +415,40 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     banner = view |> element("[data-testid=machine-banner]") |> render()
     assert banner =~ "It had not connected yet"
     refute banner =~ "Its key"
+  end
+
+  test "it works for projects of its own site alone, for a master on All sites too", ctx do
+    other = create_site!()
+    stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    for {who, site} <- [{ctx.admin, ctx.site}, {stranger, other}] do
+      opts = [actor: who, tenant: site.id]
+      [name: "General"] |> create_project!(opts) |> twin_project!(opts)
+    end
+
+    machine = paired!(ctx)
+    AdminSite.keep(ctx.master, "all")
+
+    for {conn, more} <- [{ctx.conn, ""}, {ctx.master_conn, " · #{ctx.site.name}"}] do
+      view = open(conn, Routes.machine_path(machine.id, "settings"))
+      picker = "[data-testid=machine-settings] [id$=-project_ids]"
+
+      view
+      |> element(picker <> "[phx-hook]")
+      |> render_hook("relation_focus", %{"filter" => "project_ids"})
+
+      _read = render_async(view)
+
+      offered =
+        view
+        |> element("[data-testid=machine-settings] [id$=-field-project_ids]")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[role=option]")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+
+      assert offered == for(name <- ["Shop", "General", "General (2)"], do: name <> more)
+    end
   end
 
   test "its Settings tab saves, says what is not saved and discards", ctx do

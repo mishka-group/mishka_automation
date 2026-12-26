@@ -141,7 +141,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     settings = Routes.settings_path("connections")
 
     assert has_element?(bots, "[data-testid=bots-new-team]:not([disabled])", "New team")
-    assert has_element?(bots, "[data-testid=bots-evals][disabled]", "Evals")
+    refute has_element?(bots, "[data-testid=bots-new-team]", "Not built yet")
+    assert has_element?(bots, "[data-testid=bots-evals][disabled]", "Not built yet")
     assert has_element?(bots, "a[data-testid=channels-connect]", "Connect a platform")
     assert has_element?(bots, "[data-testid=channels-connections][href='#{settings}']")
 
@@ -150,7 +151,6 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert {:error, {:live_redirect, %{to: ^bots_path}}} = live(conn, Routes.teams_path())
 
     for {key, label} <- [
-          {"slack", "Slack"},
           {"discord", "Discord"},
           {"github", "GitHub"},
           {"x", "X"}
@@ -193,7 +193,7 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     view = ctx |> as([@bots, @channels]) |> open(Routes.bots_path())
 
     refute has_element?(view, "[data-testid=channels-planned][data-platform=telegram]")
-    assert has_element?(view, "[data-testid=channels-planned][data-platform=slack]")
+    assert has_element?(view, "[data-testid=channels-planned][data-platform=discord]")
     assert has_element?(view, "[data-testid=channels-platform][data-platform='probe.telegram']")
   end
 

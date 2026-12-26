@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Channels.Call do
   posted to the platform's own fixed address, tried once, and answered so that a send never guesses
   (`t:MishkaAutomation.Channels.Platform.sent/0`):
 
-    * `{:ok, status, body}`: the platform answered, whatever it said;
+    * `{:ok, answer}`: the platform answered, whatever it said, with its `status`, its `body` and its
+      `headers` (`header/2`);
     * `:down`: no connection was made, so nothing was sent;
     * `:uncertain`: the request went out and no whole answer came back.
 
@@ -32,22 +33,30 @@ defmodule MishkaAutomation.Channels.Call do
   # What fails before a request is on its way.
   @unsent [:econnrefused, :nxdomain, :ehostunreach, :enetunreach, :enotconn]
 
-  @type answer :: {:ok, pos_integer(), term()} | :down | :uncertain
+  @type answered :: %{
+          status: pos_integer(),
+          body: term(),
+          headers: %{optional(String.t()) => [String.t()]}
+        }
+  @type answer :: {:ok, answered()} | :down | :uncertain
 
   @doc "The telemetry event of a request."
   @spec event() :: [atom()]
   def event, do: @event
 
-  @doc "Posts `json` to `url`. Options: `headers:`, `stand_in:`."
+  @doc """
+  Sends `params` to `url` with POST, as JSON. Options: `as: :form` for a platform that reads a form,
+  `headers:` and `stand_in:`.
+  """
   @spec post(String.t(), String.t(), String.t(), map(), keyword()) :: answer()
-  def post(platform, name, url, json, opts \\ []) do
+  def post(platform, name, url, params, opts \\ []) do
     started = System.monotonic_time(:millisecond)
 
     answer =
       [
+        {Keyword.get(opts, :as, :json), params},
         method: :post,
         url: url,
-        json: json,
         headers: Keyword.get(opts, :headers, []),
         receive_timeout: @timeout_ms,
         retry: false,
@@ -72,11 +81,17 @@ defmodule MishkaAutomation.Channels.Call do
   defp played(options, stand_in),
     do: options |> Keyword.drop([:plug, :adapter]) |> Keyword.put(:adapter, stand_in)
 
-  defp answered({:ok, %{status: status, body: body}}), do: {:ok, status, body}
+  defp answered({:ok, %{status: status, body: body, headers: headers}}),
+    do: {:ok, %{status: status, body: body, headers: headers}}
+
   defp answered({:error, %{reason: reason}}) when reason in @unsent, do: :down
   defp answered({:error, %{reason: {:tls_alert, _alert}}}), do: :down
   defp answered({:error, _cut}), do: :uncertain
 
-  defp outcome({:ok, status, _body}), do: %{outcome: :answered, status: status}
+  defp outcome({:ok, %{status: status}}), do: %{outcome: :answered, status: status}
   defp outcome(outcome), do: %{outcome: outcome}
+
+  @doc "The header `name`, in small letters, of an answer; nil when it has none."
+  @spec header(answered(), String.t()) :: String.t() | nil
+  def header(%{headers: headers}, name), do: headers |> Map.get(name, []) |> List.first()
 end

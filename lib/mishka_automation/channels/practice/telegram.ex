@@ -181,14 +181,7 @@ defmodule MishkaAutomation.Channels.Practice.Telegram do
   practice chat that plays Telegram; nil for any other.
   """
   @spec stand_in(String.t()) :: module() | nil
-  def stand_in(token) do
-    with pid when is_pid(pid) <- Process.whereis(World),
-         {:ok, %{plays: __MODULE__}} <- World.bot(token) do
-      __MODULE__
-    else
-      _telegrams_own -> nil
-    end
-  end
+  def stand_in(token), do: World.played_by(token, __MODULE__)
 
   @doc "Answers `request` of a bot, whose token is in its address."
   @spec run(Req.Request.t()) :: {Req.Request.t(), Req.Response.t() | Exception.t()}

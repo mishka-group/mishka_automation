@@ -31,10 +31,10 @@ defmodule MishkaAutomation.Channels.Telegram.Api do
     |> read()
   end
 
-  defp read({:ok, 200, %{"ok" => true, "result" => result}}), do: {:ok, result}
-  defp read({:ok, status, _body}) when status >= 500, do: :down
+  defp read({:ok, %{status: 200, body: %{"ok" => true, "result" => result}}}), do: {:ok, result}
+  defp read({:ok, %{status: status}}) when status >= 500, do: :down
 
-  defp read({:ok, status, %{} = body}),
+  defp read({:ok, %{status: status, body: %{} = body}}),
     do:
       {:refused,
        %{
@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Channels.Telegram.Api do
          more: body["parameters"] || %{}
        }}
 
-  defp read({:ok, _status, _not_telegrams}), do: :uncertain
+  defp read({:ok, _not_telegrams}), do: :uncertain
   defp read(outcome), do: outcome
 
   @doc "How a send or an edit that `call/3` answered ended (`t:MishkaAutomation.Channels.Platform.sent/0`)."

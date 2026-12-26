@@ -218,10 +218,11 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
 
       site_id ->
         MishkaAutomation.KnowledgeMemory
-        |> Ash.Query.select([:id, :name])
+        |> Ash.Query.select([:id, :name, :project_id])
+        |> Ash.Query.load(project: [:slug])
         |> Ash.Query.sort(name: :asc)
         |> Ash.read!(actor: Map.get(state, :current_user), tenant: site_id)
-        |> Enum.map(&{&1.name, &1.id})
+        |> Enum.map(&{Pickers.memory_name(&1), &1.id})
     end
   end
 
