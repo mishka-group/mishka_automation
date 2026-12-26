@@ -26,6 +26,12 @@ defmodule MishkaAutomation.AI.AuthLogTest do
   defp filtered?, do: List.keymember?(:logger.get_primary_config().filters, Auth, 0)
   defp event(msg, meta \\ @req_llm), do: %{level: :warning, msg: msg, meta: meta}
 
+  # Automation turns ReqLLM's line of a failed call off when it starts; the cut stands under it.
+  defp failure_line_on do
+    Logger.put_module_level(ReqLLM.Streaming.Failure, :all)
+    on_exit(fn -> Logger.put_module_level(ReqLLM.Streaming.Failure, :none) end)
+  end
+
   # A process holding `secret` in flight until it is sent `:done`; answers once its key is held.
   defp holding(secret) do
     test = self()
@@ -74,6 +80,7 @@ defmodule MishkaAutomation.AI.AuthLogTest do
 
   describe "the events it reads" do
     test "ReqLLM's and Req's own log calls carry their application, as the filter reads it" do
+      failure_line_on()
       test = self()
 
       peek = fn event, _config ->
@@ -137,6 +144,8 @@ defmodule MishkaAutomation.AI.AuthLogTest do
         reason: "API key #{secret} not valid",
         response_body: %{"message" => "API key #{encoded} not valid"}
       }
+
+      failure_line_on()
 
       log =
         capture_log([level: :debug], fn ->

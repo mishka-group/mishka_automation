@@ -3,6 +3,8 @@
 ## 0.0.1
 
 - Initial version
+- A call of a model provider that fails is one line in the server's log: the provider, the model, the site, the status
+  and the kind of failure.
 - A live workflow whose changes are not published has "Publish" on its own page too: it lists what changed since the live
   version and what is still open, each with its button. A paused one stays paused.
 - In the builder's publish window the button waits while something above it comes first, and the checklist names a model
