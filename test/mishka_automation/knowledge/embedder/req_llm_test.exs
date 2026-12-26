@@ -52,6 +52,8 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
   defp answer(conn, count) do
     {:ok, body, conn} = Plug.Conn.read_body(conn)
 
+    send(self(), {:path, conn.request_path})
+
     send(
       self(),
       {:asked, conn.host, Plug.Conn.get_req_header(conn, "authorization"), JSON.decode!(body)}
@@ -68,6 +70,18 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
       "usage" => %{"prompt_tokens" => 12, "total_tokens" => 12}
     })
   end
+
+  defp two_addresses!(ctx),
+    do:
+      on_provider!(ctx.site,
+        actor: ctx.admin,
+        kind: "openai_compatible",
+        name: "Two addresses",
+        wire: :anthropic,
+        base_url: "https://203.0.113.30/anthropic",
+        embeds_url: "https://203.0.113.30/openai/v1/",
+        keys: ["sk-test-two"]
+      )
 
   defp refuse(conn, status, message),
     do:
@@ -149,6 +163,25 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
 
         assert Enum.any?(ReqLlm.offers(ctx.site.id), &(&1.label == name)) == any?
       end
+    end
+
+    test "a service on the Anthropic wire with an OpenAI address on its host embeds with nothing set",
+         ctx do
+      row =
+        on_provider!(ctx.site,
+          actor: ctx.admin,
+          kind: "openai_compatible",
+          name: "OpenCode Go",
+          wire: :anthropic,
+          base_url: "https://opencode.ai/inference/go/anthropic",
+          keys: ["sk-test-go"]
+        )
+
+      assert %{any?: true, models: []} =
+               ctx.site.id |> ReqLlm.offers() |> Enum.find(&(&1.key == row.slug))
+
+      assert {:ok, %{found: %{model: %{base_url: "https://opencode.ai/inference/go/openai/v1"}}}} =
+               ReqLlm.model(%{site_id: ctx.site.id, settings: %{"provider" => row.slug}}, @small)
     end
   end
 
@@ -239,6 +272,84 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
 
       assert {:error, _sentence} = ctx.site |> space(@small) |> embed()
       refute_received {:asked, _host, _key, _body}
+    end
+
+    test "goes to the address typed for embeddings, with the same key, at the price its list named",
+         ctx do
+      row = two_addresses!(ctx)
+      Req.Test.stub(@stub, &answer(&1, 1))
+
+      listed = %{"provider" => row.slug, "price_in" => 0.02, "context" => 8192}
+      space = space(ctx.site, @small, listed)
+      assert {:ok, %{price: 0.02, max_tokens: 8192}} = Embedder.model(ReqLlm, space, @small)
+      assert {:ok, %{tokens: 12, cost: cost}} = embed(space)
+      assert_in_delta cost, 12 * 0.02 / 1_000_000, 1.0e-12
+
+      assert_received {:asked, "203.0.113.30", ["Bearer sk-test-two"], %{"model" => @small}}
+      assert_received {:path, "/openai/v1/embeddings"}
+    end
+
+    test "asks a model with too large vectors for a size that is kept, and says when it has none",
+         ctx do
+      row = two_addresses!(ctx)
+      test = self()
+
+      Req.Test.stub(@stub, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        asked = JSON.decode!(body)
+        send(test, {:size, asked["dimensions"]})
+
+        Req.Test.json(conn, %{
+          "object" => "list",
+          "data" => [
+            %{
+              "object" => "embedding",
+              "index" => 0,
+              "embedding" => List.duplicate(0.1, asked["dimensions"] || 4096)
+            }
+          ],
+          "usage" => %{"prompt_tokens" => 3, "total_tokens" => 3}
+        })
+      end)
+
+      plain = %{"provider" => row.slug}
+      assert {:error, sentence} = ctx.site |> space("qwen3-embedding-8b", plain) |> embed()
+      assert unmarked(sentence) =~ "answers with 4,096 numbers for a text, and at most 4,000 are"
+      assert_received {:size, nil}
+
+      sized = space(ctx.site, "qwen3-embedding-8b", Map.put(plain, "dimensions", 3072))
+      assert {:ok, %{dimensions: 3072}} = Embedder.model(ReqLlm, sized, "qwen3-embedding-8b")
+      assert {:ok, %{vectors: [vector]}} = embed(sized)
+      assert length(vector) == 3072
+      assert_received {:size, 3072}
+    end
+
+    test "never takes a key to an embeddings address of another host, nor after a redirect",
+         ctx do
+      row = two_addresses!(ctx)
+      space = space(ctx.site, @small, %{"provider" => row.slug})
+      test = self()
+
+      Req.Test.stub(@stub, fn conn ->
+        send(test, {:asked, conn.host})
+
+        conn
+        |> Plug.Conn.put_resp_header("location", "https://203.0.113.99/v1/embeddings")
+        |> Plug.Conn.send_resp(307, "")
+      end)
+
+      assert {:error, _sentence} = embed(space)
+      assert_received {:asked, "203.0.113.30"}
+      refute_received {:asked, _another}
+
+      # A row written past its own check: the rule that signs every call still holds.
+      row
+      |> Ash.Changeset.for_update(:update, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.Changeset.force_change_attribute(:embeds_url, "https://203.0.113.99/v1")
+      |> Ash.update!()
+
+      assert {:error, _sentence} = embed(space)
+      refute_received {:asked, _host}
     end
 
     test "waits for the next minute when the provider is over its requests a minute", ctx do

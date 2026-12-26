@@ -408,6 +408,43 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert html =~ "Type the name of the model at that address."
     end
 
+    test "More takes the address for search by meaning, and says the one known for the service",
+         ctx do
+      view = open(ctx.site_conn, "openai_compatible")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      form = form(view, "#provider-key-form-1-form")
+      assert [_above, more] = view |> render() |> String.split(~s(data-group="more"))
+      assert more =~ ~s(name="form[embeds_url]")
+      assert unmarked(more) =~ "Empty: the address above."
+
+      html =
+        render_change(form, %{
+          "form" => %{
+            "address" => "https://opencode.ai/inference/go/anthropic",
+            "wire" => "anthropic"
+          }
+        })
+
+      assert unmarked(html) =~ "Empty: https://opencode.ai/inference/go/openai/v1."
+
+      typed = %{
+        "address" => "http://localhost:4998/anthropic",
+        "wire" => "anthropic",
+        "model" => "our-model-1",
+        "embeds_url" => "http://localhost:4998/openai/v1",
+        "name" => "Our gateway",
+        "key" => "gw-test-not-a-real-key-01"
+      }
+
+      render_submit(form, %{"form" => typed})
+      settled(view)
+
+      assert [%{embeds_url: "http://localhost:4998/openai/v1"}] =
+               MishkaAutomation.ModelProvider
+               |> Ash.Query.filter(base_url == "http://localhost:4998/anthropic")
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
     test "a model on a server the host does not allow is refused in the window, and not saved",
          ctx do
       view = open(ctx.site_conn, "local")

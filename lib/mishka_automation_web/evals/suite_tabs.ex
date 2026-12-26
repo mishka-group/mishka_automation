@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
   alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Page.SettingsForm
   alias MishkaAutomation.Evals.Sealed
+  alias MishkaAutomation.Meanwhile
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.{Components, Design, Routes}
@@ -179,6 +180,33 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     """
   end
 
+  @doc "What the settings form (`MishkaAutomation.Evals.Page.SettingsForm`) opens with for `suite`."
+  @spec settings_defaults(struct()) :: map()
+  def settings_defaults(suite) do
+    kept = SettingsForm.Save.kept(suite)
+
+    %{
+      suite_id: suite.id,
+      opened: Meanwhile.opened(kept),
+      site_id: suite.site_id,
+      subject: suite.subject,
+      kind: suite.kind,
+      name: suite.name,
+      proves: suite.proves,
+      bar: to_string(suite.bar),
+      stops: to_string(suite.stops),
+      runs_on: to_string(suite.runs_on),
+      after_changes: suite.after_changes,
+      tries: to_string(kept.tries),
+      cap:
+        if(suite.cap,
+          do: suite.cap |> Decimal.normalize() |> Decimal.to_string(:normal),
+          else: ""
+        ),
+      read_as_me: false
+    }
+  end
+
   @doc "The Settings tab."
   @spec settings(map()) :: Phoenix.LiveView.Rendered.t()
   def settings(%{context: %{may_manage?: true}} = assigns) do
@@ -187,25 +215,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     assigns =
       assign(assigns,
         form_id: "eval-settings-form-#{assigns.context.form_round}",
-        defaults: %{
-          suite_id: suite.id,
-          site_id: suite.site_id,
-          subject: suite.subject,
-          kind: suite.kind,
-          name: suite.name,
-          proves: suite.proves,
-          bar: to_string(suite.bar),
-          stops: to_string(suite.stops),
-          runs_on: to_string(suite.runs_on),
-          after_changes: suite.after_changes,
-          tries: to_string(suite.tries || tries(suite.subject)),
-          cap:
-            if(suite.cap,
-              do: suite.cap |> Decimal.normalize() |> Decimal.to_string(:normal),
-              else: ""
-            ),
-          read_as_me: false
-        }
+        defaults: settings_defaults(suite)
       )
 
     ~H"""
@@ -334,13 +344,6 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       </p>
     </section>
     """
-  end
-
-  defp tries(subject) do
-    case Plugins.fetch(:eval_subjects, subject) do
-      {:ok, module} -> Plugins.values(module).tries
-      :error -> 1
-    end
   end
 
   # What the suite's subject counts, "new notes", nil for one that counts nothing.

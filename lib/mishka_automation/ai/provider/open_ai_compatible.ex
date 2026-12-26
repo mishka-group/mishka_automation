@@ -16,7 +16,9 @@ defmodule MishkaAutomation.AI.Provider.OpenAiCompatible do
   `headers`.
 
   On the OpenAI wire any model may embed, by its id (`POST /embeddings` at the row's address); the
-  ones `llm_db` lists at that address are offered by name. A row at Cohere's address
+  ones `llm_db` lists at that address are offered by name. A row on the Anthropic wire embeds too
+  when its service has an OpenAI address on the same host, typed on the row or known to `llm_db`
+  (`MishkaAutomation.AI.Provider.embeds_at/1`): OpenCode Go does. A row at Cohere's address
   (`https://api.cohere.ai/compatibility/v1`) reranks with Cohere's rerank models.
 
   On the OpenAI wire any model may write out a recording too, by its id (`POST
@@ -47,12 +49,21 @@ defmodule MishkaAutomation.AI.Provider.OpenAiCompatible do
   def abilities(_id), do: %{}
 
   @impl true
-  def embeds(%{wire: :anthropic}), do: []
+  def embeds(provider) do
+    case {Provider.embeds_at(provider), provider} do
+      {nil, %{wire: :anthropic}} -> []
+      {nil, %{base_url: url}} -> {:any, embeds_listed(url)}
+      {url, _provider} -> {:any, embeds_listed(url)}
+    end
+  end
 
-  def embeds(%{base_url: url}) do
+  @impl true
+  defdelegate embeds_at(provider), to: Provider
+
+  defp embeds_listed(url) do
     case Provider.listed_at(url) do
-      nil -> {:any, []}
-      listed -> {:any, Provider.embedding_catalog(listed, &Provider.embedding_spec/1)}
+      nil -> []
+      listed -> Provider.embedding_catalog(listed, &Provider.embedding_spec/1)
     end
   end
 

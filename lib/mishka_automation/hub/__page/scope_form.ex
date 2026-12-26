@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
 
       groups do
         group :scope do
-          fields [:group, :read_only, :calls_a_minute, :list_mode, :why]
+          fields [:opened, :group, :read_only, :calls_a_minute, :list_mode, :why]
         end
       end
 
@@ -56,6 +56,8 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
       end
 
       fields do
+        field :opened, :hidden
+
         field :group, :select do
           readonly &KeyWindow.less_only?/1
           mode :search
@@ -119,6 +121,10 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
         end
       end
 
+      hooks do
+        on_error &MishkaAutomationWeb.Meanwhile.on_error/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -129,13 +135,20 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
     defaults [:read]
 
     create :save do
-      accept [:client_id, :group, :read_only, :calls_a_minute, :list_mode, :why]
+      accept [:client_id, :opened, :group, :read_only, :calls_a_minute, :list_mode, :why]
       manual MishkaAutomation.Hub.Page.ScopeForm.Save
     end
   end
 
   attributes do
     uuid_primary_key :id
+
+    attribute :opened, :string do
+      public? true
+      constraints trim?: false, max_length: 5_000
+      description "What the record was when the form opened (`MishkaAutomation.Meanwhile`)."
+    end
+
     attribute :client_id, :uuid, allow_nil?: false, public?: true
     attribute :group, :string, allow_nil?: false, public?: true, constraints: [max_length: 40]
     attribute :read_only, :boolean, default: true, public?: true
@@ -168,7 +181,13 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm.Save do
 
   use Ash.Resource.ManualCreate
 
-  alias MishkaAutomation.HubClient
+  alias MishkaAutomation.{HubClient, Meanwhile}
+
+  @fields [:group, :read_only, :calls_a_minute, :list_mode]
+
+  @doc "What `client` has for each field the form saves."
+  @spec kept(struct()) :: map()
+  def kept(client), do: Map.take(client, @fields)
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -187,16 +206,16 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm.Save do
   defp client(id, actor), do: Ash.get(HubClient, id, actor: actor, tenant: actor.site_id)
 
   defp change(client, changeset, actor) do
-    params = %{
-      group: Ash.Changeset.get_attribute(changeset, :group),
-      read_only: Ash.Changeset.get_attribute(changeset, :read_only),
-      calls_a_minute: Ash.Changeset.get_attribute(changeset, :calls_a_minute),
-      list_mode: Ash.Changeset.get_attribute(changeset, :list_mode),
-      why: Ash.Changeset.get_attribute(changeset, :why)
-    }
+    get = &Ash.Changeset.get_attribute(changeset, &1)
 
-    client
-    |> Ash.Changeset.for_update(:change_scope, params, actor: actor, tenant: client.site_id)
-    |> Ash.update()
+    with {:ok, mine} <-
+           Meanwhile.mine(get.(:opened), Map.new(@fields, &{&1, get.(&1)}), kept(client)) do
+      client
+      |> Ash.Changeset.for_update(:change_scope, Map.put(mine, :why, get.(:why)),
+        actor: actor,
+        tenant: client.site_id
+      )
+      |> Ash.update()
+    end
   end
 end

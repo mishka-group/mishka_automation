@@ -35,6 +35,7 @@ defmodule MishkaAutomation.KnowledgeVector do
 
   @table "mishka_automation_knowledge_vectors"
   @sizes [384, 512, 768, 1024, 1536, 3072]
+  @largest 4000
   @readers [
     "admin:dashboard:automation:knowledge",
     "admin:api:automation:knowledge",
@@ -49,6 +50,20 @@ defmodule MishkaAutomation.KnowledgeVector do
   @doc "The vector sizes with an HNSW index; another size is searched exactly."
   @spec sizes() :: [pos_integer()]
   def sizes, do: @sizes
+
+  @doc "The largest size a vector is kept in: what Postgres can still index."
+  @spec largest() :: pos_integer()
+  def largest, do: @largest
+
+  @doc """
+  The size to ask of a model whose own vectors have `dimensions` numbers: nil while they are kept as
+  they are (1,536), the largest size with an index, 3,072, for a larger one (4,096).
+  """
+  @spec asked_size(pos_integer() | nil) :: pos_integer() | nil
+  def asked_size(dimensions) when is_integer(dimensions) and dimensions > @largest,
+    do: List.last(@sizes)
+
+  def asked_size(_dimensions), do: nil
 
   @doc "Whether a space of `dimensions` is searched through an index."
   @spec indexed?(pos_integer() | nil) :: boolean()
@@ -147,7 +162,7 @@ defmodule MishkaAutomation.KnowledgeVector do
     attribute :dimensions, :integer do
       allow_nil? false
       public? true
-      constraints min: 1, max: 4000
+      constraints min: 1, max: @largest
       description "The vector's size, which picks its index."
     end
 

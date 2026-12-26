@@ -357,7 +357,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   defp address(%Connection{base_url: base} = connection, url, hosts \\ []) do
     with {:ok, ascii} <- Idna.url(base),
          {:ok, full} <- ascii |> joined(url) |> Idna.url(),
-         true <- same_host?(URI.parse(ascii), URI.parse(full)),
+         true <- Address.same_host?(ascii, full),
          {:https, :ok} <- {:https, Address.check(full, hosts)} do
       {:ok, full}
     else
@@ -383,15 +383,6 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   defp joined(base, blank) when blank in [nil, ""], do: base
   defp joined(base, "/" <> _path = url), do: base <> url
   defp joined(_base, url), do: url
-
-  defp same_host?(%URI{scheme: scheme, host: host, port: port}, %URI{
-         scheme: scheme,
-         host: host,
-         port: port
-       }),
-       do: true
-
-  defp same_host?(_base, _full), do: false
 
   defp opened(%Connection{sealed_secret: sealed} = connection) do
     case MishkaCmsCore.Settings.open(sealed, @salt) do

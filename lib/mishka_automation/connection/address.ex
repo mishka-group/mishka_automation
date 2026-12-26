@@ -65,6 +65,28 @@ defmodule MishkaAutomation.Connection.Address do
   defp bare(host),
     do: host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.downcase()
 
+  @doc """
+  Whether a secret given for the address `base` may go to `url`: the same scheme, host and port,
+  each host compared in its ACE form (`MishkaCmsCore.Runtime.Idna.url/1`).
+
+      iex> same_host?("https://models.example/anthropic", "https://models.example/openai/v1")
+      true
+      iex> same_host?("https://models.example/v1", "https://models.example.org/v1")
+      false
+      iex> same_host?("https://models.example/v1", "http://models.example/v1")
+      false
+  """
+  @spec same_host?(String.t(), String.t()) :: boolean()
+  def same_host?(base, url) do
+    with {:ok, base} <- Idna.url(base),
+         {:ok, url} <- Idna.url(url),
+         %URI{scheme: scheme, host: host, port: port} when is_binary(host) <- URI.parse(base) do
+      match?(%URI{scheme: ^scheme, host: ^host, port: ^port}, URI.parse(url))
+    else
+      _no_address -> false
+    end
+  end
+
   @doc "The hosts whoever runs the server lets a connection reach over plain http (none unless set)."
   @spec private_hosts() :: [String.t()]
   def private_hosts,
