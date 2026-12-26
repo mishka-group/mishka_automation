@@ -123,6 +123,47 @@ defmodule MishkaAutomation.Channels.TelegramWorkflowTest do
     assert [%{state: :succeeded}] = runs(ctx)
   end
 
+  test "one approval posts it in the group and in another chat, and one that refuses stops no other",
+       ctx do
+    BlogDesk.install!()
+    other = connect_chat!(ctx, name: "News bot")
+    [theirs] = rooms(other)
+    answer_with(ctx.chat, :gone)
+
+    {:ok, workflow} =
+      MishkaAutomation.create_from_template(
+        "share_post",
+        %{
+          answers: %{
+            "channel" => Rooms.key(ctx.group),
+            "second" => Rooms.key(theirs),
+            "third" => Rooms.key(theirs),
+            "posts_at" => "https://shop.test/blog",
+            "approver" => "user:" <> ctx.admin.id
+          },
+          project_id: ctx.project.id
+        },
+        opts(ctx)
+      )
+
+    # The same room named twice gets the post once.
+    assert ["approve", "send", "send_2"] = Enum.map(workflow.draft["steps"], & &1["id"])
+    {:ok, published} = MishkaAutomation.publish_workflow(workflow, %{}, opts(ctx))
+    post = %{"title" => "Blue mugs", "slug" => "blue-mugs"}
+
+    start_run!(
+      %{workflow_id: at_level!(published, 4).id, input: %{"post" => post}},
+      opts(ctx)
+    )
+
+    drain()
+    approve(ctx)
+    assert {_bot, said} = other |> lines() |> List.last()
+    assert said =~ "https://shop.test/blog/blue-mugs"
+    assert [%{state: :failed}] = deliveries(ctx.chat)
+    assert {"Lena Fischer", "/ask are you there"} = said(ctx)
+  end
+
   test "its own step writes with a button, once, and only in a room on Telegram", ctx do
     workflow =
       %{project_id: ctx.project.id, draft: button_draft(ctx)}
