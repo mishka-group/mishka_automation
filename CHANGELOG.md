@@ -528,3 +528,6 @@
 - The development samples run on a fresh site: the workflow they raise twice has its runs over the days a raise asks for.
 - A failed step's error and a Lua script's own words stay in the run and are not written to the server's log.
 - The drawer of an eval case says where it is asked only for a case that has a place, after a run too.
+- A link with an empty, cut or typed-in id opens its page, which says the record is not there; a list kept to a broken id
+  is empty, never the whole list.
+- A master who follows a workflow's findings reads them; the page failed.

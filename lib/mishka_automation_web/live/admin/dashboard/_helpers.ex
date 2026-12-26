@@ -42,6 +42,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Helpers do
 
   def uuid(_value), do: nil
 
+  @nobody "00000000-0000-0000-0000-000000000000"
+
+  @doc """
+  The id of the record a parameter names: `nil` when the address leaves it out, and an id nothing has
+  when it holds no id (an empty, cut or typed-in one), so the page answers it as a record that is not
+  there.
+
+      iex> MishkaAutomationWeb.Live.Admin.Dashboard.Helpers.id("not an id")
+      "00000000-0000-0000-0000-000000000000"
+      iex> MishkaAutomationWeb.Live.Admin.Dashboard.Helpers.id(nil)
+      nil
+  """
+  @spec id(term()) :: String.t() | nil
+  def id(nil), do: nil
+  def id(value), do: uuid(value) || @nobody
+
+  @doc """
+  The parameters `names` of an address a page reads: each that is a text (`?q[]=x` is none). One of
+  `ids` that holds no id becomes an id nothing has (`id/1`), so a list kept to it is empty and never
+  the whole list; an empty one stays, which is no filter.
+
+      iex> MishkaAutomationWeb.Live.Admin.Dashboard.Helpers.address(%{"q" => ["x"], "page" => "2"}, ["q", "page"])
+      %{"page" => "2"}
+      iex> MishkaAutomationWeb.Live.Admin.Dashboard.Helpers.address(%{"project" => "x"}, ["project"], ["project"])
+      %{"project" => "00000000-0000-0000-0000-000000000000"}
+  """
+  @spec address(map(), [String.t()], [String.t()]) :: %{optional(String.t()) => String.t()}
+  def address(params, names, ids \\ []) do
+    for {name, value} <- Map.take(params, names), is_binary(value), into: %{} do
+      case name in ids and value != "" do
+        true -> {name, id(value)}
+        false -> {name, value}
+      end
+    end
+  end
+
   @doc """
   The search text a page keeps: trimmed and cut to 120 characters; `nil` when it is empty or no text.
 
