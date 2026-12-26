@@ -307,7 +307,7 @@ recorded.**
 |---|---|
 | Way in | the account's web address, for commands and buttons. Mentions, answers and direct messages come over one connection this site keeps open, for an account that chose them ("A kept connection") |
 | Proof | `X-Signature-Ed25519` over the time and the raw body, with the public key of the application; older than 5 minutes is refused. Discord sends wrong signatures on purpose, and removes an address that takes one |
-| It hears | `/ask`, `/link`, `/person` and `/forget`, in a channel or in the direct chat with the bot, "Give to the team" in the menu of a message, a button. Discord sends nothing else over HTTP; over the kept connection also a mention, an answer to one of its messages, and a direct message |
+| It hears | `/ask`, `/link`, `/cards`, `/person` and `/forget`, in a channel or in the direct chat with the bot, "Give to the team" in the menu of a message, a button. Discord sends nothing else over HTTP; over the kept connection also a mention, an answer to one of its messages, and a direct message |
 | At once | Discord waits three seconds, so the door says something first (`answer/2`): the question of an `/ask` for the whole room, a word to its writer alone for the others, and nothing for a button |
 | It writes | Discord's Markdown from the five marks of a message, every other sign escaped, and `allowed_mentions` empty, so no text calls anybody; the buttons in the last part, five in a row |
 | Where it answers | in the channel or thread of the command; under the message that was given. A thread belongs to its channel, so the rules of the channel hold in it |

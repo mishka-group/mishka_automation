@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Channels.Discord do
     * Discord calls the account's one address with commands and button presses. Each request is signed
       with the key of the application over the time and the raw body, and one that is more than five
       minutes old is refused.
-    * It hears `/ask`, `/link`, `/person`, `/forget`, "Give to the team" on a message, and a button
+    * It hears `/ask`, `/link`, `/cards`, `/person`, `/forget`, "Give to the team" on a message, and a button
       (`MishkaAutomation.Channels.Discord.Commands`). Discord sends nothing else over HTTP. A mention of the
       bot, an answer to it and a direct message come over a kept connection
       (`MishkaAutomation.Channels.Discord.Gateway`, `MishkaAutomation.Channels.Discord.Written`).
@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Channels.Discord do
       footer: gettext("Nothing keeps a connection open. Discord calls this site."),
       hears: [
         %{text: gettext("/ask and /link"), answer: :yes},
-        %{text: gettext("/person and /forget"), answer: :yes},
+        %{text: gettext("/cards, /person and /forget"), answer: :yes},
         %{text: gettext("\"Give to the team\" on a message"), answer: :yes},
         %{text: gettext("Button presses on its cards"), answer: :yes},
         %{text: gettext("A mention or a direct message"), answer: :no},
@@ -305,9 +305,10 @@ defmodule MishkaAutomation.Channels.Discord do
         {:ok,
          [
            gettext(
-             "Discord knows its commands: /{$ask}, /{$link}, /{$person}, /{$forget} and \"{$give}\"",
+             "Discord knows its commands: /{$ask}, /{$link}, /{$cards}, /{$person}, /{$forget} and \"{$give}\"",
              ask: Commands.ask(),
              link: Commands.link(),
+             cards: Commands.cards(),
              person: Commands.person(),
              forget: Commands.forget(),
              give: Commands.give()
