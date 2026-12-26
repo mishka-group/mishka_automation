@@ -65,11 +65,11 @@ defmodule MishkaAutomation.AI.OnProvider do
 
   require Logger
 
-  alias MishkaAutomation.AI.{Auth, Call, Limits, Models, Provider, Said, Step}
+  alias MishkaAutomation.AI.{Auth, Call, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request}
   alias MishkaAutomation.Knowledge.Tokens
   alias MishkaAutomation.{Model, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight}
+  alias MishkaAutomation.Spend.{Cut, GroupCap, InFlight, Subject}
 
   @zero Decimal.new(0)
   @who [
@@ -78,6 +78,9 @@ defmodule MishkaAutomation.AI.OnProvider do
     :step_run_id,
     :workflow_id,
     :project_id,
+    :bot_id,
+    :team_id,
+    :person_id,
     :scope,
     :visit,
     :attempt,
@@ -293,8 +296,8 @@ defmodule MishkaAutomation.AI.OnProvider do
     who = opts[:who] || %{}
 
     who
+    |> counted(site_id)
     |> Map.take(@who)
-    |> Map.put_new_lazy(:project_id, fn -> Step.project_id(site_id, who[:workflow_id]) end)
     |> Map.merge(%{
       site_id: site_id,
       job: opts[:job],
@@ -308,6 +311,11 @@ defmodule MishkaAutomation.AI.OnProvider do
       {:error, _errors} -> {:error, gettext("These texts cannot be sent to a provider.")}
     end
   end
+
+  defp counted(%{project_id: _known} = who, _site_id), do: who
+
+  defp counted(who, site_id),
+    do: site_id |> Subject.of(who[:workflow_id]) |> Map.merge(who)
 
   defp checked(kind, asked, %{provider: provider, model: model}) do
     chosen = %{
@@ -400,6 +408,9 @@ defmodule MishkaAutomation.AI.OnProvider do
       step_run_id: request.step_run_id,
       workflow_id: request.workflow_id,
       project_id: request.project_id,
+      bot_id: request.bot_id,
+      team_id: request.team_id,
+      person_id: Subject.person(request),
       groups: GroupCap.keys(request.group_budgets),
       started_by_id: request.actor_id,
       started_by_kind: request.started_by_kind,

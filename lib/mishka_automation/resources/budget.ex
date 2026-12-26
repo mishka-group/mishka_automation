@@ -54,8 +54,8 @@ defmodule MishkaAutomation.Budget do
   page; a master on All sites reads `:master_rows`, every site's with its site), every budget but
   the site's own, newest first (`MishkaAutomation.Resources.Preparations.BudgetRows`). Each row
   loads `spent` (what it spent in its period, summed from the day lines in the same query, given
-  the site's `today` and the month's `first` day) and `name` (its workflow's, project's or
-  person's). `:master_get` reads one budget of any site by id, for a master's page.
+  the site's `today` and the month's `first` day) and `name` (its workflow's, project's,
+  team's or person's). `:master_get` reads one budget of any site by id, for a master's page.
   """
 
   use Ash.Resource,
@@ -107,6 +107,7 @@ defmodule MishkaAutomation.Budget do
       reference :workflow, ignore?: true
       reference :project, ignore?: true
       reference :person, ignore?: true
+      reference :team, ignore?: true
     end
 
     custom_indexes do
@@ -515,6 +516,13 @@ defmodule MishkaAutomation.Budget do
       description "The project it is for, when its scope is a project."
     end
 
+    belongs_to :team, MishkaAutomation.BotTeam do
+      source_attribute :scope_id
+      define_attribute? false
+      public? true
+      description "The team of bots it is for, when its scope is a team."
+    end
+
     belongs_to :person, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       source_attribute :scope_id
@@ -591,11 +599,12 @@ defmodule MishkaAutomation.Budget do
                 cond do
                   scope == :workflow -> workflow.name
                   scope == :project -> project.name
+                  scope == :team -> team.name
                   scope == :person -> type(person.email, :string)
                   true -> nil
                 end
               ) do
-      description "The name of what it is for: its workflow's or project's, its person's address; nil for the site and a team."
+      description "The name of what it is for: its workflow's, project's or team's, its person's address; nil for the site."
     end
   end
 

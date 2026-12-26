@@ -42,6 +42,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       it too, even when no tool of the site has that name yet. A rule saved over such a lock anyway is refused with the same reason
       (`MishkaAutomation.Resources.Changes.HubRuleChanged`).
 
+  A form may name who answers its tools (`offer: {module, function, more}` in its defaults): a bot's lists
+  those a bot may have, its maker may use and it lacks (`MishkaAutomation.Bots.Tools.pickable/3`).
+
   A form whose "Who may use it" is Anyone (`access` `"open"`, #188 stage 7) lists only the tools
   the site offers to anyone (`MishkaAutomation.Hub.Open.offer/1`, from the catalogue in memory:
   the same list the save takes), and says so above the list. A tool its extension opened that the
@@ -119,6 +122,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:site_id, Pickers.site_id(assigns.state) || every_site(assigns.state))
       |> assign(:open?, MishkaAutomationWeb.FormState.value(assigns.state, :access, "") == "open")
       |> assign(:rules?, rules_form?(assigns.state))
+      |> assign(:from, offered_from(assigns.state))
       |> assign(:picked, picks(assigns[:value]))
       |> assign(:viewer, Map.get(assigns.state, :current_user))
       |> assign(:form_id, assigns.static.id)
@@ -136,6 +140,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       site_id={@site_id}
       open?={@open?}
       rules?={@rules?}
+      from={@from}
       picked={@picked}
       viewer={@viewer}
     />
@@ -201,6 +206,11 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   # A rules form (`MishkaAutomation.Hub.RuleForm`) says so in its defaults (`rules: true`).
   defp rules_form?(%{defaults: %{rules: true}}), do: true
   defp rules_form?(_state), do: false
+
+  # A form whose tools are not simply the site's names who answers them in its defaults
+  # (`offer: {module, function, more}`, called with the site, the person and `more`).
+  defp offered_from(%{defaults: %{offer: {_module, _function, _more} = from}}), do: from
+  defp offered_from(_state), do: nil
 
   # A form for every site (the hub's rules of All sites, #193) says so in its defaults
   # (`all_sites: true`): it lists every tool of the hub instead of asking for a site first.
@@ -298,6 +308,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:in_sections, Map.get(assigns, :in_sections, {MapSet.new(), nil}))
       |> assign(:open?, Map.get(assigns, :open?, false))
       |> assign(:rules?, Map.get(assigns, :rules?, false))
+      |> assign(:from, Map.get(assigns, :from))
       |> offered(assigns.site_id)
       |> opened()
 
@@ -348,6 +359,10 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> Catalog.seen_by(viewer)
       |> then(&{&1, []})
       |> offer(socket, key)
+
+  defp read(%{assigns: %{from: {module, function, more}, viewer: viewer}} = socket, site_id, key),
+    do:
+      module |> apply(function, [site_id, viewer | more]) |> then(&{&1, []}) |> offer(socket, key)
 
   defp read(%{assigns: %{viewer: viewer}} = socket, site_id, key),
     do: site_id |> Catalog.site_library(viewer) |> then(&{&1, []}) |> offer(socket, key)

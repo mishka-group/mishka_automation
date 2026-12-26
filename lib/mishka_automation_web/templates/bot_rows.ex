@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
     features [:paginate]
   end
 
-  alias MishkaAutomationWeb.Bots.Words
+  alias MishkaAutomationWeb.Bots.{Parts, Words}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
@@ -46,17 +46,13 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
   @impl true
   def render(assigns) do
     state = assigns.state
-    counts = Shared.table_counts(state)
 
     assigns =
       assigns
+      |> Parts.rows_shown()
       |> assign(:grid, @grid)
-      |> assign(:shown, counts.shown)
-      |> assign(:more?, counts.more?)
       |> assign(:q, Helpers.filter_value(state, :q))
       |> assign(:picked, Helpers.filter_value(state, :state))
-      |> assign(:loading?, state.loading in [:initial, :loading] and state.loading_type != :more)
-      |> assign(:failed?, state.loading == :error and counts.shown == 0)
 
     ~H"""
     <div id={@static.id}>
@@ -198,7 +194,13 @@ defmodule MishkaAutomationWeb.Templates.BotRows do
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Team")}</Components.card_label>
-        <Components.chip>{gettext("On its own")}</Components.chip>
+        <Components.chip :if={is_nil(@record.team)}>{gettext("On its own")}</Components.chip>
+        <span :if={@record.team} class="min-w-0 text-xs font-semibold text-[#3a382f]" data-role="team">
+          {@record.team.name}
+          <span :if={@record.team.lead_id == @record.id} class="font-medium text-[#6f6d68]">
+            {gettext("Lead")}
+          </span>
+        </span>
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Level")}</Components.card_label>

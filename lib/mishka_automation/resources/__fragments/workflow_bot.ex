@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowBot do
   limits, its budgets, its log and its page.
 
   It is Automation's own. Only the system makes and changes it (`:create_for_bot`, `:keep_for_bot`), a
-  person changes the bot. No role in a project reaches it (`MishkaAutomation.Resources.Checks.ProjectRole`):
+  person changes the bot. Only its level goes up through it: who answers its request to go up raises it, and the bot
+  follows (`MishkaAutomation.Bots.Levels`). No role in a project reaches it (`MishkaAutomation.Resources.Checks.ProjectRole`):
   what a bot was asked is read by a master and by whoever holds all of Automation, else on the page
   of the bot. `listed` keeps it, and a try, out of every list, count and picker of workflows.
   """
@@ -17,8 +18,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowBot do
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @raised [:raise_level, :master_raise_level, :undo_raise, :master_undo_raise]
   @kept [:name, :level, :owner_id, :max_parallel_runs]
 
   actions do
@@ -51,6 +56,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowBot do
     # Automation's own writes ask no policy; a person changes the bot, not the workflow under it.
     policy action_type([:update, :destroy]) do
       authorize_if expr(is_nil(bot_id))
+      authorize_if action(@raised)
+    end
+
+    # A level card of a bot raises it, by a master or the site's owner alone.
+    policy action(@raised) do
+      authorize_if expr(is_nil(bot_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
     end
   end
 

@@ -86,9 +86,11 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Bots
 
-- [ ] **Teams of bots** lead from Bots to an empty page (`Components.unbuilt_page/1`), and "Move to another team" on a bot. Real with the teams. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `live/admin/dashboard/bots/`
-- [ ] **Only a person wakes a bot, and it only reads:** a chat, a schedule or a signal does not reach one, and no tool that writes can be given (`Bots.Tools.all/0`). Skills, single memories and rooms are pale on What it may use. Issues: [#59](https://github.com/mishka-group/mishka_automation/issues/59), [#48](https://github.com/mishka-group/mishka_automation/issues/48). `bots/tabs.ex`, `bots/tools.ex`
-- [ ] **A usage row names the account of a bot, not the bot:** `Usage.bot_id` stays empty, so a budget for one bot would count nothing. Real with that budget. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `spend.ex`
+- [ ] **A lead of a team hands nothing on by itself:** a person gives an item to another bot. How deep it may, three wakes with no progress and quiet hours are pale in the team's settings. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
+- [ ] **A guest of a chat is told nothing from the notes:** they read what the site published, and a site cannot mark a note for its visitors yet. Issue: [#22](https://github.com/mishka-group/mishka_automation/issues/22). `bots/guests.ex`
+- [ ] **The rooms of a team are pale** until a chat wakes a bot. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `bots/team_tabs.ex`
+- [ ] **Only a person wakes a bot:** a chat, a schedule or a signal does not reach one, so single rooms are pale on What it may use. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
+- [ ] **Single memories of a bot cannot be picked:** it reads the memories shared with the whole site. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `bots/uses.ex`
 
 ## Chats
 
@@ -129,13 +131,11 @@ The people, their roles, what they made, the runs they started, the cards they a
 
 The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes with what a run costs, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
 
-- [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1` (#38)
 
 ## Control room
 
 The vital signs of runs now (with the site's places for them), runs today and of the last minute, the tool calls a minute (the workflow steps' and the MCP hub's, `Control.Page.tool_calls/2`), the model calls a minute with their tokens, the spend of the month with its line and the cards waiting for you (`MishkaAutomation.Spend.Page`), the map's triggers, the servers behind the MCP hub (`Control.Page.hub_servers/1`), projects, workflows, engine, connections, decisions, trust levels and people, the log of every run's lines with its levels, sources, search, bars and live tail, the map's coding agents (`Control.Machines`), its Budgets, Checks and Evals boxes, and the trace of a run (its steps, tries, waits, held time, connection, model and tool calls, coding agents' sessions, checks, tokens and cost) and the lines outside every run (`Run.SiteLines`) read real data. What is left:
 
-- [ ] **Teams** (the map's Done by column, each with its bots): one pale box that says so, until teams are built. `control/map.ex` `teams/0` (#58)
 - [ ] **Channels** (the design's chat channels under Starts from): left out; the Chat trigger stands for them. `control/map.ex` `triggers/1` (#79)
 - [ ] **The Channels chip** of the log counts nothing: what a chat heard and sent is on the page of its platform, not in this log. `run/log.ex` (#79)
 - [ ] **A page on another node that saw a change does not reach the saved receipt**, so "Seen by a page" stays "still waiting" when every open page is on another node: the core there finds no receipt and announces nothing. A job that ended on another node does reach it. Issue: [#350](https://github.com/mishka-group/mishka_automation/issues/350). `receipts/far_jobs.ex` Core's half is the telemetry `[:mishka_cms, :agent, :receipt, :late_elsewhere]` in [mishka_cms_core#251](https://github.com/mishka-group/mishka_cms_core/pull/251); after its release `FarJobs` listens to it.

@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Validations.BotItemMove do
+  @moduledoc """
+  Whether a person may do this with an item of a mailbox now (#58): it stands where `to:` can take it from
+  (`MishkaAutomation.Bots.Mail.may/1`), its bot is not archived when it goes back to a bot, a bot it is given to is another
+  of the same team, and a time it comes back at is ahead.
+  """
+
+  use Ash.Resource.Validation
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Bot
+  alias MishkaAutomation.Bots.Mail
+
+  require Ash.Query
+
+  @impl true
+  def validate(%{data: item} = changeset, opts, _context) do
+    case item.state in Mail.may(opts[:to]) do
+      true ->
+        fits(opts[:to], changeset)
+
+      false ->
+        {:error, field: :base, message: gettext("Something else happened to it meanwhile.")}
+    end
+  end
+
+  defp fits(:give, %{data: item} = changeset) do
+    to = Changeset.get_attribute(changeset, :bot_id)
+
+    cond do
+      is_nil(item.team_id) ->
+        refused(:bot_id, gettext("This bot is in no team, so there is nobody to give it to."))
+
+      to == item.bot_id ->
+        refused(:bot_id, gettext("Pick another bot."))
+
+      here?(to, item, team_id: item.team_id) ->
+        :ok
+
+      true ->
+        refused(:bot_id, gettext("Pick a bot of this team."))
+    end
+  end
+
+  defp fits(:reopen, %{data: item}) do
+    case here?(item.bot_id, item, []) do
+      true -> :ok
+      false -> refused(:base, gettext("Its bot is archived. Restore it first."))
+    end
+  end
+
+  defp fits(:later, changeset) do
+    case Changeset.get_attribute(changeset, :not_before) do
+      nil -> :ok
+      at -> ahead(DateTime.after?(at, DateTime.utc_now()))
+    end
+  end
+
+  defp fits(_answer_or_close, _changeset), do: :ok
+
+  defp ahead(true), do: :ok
+  defp ahead(false), do: refused(:not_before, gettext("Pick a time ahead."))
+
+  defp here?(bot_id, item, where) do
+    Bot
+    |> Ash.Query.filter(id == ^bot_id and is_nil(archived_at))
+    |> Ash.Query.filter(^where)
+    |> Ash.exists?(tenant: item.site_id, authorize?: false)
+  end
+
+  defp refused(field, sentence), do: {:error, field: field, message: sentence}
+end

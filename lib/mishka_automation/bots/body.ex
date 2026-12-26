@@ -12,28 +12,36 @@ defmodule MishkaAutomation.Bots.Body do
   | The bot | Its workflow |
   |---|---|
   | `name`, `job`, `words`, `persona` | the step's instructions |
-  | `tools` | the step's tools, and no other |
+  | `tools` | the step's tools, and no other: those that ask first are its `ask_before`, one that is never used is left out |
+  | `skills` | the step's skills |
   | `model` | the step's model, else the site's job `default` |
   | `level` | its level |
   | `at_once` | `max_parallel_runs` |
   | `run_minutes` | the run's time limit |
   | `owner` | its owner, who hears of a run that failed |
 
-  A wake hands it `from` (who wrote), `what` (work or a question) and `text`. It ends with a `reply`
+  A wake hands it `rules` (what people gave it to keep, `MishkaAutomation.Bots.Rules`), `from` (who wrote), `what` (work
+  or a question) and `text`. It ends with a `reply`
   and the notes it answered from, which `MishkaAutomation.Bots.Sources` checks against what its searches
   really found.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.{Bot, Plugins, Run, Shapes, Workflow}
+  alias MishkaAutomation.{Bot, BotTool, Plugins, Run, Scope, Shapes, Workflow}
+  alias MishkaAutomation.Bots.{Account, Teams, Tools}
 
   require Ash.Query
 
   @step "bot"
   @agent "ai.agent"
+  # How long a card of one of its tools waits; then the bot is told that nobody answered.
+  @card_hours 24
 
   @prompt """
+  {{input.rules}}
   {{input.from}} writes to you. It is {{input.what}}.
 
   {{input.text}}
@@ -43,6 +51,7 @@ defmodule MishkaAutomation.Bots.Body do
   Do this job only. When you are asked for something else, say in one sentence that it is not your job.
   Before you answer a question of fact, search the notes with the tools you have, and answer only from what you find. When the notes do not hold it, say so.
   In "notes" give the note address of each note you answered from, as the search gave it, and nothing else.
+  A tool may ask a person first. When they say no, or a tool is refused, say so and do not try another way.
   Never say that you did something no tool did. Answer in the language you were written in, in short plain sentences.
   """
 
@@ -58,13 +67,39 @@ defmodule MishkaAutomation.Bots.Body do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
+  @doc "The tools of `bot` with their policies, by name (`MishkaAutomation.BotTool`). One query."
+  @spec tools(Bot.t()) :: [BotTool.t()]
+  def tools(%{id: bot_id, site_id: site_id}) do
+    BotTool
+    |> Ash.Query.filter(bot_id == ^bot_id)
+    |> Ash.Query.sort(name: :asc)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+  end
+
+  @doc "The tools of `bot` its wakes are offered: one it never uses is not, and its account holds nothing for it. One query."
+  @spec offered(Bot.t()) :: [BotTool.t()]
+  def offered(bot), do: bot |> tools() |> Enum.reject(&(&1.policy == :never))
+
+  @doc """
+  After a change of what the bot `bot_id` may use: its account holds what its tools need and nothing else, and its
+  workflow offers them, in the caller's transaction.
+  """
+  @spec uses(String.t(), String.t(), map() | nil) :: {:ok, Workflow.t()} | {:error, term()}
+  def uses(bot_id, site_id, person) do
+    bot = Ash.get!(Bot, bot_id, tenant: site_id, authorize?: false)
+    needs = bot |> offered() |> Enum.map(& &1.name) |> Tools.permissions()
+
+    with :ok <- Account.open(bot.account_id, site_id, needs), do: keep(bot, person)
+  end
+
   @doc """
   Writes the workflow of `bot` and publishes it as `person`, in the caller's transaction. A model that did not
   pass Safety, the bot's own or one of the site's job it uses, refuses it under the bot's `model_id`.
   """
   @spec keep(Bot.t(), map() | nil) :: {:ok, Workflow.t()} | {:error, term()}
   def keep(bot, person) do
-    with {:ok, workflow} <- bot |> of() |> written(bot) do
+    with {:ok, workflow} <- bot |> of() |> lowered(bot, person),
+         {:ok, workflow} <- written(workflow, bot) do
       workflow
       |> Changeset.for_update(:publish, %{},
         tenant: bot.site_id,
@@ -88,30 +123,77 @@ defmodule MishkaAutomation.Bots.Body do
 
   defp of_model(error), do: error
 
-  @doc """
-  Pauses, resumes, archives or restores the workflow of `bot` with it. Archiving also stops the runs
-  that go or wait: the account they act under holds nothing any more.
-  """
-  @spec move(Bot.t(), :pause | :resume | :archive | :restore, map() | nil) ::
+  # A level that went down on the bot's form is a line of the ledger, as every other way down is.
+  defp lowered(%{level: stood} = workflow, %{level: level}, person) when level < stood,
+    do:
+      write(
+        workflow,
+        :lower_level,
+        %{level: level, reason: gettext("Lowered in its settings.")},
+        person
+      )
+
+  defp lowered(workflow, _bot, _person), do: {:ok, workflow}
+
+  @doc "Lowers `bot` to `level` through the workflow it runs as, with why. A bot at or below it stays where it is."
+  @spec lower(Bot.t(), pos_integer(), String.t(), map() | nil) ::
           {:ok, Workflow.t()} | {:error, term()}
-  def move(bot, to, person), do: bot |> of() |> moved(to, bot, of_site(person))
+  def lower(bot, level, why, person),
+    do: bot |> of() |> write(:lower_level, %{level: level, reason: why}, person)
 
-  defp moved(workflow, :pause, bot, person),
-    do: change(workflow, :pause, %{reason: bot.pause_note}, person)
+  @doc """
+  Runs `action` of the workflow a bot runs as in the name of `person`, its twin for a master. The rules of the bots let
+  them do it, so the workflow's own are not asked: no role in a project reaches it.
+  """
+  @spec write(Workflow.t(), atom(), map(), map() | nil) :: {:ok, Workflow.t()} | {:error, term()}
+  def write(workflow, action, params, person),
+    do:
+      Scope.update(workflow, action, params, person,
+        authorize?: false,
+        context: %{warn_on_transaction_hooks?: false}
+      )
 
-  defp moved(workflow, :resume, _bot, person), do: change(workflow, :resume, %{}, person)
+  @doc """
+  Archives or restores the workflow of `bot` with it. Archiving also stops the runs that go or wait:
+  the account they act under holds nothing any more. A restored one stands as `stand/2` says.
+  """
+  @spec move(Bot.t(), :archive | :restore, map() | nil) :: {:ok, term()} | {:error, term()}
+  def move(bot, :archive, person) do
+    person = of_site(person)
 
-  defp moved(workflow, :archive, bot, person) do
-    with {:ok, workflow} <- change(workflow, :archive, %{reason: bot.archive_note}, person),
+    with {:ok, workflow} <- bot |> of() |> change(:archive, %{reason: bot.archive_note}, person),
          :ok <- stopped(workflow, bot, person) do
       {:ok, workflow}
     end
   end
 
-  defp moved(workflow, :restore, _bot, person) do
-    with {:ok, workflow} <- change(workflow, :unarchive, %{}, person),
-         do: change(workflow, :resume, %{}, person)
+  def move(bot, :restore, person) do
+    with {:ok, _workflow} <- bot |> of() |> change(:unarchive, %{}, of_site(person)),
+         do: stand(bot, person)
   end
+
+  @doc """
+  Pauses the workflow of `bot`, or lets it go on, as the bot stands: it is off while the bot is paused or a
+  person holds its team (`MishkaAutomation.BotHold`). Answers whether it is `:on` or `:off`.
+  """
+  @spec stand(Bot.t(), map() | nil) :: {:ok, :on | :off} | {:error, term()}
+  def stand(bot, person) do
+    workflow = of(bot)
+    stands = if bot.paused_at || Teams.held?(bot.team_id, bot.site_id), do: :off, else: :on
+
+    with {:ok, _workflow} <- stood(workflow, stands, bot, of_site(person)), do: {:ok, stands}
+  end
+
+  defp stood(%{state: :active} = workflow, :off, bot, person),
+    do: change(workflow, :pause, %{reason: off(bot)}, person)
+
+  defp stood(%{state: :paused} = workflow, :on, _bot, person),
+    do: change(workflow, :resume, %{}, person)
+
+  defp stood(workflow, _as_it_is, _bot, _person), do: {:ok, workflow}
+
+  defp off(%{paused_at: nil}), do: gettext("Its team is on hold.")
+  defp off(bot), do: bot.pause_note
 
   defp change(workflow, action, params, person) do
     workflow
@@ -188,6 +270,7 @@ defmodule MishkaAutomation.Bots.Body do
   end
 
   defp settings(bot) do
+    tools = offered(bot)
     {:ok, agent} = Plugins.fetch(:step_types, @agent)
 
     {:ok, settings} =
@@ -195,7 +278,11 @@ defmodule MishkaAutomation.Bots.Body do
         Map.merge(thinks_with(bot), %{
           prompt: @prompt,
           instructions: instructions(bot),
-          tools: bot.tools,
+          tools: Enum.map(tools, & &1.name),
+          ask_before: for(%{policy: :ask, name: name} <- tools, do: name),
+          answered_by: answered_by(bot),
+          timeout_hours: @card_hours,
+          skills: bot.skills,
           max_tokens: 8_192,
           rounds: 8,
           max_tool_calls: 16,
@@ -214,6 +301,10 @@ defmodule MishkaAutomation.Bots.Body do
 
     settings |> Shapes.to_data() |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
+
+  # Its account never signs in, so whoever answers for it says yes or no, or a person who decides cards.
+  defp answered_by(%{owner_id: nil}), do: ["permission:admin:dashboard:automation:decision"]
+  defp answered_by(%{owner_id: id}), do: ["user:" <> id | answered_by(%{owner_id: nil})]
 
   defp thinks_with(%{model_id: nil}), do: %{job: "default"}
   defp thinks_with(%{model_id: id}), do: %{model_id: id}

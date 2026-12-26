@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Calculations.BotNumbers do
 
   use Ash.Resource.Calculation
 
-  alias MishkaAutomation.{Bot, Spend}
+  alias MishkaAutomation.{Bot, BotItem, Spend}
+  alias MishkaAutomation.Bots.Numbers
   alias MishkaAutomation.Knowledge.Sources, as: Clock
   alias MishkaAutomation.Run.List, as: Runs
 
@@ -24,15 +25,7 @@ defmodule MishkaAutomation.Resources.Calculations.BotNumbers do
   def load(_query, _opts, _context), do: [:id, :site_id]
 
   @impl true
-  def calculate(bots, _opts, _context) do
-    numbers =
-      bots
-      |> Enum.group_by(& &1.site_id, & &1.id)
-      |> Enum.flat_map(fn {site_id, ids} -> of_site(site_id, ids) end)
-      |> Map.new()
-
-    Enum.map(bots, &Map.get(numbers, &1.id, @none))
-  end
+  def calculate(bots, _opts, _context), do: Numbers.by_site(bots, @none, &of_site/2)
 
   defp of_site(site_id, ids) do
     now = DateTime.utc_now()
@@ -47,7 +40,7 @@ defmodule MishkaAutomation.Resources.Calculations.BotNumbers do
       query: [filter: expr(kind == :decision and inserted_at >= ^today)]
     )
     |> Ash.Query.aggregate(:holds, :count, :items,
-      query: [filter: expr(state in [:waiting, :taken])]
+      query: [filter: expr(state in ^BotItem.open_states())]
     )
     |> Ash.Query.aggregate(:spent, :sum, :items,
       field: :cost,

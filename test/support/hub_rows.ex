@@ -22,6 +22,8 @@ defmodule MishkaAutomation.Test.HubRows do
   @texts [:text, :string, :citext, :ci_string]
   @whole [:integer, :bigint]
   @numbers [:float, :decimal | @whole]
+  # A row that has one of two references, never both, is made with the other.
+  @without %{MishkaAutomation.BotRule => [:team_id]}
 
   @doc "What every sensitive attribute of a row starts with."
   @spec marker() :: String.t()
@@ -105,6 +107,8 @@ defmodule MishkaAutomation.Test.HubRows do
           id = their[reference.destination_attribute],
           into: %{},
           do: {reference.source_attribute, id}
+
+    references = Map.drop(references, Map.get(@without, resource, []))
 
     # A row that joins two others has their references as its key.
     key = Map.merge(key, Map.take(references, Map.keys(key)))

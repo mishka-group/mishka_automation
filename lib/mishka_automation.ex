@@ -150,10 +150,48 @@ defmodule MishkaAutomation do
       define :resume_bot, action: :resume
       define :archive_bot, action: :archive
       define :restore_bot, action: :restore
+      define :move_bot, action: :move
+      define :ask_bot_up, action: :ask_up
     end
 
     resource MishkaAutomation.BotItem do
       define :say_to_bot, action: :say
+      define :answer_for_bot, action: :answer
+      define :give_bot_item, action: :give
+      define :bot_item_later, action: :later
+      define :close_bot_item, action: :close
+      define :reopen_bot_item, action: :reopen
+      define :send_bot_reply, action: :send
+      define :reword_bot_reply, action: :reword
+      define :drop_bot_reply, action: :drop
+    end
+
+    resource MishkaAutomation.BotTool do
+      define :give_bot_tool, action: :give
+      define :allow_bot_tool, action: :allow
+      define :take_bot_tool, action: :take
+    end
+
+    resource MishkaAutomation.BotRule do
+      define :give_bot_rule, action: :keep
+      define :take_bot_rule, action: :take_away
+    end
+
+    resource MishkaAutomation.BotTalk do
+      define :give_talk_back, action: :give_back
+    end
+
+    resource MishkaAutomation.BotTeam do
+      define :make_bot_team, action: :create
+      define :edit_bot_team, action: :edit
+      define :archive_bot_team, action: :archive
+      define :lower_bot_team, action: :lower
+      define :ask_bot_team_up, action: :ask_up
+    end
+
+    resource MishkaAutomation.BotHold do
+      define :hold_bot_team, action: :hold
+      define :lift_bot_hold, action: :lift
     end
 
     resource MishkaAutomation.EvalSuite do
@@ -677,6 +715,20 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.CaseModelForm
     resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Bots.Search
+    resource MishkaAutomation.Bots.Page.AddForm
+    resource MishkaAutomation.Bots.Page.ItemAnswerForm
+    resource MishkaAutomation.Bots.Page.ItemRewordForm
+    resource MishkaAutomation.Bots.Page.ItemGiveForm
+    resource MishkaAutomation.Bots.Page.ItemLaterForm
+    resource MishkaAutomation.Bots.Page.LeadForm
+    resource MishkaAutomation.Bots.Page.LevelLowerForm
+    resource MishkaAutomation.Bots.Page.LevelAskForm
+    resource MishkaAutomation.Bots.Page.MailSearch
+    resource MishkaAutomation.Bots.Page.BotMoveForm
+    resource MishkaAutomation.Bots.Page.SkillGiveForm
+    resource MishkaAutomation.Bots.Page.TeamEndForm
+    resource MishkaAutomation.Bots.Page.TeamForm
+    resource MishkaAutomation.Bots.Page.ToolGiveForm
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm
     resource MishkaAutomation.Knowledge.Page.RerankerForm
     resource MishkaAutomation.Knowledge.Page.VoiceForm

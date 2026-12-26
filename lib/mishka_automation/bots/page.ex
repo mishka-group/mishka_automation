@@ -11,8 +11,25 @@ defmodule MishkaAutomation.Bots.Page do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Query.Aggregate
-  alias MishkaAutomation.{Bot, BotItem, Model, Scope, Wait}
-  alias MishkaAutomation.Bots.Tools
+
+  alias MishkaAutomation.{
+    Bot,
+    BotHold,
+    BotItem,
+    BotRule,
+    BotTalk,
+    BotTeam,
+    BotTool,
+    Model,
+    Scope,
+    Skill,
+    Skills,
+    Spend,
+    UsageDay,
+    Wait
+  }
+
+  alias MishkaAutomation.Bots.{Body, Levels}
   alias MishkaAutomation.Knowledge.Sources, as: Clock
   alias MishkaAutomation.Run.List, as: Runs
   alias MishkaAutomationWeb.Design
@@ -21,11 +38,19 @@ defmodule MishkaAutomation.Bots.Page do
   require Ash.Query
   require Ash.Sort
 
-  @shown [:state, :numbers, :owner_name, :model, :site]
+  @shown [:state, :numbers, :owner_name, :model, :site, :team]
+  @team [:held, :started, :numbers, :owner_name, :site, :project, :lead, holds: [:by_name]]
 
   @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
 
   @readers ["admin:dashboard:automation:bots", "admin:api:automation:bots"] ++ @writers
+
+  @doc "The page parts `data` (`\"dashboard:page_parts\"`) with those `own` answers for its kind, when it is about `page`."
+  @spec with_parts(map(), String.t(), (atom() -> [map()])) :: map()
+  def with_parts(%{page: page, kind: kind, parts: parts} = data, page, own),
+    do: %{data | parts: parts ++ own.(kind)}
+
+  def with_parts(data, _page, _own), do: data
 
   @doc "The permissions that may make, change and write to a bot."
   @spec writers() :: [String.t()]
@@ -48,6 +73,193 @@ defmodule MishkaAutomation.Bots.Page do
     else
       _not_here -> nil
     end
+  end
+
+  @doc "The team `id` as `person` may read it, with what its page says; nil when it is not here."
+  @spec team(map(), String.t()) :: BotTeam.t() | nil
+  def team(person, id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         {:ok, %BotTeam{} = team} <-
+           Ash.get(
+             BotTeam,
+             id,
+             [action: one_read(person), not_found_error?: false] ++
+               Scope.opts(person, person.site_id)
+           ) do
+      Ash.load!(team, @team, actor: person, tenant: team.site_id)
+    else
+      _not_here -> nil
+    end
+  end
+
+  # As many teams as fit where other pages show them.
+  @duty 4
+
+  @doc """
+  The first four teams `person` sees that are not archived, by name, each with its numbers and its bots' states, and how
+  many there are in all. The count is a query of its own only when there may be more.
+  """
+  @spec duty(map()) :: {[BotTeam.t()], non_neg_integer()}
+  def duty(person) do
+    case working_teams(person) do
+      teams when length(teams) < @duty -> {teams, length(teams)}
+      teams -> {teams, of_teams(person).teams}
+    end
+  end
+
+  defp working_teams(person) do
+    BotTeam
+    |> every(person)
+    |> Ash.Query.filter(is_nil(archived_at))
+    |> Ash.Query.unset(:sort)
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.Query.limit(@duty)
+    |> Ash.Query.load([:held, :started, :numbers, bots: working_bots()])
+    |> Ash.read!(actor: person, tenant: person.site_id)
+  end
+
+  defp working_bots,
+    do:
+      Bot
+      |> Ash.Query.filter(is_nil(archived_at))
+      |> Ash.Query.sort(name: :asc)
+      |> Ash.Query.load(:state)
+      |> Ash.Query.limit(12)
+
+  defp one_read(%{site_id: nil}), do: :master_get
+  defp one_read(_person), do: :read
+
+  @doc """
+  Where a team stands, of `held`, `started`, its lead and its numbers: `:archived`, `:held` (by a person or by its
+  spent budget), `:new` (no lead, or no bot of it ever woke), or `:on_duty`.
+  """
+  @spec team_state(BotTeam.t()) :: :archived | :held | :new | :on_duty
+  def team_state(%{archived_at: %DateTime{}}), do: :archived
+
+  def team_state(%{held: held?, numbers: %{budgets: budgets}} = team) do
+    cond do
+      held? or Enum.any?(budgets, &(&1.state == :held)) -> :held
+      is_nil(team.lead_id) or not team.started -> :new
+      true -> :on_duty
+    end
+  end
+
+  @doc "The bots of `team`, its lead first, each with its state and its numbers."
+  @spec members(BotTeam.t(), map()) :: [Bot.t()]
+  def members(team, person) do
+    Bot
+    |> Ash.Query.for_read(Scope.action(person, :list), %{}, Scope.opts(person, team.site_id))
+    |> Ash.Query.filter(team_id == ^team.id and is_nil(archived_at))
+    |> Ash.Query.limit(60)
+    |> Ash.read!()
+    |> Enum.sort_by(&{&1.id != team.lead_id, &1.name})
+  end
+
+  @doc """
+  How many items each folder of the mailbox of `team` holds, of those `person` may read:
+  `MishkaAutomation.BotItem.folders/0`. One query.
+  """
+  @spec folders(BotTeam.t(), map()) :: %{String.t() => non_neg_integer()}
+  def folders(team, person) do
+    counts =
+      for folder <- [:inbox, :working, :person, :later, :done],
+          do:
+            Aggregate.new!(BotItem, folder, :count,
+              query: BotItem.in_folder(BotItem, to_string(folder), team.site_id)
+            )
+
+    BotItem
+    |> Ash.Query.for_read(Scope.action(person, :list), %{}, Scope.opts(person, team.site_id))
+    |> Ash.Query.filter(team_id == ^team.id)
+    |> Ash.Query.unset([:load, :sort])
+    |> Ash.aggregate!(counts, Scope.opts(person, team.site_id))
+    |> Map.new(fn {folder, count} -> {Atom.to_string(folder), count} end)
+  end
+
+  @doc "The item `id` as `person` may read it, or nil when it is not here."
+  @spec item(map(), String.t() | nil) :: BotItem.t() | nil
+  def item(_person, nil), do: nil
+
+  def item(person, id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} ->
+        BotItem
+        |> Ash.Query.for_read(
+          Scope.action(person, :list),
+          %{},
+          Scope.opts(person, person.site_id)
+        )
+        |> Ash.Query.filter(id == ^id)
+        |> Ash.read_one!()
+
+      :error ->
+        nil
+    end
+  end
+
+  @doc "The talk of `item` that a person has, with their name, or nil."
+  @spec talk(BotItem.t() | nil, map()) :: BotTalk.t() | nil
+  def talk(%{talk: key} = item, person) when is_binary(key) do
+    BotTalk
+    |> Ash.Query.filter(bot_id == ^item.bot_id and key == ^key)
+    |> Ash.Query.load(:by_name)
+    |> Ash.read_one!(tenant: item.site_id, authorize?: false, actor: person)
+  end
+
+  def talk(_item, _person), do: nil
+
+  @doc "The holds people have on the teams `person` sees, the oldest first, each with its team: the Bots page's Held teams."
+  @spec holds(map()) :: [BotHold.t()]
+  def holds(person) do
+    BotHold
+    |> every(person)
+    |> Ash.Query.filter(is_nil(lifted_at) and is_nil(team.archived_at))
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.Query.load([:by_name, :team])
+    |> Ash.Query.limit(20)
+    |> Ash.read!(actor: person, tenant: person.site_id)
+  end
+
+  @doc "The hold `id` as `person` may read it, with its team; nil when it is not here."
+  @spec hold(map(), String.t()) :: BotHold.t() | nil
+  def hold(person, id) do
+    case Ash.get(
+           BotHold,
+           id,
+           [action: one_read(person), not_found_error?: false, load: [:by_name, :team]] ++
+             Scope.opts(person, person.site_id)
+         ) do
+      {:ok, hold} -> hold
+      {:error, _not_an_id} -> nil
+    end
+  end
+
+  @doc "The last 20 holds of `team`, lifted or not, the newest first: what changed."
+  @spec changes(BotTeam.t(), map()) :: [BotHold.t()]
+  def changes(team, person) do
+    BotHold
+    |> Ash.Query.filter(team_id == ^team.id)
+    |> Ash.Query.sort(id: :desc)
+    |> Ash.Query.load([:by_name, :lifted_by_name])
+    |> Ash.Query.limit(20)
+    |> Ash.read!(tenant: team.site_id, authorize?: false, actor: person)
+  end
+
+  @doc "What `team` spent on each of the last 14 days of its site, the oldest first. One query, of the day lines."
+  @spec days(BotTeam.t()) :: [{Date.t(), Decimal.t()}]
+  def days(team) do
+    today = Spend.today(team.site_id)
+    since = Date.add(today, -13)
+
+    spent =
+      UsageDay
+      |> Ash.Query.filter(team_id == ^team.id and day >= ^since)
+      |> Ash.Query.select([:day, :cost])
+      |> Ash.read!(tenant: team.site_id, authorize?: false)
+      |> Enum.group_by(& &1.day, & &1.cost)
+
+    for day <- Date.range(since, today),
+        do: {day, spent |> Map.get(day, []) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)}
   end
 
   defp one(%{site_id: nil} = person, id),
@@ -104,28 +316,16 @@ defmodule MishkaAutomation.Bots.Page do
 
   @doc """
   The numbers over the list of bots `person` sees: `:bots`, `:awake`, and `:mail`, the items no bot
-  finished yet. Two queries, of the site alone, or of every site for a master on All sites.
+  finished yet, `:asked`, `:teams` and `:held`, the teams a person holds. Four queries, of the site alone, or of every site for a master on All sites.
   """
   @spec numbers(map()) :: %{atom() => non_neg_integer()}
   def numbers(%{site_id: site_id} = person) do
-    opts = [actor: person, tenant: site_id, authorize?: false]
-
-    {:ok, counted} =
-      Bot
-      |> every(person)
-      |> Ash.Query.filter(is_nil(archived_at))
-      |> Ash.aggregate(
-        [
-          Aggregate.new!(Bot, :bots, :count),
-          Aggregate.new!(Bot, :awake, :count, query: Ash.Query.filter(Bot, state == :awake))
-        ],
-        opts
-      )
+    opts = counting(person)
 
     mail =
       BotItem
       |> every(person)
-      |> Ash.Query.filter(state in [:waiting, :taken])
+      |> Ash.Query.filter(state in ^BotItem.open_states())
       |> Ash.count!(opts)
 
     today = Clock.day_start(DateTime.utc_now(), Runs.zone(site_id))
@@ -137,8 +337,46 @@ defmodule MishkaAutomation.Bots.Page do
       |> Ash.Query.filter(exists(BotItem, run_id == parent(run_id)))
       |> Ash.count!(opts)
 
-    Map.merge(counted, %{mail: mail, asked: asked})
+    person |> of_bots() |> Map.merge(of_teams(person)) |> Map.merge(%{mail: mail, asked: asked})
   end
+
+  @doc "How many bots `person` sees (`:bots`), and how many of them are awake (`:awake`). One query."
+  @spec of_bots(map()) :: %{atom() => non_neg_integer()}
+  def of_bots(person) do
+    {:ok, counted} =
+      Bot
+      |> every(person)
+      |> Ash.Query.filter(is_nil(archived_at))
+      |> Ash.aggregate(
+        [
+          Aggregate.new!(Bot, :bots, :count),
+          Aggregate.new!(Bot, :awake, :count, query: Ash.Query.filter(Bot, state == :awake))
+        ],
+        counting(person)
+      )
+
+    counted
+  end
+
+  @doc "How many teams `person` sees (`:teams`), and how many of them a person holds (`:held`). One query."
+  @spec of_teams(map()) :: %{atom() => non_neg_integer()}
+  def of_teams(person) do
+    {:ok, counted} =
+      BotTeam
+      |> every(person)
+      |> Ash.Query.filter(is_nil(archived_at))
+      |> Ash.aggregate(
+        [
+          Aggregate.new!(BotTeam, :teams, :count),
+          Aggregate.new!(BotTeam, :held, :count, query: Ash.Query.filter(BotTeam, held == true))
+        ],
+        counting(person)
+      )
+
+    counted
+  end
+
+  defp counting(person), do: [actor: person, tenant: person.site_id, authorize?: false]
 
   defp every(resource, %{site_id: nil} = person),
     do: Ash.Query.for_read(resource, :master_list, %{}, actor: person)
@@ -147,23 +385,91 @@ defmodule MishkaAutomation.Bots.Page do
 
   ## What a form offers
 
-  @doc "The tools a bot may be given, for its form: those the person may use themselves."
-  @spec tool_options(map()) :: [{String.t(), String.t()}]
-  def tool_options(state) do
-    tools = Tools.all()
-    beyond = Tools.beyond(tools, AccessPermissions.with_permissions(state.current_user))
-    for tool <- tools -- beyond, do: {tool_label(tool), tool}
+  @doc "What a bot may do with a tool, for its form."
+  @spec policy_options(map()) :: [{String.t(), String.t()}]
+  def policy_options(_state),
+    do: for({policy, label} <- policies(), do: {label, to_string(policy)})
+
+  @doc "What a bot may do with a tool, by its policy, in words."
+  @spec policies() :: [{:alone | :ask | :never, String.t()}]
+  def policies,
+    do: [
+      {:alone, gettext("Runs alone")},
+      {:ask, gettext("Asks first")},
+      {:never, gettext("Never")}
+    ]
+
+  @doc "The tool `id` of a bot as `person` may read it, or nil when it is not here."
+  @spec tool(map(), String.t()) :: BotTool.t() | nil
+  def tool(person, id), do: one_of(BotTool, person, id)
+
+  defp one_of(resource, person, id) do
+    case Ash.get(
+           resource,
+           id,
+           [action: one_read(person), not_found_error?: false] ++
+             Scope.opts(person, person.site_id)
+         ) do
+      {:ok, record} -> record
+      {:error, _not_an_id} -> nil
+    end
   end
 
-  @doc "What a tool of a bot does, in a few words."
-  @spec tool_label(String.t()) :: String.t()
-  def tool_label("knowledge.search"), do: gettext("Search the site's notes")
-  def tool_label(name), do: name
+  @doc "The rule `id` of a bot or a team as `person` may read it, or nil when it is not here."
+  @spec rule(map(), String.t()) :: BotRule.t() | nil
+  def rule(person, id), do: one_of(BotRule, person, id)
 
-  @doc "The levels a bot may work at."
+  @doc "The names of the tools of `bot`. One query."
+  @spec tool_names(Bot.t()) :: [String.t()]
+  def tool_names(bot), do: bot |> Body.tools() |> Enum.map(& &1.name)
+
+  @doc "The skills of `bot`, each its name, its title and whether a step can load it now. Two queries, none for a bot without one."
+  @spec bot_skills(Bot.t()) :: [%{name: String.t(), title: String.t(), live?: boolean()}]
+  def bot_skills(%{skills: names, site_id: site_id}) do
+    for name <- names do
+      case Skills.live(site_id, [name]) do
+        {:ok, [%{title: title} = live]} -> %{name: name, title: title, live?: not live.off?}
+        {:error, _sentence} -> %{name: name, title: name, live?: false}
+      end
+    end
+  end
+
+  @doc "The picker of a skill for a bot: the live ones every workflow of its site may use and it lacks."
+  @spec skills(Ash.Query.t(), map()) :: Ash.Query.t()
+  def skills(query, state) do
+    %{site_id: site_id, has: has} = state.defaults
+
+    query
+    |> Ash.Query.filter(is_nil(site_id) or site_id == ^site_id)
+    |> Ash.Query.filter(not is_nil(live_version) and is_nil(off_at) and who == :site)
+    |> Ash.Query.filter(slug not in ^has)
+    |> Ash.Query.sort(title: :asc)
+  end
+
+  @doc "The skills of `bot` with the one a form picked, by its name."
+  @spec with_skill(Ash.Changeset.t(), Bot.t()) :: %{skills: [String.t()]}
+  def with_skill(changeset, bot) do
+    skill =
+      Ash.get!(Skill, Ash.Changeset.get_attribute(changeset, :skill_id),
+        action: :for_site,
+        authorize?: false,
+        tenant: bot.site_id
+      )
+
+    %{skills: Enum.uniq(bot.skills ++ [skill.slug])}
+  end
+
+  @doc "The levels a form of a bot or of a new team offers: those it may start at, and what it has. More is asked for."
   @spec level_options(map()) :: [{String.t(), String.t()}]
-  def level_options(_state),
-    do: for(level <- 1..2, do: {Design.level_option(level), to_string(level)})
+  def level_options(state) do
+    has =
+      case state do
+        %{form: %{data: %Bot{level: level}}} when is_integer(level) -> level
+        _new -> Levels.start()
+      end
+
+    for level <- 1..max(has, Levels.start()), do: {Design.level_option(level), to_string(level)}
+  end
 
   @doc "The picker of a bot's model: the models of the form's site that are on."
   @spec models(Ash.Query.t(), map()) :: Ash.Query.t()
@@ -179,6 +485,72 @@ defmodule MishkaAutomation.Bots.Page do
     end
   end
 
+  @doc "The picker of a team's project: the projects of the form's site."
+  @spec projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def projects(query, state), do: on_site(query, state)
+
+  @doc "The picker of a team: those of the form's site that go on."
+  @spec teams(Ash.Query.t(), map()) :: Ash.Query.t()
+  def teams(query, state) do
+    mine = get_in(state, [Access.key(:defaults, %{}), :own_team_id])
+
+    query
+    |> on_site(state)
+    |> Ash.Query.filter(is_nil(archived_at))
+    |> but(mine)
+  end
+
+  @doc "The picker of another bot of a team, for an item or to lead: all but the one that has it now."
+  @spec others(Ash.Query.t(), map()) :: Ash.Query.t()
+  def others(query, state) do
+    %{team_id: team_id, holder_id: holder_id} = state.defaults
+
+    query
+    |> on_site(state)
+    |> Ash.Query.filter(team_id == ^team_id and is_nil(archived_at))
+    |> but(holder_id)
+  end
+
+  defp but(query, nil), do: query
+  defp but(query, id), do: Ash.Query.filter(query, id != ^id)
+
+  @doc "The picker of a bot for a team: those of the form's site that are in none."
+  @spec free_bots(Ash.Query.t(), map()) :: Ash.Query.t()
+  def free_bots(query, state),
+    do: query |> on_site(state) |> Ash.Query.filter(is_nil(team_id) and is_nil(archived_at))
+
+  defp on_site(query, state) do
+    case MishkaAutomationWeb.Pickers.site_id(state) do
+      nil -> Ash.Query.filter(query, false)
+      site_id -> query |> Ash.Query.filter(site_id == ^site_id) |> Ash.Query.sort(name: :asc)
+    end
+  end
+
+  @doc "What a held team tells whoever writes to it."
+  @spec held_mail_options(map()) :: [{String.t(), String.t()}]
+  def held_mail_options(_state),
+    do: [
+      {gettext("Say nothing"), "keep"},
+      {gettext("Say that it takes longer"), "tell"}
+    ]
+
+  @doc "When a new team's budget warns."
+  @spec warn_options(map()) :: [{String.t(), String.t()}]
+  def warn_options(_state),
+    do:
+      for(
+        share <- [50, 80, 95],
+        do: {gettext("{$share} % of it", share: share), to_string(share)}
+      )
+
+  @doc "What a new team's budget does once it is spent."
+  @spec at_limit_options(map()) :: [{String.t(), String.t()}]
+  def at_limit_options(_state),
+    do: [
+      {gettext("Hold the team and ask its owner with a card"), "ask"},
+      {gettext("Move to a cheaper model at the warning, then hold the team"), "cheaper"}
+    ]
+
   @doc "What may be written to a bot."
   @spec kind_options() :: [keyword()]
   def kind_options,
@@ -187,6 +559,14 @@ defmodule MishkaAutomation.Bots.Page do
         label: gettext("Work"),
         value: "work",
         description: gettext("Something to do. It answers when it is done.")
+      ],
+      [
+        label: gettext("A rule to keep"),
+        value: "rule",
+        description:
+          gettext(
+            "It still holds after this talk, for its whole team when it is in one. It needs no wake."
+          )
       ],
       [
         label: gettext("A question"),

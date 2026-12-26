@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Trust.BudgetForm do
   @moduledoc """
   **New budget** and **Budget of <name>** on Trust and budgets (#267, #37), as mishka_gervaz
-  declares them: what it is for (the site, a project, a workflow or a person; a team of bots is
-  not offered until teams have rows, #58), the project, the workflows or the person (searchable
+  declares them: what it is for (the site, a project, a workflow, a team of bots or a person), the project, the workflows, the team or the
+  person (searchable
   pickers that read a page at a time), the amount, the period (a day or a month), what happens when it is reached,
   where the owner is warned, the most one run may spend, how often a loop may go around, and why. A master on All sites picks the
   site first; a master with one site picked and a site admin work on their own site.
@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   alias MishkaAutomationWeb.FormState
   alias MishkaCmsCore.Localized
 
-  @scopes [:site, :project, :workflow, :person]
+  @scopes [:site, :project, :workflow, :team, :person]
   # What Amount takes, in US dollars. A person's may be nothing at all: they then start no run that
   # costs.
   @least_usd 1
@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   @most_usd 5000
   @most 50
 
-  @doc "What a new budget may be for on the form: the site, a project, a workflow or a person."
+  @doc "What a new budget may be for on the form: the site, a project, a workflow, a team of bots or a person."
   @spec scopes() :: [atom()]
   def scopes, do: @scopes
 
@@ -91,6 +91,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
             :scope,
             :project_id,
             :workflow_ids,
+            :team_id,
             :person_id,
             :amount,
             :period,
@@ -211,6 +212,24 @@ defmodule MishkaAutomation.Trust.BudgetForm do
                 "Pick one, or more: each gets a budget of its own, of this amount."
               )
             end
+          end
+        end
+
+        field :team_id, :relation do
+          resource MishkaAutomation.BotTeam
+          display_field :name
+          search_field :name
+          mode :search
+          depends_on :site_id
+          load &MishkaAutomation.Bots.Page.teams/2
+          visible &__MODULE__.for?(&1, "team")
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Team") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the teams by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No team of this site matches") end
+            description fn -> dgettext("mishka_gervaz", "Every call of its bots counts.") end
           end
         end
 
@@ -356,6 +375,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
         :scope,
         :project_id,
         :workflow_ids,
+        :team_id,
         :person_id,
         :amount,
         :period,
@@ -407,6 +427,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
     attribute :scope, :atom, public?: true, default: :workflow, constraints: [one_of: @scopes]
     attribute :project_id, :uuid, public?: true
     attribute :workflow_ids, {:array, :uuid}, public?: true, default: []
+    attribute :team_id, :uuid, public?: true
     attribute :person_id, :uuid, public?: true
     attribute :amount, :decimal, public?: true
 
@@ -444,7 +465,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   @spec changing?(map()) :: boolean()
   def changing?(state), do: is_binary(state |> Map.get(:defaults, %{}) |> Map.get(:budget_id))
 
-  @doc ~s|Whether the new budget's scope is `scope` (`"project"`, `"workflow"`, `"person"`).|
+  @doc ~s|Whether the new budget's scope is `scope` (`"project"`, `"workflow"`, `"team"`, `"person"`).|
   @spec for?(map(), String.t()) :: boolean()
   def for?(state, scope), do: new?(state) and FormState.value(state, :scope, "workflow") == scope
 
@@ -512,13 +533,14 @@ defmodule MishkaAutomation.Trust.BudgetForm do
     end
   end
 
-  @doc "The choice cards of What is it for?; a team of bots joins them once teams have rows (#58)."
+  @doc "The choice cards of What is it for?"
   @spec scope_options() :: [map()]
   def scope_options do
     [
       %{value: "site", label: dgettext("mishka_gervaz", "The site"), icon: "coin"},
       %{value: "project", label: dgettext("mishka_gervaz", "A project"), icon: "folder"},
       %{value: "workflow", label: dgettext("mishka_gervaz", "A workflow"), icon: "flow"},
+      %{value: "team", label: dgettext("mishka_gervaz", "A team of bots"), icon: "users"},
       %{value: "person", label: dgettext("mishka_gervaz", "A person"), icon: "user"}
     ]
   end
@@ -642,7 +664,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   end
 
   defmodule Picked do
-    @moduledoc "Holds a new budget to the thing it is for: a project, one or more workflows, or a person."
+    @moduledoc "Holds a new budget to the thing it is for: a project, one or more workflows, a team of bots, or a person."
     use Ash.Resource.Validation
     use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -657,6 +679,9 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
         {nil, :project, _ids} ->
           picked(get.(:project_id), :project_id, gettext("Pick a project."))
+
+        {nil, :team, _ids} ->
+          picked(get.(:team_id), :team_id, gettext("Pick a team."))
 
         {nil, :person, _ids} ->
           picked(get.(:person_id), :person_id, gettext("Pick a person."))
@@ -804,6 +829,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
     defp targets(:site, _get), do: [nil]
     defp targets(:project, get), do: [get.(:project_id)]
+    defp targets(:team, get), do: [get.(:team_id)]
     defp targets(:person, get), do: [get.(:person_id)]
     defp targets(:workflow, get), do: Enum.uniq(get.(:workflow_ids) || [])
 

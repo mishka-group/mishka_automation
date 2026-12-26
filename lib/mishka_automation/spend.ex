@@ -584,6 +584,15 @@ defmodule MishkaAutomation.Spend do
   def standing(site_id, ids) when is_list(ids),
     do: Budget |> Ash.Query.filter(id in ^ids) |> with_spent(site_id)
 
+  @doc "The budgets of the teams of bots `ids` of `site_id`, the month's first, each with what it `spent`, in one query."
+  @spec of_teams(String.t(), [String.t()]) :: [Budget.t()]
+  def of_teams(site_id, ids) do
+    Budget
+    |> Ash.Query.filter(scope == :team and scope_id in ^ids)
+    |> Ash.Query.sort(period: :desc)
+    |> with_spent(site_id)
+  end
+
   defp with_spent(query, site_id) do
     today = today(site_id)
 

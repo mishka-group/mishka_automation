@@ -56,8 +56,6 @@ defmodule MishkaAutomation.AI.Step do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
   alias Jido.Durable
   alias MishkaAutomation.AI.{Call, OwnAgent, Prompt, Said, Skills}
   alias MishkaAutomation.AI.Call.Answer
@@ -65,7 +63,7 @@ defmodule MishkaAutomation.AI.Step do
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hooks.AddNotesAndLessons
   alias MishkaAutomation.Settings.Pipeline
-  alias MishkaAutomation.Spend.{Gate, Words}
+  alias MishkaAutomation.Spend.{Gate, Subject, Words}
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @nothing %{answers: [], so_far: nil}
@@ -128,7 +126,6 @@ defmodule MishkaAutomation.AI.Step do
       step_id: context[:step_id],
       step_run_id: context[:step_run_id],
       workflow_id: if(not trial?, do: workflow_id),
-      project_id: project_id(context[:site_id], workflow_id),
       scope: scope(context),
       visit: context[:visit] || 1,
       attempt: context[:attempt] || 1,
@@ -138,10 +135,16 @@ defmodule MishkaAutomation.AI.Step do
       group_budgets: group_budgets(context, trial?),
       trial?: trial?
     })
+    |> Map.merge(counts_against(context[:site_id], workflow_id, trial?))
     |> Map.merge(Map.new(extra))
     |> Skills.put(context[:skills] || settings.skills)
     |> own_agent(settings, context)
   end
+
+  defp counts_against(site_id, workflow_id, false), do: Subject.of(site_id, workflow_id)
+
+  defp counts_against(site_id, workflow_id, true),
+    do: site_id |> Subject.of(workflow_id) |> Map.take([:project_id])
 
   # A trial of an eval suite is paid by the site, so no budget of the workflow holds it, a group's too.
   defp group_budgets(_context, true), do: []
@@ -190,21 +193,6 @@ defmodule MishkaAutomation.AI.Step do
 
   defp actor_id(%{id: id}), do: id
   defp actor_id(_actor), do: nil
-
-  @doc "The project of the workflow `workflow_id` of `site_id`, whose budget its calls count against: one read, none without a workflow."
-  @spec project_id(String.t() | nil, String.t() | nil) :: String.t() | nil
-  def project_id(site_id, workflow_id) when is_binary(site_id) and is_binary(workflow_id) do
-    MishkaAutomation.Workflow
-    |> Ash.Query.filter(id == ^workflow_id)
-    |> Ash.Query.select([:project_id])
-    |> Ash.read_one(tenant: site_id, authorize?: false)
-    |> case do
-      {:ok, %{project_id: project_id}} -> project_id
-      _none -> nil
-    end
-  end
-
-  def project_id(_site_id, _workflow_id), do: nil
 
   @doc """
   In a sandbox run that did not pick "Run it for real", the step's written-down answer: the

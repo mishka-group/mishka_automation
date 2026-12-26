@@ -402,7 +402,7 @@ it (`MishkaAutomation.Bot`). It runs as a workflow nobody opens.
 _Avoid_: agent (that is a step, or an outside client of the hub), assistant (the builder's)
 
 **Item** (of a bot's mailbox):
-One thing that reached a bot, a question or work, with its answer once there is one
+One thing that reached a bot, a question, work or a rule, with its answer once there is one
 (`MishkaAutomation.BotItem`).
 _Avoid_: message (that is what a chat holds), task, card (that is a decision)
 
@@ -410,6 +410,35 @@ _Avoid_: message (that is what a chat holds), task, card (that is a decision)
 One run of a bot for one item, under the bot's own account, with its reason. A bot is **awake** while it
 works on an item and **asleep** while it does not.
 _Avoid_: session, turn (that is one question to the model)
+
+**Team** (of bots):
+A few bots with one job, one mailbox, one budget and a **lead** that gets what is written to it
+(`MishkaAutomation.BotTeam`).
+_Avoid_: group (that is steps on the canvas), swarm, crew
+
+**Hold** (on a team):
+One person's stop of a team, with why (`MishkaAutomation.BotHold`). A spent budget holds it too. A held team
+starts nothing and keeps its mail.
+_Avoid_: pause (that is one bot or a workflow), freeze
+
+**Talk** (of a bot):
+What one writer and one bot say to each other. A person can **take it over**: the bot is silent in it until it is
+given back (`MishkaAutomation.BotTalk`).
+_Avoid_: thread, session, conversation
+
+**Rule** (a bot keeps):
+A sentence a person gave a bot or a team that every later wake is told before its message
+(`MishkaAutomation.BotRule`).
+_Avoid_: instruction (that is the bot's job and words), note (that is Knowledge), memory
+
+**Policy** (of a bot's tool):
+What one bot does with one tool: runs alone, asks first, or never (`MishkaAutomation.BotTool`). It only tightens the
+site's rule of the tool and the bot's level.
+_Avoid_: permission (that is what an account holds)
+
+**Reply ready**:
+An answer of a bot that waits for a person to send it, change it or drop it.
+_Avoid_: draft (that is a workflow or a post)
 
 **Channel** (a channel of your own, Custom):
 A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the

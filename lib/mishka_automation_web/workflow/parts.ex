@@ -1513,9 +1513,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   Read once, when the window opens.
   """
   @spec ask_defaults(map()) :: map()
-  def ask_defaults(%{id: id, site_id: site_id} = workflow) do
-    raisers =
-      MishkaAutomation.Workflow.Trust.raisers(site_id, workflow.project_id, workflow.level + 1)
+  def ask_defaults(%{id: id} = workflow) do
+    raisers = MishkaAutomation.Workflow.Trust.raisers_of(workflow)
 
     people = for person <- raisers, do: {raiser_label(person), person.id}
 

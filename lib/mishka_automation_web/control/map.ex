@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Control.Map do
       and one more opens the projects left out. It draws the same few boxes for a site of a
       thousand workflows as for one of six.
     * Done by: the engine (the runs going now and today, the step types the site may use), the
-      teams of bots, pale until they are built, and the coding agents' machines
+      teams of bots, each with its bots, and the coding agents' machines
       (`MishkaAutomationWeb.Control.Machines`).
     * Uses: the site's model providers that are on (the three with the most calls today, the rest
       behind a "more" box), the skills of its Library, Knowledge (the notes runs read today), the
@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.Bots.Duty
   alias MishkaAutomationWeb.Control.{Box, Helpers, Machines}
   alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
@@ -342,25 +343,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         ev: {:by, "engine"}
       }
 
-    [engine, teams() | Machines.boxes(data[:machines])]
-  end
-
-  # TODO: one box for each team, with its bots as `minis`, once teams are real (#58)
-  defp teams do
-    %Box{
-      id: "teams",
-      col: 2,
-      grp: gettext("Teams"),
-      kind: gettext("Team"),
-      name: gettext("Teams"),
-      n: "",
-      later: true,
-      sub: gettext("not built yet"),
-      state: :idle,
-      note: gettext("Bots that work together under one lead. They come with the bots' part."),
-      href: Routes.bots_path(),
-      opens: gettext("the bots")
-    }
+    [engine | Duty.boxes(data[:bots])] ++ Machines.boxes(data[:machines])
   end
 
   ## 4. Uses
@@ -806,7 +789,8 @@ defmodule MishkaAutomationWeb.Control.Map do
       link("skills", "evals", :idle),
       link("knowledge", "evals", :idle),
       link("conns", "trust", :idle)
-    ] ++ provider_links ++ server_links ++ Machines.links(data[:machines])
+    ] ++
+      provider_links ++ server_links ++ Machines.links(data[:machines]) ++ Duty.links(data[:bots])
   end
 
   defp provider_ids([_ | _] = providers),

@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   ## Test ids
 
   `bot-overview`, `bot-words`, `bot-holds`, `bot-hold`, `bot-latest`, `bot-latest-wake`, `bot-account`,
-  `bot-owner`, `bot-mail`, `bot-wakes`, `bot-wakes-<all|asked|stopped>`, `bot-uses`, `bot-tool`,
+  `bot-owner`, `bot-mail`, `bot-wakes`, `bot-wakes-<all|asked|stopped>`,
   `bot-settings`, `bot-settings-save`, `bot-settings-discard`, `bot-archive`; the items' own in `MishkaAutomationWeb.Templates.BotItems`.
   """
 
@@ -20,9 +20,9 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Bot, BotItem}
-  alias MishkaAutomation.Bots.{Page, Tools}
+  alias MishkaAutomation.Bots.Page
   alias MishkaAutomation.People.Roster
-  alias MishkaAutomationWeb.Bots.{Parts, Words}
+  alias MishkaAutomationWeb.Bots.{Levels, Parts, Words}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu}
 
   @label "text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#6f6d68]"
@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
 
     assigns =
       assigns
-      |> assign(:holding, Enum.filter(latest, &(&1.state in [:waiting, :taken])))
+      |> assign(:holding, Enum.filter(latest, &(&1.state in BotItem.open_states())))
       |> assign(:woke, Enum.reject(latest, &is_nil(&1.taken_at)))
       |> assign(:runs?, Roster.owner?(assigns.context.actor))
       |> assign(:people?, SidebarMenu.opens?(assigns.context.actor, "automation.people"))
@@ -160,7 +160,17 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
             </div>
             <div class={@line}>
               <span class="text-xs font-medium text-[#6f6d68]">{gettext("Team")}</span>
-              <span class="text-[12.5px] font-bold text-[#17161a]">{gettext("On its own")}</span>
+              <.link
+                :if={@record.team}
+                navigate={Routes.team_path(@record.team.id)}
+                class="text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+                data-testid="bot-team"
+              >
+                {@record.team.name}
+              </.link>
+              <span :if={is_nil(@record.team)} class="text-[12.5px] font-bold text-[#17161a]">
+                {gettext("On its own")}
+              </span>
             </div>
             <div class={@line} data-testid="bot-account">
               <span class="text-xs font-medium text-[#6f6d68]">{gettext("Its account")}</span>
@@ -309,78 +319,6 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
   attr(:record, :map, required: true)
   attr(:context, :map, required: true)
 
-  def uses(assigns) do
-    ~H"""
-    <div
-      class="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1"
-      data-testid="bot-uses"
-    >
-      <Components.card class="overflow-hidden" body_class="p-0">
-        <.head
-          title={gettext("Tools it may call")}
-          text={gettext("No other tool answers it. You choose them in Settings.")}
-        />
-        <div
-          :for={tool <- @record.tools}
-          class="flex items-center gap-3 border-t border-[#f0efea] px-5 py-3"
-          data-testid="bot-tool"
-        >
-          <span class="min-w-0 flex-auto">
-            <span class={["block text-xs font-semibold text-[#17161a]", Components.mono_font()]}>
-              {tool}
-            </span>
-            <span class="block text-[11.5px] font-medium text-[#6f6d68]">{Page.tool_label(tool)}</span>
-          </span>
-          <Components.chip>{gettext("Only reads, runs alone")}</Components.chip>
-        </div>
-        <div :if={@record.tools == []} class="border-t border-[#f0efea] px-5 py-6 text-center">
-          <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("It has no tool")}</div>
-          <p class="mt-1 mb-0 text-xs font-medium text-[#6f6d68]">
-            {gettext("It can only think and answer. Give it a tool to let it read.")}
-          </p>
-        </div>
-        <p class="m-0 border-t border-[#f0efea] px-5 py-[11px] text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext(
-            ".input {$count :number}\n.match $count\none {{There is 1 tool a bot may be given for now. The strictest rule wins: the tool's own on this site, then this.}}\n* {{There are {$count} tools a bot may be given for now. The strictest rule wins: the tool's own on this site, then this.}}",
-            count: length(Tools.all())
-          )}
-        </p>
-      </Components.card>
-      <div class="flex min-w-0 flex-col gap-4">
-        <Components.later
-          icon="wand"
-          title={gettext("Skills")}
-          text={gettext("Written instructions it loads when the work calls for them.")}
-          why={gettext("Not built yet.")}
-          testid="bot-later-skills"
-        />
-        <Components.later
-          icon="book"
-          title={gettext("Memories it may read")}
-          text={
-            gettext(
-              "For now it searches what its account may read: the notes shared with the whole site."
-            )
-          }
-          why={gettext("Picking single memories is not built yet.")}
-          testid="bot-later-memories"
-        />
-        <Components.later
-          icon="chat"
-          title={gettext("Where it may talk")}
-          text={gettext("The rooms of a chat where people reach it.")}
-          why={gettext("Not built yet. For now people talk to it here.")}
-          testid="bot-later-rooms"
-        />
-      </div>
-    </div>
-    """
-  end
-
-  attr(:id, :string, required: true)
-  attr(:record, :map, required: true)
-  attr(:context, :map, required: true)
-
   def settings(assigns) do
     assigns =
       assigns
@@ -397,9 +335,7 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           {gettext("Settings of the bot")}
         </h2>
         <p class="mt-[3px] mb-4 text-xs font-medium text-[#6f6d68]">
-          {gettext(
-            "Who it is, what it may use and its limits. A change takes effect on its next wake."
-          )}
+          {gettext("Who it is, its level and its limits. A change takes effect on its next wake.")}
         </p>
         <p
           :if={@record.archived_at}
@@ -432,33 +368,49 @@ defmodule MishkaAutomationWeb.Bots.Tabs do
           </div>
         </div>
       </Components.card>
-      <Components.card class="border-[#f0d5dc]!">
-        <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Danger zone")}
-        </h2>
-        <Components.soft class="mt-3 flex items-center gap-3 px-3 py-[11px]">
-          <span class="flex-auto">
-            <span class="block text-[12.5px] font-bold text-[#17161a]">
-              {gettext("Archive this bot")}
+      <div class="flex min-w-0 flex-col gap-4">
+        <Levels.card
+          :if={@context.level}
+          record={@record}
+          standing={@context.level.standing}
+          user={@context.actor}
+          may_write?={@context.may_write?}
+        />
+        <Components.card
+          :if={@context.level && @context.level.moves != []}
+          title={gettext("What moved its level")}
+          icon="clock"
+        >
+          <Levels.moves moves={@context.level.moves} />
+        </Components.card>
+        <Components.card class="border-[#f0d5dc]!">
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Danger zone")}
+          </h2>
+          <Components.soft class="mt-3 flex items-center gap-3 px-3 py-[11px]">
+            <span class="flex-auto">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">
+                {gettext("Archive this bot")}
+              </span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {(@record.archived_at &&
+                    gettext("It is archived. Restore it at the top of this page.")) ||
+                  gettext(
+                    "It never wakes again, what it is doing stops, and its account loses every right and key. Its wakes stay."
+                  )}
+              </span>
             </span>
-            <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-              {(@record.archived_at &&
-                  gettext("It is archived. Restore it at the top of this page.")) ||
-                gettext(
-                  "It never wakes again, what it is doing stops, and its account loses every right and key. Its wakes stay."
-                )}
-            </span>
-          </span>
-          <Components.action_button
-            variant={:danger_outline}
-            phx-click="ask_archive"
-            disabled={not is_nil(@record.archived_at)}
-            data-testid="bot-archive"
-          >
-            {gettext("Archive")}
-          </Components.action_button>
-        </Components.soft>
-      </Components.card>
+            <Components.action_button
+              variant={:danger_outline}
+              phx-click="ask_archive"
+              disabled={not is_nil(@record.archived_at)}
+              data-testid="bot-archive"
+            >
+              {gettext("Archive")}
+            </Components.action_button>
+          </Components.soft>
+        </Components.card>
+      </div>
     </div>
     """
   end

@@ -825,11 +825,10 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       refute has_element?(view, off)
     end
 
-    test "a team of bots is not offered until teams have rows", ctx do
+    test "a team of bots is offered beside a person", ctx do
       view = open(ctx.admin, Form.path(:new))
       assert has_element?(view, "[id^=trust-budget-form] [data-value=person]")
-      refute has_element?(view, "[id^=trust-budget-form] [data-value=team]")
-      assert has_element?(view, "[role=radiogroup].grid-cols-1", "A person")
+      assert has_element?(view, "[id^=trust-budget-form] [data-value=team]")
     end
 
     test "Delete this budget asks first, says what still limits its calls, and closes its card",

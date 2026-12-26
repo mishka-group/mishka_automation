@@ -12,15 +12,16 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   ## Reads
 
-  The page reads in seven parts (`reads/0`), each on its own (`fetch/4`), so a part that fails
+  The page reads in eight parts (`reads/0`), each on its own (`fetch/4`), so a part that fails
   leaves the others drawn and is read again alone: `:floor`, `:runs`, `:pulse`, `:waiting`,
-  `:lanes`, `:trust` and `:spend`. Each answers `{:ok, value}`, or `{:error, reason}` when its own read
+  `:lanes`, `:trust`, `:spend` and `:bots`. Each answers `{:ok, value}`, or `{:error, reason}` when its own read
   fails; nothing that failed is turned into an empty list or a zero. A person is read only the parts
   whose page they may open (`reads/1`).
 
   ## Queries
 
-  `read/2` reads the page in about seventeen queries (one more while a workflow fails), whatever the number of workflows and runs:
+  `read/2` reads the page in about twenty-one queries (one more while a workflow fails, and those of the
+  teams once the site has one), whatever the number of workflows, runs and teams:
 
     * the floor (`squares/1`): one read of every workflow that is not archived, its name, level,
       project, site and shown state only, and one of their projects' names. Its states count the
@@ -44,6 +45,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
     * the spend (`MishkaAutomation.Spend.Page.month/3`): one aggregate read of the month's day
       lines and one of the site's month budget; none for a reader who may not read usage
       (`MishkaAutomation.Spend.Page.reads?/1`), whose part is nil.
+    * the bots on duty (`MishkaAutomationWeb.Bots.Duty.read/1`): the first four teams with their numbers and
+      their bots' states, and the numbers of every bot.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -56,6 +59,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Workflow.Page.Lanes
+  alias MishkaAutomationWeb.Bots.Duty
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.SidebarMenu
@@ -65,7 +69,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @floors ~w(project level site)
   @pulses ~w(24h 7d)
-  @reads [:floor, :runs, :pulse, :waiting, :lanes, :trust, :spend]
+  @reads [:floor, :runs, :pulse, :waiting, :lanes, :trust, :spend, :bots]
   @lanes 6
   @waiting 3
   @per_row %{"project" => 20, "level" => 32, "site" => 52}
@@ -113,6 +117,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
   defp shown?(:spend, user),
     do: SpendPage.reads?(user) and SidebarMenu.opens?(user, "automation.trust")
 
+  defp shown?(:bots, user), do: SidebarMenu.opens?(user, "automation.bots")
+
   @doc """
   One part of the page for `user`, the pulse over `pulse` (`"24h"` or `"7d"`):
 
@@ -125,7 +131,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
     * `:lanes` - `%{lanes:, drop:}`: `lanes/1` and the drop of the first one (`drop/2`);
     * `:trust` - `trust/2`;
     * `:spend` - the month's spend (`MishkaAutomation.Spend.Page.month/3`), nil for a reader who
-      may not read usage.
+      may not read usage;
+    * `:bots` - `MishkaAutomationWeb.Bots.Duty.read/1`, nil for a reader of the chat platforms alone.
 
   Answers `{:error, reason}` when its own read fails.
   """
@@ -133,6 +140,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   def fetch(part, user, pulse \\ "24h", now \\ DateTime.utc_now())
 
   def fetch(:floor, user, _pulse, _now), do: squares(user)
+  def fetch(:bots, user, _pulse, _now), do: {:ok, Duty.read(user)}
   def fetch(:runs, user, _pulse, _now), do: {:ok, RunList.run_counts(user, "today")}
 
   def fetch(:pulse, user, "7d", now) do

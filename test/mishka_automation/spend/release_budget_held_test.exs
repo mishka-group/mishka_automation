@@ -75,8 +75,9 @@ defmodule MishkaAutomation.Spend.ReleaseBudgetHeldTest do
       |> Repo.all()
       |> Enum.count(&(&1.worker == inspect(MishkaAutomation.Engine.Workers.ReleaseBudgetHeld)))
 
-  test "with nothing waiting it is one query, and only its job may run it", ctx do
-    assert {0, [_waits]} = queries(&pass/0)
+  test "with nothing waiting it asks the runs and the bots once, and only its job may run it",
+       ctx do
+    assert {0, ["mishka_automation_waits", "mishka_automation_bot_items"]} = queries(&pass/0)
 
     assert {:error, %Ash.Error.Forbidden{}} =
              Wait |> Ash.ActionInput.for_action(:release_held, %{}, opts(ctx)) |> Ash.run_action()
@@ -278,7 +279,8 @@ defmodule MishkaAutomation.Spend.ReleaseBudgetHeldTest do
             [
               "mishka_automation_waits",
               "mishka_automation_spend_holds",
-              "mishka_automation_budgets"
+              "mishka_automation_budgets",
+              "mishka_automation_bot_items"
             ]} = queries(&pass/0)
   end
 

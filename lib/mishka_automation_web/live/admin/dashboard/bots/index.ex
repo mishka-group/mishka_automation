@@ -8,8 +8,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   teams and the chat platforms people reach them on.
 
   The list is `MishkaAutomation.Bot`'s gervaz table (`MishkaAutomation.Resources.Fragments.BotAdmin`), whose
-  search and state stay in the address, and "New bot" its form. The teams are not built yet and
-  lead to their empty page. The chat platforms are every one this installation has
+  search and state stay in the address, and "New bot" its form. The teams are `MishkaAutomation.BotTeam`'s
+  (`MishkaAutomation.Resources.Fragments.BotTeamAdmin`), those a person holds on top with why and the button that lifts
+  the hold, and "New team" its form. The chat platforms are every one this installation has
   (`MishkaAutomation.Channels.Platform`) and the ones still planned, each a link to its page.
 
   Whoever only holds the channels area sees the platforms alone.
@@ -19,8 +20,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
   ## Test ids
 
-  `automation-bots-page`, `bots-new`, `bots-teams`, `bots-teams-open`; the list's own in
-  `MishkaAutomationWeb.Bots.Parts` and `MishkaAutomationWeb.Templates.BotRows`, the platforms' in
+  `automation-bots-page`, `bots-new`, `bots-new-team`; the lists' own in `MishkaAutomationWeb.Bots.Parts`,
+  `MishkaAutomationWeb.Templates.BotRows` and `MishkaAutomationWeb.Templates.BotTeamRows`, the platforms' in
   `MishkaAutomationWeb.Channels.Parts`.
   """
 
@@ -33,9 +34,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Bot, BotItem, Topics}
+  alias MishkaAutomation.{Bot, BotHold, BotItem, BotTeam, Topics}
   alias MishkaAutomation.Bots.Page
-  alias MishkaAutomationWeb.Bots.Parts
+  alias MishkaAutomation.Bots.Page.TeamForm
+  alias MishkaAutomationWeb.Bots.{Holds, Parts}
   alias MishkaAutomationWeb.Channels.Parts, as: Platforms
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -46,7 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
   @names [prefix: "bo", filters: [:q, :state]]
   @states ~w(all awake asleep held)
-  @window "bot-window"
+  @windows %{bot: "bot-window", team: "team-window"}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -55,11 +57,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("Bots"), reader: user, numbers: nil, url_state: nil)
-      |> assign(q: nil, state: "all", form_round: 0, making?: false)
+      |> assign(q: nil, state: "all", form_round: 0, making: nil, holds: [])
       |> assign(reads?: Page.may_read?(user), may_write?: Page.may_write?(user))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
+      |> Holds.attach(&read_numbers/1)
       |> MishkaAutomationWeb.Live.tables(&Topics.bots/1, &read_numbers/1, halt: false)
       |> read_numbers()
 
@@ -91,14 +94,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
   defp read_numbers(%{assigns: %{reader: user}} = socket) do
     case connected?(socket) do
-      true -> MishkaGervaz.Messages.start_async(socket, :numbers, fn -> Page.numbers(user) end)
+      true -> MishkaGervaz.Messages.start_async(socket, :numbers, fn -> counted(user) end)
       false -> socket
     end
   end
 
+  defp counted(user) do
+    numbers = Page.numbers(user)
+    {numbers, if(numbers.held > 0, do: Page.holds(user), else: [])}
+  end
+
   @impl true
-  def handle_async(:numbers, {:ok, numbers}, socket),
-    do: {:noreply, assign(socket, :numbers, numbers)}
+  def handle_async(:numbers, {:ok, {numbers, holds}}, socket),
+    do: {:noreply, assign(socket, numbers: numbers, holds: holds)}
 
   # The numbers it shows stay; the next change of a bot reads them again.
   def handle_async(:numbers, {:exit, _reason}, socket), do: {:noreply, socket}
@@ -106,15 +114,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   ## What the person presses
 
   @impl true
-  def handle_event("new_bot", _params, %{assigns: %{may_write?: true}} = socket) do
-    new_socket =
-      socket
-      |> assign(:making?, true)
-      |> update(:form_round, &(&1 + 1))
-      |> Windows.open(@window)
+  def handle_event("new_bot", _params, %{assigns: %{may_write?: true}} = socket),
+    do: {:noreply, make(socket, :bot)}
 
-    {:noreply, new_socket}
-  end
+  def handle_event("new_team", _params, %{assigns: %{may_write?: true}} = socket),
+    do: {:noreply, make(socket, :team)}
 
   def handle_event("state", %{"state" => state}, socket) when state in @states,
     do: {:noreply, go(socket, %{"state" => state})}
@@ -127,7 +131,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
     {:noreply, socket}
   end
 
+  def handle_event("do_lift", params, socket),
+    do: {:noreply, Holds.lift(socket, params, &read_numbers/1)}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp make(socket, which) do
+    socket
+    |> assign(:making, which)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(@windows[which])
+  end
 
   ## What the page hears
 
@@ -156,19 +170,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_cancelled, Bot}, socket), do: {:noreply, closed(socket)}
+  def handle_info({:form_saved, :create, %TeamForm{} = team}, socket) do
+    new_socket =
+      socket
+      |> closed()
+      |> Toast.push(:ok, gettext("The team {$name} was made.", name: team.name),
+        navigate: Routes.team_path(team.id),
+        link_label: gettext("Open it")
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, resource}, socket) when resource in [Bot, TeamForm],
+    do: {:noreply, closed(socket)}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: resource}} =
           message,
         socket
       )
-      when resource in [Bot, BotItem],
+      when resource in [Bot, BotItem, BotTeam, BotHold],
       do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_numbers/1)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp closed(socket), do: socket |> Windows.close(@window) |> assign(:making?, false)
+  defp closed(%{assigns: %{making: nil}} = socket), do: socket
+
+  defp closed(%{assigns: %{making: which}} = socket),
+    do: socket |> Windows.close(@windows[which]) |> assign(:making, nil)
 
   @impl true
   def render(assigns) do
@@ -218,8 +248,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
             icon="plus"
             icon_stroke="2.2"
             class="h-10!"
-            disabled
-            title={gettext("Teams are not built yet.")}
+            phx-click="new_team"
             data-testid="bots-new-team"
           >
             {gettext("New team")}
@@ -230,35 +259,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
       <Parts.tiles :if={@reads?} numbers={@numbers} />
       <Parts.table :if={@reads?} user={@reader} q={@q} state={@state} url_state={@url_state} />
 
-      <Components.card
-        :if={@reads?}
-        icon="users"
-        title={gettext("Teams")}
-        body_class="px-2 pt-3 pb-2"
-        testid="bots-teams"
-      >
-        <Components.list_row
-          cols="grid-cols-[minmax(0,1fr)_auto]"
-          navigate={Routes.teams_path()}
-          data-testid="bots-teams-open"
-        >
-          <span class="min-w-0 text-[12.5px] font-medium text-[#6f6d68]">
-            {gettext(
-              "A few bots with one job, one mailbox, one budget and a lead, and what waits in the mailbox."
-            )}
-          </span>
-          <Platforms.unbuilt_pill />
-        </Components.list_row>
-      </Components.card>
+      <Parts.teams :if={@reads?} user={@reader} holds={@holds} may_write?={@may_write?} />
 
       <Platforms.platforms user={@current_user} />
 
       <Parts.bot_window
-        :if={@making?}
+        :if={@making == :bot}
         user={@reader}
         round={@form_round}
         defaults={%{site_id: @reader.site_id}}
       />
+      <Parts.team_window :if={@making == :team} user={@reader} round={@form_round} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

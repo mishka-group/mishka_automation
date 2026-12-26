@@ -43,7 +43,8 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
              caller: caller(input.context),
              call: call(input.context),
              # A run reads no personal note, whichever way its step asks (ADR 0037, point 11).
-             personal: not Origin.in_run?(context.actor, input)
+             personal: not Origin.in_run?(context.actor, input),
+             visitor: visitor?(input.context)
            ),
          {:ok, _answer} = answered <-
            opts[:step] |> asked(args.query, reader, search) |> shown() do
@@ -58,6 +59,10 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
 
   defp caller(%{shared: %{hub: %{}}}), do: :hub
   defp caller(_context), do: :page
+
+  # A bot's wake for a guest of a chat (`MishkaAutomation.Bots.Guests`).
+  defp visitor?(%{shared: %{hub: %{caller: %{visitor: true}}}}), do: true
+  defp visitor?(_context), do: false
 
   defp call(%{shared: %{automation_origin: origin}}),
     do: (Origin.from(origin) || %{}) |> Map.take([:run_id, :workflow_id])

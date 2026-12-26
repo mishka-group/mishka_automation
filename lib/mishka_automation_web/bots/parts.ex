@@ -9,34 +9,86 @@ defmodule MishkaAutomationWeb.Bots.Parts do
   ## Test ids
 
   `bots-tiles`, `bots-tile-<teams|bots|mail|asked>`, `bots-search`, `bots-state`, `bot-window`,
-  `bot-save`, `bot-talk-window`, `bot-talk-send`.
+  `bot-save`, `bot-talk-window`, `bot-talk-send`, `bots-teams`, `bots-held`, `team-hold` (with `data-hold`),
+  `team-hold-lift`, `team-window`, `team-save`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Bot, BotItem}
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomation.{Bot, BotItem, BotTeam}
+  alias MishkaAutomation.Bots.Page.TeamForm
+  alias MishkaAutomation.Bots.Tools
+  alias MishkaAutomationWeb.Bots.Words
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaGervaz.Table.Templates.Shared
+  alias MishkaGervaz.Toast
 
-  @doc "The numbers over the list. Teams are pale until they are built."
+  @doc "The page with the window that is open closed (its assign `window` names one of `windows`), if one is."
+  @spec closed(Phoenix.LiveView.Socket.t(), %{atom() => String.t()}) ::
+          Phoenix.LiveView.Socket.t()
+  def closed(%{assigns: %{window: nil}} = socket, _windows), do: socket
+
+  def closed(%{assigns: %{window: which}} = socket, windows),
+    do: socket |> Windows.close(windows[which]) |> assign(:window, nil)
+
+  @doc "The assigns of a table's template with where its rows stand: `:shown`, `:more?`, `:loading?` at first, and `:failed?`."
+  @spec rows_shown(map()) :: map()
+  def rows_shown(%{state: state} = assigns) do
+    counts = Shared.table_counts(state)
+
+    assign(assigns,
+      shown: counts.shown,
+      more?: counts.more?,
+      loading?: state.loading in [:initial, :loading] and state.loading_type != :more,
+      failed?: state.loading == :error and counts.shown == 0
+    )
+  end
+
+  @doc """
+  What a page does as a form in one of its windows is saved or left: the window `:window` closes, the assign `:act`
+  that says which form is open is emptied, and after a save the page reads its facts again and says `:done` of the
+  form's resource. `:of` are the resources of the window; any other message goes on.
+  """
+  @spec form_done(term(), Phoenix.LiveView.Socket.t(), keyword()) ::
+          {:cont | :halt, Phoenix.LiveView.Socket.t()}
+  def form_done({:form_saved, :create, %resource{}}, socket, opts) do
+    case resource in opts[:of] do
+      true ->
+        text = opts[:done].(resource)
+        {:halt, socket |> form_left(opts) |> opts[:reload].() |> Toast.push(:ok, text)}
+
+      false ->
+        {:cont, socket}
+    end
+  end
+
+  def form_done({:form_cancelled, resource}, socket, opts) do
+    case resource in opts[:of] do
+      true -> {:halt, form_left(socket, opts)}
+      false -> {:cont, socket}
+    end
+  end
+
+  def form_done(_message, socket, _opts), do: {:cont, socket}
+
+  defp form_left(socket, opts),
+    do: socket |> Windows.close(opts[:window]) |> assign(opts[:act], nil)
+
+  @doc "The numbers over the list."
   attr(:numbers, :map, default: nil)
 
   def tiles(assigns) do
     ~H"""
     <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="bots-tiles">
-      <div
-        class="opacity-60"
-        title={gettext("Teams are not built yet. They come after the first bots.")}
-      >
-        <Components.stat_tile
-          label={gettext("Teams")}
-          value="-"
-          note={gettext("not built yet")}
-          testid="bots-tile-teams"
-        />
-      </div>
+      <Components.stat_tile
+        label={gettext("Teams")}
+        value={(@numbers && @numbers.teams) || "-"}
+        note={held_note(@numbers)}
+        testid="bots-tile-teams"
+      />
       <Components.stat_tile
         label={gettext("Bots")}
         value={(@numbers && @numbers.bots) || "-"}
@@ -58,6 +110,97 @@ defmodule MishkaAutomationWeb.Bots.Parts do
     </div>
     """
   end
+
+  defp held_note(%{held: count}) when count > 0,
+    do: gettext("{$count} on hold", count: count)
+
+  defp held_note(_none), do: gettext("none on hold")
+
+  attr(:user, :map, required: true)
+  attr(:holds, :list, required: true)
+  attr(:may_write?, :boolean, required: true)
+
+  @doc "The section \"Teams\": those a person holds with who and why, then a card for each (`MishkaAutomationWeb.Templates.BotTeamRows`)."
+  def teams(assigns) do
+    assigns = assign(assigns, :resource, BotTeam)
+
+    ~H"""
+    <Components.card
+      icon="users"
+      title={gettext("Teams")}
+      sub={
+        gettext("A few bots with one job, one mailbox, one budget and a lead. Press one to open it.")
+      }
+      body_class="p-5 pt-3"
+      testid="bots-teams"
+    >
+      <Components.soft :if={@holds != []} class="mb-4 px-4 py-3" testid="bots-held">
+        <div class="text-[13px] font-bold text-[#17161a]">{gettext("Held teams")}</div>
+        <p class="mt-0.5 mb-2 text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "A held team starts nothing. Its mail keeps arriving and waits. It works again only when every hold is lifted."
+          )}
+        </p>
+        <.hold
+          :for={hold <- @holds}
+          hold={hold}
+          team={hold.team}
+          user={@user}
+          may_write?={@may_write?}
+        />
+      </Components.soft>
+      <.live_component
+        module={MishkaGervaz.Table.Web.Live}
+        id="bot-teams-table"
+        resource={@resource}
+        current_user={@user}
+      />
+    </Components.card>
+    """
+  end
+
+  attr(:hold, :map, required: true)
+  attr(:team, :any, default: nil)
+  attr(:user, :map, required: true)
+  attr(:may_write?, :boolean, required: true)
+
+  @doc "One hold of a person on a team: whose, why, since when, and its one button."
+  def hold(assigns) do
+    ~H"""
+    <div
+      class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#ecebe6] py-2.5 text-xs font-medium text-[#5c5a54]"
+      data-testid="team-hold"
+      data-hold={@hold.id}
+    >
+      <.link
+        :if={@team}
+        navigate={Routes.team_path(@team.id)}
+        class="text-[12.5px] font-bold text-[#17161a] no-underline"
+      >
+        {@team.name}
+      </.link>
+      <span class="font-bold text-[#3a382f]">
+        {gettext("Held by {$name}", name: holder(@hold, @user))}
+      </span>
+      <span class="min-w-0 flex-auto [overflow-wrap:anywhere]">
+        {@hold.note || gettext("No reason was given.")}
+      </span>
+      <.moment at={@hold.inserted_at} />
+      <Components.action_button
+        :if={@may_write?}
+        phx-click="ask_lift"
+        phx-value-id={@hold.id}
+        data-testid="team-hold-lift"
+      >
+        {(@hold.by_id == @user.id && gettext("Lift your hold")) || gettext("Lift this hold")}
+      </Components.action_button>
+    </div>
+    """
+  end
+
+  defp holder(%{by_id: id}, %{id: id}), do: gettext("you")
+  defp holder(%{by_name: name}, _user) when is_binary(name), do: name
+  defp holder(_hold, _user), do: gettext("a person who is gone")
 
   @doc """
   The section "All bots": its search, its states and the table (`MishkaAutomationWeb.Templates.BotRows`).
@@ -113,7 +256,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
               %{value: "all", label: gettext("All")},
               %{value: "awake", label: gettext("Awake")},
               %{value: "asleep", label: gettext("Asleep")},
-              %{value: "held", label: gettext("Paused or archived")}
+              %{value: "held", label: gettext("Held or archived")}
             ]}
             value={@state}
             event="state"
@@ -134,6 +277,140 @@ defmodule MishkaAutomationWeb.Bots.Parts do
         {gettext("A bot acts under its own account, and its owner answers for it.")}
       </p>
     </Components.card>
+    """
+  end
+
+  attr(:budget, :any, required: true)
+
+  @doc "What a team spent of its month's budget, as a bar with its line of warning; nothing for no budget."
+  def budget_bar(%{budget: nil} = assigns) do
+    ~H"""
+    <span class="text-[11.5px] font-medium text-[#6f6d68]" data-role="budget">
+      {gettext("No budget of its own")}
+    </span>
+    """
+  end
+
+  def budget_bar(assigns) do
+    assigns = assign(assigns, share: share(assigns.budget), tone: bar_tone(assigns.budget.state))
+
+    ~H"""
+    <span class="block" data-role="budget" data-state={@budget.state}>
+      <span class="flex justify-between gap-2 text-[11.5px] font-semibold text-[#3a382f]">
+        <span>
+          {gettext("{$spent} of {$cap}",
+            spent: Words.cost(@budget.spent),
+            cap: Words.cost(@budget.cap)
+          )}
+        </span>
+        <span class="text-[#6f6d68]">{gettext("this month")}</span>
+      </span>
+      <span class="mt-1 block h-1.5 overflow-hidden rounded-full bg-[#f0efea]" aria-hidden="true">
+        <span class={["block h-full rounded-full", @tone]} style={"width: #{@share}%"}></span>
+      </span>
+    </span>
+    """
+  end
+
+  defp share(%{spent: spent, cap: cap}) do
+    spent
+    |> Decimal.div(Decimal.max(cap, Decimal.new("0.01")))
+    |> Decimal.mult(100)
+    |> Decimal.min(100)
+    |> Decimal.round()
+    |> Decimal.to_integer()
+  end
+
+  defp bar_tone(:held), do: "bg-[#c8546d]"
+  defp bar_tone(:near_limit), do: "bg-[#d99a1c]"
+  defp bar_tone(_on_track), do: "bg-[#6d69e6]"
+
+  attr(:id, :string, required: true)
+  attr(:icon, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:sub, :string, required: true)
+  attr(:resource, :atom, required: true)
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:record_id, :string, default: nil)
+  attr(:defaults, :map, default: %{})
+  attr(:save, :string, required: true)
+  attr(:tone, :atom, default: :info)
+  attr(:note, :string, default: nil)
+  attr(:class, :string, default: "sm:w-[min(620px,calc(100vw-48px))]")
+  attr(:testid, :string, required: true)
+  slot(:lead, doc: "what stands over the form")
+
+  @doc "A window that holds one gervaz form, with Cancel and its own button."
+  def form_window(assigns) do
+    assigns = assign(assigns, :form_id, "#{assigns.id}-form-#{assigns.round}")
+
+    ~H"""
+    <UIAdapter.window
+      id={@id}
+      icon={@icon}
+      tone={@tone}
+      title={@title}
+      sub={@sub}
+      request_close={Windows.ask_close(@id)}
+      class={@class}
+    >
+      {render_slot(@lead)}
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        record_id={@record_id}
+        submit={:external}
+        defaults={@defaults}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">{@note}</span>
+        <Components.action_button phx-click={Windows.ask_close(@id)}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={if @tone == :danger, do: :danger, else: :primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid={@testid}
+        >
+          {@save}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  attr(:user, :map, required: true)
+  attr(:round, :integer, required: true)
+  attr(:team, :any, default: nil)
+
+  @doc "The window that makes a team, or changes `team`."
+  def team_window(assigns) do
+    assigns = assign(assigns, :resource, if(assigns.team, do: BotTeam, else: TeamForm))
+
+    ~H"""
+    <.form_window
+      id="team-window"
+      icon="users"
+      title={(@team && gettext("Edit {$name}", name: @team.name)) || gettext("New team")}
+      sub={
+        (@team && gettext("Its name, its job and who answers for it.")) ||
+          gettext("One job, one mailbox, one budget and a bot that leads.")
+      }
+      resource={@resource}
+      round={@round}
+      user={@user}
+      record_id={@team && @team.id}
+      defaults={%{site_id: (@team && @team.site_id) || @user.site_id}}
+      save={(@team && gettext("Save the team")) || gettext("Create the team")}
+      note={if(is_nil(@team), do: gettext("All of it is made, or nothing."))}
+      class="sm:w-[min(780px,calc(100vw-48px))]"
+      testid="team-save"
+    />
     """
   end
 
@@ -168,7 +445,7 @@ defmodule MishkaAutomationWeb.Bots.Parts do
         current_user={@user}
         record_id={@bot && @bot.id}
         submit={:external}
-        defaults={@defaults}
+        defaults={Map.put(@defaults, :offer, {Tools, :pickable, []})}
         notify_dirty
       />
       <:footer>

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
   @moduledoc """
   A run of a workflow whose budget is spent is not started (#272): a plugin on
   `"automation:run:before_start"`. It reads the budgets the run's calls would count against (the
-  site's, the project's, the workflow's, and the person's for a run started by hand), each with
+  site's, the project's, the workflow's, and the person's for a run started by hand; for a bot's wake its
+  team's and its owner's), each with
   what it spent in its period, in **one query** (`MishkaAutomation.Spend.standing/1`). When one is
   at its cap, `refuse` is the budget gate's own sentence ("Held: this workflow's budget of the month
   is spent."), which a manual start answers and a trigger's skip keeps as its note.
@@ -29,7 +30,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
 
   alias MishkaAutomation.{Plugins, Spend}
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.{Cut, Gate, Told}
+  alias MishkaAutomation.Spend.{Cut, Gate, Subject, Told}
 
   @impl true
   def call(%{refuse: refuse} = data) when is_binary(refuse) and refuse != "", do: {:reply, data}
@@ -59,12 +60,21 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
 
   defp standing(workflow, data),
     do:
-      Spend.standing(%{
+      %{
         site_id: workflow.site_id,
         project_id: workflow.project_id,
         workflow_id: workflow.id,
         person_id: person(data)
-      })
+      }
+      |> Map.merge(of_bot(workflow))
+      |> Spend.standing()
+
+  # The workflow a bot runs as spends for its team and whoever answers for the bot too.
+  defp of_bot(%{bot_id: id} = workflow) when is_binary(id),
+    do:
+      workflow.site_id |> Subject.of(workflow.id) |> Map.take([:project_id, :team_id, :person_id])
+
+  defp of_bot(_workflow), do: %{}
 
   # Of several held at once, the one the gate would name.
   defp held(budgets) do

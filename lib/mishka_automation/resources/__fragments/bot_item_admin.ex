@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
   @moduledoc """
-  One bot's page's half of `MishkaAutomation.BotItem` (#59): its mailbox and its wakes, one table with two
-  views (`view`: `mail`, every item, or `wakes`, those it woke for), and the form of the "Talk to it" window.
+  The pages' half of `MishkaAutomation.BotItem` (#59, #58): a bot's mailbox and wakes and a team's, one table with three
+  views (`view`: `mail`, every item, `wakes`, those a bot woke for, or `folder`, one folder of a team's mailbox,
+  `MishkaAutomation.BotItem.in_folder/3`), and the form of the "Talk to it" window.
 
   `:list` reads the items of one site, `:master_list` those of every site for a master on All sites, the
   newest first. The page sends the bot in the filter `bot`.
@@ -18,10 +19,11 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
 
   require Ash.Query
 
+  alias MishkaAutomation.BotItem
   alias MishkaAutomation.Bots.Page
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @row [:asks, :card_id, :from_name]
+  @row [:asks, :card_id, :from_name, :bot_name, :answered_by_name, :person_has_it]
 
   calculations do
     calculate :from_name,
@@ -29,6 +31,30 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
               {MishkaAutomation.Resources.Calculations.PersonName, by: :from_id} do
       public? true
       description "Who wrote it, as the reader may read them."
+    end
+
+    calculate :answered_by_name,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :answered_by_id} do
+      public? true
+      description "Who answered it in the bot's place, as the reader may read them."
+    end
+
+    calculate :person_has_it,
+              :boolean,
+              expr(
+                exists(
+                  MishkaAutomation.BotTalk,
+                  bot_id == parent(bot_id) and key == parent(talk)
+                )
+              ) do
+      public? true
+      description "Whether a person has its talk, so the bot is silent in it."
+    end
+
+    calculate :bot_name, :string, expr(bot.name) do
+      public? true
+      description "The bot that holds it."
     end
 
     calculate :asks, :boolean, expr(exists(run.waits, kind == :decision and state == :open)) do
@@ -94,6 +120,16 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
             :state,
             :wake,
             :not_before,
+            :put_off_by,
+            :team_id,
+            :talk,
+            :room,
+            :guest,
+            :guest_name,
+            :times,
+            :limit,
+            :trail,
+            :answered_by_id,
             :taken_at,
             :ended_at,
             :answer,
@@ -111,6 +147,38 @@ defmodule MishkaAutomation.Resources.Fragments.BotItemAdmin do
         filter :bot, :text do
           visible false
           apply fn query, value, _assigns -> Ash.Query.filter(query, bot_id == ^value) end
+        end
+
+        filter :team, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.filter(query, team_id == ^value) end
+        end
+
+        filter :folder, :text do
+          visible false
+
+          apply fn query, value, assigns ->
+            BotItem.in_folder(query, value, assigns.current_user.site_id)
+          end
+        end
+
+        filter :kind, :text do
+          visible false
+
+          apply fn
+            query, "question", _assigns -> Ash.Query.filter(query, kind == :question)
+            query, "work", _assigns -> Ash.Query.filter(query, kind == :work)
+            query, "rule", _assigns -> Ash.Query.filter(query, kind == :rule)
+            query, _every, _assigns -> query
+          end
+        end
+
+        filter :q, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.filter(query, contains(text, ^Ash.CiString.new(value)))
+          end
         end
 
         filter :view, :text do

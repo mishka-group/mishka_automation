@@ -26,6 +26,7 @@ defmodule MishkaAutomation.AI.Judge.Rule do
   alias MishkaAutomation.AI.Evals.Material
   alias MishkaAutomation.AI.Judge.Said
   alias MishkaAutomation.Evals.Comparison
+  alias MishkaAutomation.Spend.Subject
 
   @tokens 1_000
 
@@ -150,14 +151,14 @@ defmodule MishkaAutomation.AI.Judge.Rule do
   defp paid_by(nil, _site_id), do: %{started_by_kind: :schedule, trial?: true}
 
   defp paid_by(run, site_id),
-    do: %{
-      run_id: run.id,
-      workflow_id: run.workflow_id,
-      project_id: Step.project_id(site_id, run.workflow_id),
-      actor_id: run.started_by_id,
-      started_by_kind: run.started_by_kind,
-      group_budgets: run.group_budgets || []
-    }
+    do:
+      Map.merge(Subject.of(site_id, run.workflow_id), %{
+        run_id: run.id,
+        workflow_id: run.workflow_id,
+        actor_id: run.started_by_id,
+        started_by_kind: run.started_by_kind,
+        group_budgets: run.group_budgets || []
+      })
 
   defp read(said, material, cost),
     do: %{

@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
 
   @doc """
   The address of Trust and budgets that opens the budget form: `:new`, or what it is for
-  (`workflows: [id]`, `person: id`, `project: id`), or one budget to change (`budget: id`).
+  (`workflows: [id]`, `person: id`, `team: id`, `project: id`), or one budget to change (`budget: id`).
   """
   @spec path(:new | keyword()) :: String.t()
   def path(:new), do: Routes.trust_path(budget: "new")
@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
     do: Routes.trust_path(budget: "new", workflows: Enum.join(ids, ","))
 
   def path(person: id), do: Routes.trust_path(budget: "new", person: id)
+  def path(team: id), do: Routes.trust_path(budget: "new", team: id)
   def path(project: id), do: Routes.trust_path(budget: "new", project: id)
   def path(budget: id), do: Routes.trust_path(budget: id)
 
@@ -61,6 +62,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
       scope: picked[:scope] || "workflow",
       workflow_ids: picked[:workflow_ids] || [],
       project_id: picked[:project_id],
+      team_id: picked[:team_id],
       person_id: picked[:person_id]
     }
     |> Map.merge(site_hints(user, user.site_id))

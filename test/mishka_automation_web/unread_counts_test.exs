@@ -97,6 +97,8 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
   defp address("/automation/knowledge/notes/:id", ctx),
     do: Routes.knowledge_note_path(ctx.note.id)
 
+  # The teams stand on the Bots page.
+  defp address("/automation/bots/teams", _ctx), do: Routes.bots_path()
   defp address("/automation/evals/:id", _ctx), do: Routes.eval_suite_path("knowledge")
   defp address("/automation/hub/clients/:id", ctx), do: Routes.hub_client_path(ctx.key.id)
   defp address("/automation/hub/servers/:id", ctx), do: Routes.hub_server_path(ctx.server.id)

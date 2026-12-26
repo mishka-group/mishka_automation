@@ -26,6 +26,9 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseBudgetHeld do
   is never passed. A call that finds no room by then waits again at its run's place. At most 50
   waits of a site go in one pass. A run whose job has not parked it yet waits for the next one.
 
+  The items of bots that wait for a budget begin with it (`MishkaAutomation.Bots.Wakes.room/0`), one query
+  more.
+
   One query when nothing waits, whatever the sites; for a site with waits two (its budgets with what
   they spent, its calls in flight), two more when a provider holds some, and one for each budget
   with room.
@@ -41,6 +44,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseBudgetHeld do
 
   require Ash.Query
 
+  alias MishkaAutomation.Bots.Wakes
   alias MishkaAutomation.{ModelProvider, Spend, Wait}
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.{InFlight, ProviderCap}
@@ -70,7 +74,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseBudgetHeld do
       |> Enum.group_by(& &1.site_id, & &1.held_by_id)
       |> Enum.sum_by(fn {site_id, ids} -> of_site(site_id, Enum.sort(ids)) end)
 
-    {:ok, released}
+    {:ok, released + Wakes.room()}
   end
 
   defp open do

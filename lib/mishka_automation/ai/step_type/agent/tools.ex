@@ -83,6 +83,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.AI.Skills
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.AssistantMessage
+  alias MishkaAutomation.Bots.Guests
   alias MishkaAutomation.Engine.{Hooks, Lines}
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
@@ -232,6 +233,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            site_id: site_id,
            group: "all",
            read_only: false,
+           visitor: Guests.run?(origin[:run_id], site_id),
            origin: origin
          }) do
       {:ok, caller} -> {:ok, caller}
@@ -248,7 +250,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   defp offered(caller, names) do
     names = Enum.uniq(names)
     answers = Catalog.verdicts(caller, "all", names)
-    found = for {name, {:ok, tool, _verdict}} <- answers, into: %{}, do: {name, tool}
+
+    found =
+      for {name, {:ok, tool, _verdict}} <- answers,
+          may?(caller, tool),
+          into: %{},
+          do: {name, tool}
 
     wires =
       names
@@ -261,6 +268,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
        {wire, %{tool: tool, name: name, effect: MishkaAutomation.Tools.effect(tool)}}
      end), missing, Catalog.kept_from(answers, names, caller.site_id)}
   end
+
+  # A bot's wake for a guest is offered only what a visitor of the site may read.
+  defp may?(%{visitor: true}, tool), do: Guests.may?(tool)
+  defp may?(_caller, _tool), do: true
 
   @doc """
   The name a provider takes for the hub tool `name`: letters, digits, `_` and `-` only, at most 64
@@ -684,13 +695,20 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     key = "#{plan.key}:#{id}"
     started = System.monotonic_time(:millisecond)
 
+    caller = Guests.caller(plan.caller, entry.tool)
+    args = arguments(args)
+
     answer =
-      Call.run(plan.caller, entry.name, arguments(args),
+      Call.run(caller, entry.name, args,
         asked: asked?,
         asked_first: asked?,
         key: key,
         most: @result_most - 1_000
       )
+
+    # A read made as nobody is still a call of the run's own account in the hub's log.
+    if caller.open,
+      do: Call.log(plan.caller, entry.name, elem(answer, 0), %{args: args, started: started})
 
     logged(answer, plan, entry, %{key: key, ms: System.monotonic_time(:millisecond) - started})
     handed(answer, id)

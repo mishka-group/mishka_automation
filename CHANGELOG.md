@@ -3,8 +3,25 @@
 ## 0.0.1
 
 - Initial version
-- A master who looks at one site makes a bot there with nobody picked under "Who answers for it", and answers for it
-  themselves; the site reads "A master". Somebody of the site still gives no bot to a master.
+- A master who looks at one site makes a bot or a team there with nobody picked under "Who answers for it", and answers
+  for it themselves; the site reads "A master". Somebody of the site still gives none to a master.
+- A bot has a policy for each of its tools: it runs alone, asks a person first, or is never used. A tool is given by a
+  person who may use it, with why, and taken away with Undo. A bot may now be given tools that write.
+- A guest of a chat gets no tool that changes something, and reads only what a visitor of the site may. What a chat
+  asks for asks a person first before it changes anything.
+- A reply of a bot can wait for a person, who sends it, changes it or drops it.
+- A bot and a team ask for their next level with the evidence of their wakes, and are lowered at once with why. None of
+  the bots of a team works above it.
+- "A rule to keep" in "Talk to it": each later wake is told it, for the whole team when the bot is in one. An answer in a
+  bot's place can keep one too.
+- Teams of bots: a few bots with one mailbox, one budget and a lead, on a page of their own. A person holds a team with
+  why; a held team, and one whose budget is spent, starts nothing and loses no mail. "Bots on duty" on the Overview
+  and the teams on the live map are real.
+- The mailbox of a team: answer in a bot's place, give an item to another bot, put it away, close it or open it
+  again. A bot stays silent in a talk a person took over until it is given back or 24 hours pass.
+- A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
+  sentence, and no model is asked. The same reason twice is one wake.
+- A budget can be for a team of bots.
 - What a chat told is deleted at night once it is older than its account keeps it. The nightly job was refused on every
   site, so nothing had been deleted.
 - A bot whose model did not pass Safety, or whose job falls back to one that did not, is refused with the reason under

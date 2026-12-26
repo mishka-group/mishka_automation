@@ -15,7 +15,7 @@ defmodule MishkaAutomation.AI.BudgetStartTest do
   import MishkaAutomation.Test.Spend
 
   alias MishkaAutomation.{Repo, Signal, Trigger}
-  alias MishkaAutomation.Spend.{Cut, Told}
+  alias MishkaAutomation.Spend.Told
   alias MishkaCmsCore.Notify.Notification
 
   require Ash.Query
@@ -56,16 +56,6 @@ defmodule MishkaAutomation.AI.BudgetStartTest do
   defp spent!(ctx, budget, usage) do
     usage!(ctx.site, Keyword.put(usage, :cost, "5.00"))
     budget!(ctx.site, Keyword.put(budget, :cap, 5))
-  end
-
-  # The tasks that tell are over.
-  defp quiet_tasks do
-    for pid <- Task.Supervisor.children(Cut.tasks()) do
-      ref = Process.monitor(pid)
-      assert_receive {:DOWN, ^ref, :process, _pid, _why}
-    end
-
-    :ok
   end
 
   test "a manual start of a workflow whose budget is spent is refused with its sentence", ctx do

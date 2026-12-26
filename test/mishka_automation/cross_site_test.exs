@@ -35,7 +35,12 @@ defmodule MishkaAutomation.CrossSiteTest do
   alias MishkaAutomation.{
     Alert,
     Bot,
+    BotHold,
     BotItem,
+    BotRule,
+    BotTalk,
+    BotTeam,
+    BotTool,
     Branch,
     CheckPack,
     CodingFile,
@@ -826,6 +831,23 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.bot_item()
     |> Generator.generate()
 
+    # A rule it keeps, beside the tool it is made with.
+    [bot_id: bot.id] |> Keyword.merge(opts) |> Generator.bot_rule() |> Generator.generate()
+
+    # A team that a person holds, and a talk of the bot that a person has (#58).
+    team = opts |> Generator.bot_team() |> Generator.generate()
+
+    hold =
+      opts
+      |> Keyword.merge(team_id: team.id, actor: owner)
+      |> Generator.bot_hold()
+      |> Generator.generate()
+
+    talk =
+      [bot_id: bot.id, by_id: owner.id, tenant: site.id]
+      |> Generator.bot_talk()
+      |> Generator.generate()
+
     # A runner that holds its key, sent work for the site's project.
     paired =
       Generator.generate(
@@ -945,6 +967,9 @@ defmodule MishkaAutomation.CrossSiteTest do
       shadow: shadow,
       share: share,
       bot: bot,
+      bot_team: team,
+      bot_hold: hold,
+      bot_talk: talk,
       admin: admin,
       helper: helper,
       newcomer: newcomer,
@@ -1359,6 +1384,63 @@ defmodule MishkaAutomation.CrossSiteTest do
        fn actor, home, there ->
          told = %{bot_id: there.bot.id, text: "Hello?", wake: false}
          Scope.create(BotItem, :say, told, actor, home.site.id)
+       end},
+      {Bot, [:move, :master_move], "moves a bot to a team of another site",
+       fn actor, home, there ->
+         Scope.update(fresh(home, Bot, home.bot.id), :move, %{team_id: there.bot_team.id}, actor)
+       end},
+      {BotItem, [:give, :master_give], "gives an item to a bot of another site",
+       fn actor, home, there ->
+         bot = fresh(home, Bot, home.bot.id)
+         {:ok, _member} = Scope.update(bot, :move, %{team_id: home.bot_team.id}, actor)
+         [item] = BotItem |> rows(home.site.id) |> Enum.filter(&(&1.bot_id == bot.id))
+         Scope.update(item, :give, %{bot_id: there.bot_team.lead_id}, actor)
+       end},
+      {BotTool, [:give, :master_give], "gives a tool to a bot of another site",
+       fn actor, home, there ->
+         told = %{bot_id: there.bot.id, name: "knowledge.ask"}
+         Scope.create(BotTool, :give, told, actor, home.site.id)
+       end},
+      {BotRule, [:keep, :master_keep], "gives a rule to a bot of another site",
+       fn actor, home, there ->
+         Scope.create(BotRule, :keep, %{bot_id: there.bot.id, text: "Hi."}, actor, home.site.id)
+       end},
+      {BotRule, [:keep, :master_keep], "gives a rule to a team of another site",
+       fn actor, home, there ->
+         told = %{team_id: there.bot_team.id, text: "Hi."}
+         Scope.create(BotRule, :keep, told, actor, home.site.id)
+       end},
+      {Bot, [:ask_up, :master_ask_up], "asks a person of another site to raise a bot",
+       fn actor, home, there ->
+         told = %{to_id: there.admin.id, why: "It did well."}
+         Scope.update(fresh(home, Bot, home.bot.id), :ask_up, told, actor)
+       end, control: false},
+      {BotTeam, [:ask_up, :master_ask_up], "asks a person of another site to raise a team",
+       fn actor, home, there ->
+         told = %{to_id: there.admin.id, why: "It did well."}
+         Scope.update(fresh(home, BotTeam, home.bot_team.id), :ask_up, told, actor)
+       end, control: false},
+      {BotTeam, [:create, :master_create], "makes a team in a project of another site",
+       fn actor, home, there ->
+         told = %{name: "Theirs", job: "Answers.", project_id: there.project.id}
+         Scope.create(BotTeam, :create, told, actor, home.site.id)
+       end},
+      {BotTeam, [:edit, :master_edit], "gives a team to a person of another site",
+       fn actor, home, there ->
+         home
+         |> fresh(BotTeam, home.bot_team.id)
+         |> Scope.update(:edit, %{owner_id: there.admin.id}, actor)
+       end},
+      {BotTeam, [:archive, :master_archive], "sends a team's mail to a team of another site",
+       fn actor, home, there ->
+         told = %{archive_note: "Moved.", mail: :move, to_team_id: there.bot_team.id}
+         made = %{name: "Old", job: "Answers.", lead_name: "Old lead"}
+         {:ok, old} = Scope.create(BotTeam, :create, made, actor, home.site.id)
+         Scope.update(old, :archive, told, actor)
+       end},
+      {BotHold, [:hold, :master_hold], "holds a team of another site",
+       fn actor, home, there ->
+         Scope.create(BotHold, :hold, %{team_id: there.bot_team.id}, actor, home.site.id)
        end},
       # A master's bulk action over the workflows of several sites is All sites' own.
       {MishkaAutomation.BulkWork, [:begin], "changes many workflows of another site",
@@ -2291,6 +2373,17 @@ defmodule MishkaAutomation.CrossSiteTest do
   @engine_only [
     # A wake names its run by itself (`MishkaAutomation.Bots.Wakes`).
     {BotItem, :taken},
+    # A chat, a schedule or a signal writes an item, and a talk is taken over with one (`MishkaAutomation.Bots.Mail`).
+    {BotItem, :hear},
+    {BotItem, :pass},
+    {BotItem, :to_team},
+    {BotTeam, :led},
+    # The level of a bot follows the workflow it runs as (`MishkaAutomation.Bots.Levels`).
+    {Bot, :leveled},
+    {BotTeam, :leveled},
+    # The tools a bot is made with are the ones its form named (`MishkaAutomation.Resources.Changes.BotMade`).
+    {BotTool, :made_with},
+    {BotTalk, :take},
     {Run, :wake_bot},
     # The workflow a bot runs as is kept by the bot's own actions (`MishkaAutomation.Bots.Body`).
     {Workflow, :create_for_bot},

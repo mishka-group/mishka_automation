@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Resources.Validations.OnSite do
   @moduledoc """
   Holds a row's link to another row to its own site: the id in `field` names a row of `resource`
   read in the changeset's site (one count, by id), so another site's row is "not found" whatever
-  id is typed. `where` narrows the row it may name (`[kind: ["api_key", "bearer"]]`: a value or
-  one of a list), and `message` is the sentence under the field, a `gettext_noop/1` msgid of the
+  id is typed. `where` narrows the row it may name (`[kind: ["api_key", "bearer"]]`: a value, none
+  or one of a list), and `message` is the sentence under the field, a `gettext_noop/1` msgid of the
   core's default domain, translated when it is refused. A nil id passes (the attribute's
   own `allow_nil?` decides); a row with no site to read in is refused.
 
@@ -59,6 +59,9 @@ defmodule MishkaAutomation.Resources.Validations.OnSite do
     Enum.reduce(where, query, fn
       {field, values}, query when is_list(values) ->
         Ash.Query.filter(query, ^Ash.Expr.ref(field) in ^values)
+
+      {field, nil}, query ->
+        Ash.Query.filter(query, is_nil(^Ash.Expr.ref(field)))
 
       {field, value}, query ->
         Ash.Query.filter(query, ^Ash.Expr.ref(field) == ^value)

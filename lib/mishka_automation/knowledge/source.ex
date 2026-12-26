@@ -142,7 +142,7 @@ defmodule MishkaAutomation.Knowledge.Source do
   require Ash.Query
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Knowledge.Parser
+  alias MishkaAutomation.Knowledge.{Parser, Reader}
   alias MishkaAutomation.Plugins
 
   @formats %{markdown: "text/markdown", html: "text/html", text: "text/plain"}
@@ -601,7 +601,10 @@ defmodule MishkaAutomation.Knowledge.Source do
     with {:ok, %{source: source}} <- among(key, sources),
          {:ok, records} <-
            source.resource
-           |> Ash.Query.for_read(source.read, %{}, actor: reader.actor, tenant: reader.site_id)
+           |> Ash.Query.for_read(source.read, %{},
+             actor: Reader.reads_as(reader),
+             tenant: reader.site_id
+           )
            |> Ash.Query.filter(id in ^Enum.uniq(ids))
            |> Ash.Query.select([])
            |> Ash.read(page: page(source, length(ids))) do
