@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def state(%{state: :connected}), do: entry(:ok, gettext("Connected"), "mk-pulse-g")
   def state(%{state: :idle}), do: entry(:mute, gettext("Idle"))
   def state(%{state: :paused}), do: entry(:mute, gettext("Paused"))
+  def state(%{state: :key_ended}), do: entry(:bad, gettext("Its key ended"))
   def state(%{state: :waiting}), do: entry(:warn, gettext("Waiting for its first call"))
   def state(%{state: :not_paired}), do: entry(:info, gettext("Not paired yet"))
   def state(%{state: :unpaired}), do: entry(:bad, gettext("Unpaired"))
@@ -67,6 +68,9 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
     do: gettext("It never connected, so it has no key. Its pairing code stops at once.")
 
   def key_ends(%{key_name: nil}, _use), do: gettext("Its key stops at once.")
+
+  def key_ends(%{state: :key_ended, key_name: name}, _use),
+    do: gettext("Its key \"{$name}\" does not work any more.", name: name)
 
   def key_ends(%{key_name: name}, %{count: 0}),
     do:
@@ -146,7 +150,10 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   @spec load(CodingMachine.t()) :: String.t()
   def load(%{state: :paused}), do: gettext("takes no new task")
   def load(%{state: :not_paired}), do: gettext("its code ended")
-  def load(%{state: :idle, seen_at: at}), do: gettext("last seen {$when}", when: RunRows.ago(at))
+
+  def load(%{state: state, seen_at: at}) when state in [:idle, :key_ended],
+    do: gettext("last seen {$when}", when: RunRows.ago(at))
+
   def load(%{state: :waiting} = machine), do: code_ends(machine)
 
   def load(%{at_once: count}),
@@ -223,6 +230,11 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
     cond do
       not Open.now?(machine, now) ->
         opens({Open.opens(machine, now), machine}, machine.site_id)
+
+      machine.state == :key_ended ->
+        gettext("The key of the machine {$name} does not work any more: it was revoked or ended.",
+          name: name(machine)
+        )
 
       machine.state == :idle ->
         gettext("The machine {$name} is off: it was last seen {$when}.",

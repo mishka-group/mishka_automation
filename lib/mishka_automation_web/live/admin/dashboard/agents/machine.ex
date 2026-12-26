@@ -78,7 +78,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     {:ok, new_socket}
   end
 
-  defp topics(site_id), do: Topics.coding(site_id) ++ Topics.hub_calls(site_id)
+  # The key its agent signs in with is one of the hub's: revoked there, the machine says so.
+  defp topics(site_id),
+    do: Topics.coding(site_id) ++ Topics.hub_calls(site_id) ++ Topics.hub_clients(site_id)
 
   defp load(%{assigns: %{on?: true, at: id, current_user: user}} = socket) when is_binary(id) do
     case CodingMachine.of(id, user, MachineWords.loads()) do
@@ -758,6 +760,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         ),
       act: gettext("Take work again"),
       event: "machine_resume"
+    }
+
+  defp says(%{state: :key_ended} = machine),
+    do: %{
+      tone: :bad,
+      icon: "key",
+      title: gettext("Its key does not work any more"),
+      text:
+        gettext(
+          "The key \"{$name}\" was revoked or ended on the MCP hub, so its agent cannot call. Give the machine a new key and pair it again.",
+          name: machine.key_name || ""
+        ),
+      act: gettext("Make a new key"),
+      event: "machine_new_key"
     }
 
   defp says(%{state: :idle, kind: :mcp} = machine),
