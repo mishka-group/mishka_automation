@@ -152,7 +152,11 @@ defmodule MishkaAutomation.Template.SharePost do
   end
 
   @doc "What the message says: its words, and under them the post's address."
-  @spec message(%{message: String.t(), posts_at: String.t()}) :: String.t()
+  @spec message(%{
+          :message => String.t(),
+          :posts_at => String.t(),
+          optional(atom()) => term()
+        }) :: String.t()
   def message(%{message: message, posts_at: posts_at}),
     do: message <> "\n\n" <> String.trim_trailing(posts_at, "/") <> "/{{input.post.slug}}"
 end

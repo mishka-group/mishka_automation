@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Channels.Rules do
   end
 
   @doc "The rules of `account`, each as it begins until a person changed it."
-  @spec of(%{rules: map()}) :: t()
+  @spec of(%{:rules => map(), optional(atom()) => term()}) :: t()
   def of(%{rules: rules}) do
     {:ok, rules} = builder(rules)
     rules
@@ -58,7 +58,10 @@ defmodule MishkaAutomation.Channels.Rules do
   def answerers, do: ["linked", "admin"]
 
   @doc "Who may start a workflow from `room` of `account`: the stricter of the two."
-  @spec work(%{rules: map()}, %{work: String.t() | nil}) :: String.t()
+  @spec work(
+          %{:rules => map(), optional(atom()) => term()},
+          %{:work => String.t() | nil, optional(atom()) => term()}
+        ) :: String.t()
   def work(account, %{work: here}), do: stricter(of(account).work, here)
 
   defp stricter(rule, nil), do: rule
