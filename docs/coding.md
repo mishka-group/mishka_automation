@@ -634,7 +634,8 @@ moves no task that is made. The rules of the section above hold for a group's ma
 ### Who answers `tasks.ask`
 
 Whoever holds `automation:agents:write` and whoever made the task, by the one rule of Decisions. The card is
-the plugin's, so being the person of the agent gives nobody a say. A task that waits for a person keeps its
+the plugin's, so being the person of the agent gives nobody a say. It carries the name of the workflow whose step
+made the task, which "Answered lately" shows. A task that waits for a person keeps its
 machine, however long that takes.
 
 ### Keeping

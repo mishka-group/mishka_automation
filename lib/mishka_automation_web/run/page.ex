@@ -1164,7 +1164,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   The answers from outside `run` waits for (`MishkaAutomation.Engine.Outside`), the one whose time ends
   first at the top: each its `step`'s name, `for` whom, `until` when at the latest, and what its step type
-  says of it (`text`, `path` and `fix`, nil when it says nothing). One read of the step type for each type.
+  says of it (`text`, the `title` of what waits, `path` and `fix`, nil when it says nothing). One read of the step type for each type.
   """
   @spec outside(Run.t()) :: [map()]
   def outside(%{waits: waits, site_id: site_id} = run) when is_list(waits) do
@@ -1173,7 +1173,7 @@ defmodule MishkaAutomationWeb.Run.Page do
     told = waits |> Enum.group_by(& &1.outside_type, & &1.outside_key) |> told(site_id)
 
     for wait <- waits do
-      %{text: nil, path: nil, fix: nil}
+      %{text: nil, title: nil, path: nil, fix: nil}
       |> Map.merge(Map.get(told, wait.outside_key, %{}))
       |> Map.merge(%{
         id: wait.id,

@@ -74,6 +74,10 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     assert words =~ "Any machine may take it."
     refute words =~ "until its time"
 
+    # Two waits of one step are told apart by what each asks.
+    assert has_element?(view, "[data-testid=run-outside-title]", "Say Dubai")
+    assert has_element?(view, "[data-testid=run-outside-title]", "Say Riyadh")
+
     assert has_element?(
              view,
              "[data-testid=run-outside-open][href='#{Routes.coding_job_path(id)}']"
@@ -203,3 +207,9 @@ defmodule MishkaAutomationWeb.Coding.RunWaitsTest do
     assert Text.unmarked(message) =~ "Write it as JSON, such as"
   end
 end
+
+      # Under "Answered lately" it stands by its workflow, as every card does.
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      page = card_page(ctx, %{id: nil})
+      page |> element("[data-testid=deck-tabs-answered]") |> render_click()
+      assert has_element?(page, "[data-testid=lately-row]", "Cities")

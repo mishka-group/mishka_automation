@@ -246,7 +246,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
             data-testid="run-outside-one"
           >
             <span class="min-w-0 shrink grow basis-[240px] [overflow-wrap:anywhere]">
-              <b class="text-[#17161a]">{wait.step}</b> {wait.text}
+              <b class="text-[#17161a]">{wait.step}</b>
+              <span :if={wait.title} data-testid="run-outside-title">
+                {gettext("\"{$title}\".", title: wait.title)}
+              </span>
+              {wait.text}
               {gettext("With no answer it goes on in")}
               <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
                 id={"run-outside-left-" <> wait.id}
