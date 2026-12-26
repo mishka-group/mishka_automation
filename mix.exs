@@ -157,6 +157,8 @@ defmodule MishkaAutomation.MixProject do
       # an index or an embedding needs, and the looks of the prompts in shadow.
       # Knowledge's pieces and vectors need pgvector: a host's repo installs what every extension
       # declares here (`MishkaCmsCore.Runtime.Handlers.BootHandler.postgres_extensions/2`).
+      # `runner_release` is the version of the runner people download, nil while none is released
+      # (`MishkaAutomation.Coding.Machines.Download`).
       env: [
         oban_queues: [
           automation: 10,
@@ -167,7 +169,8 @@ defmodule MishkaAutomation.MixProject do
           knowledge_embed: 3,
           knowledge_eval: 2
         ],
-        postgres_extensions: [MishkaAutomation.Knowledge.Pgvector]
+        postgres_extensions: [MishkaAutomation.Knowledge.Pgvector],
+        runner_release: nil
       ]
     ]
   end

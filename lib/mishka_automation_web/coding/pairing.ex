@@ -16,10 +16,14 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   whose key the agent must use, since a machine that has an owner is paired by nobody else's agent. Once the
   code was used the drawer says so by itself (`heard/2`), with the way to the machine.
 
+  For a runner it is one command, and once a runner is released (`MishkaAutomation.Coding.Machines.Download`)
+  the steps from its download to its start.
+
   ## Test ids
 
   `coding-pair-window`, `coding-pair-save`, `coding-code-drawer`, `coding-code`, `coding-command`,
   `coding-key-command`, `coding-login`, `coding-tell`, `coding-work`, each `coding-step`,
+  `coding-download`, `coding-unpack`, `coding-start`, `coding-guide`, `coding-runner-later`,
   `coding-code-copy`, `coding-code-open`, `coding-code-close`, `coding-key-note`, `coding-owner`,
   `coding-paired`.
   """
@@ -28,7 +32,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Machines.PairForm
+  alias MishkaAutomation.Coding.Machines.{Download, PairForm}
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Hub
   alias MishkaAutomation.Hub.Page.Facts
@@ -129,7 +133,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   What the drawer shows of `machine` and its clear `code`: the `command` to run, `where` it goes,
   `key?`, whether the person makes a key for it first, `login`, what signs it in with the browser
   (`connect/1`), its `agent`, `server`, what the site is called there, and `tell`, the words that is told after
-  that, nil for a runner. The words stand apart, since a command may be a whole file.
+  that, nil for a runner. The words stand apart, since a command may be a whole file. `release` is the runner to
+  download first (`MishkaAutomation.Coding.Machines.Download`), nil for an agent and while none is released.
   """
   @spec shown(CodingMachine.t(), String.t()) :: map()
   def shown(machine, code) do
@@ -142,7 +147,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         kind: machine.kind,
         code: code,
         owner: nil,
-        paired?: false
+        paired?: false,
+        release: if(machine.kind != :mcp, do: Download.released())
       },
       command(machine, origin, code)
     )
@@ -348,6 +354,9 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
             }
           ]} />
         </Components.drawer_section>
+        <Components.drawer_section :if={@new_code.release} title={gettext("On the machine")}>
+          <.numbered steps={[{start_step(@new_code.release), 1}]} />
+        </Components.drawer_section>
         <Components.drawer_section :if={@new_code.server} title={gettext("Give it the work")}>
           <p class="m-0 mb-2 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
             {work_step(@new_code).note}
@@ -368,14 +377,15 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         </div>
         <Components.drawer_section title={gettext("On the machine")}>
           <.steps :if={@new_code.tell} new_code={@new_code} />
+          <.runner_steps :if={@new_code.release} new_code={@new_code} />
           <Components.drawer_code
-            :if={is_nil(@new_code.tell)}
+            :if={is_nil(@new_code.tell) and is_nil(@new_code.release)}
             id="coding-command"
             title={@new_code.where}
             code={@new_code.command}
           />
           <p
-            :if={@new_code.kind != :mcp}
+            :if={@new_code.kind != :mcp and is_nil(@new_code.release)}
             class="mt-2 mb-0 text-[11.5px] font-bold text-[#6f6d68]"
             data-testid="coding-runner-later"
           >
@@ -434,7 +444,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   defp steps(assigns) do
     steps = assigns.new_code |> steps_of() |> Enum.with_index(1)
     {_step, starts} = Enum.find(steps, fn {step, _number} -> step.key == :tell end)
-    assigns = assign(assigns, steps: steps, starts: starts, group: @group)
+    assigns = assign(assigns, steps: steps, starts: starts)
 
     ~H"""
     <p
@@ -452,6 +462,41 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         server: @new_code.server
       )}
     </p>
+    <.numbered steps={@steps} />
+    """
+  end
+
+  attr(:new_code, :map, required: true)
+
+  defp runner_steps(%{new_code: %{release: release} = new_code} = assigns) do
+    steps = download_steps(release) ++ [pair_step(new_code), start_step(release)]
+    assigns = assign(assigns, :steps, Enum.with_index(steps, 1))
+    ~H"<.numbered steps={@steps} />"
+  end
+
+  attr(:release, :map,
+    required: true,
+    doc: "`MishkaAutomation.Coding.Machines.Download.released/0`"
+  )
+
+  @doc "The numbered steps that put the released runner over an older one, which keeps its key."
+  def update_steps(assigns) do
+    # The window with the pairing code is on the same page, so these have ids of their own.
+    steps =
+      (download_steps(assigns.release) ++ [again_step()])
+      |> Enum.map(&%{&1 | id: "new-" <> &1.id})
+      |> Enum.with_index(1)
+
+    assigns = assign(assigns, :steps, steps)
+    ~H"<.numbered steps={@steps} />"
+  end
+
+  attr(:steps, :list, required: true, doc: "each step with its number")
+
+  defp numbered(assigns) do
+    assigns = assign(assigns, :group, @group)
+
+    ~H"""
     <ol class="m-0 flex list-none flex-col gap-3.5 p-0">
       <li
         :for={{step, number} <- @steps}
@@ -475,6 +520,16 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
               class="font-bold text-inherit underline"
             >
               {gettext("Make a key for it in the hub")}
+            </.link>
+            <.link
+              :if={step[:link]}
+              href={elem(step.link, 1)}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-bold text-inherit underline"
+              data-testid="coding-guide"
+            >
+              {elem(step.link, 0)}
             </.link>
           </p>
           <div :if={step[:code]} class="mt-2">
@@ -511,6 +566,69 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     keyed ++
       [add_step(new_code)] ++ login ++ [tell_step(new_code), see_step(), work_step(new_code)]
   end
+
+  defp download_steps(release),
+    do: [
+      %{
+        key: :download,
+        title: gettext("Download the runner {$version}", version: release.version),
+        note:
+          gettext(
+            "On a computer with Linux and Docker, x86_64 or arm64. It needs no Elixir, only the packages of OpenSSL 3 and of the certificates, which most computers have."
+          ),
+        id: "coding-download",
+        where: gettext("In the terminal"),
+        code: release.get
+      },
+      %{
+        key: :unpack,
+        title: gettext("Check it and unpack it"),
+        note:
+          gettext(
+            "It says \"OK\" behind the name of the file. If it does not, nothing is unpacked: delete both files and download them again."
+          ),
+        id: "coding-unpack",
+        where: gettext("In the same terminal"),
+        code: release.unpack
+      }
+    ]
+
+  defp pair_step(new_code),
+    do: %{
+      key: :pair,
+      title: gettext("Pair it with this site"),
+      note: gettext("Within the ten minutes of the code."),
+      id: "coding-command",
+      where: gettext("In the same terminal"),
+      code: new_code.command
+    }
+
+  defp start_step(release),
+    do: %{
+      key: :start,
+      title: gettext("Start it"),
+      note:
+        gettext(
+          "It works as long as this command runs. Before its first task it needs the image of its sandbox, and to run an agent a model and its key."
+        ),
+      link: {gettext("How to set these up"), release.guide},
+      id: "coding-start",
+      where: gettext("In the same terminal"),
+      code: "mishka-runner run"
+    }
+
+  defp again_step,
+    do: %{
+      key: :again,
+      title: gettext("Stop the old one and start the new one"),
+      note:
+        gettext(
+          "Stop the runner where it runs, then start it there again with its settings. It keeps its key, so it needs no new code."
+        ),
+      id: "coding-start",
+      where: gettext("In the terminal"),
+      code: "mishka-runner run"
+    }
 
   defp key_step,
     do: %{
