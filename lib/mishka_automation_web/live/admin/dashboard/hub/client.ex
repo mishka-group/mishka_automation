@@ -59,6 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   alias MishkaAutomation.Hub.{Auth, Catalog, Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, Topics}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -77,7 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
-  alias Phoenix.LiveView.{AsyncResult, JS}
+  alias Phoenix.LiveView.AsyncResult
 
   @page MishkaAutomation.Events.hub_client_page()
   @scope_window "hub-scope-window"
@@ -91,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(numbers: AsyncResult.loading(), recent: AsyncResult.loading(), new_key: nil)
       |> assign(scoping?: false, form_round: 0, active_timer: nil)
       |> assign(making_key?: false)
+      |> assign(registration?: HubSettings.registration?(socket.assigns.current_user.site_id))
       |> assign(rule_target: nil, rule_edit: nil)
       |> assign(call: nil)
       |> Ask.attach()
@@ -240,12 +242,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       case result do
         {:ok, rotated} ->
           socket
-          |> assign(:new_key, %{
-            id: rotated.id,
-            name: rotated.name,
-            token: rotated.__metadata__[:token],
-            address: Facts.address(socket.assigns.origin, rotated.group)
-          })
+          |> assign(:new_key, KeyWindow.made(rotated, kept_for(params, client.site_id)))
           |> Windows.open(@key_drawer, :drawer)
           |> load()
 
@@ -390,12 +387,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       socket
       |> Windows.close(KeyWindow.id())
       |> assign(:making_key?, false)
-      |> assign(:new_key, %{
-        id: made.id,
-        name: made.name,
-        token: made.__metadata__[:token],
-        address: Facts.address(socket.assigns.origin, made.group)
-      })
+      |> assign(:new_key, KeyWindow.made(made))
       |> Windows.open(@key_drawer, :drawer)
 
     {:noreply, new_socket}
@@ -566,42 +558,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         defaults={KeyWindow.from(@client)}
       />
 
-      <UIAdapter.drawer
-        id="hub-key-drawer"
-        title={gettext("The new key")}
-        sub={gettext("Shown once. Copy it now.")}
-        icon="key"
-        request_close={JS.push("hub_key_done")}
-        data-testid="hub-key-drawer"
-      >
-        <div :if={@new_key} class="flex flex-col gap-4">
-          <div class={["rounded-xl px-[13px] py-[11px]", Components.dark_block_class()]}>
-            <span
-              class={[Components.mono_font(), "text-[12.5px] text-[#e8e6f0] [overflow-wrap:anywhere]"]}
-              data-testid="hub-key-token"
-            >
-              {@new_key.token}
-            </span>
-          </div>
-          <Components.drawer_note tone={:warn}>
-            {gettext(
-              "The old key stopped. This is the only time the new one is readable: give it to what used the old one."
-            )}
-          </Components.drawer_note>
-        </div>
-        <:actions>
-          <Components.action_button :if={@new_key} phx-click={LivePage.copy(@new_key.token)}>
-            {gettext("Copy the key")}
-          </Components.action_button>
-          <Components.action_button
-            variant={:primary}
-            phx-click="hub_key_done"
-            data-testid="hub-key-done"
-          >
-            {gettext("I saved it")}
-          </Components.action_button>
-        </:actions>
-      </UIAdapter.drawer>
+      <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
 
       <Calls.drawer call={@call} />
 
@@ -690,4 +647,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   # "Stop the old key now" names 0 minutes; Rotate names none, so the site's own count.
   defp overlap(%{"overlap" => "0"}), do: %{overlap_minutes: 0}
   defp overlap(_params), do: %{}
+
+  # How many minutes the old key still works.
+  defp kept_for(%{"overlap" => "0"}, _site_id), do: 0
+  defp kept_for(_params, site_id), do: HubSettings.rotate_overlap_minutes(site_id)
 end

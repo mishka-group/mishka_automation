@@ -816,6 +816,11 @@ defmodule MishkaAutomationWeb.HubPageTest do
       new = view |> element("[data-testid=hub-key-token]") |> render() |> clear_key()
       assert "mhub_" <> _rest = new
       refute new == old
+      assert has_element?(view, "[data-testid=hub-key-old]", "The old key stopped.")
+
+      # As a new key's window: where it goes, for the agent picked.
+      connect = "#hub-key-drawer [data-testid=hub-connect-text]"
+      assert has_element?(view, connect, "/mcp/read")
 
       assert {:error, :unauthorized} = sign_in(ctx.site, old, "read")
       assert {:ok, %Caller{client_id: id}} = sign_in(ctx.site, new, "read")
@@ -841,6 +846,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       kept = view |> element("[data-testid=hub-key-token]") |> render() |> clear_key()
       assert {:ok, %Caller{}} = sign_in(ctx.site, old, "read")
+      assert unmarked(render(view)) =~ "The old key works for 30 more minutes."
       view |> element("[data-testid=hub-key-done]") |> render_click()
 
       view |> element("[data-testid=hub-client-head-rotate_now]") |> render_click()
