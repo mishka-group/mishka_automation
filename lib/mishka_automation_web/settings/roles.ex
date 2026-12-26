@@ -106,7 +106,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   defp heard(socket, _message), do: socket
 
-  defp undo_of(_which, %{given: given, taken: taken}) when given == %{} and taken == %{}, do: []
+  defp undo_of(_which, %{undo?: false}), do: []
   defp undo_of(which, done), do: [undo: {:holders_back, which, done}]
 
   defp closed(socket) do

@@ -55,8 +55,15 @@ defmodule MishkaAutomation.People.Holders do
           why: String.t() | nil
         }
 
-  @typedoc "What a save did, for `undo/2`: the permission ids by person."
-  @type done :: %{given: %{String.t() => [String.t()]}, taken: %{String.t() => [String.t()]}}
+  @typedoc """
+  What a save did, for `undo/2`: the permission ids by person, and whether there is an Undo (`undo?`): not
+  when nothing changed, nor when the reader took what they may not give back.
+  """
+  @type done :: %{
+          given: %{String.t() => [String.t()]},
+          taken: %{String.t() => [String.t()]},
+          undo?: boolean()
+        }
 
   @doc "The permission `which` is about: it, or anything under it."
   @spec key(String.t()) :: String.t()
@@ -156,7 +163,12 @@ defmodule MishkaAutomation.People.Holders do
             [_ | _] = ids <- [rows(person, which)],
             do: {person, ids}
 
-      done = %{given: by_id(given), taken: by_id(taken)}
+      done = %{
+        given: by_id(given),
+        taken: by_id(taken),
+        undo?: given ++ taken != [] and gives_back?(taken, reader)
+      }
+
       with :ok <- written(given, taken, reader), do: {:ok, done}
     end
   end
@@ -230,6 +242,13 @@ defmodule MishkaAutomation.People.Holders do
     for %{id: id, name: name} <- person.permissions,
         name == key or String.starts_with?(name, key <> ":"),
         do: id
+  end
+
+  defp gives_back?(taken, reader) do
+    names =
+      for {person, ids} <- taken, %{id: id, name: name} <- person.permissions, id in ids, do: name
+
+    AccessPermissions.beyond(reader, Enum.uniq(names)) == []
   end
 
   defp by_id(changes), do: Map.new(changes, fn {person, ids} -> {person.id, ids} end)

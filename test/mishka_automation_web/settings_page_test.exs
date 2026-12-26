@@ -1473,6 +1473,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view |> form("#stand-in-1-form") |> render_submit()
       settled(view)
       assert permissions(cara) == []
+      # They could not give it back, so no Undo is offered.
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
     end
 
     test "Who has it: a master on a site changes it and reads masters by name; on All sites it is read",
