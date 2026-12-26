@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Settings
+  alias MishkaCmsCore.Test.Text
 
   @agents "admin:dashboard:automation:agents"
 
@@ -159,6 +160,62 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   defp attributes(view, within, selector, name) do
     view
     |> element(within)
+  test "the drawer names whose agent may use the code, and changes once it was used", ctx do
+    keys = "admin:dashboard:automation:hub:keys"
+    lena = create_user_with_permissions!([@agents, keys], site_id: ctx.site.id)
+    master = create_user_with_permissions!(["*"])
+    :ok = AdminSite.keep(master, ctx.site.id)
+
+    for {conn, name} <- [{ctx.conn, "Desk"}, {log_in(build_conn_for_host(), master), "Rack"}],
+        page <- [:list, :machine] do
+      machine = machine!(ctx, name: name, owner_id: lena.id)
+      burnt!(ctx, machine)
+      view = with_code(conn, page, machine)
+
+      %{owner_text: owner} = Ash.load!(machine, :owner_text, actor: ctx.admin)
+      assert view |> element("[data-testid=coding-owner]") |> render() =~ owner
+      code = view |> element("[data-testid=coding-code]") |> render()
+      [code] = Regex.run(~r/[2-9A-Z]{3}-[2-9A-Z]{3}/, code)
+
+      key = hub_key!(group: "dev", actor: lena, tenant: ctx.site.id)
+      caller = %{site_id: ctx.site.id, client_id: key.id, user_id: lena.id}
+      assert {:ok, machine} = Machines.pair_agent(caller, code)
+      _read = render_async(view)
+
+      drawer = view |> element("#coding-code-drawer") |> render() |> Text.unmarked()
+      assert drawer =~ "Paired: #{name}"
+      assert has_element?(view, "[data-testid=coding-paired]")
+      refute render(view) =~ code
+      refute has_element?(view, "[data-testid=coding-code]")
+      way = "[data-testid=coding-code-open][href='#{Routes.machine_path(machine.id)}']"
+      assert has_element?(view, way) == (page == :list)
+      {:ok, _gone} = CodingMachine.change(machine, :unpair, %{why: "Sold"}, ctx.admin)
+    end
+  end
+
+  defp burnt!(ctx, machine) do
+    machine
+    |> Ash.Changeset.for_update(:burn, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.update!()
+  end
+
+  defp with_code(conn, :list, machine) do
+    view = open(conn, Routes.agents_path())
+
+    view
+    |> element("[data-testid=coding-machine-pair][data-machine='#{machine.id}']")
+    |> render_click()
+
+    answer(view)
+    view
+  end
+
+  defp with_code(conn, :machine, machine) do
+    view = open(conn, Routes.machine_path(machine.id))
+    press(view, "machine-pair")
+    view
+  end
+
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query(selector)

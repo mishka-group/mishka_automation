@@ -334,8 +334,13 @@ The agent's hub key must be one that may change things: a key that only reads fi
 nor `tasks.claim`, and `tasks.list` tells it so.
 
 A code works once, for ten minutes, on its site and for its kind; a person's machine is paired only by that
-person's own agent. Only a hash is kept, of the code and of a runner's key. A wrong, used or late code gets one
-answer, and wrong ones are counted (`Coding.Machines`).
+person's own agent. Only a hash is kept, of the code and of a runner's key. A code that is wrong, used, late or
+another person's gets one answer, which names all of these and tells nobody whether a code exists; wrong ones are
+counted (`Coding.Machines`). So the window says before it as whom the agent must act, by name.
+
+The window's connect lines never hold a key: they read `MISHKA_MCP_KEY`, and `read -rs` sets it without the shell's
+history (`Hub.Connect.key_line/0`, the same line on the hub's own page). Once the code is used the window changes by
+itself: "Paired", with the way to the machine and the sentence that gives an agent the work.
 
 | State | When |
 |---|---|

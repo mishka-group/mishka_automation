@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Coding.Machines do
 
   ## A wrong code
 
-  A wrong, used, late or foreign code is answered with the same words. Wrong ones are counted for
+  A wrong, used, late or foreign code is answered with the same words, and so is one of a machine of another
+  person: they name every rule and never which one it was, so nobody learns whether a code exists. Wrong ones are counted for
   the site and for who sent them (`MishkaCmsCore.Runtime.States.RateLimitState`): whoever sent five
   in ten minutes is not heard again for the rest of them, and every fifth of a site ends every open
   code of that site, since six letters must not be guessed at leisure. A page then shows the
@@ -225,23 +226,37 @@ defmodule MishkaAutomation.Coding.Machines do
 
       {:ok, machine}
     else
-      {:on, false} -> not_valid()
-      _none -> wrong(site_id, from)
+      {:on, false} -> {:error, refused(action)}
+      _none -> wrong(site_id, from, action)
     end
   end
 
   defp heard?(site_id, from), do: RateLimitState.get(from_key(site_id, from), @window) < @tries
 
-  defp wrong(site_id, from) do
+  defp wrong(site_id, from, action) do
     RateLimitState.inc(from_key(site_id, from), @window)
     burned? = rem(RateLimitState.inc("coding:code:" <> site_id, @window), @tries) == 0
     if burned?, do: burn(site_id)
     :telemetry.execute(@wrong, %{count: 1}, %{site_id: site_id, burned: burned?})
-    not_valid()
+    {:error, refused(action)}
   end
 
-  defp not_valid,
-    do: {:error, gettext("This code is not valid. Make a new one on the page Coding agents.")}
+  # The same words for every refusal: which rule it was is never said.
+  defp refused(:bind),
+    do:
+      gettext(
+        "This code does not work with this key. A code lives {$minutes} minutes and is used once, and the key must act as the person the machine belongs to. Make a new code on the page Coding agents. After {$tries} wrong codes, wait {$minutes} minutes.",
+        minutes: Code.minutes(),
+        tries: @tries
+      )
+
+  defp refused(:exchange),
+    do:
+      gettext(
+        "This code does not work for this runner. A code lives {$minutes} minutes and is used once, for a machine with a runner. Make a new code on the page Coding agents. After {$tries} wrong codes, wait {$minutes} minutes.",
+        minutes: Code.minutes(),
+        tries: @tries
+      )
 
   defp from_key(site_id, from), do: "coding:code:#{site_id}:#{from}"
 

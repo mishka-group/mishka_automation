@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       }
 
       assert {:error, sentence} = Machines.pair_agent(other, code)
-      assert sentence =~ "not valid"
+      assert sentence =~ "does not work with this key"
     end
 
     test "ends after ten minutes, and a new one replaces it", ctx do
@@ -149,7 +149,10 @@ defmodule MishkaAutomation.Coding.MachinesTest do
     test "of a person's machine works only for that person's own agent", ctx do
       owner = create_user_with_permissions!([], site_id: ctx.site.id)
       code = machine!(ctx, owner_id: owner.id).__metadata__.code
-      assert {:error, _} = Machines.pair_agent(sender(ctx), code)
+      assert {:error, foreign} = Machines.pair_agent(sender(ctx), code)
+      assert foreign =~ "must act as the person the machine belongs to"
+      # Nobody learns from the words whether the code exists.
+      assert {:error, ^foreign} = Machines.pair_agent(sender(ctx), "ZZZ-ZZZ")
       assert {:ok, _paired} = Machines.pair_agent(sender(ctx, owner), code)
     end
 
@@ -220,7 +223,8 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       codes = [used, ended.__metadata__.code, theirs.__metadata__.code, "ZZZ-ZZZ", "ZZZ-ZZ2"]
       refused = for code <- codes, do: ctx.agent |> tried.(code) |> assert_denied() |> inspect()
       assert [words] = Enum.uniq(refused)
-      assert words =~ "not valid"
+      assert words =~ "does not work with this key"
+      assert words =~ "must act as the person the machine belongs to"
 
       right = machine!(ctx).__metadata__.code
       assert ctx.agent |> tried.(right) |> assert_denied() |> inspect() == words

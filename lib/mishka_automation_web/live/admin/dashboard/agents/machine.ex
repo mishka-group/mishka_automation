@@ -371,7 +371,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
+    do: {:noreply, socket |> Pairing.heard(message) |> LivePage.heard_row(message, %{}, &load/1)}
 
   def handle_info(:coding_look_again, socket),
     do: {:noreply, socket |> load() |> with_steps() |> Parts.look_again()}
