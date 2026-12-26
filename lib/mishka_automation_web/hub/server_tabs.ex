@@ -383,6 +383,21 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     """
   end
 
+  def banner(%{server: %{auth: "key", refused_at: %DateTime{}, removed_at: nil}} = assigns) do
+    ~H"""
+    <.band
+      tone={:refused}
+      title={gettext("It refused the hub's key")}
+      text={
+        gettext(
+          "The server refused the key at {$when}. It answers, so its tools stay. This line goes after the next call that works, or with a new key on its Key tab.",
+          when: day(@server.refused_at)
+        )
+      }
+    />
+    """
+  end
+
   def banner(assigns), do: ~H""
 
   @doc """

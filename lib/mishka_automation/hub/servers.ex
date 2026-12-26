@@ -743,7 +743,9 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp answered(%{failures: 0, health: health}, _ms) when health in [:healthy, :slow], do: :ok
+  defp answered(%{failures: 0, health: health, refused_at: nil}, _ms)
+       when health in [:healthy, :slow],
+       do: :ok
 
   defp answered(server, ms),
     do:
@@ -755,18 +757,30 @@ defmodule MishkaAutomation.Hub.Servers do
   defp counted(server, {:jsonrpc_error, _code, _message, _data}, ms), do: answered(server, ms)
 
   defp counted(server, reason, _ms) do
-    case failure?(reason) do
-      true ->
+    case {failure?(reason), key_refused?(server, reason)} do
+      {_counts?, true} ->
+        server
+        |> Ash.Changeset.for_update(:note_refused, %{}, authorize?: false)
+        |> Ash.update()
+
+      {true, false} ->
         server
         |> Ash.Changeset.for_update(:note_failure, %{error: sentence(reason, server)},
           authorize?: false
         )
         |> Ash.update()
 
-      false ->
+      {false, false} ->
         :ok
     end
   end
+
+  # A key every caller shares, so one refusal of it is told on the server's page.
+  defp key_refused?(%{auth: "key", refused_at: nil}, {:http_error, status, _body}),
+    do: status in [401, 403]
+
+  defp key_refused?(%{auth: "key", refused_at: nil}, {:authorization_required, _info}), do: true
+  defp key_refused?(_server, _reason), do: false
 
   defp failure?({:input_required, _result}), do: false
   defp failure?({:authorization_required, _info}), do: false

@@ -21,7 +21,7 @@ The server kind `openapi`: a service with an OpenAPI description joins the hub, 
 
 ## Gotchas
 
-- The four new columns need `mix ash.codegen` and `mix ash.migrate` in the host.
+- The five new columns (`refused_at` is every kind's) need `mix ash.codegen` and `mix ash.migrate` in the host.
 - `offered` holds up to 2,000 lines and no read loads it unless it asks; a broadcast never carries it.
 - An unchanged description is not read again: `spec_facts` keeps the text's hash, its `ETag` and a hash of the
   setup. The setup covers the reader's own number (`@reader`), so raise that number when the reader starts to

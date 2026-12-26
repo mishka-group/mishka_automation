@@ -200,6 +200,22 @@ defmodule MishkaAutomationWeb.HubApiServerPageTest do
       assert words.("hub-server-description") =~ "gone_soon"
     end
 
+    test "says that the service refused the key", ctx do
+      server = added!(ctx, %{auth: "key", key: @key, key_header: "X-API-Key"})
+      {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, server)
+      refute has_element?(page, "[data-testid=hub-server-banner]")
+
+      settled(page, fn ->
+        HubServer
+        |> Ash.get!(server.id, authorize?: false, tenant: ctx.site.id)
+        |> Ash.Changeset.for_update(:note_refused, %{}, authorize?: false)
+        |> Ash.update!()
+      end)
+
+      band = page |> element("[data-testid=hub-server-banner]") |> render()
+      assert band =~ "refused the key at"
+    end
+
     test "of a long file says why it has no tool, for a site admin and a master", ctx do
       OutsideApi.set!(ctx.api, :description, OutsideApi.description(OutsideApi.many(60)))
       server = added!(ctx)

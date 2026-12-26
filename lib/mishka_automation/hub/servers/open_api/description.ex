@@ -207,7 +207,7 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
       name: nil,
       id: operation["operationId"],
       title: text(operation["summary"], 256),
-      said: text(operation["description"], 2000) || text(operation["summary"], 2000),
+      said: said(text(operation["summary"], 256), text(operation["description"], 2000)),
       method: method,
       path: nil,
       tag: operation["tags"] |> List.wrap() |> List.first() |> text(100),
@@ -228,6 +228,17 @@ defmodule MishkaAutomation.Hub.Servers.OpenApi.Description do
       {:left, why} -> %{line | left: why}
     end
   end
+
+  # Both of its texts, since either may be the one that says what it does.
+  defp said(short, long) do
+    case {short, long} do
+      {nil, long} -> long
+      {short, nil} -> short
+      {short, long} -> if String.starts_with?(long, short), do: long, else: ended(short) <> long
+    end
+  end
+
+  defp ended(text), do: if(text =~ ~r/[.!?]\z/u, do: text <> " ", else: text <> ". ")
 
   defp placed_at(line, path) do
     line = %{line | path: path |> clean() |> String.slice(0, 2000)}

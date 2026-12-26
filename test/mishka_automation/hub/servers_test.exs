@@ -489,10 +489,16 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
       card = Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
 
-      {:ok, _answered} =
-        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+      assert {:error, error} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
 
-      assert {:refused, {:changed, _sentence}} = Call.status(caller(ctx, ctx.admin), call_id)
+      assert Exception.message(error) =~ "The tool changed after this was asked"
+
+      assert %{state: :open, decision: %{"drawn" => 2, "body" => body}} =
+               Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
+
+      assert body =~ "its server's address"
+      assert {:asked, _still} = Call.status(caller(ctx, ctx.admin), call_id)
       refute_received {:outside_server, _port, %{method: "tools/call"}}
     end
 

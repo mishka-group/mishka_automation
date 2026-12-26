@@ -488,6 +488,41 @@ defmodule MishkaAutomation.Hub.OpenApiServerTest do
       assert sentence =~ "sign"
     end
 
+    test "a refused key is told on the row until a call works or it has a new key", ctx do
+      {:ok, server} =
+        ctx.server
+        |> Ash.Changeset.for_update(:edit, keyed(), actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update()
+
+      Engine.drain()
+
+      call = fn status ->
+        OutsideApi.set!(ctx.api, :answer, fn _request -> {status, %{}} end)
+        Call.run(caller(ctx), "outside:shop:createorder", %{"sku" => "a"}, asked: true)
+      end
+
+      assert {:ok, _answer} = call.(200)
+      assert %{refused_at: nil} = row(server)
+      assert {:failed, _sentence} = call.(401)
+      assert %{refused_at: %DateTime{} = at, health: :healthy, failures: 0} = row(server)
+      assert {:failed, _sentence} = call.(403)
+      assert %{refused_at: ^at} = act!(row(server), :refresh, ctx)
+      assert {:ok, _answer} = call.(200)
+      assert %{refused_at: nil} = row(server)
+
+      assert {:failed, _sentence} = call.(401)
+
+      server
+      |> row()
+      |> Ash.Changeset.for_update(:rotate_key, %{key: @key <> "2"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      assert %{refused_at: nil} = row(server)
+    end
+
     test "a value that would leave its place is said to the caller, and counts for nothing",
          ctx do
       assert {:failed, sentence} =

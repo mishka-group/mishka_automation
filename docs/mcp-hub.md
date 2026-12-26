@@ -239,6 +239,8 @@ named `outside:<prefix>:<operation>`:
   the server's page names it;
 - a GET is a change until a person confirms that it only reads, a DELETE is a permanent change, any other
   is a change;
+- a 401 or 403 of a service with a shared key leaves a line on its page, "The server refused the key at …", until a
+  call works or it has a new key. The service answers, so it stays Healthy;
 - an answer is data: its text, and its JSON as structured data. A 4xx is an answer that says it failed. A
   5xx counts as a failure of the service, which is turned off after a few in a row.
 
@@ -248,8 +250,8 @@ a time. Find one by its name or address, a tag, or whether it is a tool, tick it
 "Take them out". At most 200 can be tools. Once you picked for a short file too, an operation its service adds
 later waits to be picked. A picked operation that leaves the file is no tool, and is one again when it is back.
 
-When the file changes an operation, its confirmation as a read no longer holds, and a yes to a card that showed
-the old words runs nothing: the caller asks again. A live workflow whose operation left the file waits until it
+When the file changes an operation, its confirmation as a read no longer holds, and a waiting card says the new
+words: a yes to the old ones is refused, so the person reads the card again. A live workflow whose operation left the file waits until it
 is back.
 
 The server's Overview says what the file holds and why an operation cannot be a tool: it takes a file or a cookie, it is at another address, it asks for a

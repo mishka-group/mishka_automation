@@ -85,7 +85,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Engine.{Hooks, Lines}
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
+  alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Tool}
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Builder.WorkflowKind
@@ -182,13 +182,28 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp told(_context), do: %{}
 
-  @doc "What a card says of each tool of `plan`, by its id: its readable `:name` and its `:effect`."
-  @spec facts(plan()) :: %{String.t() => %{name: String.t(), effect: atom()}}
+  @doc """
+  What a card says of each tool of `plan`, by its id: its readable `:name`, its `:effect` and, of an
+  outside server's tool, what it `:does` in the server's words and the `:mark` a yes holds to.
+  """
+  @spec facts(plan()) :: %{
+          String.t() => %{
+            required(:name) => String.t(),
+            required(:effect) => atom(),
+            optional(:does) => String.t(),
+            optional(:mark) => String.t()
+          }
+        }
   def facts(%{tools: tools}),
     do:
       Map.new(tools, fn {_wire, %{tool: tool, name: name, effect: effect}} ->
-        {name, %{name: readable(tool), effect: effect}}
+        {name, Map.merge(%{name: readable(tool), effect: effect}, outside(tool))}
       end)
+
+  defp outside(%{server_id: id} = tool) when is_binary(id),
+    do: %{does: Asked.does(tool), mark: Asked.mark(tool)}
+
+  defp outside(_own), do: %{}
 
   # An outside server's tool goes by its own name there.
   defp readable(%{remote: remote}) when is_binary(remote) and remote != "",

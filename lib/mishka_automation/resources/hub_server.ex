@@ -46,7 +46,7 @@ defmodule MishkaAutomation.HubServer do
   checks the servers of their site; a master those of any site (`:master_add` names it). Anyone
   with the hub area reads them and calls their tools (`:call_tool`, as themselves, on their own
   site). `:refresh` and `:check` are also the jobs' (the `:read_tools` and `:check` triggers);
-  `:note_failure` and `:note_answer` are the door's, run by the system after a call.
+  `:note_failure`, `:note_refused` and `:note_answer` are the door's, run by the system after a call.
 
   A removed server (`:remove`, with a reason) keeps its row for its calls, loses its key and its
   sign-ins, and offers no tool.
@@ -91,7 +91,7 @@ defmodule MishkaAutomation.HubServer do
           "admin:dashboard:automation:hub:keys",
           "admin:api:automation:hub:keys"
         ] ++ @manage
-  @system [:live, :engine_read, :note_failure, :note_answer, :put_client]
+  @system [:live, :engine_read, :note_failure, :note_refused, :note_answer, :put_client]
   @healths [:reading, :healthy, :slow, :unreachable, :paused]
   @setup [:name, :kind, :url, :spec, :auth, :key_header, :prefix, :group, :first_rule]
   @limits [:calls_a_minute, :give_up_after, :stop_after, :try_again_after, :shorten_after]
@@ -410,7 +410,16 @@ defmodule MishkaAutomation.HubServer do
       require_atomic? false
       accept []
       argument :ms, :integer, constraints: [min: 0]
+      change set_attribute(:refused_at, nil)
       change {HubServerHealth, answered: true}
+    end
+
+    update :note_refused do
+      description "The door's: the server refused the hub's shared key. The server answers, so its health stays."
+      accept []
+      validate attribute_equals(:auth, "key"), message: "This server does not sign in with a key."
+      change filter(expr(is_nil(refused_at)))
+      change set_attribute(:refused_at, &DateTime.utc_now/0)
     end
 
     update :put_client do
@@ -624,6 +633,12 @@ defmodule MishkaAutomation.HubServer do
     attribute :checked_at, :utc_datetime_usec, public?: true
     attribute :last_ms, :integer, public?: true
     attribute :last_error, :string, public?: true, constraints: [max_length: 300]
+
+    attribute :refused_at, :utc_datetime_usec do
+      public? true
+
+      description "When a call was first refused with the shared key (401 or 403); nil once a call works, or with a new key."
+    end
 
     attribute :checks, {:array, :map} do
       allow_nil? false
