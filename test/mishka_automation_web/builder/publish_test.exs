@@ -207,6 +207,24 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
                )
     end
 
+    test "says that a note its steps keep waits for a person, as a tip and no warning", ctx do
+      {:ok, _made} = MishkaAutomation.Knowledge.ensure_memories(ctx.site.id)
+
+      keep = %{
+        "id" => "keep",
+        "group" => "main",
+        "type" => "knowledge.save",
+        "name" => "Keep",
+        "settings" => %{"title" => "A note", "text" => "Its text."}
+      }
+
+      html = publish_window(ctx, Map.update!(@draft, "steps", &(&1 ++ [keep])))
+      page = LazyHTML.from_fragment(html)
+      assert [_one] = page |> LazyHTML.query("[data-testid=publish-tip]") |> Enum.to_list()
+      assert unmarked(html) =~ "waits for a person first."
+      refute html =~ ~s(data-testid="publish-warning")
+    end
+
     test "what a publish waits for stands apart from the Audit's warnings, with a way to do it",
          ctx do
       html = publish_window(ctx, @draft)

@@ -867,6 +867,12 @@ defmodule MishkaAutomation.KnowledgeNote do
       description "The name of the person who kept it, as the reader may see it."
     end
 
+    calculate :said, :string, MishkaAutomation.Resources.Calculations.KnowledgeNoteSaid do
+      public? true
+
+      description "Whether search finds it, in words, as `knowledge.save`'s answer says it: a note that waits for a person is not found until somebody shares it."
+    end
+
     calculate :finds,
               {:array, :integer},
               MishkaAutomation.Resources.Calculations.KnowledgeNoteFinds do

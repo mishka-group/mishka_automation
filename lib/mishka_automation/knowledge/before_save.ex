@@ -61,6 +61,16 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
   def held_event, do: @held
 
   @doc """
+  What a note that was just kept says of itself, for the step, the script or the agent that kept it:
+  whether a person comes first (`true`) or search finds it (`false`).
+  """
+  @spec said(boolean()) :: String.t()
+  def said(true),
+    do: gettext("Kept. A person has to share it first: until then search does not find it.")
+
+  def said(false), do: gettext("Kept. Search finds it.")
+
+  @doc """
   What becomes of a note about to be kept: `data` is `%{note:, text:, memory:, writer:,
   through:}`.
   """

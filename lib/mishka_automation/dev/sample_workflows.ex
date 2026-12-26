@@ -1654,7 +1654,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp design_triggers(_shape, _index, triggers), do: triggers
 
-  defp describe_design(%{name: name, thing: thing}) do
+  @doc "The sentence of a workflow `design/2` makes for `thing`, read from its name."
+  @spec describe_design(map()) :: String.t()
+  def describe_design(%{name: name, thing: thing}) do
     case String.split(name, " #{thing}", parts: 2) do
       [verb, _scope] -> describe(verb, thing)
       [_name] -> "Works through the #{thing} of the site and reports what it did."

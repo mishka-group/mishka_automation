@@ -413,8 +413,14 @@ defmodule MishkaAutomation.Scenarios.AINotesWorkflowTest do
 
       workflow = workflow!(ctx.site, ctx.person, [reply(settings)])
       AI.expect_call(ctx.stand_in, {:text, "Celadon suits a tea bowl glaze."})
-      run!(workflow, ctx.person, %{"pot" => "a tea bowl"})
+      run = run!(workflow, ctx.person, %{"pot" => "a tea bowl"})
       assert [%{state: :needs_approval}] = kept(ctx.site)
+
+      assert MishkaAutomation.RunEvent
+             |> Ash.Query.filter(run_id == ^run.id)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.any?(&(&1.message =~ "a note that waits for a person"))
+
       asked(ctx.stand_in)
       index!(ctx.site)
 

@@ -112,6 +112,11 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
 
     assert [note] = notes(ctx)
 
+    assert %{"waits" => false, "said" => "Kept. Search finds it.", "note_id" => kept_id} =
+             run.data["steps"]["keep"]["output"]
+
+    assert kept_id == note.id
+
     assert %{
              title: "Order 42 asked",
              scope: :workflow,
@@ -417,8 +422,13 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
       |> Ash.Changeset.for_update(:update, %{bot_notes_wait: true}, opts(ctx))
       |> Ash.update()
 
-    run!(ctx, workflow!(ctx, [save_step()]), %{"order" => 6})
+    run = run!(ctx, workflow!(ctx, [save_step()]), %{"order" => 6})
     assert [%{state: :needs_approval, added_through: :workflow} = note] = notes(ctx)
+
+    assert %{"waits" => true, "said" => said, "note_id" => kept_id} =
+             run.data["steps"]["keep"]["output"]
+
+    assert {kept_id, said =~ "search does not find it"} == {note.id, true}
     assert note.held_reason == "A note from a workflow waits for a person."
     assert %{origin: :held, why: why} = share_request(note)
     assert why == note.held_reason

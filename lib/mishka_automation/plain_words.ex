@@ -26,8 +26,6 @@ defmodule MishkaAutomation.PlainWords do
   alias MishkaAutomation.{Plugins, Tools}
   alias MishkaCmsCore.Install.Extensions
 
-  @whole_cms ["*", "admin:*", "admin:dashboard:*", "admin:api:*"]
-
   @doc """
   The name of the step type `key`: the label of its plugin, else its key made readable.
 
@@ -141,14 +139,14 @@ defmodule MishkaAutomation.PlainWords do
       iex> MishkaAutomation.PlainWords.permission("admin:dashboard:automation:*")
       "All of Automation"
 
-      iex> MishkaAutomation.PlainWords.permission("admin:dashboard:*")
-      "The whole CMS"
+      iex> Enum.map(["*", "admin:*", "admin:dashboard:*"], &MishkaAutomation.PlainWords.permission/1)
+      ["The whole CMS", "The whole CMS", "The whole CMS"]
 
       iex> MishkaAutomation.PlainWords.permission("admin:api:blog:blog_post")
       "Blog, blog post"
   """
   @spec permission(String.t()) :: String.t()
-  def permission(name) when name in @whole_cms, do: gettext("The whole CMS")
+  def permission("admin:*"), do: named(["*"])
 
   def permission(name) do
     case String.split(name, ":", trim: true) do
