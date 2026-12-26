@@ -355,6 +355,14 @@ says so; nobody else acts on it.
 
 **Guest**:
 A person in a chat whose account is linked to nobody of the site. A guest may ask, never order.
+
+**Linked person**:
+A person in a chat who sent a link code and is somebody of the site there (`MishkaAutomation.ChannelIdentity`).
+They may do in the chat what they may do in the admin, and no more.
+
+**Link code**:
+What links one person once (`MishkaAutomation.ChannelLinkCode`). It ends by itself, and is burned in a group.
+_Avoid_: invite, token
 _Avoid_: anonymous, visitor (that is who reads the site)
 
 **Coding agent**:

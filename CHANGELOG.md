@@ -15,6 +15,10 @@
 - Telegram: connect the bot of the site, hear private messages, commands and, when you choose so, every message of a
   group, and write there with buttons. "Send a Telegram message" is its own step. A site can switch it off under
   Settings, Plugins. In a development site the practice chat plays Telegram, so no account is needed to try it.
+- A person of a chat links their account of the site with a code, made on the page of the platform for one person and
+  one use. The rules there say who may start a workflow from a chat and who may answer a decision. "Unlink" ends it.
+- A room of a chat can show the decision cards of the site. A linked person approves or rejects one there, with the
+  rights they have in the admin, and the message says how the card ended. A risky action is answered in the admin only.
 - The template "Share a published post on Mastodon": one approval, then one post, through a connection of the site.
 - A page with a Save bar asks "Discard your changes?" before a link leaves it, not only before another tab of it.
 - A workflow whose web step calls an address inside this network has an error in the Audit, since every run of it would

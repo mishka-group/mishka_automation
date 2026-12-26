@@ -109,8 +109,53 @@ the first unfinished row of the room, then starts the next one (`MishkaAutomatio
   (`MishkaAutomation.StepType.SendMessage.Room`). Its key is the step's, so a repeat sends nothing twice.
 - **An alert goes to a room** (`MishkaAutomation.Hooks.ChatAlerts`), once for each time it is raised.
 
-Who takes a message is asked in this order on `"automation:channel:heard"`: 10 a link code or a card, 30 a
-workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
+Who takes a message is asked in this order on `"automation:channel:heard"`: 10 a link code or a card
+(`Hooks.ChatPeople`), 30 a workflow (`Hooks.ChatStarts`), 50 a bot. The first that takes it ends the question.
+
+## Who somebody in a chat is
+
+Everybody is a guest until they link their account of the site (`MishkaAutomation.Channels.People`):
+
+1. "Make a link code" on the page of the platform makes a code for one person, for one use, and until
+   15 minutes, an hour or a day later. It is shown once; the site keeps its hash.
+2. The person sends it to the bot in a private chat, as `/link CODE` or with Telegram's own link.
+3. From then on `from.user_id` of what they write is their id, and what they ask is asked as them, with
+   the rights they have at that moment. They hear of the link in the bell.
+
+- Everybody makes a code for themselves. A code for another takes "Chats, change", and is refused for a
+  person who may do more on the site than its maker, since whoever holds it acts as that person.
+- A code typed in a group is burned, with its command or among other words. A wrong, a used and an ended code are answered alike, and after five
+  tries in an hour none is taken.
+- An admin or the person themselves ends a link with "Unlink". The people of an account that was
+  disconnected are forgotten after 30 days.
+
+**The rules of an account** (`MishkaAutomation.Channels.Rules`, "Who can do what here"):
+
+| Rule | Who | Begins as |
+|---|---|---|
+| Start a workflow with a message | everyone, linked people, linked editors (who may change that workflow), nobody | linked editors |
+| Answer a decision card | linked people, nobody | linked people |
+
+A room's own rule may be stricter than its account's, never looser. Who may not start a workflow is
+told so once an hour.
+
+## A decision card in a chat
+
+A room with "Show the decision cards of this site here" gets each card that waits (`Channels.Cards`):
+
+- **With buttons:** an approval, a public change and an outside action. A linked person who may answer it
+  in the admin answers it there, and nobody else.
+- **With a link to the admin alone:** a risky action, any risk class, a card with fields, a higher level
+  or cap, a call through the MCP hub, an extension's card.
+- **Never:** the card of a sandbox try, a note that asks to be shared, an alert's.
+
+Everybody in the room reads what a card says, so only somebody who reads every decision card of the site
+turns this on.
+
+A button's code counts for its own message in its own room. The answer is the card's own `:answer` as that
+person, so it is taken once, however often a button is pressed. When the card ends, wherever, its message
+says how and loses its buttons (`Channels.change/5`). Another extension follows the cards on
+`"automation:decision:changed"`. Telemetry: `[:mishka_cms, :automation_channel, :code]` and `[…, :card]`.
 
 ## Telegram
 
