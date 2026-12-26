@@ -19,8 +19,10 @@ defmodule MishkaAutomation.Hub.OAuth do
       of site A verifies on site B's host: the hub compares the claim with the host's site itself.
 
   A scope names one group: `mcp:<group>` lets the agent read, `mcp:<group>:write` lets it change
-  things too, which only a master or staff of the site may approve, never a site user (the consent
-  page); the agent still changes only what its person may change. The scopes are read from the
+  things too, which only a master or staff of the site may approve, never a site user; the agent
+  still changes only what its person may change. An agent asks for one of them, and the consent
+  page asks the person which one it gets: the code carries what they picked (`granted/2`), and the
+  token's own `scope` tells the agent (RFC 6749, 3.3). The scopes are read from the
   groups of `"hub:groups"` on the request's site when asked (`all_scopes/1`, `groups_of/2`), so
   an extension's group, and an MCP the site made (#188), is a scope at once, on that site only.
   An open MCP (`access: :open`) is never one: nobody signs in to it, so `mcp:<key>` of an open
@@ -81,6 +83,23 @@ defmodule MishkaAutomation.Hub.OAuth do
   @doc "The scope that lets an agent read the group `group` (`mcp:content`)."
   @spec scope(Group.t()) :: String.t()
   def scope(%Group{key: key}), do: @lead <> key
+
+  @doc """
+  The scope a person gives an agent on `group`: `:read`, or `:write`, which names both words, so
+  an agent that refreshes with the word it asked for is still given it. A group that only reads
+  (`MishkaAutomation.Hub.Group.only_reads?/1`) gives no more than that.
+
+      OAuth.granted(content, :write) #=> "mcp:content mcp:content:write"
+  """
+  @spec granted(Group.t(), :read | :write) :: String.t()
+  def granted(%Group{} = group, :write) do
+    case Group.only_reads?(group) do
+      true -> scope(group)
+      false -> scope(group) <> " " <> scope(group) <> @write
+    end
+  end
+
+  def granted(%Group{} = group, :read), do: scope(group)
 
   @doc """
   What a granted scope string gives on `group`: `:write`, `:read`, or nil when it names the group

@@ -580,3 +580,7 @@
   ways a live version does not have yet (ADR 0092).
 - A step keeps its own effect, publishes and risk when the builder saves it, and in the Code view, where a text only
   makes a step stricter. "Compare with live" and the Publish window say when a step is held less strictly than before.
+- An agent that signs itself out (`claude mcp logout`) says "Signed out by the agent" at once, in the hub's clients, on
+  its page and on its person's, where it still said "Active now". One whose token was used twice says that.
+- The page that allows an agent asks what it may do: "Only read", which is picked, or "Also change things", for a
+  master and staff of the site. It lists the tools of each. The connect box says so before.
