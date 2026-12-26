@@ -1955,6 +1955,64 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert lines(view) != []
     end
 
+    test "each choice of Done by keeps its own lines, in the address and in the list", ctx do
+      run = ran!(ctx, workflow!(ctx, "Weekly digest"))
+
+      written = %{
+        "engine" => %{kind: "log", run_id: run.id, message: "Written by the engine"},
+        "agent" => %{kind: "agent_log", run_id: run.id, message: "Written by an agent"},
+        "system" => %{kind: "swept", run_id: nil, message: "Written by the system"}
+      }
+
+      for {_who, line} <- written do
+        line
+        |> Map.merge(%{site_id: ctx.site.id, at: DateTime.utc_now()})
+        |> then(&Ash.Seed.seed!(RunEvent, &1))
+      end
+
+      for who <- Log.writers() do
+        view = open(ctx.admin)
+        view |> form("#control-log-filters form", %{"by" => who}) |> render_change()
+        assert view |> assert_patch() |> URI.parse() |> Map.fetch!(:query) =~ "by=#{who}"
+        render_async(view)
+
+        for {writer, %{message: message}} <- written do
+          assert has_element?(view, "[data-testid=control-log]", message) == (writer == who)
+        end
+      end
+    end
+
+    test "Load older events widens the window, up to seven days", ctx do
+      run = ran!(ctx, workflow!(ctx, "Weekly digest"))
+
+      for {words, hours} <- [{"Yesterday evening", 5}, {"Some days ago", 72}] do
+        Ash.Seed.seed!(RunEvent, %{
+          site_id: ctx.site.id,
+          run_id: run.id,
+          kind: "log",
+          message: words,
+          at: DateTime.add(DateTime.utc_now(), -hours, :hour)
+        })
+      end
+
+      view = open(ctx.admin)
+      log = "[data-testid=control-log]"
+      refute has_element?(view, log, "Yesterday evening")
+
+      for {title, window, now, not_yet} <- [
+            {"Load the last 24 hours", "day", "Yesterday evening", "Some days ago"},
+            {"Load the last 7 days", "week", "Some days ago", nil}
+          ] do
+        view |> element("[data-testid=control-log-older][title='#{title}']") |> render_click()
+        assert view |> assert_patch() |> URI.parse() |> Map.fetch!(:query) =~ "window=#{window}"
+        render_async(view)
+        assert has_element?(view, log, now)
+        if not_yet, do: refute(has_element?(view, log, not_yet))
+      end
+
+      refute has_element?(view, "[data-testid=control-log-older]")
+    end
+
     test "Show 40 more that does not come back keeps the lines, and Try again adds them", ctx do
       run = ran!(ctx, workflow!(ctx, "Weekly digest"))
 
