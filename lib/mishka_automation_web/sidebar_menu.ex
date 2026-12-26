@@ -597,9 +597,9 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     }
   ]
 
-  counted = fn entry ->
+  counted = fn %{key: key} = entry ->
     case @count_permissions do
-      %{^entry.key => permissions} -> Map.put(entry, :count_permissions, permissions)
+      %{^key => permissions} -> Map.put(entry, :count_permissions, permissions)
       _no_number -> entry
     end
   end
