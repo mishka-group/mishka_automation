@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   fills a field the form does not draw from its defaults). "Let it connect again" starts on the
   old key's MCP and says it may be changed (`from/1`, `group_text/1`).
 
-  One person's Agent access opens it for that person (`for_person/2,3`, owner item 5): "It acts
+  One person's Agent access opens it for that person (`for_person/1,3`, owner item 5): "It acts
   as" is the person, read only, and a forged one is never saved (gervaz fills a read only field
   from its defaults); the MCP is picked among those the person may use (`group_options/1`), or
   fixed to a row's own MCP; a site user's key starts read only and locked.
@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group}
-  alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp}
   alias MishkaAutomation.Resources.Validations.{HubGroup, HubWrites}
@@ -85,30 +85,31 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   @doc """
   A key's values for `person` (their page's record: `id`, `site_id`), as their Agent access opens
   the window, on `mcp` (a `MishkaAutomation.HubMcp`, a row's own New key) or with the MCPs they
-  may use to pick from: "It acts as" is them, read only, and whether they are a site user is read
+  may use to pick from: the badge counts the MCP's tools as its own page does for `reader`
+  (`MishkaAutomation.Hub.Page.McpPage.reach/2`), "It acts as" is them, read only, and whether they are a site user is read
   once, here, so Read only starts on and locked for one (`person_picked/2` keeps it).
   """
-  @spec for_person(map(), map() | nil) :: map()
-  def for_person(%{id: id, site_id: site_id}, mcp \\ nil) do
+  @spec for_person(map(), HubMcp.t() | nil, map() | nil) :: map()
+  def for_person(%{id: id, site_id: site_id}, mcp \\ nil, reader \\ nil) do
     site_user = site_user?(id, %{defaults: %{site_id: site_id}})
 
     mcp
     |> case do
-      %{key: key, name: name, tools: tools} -> for_mcp(site_id, key, name, length(tools))
+      %{key: key, name: name} -> for_mcp(site_id, key, name, McpPage.reach(mcp, reader).tools)
       nil -> defaults(site_id)
     end
     |> Map.merge(%{user_id: id, fixed_person: "1", site_user: to_string(site_user)})
     |> then(&((site_user && Map.put(&1, :read_only, true)) || &1))
   end
 
-  @doc "Whether the key form's person is fixed: the window was opened from their page (`for_person/2`)."
+  @doc "Whether the key form's person is fixed: the window was opened from their page (`for_person/3`)."
   @spec person_fixed?(map()) :: boolean()
   def person_fixed?(%{defaults: %{fixed_person: "1", user_id: id}}) when is_binary(id), do: true
   def person_fixed?(_state), do: false
 
   @doc """
   Whether the key form's Site is read only: the MCP is fixed (`for_mcp/4`), or the person is and
-  the page handed their site (`for_person/2`; a master's own page picks one).
+  the page handed their site (`for_person/3`; a master's own page picks one).
   """
   @spec site_fixed?(map()) :: boolean()
   def site_fixed?(state),
@@ -275,7 +276,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   The key form's MCP choices on the form's site (`MishkaAutomationWeb.Pickers.site_id/1`), for its
   searchable select: "Built in", the groups in code, then "Made here", the MCPs that site made
   (`MishkaAutomation.Hub.Page.Facts.group_options/1`, one read of the site's MCPs). Opened for a
-  person (`for_person/2`), only the MCPs that person may use: two reads more, of them and of the
+  person (`for_person/3`), only the MCPs that person may use: two reads more, of them and of the
   MCPs made for them (`MishkaAutomation.Hub.Auth.groups_for/2` and `mcps_for/3`).
   """
   @spec group_options(map()) :: [{String.t(), [{String.t(), String.t()}]}]

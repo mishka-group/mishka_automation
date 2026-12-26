@@ -318,7 +318,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   @doc """
   Who has a live key or sign-in on `view` (not revoked, not ended), each once with how many they
-  hold and when one was last used, by email: one read of the live clients and one of their people
+  hold and when they last used it, with a key that is over by now too, by email: one read of the
+  clients and one of their people
   with no tenant (a master's key counts as the badge counts it, `MishkaAutomation.Hub.Numbers`),
   none on All sites.
   """
@@ -332,10 +333,11 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
     by_person =
       HubClient
-      |> Ash.Query.filter(group == ^key and is_nil(revoked_at) and ends_at > ^now)
-      |> Ash.Query.select([:user_id, :last_used_at])
+      |> Ash.Query.filter(group == ^key)
+      |> Ash.Query.select([:user_id, :last_used_at, :revoked_at, :ends_at])
       |> Ash.read!(tenant: site_id, authorize?: false)
       |> Enum.group_by(& &1.user_id)
+      |> Map.filter(fn {_user_id, clients} -> Enum.any?(clients, &live?(&1, now)) end)
 
     people = by_person |> Map.keys() |> people_of()
 
@@ -346,12 +348,15 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
       %{
         user: Map.fetch!(people, user_id),
-        keys: length(clients),
+        keys: Enum.count(clients, &live?(&1, now)),
         last_used_at: (used != [] && Enum.max(used, DateTime)) || nil
       }
     end)
     |> Enum.sort_by(&to_string(&1.user.email))
   end
+
+  defp live?(%{revoked_at: revoked_at, ends_at: ends_at}, now),
+    do: is_nil(revoked_at) and DateTime.after?(ends_at, now)
 
   # One read of the people of `user_ids` with no tenant, by id: a master belongs to no site, so a
   # read on the site's tenant would leave out a master's key and sign-in.

@@ -13,11 +13,14 @@ defmodule MishkaAutomationWeb.KnowledgeInWorkflowsTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
-  import MishkaAutomation.Test.Knowledge, only: [memory!: 2, note!: 2, index!: 1]
+  import MishkaAutomation.Test.Knowledge,
+    only: [memory!: 2, note!: 2, index!: 1, share_request: 1, decide_share: 3, reader: 2]
+
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Knowledge
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.KeptNote
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
 
@@ -185,6 +188,85 @@ defmodule MishkaAutomationWeb.KnowledgeInWorkflowsTest do
     {:ok, control, _html} = live(log_in(build_conn_for_host(), ctx.admin), Routes.control_path())
     render_async(control)
     assert render(control) =~ "Read by runs today"
+  end
+
+  describe "the note a run's step kept" do
+    setup ctx do
+      keep = %{
+        "id" => "keep",
+        "group" => "main",
+        "type" => "knowledge.save",
+        "name" => "Keep",
+        "settings" => %{"title" => "Asked", "text" => "Refunds take fourteen days."}
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft([keep])}
+        |> create_workflow!(ctx.opts)
+        |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+      run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+      drain()
+
+      note =
+        Ash.read_one!(MishkaAutomation.KnowledgeNote, tenant: ctx.site.id, authorize?: false)
+
+      %{run: run, note: note, request: share_request(note)}
+    end
+
+    defp kept_note(view), do: element(view, "[data-testid=run-kept-note]")
+
+    defp opens?(view, path),
+      do: has_element?(view, ~s([data-testid=run-kept-note-open][href="#{path}"]))
+
+    test "waits, says the run, with its card; once it is shared the open page says that", ctx do
+      {:ok, view, _html} = live(ctx.conn, Routes.run_path(ctx.run.id))
+
+      assert view |> kept_note() |> render() =~
+               "waits for a person, so search does not find it yet"
+
+      assert opens?(view, Routes.decisions_path(ctx.request.card_id))
+
+      assert {:ok, _decided} = decide_share(ctx.request, "approved", ctx.admin)
+      _heard = :sys.get_state(view.pid)
+      assert view |> kept_note() |> render() =~ "Somebody shared this note, so search finds it."
+      assert opens?(view, Routes.knowledge_note_path(ctx.note.id))
+    end
+
+    test "opens the note for a reader who may not see its card, and the master sees the card",
+         ctx do
+      reader = reader(ctx.site, project: ctx.project)
+
+      step = %{
+        type: "knowledge.save",
+        step_run: %{output: %{"note_id" => ctx.note.id, "waits" => true}}
+      }
+
+      note_path = Routes.knowledge_note_path(ctx.note.id)
+      card_path = Routes.decisions_path(ctx.request.card_id)
+
+      assert %{state: :needs_approval, path: ^note_path} =
+               KeptNote.read(step, ctx.site.id, reader)
+
+      master = create_user_with_permissions!(["*"], [])
+
+      assert {%{path: ^card_path}, reads} =
+               queries(fn -> KeptNote.read(step, ctx.site.id, master) end)
+
+      assert Enum.drop(reads, 3) == []
+
+      other = create_site!()
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      refute KeptNote.read(step, ctx.site.id, stranger)
+
+      assert {nil, []} =
+               queries(fn ->
+                 KeptNote.read(%{step | type: "flow.log"}, ctx.site.id, ctx.admin)
+               end)
+    end
   end
 
   test "a run with no Knowledge step has no What it read link", ctx do

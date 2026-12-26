@@ -24,8 +24,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
   `tools_changed/1` draws the open cards of an outside server's tools again once the server says other
   words for them, the card of a workflow's step or of its agent that calls one too.
 
-  `look_again/1` is asked by a person's yes (`MishkaAutomation.Resources.Changes.AsShown`): when the
-  record changed since the card was drawn, the card is drawn again with the values of now.
+  `look_again/1` is asked when a person opens the card of a change (`changes_record?/1`) and by
+  their yes (`MishkaAutomation.Resources.Changes.AsShown`): when the record changed since the card was
+  drawn, the card is drawn again with the values of now.
 
   Only the agent that asked adds a line or takes its question back: the same key or sign-in of the
   same person (`MishkaAutomation.Hub.Call.own/2`), on the site the call acts on; another's call is not
@@ -142,6 +143,20 @@ defmodule MishkaAutomation.Hub.AskedCard do
   @spec drawn(struct()) :: pos_integer()
   def drawn(%{decision: %{"drawn" => drawn}}) when is_integer(drawn), do: drawn
   def drawn(_card), do: 1
+
+  @doc "Whether the hub `card` asks to change or remove a record of the CMS. No query."
+  @spec changes_record?(struct()) :: boolean()
+  def changes_record?(%{decision: %{"tool" => name}, site_id: site_id}) do
+    case Tools.of(name, site_id) do
+      %{resource: resource, action: action} when not is_nil(resource) ->
+        Ash.Resource.Info.action(resource, action).type in [:update, :destroy]
+
+      _no_action ->
+        false
+    end
+  end
+
+  def changes_record?(_card), do: false
 
   @doc """
   Whether the record of the hub `card` is as the card shows it, for a yes: `:as_shown`, or

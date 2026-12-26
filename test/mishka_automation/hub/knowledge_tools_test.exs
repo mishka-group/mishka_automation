@@ -396,11 +396,13 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       alone!(ctx, ctx.site.id)
 
       for {user, title} <- [{ctx.admin, "From an agent"}, {ctx.master, "From a master's agent"}] do
-        assert %{"id" => id, "state" => "needs_approval"} =
+        assert %{"id" => id, "state" => "needs_approval", "said" => said} =
                  user
                  |> hub(ctx.site.id, read_only: false)
                  |> save(ctx.memory, title)
                  |> assert_allowed()
+
+        assert said =~ "until then search does not find it"
 
         note = Ash.get!(KnowledgeNote, id, tenant: ctx.site.id, authorize?: false)
         assert %{state: :needs_approval, added_through: :agent, site_id: site_id} = note
@@ -445,6 +447,13 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
                call_tool(caller, "knowledge.save", %{
                  "input" => %{"title" => "Asked, no memory", "text" => "Kept after a yes."}
                })
+
+      %{decision: asked} =
+        Ash.get!(MishkaAutomation.Wait, card_id, authorize?: false, tenant: ctx.site.id)
+
+      assert asked["body"] =~ "Title: Asked, no memory"
+      refute asked["body"] =~ "Version number"
+      refute "Version number" in Enum.map(asked["look"]["rows"], & &1["name"])
 
       {:ok, _answered} =
         MishkaAutomation.Wait

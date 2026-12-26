@@ -265,6 +265,7 @@ SPDX-License-Identifier: Apache-2.0
             />
             <.chosen_card
               card={deck.chosen}
+              records={deck.records}
               site={deck.sites[deck.chosen.site_id]}
               people={deck.people}
               streak={deck.streak}
@@ -580,7 +581,7 @@ SPDX-License-Identifier: Apache-2.0
     id={window_ids().give}
     icon="users"
     title={gettext("Give this card to someone else")}
-    sub={gettext("They get it in the admin. You can still answer it until they do.")}
+    sub={give_words(window_card(@window_card, window_ids().give))}
     request_close={Windows.ask_close(window_ids().give)}
     class="sm:w-[min(600px,calc(100vw-48px))]"
   >
@@ -628,7 +629,7 @@ SPDX-License-Identifier: Apache-2.0
     id={window_ids().rules}
     icon="clock"
     title={gettext("Reminders and end times")}
-    sub={gettext("The defaults for every card on this site. A workflow can set its own.")}
+    sub={rules_for(@current_user)}
     request_close={Windows.ask_close(window_ids().rules)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >

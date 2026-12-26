@@ -151,8 +151,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
       assert lines(card) == [
                "Title: About orders",
-               "Text: Orders ship on Monday. Not on a holiday.",
-               "Version number: 1"
+               "Text: Orders ship on Monday. Not on a holiday."
              ]
 
       assert %{"Title" => "About orders", "Text" => said} = whole(card)
@@ -191,7 +190,6 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       assert [
                "Title: T",
                "Text: Signed [hidden]",
-               "Version number: 1",
                "Hidden here: Text." <> _why
              ] = lines(card)
 
@@ -283,7 +281,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
     run = run!(ctx, [Map.put(save(), "review", "before")], 4)
 
     assert [%{purpose: :review} = card] = cards(ctx, run)
-    assert ["Title: About orders", _text, "Version number: 1"] = lines(card)
+    assert ["Title: About orders", _text] = lines(card)
     assert unmarked(card.decision["why"]) =~ "Its Guard asks a person"
     answer!(ctx, card, "approved")
 

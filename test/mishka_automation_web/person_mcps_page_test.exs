@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
   alias MishkaAutomation.Dev.Generator
   require Ash.Query
 
+  alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -448,6 +449,31 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
 
       assert %HubClient{group: "shop", user_id: user_id} = key_of(ctx, "shop-ci")
       assert user_id == ctx.staff.id
+    end
+
+    test "of an MCP made of a whole extension counts its tools as its page does", ctx do
+      mcp =
+        hub_mcp!(
+          key: "whole",
+          name: "Whole",
+          tools: [],
+          apps: [:mishka_automation],
+          access: :staff,
+          actor: ctx.site_admin,
+          tenant: ctx.site.id
+        )
+
+      %{tools: tools} = McpPage.reach(mcp, ctx.site_admin)
+      assert tools > 1
+
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+      view |> element(row("whole") <> " [data-testid=person-mcp-key]") |> render_click()
+
+      assert has_element?(
+               view,
+               "#hub-key-window [data-testid=hub-key-fixed-mcp][data-mcp=Whole]",
+               "#{tools} tools"
+             )
     end
 
     test "a site user's key is read only, and locked", ctx do

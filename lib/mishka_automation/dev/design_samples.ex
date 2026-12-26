@@ -214,8 +214,19 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   them.
   """
   @spec names() :: [String.t()]
-  def names,
-    do: Enum.map(@specials, & &1.name) ++ Enum.map(0..(@pairs * length(@scopes) - 1), &name/1)
+  def names, do: Enum.map(things(), & &1.name)
+
+  @doc "The sentence each workflow `fill/4` may make is made with, by its name."
+  @spec sentences() :: %{String.t() => String.t()}
+  def sentences, do: Map.new(things(), &{&1.name, SampleWorkflows.describe_design(&1)})
+
+  defp things do
+    Enum.map(@specials, &Map.take(&1, [:name, :thing])) ++
+      Enum.map(
+        0..(@pairs * length(@scopes) - 1),
+        &%{name: name(&1), thing: thing(rem(&1, @pairs))}
+      )
+  end
 
   defp name(index) do
     pair = rem(index, @pairs)

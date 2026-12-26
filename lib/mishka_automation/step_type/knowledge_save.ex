@@ -13,7 +13,10 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   set: `site`, `project`, `workflow`, `run` or `step`), the run's ids filling what the scope
   names. A note a run keeps is an agent's (the run's origin, `MishkaAutomation.Engine.Origin`): it
   waits for a person while the memory says so (`bot_notes_wait`), and it never starts its own
-  workflow again through a CMS event. A note of the `run` or `step` scope is read by that run
+  workflow again through a CMS event. The step hands on that it does (`waits`, and `said` in words)
+  and the note's id (`note_id`), which its run's page reads the note's state by
+  (`MishkaAutomationWeb.Run.KeptNote`); a plugin that holds the note as it is kept is seen there
+  alone. A note of the `run` or `step` scope is read by that run
   alone. Its `title`, `text`, `summary` and `link` may hold `{{path}}` placeholders, filled from the
   run; so may a tag, and a tag that is one placeholder of a list gives each of its texts, so an AI
   step before it writes the summary and the tags. The `link` is kept as its source, a web address
@@ -50,7 +53,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Knowledge.{RunReaders, StepMemories, Systems}
+  alias MishkaAutomation.Knowledge.{BeforeSave, RunReaders, StepMemories, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote}
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
   alias MishkaAutomation.StepType.Helpers
@@ -161,6 +164,14 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
 
       field :memory_id, String.t(), derives: "validate(string)", doc: "The memory it goes to."
       field :tags, list(String.t()), derives: "validate(list)", doc: "Its tags."
+      field :note_id, String.t(), derives: "validate(string)", doc: "The note it keeps."
+
+      field :waits, boolean(),
+        derives: "validate(boolean)",
+        doc:
+          "Whether its memory makes it wait for a person: until somebody shares it, search does not find it."
+
+      field :said, String.t(), derives: "validate(string)", doc: "The same in words."
     end
   end
 
@@ -258,7 +269,10 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
       "title" => note["title"],
       "scope" => note["scope"],
       "memory_id" => settings.memory_id || "",
-      "tags" => note["tags"]
+      "tags" => note["tags"],
+      "note_id" => "",
+      "waits" => true,
+      "said" => BeforeSave.said(true)
     }
   end
 
@@ -271,7 +285,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
       {:ok,
        %{
          outcome: "saved",
-         output: Map.take(note, ~w(title scope memory_id tags)),
+         output: Map.take(note, ~w(title scope memory_id tags note_id waits said)),
          effects: [effect]
        }}
     else
@@ -285,14 +299,16 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   @doc """
   The effect that keeps `note` (its `title`, `text`, `kind`, `scope`, `tags` and `source`) for the step of
   `context`, as the run `made` says (`MishkaAutomation.Knowledge.RunReaders.for_step/2`): the note
-  with its memory (`memory_id`, else the workflow's, else its project's) and the run's ids, and the
-  effect `deliver/2` keeps it from. A sentence when it cannot be kept there. The one way a run keeps
+  with its memory (`memory_id`, else the workflow's, else its project's), the run's ids, the id it
+  is kept under (`note_id`) and whether it `waits` for a person by its memory's setting, with that
+  in words (`said`), and the effect `deliver/2` keeps it from. A sentence when it cannot be kept there. The one way a run keeps
   a note: this step's, and the answer a step keeps by itself (`MishkaAutomation.Knowledge.StepNotes`).
   """
   @spec asked(map(), String.t() | nil, RunReaders.made(), map()) ::
           {:ok, map(), map()} | {:error, String.t()}
   def asked(note, memory_id, made, context) do
-    with {:ok, memory_id} <- memory(memory_id, note["scope"], made) do
+    with {:ok, %{id: memory_id, bot_notes_wait: waits}} <-
+           memory(memory_id, note["scope"], made) do
       note =
         Map.merge(note, %{
           "memory_id" => memory_id,
@@ -302,8 +318,23 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
           "step_id" => context[:step_id]
         })
 
-      payload = %{"note" => note, "origin" => made.origin, "step_id" => context[:step_id]}
-      {:ok, note, %{payload: payload}}
+      note_id = Ash.UUIDv7.generate()
+
+      payload = %{
+        "note" => note,
+        "note_id" => note_id,
+        "origin" => made.origin,
+        "step_id" => context[:step_id]
+      }
+
+      kept =
+        Map.merge(note, %{
+          "note_id" => note_id,
+          "waits" => waits,
+          "said" => BeforeSave.said(waits)
+        })
+
+      {:ok, kept, %{payload: payload}}
     end
   end
 
@@ -373,11 +404,11 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   defp writable(id, %{actor: actor, site_id: site_id}) do
     KnowledgeMemory
     |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.select([:id, :name, :system])
+    |> Ash.Query.select([:id, :name, :system, :bot_notes_wait])
     |> Ash.Query.calculate(:writable, :boolean, KnowledgeReach.writable(actor))
     |> Ash.read_one(tenant: site_id, authorize?: false)
     |> case do
-      {:ok, %{system: system, name: name, calculations: %{writable: writable}}} ->
+      {:ok, %{system: system, name: name, calculations: %{writable: writable}} = memory} ->
         cond do
           Systems.linked?(system) ->
             {:error,
@@ -386,7 +417,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
              )}
 
           writable ->
-            {:ok, id}
+            {:ok, memory}
 
           true ->
             {:error, gettext("The run's person may not keep notes in {$memory}.", memory: name)}
@@ -434,11 +465,16 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
 
     note
     |> changeset(site_id, AdminSite.master?(actor), opts)
+    |> under(payload["note_id"])
     |> Ash.create()
     |> kept(%{site_id: site_id, run_id: run_id, step_id: payload["step_id"]})
   end
 
   def deliver(_payload, _given), do: {:error, gettext("The run has no person to act as.")}
+
+  # The id the step handed on, so its run finds the note; an effect written before it had one.
+  defp under(changeset, nil), do: changeset
+  defp under(changeset, id), do: Ash.Changeset.force_change_attribute(changeset, :id, id)
 
   defp changeset(note, site_id, true, opts),
     do:

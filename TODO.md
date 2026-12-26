@@ -168,6 +168,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The AI steps
 
+- [ ] **A site picked in the Control room's event log is lost when a word is typed before the pick is drawn, until mishka_gervaz 0.0.17:** every other picker keeps it with that version alone; the log draws its own filter, so it needs a line of its own, `LatePicks.mark`. It waits with its test on the branch `fix/a-pick-outlives-a-late-change`: merge it with the update to 0.0.17. Pull request: [mishka_gervaz#97](https://github.com/mishka-group/mishka_gervaz/pull/97)
 - [ ] **A search by the whole line an option shows finds it only with mishka_gervaz 0.0.17:** with 0.0.16 "Which event" and every other picker find an option by a part of its words, and nothing when the whole line is entered, since a translated line holds invisible direction marks. Pull request: [mishka_gervaz#90](https://github.com/mishka-group/mishka_gervaz/pull/90)
 - [ ] **A toast stands over the button of the window that follows it until mishka_gervaz 0.0.17:** "The suite was created" covers the button of the window that opens next, for some seconds. Pull request: [mishka_gervaz#91](https://github.com/mishka-group/mishka_gervaz/pull/91)
 - [ ] **`MasterNamed` goes with the core's next release:** `shared?: :master` of the core's `SameSiteReference` then knows a master who looks at one site, so a bot's `owner_id` uses it again and the validation is deleted. Issue: [#379](https://github.com/mishka-group/mishka_automation/issues/379).

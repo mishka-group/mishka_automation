@@ -893,7 +893,8 @@ master's `:master_add`), so its risk scoring asks first until a site sets it to 
 note through the hub is `added_through: :agent` (`:workflow` from a "Use a CMS tool" step) and waits
 while `bot_notes_wait`. With no
 `memory_id` an agent's note goes to its person's notebook and the answer names the memory
-(`memory_name`, the tool's `loads`); `MishkaAutomation.Hooks.KnowledgePrechecks` refuses an
+(`memory_name`, the tool's `loads`) and says in words whether search finds the note yet (`said`,
+so a model does not promise it); `MishkaAutomation.Hooks.KnowledgePrechecks` refuses an
 input the add would refuse before an Ask first card opens, and the derived
 `automation:knowledge_note:add` and `:knowledge_source:add` are skipped, so an agent has one way
 to keep a note (the owner's Claude Code test, 2026-12-20). They sit in
@@ -932,7 +933,11 @@ the site's memories and the run's own project's only, so an admin's run never re
 project's memory. A search's span says `caller: :step`; a Lua script's `knowledge.search` uses the
 same reader. Keep a note answers one effect keyed by the run, the step and its visit (`<run>:<step>:<visit>`),
 so a step tried again inside one run keeps one note, and three runs keep three (one each);
-the note is an agent's and waits while `bot_notes_wait`. Search runs in a memory run (no run row,
+the note is an agent's and waits while `bot_notes_wait`. The step hands on that it does: `waits`,
+`said` (the same in words) and `note_id`, so a later condition can ask it. The run page reads that
+note as it is drawn and says under the step's head that it waits, with its card, or that somebody
+shared it (`Run.KeptNote`). A plugin that holds a note as it is kept is seen on the run page alone,
+since the step ends before the note is kept. Search runs in a memory run (no run row,
 so no reads are kept); Keep a note does not, since a memory run has no outbox. Runs are never
 archived: a run-scope note is read by its own run alone. One workflow's "Knowledge it reads", a
 run's "What it read" and the Control room's Knowledge box read the real rows.
@@ -968,6 +973,8 @@ whose settings hold the two fields.
   it waits where `bot_notes_wait` is on. A note of a run is found by the run's later steps once it is
   indexed, a moment after it is kept.
 - **Audit**: `knowledge_notes` warns of a step that reads notes where the person may read no memory.
+  `knowledge_waits` is a note, never a hold: what a step keeps in this memory waits for a person first,
+  and where to turn that off; the publish window says it too.
 
 Found in the owner's Chrome test (2026-12-20): "Keep it in" and "Knowledge it writes" offer only
 the memories the person may keep notes in (`Builder.KnowledgeSetup.writable_choices/1`: the add's

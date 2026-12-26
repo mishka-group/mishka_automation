@@ -295,7 +295,7 @@ defmodule MishkaAutomation.Decisions.Notices do
     )
   end
 
-  defp email?(wait), do: "email" in Settings.get(wait.site_id).channels
+  defp email?(wait), do: Settings.email?(wait.site_id)
 
   defp email(wait, type, said, people) do
     site_id = wait.site_id

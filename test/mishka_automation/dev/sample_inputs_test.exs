@@ -188,8 +188,7 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
       changed = made!(ctx, other, before(other))
       for made <- [workflow, changed], do: :ok = StaleVersion.older!(made)
 
-      mine = put_in(changed.draft, ["meta", "description"], "Mine now")
-      changed = MishkaAutomation.save_draft!(changed, mine, opts(ctx))
+      changed = MishkaAutomation.save_draft!(changed, step_renamed(changed), opts(ctx))
 
       assert Samples.renew(ctx.site.id) == %{
                renewed: 1,
@@ -204,13 +203,11 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
       [spec, other | _more] = scheduled()
       saved = made!(ctx, spec, before(spec))
       published = made!(ctx, other, before(other))
-      mine = &put_in(&1.draft, ["meta", "description"], "Mine now")
-
-      saved = MishkaAutomation.save_draft!(saved, mine.(saved), opts(ctx))
+      saved = MishkaAutomation.save_draft!(saved, step_renamed(saved), opts(ctx))
 
       published =
         published
-        |> MishkaAutomation.save_draft!(mine.(published), opts(ctx))
+        |> MishkaAutomation.save_draft!(step_renamed(published), opts(ctx))
         |> MishkaAutomation.publish_workflow!(%{note: "My words"}, opts(ctx))
 
       assert Samples.renew(ctx.site.id) == %{
@@ -226,7 +223,74 @@ defmodule MishkaAutomation.Dev.SampleInputsTest do
         assert {draft, live} == {workflow.draft, workflow.live_version_id}
       end
     end
+
+    test "keep the name, the description and the settings a person gave them", ctx do
+      [named, described, set, kept_in_memory, given | _more] = scheduled() ++ heard_ones()
+      ada = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      changed =
+        for {spec, mine} <- [
+              {named, %{name: "My own name"}},
+              {described, %{description: "My own words"}},
+              {set, %{keep_days: 30}},
+              {kept_in_memory, %{run_mode: :memory}},
+              {given, %{owner_id: ada.id}}
+            ] do
+          ctx |> made!(spec, before(spec)) |> settings!(mine, ctx)
+        end
+
+      assert Samples.renew(ctx.site.id) == %{
+               renewed: 0,
+               left: %{
+                 "its description was changed" => [described.name],
+                 "its settings were changed" => Enum.sort([set.name, given.name]),
+                 "its draft is not what is live" => [kept_in_memory.name]
+               }
+             }
+
+      for workflow <- changed, do: assert(as_left(now(ctx, workflow)) == as_left(workflow))
+    end
+
+    test "keep the description and the settings of one that was never published", ctx do
+      [described, set, untouched | _more] = scheduled() ++ heard_ones()
+
+      [described, set, _untouched] =
+        for {spec, mine} <- [
+              {described, %{description: "My own words"}},
+              {set, %{keep_days: 30}},
+              {untouched, %{}}
+            ] do
+          %{project_id: ctx.project.id, name: spec.name, draft: before(spec)}
+          |> create_workflow!(opts(ctx))
+          |> settings!(mine, ctx)
+        end
+
+      assert Samples.renew(ctx.site.id) == %{
+               renewed: 1,
+               left: %{
+                 "its description was changed" => [described.name],
+                 "its settings were changed" => [set.name]
+               }
+             }
+
+      for workflow <- [described, set],
+          do: assert(as_left(now(ctx, workflow)) == as_left(workflow))
+    end
   end
+
+  # As a person saves it in the Settings tab. A site's memory runs are a setting of the whole server, so
+  # the run mode is set past the action.
+  defp settings!(workflow, %{run_mode: _mode} = changed, _ctx),
+    do: Ash.Seed.update!(workflow, changed)
+
+  defp settings!(workflow, changed, ctx),
+    do: MishkaAutomation.update_workflow_settings!(workflow, changed, opts(ctx))
+
+  defp as_left(workflow),
+    do: Map.take(workflow, [:name, :draft, :live_version_id, :keep_days, :run_mode, :owner_id])
+
+  defp step_renamed(%{draft: draft}),
+    do: put_in(draft, ["steps", Access.at(0), "name"], "My own step")
 
   # Made and published as the seed does.
   defp made!(ctx, spec, draft \\ nil) do

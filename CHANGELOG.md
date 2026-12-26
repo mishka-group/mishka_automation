@@ -79,6 +79,8 @@
 - A bot has a cap for the answers of a day to one guest and in one room of a chat. Over a cap a chat hears one fixed
   sentence, and no model is asked. The same reason twice is one wake.
 - A budget can be for a team of bots.
+- A note that a workflow keeps and that waits for a person says so: in the step's output (`waits`, `said`, `note_id`), on
+  the run's page with its card, in the builder before it is published, and in the answer an agent or a script gets.
 - The "New workflow" form and the trigger form ask a schedule its day and its time and say its next three starts, as the
   builder does.
 - A run's Input and output are names and values, a person by their name, with the JSON behind "Show as JSON".
@@ -106,6 +108,15 @@
 - Comparing two versions names the people, memories, models and machines a field points at, and its limits, in words; how
   a draft was made (from which template, how it was started) is no change of it.
 - The plain pipe beside a condition or one answer of a step reads "Otherwise" on the canvas without being chosen.
+- A decision card names a record by its title, not only by its id, when the person who looks may read it, and leaves out
+  the numbers a record keeps for itself. A card about a change says what the record holds now each time it is opened.
+- "Reminders and end times" says before the save whose defaults it sets: one site's, or every site's for a master on
+  All sites.
+- Giving a card to somebody else says they get it "in the admin and by email" when the site sends cards by email too.
+- The suite of an archived workflow is read only and says why: no case is added or changed until the workflow is
+  restored.
+- On the MCP hub an open MCP counts "by anyone, no key needed", "New access key" counts an MCP's tools as its own page
+  does, and "last used" stays after the key that was used is revoked.
 - A decision card reminds its people three times at most, each time later than before, then is quiet until it ends.
   "Remind at most" beside "Remind the people after" makes it once or 5 times. A person gets one reminder in that time,
   by email too, however many cards wait; it then says "Decisions still wait for you" and opens the deck. A card given
@@ -639,7 +650,8 @@
   before anyone types. The amount of a budget always says it too, and 0 for a person's.
 - The samples of a development site work when they are started as their start says: a step reads what the start hands,
   or asks for it with a value to go on with. `MishkaAutomation.Dev.Samples.renew/2` brings the samples a site has to
-  it, leaves the ones a person changed, and says how many it renewed and why it left each other one.
+  it, leaves the ones whose steps, name, description, settings or owner a person changed, and says how many it renewed
+  and why it left each other one.
 - A run that comes to wait for a person's look at a result always has its card, also when its server was lost in that
   moment: it waited for ever with nothing to answer. A run or a branch that waits while nothing it could wait for is
   open ends with that reason within five minutes, and can be run again from its step.

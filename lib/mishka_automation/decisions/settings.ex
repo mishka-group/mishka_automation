@@ -109,6 +109,10 @@ defmodule MishkaAutomation.Decisions.Settings do
     end)
   end
 
+  @doc "Whether the people of `site_id`'s cards are told by email too, beside the admin's bell. No query."
+  @spec email?(String.t() | nil) :: boolean()
+  def email?(site_id), do: "email" in get(site_id).channels
+
   defp valid(value, :remind_after, _default) when is_integer(value) and value >= 0, do: value
 
   defp valid(value, name, _default)
