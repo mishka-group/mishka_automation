@@ -59,6 +59,10 @@
 - A card that asks about an outside server's tool says all the server says of it, also in a workflow's card, and names
   the tool as the Library does. When the server changes its words while a card waits, the card says the new ones and a
   yes to the old ones is refused.
+- An agent's sign-in ends when somebody else sets its person's password, once the core tells of it.
+- The catalogue of a site with a large outside server is read in a few milliseconds: 200 tools of 20 inputs took a
+  second at every call.
+- A yes to an outside server's tool holds to what the server sent, so it is the same in every reader's language.
 - A server's Calls name the workflow that made a call. A refused key has a line on the server's page. A workflow that
   waits for a tool its server lists no more says so.
 - A run goes on at once after a deploy. Before, a step still at work when its server stopped was looked at again after

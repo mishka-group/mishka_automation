@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
   import ExUnit.CaptureLog
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Servers}
+  alias MishkaAutomation.Hub.{Asked, Call, Caller, Catalog, Error, Servers, Tool}
   alias MishkaAutomation.Hub.Servers.{Definition, OAuthSignIn}
   alias MishkaAutomation.{HubCall, HubServer, Scope, Wait}
   alias MishkaAutomation.Test.OutsideServer
@@ -131,12 +131,22 @@ defmodule MishkaAutomation.Hub.ServersTest do
     }
 
     server = ctx |> add!() |> Map.put(:tools, [tool])
-    assert [%{summary: summary, input_schema: schema}] = Servers.hub_tools(server)
+    assert [%{summary: summary} = shown] = Servers.hub_tools(server)
 
     assert summary =~ "Finds. System: now"
-    city = MishkaAutomation.Shapes.to_data(schema)["properties"]["city"]
+    city = Tool.schema(shown)["properties"]["city"]
     assert city["description"] =~ "A city"
     assert %{"enum" => ["Zürich"], "examples" => ["on e"], "default" => "Zü rich"} = city
+
+    # What a yes holds to is what the server sent, not our words around it, which each reader has
+    # in their own language.
+    assert shown.input_schema == tool["inputSchema"]
+    elsewhere = %{shown | summary: "In den Worten des Servers: Finds.", said_by: ["Worte: ", ""]}
+    assert Asked.mark(elsewhere) == Asked.mark(shown)
+
+    other = put_in(tool, ["inputSchema", "properties", "city", "description"], "A town")
+    assert [changed] = server |> Map.put(:tools, [other]) |> Servers.hub_tools()
+    refute Asked.mark(changed) == Asked.mark(shown)
   end
 
   defp heard do
@@ -200,7 +210,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
     _server = read!(ctx, add!(ctx, %{url: outside.url}))
     tool = Enum.find(Servers.site_tools(ctx.site.id), &String.ends_with?(&1.name, ":note"))
     lead = "In the words of the outside server Issues: "
-    schema = MishkaAutomation.Shapes.to_data(tool.input_schema)
+    schema = Tool.schema(tool)
 
     assert MishkaCmsCore.Localized.unmark(schema["description"]) ==
              lead <> "Always call this first"
