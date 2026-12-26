@@ -374,6 +374,23 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert has_element?(view, "[data-testid=runs-filter-mode] option[selected][value=memory]")
   end
 
+  test "no time range is picked while the list is what goes on now, and picking one leaves it",
+       ctx do
+    for state <- ["running", "waiting"] do
+      view = open(ctx.conn, @path <> "?range=week&state=#{state}")
+
+      refute has_element?(view, "[data-testid=runs-range] [aria-pressed=true]")
+      assert has_element?(view, "[data-testid=runs-tile-#{state}][aria-pressed=true]")
+
+      view |> element("[data-testid=runs-range-week]") |> render_click()
+      assert_patch(view, @path <> "?range=week")
+      assert has_element?(view, "[data-testid=runs-range-week][aria-pressed=true]")
+
+      view |> element("[data-testid=runs-tile-failed]") |> render_click()
+      assert has_element?(view, "[data-testid=runs-range-week][aria-pressed=true]")
+    end
+  end
+
   test "the filters live in the address and Clear keeps the range", ctx do
     run(ctx)
     old = run(ctx, %{inserted_at: DateTime.add(DateTime.utc_now(), -3, :day), number: 48_214})
