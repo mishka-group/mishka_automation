@@ -284,11 +284,26 @@ defmodule MishkaAutomation.Application do
   defp builder(true), do: @builder
   defp builder(false), do: []
 
+  # ReqLLM's modules that log a failed call with its whole error, the provider's answer in it. A
+  # failed call is one line of ours (`MishkaAutomation.AI.Said.warn/2`).
+  @provider_lines [
+    ReqLLM.StreamResponse.MetadataHandle,
+    ReqLLM.StreamServer,
+    ReqLLM.Streaming,
+    ReqLLM.Streaming.Failure,
+    ReqLLM.Streaming.FinchClient,
+    ReqLLM.Streaming.InProcessClient,
+    ReqLLM.Streaming.Retry,
+    ReqLLM.Streaming.WebSocketClient
+  ]
+
   @impl true
   def start(_type, _args) do
     # The engine under the steps writes a failed one to the server's log whole, its error with it; the
     # run's own log holds the sentence for a person.
     :ok = Logger.put_module_level(Runic.Workflow, :error)
+    :ok = Logger.put_module_level(@provider_lines, :none)
+    :ok = MishkaAutomation.Helpers.JobLog.attach()
 
     children =
       [

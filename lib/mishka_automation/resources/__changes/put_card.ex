@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   alias MishkaAutomation.Decisions.{Card, Settings}
   alias MishkaAutomation.Engine.Advance
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
       else
         unread ->
           Logger.warning(
-            "[mishka_automation] the card of step #{Ash.Changeset.get_attribute(changeset, :step_id)} opened with its own words alone: #{inspect(unread, limit: 20)}"
+            "[mishka_automation] the card of step #{Ash.Changeset.get_attribute(changeset, :step_id)} opened with its own words alone: #{Raised.kinds(unread)}"
           )
 
           {plain(decision), CardClass.fallback(), nil, changeset.tenant}

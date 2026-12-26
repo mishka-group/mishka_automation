@@ -320,7 +320,9 @@ defmodule MishkaAutomation.BulkTest do
     )
 
     {:ok, back} = Bulk.undo(again(work), ctx.admin)
-    assert ExUnit.CaptureLog.capture_log(&go/0) =~ "not_live"
+    log = ExUnit.CaptureLog.capture_log(&go/0)
+    assert log =~ "could not change a workflow: Ecto.ConstraintError"
+    refute log =~ "not_live"
 
     assert %{"Lane 1" => :active, "Lane 2" => :paused} = states(ctx)
     assert [%{done: 2, left: 0, live_again: 1, stays_paused: 1} = shown] = Bulk.open(ctx.admin)

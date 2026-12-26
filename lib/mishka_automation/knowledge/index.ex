@@ -101,6 +101,7 @@ defmodule MishkaAutomation.Knowledge.Index do
   require Ash.Query
 
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.{Chunker, Enricher, Language, Parser, Source}
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
@@ -398,8 +399,11 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   defp kept_by(system, pieces, item) do
     case system.keep(pieces, %{site_id: item.site_id, item_id: item.id}) do
-      {:ok, %{written: _written, kept: _kept, dropped: _dropped} = counts} -> {:ok, counts}
-      {:error, error} -> raise "#{inspect(system)} could not keep the pieces: #{inspect(error)}"
+      {:ok, %{written: _written, kept: _kept, dropped: _dropped} = counts} ->
+        {:ok, counts}
+
+      {:error, error} ->
+        raise "#{inspect(system)} could not keep the pieces: #{Raised.kinds(error)}"
     end
   end
 

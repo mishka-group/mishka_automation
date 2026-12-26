@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Settings.PluginSettings do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaAutomation.Workflow.Trust
 
@@ -139,7 +140,10 @@ defmodule MishkaAutomation.Settings.PluginSettings do
           [built |> Map.from_struct() |> Enum.to_list()]
 
         _malformed ->
-          Logger.warning("dropped a malformed setting of the plugin #{id}: #{inspect(field)}")
+          Logger.warning(
+            "dropped a malformed setting of the plugin #{id}: #{Raised.entry(field)}"
+          )
+
           []
       end
     end)

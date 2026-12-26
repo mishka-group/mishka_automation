@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
   """
 
   use GuardedStruct
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -173,13 +174,13 @@ defmodule MishkaAutomation.Workflow.ToDo do
         [built]
 
       {:error, _errors} ->
-        Logger.warning("dropped a malformed to-do item of a workflow: #{inspect(item)}")
+        Logger.warning("dropped a malformed to-do item of a workflow: #{Raised.entry(item)}")
         []
     end
   end
 
   defp built(item) do
-    Logger.warning("dropped a malformed to-do item of a workflow: #{inspect(item)}")
+    Logger.warning("dropped a malformed to-do item of a workflow: #{Raised.entry(item)}")
     []
   end
 

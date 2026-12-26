@@ -142,6 +142,27 @@ defmodule MishkaAutomation.AlertDeliverTest do
     assert [%{state: :expired}] = cards(ctx)
   end
 
+  test "a card the database refuses to end is one line of its id and the kind of the error",
+       ctx do
+    alert!(ctx, ["card"])
+    check!()
+    [card] = cards(ctx)
+    Ash.Seed.update!(card, %{until: DateTime.add(DateTime.utc_now(), -60)})
+
+    Ecto.Adapters.SQL.query!(
+      Application.fetch_env!(:mishka_cms_core, :repo),
+      "ALTER TABLE mishka_automation_waits ADD CONSTRAINT kept_open CHECK (state <> 'expired') NOT VALID"
+    )
+
+    log = capture_log(fn -> AshOban.Test.schedule_and_run_triggers({Wait, :expire}) end)
+
+    assert log =~ "Error occurred for MishkaAutomation.Wait"
+    assert log =~ card.id
+    assert log =~ "Error occurred on action: expire."
+    assert log =~ "Ash.Error."
+    refute log =~ "kept_open"
+  end
+
   test "an alert set to the bell only opens no card", ctx do
     alert!(ctx, ["bell"])
     check!()

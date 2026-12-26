@@ -113,9 +113,12 @@ sent.
   host of `private_hosts` and the server itself (`MishkaAutomation.Connection.Address`).
 - **A key is the whole site's.** The connection behind a provider's key must be one everyone on the
   site may use. Another one is refused when it is saved, and at the call.
-- **No key in a log line.** A provider may repeat the key in its error, and ReqLLM logs a failed
-  stream's answer whole from its own process ("Streaming provider/API request failed: …"), with
-  no option to leave it out. So the call runs inside `AI.Auth.unlogged/2`: while it runs, its key
+- **A failed call is one line.** It names the provider, the model, the site, the status and the
+  kind of failure (`AI.Said.warn/2`), and nothing of what was sent or answered. ReqLLM's own lines
+  about a failed call hold the answer whole, with no option to leave it out, so
+  `MishkaAutomation.Application` turns them off.
+- **No key in a log line.** A provider may repeat the key in its error, and a library of the call
+  may log it. So the call runs inside `AI.Auth.unlogged/2`: while it runs, its key
   sits in a table of the node, and a primary `:logger` filter that `AI.Auth` adds cuts every key
   in that table, as it is and URL-encoded, out of every log event of ReqLLM, Finch, Req and Mint
   (read from the `application` metadata their `Logger` calls carry) and every crash report,

@@ -59,14 +59,16 @@ defmodule MishkaAutomation.Helpers.ChainTest do
 
     assert result == {:raised, Raises}
     assert log =~ inspect(Raises)
-    assert log =~ "a chain plugin's own bug"
+    assert log =~ "raised ArgumentError"
+    refute log =~ "a chain plugin's own bug"
   end
 
   test "a reply that is no reply names its plugin like a raise" do
     {result, log} = with_log(fn -> Chain.run(@event, data(), [Wrong, Adds]) end)
 
     assert result == {:raised, Wrong}
-    assert log =~ ":not_a_reply"
+    assert log =~ inspect(Wrong)
+    refute log =~ "not_a_reply"
   end
 
   test "a plugin that takes meta is handed none" do

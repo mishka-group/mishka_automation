@@ -100,6 +100,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   require Logger
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Memory.{Fire, Triggers}
   alias MishkaAutomation.Resources.Actions
   alias MishkaAutomation.{Run, Signal}
@@ -341,7 +342,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   end
 
   defp heard({:error, error}, conn, _trigger, _event_id) do
-    Logger.error("Automation webhook failed: #{Exception.message(error)}")
+    Logger.error("Automation webhook failed: #{Raised.kinds(error)}")
     reply(conn, 500, %{error: "error"})
   end
 

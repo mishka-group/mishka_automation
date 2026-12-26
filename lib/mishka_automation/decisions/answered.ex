@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Decisions.Answered do
   require Logger
 
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Changes.KeepAnswer
   alias MishkaInstaller.Event.Hook
 
@@ -83,7 +84,7 @@ defmodule MishkaAutomation.Decisions.Answered do
 
       {:error, error} ->
         Logger.warning(
-          "What followed the card #{card.id} was not written on it: #{Exception.message(error)}"
+          "What followed the card #{card.id} was not written on it: #{Raised.kinds(error)}"
         )
 
         card

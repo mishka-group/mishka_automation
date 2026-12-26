@@ -23,6 +23,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias Ash.Error.Changes.StaleRecord
   alias AshStateMachine.Errors.NoMatchingTransition
   alias MishkaAutomation.Knowledge.NotePage
@@ -222,7 +224,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
   end
 
   defp not_done(socket, error) do
-    Logger.warning("[mishka_automation] a note's life step failed: " <> Exception.message(error))
+    Logger.warning("[mishka_automation] a note's life step failed: " <> Raised.kinds(error))
 
     Toast.push(socket, :error, gettext("It could not be done. Try again."))
   end

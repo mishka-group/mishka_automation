@@ -43,6 +43,8 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient}
   alias MishkaAutomation.Run.List, as: RunList
@@ -133,7 +135,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   defp missing?(_error), do: false
 
   defp logged(error, id) do
-    Logger.warning("The hub call #{id} could not be read: " <> Exception.message(error))
+    Logger.warning("The hub call #{id} could not be read: " <> Raised.kinds(error))
     {:error, :gone}
   end
 

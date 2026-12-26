@@ -35,6 +35,8 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Knowledge.Page.{ShareApproveForm, ShareAskForm}
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
   alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest}
@@ -295,7 +297,10 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
   defp failed(socket, error) do
     message = MishkaAutomation.Knowledge.Capture.sentence(error)
 
-    Logger.warning("[mishka_automation] a share request step was refused: " <> message)
+    Logger.warning(
+      "[mishka_automation] a share request step was refused: " <> Raised.kinds(error)
+    )
+
     Toast.push(socket, :error, message)
   end
 
