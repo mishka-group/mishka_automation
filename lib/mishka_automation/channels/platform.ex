@@ -166,6 +166,13 @@ defmodule MishkaAutomation.Channels.Platform do
              doc:
                "The platform's own name of a room or a person that `heard/2` could tell only by its id. Asked by a job, and seldom twice for one (`MishkaAutomation.Channels.Names`)."
 
+    callback :roles,
+             [account :: Account.t()],
+             {:ok, [%{id: String.t(), name: String.t()}]} | {:error, String.t()},
+             optional: true,
+             doc:
+               "The roles people have where the account is, by name, for the rule \"A role there\" (`MishkaAutomation.Channels.Rules`). A platform with it tells the roles of whoever wrote with each event (`from.roles` of `MishkaAutomation.Channels.Heard`), so nothing is asked when somebody writes. The error is a sentence for the person who picks."
+
     callback :guide,
              [account :: Account.t()],
              {:ok, Guide.t()} | {:error, term()},

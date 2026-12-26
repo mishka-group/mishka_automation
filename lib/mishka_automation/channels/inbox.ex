@@ -177,6 +177,7 @@ defmodule MishkaAutomation.Channels.Inbox do
       external_id: row.from_external_id,
       name: row.from_name,
       bot?: row.from_bot?,
+      roles: row.from_roles,
       user_id: People.user_id(row.site_id, row.account_id, row.from_external_id)
     }
 

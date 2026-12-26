@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Channels.Discord do
       comes, and one to a given message stands under it.
     * What one person alone should read goes through the token of what they did, for a quarter of an hour.
       Without one it is an ordinary message: a bot has no other way to show a message to one person.
+    * It tells the roles of whoever writes in a server, so a rule may go by one (`roles/1`,
+      `MishkaAutomation.Channels.Rules`).
     * No message calls anybody, whatever name stands in its text.
 
   Written against version 10 of the HTTP API in December 2026; no answer of the real service is recorded
@@ -359,6 +361,61 @@ defmodule MishkaAutomation.Channels.Discord do
   end
 
   def named(_what, _account), do: :unknown
+
+  @impl true
+  def roles(%{secrets: %{token: token}}) do
+    with {:ok, servers} when is_list(servers) <-
+           Api.call(token, :get, "servers", "/users/@me/guilds"),
+         {:ok, roles} <- of_servers(servers, token) do
+      {:ok, Enum.sort_by(roles, &String.downcase(&1.name))}
+    else
+      {:refused, 401, _code} ->
+        {:error, gettext("Discord does not know this bot token any more.")}
+
+      {:refused, _status, code} ->
+        {:error,
+         gettext("Discord did not tell its roles, with its number {$code}.",
+           code: to_string(code)
+         )}
+
+      _unanswered ->
+        {:error, gettext("Discord could not be asked for its roles. Try again in a minute.")}
+    end
+  end
+
+  # A bot that is in one server alone needs no name of it beside the role.
+  defp of_servers(servers, token) do
+    several? = match?([_one, _another | _more], servers)
+
+    Enum.reduce_while(servers, {:ok, []}, fn server, {:ok, before} ->
+      case of_server(server, several?, token) do
+        {:ok, here} -> {:cont, {:ok, before ++ here}}
+        another -> {:halt, another}
+      end
+    end)
+  end
+
+  defp of_server(%{"id" => id} = server, several?, token) do
+    case Api.call(token, :get, "roles", "/guilds/#{id}/roles") do
+      {:ok, roles} when is_list(roles) ->
+        {:ok, for(role <- roles, given?(role, id), do: role(role, several? && server["name"]))}
+
+      another ->
+        another
+    end
+  end
+
+  # Everybody has the role that is called as its server, and a bot has one of its own.
+  defp given?(%{"id" => id, "name" => name} = role, server) when is_binary(name),
+    do: id != server and not is_map_key(role["tags"] || %{}, "bot_id")
+
+  defp given?(_nameless, _server), do: false
+
+  defp role(%{"id" => id, "name" => name}, server) when is_binary(server),
+    do: %{id: id, name: String.slice("#{name} (#{server})", 0, 200)}
+
+  defp role(%{"id" => id, "name" => name}, _alone),
+    do: %{id: id, name: String.slice(name, 0, 200)}
 
   ## Writing
 

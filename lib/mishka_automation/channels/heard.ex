@@ -93,6 +93,12 @@ defmodule MishkaAutomation.Channels.Heard do
       field :name, String.t(), derives: "validate(optional=[string, max_len=200])"
       field :bot?, boolean(), default: false, derives: "validate(boolean)"
 
+      field :roles, [String.t()],
+        default: [],
+        derives: "validate(list, max_len=300)",
+        doc:
+          "The platform's own ids of the roles they have where they wrote, for a platform that tells them."
+
       field :user_id, String.t(),
         derives: "validate(optional=[uuid])",
         doc: "The site's person whose linked account this is; nil for a guest."

@@ -48,9 +48,11 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
   def call(state), do: {:reply, state}
 
   defp begun(%{account: account} = room, triggers, heard, text) do
-    case may_start(triggers, heard, Rules.work(account, room)) do
+    held = Rules.works(account, room)
+
+    case may_start(triggers, heard, account, held) do
       [] ->
-        Taking.told_once(heard, why(heard.from), {:refused, @an_hour})
+        Taking.told_once(heard, Rules.why(held, heard.from.user_id), {:refused, @an_hour})
         %{by: "automation", note: "A workflow waits for it, and who wrote it may not start one."}
 
       startable ->
@@ -65,24 +67,19 @@ defmodule MishkaAutomation.Hooks.ChatStarts do
     end
   end
 
-  defp may_start(triggers, _heard, "everyone"), do: triggers
-  defp may_start(_triggers, _heard, "admin"), do: []
+  defp may_start(triggers, heard, account, held) do
+    person = if Rules.by_person?(held), do: People.person(heard.from.user_id, heard.site_id)
 
-  defp may_start(triggers, heard, rule) do
-    case {People.person(heard.from.user_id, heard.site_id), rule} do
-      {nil, _rule} -> []
-      {_person, "linked"} -> triggers
-      {person, "editors"} -> Enum.filter(triggers, &Scope.may?(&1, :switch, person))
-    end
+    Enum.filter(triggers, fn trigger ->
+      writer = %{
+        roles: heard.from.roles,
+        person: person,
+        editor?: &Scope.may?(trigger, :switch, &1)
+      }
+
+      Rules.let_in?(account, held, writer)
+    end)
   end
-
-  defp why(%{user_id: nil}),
-    do:
-      gettext(
-        "Only people who linked their account may start this. Ask an admin of the site for a link code."
-      )
-
-  defp why(_linked), do: gettext("You may not start this from here.")
 
   # A room nobody kept has no workflow that waits in it.
   defp waiting(%{room: %{id: nil}}), do: []

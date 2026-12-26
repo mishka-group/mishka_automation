@@ -59,9 +59,21 @@ defmodule MishkaAutomation.Bots.Rooms do
   @doc "What a rule may be set to in `rooms`: as loose as the loosest of their accounts, or stricter."
   @spec choices([ChannelRoom.t()], :work | :reply) :: [String.t()]
   def choices(rooms, name) do
-    order = if name == :work, do: Rules.people(), else: Rules.replies()
+    order = if name == :work, do: Rules.people(roles?(rooms)), else: Rules.replies()
     loosest = rooms |> Enum.map(&Map.fetch!(Rules.of(&1.account), name)) |> Enum.uniq()
     Enum.drop_while(order, &(&1 not in loosest))
+  end
+
+  # A role that nobody picked lets nobody in, so it is no answer yet.
+  defp roles?(rooms), do: rooms != [] and Enum.all?(rooms, &(Rules.of(&1.account).roles != []))
+
+  @doc "Who may ask a bot of `rooms`, by the rule of their account, or nil when their accounts differ."
+  @spec ask([ChannelRoom.t()]) :: String.t() | nil
+  def ask(rooms) do
+    case rooms |> Enum.map(&Rules.of(&1.account).ask) |> Enum.uniq() do
+      [one] -> one
+      _they_differ -> nil
+    end
   end
 
   @doc "Whether every one of `rooms` is held."

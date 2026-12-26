@@ -299,6 +299,119 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
     assert %{a_writer: 7} = Rules.of(read(ctx.chat).account)
   end
 
+  test "who may ask and for how long a message is kept are picked, and Undo brings both back",
+       ctx do
+    id = ctx.chat.account.id
+    master = create_user_with_permissions!(["*"], site_id: nil)
+
+    :ok = AdminSite.keep(master, ctx.site.id)
+
+    for who <- [ctx.writer, master] do
+      view = open(ctx, who)
+      view |> form("#channel-rule-ask-#{id}") |> render_change(%{"ask" => "linked"})
+      view |> form("#channel-rule-keep_days-#{id}") |> render_change(%{"keep_days" => "14"})
+      assert %{keep_days: 14} = read(ctx.chat).account
+      assert has_element?(view, "#channel-rule-keep_days-#{id} input[value='14']")
+
+      view |> form("#channel-rule-keep_days-#{id}") |> render_change(%{"keep_days" => "900"})
+      assert %{keep_days: 14} = read(ctx.chat).account
+
+      view |> element("button", "Undo") |> render_click()
+      settled(view)
+      assert %{keep_days: 90, rules: %{"ask" => "linked"}} = read(ctx.chat).account
+      view |> form("#channel-rule-ask-#{id}") |> render_change(%{"ask" => "everyone"})
+    end
+
+    # This platform tells nobody's roles.
+    view = open(ctx)
+    refute has_element?(view, "#channel-rule-ask-#{id} option[value=role]")
+    refute has_element?(view, "[data-testid=channel-rule-roles]")
+    render_click(view, "roles", %{"id" => id})
+    refute has_element?(view, "[data-testid=channel-roles-save]")
+  end
+
+  describe "the roles of a Discord server" do
+    setup ctx do
+      %{chat: connect_chat!(ctx, by: ctx.writer, plays: "discord")}
+    end
+
+    defp open_discord(who) do
+      {:ok, view, _html} =
+        build_conn_for_host() |> log_in(who) |> live(Routes.channel_path("discord"))
+
+      settled(view)
+      view
+    end
+
+    defp picked(ctx), do: Enum.map(Rules.of(read(ctx.chat).account).roles, & &1.name)
+
+    @editors {"9000000000000000071", "Editors"}
+    @moderators {"9000000000000000072", "Moderators"}
+
+    # Presses `roles` in the open list, on or off, and saves the form.
+    defp save_roles(view, roles) do
+      render_async(view)
+
+      for {id, label} <- roles do
+        view
+        |> element("[id^=multi-select-channel-roles-form][id$=-roles]")
+        |> render_hook("relation_toggle", %{"filter" => "roles", "id" => id, "label" => label})
+      end
+
+      view |> element("form[id^=channel-roles-form-]") |> render_submit()
+      settled(view)
+    end
+
+    test "are asked for when a rule goes by one, picked, and taken off again", ctx do
+      id = ctx.chat.account.id
+      view = open_discord(ctx.writer)
+      view |> form("#channel-rule-ask-#{id}") |> render_change(%{"ask" => "role"})
+      assert has_element?(view, "[data-testid=channel-rule-roles]", "nobody is let in")
+      save_roles(view, [@editors])
+      assert picked(ctx) == ["Editors"]
+      assert has_element?(view, "[data-testid=channel-rule-roles]", "Editors")
+      refute has_element?(view, "[data-testid=channel-roles-window]")
+
+      view |> element("button", "Undo") |> render_click()
+      settled(view)
+      assert picked(ctx) == []
+      assert %{ask: "role"} = Rules.of(read(ctx.chat).account)
+
+      press(view, "channel-roles-pick")
+      save_roles(view, [@editors, @moderators])
+      assert picked(ctx) == ["Editors", "Moderators"]
+
+      :ok = World.given(ctx.chat.token, %{roles: []})
+      press(view, "channel-roles-pick")
+      assert render_async(view) =~ "gone from the server"
+      save_roles(view, [@editors, @moderators])
+      assert picked(ctx) == []
+    end
+
+    test "that nobody there has are never kept, and a chat that is down says so", ctx do
+      view = open_discord(ctx.writer)
+      press(view, "channel-roles-pick")
+      save_roles(view, [{"9000000000000000099", "Owners"}])
+      assert picked(ctx) == []
+
+      answer_with(ctx.chat, :denied)
+      press(view, "channel-roles-pick")
+      assert render_async(view) =~ "does not know this bot token"
+      answer_with(ctx.chat, :ok)
+      press(view, "channel-roles-again")
+      render_async(view)
+      assert has_element?(view, "[data-testid=channel-roles-save]")
+    end
+
+    test "are only read by who may not change the chats", ctx do
+      reader = create_user_with_permissions!([@read], site_id: ctx.site.id)
+      view = open_discord(reader)
+      refute has_element?(view, "[data-testid=channel-roles-pick]")
+      render_click(view, "roles", %{"id" => ctx.chat.account.id})
+      refute has_element?(view, "[data-testid=channel-roles-window]")
+    end
+  end
+
   test "a new room appears by itself", ctx do
     view = open(ctx)
     refute has_element?(view, "[data-testid=channel-room]", "Support chat")
@@ -377,10 +490,31 @@ defmodule MishkaAutomationWeb.Channels.ChannelPageTest do
       assert make_code!(view, reader) =~ ~r/^[\w-]{32}$/
     end
 
+    test "the page says how the account is, and which rules nobody picks here", ctx do
+      view = open(ctx)
+      assert has_element?(view, "[data-testid=channel-state]", "Connected")
+      fixed = "[data-testid=channel-rule-fixed]"
+      assert has_element?(view, fixed, "write to one person alone")
+      assert has_element?(view, fixed, "Every other message of a group")
+      refute has_element?(view, fixed <> " select")
+
+      step(ctx.chat, :pause, ctx.writer)
+      settled(view)
+      assert has_element?(view, "[data-testid=channel-state]", "Paused")
+
+      press(view, "channel-people-code")
+      settled(view)
+      assert has_element?(view, "#channel-code-form-1-form")
+      assert has_element?(view, "[data-testid=channel-code-later]", "for more than one use")
+      refute has_element?(view, "[data-testid=channel-code-later] :is(button, input, select)")
+    end
+
     test "a rule is saved as it is picked, and Undo brings the old one back", ctx do
       view = open(ctx)
       rule = "#channel-rule-work-#{ctx.chat.account.id}"
-      view |> form(rule) |> render_change(%{"work" => "linked"})
+      html = view |> form(rule) |> render_change(%{"work" => "linked"})
+      said = html |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked()
+      assert said =~ ~r/Saved: "[^"]+" is "Linked people" now\./
       assert %{work: "linked", answer: "linked"} = Rules.of(read(ctx.chat).account)
       assert has_element?(view, rule <> " option[value=linked][selected]")
 

@@ -277,7 +277,7 @@ defmodule MishkaAutomationWeb.Bots.TeamRooms do
         >
           <div>
             <div class={@label}>{gettext("People there can")}</div>
-            <.fixed text={gettext("Ask it a question")} value={asks(@reply)} />
+            <.fixed text={gettext("Ask it a question")} value={asks(@reply, @rooms)} />
             <.rule name="work" text={gettext("Give it work")} rooms={@rooms} arranges?={@arranges?} />
             <.fixed text={gettext("Answer a decision card")} value={answers(@rooms)} />
             <p class="mt-2 mb-0 text-[11px] font-medium text-[#6f6d68]">
@@ -453,8 +453,14 @@ defmodule MishkaAutomationWeb.Bots.TeamRooms do
     end
   end
 
-  defp asks("never"), do: Rules.label("never")
-  defp asks(_an_answer_may_go_out), do: Rules.label("everyone")
+  defp asks("never", _rooms), do: Rules.label("never")
+
+  defp asks(_an_answer_may_go_out, rooms) do
+    case Rooms.ask(rooms) do
+      nil -> gettext("Differs by room")
+      one -> Rules.label(one)
+    end
+  end
 
   defp answers(rooms) do
     case rooms |> Enum.map(&Rules.of(&1.account).answer) |> Enum.uniq() do

@@ -56,6 +56,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   }
 
   alias MishkaAutomation.Channels.{Accounts, Passed, Rules}
+  alias MishkaAutomation.Channels.Page.RolesForm
   alias MishkaAutomation.Channels.Platform.Guide
   alias MishkaAutomationWeb.Channels.{Log, Parts, PeopleParts}
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter, Undo}
@@ -78,10 +79,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     :connected_at,
     :heard_at,
     :rules,
+    :keep_days,
     :updated_at
   ]
   @most_lines 300
-  @rules Enum.map(Rules.names(), &to_string/1)
+  # The roles are picked in their window, not typed.
+  @rules Enum.map(Rules.names() -- [:roles], &to_string/1) ++ ["keep_days"]
 
   @impl true
   def mount(_params, _session, %{assigns: %{current_user: user}} = socket) do
@@ -94,7 +97,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
       |> assign(:may_bots?, SidebarMenu.opens?(user, "automation.bot"))
       |> assign(:may_decide?, AccessPermissions.match?(user, %{}, permissions: decides))
       |> assign(all: [], accounts: [], numbers: nil, view: "all", line: nil)
-      |> assign(room: nil, round: 0, code?: false, made: nil)
+      |> assign(room: nil, round: 0, code?: false, made: nil, roles: nil)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> stream_configure(:log, dom_id: &("channel-line-" <> Passed.id(&1)))
@@ -168,6 +171,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   # What is shown stays; the next change reads it again.
   def handle_async(:passed, _left_or_failed, socket), do: {:noreply, socket}
+
+  def handle_async(:roles, {:ok, {id, there}}, %{assigns: %{roles: %{id: id} = roles}} = socket),
+    do: {:noreply, assign(socket, :roles, %{roles | there: there})}
+
+  def handle_async(:roles, {:exit, _failed}, %{assigns: %{roles: %{} = roles}} = socket) do
+    said = gettext("The roles could not be read. Try again in a minute.")
+    {:noreply, assign(socket, :roles, %{roles | there: {:error, said}})}
+  end
+
+  def handle_async(:roles, _another, socket), do: {:noreply, socket}
 
   defp named({_module, info}), do: {info.label, info}
   defp named(%{label: label}), do: {label, nil}
@@ -265,6 +278,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
     case Enum.find(socket.assigns.accounts, &(&1.id == id)) do
       nil -> {:noreply, socket}
       account -> {:noreply, ruled(socket, account, picked(params))}
+    end
+  end
+
+  def handle_event("roles", %{"id" => id}, %{assigns: %{may_connect?: true}} = socket) do
+    with %{} = account <- Enum.find(socket.assigns.accounts, &(&1.id == id)),
+         true <- Accounts.roles?(account) do
+      {:noreply, pick_roles(socket, account)}
+    else
+      _none -> {:noreply, socket}
     end
   end
 
@@ -397,22 +419,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   defp pressed(_unknown, _account, _params, socket), do: socket
 
+  # The platform is asked while the window is open, and the form comes with its answer.
+  defp pick_roles(socket, %{id: id} = account) do
+    socket
+    |> assign(:roles, %{id: id, there: nil})
+    |> update(:round, &(&1 + 1))
+    |> Windows.open(PeopleParts.roles_window_id())
+    |> MishkaGervaz.Messages.start_async(:roles, fn -> {id, Accounts.roles(account)} end)
+  end
+
   # A number that was emptied says nothing, so its rule stays.
   defp picked(params), do: params |> Map.take(@rules) |> Map.reject(&match?({_rule, ""}, &1))
 
   defp ruled(socket, _account, rule) when rule == %{}, do: socket
 
   defp ruled(socket, account, rule) do
-    rules = Rules.of(account)
+    before = account |> Rules.of() |> Rules.kept() |> Map.put("keep_days", account.keep_days)
 
-    act(
-      socket,
-      account,
-      :rule,
-      rule,
-      gettext("The rule is saved. It holds from now on."),
-      undo: {:rules, account.id, Rules.kept(rules)}
-    )
+    new_socket =
+      act(
+        socket,
+        account,
+        :rule,
+        rule,
+        fn changed -> PeopleParts.saved(changed, rule |> Map.keys() |> hd()) end,
+        undo: {:rules, account.id, before}
+      )
+
+    # A rule that goes by a role needs one.
+    if "role" in Map.values(rule) and before["roles"] == [] and Accounts.roles?(account),
+      do: pick_roles(new_socket, account),
+      else: new_socket
   end
 
   defp resume(socket, account),
@@ -449,7 +486,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         |> put(changed)
         |> read()
         |> Undo.forget(&stale?(&1, step, account.id))
-        |> Toast.push(:ok, said, opts)
+        |> Toast.push(:ok, if(is_function(said), do: said.(changed), else: said), opts)
 
       {:error, refused} ->
         socket |> read() |> Toast.push(:warn, Parts.refusal(refused))
@@ -505,6 +542,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
     {:noreply, assign(socket, :made, made)}
   end
+
+  def handle_info({:form_saved, :create, %RolesForm{account_id: id, before: before}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(PeopleParts.roles_window_id())
+      |> assign(:roles, nil)
+      |> read()
+      |> Undo.forget(&stale?(&1, :rule, id))
+      |> Toast.push(:ok, gettext("The roles are saved. They count from now on."),
+        undo: {:rules, id, %{"roles" => before}}
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, RolesForm}, socket),
+    do: {:noreply, socket |> Windows.close(PeopleParts.roles_window_id()) |> assign(:roles, nil)}
 
   def handle_info({:form_cancelled, ChannelLinkCode}, socket),
     do: {:noreply, socket |> Windows.close(PeopleParts.window_id()) |> assign(code?: false)}
@@ -574,6 +628,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
           %{label: @info.label}
         ]}
       >
+        <:pill :if={not @all_sites and shown(@accounts) != []}>
+          <Parts.state_pill state={Parts.standing(@accounts)} />
+        </:pill>
         <:sub>
           {gettext(
             "A site's own account on this platform: its rooms, the people who linked theirs, and what was said."
@@ -820,8 +877,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
                 {gettext("Linked people")}
               </h2>
               <p class="mt-[3px] mb-0 text-xs font-medium text-[#6f6d68]">
-                {gettext("What they ask in the chat is asked as them, with the rights they have now.")}
+                {gettext(
+                  "What they ask in the chat is asked as them, with the rights they have now. Everybody else is a guest, who is answered and gives no work."
+                )}
               </p>
+              <Components.action_button
+                :if={live(@accounts) != []}
+                icon="link"
+                phx-click="code"
+                class="mt-2.5"
+                data-testid="channel-people-code"
+              >
+                {gettext("Make a link code")}
+              </Components.action_button>
             </div>
             <.live_component
               module={Table}
@@ -834,7 +902,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         </div>
       </div>
 
-      <Parts.room_window :if={@room} room={@room} user={@current_user} round={@round} />
+      <Parts.room_window
+        :if={@room}
+        room={@room}
+        roles?={Enum.any?(@accounts, &(&1.id == @room.account_id and Accounts.roles?(&1)))}
+        user={@current_user}
+        round={@round}
+      />
+      <PeopleParts.roles_window
+        :if={@roles}
+        account={Enum.find(@accounts, &(&1.id == @roles.id))}
+        there={@roles.there}
+        user={@current_user}
+        round={@round}
+      />
       <PeopleParts.code_window
         :if={@code? and live(@accounts) != []}
         accounts={live(@accounts)}

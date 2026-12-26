@@ -60,6 +60,7 @@ defmodule MishkaAutomation.ChannelEvent do
     :from_external_id,
     :from_name,
     :from_bot?,
+    :from_roles,
     :text,
     :alone?,
     :command,
@@ -203,6 +204,7 @@ defmodule MishkaAutomation.ChannelEvent do
       change set_attribute(:command, nil)
       change set_attribute(:from_name, nil)
       change set_attribute(:from_external_id, nil)
+      change set_attribute(:from_roles, [])
       change set_attribute(:sealed_handle, nil)
 
       change atomic_update(
@@ -288,6 +290,14 @@ defmodule MishkaAutomation.ChannelEvent do
     attribute :from_external_id, :string, public?: true, constraints: [max_length: 200]
     attribute :from_name, :string, public?: true, constraints: [max_length: 200]
     attribute :from_bot?, :boolean, allow_nil?: false, public?: true, default: false
+
+    attribute :from_roles, {:array, :string} do
+      allow_nil? false
+      default []
+      constraints items: [max_length: 200]
+
+      description "The platform's ids of the roles they had there when they wrote (`MishkaAutomation.Channels.Rules`, `role`)."
+    end
 
     attribute :text, :string do
       public? true

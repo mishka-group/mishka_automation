@@ -75,6 +75,23 @@ defmodule MishkaAutomation.Channels.Accounts do
     })
   end
 
+  @doc "Whether the platform of `account` tells who has which role (`c:MishkaAutomation.Channels.Platform.roles/1`)."
+  @spec roles?(ChannelAccount.t()) :: boolean()
+  def roles?(account) do
+    case platform(account) do
+      {:ok, platform} -> function_exported?(platform, :roles, 1)
+      _not_here -> false
+    end
+  end
+
+  @doc "The roles people have where `account` is, asked of its platform now."
+  @spec roles(ChannelAccount.t()) ::
+          {:ok, [%{id: String.t(), name: String.t()}]} | {:error, String.t()}
+  def roles(account) do
+    {:ok, platform} = platform(account)
+    platform.roles(value(account, platform, nil))
+  end
+
   defp build(account, platform, opened) do
     {:ok, value} =
       %{

@@ -191,7 +191,12 @@ defmodule MishkaAutomation.Channels.Door do
   defp by(nil), do: %{}
 
   defp by(from),
-    do: %{from_external_id: from.external_id, from_name: from.name, from_bot?: from.bot?}
+    do: %{
+      from_external_id: from.external_id,
+      from_name: from.name,
+      from_bot?: from.bot?,
+      from_roles: from.roles
+    }
 
   defp pressed(nil), do: %{}
   defp pressed(press), do: %{press_action: press.action, press_message_id: press.message_id}

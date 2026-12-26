@@ -575,6 +575,73 @@ defmodule MishkaAutomation.Channels.DiscordTest do
     assert Discord.named({:person, "41"}, app()) == :unknown
   end
 
+  # Two servers, or one, and the roles of each.
+  defp servers(names) do
+    roles = [
+      %{"id" => "71", "name" => "editors"},
+      %{"id" => "72", "name" => "Admins"},
+      %{"id" => "79", "name" => "Mishka Shop", "tags" => %{"bot_id" => @application}}
+    ]
+
+    Req.Test.stub(MishkaAutomation.StepType.Net, fn
+      %{request_path: "/api/v10/users/@me/guilds"} = conn ->
+        Req.Test.json(conn, for({id, name} <- names, do: %{"id" => id, "name" => name}))
+
+      %{request_path: "/api/v10/guilds/" <> rest} = conn ->
+        [id, "roles"] = String.split(rest, "/")
+        Req.Test.json(conn, [%{"id" => id, "name" => "@everyone"} | roles])
+    end)
+  end
+
+  test "whoever writes in a server has their roles with them, and nobody in a private chat" do
+    user = %{"id" => "41", "username" => "lena"}
+
+    heard = fn member ->
+      {:ok, [heard]} = Discord.heard(command("ask", "Hello", member), app())
+      heard.from.roles
+    end
+
+    assert heard.(%{"member" => %{"user" => user, "roles" => ["71", "72"]}}) == ["71", "72"]
+    assert heard.(%{"member" => %{"user" => user, "roles" => "71"}}) == []
+    assert heard.(%{"member" => %{"user" => user}}) == []
+
+    direct = %{
+      "member" => nil,
+      "user" => user,
+      "guild_id" => nil,
+      "channel" => %{"id" => "8", "type" => 1}
+    }
+
+    assert heard.(direct) == []
+  end
+
+  test "the roles of its servers are told by name, with the server where there are more" do
+    servers(%{"1" => "Shop"})
+
+    assert Discord.roles(app()) ==
+             {:ok, [%{id: "72", name: "Admins"}, %{id: "71", name: "editors"}]}
+
+    servers(%{"1" => "Shop", "2" => "Club"})
+    assert {:ok, roles} = Discord.roles(app())
+
+    assert Enum.sort(Enum.map(roles, & &1.name)) ==
+             ["Admins (Club)", "Admins (Shop)", "editors (Club)", "editors (Shop)"]
+
+    servers(%{})
+    assert Discord.roles(app()) == {:ok, []}
+
+    for {status, body, why} <- [
+          {401, refused(0), "does not know this bot token"},
+          {403, refused(50_001), "50001"},
+          {500, %{}, "Try again in a minute"},
+          {429, %{}, "Try again in a minute"}
+        ] do
+      answers(status, body)
+      assert {:error, sentence} = Discord.roles(app())
+      assert sentence =~ why
+    end
+  end
+
   test "the invite link asks to see channels and to write, and for nothing else" do
     {:ok, guide} = Discord.guide(app())
     refute inspect(guide) =~ @token

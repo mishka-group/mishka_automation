@@ -31,6 +31,11 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
 
   @json "application/json"
   @guild "9000000000000000001"
+  @roles [
+    %{id: "9000000000000000071", name: "Editors"},
+    %{id: "9000000000000000072", name: "Moderators"}
+  ]
+  @have %{"41" => ["9000000000000000072"], "42" => ["9000000000000000071"]}
   @epoch_ms 1_420_070_400_000
   @tones %{3 => "yes", 4 => "no"}
   @only_theirs 64
@@ -60,9 +65,22 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
     token = World.make_bot(name, site_id, __MODULE__)
     {public, private} = :crypto.generate_key(:eddsa, :ed25519)
     key = Base.encode16(public, case: :lower)
-    :ok = World.given(token, %{secret: private, public_key: key, tested?: false, commands: []})
+
+    :ok =
+      World.given(token, %{
+        secret: private,
+        public_key: key,
+        tested?: false,
+        commands: [],
+        roles: @roles
+      })
+
     token
   end
+
+  @doc "The roles the person `id` of the practice chat has on the server of `bot`: one that was deleted there is of nobody."
+  @spec roles(map(), String.t()) :: [%{id: String.t(), name: String.t()}]
+  def roles(bot, id), do: Enum.filter(bot.roles, &(&1.id in Map.get(@have, id, [])))
 
   @doc "What a person copies from the portal: the id, the public key and the token."
   @spec keys(String.t()) :: %{String.t() => String.t()}
@@ -193,7 +211,7 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
       if room["kind"] == "direct",
         do: %{"user" => user, "channel" => %{"id" => channel["id"], "type" => 1}},
         else: %{
-          "member" => %{"user" => user, "roles" => []},
+          "member" => %{"user" => user, "roles" => bot |> roles(from["id"]) |> Enum.map(& &1.id)},
           "guild_id" => @guild,
           "channel" => channel,
           "app_permissions" => to_string(Interaction.permissions())
@@ -290,6 +308,21 @@ defmodule MishkaAutomation.Channels.Practice.Discord do
   defp asked(:put, ["applications", _id, "commands"], commands, token, _bot) do
     :ok = World.given(token, %{commands: commands})
     {200, commands}
+  end
+
+  defp asked(:get, ["users", "@me", "guilds"], _params, _token, _bot),
+    do: {200, [%{"id" => @guild, "name" => "Practice server"}]}
+
+  defp asked(:get, ["guilds", @guild, "roles"], _params, _token, bot) do
+    everybody = %{"id" => @guild, "name" => "@everyone"}
+
+    its_own = %{
+      "id" => "9000000000000000079",
+      "name" => bot.name,
+      "tags" => %{"bot_id" => bot.id}
+    }
+
+    {200, [everybody, its_own | Enum.map(bot.roles, &%{"id" => &1.id, "name" => &1.name})]}
   end
 
   defp asked(:get, ["channels", id], _params, _token, bot) do

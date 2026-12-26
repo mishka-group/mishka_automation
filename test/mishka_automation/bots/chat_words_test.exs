@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Bots.ChatWordsTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
-  alias MishkaAutomation.{BotItem, BotTalk, Scope}
+  alias MishkaAutomation.{BotItem, BotTalk, ChannelEvent, Run, Scope}
   alias MishkaAutomation.Channels.Practice.World
 
   @noah %{id: "77", name: "Noah Weber"}
@@ -74,17 +74,13 @@ defmodule MishkaAutomation.Bots.ChatWordsTest do
       assert [%{answer: "Fourteen days.", introduced: true}, %{introduced: false}] = items(ctx)
     end
 
-    test "name the longer time when the chat keeps its messages longer", ctx do
-      ctx.chat.account
-      |> now()
-      |> Ash.Changeset.for_update(:heard_from, %{}, authorize?: false, tenant: ctx.site.id)
-      |> Ash.Changeset.force_change_attribute(:keep_days, 365)
-      |> Ash.update!()
-
-      answers(ctx, "Fourteen days.")
-      asks(ctx, "How long does a refund take?")
-      assert [first] = texts(ctx)
-      assert first =~ "up to 365 days"
+    test "name the days the chat is kept", ctx do
+      for {days, where} <- [{14, []}, {365, [in: group(), as: @noah]}] do
+        step(ctx.chat, :rule, ctx.admin, %{keep_days: days})
+        answers(ctx, "Yes.")
+        asks(ctx, "@Shop helper Is it open?", where)
+        assert ctx |> texts(where) |> List.last() =~ "up to #{days} days"
+      end
     end
 
     test "are not said by a person, and come with the bot's first own answer", ctx do
@@ -97,6 +93,61 @@ defmodule MishkaAutomation.Bots.ChatWordsTest do
       {:ok, _item} = Scope.update(item, :send, %{}, ctx.admin)
       drain()
       assert ["I am a bot" <> _rest] = texts(ctx)
+    end
+  end
+
+  describe "what is older than the chat is kept" do
+    defp days_ago!(items, days) do
+      MishkaAutomation.Repo.query!(
+        "UPDATE mishka_automation_bot_items SET inserted_at = now() - make_interval(days => $2) WHERE id = ANY($1)",
+        [Enum.map(items, &Ecto.UUID.dump!(&1.id)), days]
+      )
+    end
+
+    defp trim!(site) do
+      ChannelEvent
+      |> Ash.ActionInput.for_action(:trim, %{}, tenant: site.id, authorize?: false)
+      |> Ash.run_action!()
+    end
+
+    test "is emptied at night with what its wake held, and a newer or an open one stays", ctx do
+      answers(ctx, "Fourteen days.")
+      for text <- ["An old secret", "A new one"], do: asks(ctx, text)
+      [old, new] = items(ctx)
+      [private | _group] = rooms(ctx.chat)
+      {:ok, _room} = arrange(private, %{reply: "ask"}, ctx.admin)
+      answers(ctx, "Fourteen days.")
+      asks(ctx, "An open one")
+      open = ctx |> items() |> List.last()
+      days_ago!([old, open], 15)
+
+      trim!(ctx.site)
+      assert %{text: "An old secret", forgotten_at: nil} = now(old)
+
+      step(ctx.chat, :rule, ctx.admin, %{keep_days: 14})
+      trim!(ctx.site)
+      assert %{answer: nil, forgotten_at: %DateTime{}} = emptied = now(old)
+      assert emptied.text == "This is older than its chat is kept."
+      run = Ash.get!(Run, old.run_id, tenant: ctx.site.id, authorize?: false)
+      refute inspect(run.input) =~ "An old secret"
+      assert %{text: "A new one", forgotten_at: nil} = now(new)
+      assert %{text: "An open one", state: :draft} = now(open)
+    end
+
+    test "stays on another account and another site", ctx do
+      answers(ctx, "Fourteen days.")
+      asks(ctx, "Mine")
+      days_ago!(items(ctx), 15)
+      other = create_site!()
+      admin = create_user_with_permissions!(["*"], site_id: other.id)
+
+      for owner <- [ctx, %{site: other, admin: admin}] do
+        chat = connect_chat!(owner, name: "Another")
+        step(chat, :rule, owner.admin, %{keep_days: 1})
+        trim!(owner.site)
+      end
+
+      assert [%{text: "Mine", forgotten_at: nil}] = items(ctx)
     end
   end
 

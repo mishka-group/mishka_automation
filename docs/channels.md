@@ -75,7 +75,8 @@ body are not in `inspect/1`.
 A kept event is a row (`MishkaAutomation.ChannelEvent`), told by its job on
 `"automation:channel:heard"`. The job's arguments hold the row's id alone. An event's `handle` is
 sealed in the row and removed once it was told. The rows are kept for the days of their account
-(`keep_days`, 90), then deleted at night with their text.
+(`keep_days`, 90, set on the page of the chat from 1 to 365), then deleted at night with their text. What a bot was asked
+there and is done with is emptied the same night, and its item deleted a day later, 90 days after it ended at the latest.
 
 Telemetry: `[:mishka_cms, :automation_channel, :arrived]` and `[…, :told]`.
 
@@ -169,8 +170,17 @@ Everybody is a guest until they link their account of the site (`MishkaAutomatio
 
 | Rule | Who | Begins as |
 |---|---|---|
-| Start a workflow with a message | everyone, linked people, linked editors (who may change that workflow), nobody | linked editors |
+| Write to a bot or a team (`ask`) | everyone, linked people, a role there, linked editors, nobody | everyone |
+| Start a workflow with a message (`work`), and give a bot work | the same | linked editors |
 | Answer a decision card | linked people, nobody | linked people |
+
+**"A role there"** goes by the roles somebody has on the server of the chat, which only Discord tells so far
+(`c:MishkaAutomation.Channels.Platform.roles/1`). They come with the message, so nothing is asked then. The roles that
+count (`roles`) are picked on the page from the ones the server has now, and hold for the account and its rooms. A role
+lets a guest in too, who stays a guest. In a private chat nobody has a role, and one that was deleted on the server is
+of nobody. An account and a room that name different rules hold whoever asks to both.
+
+`/person` and `/forget` are open to everybody, whatever `ask` says.
 
 How an answer goes out has its own rules, above. A room's own rule may be stricter than its account's, never looser. Who may not start a workflow is
 told so once an hour.

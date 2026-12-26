@@ -25,6 +25,9 @@ defmodule MishkaAutomation.Bots.Forget do
 
   What still goes for them is stopped first. A step that ends after it was stopped may write once more, so what a
   wake held is emptied a second time when its item goes (`swept/1`).
+
+  The same goes at night for what was written longer ago than its account keeps it (`old/1`), so the days a bot names
+  in its first message are the days of the account.
   """
 
   alias MishkaAutomation.Bots.{Chat, Mail, Wakes}
@@ -34,6 +37,7 @@ defmodule MishkaAutomation.Bots.Forget do
     Bot,
     BotItem,
     BotTalk,
+    ChannelAccount,
     ChannelDelivery,
     ChannelEvent,
     ChannelIdentity,
@@ -57,6 +61,7 @@ defmodule MishkaAutomation.Bots.Forget do
   @engine %{private: %{ash_oban?: true}}
   @ended [:succeeded, :failed, :cancelled, :skipped]
   @over [:sent, :failed, :uncertain]
+  @at_once 200
 
   @typedoc "Somebody in a chat, as one account of a platform knows them."
   @type writer :: %{site_id: String.t(), account_id: String.t(), external_id: String.t()}
@@ -76,6 +81,47 @@ defmodule MishkaAutomation.Bots.Forget do
       end)
 
     plugins(writer)
+  end
+
+  @doc """
+  Lets go of what the bots of `site_id` were asked in a chat longer ago than its account keeps it (`keep_days`), once
+  they are done with it. Answers how many items that were. What an account keeps longer than any item is
+  deleted with the item.
+  """
+  @spec old(String.t()) :: non_neg_integer()
+  def old(site_id) do
+    ChannelAccount
+    |> Ash.Query.for_read(:engine_read, %{}, call(site_id))
+    |> Ash.Query.filter(keep_days < ^BotItem.keep_days())
+    |> Ash.read!(page: false)
+    |> Enum.sum_by(&old_of(&1, 0))
+  end
+
+  defp old_of(%{id: id, site_id: site_id, keep_days: days} = account, count) do
+    asked =
+      BotItem
+      |> Ash.Query.filter(contains(event_key, ^id) and is_nil(forgotten_at))
+      |> Ash.Query.filter(not is_nil(ended_at) and inserted_at < ago(^days, :day))
+      |> Ash.Query.limit(@at_once)
+      |> Ash.read!(call(site_id))
+
+    items = with_parts(asked, [])
+
+    {:ok, :ok} =
+      Ash.transact([BotItem, Run], fn ->
+        empty(
+          items,
+          plain("default", gettext_noop("This is older than its chat is kept."), []),
+          site_id
+        )
+
+        items |> woken(site_id) |> runs_forget(site_id)
+      end)
+
+    case length(asked) do
+      @at_once -> old_of(account, count + length(items))
+      _the_last -> count + length(items)
+    end
   end
 
   ## The bots
@@ -119,16 +165,18 @@ defmodule MishkaAutomation.Bots.Forget do
   end
 
   defp bots_forget(items, %{site_id: site_id}) do
-    ids = Enum.map(items, & &1.id)
     talks = items |> Enum.map(& &1.talk) |> Enum.uniq()
-
-    BotItem
-    |> Ash.Query.filter(id in ^ids)
-    |> update(:forget, %{text: gone()}, site_id)
+    empty(items, gone(), site_id)
 
     BotTalk
     |> Ash.Query.filter(key in ^talks)
     |> destroy(:forget, site_id)
+  end
+
+  defp empty(items, text, site_id) do
+    BotItem
+    |> Ash.Query.filter(id in ^Enum.map(items, & &1.id))
+    |> update(:forget, %{text: text}, site_id)
   end
 
   defp gone, do: plain("default", gettext_noop("Whoever wrote this asked to be forgotten."), [])

@@ -204,10 +204,12 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelRoomAdmin do
         field :work, :select do
           default ""
 
-          options fn _state ->
+          options fn state ->
+            roles? = (Map.get(state, :defaults) || %{})[:roles?] == true
+
             [
               {dgettext("mishka_gervaz", "As its account says"), ""}
-              | Enum.map(Rules.people(), &{Rules.label(&1), &1})
+              | Enum.map(Rules.people(roles?), &{Rules.label(&1), &1})
             ]
           end
 

@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
           {gettext("Change how it listens")}
         </.link>
         <.link navigate={Routes.bots_path()} class="text-[#4f4bcc] no-underline hover:underline">
-          {gettext("The bots")}
+          {gettext("The bots and their teams")}
         </.link>
       </div>
     </Components.card>
@@ -473,6 +473,11 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   attr(:user, :map, required: true)
   attr(:round, :integer, required: true)
 
+  attr(:roles?, :boolean,
+    default: false,
+    doc: "whether a rule of the room may go by a role there"
+  )
+
   @doc ~s(The window "Room: <its name>".)
   def room_window(assigns) do
     assigns =
@@ -495,7 +500,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
         resource={@resource}
         current_user={@user}
         record_id={@room.id}
-        defaults={%{site_id: @room.site_id}}
+        defaults={%{site_id: @room.site_id, roles?: @roles?}}
         submit={:external}
         notify_dirty
       />

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Actions.TrimChannelEvents do
   The `:trim` action of `MishkaAutomation.ChannelEvent`
   (`MishkaAutomation.Resources.Fragments.ChannelEventTrim`): for the action's site, deletes every
   heard event and every message sent (`MishkaAutomation.ChannelDelivery`) older than the days their
-  account keeps them (`keep_days`), each in one statement and one count before it. The rooms and the
+  account keeps them (`keep_days`), each in one statement and one count before it. What a bot was asked there goes with
+  them (`MishkaAutomation.Bots.Forget.old/1`). The rooms and the
   linked people of an account that was disconnected longer than 30 days ago go too, so connecting it
   again before then brings them back, and so do the link codes that were used or ended.
 
@@ -29,6 +30,8 @@ defmodule MishkaAutomation.Resources.Actions.TrimChannelEvents do
     ChannelRoom
   }
 
+  alias MishkaAutomation.Bots.Forget
+
   @trimmed [:mishka_cms, :automation_channel, :trimmed]
 
   @doc "The telemetry event of a trim, see the moduledoc."
@@ -44,7 +47,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimChannelEvents do
          {:ok, rooms} <- forget(ChannelRoom, site_id),
          {:ok, people} <- forget(ChannelIdentity, site_id),
          {:ok, codes} <- old_codes(site_id) do
-      count = heard + sent + rooms + people + codes
+      count = heard + sent + rooms + people + codes + Forget.old(site_id)
       :telemetry.execute(@trimmed, %{count: count}, %{site_id: site_id})
       {:ok, count}
     end

@@ -378,7 +378,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
           :if={@bot}
           icon="chat"
           title={@room.name}
-          sub={gettext("Written as {$name}", name: @person.name)}
+          sub={written_as(@bot, @room, @person)}
         >
           <div class="flex flex-wrap items-center gap-1.5">
             <.link
@@ -516,6 +516,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice do
   defp at(bot, room, person),
     do:
       Routes.practice_path() <> "?" <> URI.encode_query(bot: bot.id, room: room.id, as: person.id)
+
+  defp written_as(%{plays: Discord} = bot, %{kind: :group}, person) do
+    roles = bot |> Discord.roles(person.id) |> Enum.map_join(", ", & &1.name)
+    gettext("Written as {$name}, with the role {$roles} there", name: person.name, roles: roles)
+  end
+
+  defp written_as(_bot, _room, person), do: gettext("Written as {$name}", name: person.name)
 
   defp chosen(true), do: "border-[#5b57d6] bg-[#faf9ff] text-[#17161a]"
   defp chosen(false), do: "border-[#ecebe6] bg-white text-[#3a382f]"

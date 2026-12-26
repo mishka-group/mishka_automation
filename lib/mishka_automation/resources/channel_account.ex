@@ -207,10 +207,12 @@ defmodule MishkaAutomation.ChannelAccount do
     end
 
     update :rule do
-      description "Changes what the people of the chat may do with the site, and what goes out there by itself."
+      description "Changes what the people of the chat may do with the site, what goes out there by itself, and for how long its messages are kept."
       require_atomic? false
       accept []
+      argument :ask, :string, constraints: [max_length: 20]
       argument :work, :string, constraints: [max_length: 20]
+      argument :roles, {:array, :map}, constraints: [max_length: 50]
       argument :answer, :string, constraints: [max_length: 20]
       argument :reply, :string, constraints: [max_length: 20]
       argument :a_writer, :integer
@@ -218,16 +220,20 @@ defmodule MishkaAutomation.ChannelAccount do
       argument :a_run, :integer
       argument :letters, :integer
       argument :links, :string, constraints: [max_length: 20]
+      argument :keep_days, :integer, constraints: [min: 1, max: 365]
       validate {TenantContext, require_master: false}
+      change get_and_lock_for_update()
       change ChannelAccountRule
     end
 
     update :master_rule do
-      description "Changes what the people of any site's chat may do with it, and what goes out there by itself: a master."
+      description "Changes what the people of any site's chat may do with it, what goes out there by itself, and for how long its messages are kept: a master."
       require_atomic? false
       accept []
       multitenancy :bypass
+      argument :ask, :string, constraints: [max_length: 20]
       argument :work, :string, constraints: [max_length: 20]
+      argument :roles, {:array, :map}, constraints: [max_length: 50]
       argument :answer, :string, constraints: [max_length: 20]
       argument :reply, :string, constraints: [max_length: 20]
       argument :a_writer, :integer
@@ -235,8 +241,10 @@ defmodule MishkaAutomation.ChannelAccount do
       argument :a_run, :integer
       argument :letters, :integer
       argument :links, :string, constraints: [max_length: 20]
+      argument :keep_days, :integer, constraints: [min: 1, max: 365]
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change get_and_lock_for_update()
       change ChannelAccountRule
     end
 

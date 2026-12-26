@@ -57,6 +57,8 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   @only_theirs 64
   @no_previews 4
   @quoted 1_800
+  # As many as a server may have.
+  @most_roles 250
 
   @typedoc "What a handle says: where the words go, since when, and the token of the interaction."
   @type handle :: {:first | :more, integer(), String.t()}
@@ -162,13 +164,21 @@ defmodule MishkaAutomation.Channels.Discord.Interaction do
   defp name(_unnamed), do: nil
 
   # In a server a person has a name of that server; everywhere one they show, and one they sign in with.
-  defp from(%{"member" => %{"user" => user} = member}), do: person(user, member["nick"])
+  defp from(%{"member" => %{"user" => user} = member}),
+    do: user |> person(member["nick"]) |> Map.put(:roles, roles(member["roles"]))
+
   defp from(%{"user" => user}), do: person(user, nil)
 
   defp person(%{"id" => id} = user, nick) do
     name = Enum.find([nick, user["global_name"], user["username"]], &(is_binary(&1) and &1 != ""))
     %{external_id: id, name: name && String.slice(name, 0, 200), bot?: user["bot"] == true}
   end
+
+  # Discord tells the ids alone. A person has none in a private chat.
+  defp roles(roles) when is_list(roles),
+    do: roles |> Enum.filter(&is_binary/1) |> Enum.take(@most_roles)
+
+  defp roles(_untold), do: []
 
   @doc "When Discord made what has the id `id`; `at` when it is no id of Discord's."
   @spec time(String.t(), DateTime.t()) :: DateTime.t()

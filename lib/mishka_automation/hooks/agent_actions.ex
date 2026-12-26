@@ -435,6 +435,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
     {MishkaAutomation.Settings.ChannelTestForm, "Channel :update, a send a person presses"},
     {MishkaAutomation.Channels.Page.KeysForm, "ChannelAccount :check"},
+    {MishkaAutomation.Channels.Page.RolesForm, "ChannelAccount :rule"},
     {MishkaAutomation.Settings.ProviderKeyForm,
      "ModelProvider :create and :update, Connection :create and ModelProviderKey :add"},
     {MishkaAutomation.Settings.ProviderLimitsForm, "ModelProvider :update"},

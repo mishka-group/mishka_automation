@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Bots.Chat do
 
   @engine %{private: %{ash_oban?: true}}
   @letters 4_000
+  @an_hour 3_600_000
   # A command that only means "I ask you", so its name is no part of what was asked.
   @asks ["ask"]
 
@@ -99,6 +100,11 @@ defmodule MishkaAutomation.Bots.Chat do
 
       Rules.reply(account, room) == "never" ->
         note("No answer goes out in this room, so its bot was not woken.")
+
+      not asks?(account, heard) ->
+        held = [Rules.of(account).ask]
+        Taking.told_once(heard, Rules.why(held, heard.from.user_id), {:refused, @an_hour})
+        note("A bot lives here, and who wrote it may not ask it.")
 
       whose = Taking.over(heard, Rules.of(account)) ->
         Taking.told_enough(heard, whose)
@@ -216,7 +222,7 @@ defmodule MishkaAutomation.Bots.Chat do
        when is_binary(user_id) do
     case People.person(user_id, heard.site_id) do
       nil -> guest(heard)
-      person -> %{from_id: person.id, kind: kind(person, Rules.work(room.account, room))}
+      person -> %{from_id: person.id, kind: kind(person, heard, room)}
     end
   end
 
@@ -225,9 +231,17 @@ defmodule MishkaAutomation.Bots.Chat do
   defp guest(%{account_id: account_id, from: from}),
     do: %{guest: account_id <> ":" <> from.external_id, guest_name: from.name, kind: :question}
 
-  defp kind(_person, rule) when rule in ["everyone", "linked"], do: :work
-  defp kind(_person, "admin"), do: :question
-  defp kind(person, "editors"), do: if(Page.may_write?(person), do: :work, else: :question)
+  defp kind(person, %{from: %{roles: roles}}, %{account: account} = room) do
+    writer = %{roles: roles, person: person, editor?: &Page.may_write?/1}
+    if Rules.let_in?(account, Rules.works(account, room), writer), do: :work, else: :question
+  end
+
+  defp asks?(account, %{from: from, site_id: site_id}) do
+    held = [Rules.of(account).ask]
+    person = if Rules.by_person?(held), do: People.person(from.user_id, site_id)
+
+    Rules.let_in?(account, held, %{roles: from.roles, person: person, editor?: &Page.may_write?/1})
+  end
 
   defp cut(text) do
     case String.length(text) > @letters do
@@ -359,7 +373,7 @@ defmodule MishkaAutomation.Bots.Chat do
       ~s(I am a bot: an AI writes my answers. For a person write "{$person}". What you write here is kept for up to {$days} days; write "{$forget}" and it is deleted now.),
       person: person,
       forget: forget,
-      days: max(account.keep_days, BotItem.keep_days())
+      days: account.keep_days
     )
     |> MishkaCmsCore.Localized.unmark()
   end

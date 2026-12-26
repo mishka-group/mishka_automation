@@ -498,6 +498,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.ChannelLinkCode
     resource MishkaAutomation.ChannelCard
     resource MishkaAutomation.Channels.Page.KeysForm
+    resource MishkaAutomation.Channels.Page.RolesForm
     resource MishkaAutomation.Channels.Practice.SayForm
     resource MishkaAutomation.Channels.Practice.PortalForm
 
