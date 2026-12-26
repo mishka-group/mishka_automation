@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Knowledge.Sources do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Knowledge.{Capture, Source}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote}
@@ -369,9 +371,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
          })}
 
       {:error, error} ->
-        Logger.info(
-          "[mishka_automation] a source's capture was refused: " <> Capture.sentence(error)
-        )
+        Logger.info("[mishka_automation] a source's capture was refused: " <> Raised.kinds(error))
 
         :failed
     end

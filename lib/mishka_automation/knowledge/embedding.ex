@@ -101,6 +101,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   require Logger
 
   alias MishkaAutomation.{Events, KnowledgePiece, KnowledgeSpace, KnowledgeVector, Spend}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.{Embedder, Eval, Spaces}
   alias MishkaInstaller.Event.Hook
 
@@ -385,9 +386,9 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     Spaces.forget(space.site_id)
   end
 
-  def told(%{failure: sentence} = space, _before) do
+  def told(space, _before) do
     Logger.warning(
-      "[Knowledge] Space #{named(space)} does not embed: #{sentence} Its next look is at the next change of a note, and once an hour."
+      "[Knowledge] Space #{named(space)} does not embed; the space says why. Its next look is at the next change of a note, and once an hour."
     )
 
     Spaces.forget(space.site_id)
@@ -403,7 +404,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
     if !expected? do
       Logger.error(
-        "[Knowledge] A batch of space #{space.id} (site #{space.site_id}) broke: #{Exception.format(:error, error)}"
+        "[Knowledge] A batch of space #{space.id} (site #{space.site_id}) broke: #{Raised.kinds(error)}"
       )
     end
   end

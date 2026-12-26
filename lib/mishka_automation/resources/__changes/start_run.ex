@@ -60,6 +60,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias Ash.Changeset
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Needs
@@ -446,7 +448,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
       do:
         Logger.warning(
           "workflow #{workflow.id} started nothing: its live version #{version_id} does not build: " <>
-            inspect(errors, limit: 8)
+            Raised.kinds(errors)
         )
 
     {:unreadable, Unreadable.why(errors, stored)}

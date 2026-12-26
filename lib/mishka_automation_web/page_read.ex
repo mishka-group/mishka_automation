@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.PageRead do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias Phoenix.LiveView.AsyncResult
 
   @failed [:mishka_cms, :automation_page, :read_failed]
@@ -59,7 +60,7 @@ defmodule MishkaAutomationWeb.PageRead do
   def failed(socket, part, page, reason) do
     site_id = socket.assigns.current_user.site_id
 
-    Logger.warning("#{inspect(page)} could not read its #{part}: #{inspect(reason, limit: 8)}")
+    Logger.warning("#{inspect(page)} could not read its #{part}: #{Raised.kinds(reason)}")
 
     :telemetry.execute(@failed, %{count: 1}, %{page: page, part: part, site_id: site_id})
 

@@ -691,7 +691,8 @@ defmodule MishkaAutomation.AI.CallTest do
       refute inspect(meta) =~ "sk-test-echoed"
     end
 
-    test "a stream's error repeating the key: ReqLLM's own warning holds no key either", ctx do
+    test "a stream that fails is one line: its provider, its model and its status, none of the answer",
+         ctx do
       secret = "sk-test-echoed/stream+key"
       encoded = URI.encode_www_form(secret)
 
@@ -709,8 +710,10 @@ defmodule MishkaAutomation.AI.CallTest do
                      "The provider answered 400: API key [key] ([key]) not valid."
           end)
 
-        assert log =~ "Streaming provider/API request failed"
-        assert log =~ "[key]"
+        assert [_one] = Regex.scan(~r/a call of a model provider failed/, log)
+        assert log =~ ~r/provider \S+, model \S+, site #{ctx.site.id}, status 400, the request/
+        refute log =~ "not valid"
+        refute log =~ "[key]"
         refute log =~ secret
         refute log =~ encoded
       end
@@ -1117,7 +1120,8 @@ defmodule MishkaAutomation.AI.CallTest do
       assert sentence =~ "Held"
       assert sentence =~ inspect(Raises)
       refute sentence =~ "Sundays"
-      assert log =~ "a plugin's own bug"
+      assert log =~ "raised ArgumentError"
+      refute log =~ "a plugin's own bug"
       refute_received {:ai_stand_in, _port, _seen}
       assert usages(ctx.site.id) == []
     end

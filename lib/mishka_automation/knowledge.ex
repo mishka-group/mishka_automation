@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Knowledge do
   The functions here are the three memories every site has, each made once, and search.
   """
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.{Reader, Search}
 
   alias MishkaAutomation.{KnowledgeMemory, Project}
@@ -102,7 +103,7 @@ defmodule MishkaAutomation.Knowledge do
 
   defp logged({:error, error} = failed, site_id) do
     Logger.warning(
-      "[mishka_automation] the Site memory of #{site_id} was not made: #{Exception.message(Ash.Error.to_error_class(error))}"
+      "[mishka_automation] the Site memory of #{site_id} was not made: #{Raised.kinds(error)}"
     )
 
     failed

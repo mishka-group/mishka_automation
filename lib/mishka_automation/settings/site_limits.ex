@@ -81,6 +81,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Runtime.Setting
   alias MishkaCmsCore.Runtime.States.SettingsState
@@ -418,13 +419,16 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         []
 
       {:error, errors} ->
-        Logger.warning("dropped a malformed limit row #{inspect(entry)}: #{inspect(errors)}")
+        Logger.warning(
+          "dropped a malformed limit row #{Raised.entry(entry)}: #{Raised.kinds(errors)}"
+        )
+
         []
     end
   end
 
-  defp built(entry) do
-    Logger.warning("dropped a malformed limit row #{inspect(entry)}")
+  defp built(_entry) do
+    Logger.warning("dropped a malformed limit row that is no map")
     []
   end
 

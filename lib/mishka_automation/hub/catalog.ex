@@ -503,7 +503,7 @@ defmodule MishkaAutomation.Hub.Catalog do
      for({key, {:ok, schema}} <- built, into: %{}, do: {key, schema}),
      dropped ++
        Enum.map(lost, fn {{_listed, tool}, reason} ->
-         drop(tool, :schema, "Ash AI did not build its input schema (#{inspect(reason)})")
+         drop(tool, :schema, "Ash AI did not build its input schema (#{Raised.kinds(reason)})")
        end)}
   end
 
@@ -1117,7 +1117,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp named?(other) do
     Logger.warning(
-      "[MishkaAutomation.Hub] a hub:tools entry without a name was dropped: #{inspect(other)}"
+      "[MishkaAutomation.Hub] a hub:tools entry without a name was dropped, of the resource #{Raised.entry(%{key: Map.get(other, :resource)})}"
     )
 
     false
@@ -1171,7 +1171,7 @@ defmodule MishkaAutomation.Hub.Catalog do
         drop(tool, :invalid, Raised.kinds(errors))
 
       {:error, reason} ->
-        drop(tool, reason, "it may not be open to anyone (#{inspect(reason)})")
+        drop(tool, reason, "it may not be open to anyone (#{Raised.kinds(reason)})")
     end
   end
 

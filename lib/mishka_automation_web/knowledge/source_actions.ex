@@ -29,6 +29,8 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
 
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
+
   alias MishkaAutomation.Knowledge.{SourceForm, Sources}
   alias MishkaAutomation.KnowledgeSource
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -178,7 +180,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
       {:error, error} ->
         Logger.info(
           "[mishka_automation] a source's #{action} was refused: " <>
-            Exception.message(Ash.Error.to_error_class(error))
+            Raised.kinds(error)
         )
 
       _ok ->
