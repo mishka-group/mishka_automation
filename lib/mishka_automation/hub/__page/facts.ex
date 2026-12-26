@@ -895,6 +895,20 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     end
   end
 
+  @doc """
+  The server form's `on_validate` hook: while the kind picked is an API, a sign-in of each person, which
+  an API does not have yet, gives way to one shared key.
+  """
+  @spec fitting_auth(map(), map()) :: map()
+  def fitting_auth(%{"form" => %{"kind" => "openapi"} = form} = params, _state) do
+    case Servers.per_person?(form["auth"] || "oauth") do
+      true -> put_in(params["form"]["auth"], "key")
+      false -> params
+    end
+  end
+
+  def fitting_auth(params, _state), do: params
+
   @doc "What a server's tools may do at first, as the server form's choice cards."
   @spec first_rule_options() :: [keyword()]
   def first_rule_options do
